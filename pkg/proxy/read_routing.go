@@ -123,7 +123,7 @@ func (p *readPolicy) counters() []RuleCounters {
 	return a
 }
 
-func readLua(op string) bool { return op == "EVAL_RO" || op == "EVALSHA_RO" }
+func readLua(op string) bool { return op == "EVAL_RO" || op == "EVALSHA_RO" || op == "FCALL_RO" }
 
 // 在限流通过后只匹配一次。MGET / EXISTS 的每个分片都遵循同一客户端请求的规则。
 func (p *readPolicy) selectRule(f *requestFacts) {

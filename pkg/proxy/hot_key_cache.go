@@ -1047,7 +1047,7 @@ func (s *Router) hotKeyCacheInvalidationPlanForRequest(r *Request) hotKeyCacheIn
 	switch r.OpStr {
 	case "GET", "MGET":
 		return hotKeyCacheInvalidationPlan{}
-	case "EVAL", "EVALSHA":
+	case "FCALL", "EVAL", "EVALSHA":
 		plan.clearDB = true
 		return plan
 	case "MSET":

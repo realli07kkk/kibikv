@@ -306,6 +306,12 @@ func getHashKey(multi []*redis.Resp, opstr string) []byte {
 	switch opstr {
 	case "SINTERCARD", "ZINTER", "ZINTERCARD", "ZDIFF", "ZUNION", "LMPOP", "ZMPOP", "MEMORY", "OBJECT", "BITOP":
 		index = 2
+	case "FCALL", "FCALL_RO":
+		keys, e := checkedCommands[opstr].resolve(opstr, multi)
+		if e != nil {
+			return nil
+		}
+		return keys.first()
 	case "BLMPOP", "BZMPOP", "ZINTERSTORE", "ZUNIONSTORE", "ZDIFFSTORE", "EVAL", "EVALSHA", "EVAL_RO", "EVALSHA_RO":
 		index = 3
 	}

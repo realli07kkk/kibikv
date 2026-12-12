@@ -452,7 +452,7 @@ func (r *Request) localReplyBytes() int {
 	switch r.OpStr {
 	case "BLMOVE", "BLMPOP", "BLPOP", "BRPOP", "BRPOPLPUSH", "BZMPOP", "BZPOPMAX", "BZPOPMIN", "XREAD", "XREADGROUP":
 		return int(mirrorRespSize(r.Resp))
-	case "PUBSUB", "ZINTER", "ZUNION", "ZDIFF", "ZINTERCARD", "LCS", "TOUCH", "SINTER", "SUNION", "SDIFF", "SINTERCARD", "SCRIPT", "SCAN", "INFO", "OBJECT", "TIME", "MEMORY", "RANDOMKEY":
+	case "FUNCTION", "PUBSUB", "ZINTER", "ZUNION", "ZDIFF", "ZINTERCARD", "LCS", "TOUCH", "SINTER", "SUNION", "SDIFF", "SINTERCARD", "SCRIPT", "SCAN", "INFO", "OBJECT", "TIME", "MEMORY", "RANDOMKEY":
 		return int(mirrorRespSize(r.Resp))
 	case "CLUSTER", "SENTINEL":
 		if r.Resp != nil && r.Resp.IsArray() {
@@ -989,6 +989,9 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 			return err
 		}
 		r.Resp = proxyTime(r)
+		return nil
+	case "FUNCTION":
+		r.Resp = d.functionStatus(r)
 		return nil
 	case "SCRIPT":
 		r.Resp = d.scriptCache(r)

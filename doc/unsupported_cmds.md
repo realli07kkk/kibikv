@@ -29,6 +29,7 @@ Codis Proxy returns a Redis error for rejected commands. With the default
 |   Transactions   | MULTI, EXEC (including IFEQ/IFNE/NX/XX), DISCARD, WATCH and UNWATCH unless [transactions_enabled](proxy_stateful_zh.md#同一迁移单元内的事务) |
 |                  |                  |
 |   Scripting      | SCRIPT (except optional LOAD and EXISTS) |
+|                  | FCALL, FCALL_RO and FUNCTION (except optional [function calls and metadata](proxy_protocol_extensions_zh.md#已安装函数)) |
 |                  |                  |
 |   Server         | BGREWRITEAOF     |
 |                  | BGSAVE           |
@@ -159,8 +160,8 @@ and `PHPATHSCAN` stay on the primary like `HSCAN` / `SSCAN` / `ZSCAN`; the other
 read commands may go to a replica. Path Hash payloads use the Valkey syntax
 `PHSET key path FIELDS n field value ...`.
 
-Proxy also rejects `WAITAOF`, `FCALL`, `FCALL_RO`, `REPLICAOF`, `FAILOVER`, `SWAPDB`,
-`FUNCTION`, `MODULE`, other `SENTINEL` operations, `COMMANDLOG`, `HOTKEYS` and internal async
+Proxy also rejects `WAITAOF`, `REPLICAOF`, `FAILOVER`, `SWAPDB`,
+`MODULE`, other `SENTINEL` operations, `COMMANDLOG`, `HOTKEYS` and internal async
 migration DUMP, AUTH2 and SELECT operations. Shared backend connections cannot
 safely block or carry per-client replication barriers. `MSETEX` stays disabled.
 

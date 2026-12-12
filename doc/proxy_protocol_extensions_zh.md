@@ -197,6 +197,22 @@ sentinel_discovery_enabled = false
 - 需要稳定的完整槽表。与 SCAN 共用全局请求上限，每个请求最多并发访问 8 个主库。脚本缓存属于进程，跨 DB 共享，不提供分布式回滚。失败后可能部分加载，等路由稳定后重新执行 EXISTS 并按需显式加载。FLUSH、DEBUG、SHOW 和 KILL 不开放。
 - 更换主库、重启、扩容或从副本执行 EVALSHA_RO 时，原来存在的脚本可能收到 NOSCRIPT。应用应具备重新检查与加载的能力。回退时关闭开关，已加载的脚本仍留在后端。EVAL 系列命令的既有规则不变。
 
+## 已安装函数
+
+默认关闭。设置 `function_read_enabled = true` 允许 FCALL_RO 与 FUNCTION LIST / STATS。设置 `function_call_enabled = true` 还允许可写 FCALL，并包含只读能力。重启 Proxy 生效。仅调用运维方已在后端部署的函数。Proxy 和 Dashboard 都不会自动安装、清理或同步函数库。
+
+```text
+FUNCTION LIST LIBRARYNAME inventory*
+FUNCTION STATS ON 127.0.0.1:6379
+FCALL_RO lookup 1 item:{25}
+FCALL reserve 2 item:{25} stock:{25} 3
+```
+
+- 调用格式为 `FCALL[_RO] function numkeys [key ...] [arg ...]`。函数名最多 1024 字节。所有声明键必须在同一迁移单元，数量为 0 时固定到槽 0。只走稳定主库，不向副本或镜像投递。迁移中、槽锁定或要求只读副本时返回 TRYAGAIN。函数内部的动态访问由函数提供者保证，不允许依赖未声明的跨单元键。
+- 按后端真实业务身份及 DB 执行。FCALL 会保守清除当前 DB 的本地热键缓存，FCALL_RO 由后端检查只读约束。可以使用 `@script`、`FCALL`、`FCALL_RO`、`FUNCTION|LIST`、`FUNCTION|STATS` 做动态管控。调用报错或断线不自动重试。扩容、恢复、切主后须重新核对函数部署，否则可能返回 Function not found。
+- `FUNCTION LIST [LIBRARYNAME pattern] [ON primary-addr]` 和 `FUNCTION STATS [ON primary-addr]` 仅接受当前持槽主库地址，超过 512 字节的地址或模式被拒绝。省略 ON 时，按稳定的完整拓扑去重主库，只有所查元数据一致才返回一份结果。列表比较库名、引擎和函数描述等公开字段，不能证明实现代码相同。STATS 比较各引擎的库数与函数数，展示采样时运行最久的一项，清空其中含其他请求参数的 command 数组。统计不是跨节点原子快照。
+- 查询共用 5 秒网络预算与 8 MiB 解码预算。元数据不一致时返回 TRYAGAIN，可使用 ON 逐台定位。拒绝 WITHCODE、LOAD、DUMP、RESTORE、DELETE、FLUSH、KILL 等操作。回滚时关闭两个开关并重启，已部署的库保持原状。
+
 ## Stream 命令
 
 Stream 支持是 proxy 的**受控路由子集**：命令属性写进 `pkg/proxy/mapper.go` 的 `opTable`（由 `registerStreamCommandOps` 注入 `streamCommandSpecs`），key 位置由 `pkg/proxy/stream_commands.go` 的 `resolveStreamRoute` 解析，`Router.handleRequestStream` 完成转发。它保证请求落到正确 slot，不承诺完整 Stream 语义，也不做 Stream emulation。

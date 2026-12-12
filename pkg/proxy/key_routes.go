@@ -42,6 +42,7 @@ var checkedCommands = map[string]checkedCommand{
 	"ZUNION": {keysFromCount, 0}, "ZDIFF": {keysFromCount, 0},
 	"LMPOP": {keysFromCount, FlagWrite}, "ZMPOP": {keysFromCount, FlagWrite},
 	"ZINTERSTORE": {keysWithDestination, FlagWrite}, "ZUNIONSTORE": {keysWithDestination, FlagWrite}, "ZDIFFSTORE": {keysWithDestination, FlagWrite},
+	"FCALL": {keysFromScript, FlagWrite | FlagNotAllow}, "FCALL_RO": {keysFromScript, FlagMasterOnly | FlagNotAllow},
 	"EVAL": {keysFromScript, FlagWrite}, "EVALSHA": {keysFromScript, FlagWrite},
 	"EVAL_RO": {keysFromScript, FlagMasterOnly}, "EVALSHA_RO": {keysFromScript, FlagMasterOnly},
 	"LCS": {keysPair, 0}, "LMOVE": {keysPair, FlagWrite}, "RPOPLPUSH": {keysPair, FlagWrite}, "SMOVE": {keysPair, FlagWrite},
@@ -71,10 +72,13 @@ func registerKeyRoutes(table map[string]OpInfo) {
 		mirrorDeniedOps = append(mirrorDeniedOps, name)
 	}
 	table["UNLINK"] = OpInfo{"UNLINK", FlagWrite}
-	// 共享后端连接不承载阻塞操作或复制屏障。函数库需另行管理分片覆盖。
+	table["FUNCTION"] = OpInfo{"FUNCTION", FlagNotAllow | FlagMasterOnly}
+	rawExcludedOps["FUNCTION"] = struct{}{}
+	reactorSlowOps["FUNCTION"] = struct{}{}
+	// 共享后端连接不承载复制屏障。
 	for _, n := range []string{
-		"WAITAOF", "FCALL", "FCALL_RO",
-		"CLUSTERSCAN", "REPLICAOF", "FAILOVER", "SWAPDB", "FUNCTION", "MODULE", "SENTINEL",
+		"WAITAOF",
+		"CLUSTERSCAN", "REPLICAOF", "FAILOVER", "SWAPDB", "MODULE", "SENTINEL",
 		"COMMANDLOG", "HOTKEYS", "SLOTSMGRTONE-ASYNC-DUMP", "SLOTSMGRTTAGONE-ASYNC-DUMP",
 		"SLOTSRESTORE-ASYNC-AUTH2", "SLOTSRESTORE-ASYNC-SELECT",
 	} {
@@ -186,6 +190,9 @@ func (d *Router) handleChecked(r *Request, spec checkedCommand) error {
 		}
 		r.Resp = d.crossSlot(r, keys.args)
 		return nil
+	}
+	if r.OpStr == "FCALL" || r.OpStr == "FCALL_RO" {
+		return d.callFunction(r, keys)
 	}
 	if spec.layout == keysFromScript {
 		// 保留无键脚本的既有路由，脚本写入仍保守清除整个 DB 缓存。

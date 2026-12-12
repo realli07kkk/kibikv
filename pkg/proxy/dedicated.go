@@ -168,7 +168,7 @@ func (d *Router) openDedicated(r *Request, addr string, slot int, version uint64
 		l.stop("failed")
 		return nil, redis.NewErrorf("ERR dedicated connection initialization failed")
 	}
-	if r.resp3 && (purpose == dedicatedTransaction || purpose == dedicatedBlocking) {
+	if r.resp3 && (purpose == dedicatedTransaction || purpose == dedicatedBlocking || purpose == dedicatedFunctions) {
 		if err := negotiateRESP3(w.enc, w.dec); err != nil {
 			l.stop("failed")
 			return nil, redis.NewErrorf("ERR dedicated RESP3 negotiation failed")

@@ -60,6 +60,12 @@ client_extensions_enabled = false
 client_kill_enabled = false
 session_admin_kill_enabled = false
 
+# 允许在稳定主库调用 FCALL_RO 和查看 FUNCTION LIST / STATS，不安装函数库。
+function_read_enabled = false
+
+# 额外允许在稳定主库显式调用 FCALL，包含只读调用和函数元数据查询。
+function_call_enabled = false
+
 # 启用 HELLO 2/3 协商，默认入站和共享连接继续使用 RESP2。
 resp3_enabled = false
 
@@ -426,6 +432,10 @@ type Config struct {
 	TransactionsEnabled bool `toml:"transactions_enabled" json:"transactions_enabled"`
 
 	RESP3Enabled bool `toml:"resp3_enabled" json:"resp3_enabled"`
+
+	FunctionCallEnabled bool `toml:"function_call_enabled" json:"function_call_enabled"`
+
+	FunctionReadEnabled bool `toml:"function_read_enabled" json:"function_read_enabled"`
 
 	SessionAuthBruteforceAdmin        bool              `toml:"session_auth_bruteforce_admin" json:"session_auth_bruteforce_admin"`
 	SessionAuthBruteforceEnabled      bool              `toml:"session_auth_bruteforce_enabled" json:"session_auth_bruteforce_enabled"`

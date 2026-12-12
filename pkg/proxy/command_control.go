@@ -38,6 +38,7 @@ var controlledSubs = map[string][]string{
 	"CLUSTER":  {"NODES", "SLOTS", "INFO", "KEYSLOT", "SHARDS"},
 	"SENTINEL": {"GET-MASTER-ADDR-BY-NAME"},
 	"SCRIPT":   {"LOAD", "EXISTS"},
+	"FUNCTION": {"LIST", "STATS"},
 	"XGROUP":   {"CREATE", "CREATECONSUMER", "DELCONSUMER", "DESTROY", "SETID"},
 	"XINFO":    {"STREAM", "GROUPS", "CONSUMERS"},
 	"MEMORY":   {"USAGE", "STATS", "DOCTOR", "HELP"},
@@ -165,7 +166,7 @@ func (c *commandRule) selected(r *Request) bool {
 	if !known && c.names["@UNKNOWN"] {
 		return true
 	}
-	if c.names["@SCRIPT"] && (op == "SCRIPT" || checkedCommands[op].layout == keysFromScript) {
+	if c.names["@SCRIPT"] && (op == "SCRIPT" || op == "FUNCTION" || checkedCommands[op].layout == keysFromScript) {
 		return true
 	}
 	for _, sub := range c.subs[op] {
