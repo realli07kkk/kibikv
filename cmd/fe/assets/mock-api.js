@@ -1,7 +1,7 @@
 'use strict';
 
 dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeout, $window) {
-    var products = ['codis-demo', 'codis-order', 'codis-cache'];
+    var products = ['kibikv-demo', 'kibikv-order', 'kibikv-cache'];
     var params = new URLSearchParams($window.location.search || '');
     var scenario = params.get('scenario') || 'normal';
     var clusters = {};
@@ -145,8 +145,8 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             group_id: group.id,
             server_addr: group.servers[0].server,
             truncate_ts: Math.floor(Date.now() / 1000) - 3600,
-            aof_dir: '/var/lib/codis/' + state.product + '/appendonlydir',
-            aof_manifest: '/var/lib/codis/' + state.product + '/appendonlydir/appendonly.aof.manifest',
+            aof_dir: '/var/lib/kibikv/' + state.product + '/appendonlydir',
+            aof_manifest: '/var/lib/kibikv/' + state.product + '/appendonlydir/appendonly.aof.manifest',
             last_segment_file: 'appendonly.aof.2.incr.aof',
             state: failed ? 'failed' : 'succeeded',
             steps: steps,
@@ -198,7 +198,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                 proxy_addr: host + ':' + (11000 + i),
                 product_name: product,
                 pid: 4200 + i,
-                hostname: 'codis-proxy-' + (i + 1),
+                hostname: 'kibikv-proxy-' + (i + 1),
                 datacenter: i % 2 ? 'az-b' : 'az-a'
             });
             state.proxyMetrics[token] = {
@@ -344,12 +344,12 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             },
             config: {
                 product_name: state.product,
-                coordinator_name: 'filesystem',
-                coordinator_addr: '/tmp/codis-' + state.product,
+                coordinator_name: 'etcd',
+                coordinator_addr: 'http://127.0.0.1:2379',
                 migration_method: 'semi-async',
                 migration_parallel_slots: 4,
                 pitr_enabled: true,
-                rdb_analysis_workspace: '/tmp/codis-rdb-analysis'
+                rdb_analysis_workspace: '/tmp/kibikv-rdb-analysis'
             },
             stats: buildStats(state)
         };
@@ -514,7 +514,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             proxy_addr: address,
             product_name: state.product,
             pid: 5000 + sequence,
-            hostname: 'codis-proxy-' + sequence,
+            hostname: 'kibikv-proxy-' + sequence,
             datacenter: 'az-a'
         });
         state.proxyIssues[token] = 'pending';
@@ -1224,8 +1224,8 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             group_id: found.group.id,
             server_addr: data.server_addr,
             truncate_ts: truncateTs,
-            aof_dir: '/var/lib/codis/' + state.product + '/appendonlydir',
-            aof_manifest: '/var/lib/codis/' + state.product + '/appendonlydir/appendonly.aof.manifest',
+            aof_dir: '/var/lib/kibikv/' + state.product + '/appendonlydir',
+            aof_manifest: '/var/lib/kibikv/' + state.product + '/appendonlydir/appendonly.aof.manifest',
             last_segment_file: 'appendonly.aof.3.incr.aof',
             last_segment_ts_range: {min: truncateTs, max: truncateTs + 60},
             snapshot_dir: '',
@@ -1343,9 +1343,9 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
     function migrationConsoleLog(job) {
         if (!job._consoleLog) {
             job._consoleLog = [
-                '2026-11-23 19:00:00.010 INFO  codis-shake worker started, job_id=' + job.id,
+                '2026-11-23 19:00:00.010 INFO  kibikv-shake worker started, job_id=' + job.id,
                 '2026-11-23 19:00:00.015 INFO  config loaded from ' + (job.dir || '') + '/spec.json',
-                '2026-11-23 19:00:00.210 INFO  redis-shake v3.1.0 starting, stdout/stderr captured to console.log',
+                '2026-11-23 19:00:00.210 INFO  redis-shake v4.8.0 starting, stdout/stderr captured to console.log',
                 '2026-11-23 19:00:00.480 WARN  shake.log not created yet, waiting for the worker'
             ].join('\n') + '\n';
         }
@@ -1358,7 +1358,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         var target = job.target && job.target.shards && job.target.shards.length ?
             (job.target.shards.length + ' shards') : (job.target && job.target.address ? job.target.address : 'unknown');
         var lines = [
-            '2026-11-23 19:00:01.120 INFO  redis-shake v3.1.0 starting',
+            '2026-11-23 19:00:01.120 INFO  redis-shake v4.8.0 starting',
             '2026-11-23 19:00:01.140 INFO  job_id=' + job.id + ' mode=' + job.mode + ' name=' + job.name,
             '2026-11-23 19:00:01.980 INFO  [reader] connect ' + source,
             '2026-11-23 19:00:02.120 INFO  [writer] connect ' + target,
@@ -1384,7 +1384,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
 
         jobs.push({
             id: prefix + '001',
-            name: '订单 Redis → Codis 集群',
+            name: '订单 Redis → KibiKV 集群',
             mode: 'sync',
             source: migrationEndpoint('standalone', '10.0.20.1:6379'),
             target: staticEndpoint,
@@ -1428,8 +1428,8 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             updated_at: created(0),
             error: '',
             exit_code: 0,
-            dir: '/tmp/codis-data-migration/jobs/' + prefix + '001',
-            log_file: '/tmp/codis-data-migration/jobs/' + prefix + '001/shake.log',
+            dir: '/tmp/kibikv-data-migration/jobs/' + prefix + '001',
+            log_file: '/tmp/kibikv-data-migration/jobs/' + prefix + '001/shake.log',
             console_tail: '',
             _phase: 0
         });
@@ -1477,15 +1477,15 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             updated_at: created(30),
             error: '',
             exit_code: 0,
-            dir: '/tmp/codis-data-migration/jobs/' + prefix + '002',
-            log_file: '/tmp/codis-data-migration/jobs/' + prefix + '002/shake.log',
+            dir: '/tmp/kibikv-data-migration/jobs/' + prefix + '002',
+            log_file: '/tmp/kibikv-data-migration/jobs/' + prefix + '002/shake.log',
             console_tail: '',
             _phase: 0
         });
 
         jobs.push({
             id: prefix + '003',
-            name: '缓存集群 → Codis',
+            name: '缓存集群 → KibiKV',
             mode: 'sync',
             source: migrationEndpoint('cluster', '10.0.40.0:6379'),
             target: staticEndpoint,
@@ -1524,8 +1524,8 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             updated_at: created(120),
             error: 'receive reply failed. cmd=[RESTORE ...], error=[BUSYKEY Target key name already exists.]',
             exit_code: 1,
-            dir: '/tmp/codis-data-migration/jobs/' + prefix + '003',
-            log_file: '/tmp/codis-data-migration/jobs/' + prefix + '003/shake.log',
+            dir: '/tmp/kibikv-data-migration/jobs/' + prefix + '003',
+            log_file: '/tmp/kibikv-data-migration/jobs/' + prefix + '003/shake.log',
             console_tail: '2026-11-23 19:12:44.918 ERROR [writer] receive reply failed. cmd=[RESTORE "order:864210:state" 0 "..."] error=[BUSYKEY Target key name already exists.]\n' +
                 'panic: restore pipeline aborted\n\n' +
                 'goroutine 1 [running]:\n' +
@@ -1575,8 +1575,8 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             updated_at: created(360),
             error: '',
             exit_code: 0,
-            dir: '/tmp/codis-data-migration/jobs/' + prefix + '004',
-            log_file: '/tmp/codis-data-migration/jobs/' + prefix + '004/shake.log',
+            dir: '/tmp/kibikv-data-migration/jobs/' + prefix + '004',
+            log_file: '/tmp/kibikv-data-migration/jobs/' + prefix + '004/shake.log',
             console_tail: '',
             _phase: 0
         });
@@ -1719,7 +1719,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                 fail(800, label + '的 codis_scope 必须是 current 或 manual');
             }
             if (!Array.isArray(endpoint.shards) || !endpoint.shards.length) {
-                fail(800, label + '需要填写至少一个 Codis 分片');
+                fail(800, label + '需要填写至少一个 KibiKV 分片');
             }
             var seen = {};
             var shards = endpoint.shards.map(function (shard, index) {
@@ -1757,7 +1757,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             return;
         }
         if (endpoint.kind !== 'standalone' && endpoint.kind !== 'cluster') {
-            fail(800, label + '类型必须是 standalone、cluster 或 codis');
+            fail(800, label + '请选择单机、Redis Cluster 或 KibiKV 集群');
         }
         if (!String(endpoint.address || '').trim()) {
             fail(800, label + '地址不能为空');
@@ -1772,7 +1772,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             var scope = endpoint.codis_scope || 'current';
             if (scope === 'current') {
                 if (endpoint.expected_groups && !angular.equals(endpoint.expected_groups, migrationTopology(state).groups)) {
-                    fail(800, 'Codis 拓扑已变化，请重新确认');
+                    fail(800, 'KibiKV 拓扑已变化，请重新确认');
                 }
                 return migrationStaticEndpoint(state);
             }
@@ -1876,9 +1876,9 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             updated_at: now,
             error: '',
             exit_code: 0,
-            dir: '/tmp/codis-data-migration/jobs/' + id,
-            log_file: '/tmp/codis-data-migration/jobs/' + id + '/shake.log',
-            console_file: '/tmp/codis-data-migration/jobs/' + id + '/console.log',
+            dir: '/tmp/kibikv-data-migration/jobs/' + id,
+            log_file: '/tmp/kibikv-data-migration/jobs/' + id + '/shake.log',
+            console_file: '/tmp/kibikv-data-migration/jobs/' + id + '/console.log',
             console_tail: '',
             _phase: -1,
             // 新建任务模拟 shake.log 尚未落盘，前几次日志请求由 console.log 兜底。
@@ -2014,7 +2014,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             const files=groups.map(g=>({group:g.id,format:'VALKEY081',crc:true,sha256:'f'.repeat(64),keys:39123,size:1048576,
                 collected_at:now,snapshot_at:now-g.id*60,off_slot:0,uploaded:create||g.id!==2,upload_error:!create&&g.id===2?'S3 upload failed':''}));
             state.archives.unshift({id,revision:1,state:create?'done':'failed',operation:'collect',scheduled:!create,created_at:now,updated_at:now,groups:files.length,collected:files.length,
-                uploaded:files.filter(f=>f.uploaded).length,bytes:files.length*1048576,skew_seconds:120,s3:true,manifest:create,location:'s3://codis-test/demo/'+id+'/',
+                uploaded:files.filter(f=>f.uploaded).length,bytes:files.length*1048576,skew_seconds:120,s3:true,manifest:create,location:'s3://kibikv-test/demo/'+id+'/',
                 error:create?'':'S3 upload failed',files,issues:create?['skew']:['skew','s3_incomplete'],topology:{groups,slots:Array.from({length:1024},(_,i)=>i%3+1)}});
         }
         return {enabled:true,available:true,interval_seconds:86400,next_at:now+3600,stale_after:129600,retention_days:7,source:'remote',s3:true,

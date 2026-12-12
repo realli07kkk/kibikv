@@ -146,9 +146,15 @@ func TestConsoleManagedFEWithDashboard(t *testing.T) {
 		}
 		return out, string(data)
 	}
-	if _, body := req(nil, "GET", "/", "", 200); !strings.Contains(body, "登录运维控制台") {
+	if _, body := req(nil, "GET", "/", "", 200); !strings.Contains(body, "登录运维控制台") || !strings.Contains(body, "KibiKV Console") || !strings.Contains(body, loginLogo) {
 		t.Fatal(body)
 	}
+	if _, body := req(nil, "GET", "/favicon.ico", "", 200); body != string(loginFavicon) || !strings.HasPrefix(body, "\x00\x00\x01\x00\x03\x00") {
+		t.Fatal("login favicon")
+	}
+	req(nil, "GET", "/brand/wordmark.svg", "", 401)
+	req(nil, "GET", "/shell.js", "", 401)
+	req(nil, "GET", "/favicon.ico/other", "", 401)
 	req(nil, "GET", "/list", "", 401)
 	r, _ := http.NewRequest("POST", fe.URL+"/console/login", nil)
 	r.Header.Set("Origin", "https://different.invalid")

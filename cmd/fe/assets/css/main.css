@@ -1,4 +1,4 @@
-/* Codis Console design system — restrained, dense and operational. */
+/* KibiKV Console design system — restrained, dense and operational. */
 :root {
     --primary: #5664FF;
     --primary-strong: #4856E8;
@@ -369,60 +369,43 @@ sparkline {
 }
 
 .brand-mark {
-    position: relative;
-    display: flex;
-    width: 28px;
-    height: 28px;
-    flex: 0 0 28px;
-    align-items: flex-end;
-    justify-content: center;
-    gap: 3px;
-    padding: 5px;
-    border-radius: 8px;
-    background: var(--primary);
-    box-shadow: 0 4px 10px rgba(86, 100, 255, 0.2);
-}
-
-.brand-mark span {
     display: block;
-    width: 3px;
-    border-radius: 2px;
-    background: #FFFFFF;
-}
-
-.brand-mark span:nth-child(1) {
-    height: 8px;
-    opacity: 0.72;
-}
-
-.brand-mark span:nth-child(2) {
-    height: 16px;
-}
-
-.brand-mark span:nth-child(3) {
-    height: 12px;
-    opacity: 0.86;
+    flex: 0 0 34px;
+    width: 34px;
+    height: 34px;
 }
 
 .brand-copy {
     display: flex;
-    min-width: 0;
     flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
     line-height: 1;
 }
 
-.brand-copy strong {
-    font-size: 18px;
-    font-weight: 650;
-    letter-spacing: -0.35px;
+.brand-copy img {
+    display: block;
+    width: 78px;
+    height: auto;
 }
 
 .brand-copy small {
-    margin-top: 5px;
+    margin: 2px 0 0 1px;
     color: var(--text-tertiary);
-    font-size: 8px;
-    font-weight: 600;
-    letter-spacing: 2.1px;
+    font-size: 9px;
+    font-weight: 650;
+    text-transform: uppercase;
+    letter-spacing: 2.25px;
+}
+
+.help-brand {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 20px;
+    padding-bottom: 24px;
+    color: var(--text-tertiary);
+    font-size: 13px;
 }
 
 .top-navigation {
@@ -3351,26 +3334,26 @@ textarea.form-control {
     .batch-bar, .batch-bar__actions { flex-wrap: wrap; }
 
     /* 表头保留全选和排序，每一行将操作单独放在末尾。 */
-    codis-data-table .data-table { display: block; min-width: 0; }
-    codis-data-table .data-table thead, codis-data-table .data-table tbody { display: block; }
-    codis-data-table .data-table thead tr { display: flex; overflow-x: auto; }
-    codis-data-table .data-table thead th { flex-shrink: 0; width: auto !important; }
-    codis-data-table .data-table thead th:not(:has(button, input)) { display: none; }
-    codis-data-table .data-table tbody tr {
+    kibikv-data-table .data-table { display: block; min-width: 0; }
+    kibikv-data-table .data-table thead, kibikv-data-table .data-table tbody { display: block; }
+    kibikv-data-table .data-table thead tr { display: flex; overflow-x: auto; }
+    kibikv-data-table .data-table thead th { flex-shrink: 0; width: auto !important; }
+    kibikv-data-table .data-table thead th:not(:has(button, input)) { display: none; }
+    kibikv-data-table .data-table tbody tr {
         display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 8px;
         border-bottom: 1px solid var(--border-strong);
     }
-    codis-data-table .data-table tbody td {
+    kibikv-data-table .data-table tbody td {
         display: block; height: auto; padding: 5px; text-align: left; border: 0;
     }
-    codis-data-table .data-table tbody td:not(.is-actions)::before {
+    kibikv-data-table .data-table tbody td:not(.is-actions)::before {
         content: attr(data-label); display: block; font-size: 11px; color: var(--text-tertiary);
     }
-    codis-data-table .data-table tbody td.is-actions,
-    codis-data-table .data-table tbody td:is([data-key="phaseDisplay"], [data-key="errorDisplay"]) { grid-column: 1 / -1; }
-    codis-data-table .table-actions { justify-content: flex-start; }
-    codis-data-table .table-action { min-height: 38px; min-width: 36px; }
-    codis-data-table :is(.table-link span, .table-text, .table-date) { white-space: normal; overflow-wrap: anywhere; }
+    kibikv-data-table .data-table tbody td.is-actions,
+    kibikv-data-table .data-table tbody td:is([data-key="phaseDisplay"], [data-key="errorDisplay"]) { grid-column: 1 / -1; }
+    kibikv-data-table .table-actions { justify-content: flex-start; }
+    kibikv-data-table .table-action { min-height: 38px; min-width: 36px; }
+    kibikv-data-table :is(.table-link span, .table-text, .table-date) { white-space: normal; overflow-wrap: anywhere; }
 }
 @media (max-width: 380px) {
     .app-frame .topbar-actions > button[title="帮助与快捷键"] { display: none; }
@@ -3385,11 +3368,11 @@ textarea.form-control {
     .workspace .data-table td, .workspace .data-table th { padding-inline: 9px; }
 }
 @media (min-width: 721px) and (max-width: 1180px) {
-    codis-data-table .data-table { min-width: 610px; }
-    codis-data-table .data-table th:not(.is-actions, .table-select-cell) { width: auto !important; }
-    codis-data-table .data-table th.is-actions { width: 175px !important; }
-    codis-data-table .table-action ui-icon:has(+ span) { display: none; }
-    codis-data-table .table-cell .table-link span, codis-data-table .table-cell .table-text {
+    kibikv-data-table .data-table { min-width: 610px; }
+    kibikv-data-table .data-table th:not(.is-actions, .table-select-cell) { width: auto !important; }
+    kibikv-data-table .data-table th.is-actions { width: 175px !important; }
+    kibikv-data-table .table-action ui-icon:has(+ span) { display: none; }
+    kibikv-data-table .table-cell .table-link span, kibikv-data-table .table-cell .table-text {
         white-space: normal; overflow-wrap: anywhere;
     }
 }
@@ -3433,9 +3416,9 @@ textarea.form-control {
     .workspace :is(.migration-page, .recovery-page) .page-header-row { min-height: auto; margin-bottom: 10px; gap: 8px; }
     .workspace :is(.migration-page, .recovery-page) .page-header-copy p { margin: 3px 0; }
     .workspace :is(.migration-page, .recovery-page) .panel[aria-label$="摘要"] > .form-hint { display: none; }
-    codis-data-table td[data-key="server_addr"] { grid-column: 1 / -1; }
-    codis-data-table .data-table tbody tr td.table-select-cell { width: auto; display: flex; align-items: center; gap: 6px; }
-    codis-data-table .data-table tbody tr td.table-select-cell::after { content: '选择'; font-size: 12px; }
+    kibikv-data-table td[data-key="server_addr"] { grid-column: 1 / -1; }
+    kibikv-data-table .data-table tbody tr td.table-select-cell { width: auto; display: flex; align-items: center; gap: 6px; }
+    kibikv-data-table .data-table tbody tr td.table-select-cell::after { content: '选择'; font-size: 12px; }
 }
 
 @media (min-width: 721px) {

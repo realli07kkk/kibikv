@@ -152,7 +152,7 @@ dashboard.component('auditPanel', {
             const url=win.URL.createObjectURL(new Blob([rows],{type:'application/x-ndjson'}));
             const a=win.document.createElement('a');
             a.href=url;
-            a.download='codis-audit.jsonl';
+            a.download='kibikv-audit.jsonl';
             a.click();
             win.setTimeout(()=>win.URL.revokeObjectURL(url),1000);
         };

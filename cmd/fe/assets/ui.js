@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Shared UI primitives for the Codis console. All dynamic copy is rendered by
+ * Shared UI primitives for the KibiKV console. All dynamic copy is rendered by
  * AngularJS interpolation; only the closed, locally-defined SVG icon set is
  * marked as trusted markup.
  */
@@ -349,7 +349,7 @@
         }]
     });
 
-    dashboard.component('codisDataTable', {
+    dashboard.component('kibikvDataTable', {
         bindings: {
             rows: '<',
             columns: '<',

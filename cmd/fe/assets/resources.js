@@ -306,13 +306,13 @@
                         </div>
                     </div>
 
-                    <codis-data-table ng-if="$ctrl.filteredRows.length || $ctrl.tableError()"
+                    <kibikv-data-table ng-if="$ctrl.filteredRows.length || $ctrl.tableError()"
                         rows="$ctrl.filteredRows" columns="$ctrl.columns" loading="false" error="$ctrl.tableError()"
                         selected="$ctrl.selected" page="$ctrl.page" page-size="$ctrl.pageSize"
                         sort-key="$ctrl.sortKey" sort-direction="$ctrl.sortDirection" selectable="true"
                         row-key="id" empty-title="暂无资源" empty-description="当前没有可显示的资源。"
                         on-retry="$ctrl.retry()" on-open="$ctrl.openDetail(row)"
-                        on-row-action="$ctrl.rowAction(row, action)"></codis-data-table>
+                        on-row-action="$ctrl.rowAction(row, action)"></kibikv-data-table>
                     <empty-state ng-if="!$ctrl.tableError() && !$ctrl.rows.length" icon="database"
                         title="{{$ctrl.emptyTitle}}" description="{{$ctrl.emptyDescription}}"
                         action-label="{{$ctrl.createLabel}}" on-action="$ctrl.openForm('create')"></empty-state>
@@ -436,7 +436,7 @@
         function (Api, Router, ClusterStore, Preferences, ResourceActions, Format, Toast) {
             var configs = {
                 proxy: {
-                    title: 'Proxy 实例', description: '管理 Codis Proxy 生命周期、连接与请求指标。', createLabel: '创建 Proxy',
+                    title: 'Proxy 实例', description: '管理 KibiKV Proxy 生命周期、连接与请求指标。', createLabel: '创建 Proxy',
                     searchPlaceholder: '搜索 Token、Proxy 地址或数据中心', emptyTitle: '还没有 Proxy 实例',
                     emptyDescription: '创建 Proxy 后可在这里检查连接、QPS 与运行状态。', detailPage: 'proxy-detail', collection: 'proxies'
                 },

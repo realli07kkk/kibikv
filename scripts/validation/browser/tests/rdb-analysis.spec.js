@@ -1,5 +1,7 @@
 'use strict';
 
+const brandEnv = require('../env');
+
 const { test, expect } = require('@playwright/test');
 const {
   SERVER_ONLY_SKIP,
@@ -19,8 +21,8 @@ test.setTimeout(180 * 1000);
 
 const TERMINAL = ['done', 'error', 'canceled'];
 const SEED_KEYS = [
-  'codis-browser-validation:rdb-seed:1',
-  'codis-browser-validation:rdb-seed:2',
+  'kibikv-browser-validation:rdb-seed:1',
+  'kibikv-browser-validation:rdb-seed:2',
 ];
 
 let ctx;
@@ -75,7 +77,7 @@ function clearSeedKeys() {
 }
 
 function saveDefaultRdb() {
-  if (process.env.CODIS_RDB_FILE) {
+  if (brandEnv('RDB_FILE')) {
     // An explicit fixture is authoritative; never overwrite it.
     return;
   }
@@ -181,7 +183,7 @@ test('RDB analysis: uploads an RDB file, reports objects/file size > 0 and clear
   test.skip(ctx.remote, SERVER_ONLY_SKIP);
   test.skip(
     !ctx.rdbFile,
-    'no RDB file: CODIS_RDB_FILE is unset, the master RDB is unreadable and fixtures/sample.rdb is missing'
+    'no RDB file: KIBIKV_RDB_FILE is unset, the master RDB is unreadable and fixtures/sample.rdb is missing'
   );
 
   seedLiveKeys();

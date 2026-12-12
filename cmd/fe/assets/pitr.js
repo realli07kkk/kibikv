@@ -86,14 +86,14 @@ dashboard.component('recoveryPage', {
                         <div><strong>任务操作未完成</strong><p>{{$ctrl.operationError}}</p></div>
                     </div>
 
-                    <codis-data-table ng-if="$ctrl.filteredRows.length"
+                    <kibikv-data-table ng-if="$ctrl.filteredRows.length"
                         rows="$ctrl.filteredRows" columns="$ctrl.columns" loading="false" error=""
                         selected="$ctrl.selected" page="$ctrl.page" page-size="$ctrl.pageSize"
                         sort-key="$ctrl.sortKey" sort-direction="$ctrl.sortDirection"
                         selectable="false" row-key="id" empty-title="暂无 PITR 任务"
                         empty-description="当前集群还没有数据闪回任务。"
                         on-retry="$ctrl.retry()" on-open="$ctrl.openDetail(row)"
-                        on-row-action="$ctrl.rowAction(row, action)"></codis-data-table>
+                        on-row-action="$ctrl.rowAction(row, action)"></kibikv-data-table>
 
                     <empty-state ng-if="!$ctrl.jobs.length" icon="history" title="还没有数据闪回任务"
                         description="新建任务前，请确认目标为当前集群的 Group Master，并准备好外部进程恢复机制。"

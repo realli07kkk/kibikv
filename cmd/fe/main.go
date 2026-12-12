@@ -176,7 +176,8 @@ func main() {
 	if err != nil {
 		log.PanicError(err, "load dashboard TLS configuration")
 	}
-	for _, key := range []string{cfg.TLSKey.Value, os.Getenv(tlsconfig.DashboardKeyEnv)} {
+	// 即使两个环境变量均已设置，静态目录也不能包含任一私钥。
+	for _, key := range []string{cfg.TLSKey.Value, os.Getenv(tlsconfig.DashboardTLSKeyEnv), os.Getenv(tlsconfig.DashboardKeyEnv)} {
 		if key != "" {
 			if err := checkPrivateAssets(assets, key); err != nil {
 				log.PanicError(err, "check private key path")

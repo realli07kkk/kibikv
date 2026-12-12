@@ -269,9 +269,9 @@
     dashboard.factory('ResourceDetailFactory', ['Api', 'Router', 'ClusterStore', 'Preferences', 'ResourceActions', 'Activity', 'Format', 'Toast', 'VisibleTimeout',
         function (Api, Router, ClusterStore, Preferences, ResourceActions, Activity, Format, Toast, visibleTimeout) {
             var configs = {
-                proxy: {listPage: 'proxies', listTitle: 'Proxy 列表', kindLabel: 'Codis Proxy', collection: 'proxies'},
-                group: {listPage: 'groups', listTitle: 'Group 列表', kindLabel: 'Codis Group', collection: 'groups'},
-                sentinel: {listPage: 'sentinels', listTitle: 'Sentinel 列表', kindLabel: 'Codis Sentinel', collection: 'sentinels'}
+                proxy: {listPage: 'proxies', listTitle: 'Proxy 列表', kindLabel: 'KibiKV Proxy', collection: 'proxies'},
+                group: {listPage: 'groups', listTitle: 'Group 列表', kindLabel: 'KibiKV Group', collection: 'groups'},
+                sentinel: {listPage: 'sentinels', listTitle: 'Sentinel 列表', kindLabel: 'Valkey Sentinel', collection: 'sentinels'}
             };
 
             return function (ctrl, kind, $scope) {

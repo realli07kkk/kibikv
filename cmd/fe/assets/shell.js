@@ -4,9 +4,9 @@ dashboard.component('appShell', {
     template: `
         <div class="app-frame" ng-class="{'sidebar-is-collapsed': $ctrl.collapsed}" ng-cloak>
             <header class="topbar">
-                <button class="brand" type="button" ng-click="$ctrl.goHome()" aria-label="Codis Console 总览">
-                    <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
-                    <span class="brand-copy"><strong>Codis</strong><small>CONSOLE</small></span>
+                <button class="brand" type="button" ng-click="$ctrl.goHome()" aria-label="KibiKV Console 总览">
+                    <img class="brand-mark" src="brand/icon.svg" width="34" height="34" alt="">
+                    <span class="brand-copy"><img src="brand/wordmark.svg" width="78" height="24" alt="KibiKV"><small>Console</small></span>
                 </button>
                 <nav class="top-navigation" aria-label="主要业务模块">
                     <button type="button" ng-repeat="item in $ctrl.topNavigation" ng-if="$ctrl.topVisible(item)" aria-label="{{item.label}}"
@@ -28,12 +28,12 @@ dashboard.component('appShell', {
                     <div class="user-menu-wrap">
                         <button class="user-menu-trigger" type="button" ng-click="$ctrl.userMenuOpen = !$ctrl.userMenuOpen"
                             aria-label="用户菜单" aria-haspopup="menu" ng-attr-aria-expanded="{{$ctrl.userMenuOpen}}">
-                            <span class="avatar" aria-hidden="true">CO</span>
-                            <span class="user-name">{{$ctrl.account.name || 'Codis Operator'}}</span>
+                            <span class="avatar" aria-hidden="true">KV</span>
+                            <span class="user-name">{{$ctrl.account.name || 'KibiKV Operator'}}</span>
                             <ui-icon name="chevron-down" size="14"></ui-icon>
                         </button>
                         <div class="user-popover" ng-if="$ctrl.userMenuOpen" role="menu">
-                            <div class="user-popover-heading"><strong>{{$ctrl.account.name || 'Codis Operator'}}</strong><span>{{$ctrl.account ? $ctrl.roles[$ctrl.role()] : '集群运维管理员'}}</span></div>
+                            <div class="user-popover-heading"><strong>{{$ctrl.account.name || 'KibiKV Operator'}}</strong><span>{{$ctrl.account ? $ctrl.roles[$ctrl.role()] : '集群运维管理员'}}</span></div>
                             <div class="user-popover-row"><span>运行模式</span><b>{{$ctrl.mock ? '本地 Mock' : 'Dashboard API'}}</b></div>
                             <button type="button" role="menuitem" ng-if="$ctrl.globalAdmin" ng-click="$ctrl.usersOpen=true; $ctrl.userMenuOpen=false">管理账号与授权</button>
                             <button type="button" role="menuitem" ng-if="$ctrl.account" ng-click="$ctrl.logout()">退出登录</button>
@@ -45,13 +45,13 @@ dashboard.component('appShell', {
                 </div>
             </header>
 
-            <aside class="sidebar" aria-label="集群导航">
+            <aside class="sidebar" aria-label="KibiKV 集群导航">
                 <div class="product-picker" ng-class="{'is-compact': $ctrl.collapsed}">
                     <label for="product-select">当前集群</label>
                     <div class="product-select-wrap">
                         <span class="product-dot" aria-hidden="true"></span>
                         <select id="product-select" ng-model="$ctrl.chosenProduct" ng-change="$ctrl.selectProduct($ctrl.chosenProduct)"
-                            ng-options="product as product for product in $ctrl.products" ng-disabled="$ctrl.loadingProducts" title="切换 Codis 集群">
+                            ng-options="product as product for product in $ctrl.products" ng-disabled="$ctrl.loadingProducts" title="切换 KibiKV 集群">
                             <option value="" disabled>选择集群</option>
                         </select>
                         <ui-icon name="chevron-down" size="14"></ui-icon>
@@ -90,7 +90,7 @@ dashboard.component('appShell', {
                 <empty-state ng-if="!$ctrl.loadingProducts && $ctrl.productsError" icon="alert" title="无法获取集群列表"
                     description="{{$ctrl.productsError}}" action-label="重新加载" on-action="$ctrl.loadProducts()"></empty-state>
                 <empty-state ng-if="!$ctrl.loadingProducts && !$ctrl.productsError && !$ctrl.products.length" icon="database" title="还没有可管理的集群"
-                    description="请先在 codis-fe 的 dashboard-list 或 Coordinator 中注册 Dashboard。" action-label="刷新集群列表" on-action="$ctrl.loadProducts()"></empty-state>
+                    description="请先在 kibikv-fe 的 dashboard-list 或 Coordinator 中注册 Dashboard。" action-label="刷新集群列表" on-action="$ctrl.loadProducts()"></empty-state>
                 <empty-state ng-if="!$ctrl.loadingProducts && $ctrl.products.length && $ctrl.invalidProduct" icon="alert" title="集群不存在或已移除"
                     description="当前链接中的集群不在可用列表中，请重新选择集群。" action-label="刷新集群列表" on-action="$ctrl.loadProducts()"></empty-state>
 
@@ -114,13 +114,14 @@ dashboard.component('appShell', {
                 </div>
             </main>
 
-            <resource-drawer ng-if="$ctrl.globalAdmin" open="$ctrl.usersOpen" title="'管理账号与授权'" subtitle="'Codis Console · 全局管理'"
+            <resource-drawer ng-if="$ctrl.globalAdmin" open="$ctrl.usersOpen" title="'管理账号与授权'" subtitle="'KibiKV Console · 全局管理'"
                 show-submit="false" width="800" on-close="$ctrl.usersOpen=false">
                 <console-accounts ng-if="$ctrl.usersOpen" products="$ctrl.products"></console-accounts>
             </resource-drawer>
-            <resource-drawer open="$ctrl.helpOpen" title="'控制台使用指南'" subtitle="'Codis Console · 运维工作台'"
+            <resource-drawer open="$ctrl.helpOpen" title="'控制台使用指南'" subtitle="'KibiKV Console · 运维工作台'"
                 show-submit="false" width="640" on-close="$ctrl.helpOpen = false">
                 <div class="help-content">
+                    <div class="help-brand" role="group" aria-label="关于 KibiKV"><img src="brand/logo-light.svg" alt="KibiKV" width="140" height="32"><span>1024 Slots. One Logical Database.</span></div>
                     <section><span class="help-index">01</span><div><h3>从异常定位到资源详情</h3><p>总览页会汇总 Proxy、Redis Server 与 Sentinel 异常。点击异常项或资源名称即可进入详情，查看趋势、配置和本地操作记录。</p></div></section>
                     <section><span class="help-index">02</span><div><h3>保留你的工作上下文</h3><p>筛选、分页、侧栏状态和监控布局会保存在当前浏览器。抽屉编辑不会触发路由跳转，也不会打断列表滚动位置。</p></div></section>
                     <section><span class="help-index">03</span><div><h3>安全的危险操作</h3><p>删除、Promote、重平衡和 PITR 等操作均需二次确认。Rebalance 始终先生成预览，再由你确认执行。</p></div></section>

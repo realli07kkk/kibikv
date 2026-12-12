@@ -7,7 +7,7 @@ dashboard.component('migrationPage', {
     template: `
         <div class="migration-page">
             <page-header title="数据迁移"
-                description="在 Redis、Redis Cluster 与 Codis 之间迁移数据，跟踪任务进度与日志。">
+                description="在 Redis、Redis Cluster 与 KibiKV 之间迁移数据，跟踪任务进度与日志。">
                 <button type="button" class="button button-primary" ng-click="$ctrl.newTask()"
                     ng-disabled="$ctrl.submitting || $ctrl.actionSubmitting || $ctrl.confirming || $ctrl.featureDisabled">
                     <ui-icon name="plus" size="16"></ui-icon>
@@ -98,17 +98,17 @@ dashboard.component('migrationPage', {
                         <div><strong>任务操作未完成</strong><p>{{$ctrl.operationError}}</p></div>
                     </div>
 
-                    <codis-data-table ng-if="$ctrl.filteredRows.length"
+                    <kibikv-data-table ng-if="$ctrl.filteredRows.length"
                         rows="$ctrl.filteredRows" columns="$ctrl.columns" loading="false" error=""
                         selected="$ctrl.selected" page="$ctrl.page" page-size="$ctrl.pageSize"
                         sort-key="$ctrl.sortKey" sort-direction="$ctrl.sortDirection"
                         selectable="false" row-key="id" empty-title="暂无数据迁移任务"
                         empty-description="当前集群还没有数据迁移任务。"
                         on-retry="$ctrl.retry()" on-open="$ctrl.openDetail(row)"
-                        on-row-action="$ctrl.rowAction(row, action)"></codis-data-table>
+                        on-row-action="$ctrl.rowAction(row, action)"></kibikv-data-table>
 
                     <empty-state ng-if="!$ctrl.jobs.length" icon="link" title="还没有数据迁移任务"
-                        description="可以从单机 Redis、集群 Redis 或 Codis 迁入迁出数据；创建后 Dashboard 会启动 RedisShake Worker。"
+                        description="可以从单机 Redis、集群 Redis 或 KibiKV 迁入迁出数据；创建后 Dashboard 会启动 RedisShake Worker。"
                         action-label="新增数据迁移" on-action="$ctrl.newTask()"></empty-state>
                     <empty-state ng-if="$ctrl.jobs.length && !$ctrl.filteredRows.length"
                         icon="search" title="没有匹配的任务" description="请调整名称、地址、状态关键词或状态筛选条件。"
@@ -228,7 +228,7 @@ dashboard.component('migrationPage', {
                         <label class="form-label" for="migration-name">任务名称 <span class="required">必填</span></label>
                         <input id="migration-name" class="form-control" type="text" maxlength="64"
                             ng-model="$ctrl.editor.name" ng-change="$ctrl.clearEditorError('name')"
-                            ng-disabled="$ctrl.submitting" placeholder="例如 订单 Redis → Codis 集群"
+                            ng-disabled="$ctrl.submitting" placeholder="例如 订单 Redis → KibiKV 集群"
                             autocomplete="off" spellcheck="false" required>
                         <p class="form-hint">name，最多 64 个字符；创建后可在任务列表与操作记录中识别。</p>
                         <p class="form-error" ng-if="$ctrl.fieldErrors.name" role="alert">{{$ctrl.fieldErrors.name}}</p>
@@ -247,7 +247,7 @@ dashboard.component('migrationPage', {
                     <div class="card-header">
                         <div>
                             <h2 class="card-title">源端</h2>
-                            <p>数据来源；单机 / 集群 Redis 需要地址，Codis 使用当前集群拓扑或手动分片。</p>
+                            <p>数据来源；单机 / 集群 Redis 需要地址，KibiKV 使用当前集群拓扑或手动分片。</p>
                         </div>
                     </div>
                     <div class="form-grid">
@@ -294,24 +294,24 @@ dashboard.component('migrationPage', {
                             </label>
                         </div>
                         <div class="form-group form-group--full" ng-if="$ctrl.editor.source.kind === 'codis'">
-                            <span class="form-label">源端 Codis 拓扑来源</span>
+                            <span class="form-label">源端 KibiKV 拓扑来源</span>
                             <label class="form-hint" for="migration-source-scope-current">
                                 <input id="migration-source-scope-current" type="radio"
-                                    ng-model="$ctrl.editor.source.codisScope" value="current"
+                                    ng-model="$ctrl.editor.source.topologyScope" value="current"
                                     ng-change="$ctrl.sideChanged('source')" ng-disabled="$ctrl.submitting">
-                                codis_scope = current
+                                当前集群
                             </label>
                             <label class="form-hint" for="migration-source-scope-manual">
                                 <input id="migration-source-scope-manual" type="radio"
-                                    ng-model="$ctrl.editor.source.codisScope" value="manual"
+                                    ng-model="$ctrl.editor.source.topologyScope" value="manual"
                                     ng-change="$ctrl.sideChanged('source')" ng-disabled="$ctrl.submitting">
-                                codis_scope = manual
+                                手动指定
                             </label>
-                            <p class="form-hint" ng-if="$ctrl.editor.source.codisScope === 'current'">当前集群：自动读取 Group Master 与 slot 拓扑，使用 Dashboard 的后端认证。</p>
-                            <p class="form-hint" ng-if="$ctrl.editor.source.codisScope === 'manual'">每行一个源端 Group Master：host:port。</p>
+                            <p class="form-hint" ng-if="$ctrl.editor.source.topologyScope === 'current'">当前集群：自动读取 Group Master 与 slot 拓扑，使用 Dashboard 的后端认证。</p>
+                            <p class="form-hint" ng-if="$ctrl.editor.source.topologyScope === 'manual'">每行一个源端 Group Master：host:port。</p>
                         </div>
                         <div class="form-group form-group--full"
-                            ng-if="$ctrl.editor.source.kind === 'codis' && $ctrl.editor.source.codisScope === 'manual'"
+                            ng-if="$ctrl.editor.source.kind === 'codis' && $ctrl.editor.source.topologyScope === 'manual'"
                             ng-class="{'has-error': $ctrl.fieldErrors.sourceShards}">
                             <label class="form-label" for="migration-source-shards">源端分片列表 <span class="required">必填</span></label>
                             <textarea id="migration-source-shards" class="form-control" rows="3"
@@ -328,7 +328,7 @@ dashboard.component('migrationPage', {
                     <div class="card-header">
                         <div>
                             <h2 class="card-title">目标端</h2>
-                            <p>写入目标；Codis 手动模式需要为每个分片提供 slot 范围。</p>
+                            <p>写入目标；KibiKV 手动模式需要为每个分片提供 slot 范围。</p>
                         </div>
                     </div>
                     <div class="form-grid">
@@ -367,24 +367,24 @@ dashboard.component('migrationPage', {
                             </label>
                         </div>
                         <div class="form-group form-group--full" ng-if="$ctrl.editor.target.kind === 'codis'">
-                            <span class="form-label">目标端 Codis 拓扑来源</span>
+                            <span class="form-label">目标端 KibiKV 拓扑来源</span>
                             <label class="form-hint" for="migration-target-scope-current">
                                 <input id="migration-target-scope-current" type="radio"
-                                    ng-model="$ctrl.editor.target.codisScope" value="current"
+                                    ng-model="$ctrl.editor.target.topologyScope" value="current"
                                     ng-change="$ctrl.sideChanged('target')" ng-disabled="$ctrl.submitting">
-                                codis_scope = current
+                                当前集群
                             </label>
                             <label class="form-hint" for="migration-target-scope-manual">
                                 <input id="migration-target-scope-manual" type="radio"
-                                    ng-model="$ctrl.editor.target.codisScope" value="manual"
+                                    ng-model="$ctrl.editor.target.topologyScope" value="manual"
                                     ng-change="$ctrl.sideChanged('target')" ng-disabled="$ctrl.submitting">
-                                codis_scope = manual
+                                手动指定
                             </label>
-                            <p class="form-hint" ng-if="$ctrl.editor.target.codisScope === 'current'">当前集群：自动读取 Group Master 与 slot 拓扑，使用 Dashboard 的后端认证。</p>
-                            <p class="form-hint" ng-if="$ctrl.editor.target.codisScope === 'manual'">每行一个 Group Master 及 slot 范围：host:port slot_start-slot_end；所有范围必须覆盖 0-1023。</p>
+                            <p class="form-hint" ng-if="$ctrl.editor.target.topologyScope === 'current'">当前集群：自动读取 Group Master 与 slot 拓扑，使用 Dashboard 的后端认证。</p>
+                            <p class="form-hint" ng-if="$ctrl.editor.target.topologyScope === 'manual'">每行一个 Group Master 及 slot 范围：host:port slot_start-slot_end；所有范围必须覆盖 0-1023。</p>
                         </div>
                         <div class="form-group form-group--full"
-                            ng-if="$ctrl.editor.target.kind === 'codis' && $ctrl.editor.target.codisScope === 'manual'"
+                            ng-if="$ctrl.editor.target.kind === 'codis' && $ctrl.editor.target.topologyScope === 'manual'"
                             ng-class="{'has-error': $ctrl.fieldErrors.targetShards}">
                             <label class="form-label" for="migration-target-shards">目标端分片列表 <span class="required">必填</span></label>
                             <textarea id="migration-target-shards" class="form-control" rows="3"
@@ -545,8 +545,8 @@ dashboard.component('migrationPage', {
             var kindLabels = {
                 standalone: '单机 Redis',
                 cluster: '集群 Redis',
-                codis: 'Codis 集群',
-                static: 'Codis 集群（静态分片拓扑）'
+                codis: 'KibiKV 集群',
+                static: 'KibiKV 集群（静态分片拓扑）'
             };
             var restoreLabels = {
                 rewrite: '覆盖同名 key（rewrite）',
@@ -604,7 +604,7 @@ dashboard.component('migrationPage', {
             ctrl.kindOptions = [
                 {value: 'standalone', label: '单机 Redis'},
                 {value: 'cluster', label: '集群 Redis'},
-                {value: 'codis', label: 'Codis 集群'}
+                {value: 'codis', label: 'KibiKV 集群'}
             ];
             ctrl.restoreOptions = [
                 {value: 'rewrite', label: 'rewrite · 覆盖同名 key（默认）'},
@@ -918,11 +918,11 @@ dashboard.component('migrationPage', {
                     mode: 'sync',
                     source: {
                         kind: 'standalone', address: '', username: '', password: '',
-                        tls: false, preferReplica: false, codisScope: 'current', shardsText: ''
+                        tls: false, preferReplica: false, topologyScope: 'current', shardsText: ''
                     },
                     target: {
                         kind: 'codis', address: '', username: '', password: '',
-                        tls: false, preferReplica: false, codisScope: 'current', shardsText: ''
+                        tls: false, preferReplica: false, topologyScope: 'current', shardsText: ''
                     },
                     filter: {
                         allowKeyPrefix: '',
@@ -1399,16 +1399,16 @@ dashboard.component('migrationPage', {
                 ctrl.detailRefreshing = false;
             };
 
-            function isCodisCurrent(side) {
-                return !!side && side.kind === 'codis' && side.codisScope === 'current';
+            function isCurrentTopology(side) {
+                return !!side && side.kind === 'codis' && side.topologyScope === 'current';
             }
 
             function needsTopology() {
-                return !!ctrl.editor && (isCodisCurrent(ctrl.editor.source) || isCodisCurrent(ctrl.editor.target));
+                return !!ctrl.editor && (isCurrentTopology(ctrl.editor.source) || isCurrentTopology(ctrl.editor.target));
             }
 
             function targetTopologyBlocked() {
-                return !!ctrl.editor && isCodisCurrent(ctrl.editor.target) &&
+                return !!ctrl.editor && isCurrentTopology(ctrl.editor.target) &&
                     !!ctrl.topology && ctrl.topology.complete === false;
             }
 
@@ -1453,12 +1453,12 @@ dashboard.component('migrationPage', {
                 if (ctrl.topology && ctrl.topology.complete === false) {
                     return '当前集群拓扑未就绪';
                 }
-                return '当前集群 Codis 拓扑';
+                return '当前集群 KibiKV 拓扑';
             };
 
             ctrl.topologySummary = function () {
                 if (ctrl.topologyLoading) {
-                    return '正在调用 topology/codis 接口读取 Group 与 slot 分配情况…';
+                    return '正在读取 KibiKV 集群的 Group 与 Slot 分配情况…';
                 }
                 if (ctrl.topologyError) {
                     return ctrl.topologyError + '。请重新读取拓扑后再提交。';
@@ -1489,7 +1489,7 @@ dashboard.component('migrationPage', {
                     text += '；未分配 ' + Format.number(unassigned) + ' 个 slots，' + Format.number(actions) + ' 个 slot 正在迁移';
                 }
                 if (targetTopologyBlocked()) {
-                    text += '。目标端为 Codis 当前集群时要求拓扑完整，暂时无法提交。';
+                    text += '。目标端为 KibiKV 当前集群时要求拓扑完整，暂时无法提交。';
                 }
                 return text;
             };
@@ -1689,8 +1689,8 @@ dashboard.component('migrationPage', {
                 });
                 if (!lines.length) {
                     return {error: isTarget ?
-                        '请至少填写一个 Codis 分片（host:port slot_start-slot_end）' :
-                        '请至少填写一个 Codis 分片（host:port）'};
+                        '请至少填写一个 KibiKV 分片（host:port slot_start-slot_end）' :
+                        '请至少填写一个 KibiKV 分片（host:port）'};
                 }
                 var shards = [];
                 var seen = {};
@@ -1751,7 +1751,7 @@ dashboard.component('migrationPage', {
                     tls: !!side.tls
                 };
                 if (side.kind === 'codis') {
-                    result.codis_scope = side.codisScope === 'manual' ? 'manual' : 'current';
+                    result.codis_scope = side.topologyScope === 'manual' ? 'manual' : 'current';
                     if (result.codis_scope === 'manual') {
                         var parsed = parseShardLines(side.shardsText, isTarget);
                         if (parsed.error) {
@@ -1816,12 +1816,12 @@ dashboard.component('migrationPage', {
                 }
                 if (endpoint.kind === 'codis') {
                     if (endpoint.codis_scope === 'manual') {
-                        return 'Codis 手动分片\n' + endpoint.shards.map(function (shard) {
+                        return 'KibiKV 手动分片\n' + endpoint.shards.map(function (shard) {
                             return '  ' + shard.address + (hasValue(shard.slot_start) ?
                                 ' · Slots ' + shard.slot_start + '-' + shard.slot_end : '');
                         }).join('\n');
                     }
-                    return 'Codis ' + ctrl.product + '\n' + endpoint.expected_groups.map(function (group) {
+                    return 'KibiKV ' + ctrl.product + '\n' + endpoint.expected_groups.map(function (group) {
                         var ranges = (group.slots || []).map(function (range) { return range.start + '-' + range.end; });
                         return '  Group-' + group.group_id + ' · ' + group.master + ' · Slots ' + ranges.join(', ');
                     }).join('\n');

@@ -202,13 +202,20 @@ dashboard.factory('Router', ['$window', '$rootScope', '$timeout', function ($win
         }
     }
 
+    function productName(raw) {
+        const name = decode(raw);
+        // 只兼容旧的演示链接，真实产品名参与 XAuth，不能改写。
+        return new URLSearchParams($window.location.search).get('mock') === '1' &&
+            /^codis-(demo|order|cache)$/.test(name) ? name.replace(/^codis-/, 'kibikv-') : name;
+    }
+
     function parse() {
         var hash = $window.location.hash || '';
         if (/^#[^/]/.test(hash) && hash.length > 1) {
-            return {product: decode(hash.slice(1)), page: 'overview', id: ''};
+            return {product: productName(hash.slice(1)), page: 'overview', id: ''};
         }
         var parts = hash.replace(/^#\/?/, '').split('/');
-        var product = decode(parts.shift());
+        var product = productName(parts.shift());
         var page = decode(parts.shift()) || 'overview';
         var id = decode(parts.join('/'));
         if (page === 'proxies' && id) {

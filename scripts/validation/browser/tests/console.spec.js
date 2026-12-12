@@ -1,13 +1,15 @@
 'use strict';
 
+const brandEnv = require('../env');
+
 // 全部请求由浏览器拦截，不连接真实 Dashboard，也不需要 cluster.json。
 const path = require('path');
 const { test, expect } = require('@playwright/test');
-const assets = process.env.CODIS_FE_ASSETS || path.resolve(__dirname, '../../../../cmd/fe/assets');
+const assets = brandEnv('FE_ASSETS') || path.resolve(__dirname, '../../../../cmd/fe/assets');
 const origin = 'http://console.test';
-const mock = origin + '/?mock=1#/codis-demo/';
+const mock = origin + '/?mock=1#/kibikv-demo/';
 const real = origin + '/#/demo/';
-const snapshots = process.env.CODIS_FE_SNAPSHOTS;
+const snapshots = brandEnv('FE_SNAPSHOTS');
 const errors = new WeakMap();
 
 test.setTimeout(25000);
@@ -66,8 +68,8 @@ test('窄屏保留集群切换和全部导航入口，跳过导航不改路由',
   await page.keyboard.press('Enter');
   await expect(page.locator('#workspace')).toBeFocused();
   expect(page.url()).toBe(mock + 'proxies');
-  await page.locator('#product-select').selectOption({ label: 'codis-order' });
-  await expect(page).toHaveURL(/codis-order\/overview/);
+  await page.locator('#product-select').selectOption({ label: 'kibikv-order' });
+  await expect(page).toHaveURL(/kibikv-order\/overview/);
   await expect(page.locator('.overview-page .metric-card').first()).toBeVisible();
   await snap(page, 'overview-320');
 });
@@ -290,7 +292,7 @@ test('迁移确认列出目标与过滤范围，切换手动分片不暴露认�
   const submit = page.locator('.resource-drawer__footer .button-primary');
   await submit.click();
   const dialog = page.locator('.confirm-dialog');
-  await expect(dialog).toContainText('codis-demo');
+  await expect(dialog).toContainText('kibikv-demo');
   await expect(dialog).toContainText('10.20.1.20:6379');
   await expect(dialog).toContainText('allow_db · 1');
   await expect(dialog).toContainText('所有 DB');
@@ -440,12 +442,12 @@ test('资源列表缓存过期重新取数，强制移除前节点恢复则中�
 });
 
 test('真实模式与 Mock 隔离相同产品的任务记录，兼容原有产品链接', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('codis.console.rdb-analysis.codis-demo.job-id', '"real-job"'));
+  await page.addInitScript(() => localStorage.setItem('codis.console.rdb-analysis.kibikv-demo.job-id', '"real-job"'));
   await page.goto(mock + 'analysis');
   await expect(page.getByText('还没有 RDB 分析任务')).toBeVisible();
-  await page.route('**/list', route => route.fulfill({ json: ['codis-demo'] }));
+  await page.route('**/list', route => route.fulfill({ json: ['kibikv-demo'] }));
   await page.route('**/api/topom/rdb-analysis/**/real-job?*', route => route.fulfill({ json: { id: 'real-job', status: 'done' } }));
-  await page.goto(origin + '/#codis-demo');
+  await page.goto(origin + '/#kibikv-demo');
   await expect(page.locator('.overview-page')).toBeVisible();
   await page.getByRole('button', { name: 'RDB 数据分析' }).click();
   await expect(page.locator('[aria-label="当前分析任务"]')).toContainText('real-job');
@@ -455,7 +457,7 @@ test('1280px 常用列与操作同屏，额外列可展开收起', async ({ page
   await page.setViewportSize({ width: 1280, height: 720 });
   for (const route of ['proxies', 'groups', 'sentinels', 'recovery']) {
     await page.goto(mock + route);
-    const table = page.locator('codis-data-table').first();
+    const table = page.locator('kibikv-data-table').first();
     await expect(table.locator('tbody tr').first()).toBeVisible();
     await snap(page, route + '-1280');
     const scroll = table.locator('.data-table-scroll');
@@ -502,7 +504,7 @@ test('连续 300 轮刷新后采样窗口、曲线和表格仍正常，零值有
     const store = injector.get('ClusterStore');
     const api = injector.get('Api');
     const queue = injector.get('$q');
-    const product = 'codis-demo';
+    const product = 'kibikv-demo';
     let step = 0;
     api.stats = () => {
       const stats = {};
@@ -688,7 +690,7 @@ test('历史监控多代理对比、事件快照和导出', async ({ page }) => 
   await expect(p.getByRole('table',{name:'历史诊断记录'})).toContainText('08db27b3fc0a');
   const download = page.waitForEvent('download');
   await p.getByText('导出 CSV').click();
-  expect((await download).suggestedFilename()).toBe('codis-history.csv');
+  expect((await download).suggestedFilename()).toBe('kibikv-history.csv');
   await page.getByRole('button', {name:'实时概览'}).click();
   await expect(p).toHaveCount(0);
 });
@@ -753,7 +755,7 @@ test('审计日志查询、按键筛选、导出和临时规则',async ({page})=
   await expect(rows).toContainText('SET');
   const download=page.waitForEvent('download');
   await p.getByText('导出本页 JSONL').click();
-  expect((await download).suggestedFilename()).toBe('codis-audit.jsonl');
+  expect((await download).suggestedFilename()).toBe('kibikv-audit.jsonl');
   await p.getByText('临时追加业务审计').click();
   await p.getByLabel('键前缀',{exact:true}).fill('test-no-log-secret');
   await p.getByText('开启临时审计').click();
@@ -1420,4 +1422,50 @@ test('客户端会话展示独享连接配额和逐页明细', async ({page}) =>
   await page.getByRole('button', {name:'下一页',exact:true}).click();
   await expect(panel).toContainText('本页匹配 0');
   await expect(table).toHaveCount(0);
+});
+
+test('KibiKV 品牌资源、帮助及旧 Mock 书签在宽窄屏正常显示', async ({ page }) => {
+  const bad = [];
+  page.on('response', res => { if (res.status() >= 400) bad.push(res.url()); });
+  await page.setViewportSize({width: 1440, height: 960});
+  await page.goto(origin + '/?mock=1#/codis-demo/overview');
+  await expect(page).toHaveTitle(/KibiKV Console/);
+  await expect(page.locator('.overview-page')).toBeVisible();
+  await expect(page.locator('#product-select option:checked')).toHaveText('kibikv-demo');
+  await expect(page.locator('aside')).toHaveAccessibleName('KibiKV 集群导航');
+  await expect(page.locator('.brand')).toHaveAccessibleName('KibiKV Console 总览');
+  await expect(page.locator('.brand-copy img')).toHaveAttribute('alt', 'KibiKV');
+  const icon = await page.evaluate(async () => {
+    const response = await fetch(document.querySelector('link[rel=icon]').href);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return [response.status, bytes[4], bytes[6], bytes[22], bytes[38]];
+  });
+  expect(icon).toEqual([200, 3, 16, 32, 48]);
+  await page.getByRole('button', {name: '打开帮助'}).click();
+  const info = page.getByRole('group', {name:'关于 KibiKV'});
+  await expect(info).toContainText('1024 Slots. One Logical Database.');
+  for (const locator of ['.brand-mark', '.brand-copy img', '.help-brand img']) {
+    const img = page.locator(locator).first();
+    await expect(img).toBeVisible();
+    await expect.poll(() => img.evaluate(i => i.complete && i.naturalWidth > 0)).toBe(true);
+  }
+  await page.keyboard.press('Escape');
+  await expect(info).toBeHidden();
+  for (const width of [1440, 820, 390, 320]) {
+    await page.setViewportSize({width, height: 840});
+    await expect(page.locator('.brand-mark')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  expect(bad).toEqual([]);
+});
+
+test('真实产品保留原名和基于原名的签名', async ({ page }) => {
+  const product = 'codis-demo';
+  await page.route('**/list', route => route.fulfill({json:[product]}));
+  await page.goto(origin + '/#/' + product + '/overview');
+  await expect(page.locator('.overview-page')).toBeVisible();
+  await expect(page.locator('#product-select option:checked')).toHaveText(product);
+  const expected = require('crypto').createHash('sha256').update('Codis-XAuth-[' + product + ']').digest('hex').slice(0,32);
+  const actual = await page.evaluate(product => genXAuth(product),product);
+  expect(actual).toBe(expected);
 });

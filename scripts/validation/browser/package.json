@@ -1,8 +1,8 @@
 {
-  "name": "codis-browser-validation",
+  "name": "kibikv-browser-validation",
   "version": "1.0.0",
   "private": true,
-  "description": "Playwright browser validation for the Codis dashboard FE",
+  "description": "Playwright browser validation for the KibiKV dashboard FE",
   "scripts": {
     "test": "playwright test",
     "test:smoke": "playwright test tests/fe-smoke.spec.js",

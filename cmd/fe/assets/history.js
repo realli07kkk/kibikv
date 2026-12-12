@@ -178,7 +178,7 @@ dashboard.component('historyPanel', {
                 if (id !== epoch) return;
                 const link = win.document.createElement('a');
                 const url = win.URL.createObjectURL(new Blob(['\uFEFF',data], {type:'text/csv;charset=utf-8'}));
-                link.download = 'codis-history.csv';
+                link.download = 'kibikv-history.csv';
                 link.href = url;
                 link.click();
                 win.setTimeout(() => win.URL.revokeObjectURL(url), 1000);

@@ -1,5 +1,7 @@
 'use strict';
 
+const brandEnv = require('../env');
+
 const { test, expect } = require('@playwright/test');
 const { api, loadContext, openFE, redisCli, SERVER_ONLY_SKIP } = require('./helpers');
 
@@ -114,8 +116,8 @@ test('热点诊断分开统计客户端、槽与后端，支持二进制键和�
     await expect(rows).toHaveCount(4);
     await expect(panel).toContainText('排查重复回源');
     await expect(panel).toContainText('大回复，检查并发');
-    if (process.env.CODIS_DIAG_SCREENSHOT) {
-      await page.screenshot({path: process.env.CODIS_DIAG_SCREENSHOT, fullPage: true});
+    if (brandEnv('DIAG_SCREENSHOT')) {
+      await page.screenshot({path: brandEnv('DIAG_SCREENSHOT'), fullPage: true});
     }
     await panel.getByLabel('热力指标').selectOption({ label: '流量' });
     await panel.getByLabel('槽', {exact: true}).fill('34');

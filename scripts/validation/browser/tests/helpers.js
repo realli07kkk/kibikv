@@ -1,10 +1,12 @@
 'use strict';
 
-// Shared helpers for the Codis browser validation suite.
+const brandEnv = require('../env');
+
+// Shared helpers for the KibiKV browser validation suite.
 //
 // The FE is an AngularJS single page app served by cmd/fe. Product selection
 // lives in the URL hash (#/<product>/<page>); the ?forward=<product> query is
-// only read by the codis-fe reverse proxy when the page calls the dashboard
+// only read by the kibikv-fe reverse proxy when the page calls the dashboard
 // API. It is not persisted in localStorage, so openFE() sets both.
 
 const crypto = require('crypto');
@@ -15,10 +17,10 @@ const { expect } = require('@playwright/test');
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const TERMINAL_PITR_STATES = ['succeeded', 'failed', 'cancelled'];
-const DEFAULT_PRODUCT = 'codis-validation';
+const DEFAULT_PRODUCT = 'kibikv-validation';
 const DEFAULT_BASE_URL = 'http://127.0.0.1:8080';
 const DEFAULT_DASHBOARD = '127.0.0.1:18080';
-const RDB_SEED_KEY = 'codis-browser-validation:rdb-seed';
+const RDB_SEED_KEY = 'kibikv-browser-validation:rdb-seed';
 // 仓库中的离线 RDB 样本用于本地无法读取主库文件的情况。
 const SAMPLE_RDB = path.resolve(__dirname, '..', 'fixtures', 'sample.rdb');
 // Specs tagged @serverOnly need valkey-cli on the cluster host plus direct
@@ -110,10 +112,10 @@ function fallbackSampleRdb() {
 }
 
 function resolveRdbFile(cluster, redisCli, remote) {
-  if (isPresent(process.env.CODIS_RDB_FILE)) {
-    const file = path.resolve(process.env.CODIS_RDB_FILE);
+  if (isPresent(brandEnv('RDB_FILE'))) {
+    const file = path.resolve(brandEnv('RDB_FILE'));
     if (!fs.existsSync(file)) {
-      throw new Error(`CODIS_RDB_FILE does not exist: ${file}`);
+      throw new Error(`KIBIKV_RDB_FILE does not exist: ${file}`);
     }
     return file;
   }
@@ -154,8 +156,8 @@ function resolveRdbFile(cluster, redisCli, remote) {
 }
 
 function resolveXauth(cluster, product) {
-  if (isPresent(process.env.CODIS_XAUTH)) {
-    return process.env.CODIS_XAUTH.trim();
+  if (isPresent(brandEnv('XAUTH'))) {
+    return brandEnv('XAUTH').trim();
   }
   if (cluster && cluster.xauth && cluster.product === product) {
     return cluster.xauth;
@@ -169,29 +171,29 @@ function loadContext() {
   }
 
   let cluster = null;
-  if (isPresent(process.env.CODIS_CLUSTER)) {
-    const file = path.resolve(process.env.CODIS_CLUSTER);
+  if (isPresent(brandEnv('CLUSTER'))) {
+    const file = path.resolve(brandEnv('CLUSTER'));
     if (!fs.existsSync(file)) {
-      throw new Error(`CODIS_CLUSTER not found: ${file}`);
+      throw new Error(`KIBIKV_CLUSTER not found: ${file}`);
     }
     cluster = JSON.parse(fs.readFileSync(file, 'utf8'));
   }
 
-  const repo = path.resolve(process.env.CODIS_REPO || (cluster && cluster.repo) || REPO_ROOT);
-  const product = process.env.CODIS_PRODUCT || (cluster && cluster.product) || DEFAULT_PRODUCT;
-  const baseURL = process.env.CODIS_FE_URL || (cluster && cluster.fe && cluster.fe.url) || DEFAULT_BASE_URL;
-  const dashboard = process.env.CODIS_DASHBOARD_ADDR ||
+  const repo = path.resolve(brandEnv('REPO') || (cluster && cluster.repo) || REPO_ROOT);
+  const product = brandEnv('PRODUCT') || (cluster && cluster.product) || DEFAULT_PRODUCT;
+  const baseURL = brandEnv('FE_URL') || (cluster && cluster.fe && cluster.fe.url) || DEFAULT_BASE_URL;
+  const dashboard = brandEnv('DASHBOARD_ADDR') ||
         (cluster && cluster.dashboard && cluster.dashboard.addr) ||
         DEFAULT_DASHBOARD;
-  const redisCli = process.env.CODIS_REDIS_CLI ||
+  const redisCli = brandEnv('REDIS_CLI') ||
         process.env.REDIS_CLI ||
         path.join(repo, 'bin', 'valkey-cli');
   // A cluster that listens on 0.0.0.0 is reached from another machine (the
-  // external EIP run in doc/validation §2.5); CODIS_REMOTE=1 forces it.
-  const remote = process.env.CODIS_REMOTE === '1' ||
+  // external EIP run in doc/validation §2.5); KIBIKV_REMOTE=1 forces it.
+  const remote = brandEnv('REMOTE') === '1' ||
         String((cluster && cluster.listen) || '').trim() === '0.0.0.0';
   const xauth = resolveXauth(cluster, product);
-  const pitrMaster = process.env.CODIS_PITR_MASTER ||
+  const pitrMaster = brandEnv('PITR_MASTER') ||
         (cluster ? firstAofMaster(cluster) : null);
   const rdbMaster = cluster ? serverAddr(firstMasterServer(cluster)) : null;
 
@@ -355,7 +357,7 @@ async function acceptConfirm(page, expectedText) {
 }
 
 function dataRow(page, text) {
-  return page.locator('codis-data-table tbody tr').filter({ hasText: text }).first();
+  return page.locator('kibikv-data-table tbody tr').filter({ hasText: text }).first();
 }
 
 function isPitrTerminal(state) {

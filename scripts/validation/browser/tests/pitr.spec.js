@@ -74,7 +74,7 @@ async function cleanupJob(request, id) {
 function skipUnlessPitrAvailable() {
   test.skip(
     !ctx.pitrMaster,
-    'CODIS_PITR_MASTER is unset and cluster.json has no AOF Group Master'
+    'KIBIKV_PITR_MASTER is unset and cluster.json has no AOF Group Master'
   );
   test.skip(
     ctx.cluster && ctx.cluster.features && ctx.cluster.features.pitr === false,

@@ -1,5 +1,7 @@
 'use strict';
 
+const brandEnv = require('./env');
+
 const path = require('path');
 const { defineConfig, devices } = require('@playwright/test');
 
@@ -13,7 +15,7 @@ process.env.PLAYWRIGHT_JSON_OUTPUT_NAME = process.env.PLAYWRIGHT_JSON_OUTPUT_NAM
 
 module.exports = defineConfig({
   testDir: './tests',
-  // All specs drive one live Codis cluster; running them in parallel would let
+  // All specs drive one live KibiKV cluster; running them in parallel would let
   // ACL/QPS/PITR/RDB mutations race each other.
   workers: 1,
   timeout: 90 * 1000,
@@ -26,7 +28,7 @@ module.exports = defineConfig({
     ['json', { outputFile: 'test-results/results.json' }],
   ],
   use: {
-    baseURL: process.env.CODIS_FE_URL || 'http://127.0.0.1:8080',
+    baseURL: brandEnv('FE_URL') || 'http://127.0.0.1:8080',
     headless: true,
     trace: 'off',
   },

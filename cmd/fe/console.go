@@ -179,6 +179,11 @@ func (m *managedFE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	user, ok := m.users.authenticate(token, time.Now())
 	if !ok {
+		if read && p == "/favicon.ico" {
+			w.Header().Set("Content-Type", "image/x-icon")
+			http.ServeContent(w, r, "favicon.ico", time.Time{}, bytes.NewReader(loginFavicon))
+			return
+		}
 		if read && (p == "/" || p == "/index.html") {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = io.WriteString(w, loginPage)

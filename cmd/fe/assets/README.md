@@ -1,13 +1,13 @@
-# Codis Console 前端
+# KibiKV Console 前端
 
-本目录是 `codis-fe` 的完整静态前端，沿用 AngularJS 1.8、Highcharts 和现有 Go 反向代理，无额外前端构建步骤。业务页面通过 `Api` / `ClusterStore` 访问数据；只有显式添加 `?mock=1` 时才启用 `mock-api.js`，不会请求真实 Dashboard。
+本目录是 `kibikv-fe` 的完整静态前端，沿用 AngularJS 1.8、Highcharts 和现有 Go 反向代理，无额外前端构建步骤。业务页面通过 `Api` / `ClusterStore` 访问数据；只有显式添加 `?mock=1` 时才启用 `mock-api.js`，不会请求真实 Dashboard。
 
 ## 部署到真实集群
 
 在仓库根目录构建并复制静态资源：
 
 ```bash
-make codis-fe
+make kibikv-fe
 ```
 
 Makefile 只发布运行所需的脚本、样式、图标与第三方许可信息。直接用 `--assets-dir` 指向源码树时，FE 仍会在启动时缓存该目录中的全部文件。增加运行时依赖后，请同步更新 Makefile 中的 `FE_RUNTIME_ASSETS`。
@@ -16,12 +16,12 @@ Makefile 只发布运行所需的脚本、样式、图标与第三方许可信�
 
 - ACL 整量提交携带编辑时的 `expected_revision`。遇到冲突会保留草稿并回读最新版本。
 - Rebalance 执行携带 `expected_plan`。按 Slot ID 升序拼接十进制 `sid=gid\n`，每项以换行结束，计算 SHA-256 小写十六进制摘要。Dashboard 在写入锁内核对重新计算的计划。
-- 迁移使用当前 Codis 拓扑时，端点携带已确认的 `expected_groups`。Dashboard 解析分片时核对 Master 和 Slot 范围。
+- 迁移使用当前 KibiKV 拓扑时，端点携带已确认的 `expected_groups`。Dashboard 解析分片时核对 Master 和 Slot 范围。
 
 沿用原有的 Dashboard 列表或 coordinator 配置启动，例如：
 
 ```bash
-./bin/codis-fe \
+./bin/kibikv-fe \
   --dashboard-list=/path/to/dashboard-list.json \
   --listen=0.0.0.0:18080
 ```
@@ -31,8 +31,8 @@ Makefile 只发布运行所需的脚本、样式、图标与第三方许可信�
 开发时可直接使用源码目录，避免反复复制 assets：
 
 ```bash
-go build -o /tmp/codis-fe ./cmd/fe
-/tmp/codis-fe \
+go build -o /tmp/kibikv-fe ./cmd/fe
+/tmp/kibikv-fe \
   --assets-dir="$PWD/cmd/fe/assets" \
   --dashboard-list=/path/to/dashboard-list.json \
   --listen=127.0.0.1:18080
@@ -50,10 +50,10 @@ python3 -m http.server 8765 --bind 127.0.0.1
 访问：
 
 ```text
-http://127.0.0.1:8765/?mock=1#/codis-demo/overview
+http://127.0.0.1:8765/?mock=1#/kibikv-demo/overview
 ```
 
-可在地址中追加 `scenario` 参数检查异常状态，例如 `?mock=1&scenario=partial#/codis-demo/overview`：
+可在地址中追加 `scenario` 参数检查异常状态，例如 `?mock=1&scenario=partial#/kibikv-demo/overview`：
 
 | scenario | 用途 |
 | --- | --- |
@@ -64,7 +64,9 @@ http://127.0.0.1:8765/?mock=1#/codis-demo/overview
 | `partial` | 部分指标缺失 |
 | `submit-error` | 写入请求失败；表单保留输入，Rebalance 预览仍可用 |
 
-Mock 包含 `codis-demo`、`codis-order`、`codis-cache` 三个产品，以及 Proxy、Group、Sentinel、Slots、ACL、QPS Limit、RDB Analysis、PITR 与数据迁移页面。新增、编辑、确认和任务轮询均产生可观察结果；数据迁移页额外覆盖 Codis 拓扑预览、停止/删除终态任务与按 `offset` / `max_bytes` 分页的增量日志；Mock 变更只保存在当前页面运行态，刷新浏览器后重置。
+Mock 包含 `kibikv-demo`、`kibikv-order`、`kibikv-cache` 三个产品，以及 Proxy、Group、Sentinel、Slots、ACL、QPS Limit、RDB Analysis、PITR 与数据迁移页面。新增、编辑、确认和任务轮询均产生可观察结果；数据迁移页额外覆盖 KibiKV 拓扑预览、停止/删除终态任务与按 `offset` / `max_bytes` 分页的增量日志；Mock 变更只保存在当前页面运行态，刷新浏览器后重置。
+
+旧的 Mock 书签仍可使用。仅当 `mock=1` 时，路由将 `codis-demo`、`codis-order` 和 `codis-cache` 分别映射到同名的新示例，真实模式不重写产品名。图标来自[品牌源文件](../../../assets/brand/README.md)。管理账号模式下，登录页使用编译内嵌的字标和图标，不开放受保护的静态资源。
 
 ## 状态与监控数据
 
@@ -83,6 +85,14 @@ Mock 包含 `codis-demo`、`codis-order`、`codis-cache` 三个产品，以及 P
 cd scripts/validation/browser
 ./node_modules/.bin/playwright test tests/console.spec.js --reporter=list
 ```
+
+## 控制台截图
+
+[登录页](../../../doc/pictures/console-login.png)使用临时 HTTPS 账号。以下图片由构建后的 FE 提供，数据来自内置 Mock。
+
+[总览与历史监控](../../../doc/pictures/console-overview.png) · [Proxy](../../../doc/pictures/console-proxies.png) · [Group](../../../doc/pictures/console-groups.png) · [Slots](../../../doc/pictures/console-slots.png) · [Sentinel](../../../doc/pictures/console-sentinels.png) · [窄屏导航](../../../doc/pictures/console-mobile.png)
+
+安装浏览器测试依赖、Chromium 及 OpenSSL 后，在仓库根目录运行 `make kibikv-fe` 和 `node scripts/brand/capture.cjs` 可更新这组截图。脚本仅监听回环地址，创建一次性自签证书和临时账号，使用空 Dashboard 清单。也可按顺序传入 FE 可执行文件和截图输出目录。
 
 ## 代码结构
 

@@ -137,13 +137,13 @@ dashboard.component('securityPage', {
                             refreshing="$ctrl.acl.refreshing || $ctrl.acl.submitting" search-placeholder="搜索用户名或 ACL 规则"
                             on-change="$ctrl.acl.applyFilters()" on-refresh="$ctrl.acl.refresh()"></filter-bar>
 
-                        <codis-data-table ng-if="$ctrl.acl.filteredRows.length"
+                        <kibikv-data-table ng-if="$ctrl.acl.filteredRows.length"
                             rows="$ctrl.acl.filteredRows" columns="$ctrl.acl.columns"
                             loading="$ctrl.acl.initialLoading" error="$ctrl.acl.loadError" selected="$ctrl.acl.selected"
                             page="$ctrl.acl.page" page-size="$ctrl.acl.pageSize"
                             sort-key="$ctrl.acl.sortKey" sort-direction="$ctrl.acl.sortDirection"
                             selectable="false" row-key="id" on-retry="$ctrl.acl.retry()"
-                            on-open="$ctrl.acl.editUser(row)" on-row-action="$ctrl.acl.rowAction(row, action)"></codis-data-table>
+                            on-open="$ctrl.acl.editUser(row)" on-row-action="$ctrl.acl.rowAction(row, action)"></kibikv-data-table>
 
                         <empty-state ng-if="!$ctrl.acl.users.length" icon="lock" title="还没有 ACL 用户"
                             description="新增用户并配置至少一条规则后，即可通过访问控制管理连接权限。"

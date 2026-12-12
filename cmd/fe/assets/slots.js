@@ -391,12 +391,12 @@ dashboard.component('slotsPage', {
                             </button>
                         </div>
                     </div>
-                    <codis-data-table rows="$ctrl.actionRows" columns="$ctrl.actionColumns"
+                    <kibikv-data-table rows="$ctrl.actionRows" columns="$ctrl.actionColumns"
                         selected="$ctrl.actionSelected" page="$ctrl.actionPage" page-size="12"
                         sort-key="$ctrl.actionSortKey" sort-direction="$ctrl.actionSortDirection"
                         selectable="false" row-key="sid" empty-title="暂无迁移 Action"
                         empty-description="创建迁移或执行 Rebalance 后，等待与执行中的任务会显示在这里。"
-                        on-row-action="$ctrl.handleAction(row, action)"></codis-data-table>
+                        on-row-action="$ctrl.handleAction(row, action)"></kibikv-data-table>
                 </section>
             </div>
 

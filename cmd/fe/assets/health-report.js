@@ -84,7 +84,7 @@ dashboard.component('healthReport', {
             if (!c.view || c.busy) return;
             const a=win.document.createElement('a');
             a.href=win.URL.createObjectURL(new Blob([JSON.stringify(c.view,null,2)],{type:'application/json'}));
-            a.download='codis-health-'+c.view.at+'.json';
+            a.download='kibikv-health-'+c.view.at+'.json';
             a.click();
             win.setTimeout(()=>win.URL.revokeObjectURL(a.href),1000);
         };

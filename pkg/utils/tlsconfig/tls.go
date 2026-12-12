@@ -94,13 +94,16 @@ func Listener(l net.Listener, cfg *tls.Config) net.Listener {
 	return tls.NewListener(l, cfg)
 }
 
-const DashboardKeyEnv = "CODIS_DASHBOARD_TLS_KEY_FILE"
+const (
+	DashboardTLSKeyEnv = "KIBIKV_DASHBOARD_TLS_KEY_FILE"
+	DashboardKeyEnv    = "CODIS_DASHBOARD_TLS_KEY_FILE"
+)
 
 // DashboardClient 仅作用于到 Dashboard 的链路。保留正常主机名校验。
 // CA 指定 system 时使用系统信任根，其他情况只信任指定 PEM。
 func DashboardClient() (*tls.Config, error) {
 	root := compat.Env("KIBIKV_DASHBOARD_TLS_CA_FILE", "CODIS_DASHBOARD_TLS_CA_FILE")
-	cert, key := compat.Env("KIBIKV_DASHBOARD_TLS_CERT_FILE", "CODIS_DASHBOARD_TLS_CERT_FILE"), compat.Env("KIBIKV_DASHBOARD_TLS_KEY_FILE", DashboardKeyEnv)
+	cert, key := compat.Env("KIBIKV_DASHBOARD_TLS_CERT_FILE", "CODIS_DASHBOARD_TLS_CERT_FILE"), compat.Env(DashboardTLSKeyEnv, DashboardKeyEnv)
 	if root == "" && cert == "" && key == "" {
 		return nil, nil
 	}

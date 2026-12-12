@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/realli07kkk/kibikv/internal/testtls"
 )
 
 // kibikv-fe builds its dashboard loader inside main(), so the startup contract
@@ -135,5 +137,34 @@ func TestKibiKVFEHelpMentionsBothSources(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Fatalf("--help does not mention %q:\n%s", want, out)
 		}
+	}
+}
+
+func TestFEProtectsRenamedTLSKey(t *testing.T) {
+	p := testtls.New(t)
+	assets := feStartupAssets(t)
+	key := filepath.Join(assets, "private.key")
+	b, err := os.ReadFile(p.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(key, b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, prefix := range []string{"KIBIKV_", "CODIS_"} {
+		t.Run(prefix, func(t *testing.T) {
+			for _, name := range []string{"KIBIKV_", "CODIS_"} {
+				for _, suffix := range []string{"CA", "CERT", "KEY"} {
+					t.Setenv(name+"DASHBOARD_TLS_"+suffix+"_FILE", "")
+				}
+			}
+			t.Setenv(prefix+"DASHBOARD_TLS_CA_FILE", p.CA)
+			t.Setenv(prefix+"DASHBOARD_TLS_CERT_FILE", p.Cert)
+			t.Setenv(prefix+"DASHBOARD_TLS_KEY_FILE", key)
+			out, err := runKibiKVFE(t, "--assets-dir="+assets, "--dashboard-list=unused", "--listen=invalid-address")
+			if err == nil || !strings.Contains(out, "check private key path") || strings.Contains(out, "loaded 2 static assets") {
+				t.Fatalf("private assets check did not run before caching (%v)", err)
+			}
+		})
 	}
 }

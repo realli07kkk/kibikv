@@ -2,15 +2,15 @@
 
 // End-to-end data-migration console check.
 //
-// A throwaway codis-server (standalone, started from cluster.json bin_dir) is
-// seeded with a handful of keys, a `scan` job migrates them into the Codis
+// A throwaway kibikv-server (standalone, started from cluster.json bin_dir) is
+// seeded with a handful of keys, a `scan` job migrates them into the KibiKV
 // side through the dashboard API, and the FE page has to show that job name
 // together with its terminal state. Only a one-shot cluster may run this:
-// the job writes real keys into the Codis product.
+// the job writes real keys into the KibiKV product.
 //
 // Selectors used (from cmd/fe/assets/data-migration.js):
 //   .migration-page                     page container (route #/<product>/migration)
-//   codis-data-table tbody tr           job list rows (helpers.dataRow)
+//   kibikv-data-table tbody tr           job list rows (helpers.dataRow)
 // The state cell is a plain <status-tag status="...">, so its text is the raw
 // job state ("succeeded" / "failed" / "stopped").
 
@@ -60,7 +60,8 @@ function freePort() {
 
 function serverBinary() {
   const binDir = (ctx.cluster && ctx.cluster.bin_dir) || path.join(ctx.repo, 'bin');
-  return path.join(binDir, 'codis-server');
+  const current = path.join(binDir, 'kibikv-server');
+  return fs.lstatSync(current, {throwIfNoEntry: false}) ? current : path.join(binDir, 'codis-server');
 }
 
 async function waitTcp(addr, timeoutMs) {
@@ -92,12 +93,12 @@ function migrationPath(kind, id) {
 function skipUnlessMigrationAvailable() {
   test.skip(
     ctx.cluster && ctx.cluster.features && ctx.cluster.features.data_migration === false,
-    'data migration is disabled in cluster.json features.data_migration (bin/codis-shake missing)'
+    'data migration is disabled in cluster.json features.data_migration (bin/kibikv-shake missing)'
   );
   const binary = serverBinary();
   test.skip(
     !fs.existsSync(binary),
-    `codis-server binary not found: ${binary} (run make build-all)`
+    `kibikv-server binary not found: ${binary} (run make build-all)`
   );
 }
 
@@ -109,7 +110,7 @@ async function startSourceServer(workDir) {
     `port ${port}`,
     'bind 127.0.0.1',
     'protected-mode no',
-    // The migration worker talks plain RESP to the source; codis-server keeps
+    // The migration worker talks plain RESP to the source; kibikv-server keeps
     // accepting that only with codis-enabled yes.
     'codis-enabled yes',
     'daemonize no',
@@ -131,7 +132,7 @@ async function startSourceServer(workDir) {
   try {
     await waitTcp(addr, 30 * 1000);
   } catch (err) {
-    throw new Error(`throwaway codis-server failed to start: ${err.message} | ${logTail(log)}`);
+    throw new Error(`throwaway kibikv-server failed to start: ${err.message} | ${logTail(log)}`);
   }
   const deadline = Date.now() + 30 * 1000;
   let last = null;
@@ -146,7 +147,7 @@ async function startSourceServer(workDir) {
     }
     await sleep(300);
   }
-  throw new Error(`throwaway codis-server on ${addr} did not answer PING: ${last} | ${logTail(log)}`);
+  throw new Error(`throwaway kibikv-server on ${addr} did not answer PING: ${last} | ${logTail(log)}`);
 }
 
 function logTail(log) {
@@ -187,13 +188,13 @@ async function stopSourceServer(target) {
   }
 }
 
-function codisSideAddr() {
+function productAddr() {
   const proxies = (ctx.cluster && ctx.cluster.proxies) || [];
   return proxies.length ? proxies[0].addr : null;
 }
 
-function deleteKeysOnCodisSide() {
-  const addr = codisSideAddr();
+function deleteProductKeys() {
+  const addr = productAddr();
   if (!addr || !keyPrefix) {
     return;
   }
@@ -229,7 +230,7 @@ test.afterAll(async ({ request }) => {
     }
   }
   if (!ctx.remote) {
-    deleteKeysOnCodisSide();
+    deleteProductKeys();
   }
   await stopSourceServer(server);
   server = null;
@@ -242,7 +243,7 @@ test('data migration: scan job from a standalone Redis is listed with its termin
   const stamp = Date.now();
   const name = `browser-migration-${stamp}`;
   keyPrefix = `mig-fe:${stamp}:`;
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codis-migration-spec-'));
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kibikv-migration-spec-'));
 
   try {
     server = await startSourceServer(workDir);
@@ -271,7 +272,7 @@ test('data migration: scan job from a standalone Redis is listed with its termin
     expect(job.state, `scan job ${jobId} ended ${job.state}: ${job.error || ''}`).toBe('succeeded');
     expect(job.name).toBe(name);
 
-    const proxyAddr = codisSideAddr();
+    const proxyAddr = productAddr();
     if (proxyAddr) {
       await expect.poll(
         () => redisCli(ctx, proxyAddr, 'EXISTS', `${keyPrefix}0`),
@@ -296,7 +297,7 @@ test('data migration: scan job from a standalone Redis is listed with its termin
       return current.status;
     }, { timeout: 15 * 1000 }).toBe(800);
   } finally {
-    deleteKeysOnCodisSide();
+    deleteProductKeys();
     await stopSourceServer(server);
     server = null;
   }
