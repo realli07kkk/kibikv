@@ -156,6 +156,24 @@ sentinel_discovery_enabled = false
 - `sentinel_discovery_enabled` 可单独开启。仅响应 `SENTINEL get-master-addr-by-name <product_name>`，精确匹配返回当前 Proxy 主机和端口，未知产品返回空数组（null）。没有 Sentinel 订阅、选主或故障转移。统一 ACL 下该命令与 SLOTSMAPPING 一样校验 CLUSTER SLOTS 权限，其他发现命令逐条检查原命令。
 - 两个开关默认关闭。回退时请先让客户端停止依赖新增的发现方式，清空客户端缓存的代理清单，再关闭对应开关。
 
+## 跨槽只读运算与 TOUCH
+
+默认全部关闭。原有同一迁移单元的请求仍由后端按原规则执行，只有不同迁移单元才进入下列分支，包括不同 tag 恰好落入同一物理槽的情况。跨槽 STORE 和 SMOVE 继续拒绝。关闭相应开关并重启 Proxy 即回到原行为。
+
+- `cross_slot_sets_enabled` 允许 SUNION、SDIFF、SINTER 和 `SINTERCARD numkeys key ... [LIMIT n]`。按输入顺序逐键 SSCAN，按原始字节去重。集合结果无序。LIMIT 只限制返回的基数，0 表示不限。即使结果已空也检查其他输入的类型和权限。没有跨主库快照隔离，成员变动时结果可能包含不同时刻的观察。
+- `cross_slot_touch_enabled` 允许 TOUCH 按主库分组执行，保留重复键并汇总存在的键次数。失败时不返回部分计数，已触及的键可能已改变访问时间。不会回滚或自动重发。
+- 仅访问涉及的稳定主库，逐槽持有在途计数，网络调用期间不持路由锁。使用本次操作独立的 TCP 连接，保留业务身份和 DB。统一 ACL 先在相关主库预检原命令及全部声明键，执行集合计算还需要业务用户具有相关键的 SSCAN 权限。命令策略针对原命令和所有键执行。严格副本策略会被拒绝。跨槽聚合不镜像。
+- 请求体最多 1 MiB，累计最多 512 次业务往返。拓扑或 ACL 变化、后端错误、超时和超限均中止并关闭临时连接。重试前确认资源限制和集群状态。
+
+| 参数 | 默认值 | 可配置范围及含义 |
+| --- | ---: | --- |
+| `cross_slot_max_keys` | 32 | 2–64，含相同键的重复参数 |
+| `cross_slot_max_primaries` | 8 | 1–16，按主库地址去重 |
+| `cross_slot_max_results` | 10000 | 1–32768，最多返回的成员数 |
+| `cross_slot_max_bytes` | 8mb | 64 KiB–16 MiB。按解码节点、字节、成员索引和结果累计扣减。连接缓冲、运行时和原始请求另计 |
+| `cross_slot_timeout` | 2s | 1ms–10s，覆盖建连、认证、读取和结果汇总，超过截止时间不再返回成功 |
+| `cross_slot_concurrency` | 8 | 1–16，每进程并发上限，满额返回 BUSY |
+
 ## 同标签写入和单键恢复
 
 下列开关独立于原有的拆分写入和迁移工具。默认关闭。启用前请确认入口的实际用户、命令策略、后端权限及覆盖风险。未部署统一 ACL 时，能连接并通过会话认证的用户共享后端身份。
@@ -214,7 +232,7 @@ Stream 支持是 proxy 的**受控路由子集**：命令属性写进 `pkg/proxy
 
 `pkg/proxy/key_routes.go` 显式登记了 Hash 字段 TTL、`GETEX`、`GETDEL`、`DELEX`、`LPOS`、`SMISMEMBER`、`ZMSCORE`、`BITFIELD_RO` 等单键命令。读写分类同时决定读副本、写镜像与缓存失效。`HGETEX` 即使本次不带过期参数，仍按写命令走主库。`UNLINK` 沿用 `DEL` 的拆分聚合路径，跨分片不提供原子性。
 
-`SINTERCARD`、`ZINTER[STORE]`、`ZINTERCARD`、`ZDIFF[STORE]`、`ZUNION[STORE]`、`LMPOP`、`ZMPOP` 等先验证键数量和实际参数，再按首个输入键转发。集合运算、列表移动、带目标的 STORE 和脚本的所有声明键（含目标）都要属于同一迁移单元。不同键必须使用同一 hash tag，未打标签时只能重复同一原始键。不同 tag 即使恰巧同槽也返回 `CROSSSLOT`。原始帧和 Reactor 路径都要经过检查。无键脚本保留原路由，脚本内访问未声明的键仍由调用方负责。`MEMORY` 默认只提供 `USAGE`，`COPY` 只允许当前 DB。
+`SINTERCARD`、`ZINTER[STORE]`、`ZINTERCARD`、`ZDIFF[STORE]`、`ZUNION[STORE]`、`LMPOP`、`ZMPOP` 等先验证键数量和实际参数，再按首个输入键转发。除显式开启的[跨槽运算](#跨槽只读运算与-touch)外，集合运算、列表移动、带目标的 STORE 和脚本的所有声明键（含目标）都要属于同一迁移单元。不同键必须使用同一 hash tag，未打标签时只能重复同一原始键。不同 tag 即使恰巧同槽也返回 `CROSSSLOT`。原始帧和 Reactor 路径都要经过检查。无键脚本保留原路由，脚本内访问未声明的键仍由调用方负责。`MEMORY` 默认只提供 `USAGE`，`COPY` 只允许当前 DB。
 
 **升级影响**　历史上某些多键调用将数量当作键，或依赖不同键暂时在同一个后端。请给同一业务单元的键增加一致的标签并迁移原数据，或将独立操作在客户端显式拆开。以前可能透传的阻塞、管理和未完整支持的函数命令改为拒绝，见 [命令清单](unsupported_cmds.md)。自定义扩展命令仍使用 `FlagMayWrite` 和第一个参数，不保证模块语义。动态引用键的 `SORT` 和带 STORE 的 `GEORADIUS` 等仍需业务自行保证同一迁移单元。
 

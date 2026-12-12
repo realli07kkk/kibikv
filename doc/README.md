@@ -34,7 +34,7 @@ Codis 是基于代理的高性能 Redis 集群方案。本目录是项目的全�
 ## Proxy 能力
 
 - [read_routing_zh.md](read_routing_zh.md) 按账号、命令与键分配主副本读流量，说明样本时效、严格副本与写后读主窗口。
-- [proxy_protocol_extensions_zh.md](proxy_protocol_extensions_zh.md)：协议扩展（CLIENT 与本地回复背压、SLOTSMAPPING、全局 SCAN / DBSIZE / INFO、内存和对象查询、Cluster 客户端发现、SCRIPT、Stream、Hash 字段 TTL、同标签多键校验、离线命令预检）
+- [proxy_protocol_extensions_zh.md](proxy_protocol_extensions_zh.md)：协议扩展（CLIENT 与本地回复背压、SLOTSMAPPING、全局 SCAN / DBSIZE / INFO、内存和对象查询、Cluster 客户端发现、SCRIPT、Stream、Hash 字段 TTL、同标签多键校验、跨槽运算限制、离线命令预检）
 - [proxy_hot_key_cache_zh.md](proxy_hot_key_cache_zh.md) 热键缓存、按 DB 灰度的临时规则、自动热点准入和退出、驻留字节预算、条目清理与命中统计。
 - [proxy_qps_rate_limit_zh.md](proxy_qps_rate_limit_zh.md)：QPS 限流
 - [proxy_session_auth_bruteforce_zh.md](proxy_session_auth_bruteforce_zh.md)：AUTH 防暴力破解

@@ -415,3 +415,81 @@ func TestGuardedWritesValkey(t *testing.T) {
 	expect("OK", "RESTORE", a, "0", data)
 	expect("1", "DBSIZE")
 }
+
+func compatibilityKeys(t *testing.T) (string, string) {
+	t.Helper()
+	keys := [2]string{}
+	for i := range 100 {
+		k := fmt.Sprintf("key:{group-%d}", i)
+		keys[proxy.Hash([]byte(k))%2] = k
+		if keys[0] != "" && keys[1] != "" {
+			return keys[0], keys[1]
+		}
+	}
+	t.Fatal("no keys on opposite shards")
+	return "", ""
+}
+
+func compatMembers(t *testing.T, v *redis.Resp, want ...string) {
+	t.Helper()
+	if !v.IsArray() || v.Array == nil {
+		t.Fatal("not a non-null array", v)
+	}
+	got := make([]string, 0, len(v.Array))
+	for _, item := range v.Array {
+		if !item.IsBulkBytes() || item.Value == nil {
+			t.Fatal(item)
+		}
+		got = append(got, string(item.Value))
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %q want %q", got, want)
+	}
+}
+
+func TestCrossSlotSetsValkey(t *testing.T) {
+	p, _ := compatibilityProxy(t, func(c *proxy.Config) { c.CrossSlotSetsEnabled = true; c.CrossSlotTouchEnabled = true })
+	c := dialCompatibility(t, p)
+	a, b := compatibilityKeys(t)
+	c.do("SET", a, "wrong")
+	c.do("SELECT", "1")
+	missing := "never"
+	c.do("SADD", a, "a", "both", "\xff\x00", "")
+	c.do("SADD", b, "b", "both", "\xff\x00", "")
+	compatMembers(t, c.do("sinter", a, b, a), "", "both", "\xff\x00")
+	compatMembers(t, c.do("sunion", b, a, b, missing), "a", "b", "both", "\xff\x00", "")
+	compatMembers(t, c.do("sdiff", b, a), "b")
+	compatMembers(t, c.do("SDIFF", b, a, b))
+	compatMembers(t, c.do("SINTER", a, b, missing))
+	for _, limit := range []int{0, 1, 2, 4} {
+		want := 3
+		if limit > 0 {
+			want = min(limit, 3)
+		}
+		if got := string(c.do("SINTERCARD", "2", a, b, "LIMIT", fmt.Sprint(limit)).Value); got != fmt.Sprint(want) {
+			t.Fatal(limit, got)
+		}
+	}
+	if got := string(c.do("TOUCH", a, b, a, missing).Value); got != "3" {
+		t.Fatal(got)
+	}
+	c.do("PEXPIRE", b, "1")
+	time.Sleep(10 * time.Millisecond)
+	if got := string(c.do("TOUCH", a, b).Value); got != "1" {
+		t.Fatal(got)
+	}
+	compatMembers(t, c.do("SINTER", a, b))
+	entries := []string{}
+	for i := range 1100 {
+		entries = append(entries, fmt.Sprintf("m%d", i))
+	}
+	c.do(append([]string{"SADD", b}, entries...)...)
+	compatMembers(t, c.do("SUNION", a, b), append(entries, "a", "both", "\xff\x00", "")...)
+	c.do("SELECT", "0")
+	c.send("SINTER", b, a)
+	if v := c.recv(); !v.IsError() || !strings.HasPrefix(string(v.Value), "WRONGTYPE") {
+		t.Fatal(v)
+	}
+}

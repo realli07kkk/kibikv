@@ -81,7 +81,8 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | 能力 | 支持 | 明确不支持或限制 |
 | --- | --- | --- |
 | 普通 Redis 命令 | 常用命令按 key 所在 slot 路由，普通客户端无需改造 | 不保证支持所有 Redis 命令，边界以 [unsupported_cmds.md](unsupported_cmds.md) 和 proxy 命令处理逻辑为准 |
-| 现代命令 | Hash 字段 TTL、GETDEL、DELEX、UNLINK、同 tag 集合与有序集合运算等，支持[离线预检](proxy_protocol_extensions_zh.md#命令预检与键定位) | 数量型多键及 STORE 的所有键含目标必须属于同一迁移单元。阻塞命令与 MSETEX 仍拒绝 |
+| 现代命令 | Hash 字段 TTL、GETDEL、DELEX、UNLINK、同 tag 集合与有序集合运算等，支持[离线预检](proxy_protocol_extensions_zh.md#命令预检与键定位) | 默认数量型多键及 STORE 的所有键含目标必须属于同一迁移单元。阻塞命令与 MSETEX 仍拒绝 |
+| 跨槽运算 | 独立开启 `cross_slot_touch_enabled` 与 `cross_slot_sets_enabled`，分组 TOUCH、集合交并差和交集基数均设有[资源限制](proxy_protocol_extensions_zh.md#跨槽只读运算与-touch) | 只用稳定主库，无跨槽快照。拒绝跨槽 STORE 和 SMOVE，TOUCH 失败可能已部分影响访问时间 |
 | 同标签写入及恢复 | 可选 RENAME、RENAMENX、MSETNX、BITOP，同一迁移单元由主库整条执行。RESTORE 单键与 REPLACE 分别控制 | 仅稳定槽。拒绝同槽不同 tag，不跨分片拆写，不镜像恢复载荷，不自动重放 |
 | 脚本缓存 | 可选 SCRIPT EXISTS 逐项检查全部持槽主库，另可允许客户端显式 SCRIPT LOAD 并核对 SHA1 | 不自动写脚本、清理或重试。无跨库原子性，副本、镜像端及故障后新主库不保证覆盖 |
 | `OBJECT`、`TIME`、`MEMORY`、`RANDOMKEY` | 可独立开启对象属性、Proxy 本地时间、主库内存汇总与当前 DB 加权抽样 | 内存汇总含所有 DB，DOCTOR 需指定主库，不开放 PURGE。抽样需稳定拓扑和 SLOTSINFO，返回前核验键归属及权限 |

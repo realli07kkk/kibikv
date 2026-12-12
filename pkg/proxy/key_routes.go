@@ -75,8 +75,7 @@ func registerKeyRoutes(table map[string]OpInfo) {
 	}
 }
 
-// checkedKeys 仅借用请求内存。所有声明的键必须属于同一迁移单元，
-// 未打标签时仅允许同一原始键。不同 tag 即使落到同一个槽也不能合并。
+// checkedKeys 只枚举命令声明的键。是否允许多个迁移单元由 handleChecked 决定。
 type checkedKeys struct {
 	args []*redis.Resp
 	dest *redis.Resp
@@ -164,9 +163,6 @@ func (spec checkedCommand) resolve(name string, a []*redis.Resp) (checkedKeys, *
 	default:
 		return wrong()
 	}
-	if !keys.policyKeys().sameTag() {
-		return checkedKeys{}, redis.NewErrorf("CROSSSLOT keys in request don't share the same hash tag")
-	}
 	return keys, nil
 }
 
@@ -174,6 +170,14 @@ func (d *Router) handleChecked(r *Request, spec checkedCommand) error {
 	keys, resp := spec.resolve(r.OpStr, r.Multi)
 	if resp != nil {
 		r.Resp = resp
+		return nil
+	}
+	if !keys.policyKeys().sameTag() {
+		if !d.config.crossSlotAllowed(r.OpStr) {
+			r.Resp = redis.NewErrorf("CROSSSLOT keys in request don't share the same hash tag")
+			return nil
+		}
+		r.Resp = d.crossSlot(r, keys.args)
 		return nil
 	}
 	if spec.layout == keysFromScript {

@@ -9,6 +9,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 
@@ -58,6 +59,16 @@ session_auth = ""
 client_extensions_enabled = false
 client_kill_enabled = false
 session_admin_kill_enabled = false
+
+# 仅不同迁移单元使用下列开关和限制。同 tag 命令继续由后端直接执行。
+cross_slot_sets_enabled = false
+cross_slot_touch_enabled = false
+cross_slot_max_keys = 32
+cross_slot_max_primaries = 8
+cross_slot_max_results = 10000
+cross_slot_max_bytes = "8mb"
+cross_slot_timeout = "2s"
+cross_slot_concurrency = 8
 
 # 允许在稳定主库原子执行同 tag 的 RENAME、RENAMENX、MSETNX 和 BITOP。
 same_tag_writes_enabled = false
@@ -372,6 +383,15 @@ type Config struct {
 
 	SameTagWritesEnabled bool `toml:"same_tag_writes_enabled" json:"same_tag_writes_enabled"`
 
+	CrossSlotSetsEnabled  bool              `toml:"cross_slot_sets_enabled" json:"cross_slot_sets_enabled"`
+	CrossSlotTouchEnabled bool              `toml:"cross_slot_touch_enabled" json:"cross_slot_touch_enabled"`
+	CrossSlotMaxKeys      int               `toml:"cross_slot_max_keys" json:"cross_slot_max_keys"`
+	CrossSlotMaxPrimaries int               `toml:"cross_slot_max_primaries" json:"cross_slot_max_primaries"`
+	CrossSlotMaxResults   int               `toml:"cross_slot_max_results" json:"cross_slot_max_results"`
+	CrossSlotMaxBytes     bytesize.Int64    `toml:"cross_slot_max_bytes" json:"cross_slot_max_bytes"`
+	CrossSlotTimeout      timesize.Duration `toml:"cross_slot_timeout" json:"cross_slot_timeout"`
+	CrossSlotConcurrency  int               `toml:"cross_slot_concurrency" json:"cross_slot_concurrency"`
+
 	SessionAuthBruteforceAdmin        bool              `toml:"session_auth_bruteforce_admin" json:"session_auth_bruteforce_admin"`
 	SessionAuthBruteforceEnabled      bool              `toml:"session_auth_bruteforce_enabled" json:"session_auth_bruteforce_enabled"`
 	SessionAuthBruteforceMaxFailures  int               `toml:"session_auth_bruteforce_max_failures" json:"session_auth_bruteforce_max_failures"`
@@ -608,6 +628,13 @@ func (c *Config) Validate() error {
 	default:
 		return errors.New("invalid cluster_nodes_compat")
 	case ClusterNodesCompatDisabled, ClusterNodesCompatSelf, ClusterNodesCompatAll:
+	}
+	if c.CrossSlotTouchEnabled || c.CrossSlotSetsEnabled {
+		if c.CrossSlotMaxKeys < 2 || c.CrossSlotMaxKeys > 64 || c.CrossSlotMaxPrimaries < 1 || c.CrossSlotMaxPrimaries > 16 ||
+			c.CrossSlotMaxResults < 1 || c.CrossSlotMaxResults > 32768 || c.CrossSlotMaxBytes < 64<<10 || c.CrossSlotMaxBytes > 16<<20 ||
+			c.CrossSlotTimeout.Duration() < time.Millisecond || c.CrossSlotTimeout.Duration() > 10*time.Second || c.CrossSlotConcurrency < 1 || c.CrossSlotConcurrency > 16 {
+			return errors.New("invalid cross_slot limits")
+		}
 	}
 	if c.RestoreReplaceEnabled && !c.RestoreEnabled {
 		return errors.New("restore_replace_enabled requires restore_enabled")

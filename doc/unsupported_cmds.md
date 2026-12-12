@@ -184,7 +184,13 @@ to review command names and restrictions before switching clients.
 
 ## Commands that require colocated keys
 
-The proxy checks all declared keys, including destinations. Distinct keys
+Two opt-in exceptions are available for distinct tags. Set `cross_slot_touch_enabled`
+to sum TOUCH counts across primaries, or `cross_slot_sets_enabled` to enable
+SUNION, SINTER, SDIFF and SINTERCARD using bounded SSCAN reads. These operations
+have no snapshot isolation. Cross-slot STORE and SMOVE remain blocked. See the
+[resource limits](proxy_protocol_extensions_zh.md#跨槽只读运算与-touch).
+
+By default the proxy checks all declared keys, including destinations. Distinct keys
 must have the same hash tag. Requests with mismatched tags return CROSSSLOT
 before dispatch, even when both tags happen to hash to the same slot.
 Use the same key for untagged inputs or migrate related keys to a shared tag.
