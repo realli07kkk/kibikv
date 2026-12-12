@@ -44,6 +44,11 @@ history_period = "15s"
 history_retention_days = 30
 history_max_bytes = "256mb"
 
+# 仅在持有集群管理锁的 Dashboard 上运行，任务历史按产品保存在本机。
+tasks_enabled = false
+tasks_directory = "data/tasks"
+tasks_parallel = 2
+
 # 可独立启用本地告警，复用 history_period 采集周期。
 alerts_enabled = false
 alert_directory = "data/alerts"

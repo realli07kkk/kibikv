@@ -77,6 +77,11 @@ history_period = "15s"
 history_retention_days = 30
 history_max_bytes = "256mb"
 
+# 仅在持有集群管理锁的 Dashboard 上运行，任务历史按产品保存在本机。
+tasks_enabled = false
+tasks_directory = "data/tasks"
+tasks_parallel = 2
+
 # 可独立启用本地告警，复用 history_period 采集周期。
 alerts_enabled = false
 alert_directory = "data/alerts"
@@ -148,6 +153,9 @@ type Config struct {
 	audit.Settings
 	tlsconfig.Files
 	ConsoleGatewayKeyFile string            `toml:"console_gateway_key_file" json:"-"`
+	TasksEnabled          bool              `toml:"tasks_enabled" json:"tasks_enabled"`
+	TasksDirectory        string            `toml:"tasks_directory" json:"tasks_directory"`
+	TasksParallel         int               `toml:"tasks_parallel" json:"tasks_parallel"`
 	AlertsEnabled         bool              `toml:"alerts_enabled" json:"alerts_enabled"`
 	AlertDirectory        string            `toml:"alert_directory" json:"alert_directory"`
 	AlertChannels         []alert.Channel   `toml:"alert_channels" json:"-"`
@@ -323,6 +331,9 @@ func (c *Config) Validate() error {
 	}
 	if c.AdminAddr == "" {
 		return errors.New("invalid admin_addr")
+	}
+	if c.TasksEnabled && (strings.TrimSpace(c.TasksDirectory) == "" || c.TasksParallel < 1 || c.TasksParallel > 8) {
+		return errors.New("tasks require a directory and parallelism between 1 and 8")
 	}
 	if c.AlertsEnabled {
 		if strings.TrimSpace(c.AlertDirectory) == "" || c.HistoryPeriod.Duration() < 5*time.Second || c.HistoryPeriod.Duration() > 5*time.Minute {

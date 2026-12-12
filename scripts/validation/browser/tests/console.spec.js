@@ -50,7 +50,7 @@ test('窄屏保留集群切换和全部导航入口，跳过导航不改路由',
     await page.waitForTimeout(250);
     await snap(page, 'proxies-' + width);
     const menu = page.locator('.sidebar-navigation button');
-    const entries = ['集群总览','Proxy 实例','Group 与 Server','Slots 分片','Sentinel 高可用','安全与限流','在线诊断','参数管理','RDB 数据分析','PITR 数据闪回','数据迁移'];
+    const entries = ['集群总览','Proxy 实例','Group 与 Server','Slots 分片','Sentinel 高可用','安全与限流','在线诊断','参数管理','任务中心','RDB 数据分析','PITR 数据闪回','数据迁移'];
     await expect(menu).toHaveCount(entries.length);
     for (const [i, name] of entries.entries()) await expect(menu.nth(i)).toHaveAccessibleName(name);
     await expect(menu.last()).toBeInViewport({ ratio: 1 });
@@ -1022,4 +1022,34 @@ test('参数模板、灰度差异、只读引擎信息和按基准版本回滚',
   await dialog.getByText('确认变更').click();
   await expect(p).toContainText('当前版本 #3');
   await expect(p).not.toContainText('canary');
+});
+
+test('任务中心定时批量探测、取消与待核对归档',async({page})=>{
+  await page.goto(mock+'tasks');
+  const p=page.locator('tasks-page');
+  const dialog=page.getByRole('alertdialog');
+  const jobs=p.getByRole('table',{name:'调度任务'});
+  await expect(p.getByText('已读取 362',{exact:false})).toBeVisible();
+  await p.getByText('创建任务').click();
+  await p.getByLabel('选择操作').selectOption({label:'Proxy 批量探测'});
+  await p.getByText('预览任务').click();
+  await expect(p.getByRole('alert')).toContainText('请选择');
+  const d=new Date(Date.now()+3600000);
+  await p.locator('input[type=datetime-local]').fill(new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16));
+  await p.getByRole('checkbox').first().check();
+  await p.getByText('预览任务').click();
+  await dialog.getByText('确认操作').click();
+  await expect(jobs).toContainText('已排队');
+  await p.getByText('取消任务').click();
+  await dialog.getByText('确认操作').click();
+  await expect(jobs).toContainText('已取消');
+  await p.getByLabel('任务状态').selectOption({label:'待核对'});
+  await p.getByText('日志',{exact:true}).click();
+  await expect(p).toContainText('Dashboard 已重启');
+  await p.getByText('已核对并归档').click();
+  await expect(dialog).toContainText('归档不会重试');
+  await dialog.getByText('确认操作').click();
+  await p.getByLabel('任务状态').selectOption({label:'已归档'});
+  await expect(jobs).toContainText('已归档');
+  await expect(jobs).not.toContainText('重试');
 });

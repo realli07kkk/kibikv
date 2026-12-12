@@ -18,7 +18,7 @@ const (
 var nameRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$`)
 var metricRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,95}$`)
 var scopes = []string{"cluster", "proxy", "server", "group", "slot", "command", "rule", "error", "migration"}
-var events = []string{"offline", "recovered", "primary", "restart", "replication", "acl", "qps_limit", "policy", "slot_queue", "migration", "cache", "disconnect", "diagnostics", "auth_unlock"}
+var events = []string{"offline", "recovered", "primary", "restart", "replication", "acl", "qps_limit", "policy", "slot_queue", "migration", "cache", "disconnect", "diagnostics", "auth_unlock", "task_result", "task_failed"}
 
 type Rule struct {
 	ID        string   `json:"id"`
@@ -49,6 +49,8 @@ func templates() []Rule {
 		{ID: "audit-storage", Severity: "critical", Scope: "proxy", Metric: "audit_storage_error", Op: "eq", Threshold: 1, Repeat: 300},
 		{ID: "audit-drops", Severity: "critical", Scope: "proxy", Metric: "audit_dropped_per_second", Op: "gt", Repeat: 300},
 		{ID: "audit-queue", Severity: "warning", Scope: "proxy", Metric: "audit_queue_percent", Op: "ge", Threshold: 80, For: 30, Repeat: 600},
+		{ID: "task-failed", Severity: "warning", Event: "task_failed"},
+		{ID: "task-finished", Severity: "info", Event: "task_result"},
 	}
 }
 func (r Rule) matches(v float64) bool {

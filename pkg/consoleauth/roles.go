@@ -84,7 +84,7 @@ func Allowed(role string, r *http.Request) bool {
 		switch family {
 		case "monitor", "diagnostics", "alerts":
 			return true
-		case "auth-guard", "policies", "proxy", "parameters":
+		case "auth-guard", "policies", "proxy", "parameters", "tasks":
 			return role == Operator || role == DBA
 		case "group", "sentinels", "data-migration", "pitr", "rdb-analysis":
 			return role == DBA

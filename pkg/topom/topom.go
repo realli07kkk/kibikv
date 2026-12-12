@@ -23,6 +23,7 @@ import (
 	"github.com/CodisLabs/codis/pkg/audit"
 	"github.com/CodisLabs/codis/pkg/consoleauth"
 	"github.com/CodisLabs/codis/pkg/models"
+	"github.com/CodisLabs/codis/pkg/ops"
 	"github.com/CodisLabs/codis/pkg/utils"
 	"github.com/CodisLabs/codis/pkg/utils/errors"
 	"github.com/CodisLabs/codis/pkg/utils/log"
@@ -55,10 +56,12 @@ import (
 // hotKeyCacheFanoutTargets, codisTopologySnapshot) take no mutex at all: they
 // load the immutable snapshot published in topo/statsView with one atomic load.
 type Topom struct {
-	verifier *consoleauth.Verifier
-	audit    *audit.Log
-	alerts   atomic.Pointer[alert.Engine]
-	history  historyCollector
+	verifier  *consoleauth.Verifier
+	audit     *audit.Log
+	alerts    atomic.Pointer[alert.Engine]
+	history   historyCollector
+	tasks     atomic.Pointer[ops.Queue]
+	taskSlots slotObservation
 	// topoWriteMu serializes topology writes; see the lock ordering above.
 	topoWriteMu sync.Mutex
 	// 登记与检查均持有 mu，迁移批次退出时可无锁归还计数。
@@ -338,6 +341,9 @@ func (s *Topom) Close() error {
 
 	// Periodic functions may need s.mu and their stores while an in-flight
 	// tick finishes, so release both only after they have exited.
+	if q := s.tasks.Load(); q != nil {
+		q.Stop()
+	}
 	s.bg.Wait()
 	s.audit.Close()
 
@@ -442,12 +448,23 @@ func (s *Topom) Start(routines bool) error {
 			}
 		}
 	}
+	if s.config.TasksEnabled {
+		q, e := ops.Open(s.config.TasksDirectory, s.config.ProductName, s.config.TasksParallel, s.runTask, s.taskNotification)
+		if e != nil {
+			log.Warnf("task store unavailable, check local storage and configuration")
+		} else {
+			s.tasks.Store(q)
+		}
+	}
 	s.onlineFlag.Store(true)
 	if !routines {
 		return nil
 	}
 	if s.config.HistoryEnabled || s.config.AlertsEnabled {
 		s.startPeriodic("monitoring history", s.config.HistoryPeriod.Duration(), func() { s.captureHistory(time.Now()) })
+	}
+	if q := s.tasks.Load(); q != nil {
+		s.startPeriodic("operations tasks", time.Second, func() { now := time.Now().Unix(); q.Observe(s.taskObservations(now), now); q.Tick(now) })
 	}
 	s.rewatchSentinels(ctx.sentinel.Servers)
 	s.startPeriodic("resume promotions", 5*time.Second, s.resumePromotions)

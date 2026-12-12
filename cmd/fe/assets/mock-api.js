@@ -846,6 +846,24 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             events:[{at:Math.floor((from+to)/2),kind:'primary',resource:'group/1',detail:'10.2.0.2:6379'}]};
     }
 
+    function mockTasks(state,body){
+        const now=Math.floor(Date.now()/1000);
+        const tasks=state.tasks ||= [{id:'sample-001',kind:'policy-sync',user:'demo',state:'review',version:3,progress:50,due:now,attempt:1,
+            log:[{at:now,message:'Dashboard 已重启，需核对执行结果'}]}];
+        if(body){
+            if(body.action==='create')tasks.unshift({...body.spec,id:body.id,user:'demo',due:body.spec.at||now,progress:0,version:1,
+                attempt:0,state:'queued',log:[{at:now,message:'已排队'}]});
+            else {
+                const t=tasks.find(t=>t.id===body.id);
+                if(!t||body.version!==t.version)fail(409,'task changed');
+                t.state={retry:'queued',ack:'closed',cancel:'canceled'}[body.action];t.version++;
+            }
+        }
+        return {tasks,status:'ready',limit:2,policies:{parameters:{revision:1,digest:'e'.repeat(64)}},
+            proxies:state.proxies.map(p=>({token:p.token,address:p.proxy_addr})),
+            observed:[{kind:'rdb',id:'analysis-demo',state:'running',progress:48,updated:now,detail:'已读取 362 个对象'}]};
+    }
+
     function mockParameters(state,body) {
         const {proxies,...view}=mockPolicy(state,'parameters',body);
         const definitions=[
@@ -2266,6 +2284,8 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                 const deny=fallback || rule?.action==='deny';
                 return [x.token,{allowed:rule?.mode!=='enforce' || !deny,rule:rule?.id,fallback,would_deny:rule?.mode==='observe' && deny}];
             }))],
+            ['GET','/api/topom/tasks/{xauth}',()=>mockTasks(state)],
+            ['PUT','/api/topom/tasks/{xauth}',(p,body)=>mockTasks(state,body)],
             ['GET','/api/topom/parameters/{xauth}',()=>mockParameters(state)],
             ['PUT','/api/topom/parameters/{xauth}',(p,body)=>mockParameters(state,body)],
             ['GET', '/api/topom/policies/{xauth}/:kind', p => mockPolicy(state, p.kind)],

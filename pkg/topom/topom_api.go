@@ -52,6 +52,8 @@ func newApiServer(t *Topom) http.Handler {
 	r.Put("/api/topom/audit/{xauth}", api.Audit)
 	r.Get("/api/topom/xping/{xauth}", api.XPing)
 	r.Get("/api/topom/stats/{xauth}", api.Stats)
+	r.Get("/api/topom/tasks/{xauth}", api.Tasks)
+	r.Put("/api/topom/tasks/{xauth}", api.Tasks)
 	r.Get("/api/topom/alerts/{xauth}", api.Alerts)
 	r.Put("/api/topom/alerts/{xauth}", api.Alerts)
 	r.Get("/api/topom/monitor/history/{xauth}", api.History)
@@ -1173,6 +1175,9 @@ func (s *apiServer) SlotsRebalance(w http.ResponseWriter, req *http.Request) {
 	if err != nil {
 		s.writeError(w, err)
 		return
+	}
+	if confirm != 0 {
+		s.topom.recordRebalance(len(plans))
 	}
 	m := make(map[string]int)
 	for sid, gid := range plans {
