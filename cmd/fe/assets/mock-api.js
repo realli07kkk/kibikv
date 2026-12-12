@@ -861,7 +861,9 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         return {...v, proxies: state.proxies.map(p => ({
             token: p.token, address: p.proxy_addr, status: 'ready', revision: v.revision,
             counters: v.rules.filter(r => !r.disabled && (!r.targets?.length || r.targets.includes(p.token)))
-                .map(r => ({id: r.id, matched: 3, rejected: 0, would_reject: 0}))
+                .map(r => ({id:r.id,matched:3,rejected:0,would_reject:0,automatic:kind==='auto-cache'?{
+                    state:r.mode==='observe'?'observe':'active',eligible:0,admitted:0,would_admit:0,retired:0,writes:0,hits:0,too_large:0
+                }:undefined}))
         }))};
     }
 

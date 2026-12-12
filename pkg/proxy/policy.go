@@ -18,7 +18,7 @@ const RateLimitPolicy = "rate-limit"
 
 // 类型白名单同时用于校验路径和识别混合版本 Proxy 的能力。
 func PolicyKinds() []string {
-	return []string{RateLimitPolicy, ConnectionPolicy, AccessPolicy, CommandControlPolicy}
+	return []string{RateLimitPolicy, ConnectionPolicy, AccessPolicy, CommandControlPolicy, AutoCachePolicy}
 }
 
 type RuleScope struct {
@@ -69,17 +69,18 @@ type PolicyVersion struct {
 }
 
 type RuleCounters struct {
-	Remaining   *float64 `json:"remaining,omitempty"`
-	Saturated   uint64   `json:"saturated,omitempty"`
-	ID          string   `json:"id"`
-	Matched     uint64   `json:"matched"`
-	Rejected    uint64   `json:"rejected"`
-	WouldReject uint64   `json:"would_reject"`
-	Input       uint64   `json:"input,omitempty"`
-	Output      uint64   `json:"output,omitempty"`
-	Delayed     uint64   `json:"delayed,omitempty"`
-	WouldDelay  uint64   `json:"would_delay,omitempty"`
-	Capped      uint64   `json:"capped,omitempty"`
+	Automatic   *AutoCacheStats `json:"automatic,omitempty"`
+	Remaining   *float64        `json:"remaining,omitempty"`
+	Saturated   uint64          `json:"saturated,omitempty"`
+	ID          string          `json:"id"`
+	Matched     uint64          `json:"matched"`
+	Rejected    uint64          `json:"rejected"`
+	WouldReject uint64          `json:"would_reject"`
+	Input       uint64          `json:"input,omitempty"`
+	Output      uint64          `json:"output,omitempty"`
+	Delayed     uint64          `json:"delayed,omitempty"`
+	WouldDelay  uint64          `json:"would_delay,omitempty"`
+	Capped      uint64          `json:"capped,omitempty"`
 }
 
 type PolicyStatus struct {
@@ -107,6 +108,8 @@ func compilePolicy(kind string, rules json.RawMessage) (runtimePolicy, error) {
 		return nil, fmt.Errorf("policy exceeds size limit")
 	}
 	switch kind {
+	case AutoCachePolicy:
+		return compileAutoCache(rules)
 	case RateLimitPolicy:
 		return compileRatePolicy(rules)
 	case ConnectionPolicy:

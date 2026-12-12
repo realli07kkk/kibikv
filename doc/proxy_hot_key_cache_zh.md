@@ -2,6 +2,23 @@
 
 Codis Proxy 支持对显式配置的 string 热 key 做进程内短 TTL 读缓存。该能力默认关闭，用于缓解少量高频 `GET` / `MGET` 请求对后端 Redis 的读放大。
 
+## 自动热点准入和退出
+
+入口为「安全与限流 → 治理策略 → 自动热点缓存」。默认没有自动规则。先用观察模式检查候选数量、读写比例和溢出，再选择少量节点执行。仅业务明确允许读取 TTL 内旧值时启用执行模式。控制台的流量采样与本策略独立。手动规则和静态白名单优先。
+
+`GET /api/topom/policies/{xauth}/auto-cache` 查看版本和节点反馈。PUT 沿用治理策略的修订号、补发、停用和历史回滚。规则及前缀会保存在协调器的策略历史中，勿在前缀中填写敏感内容。下例仅观察。
+
+```json
+{"expected_revision":0,"rules":[{"id":"catalog","mode":"observe","db":0,"prefix":"catalog:","window_seconds":10,"min_reads":100,"max_writes":0,"min_hit_percent":30,"ttl_ms":200,"max_value_bytes":8192,"max_keys":16,"accept_stale":false}]}
+```
+
+- DB 必填。前缀为非空文本，最多 128 字节，同 DB 的有效范围不能重叠。最多 8 条规则，总准入上限 128 键。执行时设置 `mode=enforce` 和 `accept_stale=true`。可用 `targets` 指定读缓存的灰度节点。只处理 1 到 512 字节的键。
+- 每台 Proxy 独立统计成功的 GET 和 MGET 字符串读取，按键计数。每条规则 16 个分片，每个窗口每分片最多 128 个键，存放进程内加盐摘要和计数。候选表满时跳过新键并累计溢出。观察模式的预计准入按窗口累计，不做缓存填充。执行时按读取次数从高到低选择新候选，下一次正常读取才能填充。未存储候选原始键名。
+- 窗口 5 至 60 秒，最低读取次数至少 2，写入上限最多为该阈值的四分之一。值 TTL 10 至 5000 毫秒，单值上限不超过 64 KiB，仍受进程的单值、条目数与总字节预算限制。读取不足门槛的一半、写入超限、命中率过低、值不合格时在评估时退出。槽变更会立即使原资格不可用，迁移和锁定时跳过。自动值沿用手动规则的 ACL 复核与回填校验。
+- 自动规则版本分发到所有已注册 Proxy。灰度范围之外的节点也按执行规则前缀发送可枚举键的写后失效。所有节点都要开启 `hot_key_cache_broadcast_enabled` 并绑定 Dashboard。每 3 秒核对进程、版本和摘要、回调地址、在线状态及采样新鲜度。出现不一致时主动暂停，联系不上时授权最迟 12 秒到期。采样新鲜度上限取采集超时的 3 倍与 10 秒的较小值。时钟需同步。广播队列丢弃或回调失败使来源节点暂停 15 秒，Dashboard 采集到该状态后暂停其他节点。
+- 失效通知仍为尽力而为，跨节点脚本写入、绕过代理直写、通知延迟和采样间隙都可能产生 TTL 内旧读。自动规则会增加命中前缀的解析、哈希和广播负载。请观察 `automatic.state`、`eligible`、`keys`、`exit_reasons`、广播失败和预算拒绝。停用或回滚会清除对应自动值与候选状态。手工清理值则保留策略，后续访问可再填充。
+- 策略执行见 [auto_cache.go](../pkg/proxy/auto_cache.go)，授权条件见 [topom_auto_cache.go](../pkg/topom/topom_auto_cache.go)。本地回环用例 `TestAutoCacheClusterLease` 覆盖灰度外写入、通知后回读、节点失联和回滚。
+
 ## 驻留条目、预算和实际收益
 
 在「在线诊断 → 限时热键缓存 → 驻留与收益」按节点查看。静态缓存和临时规则共享一个进程级预算。配置 `hot_key_cache_max_bytes = "64mb"` 可增加字节限制。默认 `"0"` 继续使用条目数和单值上限。新配置从重启 Proxy 后生效。
@@ -95,7 +112,7 @@ hot_key_cache_broadcast_queue_size = 1024
 - 不缓存 nil bulk、Redis error、超过大小限制的 value。
 - 不缓存 hash、list、set、zset、stream 或 module value。
 - 不缓存 `GETRANGE`、`GETBIT`、`STRLEN`、`TTL`、`PTTL` 等派生读结果。
-- [在线诊断](online_diagnostics_zh.md) 可单独采集热键、空值和本地命中。采集不会自动添加缓存规则。
+- [在线诊断](online_diagnostics_zh.md) 可单独采集热键、空值和本地命中。流量采集不会自行启用自动缓存策略。
 
 ## 一致性模型
 

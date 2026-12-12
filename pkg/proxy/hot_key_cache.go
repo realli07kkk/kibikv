@@ -208,6 +208,8 @@ func (s HotKeyCacheStats) Visible() bool {
 }
 
 type HotKeyCache struct {
+	auto         atomic.Pointer[autoProgram]
+	autoBlocked  atomic.Int64
 	budget       cacheBudget
 	rules        cacheRuleBook
 	enabled      bool
@@ -280,7 +282,7 @@ func newHotKeyCache(config *Config) *HotKeyCache {
 }
 
 func (c *HotKeyCache) Enabled() bool {
-	return c != nil && (c.staticEnabled() || c.rules.active.Load() != nil)
+	return c != nil && (c.staticEnabled() || c.rules.active.Load() != nil || c.automaticEnabled())
 }
 
 func (c *HotKeyCache) staticEnabled() bool {
@@ -407,7 +409,14 @@ func (c *HotKeyCache) storeWithRule(k hotKeyCacheKey, slot int, slotVersion int6
 	expires := now + int64(c.ttl)
 	if rule := token.rule; rule != nil {
 		expires = min(token.capturedAt+rule.meta.TTLMS*int64(time.Millisecond), rule.meta.ExpiresMS*int64(time.Millisecond))
-		if len(value) > min(64<<10, c.maxValueSize) || value == nil || now >= expires {
+		if rule.auto != nil {
+			p := c.auto.Load()
+			if p == nil {
+				return
+			}
+			expires = min(expires, p.until.Load()*int64(time.Millisecond))
+		}
+		if len(value) > min(64<<10, c.maxValueSize) || rule.auto != nil && len(value) > rule.auto.ValueLimit || value == nil || now >= expires {
 			rule.skipped.Add(1)
 			return
 		}
@@ -500,6 +509,9 @@ func (c *HotKeyCache) invalidateKey(database int32, key []byte) {
 	if !c.Enabled() {
 		return
 	}
+	if p := c.auto.Load(); p != nil {
+		p.record(database, key, 0, true)
+	}
 	c.version.Incr()
 	k := hotKeyCacheKey{database: database, key: string(key)}
 
@@ -535,6 +547,9 @@ func (c *HotKeyCache) invalidateRemote(database int32, keys [][]byte) int64 {
 		ktext := string(key)
 		if !c.configured(database, key) {
 			continue
+		}
+		if p := c.auto.Load(); p != nil {
+			p.record(database, key, 0, true)
 		}
 		k := hotKeyCacheKey{database: database, key: ktext}
 		sh := c.shard(k)

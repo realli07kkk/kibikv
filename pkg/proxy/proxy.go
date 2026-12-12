@@ -948,6 +948,8 @@ type Stats struct {
 	SessionAuthBruteforce *AuthBruteforceStats     `json:"session_auth_bruteforce,omitempty"`
 	ACLAuthEnabled        *bool                    `json:"acl_auth_enabled,omitempty"`
 	ACLRevision           *int64                   `json:"acl_revision,omitempty"`
+	AutoCacheProcess      string                   `json:"auto_cache_process,omitempty"`
+	AutoCacheBlockedUntil int64                    `json:"auto_cache_blocked_until_ms,omitempty"`
 	BroadcastDashboard    *string                  `json:"broadcast_dashboard,omitempty"`
 	Policies              map[string]PolicyVersion `json:"policies,omitempty"`
 	QPSLimit              *QPSLimitStats           `json:"qps_limit,omitempty"`
@@ -1078,6 +1080,10 @@ func (s *Proxy) Stats(flags StatsFlags) *Stats {
 		stats.BroadcastDashboard = &addr
 	}
 	stats.Policies = s.router.policyVersions()
+	if s.router.hotKeyCache.auto.Load() != nil {
+		stats.AutoCacheProcess = s.model.StartTime
+		stats.AutoCacheBlockedUntil = s.router.hotKeyCache.autoBlocked.Load()
+	}
 	if qpsLimit := s.router.qpsLimiter.Stats(); qpsLimit.Visible() {
 		stats.QPSLimit = &qpsLimit
 	}

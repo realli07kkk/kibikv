@@ -1,6 +1,18 @@
 'use strict';
 
 dashboard.constant('PolicySchemas', {
+    'auto-cache': {
+        title:'自动热点缓存', automatic:true,
+        hint:'每个 Proxy 独立评估 GET / MGET。按 DB 和非空前缀限定范围，默认观察。执行时全部已注册节点都须同步策略并开启失效广播，灰度范围外的节点也发送匹配的写入失效。',
+        defaults:{db:0,window_seconds:10,min_reads:100,max_writes:0,min_hit_percent:30,ttl_ms:200,max_value_bytes:8192,max_keys:16,accept_stale:false},
+        fields:[['db','缓存 DB'],['prefix','业务键前缀','text'],['window_seconds','窗口秒数'],['min_reads','窗口最低读取次数'],
+            ['max_writes','窗口最多写入次数'],['min_hit_percent','最低命中率 (%)'],['ttl_ms','缓存 TTL (ms)'],['max_value_bytes','最大值字节数'],['max_keys','最多准入键数']],
+        describe:r=>'DB '+r.db+' · '+r.prefix+' · 每 '+r.window_seconds+' 秒至少读 '+r.min_reads+' 次、最多写 '+r.max_writes+' 次',
+        validate:r=>!r.prefix?.trim()||r.db==null?'请指定缓存 DB 和业务键前缀。':
+            r.window_seconds<5||r.window_seconds>60||!r.window_seconds||r.min_reads<2||!r.min_reads||r.max_writes>r.min_reads/4?'窗口为 5 至 60 秒，至少读 2 次，写入上限不得超过最低读取次数的四分之一。':
+            r.min_hit_percent>100||r.ttl_ms<10||r.ttl_ms>5000||!r.ttl_ms||!r.max_keys||r.max_keys>128||!r.max_value_bytes||r.max_value_bytes>65536?'请核对命中率、TTL、值大小和键数上限。':
+            r.mode==='enforce'&&!r.accept_stale?'执行前请确认业务允许短时间旧读。':''
+    },
     'command-control': {
         title:'高危命令管控',
         hint:'认证后、限流前判断。按优先级从高到低，观察与执行各取首条匹配。放行仅豁免本策略，仍需通过命令支持范围和 ACL 检查。',
@@ -99,6 +111,10 @@ dashboard.component('policyCenter', {
                                 ng-options="v[0] as v[1] for v in field[2]"></select>
                         </label>
                     </div>
+                    <div ng-if="$ctrl.schema.automatic">
+                        <p class="form-hint">窗口 5 至 60 秒。只统计 512 字节内的键。读取次数低于准入门槛的一半、写入超限、值不合格或命中率不足时退出。TTL 10 至 5000 ms，单值最多 64 KiB。前缀随策略版本保存，请避免填写敏感信息。</p>
+                        <label ng-if="$ctrl.draft.mode==='enforce'"><input type="checkbox" ng-model="$ctrl.draft.accept_stale"> 业务允许短时间旧读，已评估失效广播和回源负载</label>
+                    </div>
                     <div ng-if="$ctrl.schema.commands">
                         <p class="form-hint">命令用英文逗号分隔。可用 CLIENT|KILL、@script、@write、@read、@unknown 或 @all。禁用的命令不能通过例外放行。多键拒绝按任一命中处理。</p>
                         <div class="diag-controls">
@@ -153,7 +169,29 @@ dashboard.component('policyCenter', {
                     <button class="button button-secondary" ng-disabled="$ctrl.busy || $ctrl.draft || !$ctrl.view.revision" ng-click="$ctrl.publish('重新同步', {retry:true})">重新同步</button>
                 </header>
                 <p ng-if="$ctrl.ready!==$ctrl.view.proxies.length" class="inline-alert inline-alert--warning" role="alert">目标版本已保存，部分节点未确认。请检查版本与管理端口后补发。</p>
-                <div class="diag-scroll"><table class="diag-table" aria-label="策略节点回执">
+                <div class="diag-scroll" ng-if="$ctrl.schema.automatic">
+                    <p class="form-hint">等待授权时请核对所有节点在线状态、策略版本、Dashboard 回调地址和失效广播。资格到期或出现广播故障会暂停执行。候选表满时跳过新键。</p>
+                    <table class="diag-table" aria-label="自动缓存节点回执">
+                        <thead><tr><th>节点 / 版本</th><th>规则 / 状态</th><th>合格读 / 写</th><th>预计准入</th><th>当前 / 累计准入</th><th>命中</th><th>超大值 / 溢出</th><th>退出</th></tr></thead>
+                        <tbody ng-repeat="p in $ctrl.view.proxies track by p.token">
+                            <tr ng-repeat="c in p.counters.length ? p.counters : [null]">
+                                <td>{{p.address}} · {{p.revision==null?'—':'#'+p.revision}}<br>{{$ctrl.states[p.status]}}</td>
+                                <td>{{c.id || '—'}} · {{$ctrl.autoStates[c.automatic.state] || '—'}}
+                                    <details ng-if="c.automatic.keys.length"><summary>当前热点</summary>
+                                        <div ng-repeat="k in c.automatic.keys">{{k.fingerprint | limitTo:12}} · 槽 {{k.slot}} · {{k.hits}} 次命中 / {{k.misses}} 次未命中</div>
+                                    </details>
+                                </td>
+                                <td>{{c.matched}} / {{c.automatic.writes}}</td>
+                                <td>{{c.automatic.would_admit}}</td>
+                                <td>{{c.automatic.eligible}} / {{c.automatic.admitted}}</td>
+                                <td>{{c.automatic.hits}}</td>
+                                <td>{{c.automatic.too_large}} / {{c.saturated || 0}}</td>
+                                <td>{{c.automatic.retired}} <div ng-repeat="(why,n) in c.automatic.exit_reasons">{{$ctrl.autoReasons[why] || $ctrl.autoStates[why] || why}} {{n}}</div></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="diag-scroll" ng-if="!$ctrl.schema.automatic"><table class="diag-table" aria-label="策略节点回执">
                     <thead><tr><th>节点</th><th>版本</th><th>状态</th><th>规则</th><th>命中</th><th>观察超限</th><th>拒绝</th><th ng-if="$ctrl.kind==='rate-limit'">观察延迟 / 实际延迟 / 封顶</th>
                         <th ng-if="$ctrl.kind==='connection-limit'">来源记录已满</th></tr></thead>
                     <tbody ng-repeat="p in $ctrl.view.proxies track by p.token">
@@ -178,6 +216,8 @@ dashboard.component('policyCenter', {
         let epoch = 0;
         c.schemas = schemas;
         c.kinds = Object.keys(schemas);
+        c.autoStates={active:'执行中',observe:'仅观察',waiting:'等待授权',inactive:'有效期外',outside:'灰度外',unavailable:'容量或 DB 不可用'};
+        c.autoReasons={cold:'降温',writes:'写入超限',hit_rate:'命中率低',slot:'槽变化',value:'值不合格'};
         c.kind = 'rate-limit';
         c.states = {ready: '已同步', behind: '版本落后', conflict: '版本冲突', unsupported: '旧版不支持'};
         c.date = v => v ? new Date(v * 1000).toLocaleString() : '';
@@ -215,6 +255,7 @@ dashboard.component('policyCenter', {
                 c.draft.commands=[c.draft.match.command];
                 delete c.draft.match.command;
             }
+            if (c.schema.automatic) c.draft.accept_stale=false;
             c.targets = Object.fromEntries((c.draft.targets || []).map(t => [t, true]));
             c.scope = c.draft.targets?.length ? 'selected' : 'all';
             c.start = r?.starts_at ? new Date(r.starts_at * 1000) : null;
@@ -227,7 +268,7 @@ dashboard.component('policyCenter', {
             const body = angular.copy({...data, expected_revision: c.view.revision});
             c.busy = true;
             return Confirm.open({
-                title: action + '？', message: c.schema.title + ' · 当前版本 #' + c.view.revision + '。请核对适用范围与运行模式。' + (c.schema.network ? '启用执行白名单会拒绝未命中的新连接，修改模板将同时影响所有引用规则。' : ''),
+                title: action + '？', message: c.schema.title + ' · 当前版本 #' + c.view.revision + '。请核对适用范围与运行模式。' + (c.schema.automatic ? '执行模式将自动缓存符合前缀的热点，可能在 TTL 内返回旧值。' : '') + (c.schema.network ? '启用执行白名单会拒绝未命中的新连接，修改模板将同时影响所有引用规则。' : ''),
                 details: preview || body.rules || '向所有节点重发已保存的版本，不更新额度。',
                 danger: true, confirmText: '确认发布'
             }).then(() => { if (id === epoch) return c.load(body); }, () => { if (id === epoch) c.busy = false; });

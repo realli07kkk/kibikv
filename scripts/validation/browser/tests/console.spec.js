@@ -938,3 +938,28 @@ test('驻留缓存按 DB 过滤、清理指定条目与全节点清理保留规�
   await expect(p).toContainText('已确认 2 / 2 个目标节点');
   await expect(p).toContainText('已覆盖 1 / 2 个节点');
 });
+
+test('自动热点缓存先验证范围与旧读确认再发布和回滚',async ({page})=>{
+  await page.goto(mock+'security');
+  await page.getByRole('tab',{name:'治理策略'}).click();
+  const p=page.locator('policy-center');
+  await p.getByLabel('策略类型').selectOption({label:'自动热点缓存'});
+  await p.getByText('新增规则').click();
+  await p.getByLabel('规则 ID').fill('auto-test');
+  await p.getByLabel('运行模式').selectOption('enforce');
+  await p.getByText('预览变更').click();
+  await expect(p.getByRole('alert')).toContainText('业务键前缀');
+  await p.getByLabel('业务键前缀').fill('catalog:');
+  await p.getByText('预览变更').click();
+  await expect(p.getByRole('alert')).toContainText('允许短时间旧读');
+  await p.getByLabel('业务允许短时间旧读').check();
+  await p.getByText('预览变更').click();
+  const dialog=page.getByRole('alertdialog');
+  await expect(dialog).toContainText('可能在 TTL 内返回旧值');
+  await dialog.getByText('确认发布').click();
+  await expect(p.getByRole('table',{name:'自动缓存节点回执'})).toContainText('执行中');
+  await p.getByText('版本记录与回滚').click();
+  await p.getByText('回滚到 #0').click();
+  await dialog.getByText('确认发布').click();
+  await expect(p).toContainText('尚无规则');
+});

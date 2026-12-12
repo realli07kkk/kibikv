@@ -143,6 +143,7 @@ func (r *hotKeyCacheBroadcastReporter) Enqueue(database int32, keys [][]byte) bo
 	default:
 		if r.stats != nil {
 			r.stats.broadcastDropped.Incr()
+			r.stats.broadcastFault()
 		}
 		return false
 	}
@@ -206,9 +207,14 @@ func (r *hotKeyCacheBroadcastReporter) flushPending(pending map[int32]map[string
 			continue
 		}
 		for len(keys) != 0 {
-			n := len(keys)
-			if n > HotKeyCacheBroadcastMaxKeys {
-				n = HotKeyCacheBroadcastMaxKeys
+			// 自动策略可使同一前缀的长键集中失效。与 Dashboard 的原始字节上限对齐。
+			n, size := 0, 0
+			for n < len(keys) && n < HotKeyCacheBroadcastMaxKeys {
+				if n > 0 && size+len(keys[n]) > 64<<10 {
+					break
+				}
+				size += len(keys[n])
+				n++
 			}
 			if r.stats != nil {
 				r.stats.broadcastAttempts.Incr()
@@ -216,6 +222,7 @@ func (r *hotKeyCacheBroadcastReporter) flushPending(pending map[int32]map[string
 			if _, err := r.report(database, keys[:n]); err != nil {
 				if r.stats != nil {
 					r.stats.broadcastFailures.Incr()
+					r.stats.broadcastFault()
 				}
 				log.WarnErrorf(err, "hot key cache invalidation broadcast failed")
 			}

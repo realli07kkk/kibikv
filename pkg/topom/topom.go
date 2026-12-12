@@ -451,6 +451,7 @@ func (s *Topom) Start(routines bool) error {
 	}
 	s.rewatchSentinels(ctx.sentinel.Servers)
 	s.startPeriodic("resume promotions", 5*time.Second, s.resumePromotions)
+	s.startPeriodic("automatic cache leases", 3*time.Second, s.renewAutoCache)
 	s.startPeriodic("reconcile slot assignments", time.Second, s.retryPendingSlots)
 
 	period := s.statsRefreshPeriod()

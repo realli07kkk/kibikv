@@ -109,8 +109,11 @@ type CacheRulesView struct {
 }
 
 type cacheRule struct {
-	meta CacheRuleStatus
-	end  time.Time
+	auto           *autoRule
+	slotGeneration int64
+	windowHits     uint64
+	meta           CacheRuleStatus
+	end            time.Time
 	*cacheRuleCounters
 	ticket []byte
 }
@@ -134,6 +137,9 @@ func (r *cacheRule) snapshot(state string) CacheRuleStatus {
 func (r *cacheRule) countHit(resp *redis.Resp) {
 	if r != nil {
 		r.hits.Add(1)
+		if r.auto != nil {
+			r.auto.served.Add(1)
+		}
 		r.bytes.Add(uint64(len(resp.Value)))
 	}
 }
@@ -157,10 +163,13 @@ func (c *HotKeyCache) dynamic(k hotKeyCacheKey) *cacheRule {
 			return rule
 		}
 	}
-	return nil
+	return c.autoRuleFor(k)
 }
 
 func (c *HotKeyCache) configured(db int32, key []byte) bool {
+	if r := c.autoMatch(db, key); r != nil && r.Mode == "enforce" {
+		return true
+	}
 	return c.isConfigured(key) || c.dynamic(hotKeyCacheKey{db, string(key)}) != nil
 }
 
@@ -194,6 +203,21 @@ func (c *HotKeyCache) publishRulesLocked(next cacheRuleIndex) {
 	c.rules.revision = rand.Text()
 	c.rules.generation.Add(1)
 	c.version.Incr()
+	// 手动规则接管同键时立即清除原自动值，撤销后也不能复用它。
+	if c.auto.Load() != nil {
+		for key := range next {
+			if old[key] != nil {
+				continue
+			}
+			sh := c.shard(key)
+			sh.mu.Lock()
+			if e := sh.entries[key]; e != nil && e.rule != nil && e.rule.auto != nil {
+				c.invalidateEntryLocked(sh, e)
+				e.release()
+			}
+			sh.mu.Unlock()
+		}
+	}
 	for key, r := range old {
 		if next[key] == r {
 			continue
@@ -251,6 +275,9 @@ func (c *HotKeyCache) closeRules() {
 	c.rules.mu.Lock()
 	defer c.rules.mu.Unlock()
 	c.rules.closed = true
+	if old := c.auto.Swap(nil); old != nil && old.timer != nil {
+		old.timer.Stop()
+	}
 	c.budget.closed.Store(true)
 	if c.size.Int64() > 0 {
 		c.clearValues(CacheRuleChange{Operation: "clear_all"})
@@ -378,17 +405,27 @@ func (d *Router) cacheRulesWithProof(change *CacheRuleChange, salt *[32]byte) (C
 // 处理在原始帧通过检查之后或写请求执行期间才启用的规则。
 // 普通稳定态写由现有逐键失效路径处理；这里仅覆盖跨规则切换的写。
 func (d *Router) beginCacheWrite(r *Request) {
-	if !r.IsReadOnly() && d != nil && d.hotKeyCache != nil {
+	if d != nil && d.hotKeyCache != nil && (!r.IsReadOnly() || d.hotKeyCache.auto.Load() != nil) {
 		r.cacheGeneration = d.hotKeyCache.rules.generation.Load()
 	}
 }
 
 func (d *Router) finishCacheWrite(r *Request) {
-	if r.IsReadOnly() || !r.mirrorRouted || d == nil || d.hotKeyCache == nil {
+	if r.IsReadOnly() {
+		if d != nil && d.hotKeyCache != nil && d.hotKeyCache.auto.Load() != nil {
+			d.finishAutoRead(r)
+		}
+		return
+	}
+	if !r.mirrorRouted || d == nil || d.hotKeyCache == nil {
 		return
 	}
 	c := d.hotKeyCache
 	if !r.rawRequest && r.cacheGeneration == c.rules.generation.Load() {
+		return
+	}
+	if c.automaticEnabled() {
+		c.invalidateDatabase(r.Database)
 		return
 	}
 	for k := range c.ruleIndex() {
@@ -410,5 +447,5 @@ func (d *Router) cacheNeedsDecode(db int32, op string, flag OpFlag, key []byte) 
 		return false
 	}
 	c := d.hotKeyCache
-	return c.staticEnabled() || !flag.IsReadOnly() || op == "GET" && c.configured(db, key)
+	return c.staticEnabled() || !flag.IsReadOnly() || op == "GET" && (c.autoMatch(db, key) != nil || c.configured(db, key))
 }

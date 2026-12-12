@@ -83,6 +83,7 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | --- | --- | --- |
 | 限时规则 | [按 DB 和键灰度](proxy_hot_key_cache_zh.md)，10 毫秒至 5 秒值 TTL，10 秒至 1 小时规则期限，支持灰度扩展、补发、续期及按批撤销 | 需要明确允许短暂旧值。各节点独立确认，重启不重放。无规则的节点不为该键广播失效 |
 | Hot key cache | 默认关闭；按 `hot_key_cache_keys` allowlist 缓存 exact string key 的 `GET`/`MGET` bulk value，TTL、条目数、总驻留预算与单 value 大小可配，可分页核对及清理值并保留规则 | 只支持 exact key，不支持通配符、prefix 或正则；只缓存 string bulk value，其他类型与命令直通后端 |
+| 自动热点缓存 | 默认关闭，明确 DB、文本前缀、频次和值限制，观察后可灰度执行。按节点准入，所有注册节点须确认写后失效配置 | 窗口有界，仍允许 TTL 内旧读。广播状态不全或授权到期时暂停。详见 [自动热点准入](proxy_hot_key_cache_zh.md) |
 | 一致性 | 同一 proxy 写入后本地失效；开启广播后 source proxy 经 dashboard/topom best-effort 通知其他 online proxy 删除 DB+key | 进程内短 TTL 弱一致缓存：广播队列满、管理面不可达、目标 proxy 超时或客户端直连后端写入都只能靠 TTL 收敛；不适合要求跨 proxy 强一致的 key |
 
 ## 命令镜像（Mirror）
