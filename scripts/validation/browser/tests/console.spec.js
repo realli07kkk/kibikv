@@ -525,3 +525,27 @@ test('连续 300 轮刷新后采样窗口、曲线和表格仍正常，零值有
   await expect(page.locator('tbody tr').first().locator('.sparkline__line')).toHaveAttribute('d', /L100 /);
   await expect(page.locator('tbody tr').first().locator('[data-key=qps]')).toHaveText('299');
 });
+
+test('客户端会话跨节点选择、取消和确认终止', async ({ page }) => {
+  await page.goto(mock + 'diagnostics');
+  await page.getByRole('button', {name: '客户端会话'}).click();
+  await expect(page.getByText('已知连接 188')).toBeVisible();
+  const box = name => page.getByRole('checkbox', {name, exact: true});
+  await box('每 5 秒刷新').check();
+  await box('选择 10.20.0.10:11000 连接 1').check();
+  await box('选择 10.20.0.11:11001 连接 2').check();
+  await expect(box('每 5 秒刷新')).not.toBeChecked();
+  const close = page.getByRole('button', {name: '终止已选连接（2）'});
+  await close.click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText('10.20.0.10:11000 #1');
+  await expect(dialog).toContainText('10.20.0.11:11001 #2');
+  await dialog.getByText('取消').click();
+  await expect(page.getByText('已知连接 188')).toBeVisible();
+  await close.click();
+  await dialog.getByText('确认终止').click();
+  await expect(page.getByText(/终止结果 · 已请求 2 \/ 2/)).toBeVisible();
+  await expect(page.getByText('已知连接 186')).toBeVisible();
+  await expect(box('选择 10.20.0.10:11000 连接 1')).toHaveCount(0);
+  await expect(box('选择 10.20.0.10:11000 连接 2')).toBeVisible();
+});

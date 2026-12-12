@@ -56,8 +56,11 @@ func openProxy(t *testing.T) (*models.Proxy, *proxy.ApiClient) {
 }
 
 func openProxyWithACL(t *testing.T, enabled bool) (*models.Proxy, *proxy.ApiClient) {
+	return openConfiguredProxy(t, func(config *proxy.Config) { config.CodisACLEnabled = enabled })
+}
+func openConfiguredProxy(t *testing.T, configure func(*proxy.Config)) (*models.Proxy, *proxy.ApiClient) {
 	config := proxy.NewDefaultConfig()
-	config.CodisACLEnabled = enabled
+	configure(config)
 	config.AdminAddr = "127.0.0.1:0"
 	config.ProxyAddr = "127.0.0.1:0"
 	config.ProductName = "topom_test"

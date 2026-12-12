@@ -835,8 +835,9 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             const sessions = Array.from({length: 47}, (_, i) => ({
                 id: i + 1, address: '10.3.0.' + (i % 3 + 1) + ':' + (36000 + i), ip: '10.3.0.' + (i % 3 + 1),
                 user: i % 2 ? 'reader' : 'writer', command: i % 2 ? 'GET' : 'SET', db: i % 3,
+                name: 'service-' + i, library: 'go-redis', version: '9',
                 requests: 100000 + i, age: 1000, idle: i * 2, qps: i === 0 ? 210 : 0, input: 42390, output: 420341, pending: i % 5
-            }));
+            })).filter(r => !(state.closedSessions || []).includes(p.token + '/' + r.id));
             const rows = sessions.filter(r => ['ip', 'user', 'db', 'command'].every(k =>
                 !query.has(k) || String(r[k]) === (k === 'command' ? query.get(k).toUpperCase() : query.get(k))) && r.idle >= Number(query.get('idle')));
             const counts = new Map();
@@ -851,7 +852,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             const score = r => order === 'bytes' ? r.input + r.output : r[order] || 0;
             rows.sort((a, b) => score(b) - score(a));
             const n = Number(query.get('size')), start = (Number(query.get('page')) - 1) * n;
-            return {token: p.token, address: p.proxy_addr, boot: p.token, status: 'ready', total: sessions.length, matched: rows.length,
+            return {token: p.token, address: p.proxy_addr, boot: p.token, can_close: true, status: 'ready', total: sessions.length, matched: rows.length,
                 new_connections: 23, sources: [{ip: '10.3.0.1', count: 23}],
                 rows: rows.slice(start, start + n), groups: [...counts.values()]};
         });
@@ -2029,6 +2030,16 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             ['PUT', '/api/topom/acl/sync/{xauth}', function () { state.acl.sync_status = 'ready'; return aclView(state); }],
             ['GET', '/api/topom/proxy/cache-rules/{xauth}', function () { return mockCacheRules(state); }],
             ['PUT', '/api/topom/proxy/cache-rules/{xauth}', function (p, body) { return mockCacheRules(state, body); }],
+            ['PUT', '/api/topom/diagnostics/sessions/close/{xauth}', function (_, body) {
+                if (!body.confirm) fail(400, 'confirm');
+                state.closedSessions = state.closedSessions || [];
+                return body.targets.map(({token, id, boot}) => {
+                    const key = token + '/' + id;
+                    const stale = boot !== token || state.closedSessions.includes(key);
+                    if (!stale) state.closedSessions.push(key);
+                    return {token, id, status: stale ? 'stale' : 'requested'};
+                });
+            }],
             ['GET', '/api/topom/diagnostics/sessions/{xauth}', function () { return mockSessions(state, query); }],
             ['GET', '/api/topom/diagnostics/traffic/{xauth}', function () { return mockTraffic(state, query); }],
             ['PUT', '/api/topom/diagnostics/traffic/{xauth}', function (p, body) {

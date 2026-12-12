@@ -46,7 +46,7 @@ Codis Proxy returns a Redis error for rejected commands. With the default
 |                  | BGSAVE           |
 |                  | ACL (except ACL WHOAMI when Codis ACL is active) |
 |                  | RESET            |
-|                  | CLIENT (except CLIENT LIST and CLIENT INFO) |
+|                  | CLIENT (except LIST, INFO and opt-in extensions below) |
 |                  | CLUSTER (except CLUSTER NODES when explicitly enabled) |
 |                  | CONFIG           |
 |                  | DBSIZE           |
@@ -114,8 +114,9 @@ stays rejected because it carries no slot for the proxy to route on.
 `CLIENT INFO` returns the current session and its effective database.
 
 `CLIENT LIST` is supported by codis proxy and returns the client connections
-attached to the current proxy instance. Other `CLIENT` subcommands are still
-disallowed.
+attached to the current proxy instance. `client_extensions_enabled` adds ID,
+SETNAME, GETNAME and SETINFO. KILL requires both this and `client_kill_enabled`
+and only accepts an exact ID or address. Other subcommands remain disallowed.
 
 `CLUSTER NODES` is supported only when `cluster_nodes_compat` is set to `self`
 or `all` in codis proxy config. It returns a limited fake Redis Cluster node

@@ -4,7 +4,7 @@ Codis Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查�
 
 ## CLIENT LIST
 
-`CLIENT LIST` 返回当前 proxy 进程的活动客户端连接快照，语义是“这个 proxy 实例接入的 Redis 连接”。它在 `pkg/proxy/client_list.go` 的 `clientSessionRegistry.handleRequestClient` 中本地处理：`Session.handleRequest` 的 `CLIENT` 分支位于默认后端转发之前，`LIST` 和 `INFO` 之外的同族子命令也在这个分支里被拒绝，不会被路由到后端 slot。
+`CLIENT LIST` 返回当前 proxy 进程的活动客户端连接快照，语义是“这个 proxy 实例接入的 Redis 连接”。它在 `pkg/proxy/client_list.go` 的 `clientSessionRegistry.handleRequestClient` 中本地处理：`Session.handleRequest` 的 `CLIENT` 分支位于默认后端转发之前，同族子命令均在这个分支处理，不会被路由到后端 slot。
 
 参数形态：
 
@@ -18,7 +18,11 @@ Codis Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查�
 | `CLIENT LIST ID <id> [id ...]` | 只返回 id 命中的 session，不存在的 id 被忽略；非数字返回 `ERR Invalid client ID` |
 | 其他参数组合 | `ERR syntax error` |
 
-其他 `CLIENT` 子命令（`CLIENT KILL`、`CLIENT SETNAME`、`CLIENT TRACKING` 等）返回 `ERR unsupported CLIENT subcommand '<subcommand>'`，不进入后端路由。
+在 Proxy 中显式打开 `client_extensions_enabled` 后可用 `CLIENT ID`、`GETNAME`、`SETNAME <name>`、`SETINFO LIB-NAME|LIB-VER <value>`。名称及库信息限 256 字节可打印 ASCII，不能包含空格，空值清除。未设置名称时返回 null bulk。
+
+再打开 `client_kill_enabled` 才允许 `CLIENT KILL ID <id>`、`CLIENT KILL ADDR <ip:port>` 或旧式 `CLIENT KILL <ip:port>`，仅匹配本 Proxy 的其他连接。前两种返回请求终止数，旧式返回 OK 或 No such client。调用者需要有相应 ACL 权限，未部署 ACL 时需特别注意普通账号也可调用。与管理面开关独立，详见 [在线诊断](online_diagnostics_zh.md)。
+
+其他 `CLIENT` 子命令（例如 `CLIENT TRACKING`）返回 `ERR unsupported CLIENT subcommand '<subcommand>'`，不进入后端路由。
 
 字段子集（`formatClientList` 固定输出，空格分隔、行尾 `\n`）：
 
@@ -26,7 +30,8 @@ Codis Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查�
 | --- | --- | --- |
 | `id` | session registry 递增 ID | 稳定的进程内标识，可用于 `CLIENT LIST ID` |
 | `addr` / `laddr` | 客户端连接的远端/本地地址 | 与 proxy 到后端的连接无关 |
-| `name` | 恒为空 | 不支持 `CLIENT SETNAME` |
+| `name` | 当前客户端设置的名称 | 初始为空 |
+| `lib-name` / `lib-ver` | 客户端上报信息 | 仅设置后输出，不可作为可信身份 |
 | `age` / `idle` | session 创建时间、最近一次命令时间 | 单位为秒 |
 | `flags` | 恒为 `N` | 不区分 `P` / `S` / `M` 等角色 |
 | `db` | session 当前 db | 受 ACL DB 绑定影响 |
@@ -36,7 +41,7 @@ Codis Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查�
 | `resp` | 恒为 `2` | proxy 只有 RESP2 encoder |
 | `sub` `psub` `ssub` `multi` `qbuf` `qbuf-free` `obl` `oll` `omem` `redir` | 固定占位值 `0` 或 `-1` | 没有真实状态来源 |
 
-不输出 `tot-net-in` / `tot-net-out`、`lib-name` / `lib-ver`、`io-thread` 等 Redis 8.x 字段：proxy 没有对应真实数据，宁缺不伪造。
+不输出 `tot-net-in` / `tot-net-out`、`io-thread` 等 Redis 8.x 字段：proxy 没有对应真实数据，宁缺不伪造。
 
 与后端 server 的关系与数据来源：
 

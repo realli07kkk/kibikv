@@ -74,3 +74,9 @@ Valkey 默认 `hotkeys-top-k=0`。Dashboard 通过 `CONFIG GET` 读取 top-k、�
 会话页可用 `sort=qps|bytes|pending` 按上一完整秒的命令数、连接存续期的累计收发字节或等待按序交付的请求数降序排列。分组按当前仍在线的匹配连接求和，连接关闭后其累计值移出。字节数为客户端连接读写计数，可包含尚未解码的数据。积压不包含已经交给输出缓冲区的回复。并发快照只反映采集时的近似状态。
 
 每节点新建连接统计覆盖最近 10 个完整秒，独立于筛选条件，包含已经离开的短连接。每秒前 1024 个不同 IP 独立计数，其余进入 `(other)`。可设置页面建连提醒阈值。IP 备注保存在本机浏览器。
+
+### 批量终止连接
+
+在允许操作的 Proxy 开启 `session_admin_kill_enabled`（默认关闭）。勾选当前页面的连接，核对节点、连接 ID、地址、账号与 DB 后确认。选择后自动暂停刷新。已转发的写入仍可能执行，客户端也可能立刻重连。
+
+`PUT /api/topom/diagnostics/sessions/close/{xauth}` 接收 `{"confirm":true,"targets":[{"token":"节点 token","boot":"进程标识","id":123,"address":"127.0.0.1:12345","user":"default","db":0}]}`。每次最多 128 个不同目标，禁止按模糊条件直接断开。Proxy 按查询时的字段复核，逐条返回 `requested`（已请求中断）、`stale`（快照失效）、`disabled`（未启用）或 `unconfirmed`（节点未确认）。结果未知时重新查询，避免盲目重试。此接口不依赖 RESP 侧的 CLIENT KILL。

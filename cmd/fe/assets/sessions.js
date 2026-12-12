@@ -7,7 +7,7 @@ dashboard.component('sessionsPanel', {
             <section class="card">
                 <header class="card-header"><div><h2 class="card-title">客户端会话</h2>
                     <p>按节点分页。连接变化时，下一页可能包含重复项或遗漏项。</p></div>
-                    <label><input type="checkbox" ng-model="$ctrl.live" ng-change="$ctrl.schedule()"> 每 5 秒刷新</label>
+                    <label><input type="checkbox" ng-model="$ctrl.live" ng-disabled="$ctrl.selected.length || $ctrl.busy" ng-change="$ctrl.schedule()"> 每 5 秒刷新</label>
                     <button class="button button-secondary" ng-click="$ctrl.load($ctrl.page)" ng-disabled="$ctrl.busy">刷新会话</button>
                 </header>
                 <form class="diag-controls" name="filters" ng-submit="filters.$valid && $ctrl.search()">
@@ -47,6 +47,14 @@ dashboard.component('sessionsPanel', {
                     <button class="button button-secondary" ng-click="$ctrl.load($ctrl.page-1)" ng-disabled="$ctrl.busy || $ctrl.page<=1">上一页</button>
                     <button class="button button-secondary" ng-click="$ctrl.load($ctrl.page+1)" ng-disabled="$ctrl.busy || !$ctrl.more">下一页</button>
                 </div>
+                <div class="diag-controls" ng-if="$ctrl.selected.length">
+                    <button type="button" class="button button-danger" ng-click="$ctrl.closeSelected()" ng-disabled="$ctrl.busy">终止已选连接（{{$ctrl.selected.length}}）</button>
+                    <span>最多选择 128 条。已暂停自动刷新，翻页或刷新将清空选择。</span>
+                </div>
+                <details class="diag-details" ng-if="$ctrl.results.length" open>
+                    <summary>终止结果 · 已请求 {{$ctrl.accepted}} / {{$ctrl.results.length}}，请刷新核实</summary>
+                    <div ng-repeat="x in $ctrl.results">{{x.node}} #{{x.id}} · {{x.label}}</div>
+                </details>
             </section>
             <section class="card" ng-repeat="p in $ctrl.proxies track by p.token">
                 <header class="card-header"><h2 class="card-title">{{p.address}}</h2>
@@ -70,9 +78,11 @@ dashboard.component('sessionsPanel', {
                     </details>
                     <p ng-if="!p.rows.length" class="form-hint">本页无匹配连接。</p>
                     <div ng-if="p.rows.length" class="diag-scroll"><table class="diag-table" aria-label="会话明细">
-                        <thead><tr><th>ID</th><th>客户端</th><th>账号</th><th>DB</th><th>最后命令</th><th>累计请求</th><th>QPS</th><th>输入 / 输出</th><th>积压</th><th>连接时长（秒）</th><th>空闲（秒）</th></tr></thead>
+                        <thead><tr><th ng-if="p.can_close">选择</th><th>ID</th><th>客户端</th><th>名称 / 客户端库</th><th>账号</th><th>DB</th><th>最后命令</th><th>累计请求</th><th>QPS</th><th>输入 / 输出</th><th>积压</th><th>连接时长（秒）</th><th>空闲（秒）</th></tr></thead>
                         <tbody><tr ng-repeat="r in p.rows track by r.id">
-                            <td>{{r.id}}</td><td>{{r.address}} <small>{{$ctrl.aliases[r.ip]}}</small></td><td>{{r.user || '未认证'}}</td><td>{{r.db}}</td>
+                            <td ng-if="p.can_close"><input type="checkbox" ng-model="r.picked" ng-change="$ctrl.select()" aria-label="选择 {{p.address}} 连接 {{r.id}}"
+                                ng-disabled="$ctrl.busy || (!r.picked && $ctrl.selected.length>=128)"></td>
+                            <td>{{r.id}}</td><td>{{r.address}} <small>{{$ctrl.aliases[r.ip]}}</small></td><td>{{r.name || "—"}} <small>{{r.library}} {{r.version}}</small></td><td>{{r.user || '未认证'}}</td><td>{{r.db}}</td>
                             <td>{{r.command}}</td><td>{{r.requests | number}}</td><td>{{r.qps}}</td><td>{{$ctrl.bytes(r.input)}} / {{$ctrl.bytes(r.output)}}</td>
                             <td>{{r.pending}}</td><td>{{r.age}}</td><td>{{r.idle}}</td>
                         </tr></tbody>
@@ -80,7 +90,7 @@ dashboard.component('sessionsPanel', {
                 </div>
             </section>
         </div>`,
-    controller: ['Api', 'Format', 'VisibleTimeout', 'Preferences', function (Api, Format, schedule, Preferences) {
+    controller: ['Api', 'Format', 'VisibleTimeout', 'Preferences', 'Confirm', function (Api, Format, schedule, Preferences, Confirm) {
         const ctrl = this;
         let epoch = 0;
         let timer;
@@ -97,7 +107,39 @@ dashboard.component('sessionsPanel', {
             Preferences.set('sessions.' + ctrl.product, ctrl.aliases);
             ctrl.alias = ctrl.aliasIP = '';
         };
+        ctrl.select = () => {
+            ctrl.live = false;
+            ctrl.schedule();
+            ctrl.selected = ctrl.proxies.filter(p => p.can_close).flatMap(p => p.rows.filter(r => r.picked)
+                .map(({id, address, user, db}) => ({token: p.token, boot: p.boot, id, address, user, db})));
+        };
+        ctrl.closeSelected = () => {
+            if (ctrl.busy || !ctrl.selected.length || ctrl.selected.length > 128) return;
+            const targets = ctrl.selected.slice();
+            const current = epoch;
+            const nodes = new Map(ctrl.proxies.map(p => [p.token, p.address]));
+            ctrl.busy = true;
+            Confirm.open({
+                title: '终止 ' + targets.length + ' 条连接？',
+                message: '客户端可能重连。已发送到后端的写入仍可能成功，操作无法撤回。',
+                details: targets.map(x => nodes.get(x.token) + ' #' + x.id + ' · ' + x.address + ' · ' + (x.user || '未认证') + ' · DB ' + x.db),
+                confirmText: '确认终止', danger: true
+            }).then(() => {
+                if (current !== epoch) return;
+                ctrl.results = [];
+                const labels = {requested: '已请求终止', stale: '连接已变更或已断开', disabled: '节点未启用', unconfirmed: '结果未知'};
+                return Api.request('PUT', ctrl.product, '/api/topom/diagnostics/sessions/close/{xauth}', {confirm: true, targets}).then(rows => {
+                    if (current !== epoch) return;
+                    ctrl.results = rows.map(x => ({...x, node: nodes.get(x.token), label: labels[x.status] || labels.unconfirmed}));
+                    ctrl.accepted = rows.filter(x => x.status === 'requested').length;
+                    return ctrl.load(ctrl.page);
+                }).catch(err => {
+                    if (current === epoch) ctrl.error = Api.errorMessage(err) + '。请先刷新核实连接状态。';
+                });
+            }, angular.noop).finally(() => { if (current === epoch) ctrl.busy = false; });
+        };
         ctrl.load = (page = 1) => {
+            ctrl.selected = [];
             const id = ++epoch;
             ctrl.busy = true;
             ctrl.error = '';
@@ -125,6 +167,7 @@ dashboard.component('sessionsPanel', {
         ctrl.reset = () => { ctrl.draft = {group: 'ip'}; return ctrl.search(); };
         ctrl.$onChanges = () => {
             ctrl.live = false;
+            ctrl.results = [];
             ctrl.alias = ctrl.aliasIP = '';
             ctrl.aliases = Preferences.get('sessions.' + ctrl.product, {});
             ctrl.proxies = ctrl.nodes = null; ctrl.reset(); };

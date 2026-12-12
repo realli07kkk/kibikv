@@ -34,9 +34,12 @@ const sessionWriteBatchSize = 128
 // a plain field would need a mutex again, and a plain read of one of these
 // fields would race with loopReader.
 type Session struct {
-	owner *Router
-	Id    int64
-	Conn  *redis.Conn
+	clientNames   atomic.Pointer[clientNames]
+	disconnecting atomic.Bool
+	reactorClose  func()
+	owner         *Router
+	Id            int64
+	Conn          *redis.Conn
 
 	Ops  atomic.Int64
 	flow connectionFlow

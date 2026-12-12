@@ -25,6 +25,7 @@ type sessionMonitor struct {
 func newSessionMonitor() sessionMonitor { return sessionMonitor{boot: rand.Text()} }
 
 type SessionRow struct {
+	clientNames
 	SessionMetrics
 	ID       int64  `json:"id"`
 	Address  string `json:"address"`
@@ -42,6 +43,7 @@ type SessionGroup struct {
 	Count int    `json:"count"`
 }
 type SessionPage struct {
+	CanClose       bool            `json:"can_close"`
 	NewConnections int             `json:"new_connections"`
 	Sources        []SessionSource `json:"sources"`
 	Boot           string          `json:"boot"`
@@ -113,8 +115,19 @@ func sessionIP(address string) string {
 	return h
 }
 
+func (d *Router) sessionEntry(s *Session, now time.Time) clientListEntry {
+	e := s.clientListEntry(now)
+	if d.aclAuthEnabled() {
+		if u := s.getACLIdentity(); u == nil || u.Stale.Load() {
+			e.User = ""
+		} else {
+			e.User = u.Username
+		}
+	}
+	return e
+}
 func (d *Router) sessionPage(q SessionQuery) SessionPage {
-	v := SessionPage{Boot: d.sessions.boot, Rows: []SessionRow{}}
+	v := SessionPage{CanClose: d.config.SessionAdminKillEnabled, Boot: d.sessions.boot, Rows: []SessionRow{}}
 	groups := make(map[string]*SessionGroup)
 	first := (q.Page - 1) * q.Size
 	now := time.Now()
@@ -124,14 +137,7 @@ func (d *Router) sessionPage(q SessionQuery) SessionPage {
 			continue
 		}
 		v.Total++
-		e := s.clientListEntry(now)
-		if d.aclAuthEnabled() {
-			if u := s.getACLIdentity(); u == nil || u.Stale.Load() {
-				e.User = ""
-			} else {
-				e.User = u.Username
-			}
-		}
+		e := d.sessionEntry(s, now)
 		if _, ok := opTable[e.Cmd]; !ok && e.Cmd != "NULL" {
 			e.Cmd = "(unknown)"
 		}
@@ -159,7 +165,7 @@ func (d *Router) sessionPage(q SessionQuery) SessionPage {
 		if q.Sort == "" && (v.Matched <= first || len(v.Rows) >= q.Size) {
 			continue
 		}
-		v.Rows = append(v.Rows, SessionRow{ID: s.Id, Address: e.Addr, IP: ip, User: e.User, DB: e.DB, Command: e.Cmd, Age: e.Age, Idle: e.Idle, Requests: requests, SessionMetrics: metrics})
+		v.Rows = append(v.Rows, SessionRow{clientNames: e.clientNames, ID: s.Id, Address: e.Addr, IP: ip, User: e.User, DB: e.DB, Command: e.Cmd, Age: e.Age, Idle: e.Idle, Requests: requests, SessionMetrics: metrics})
 	}
 	if q.Sort != "" {
 		slices.SortFunc(v.Rows, func(a, b SessionRow) int {

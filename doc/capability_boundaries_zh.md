@@ -62,7 +62,7 @@ Codis 的目标是让业务像用单机 Redis 一样使用可扩缩容的 Redis 
 | 普通 Redis 命令 | 常用命令按 key 所在 slot 路由，普通客户端无需改造 | 不保证支持所有 Redis 命令，边界以 [unsupported_cmds.md](unsupported_cmds.md) 和 proxy 命令处理逻辑为准 |
 | 现代命令 | Hash 字段 TTL、GETDEL、DELEX、UNLINK、同 tag 集合与有序集合运算等，支持[离线预检](proxy_protocol_extensions_zh.md#命令预检与键定位) | 数量型多键及 STORE 的所有键含目标必须属于同一迁移单元。阻塞命令与 MSETEX 仍拒绝 |
 | `CLUSTER NODES` | 默认关闭；`cluster_nodes_compat = "self"` 只返回当前 proxy，`"all"` 从 etcd 的 `/codis3/{product}/online-proxies` 轮询已注册在线 proxy（需 `etcd_register_online = true`）并均分逻辑 slot `0-16383` | 只服务 cluster-mode SDK bootstrap；不实现真实 Redis Cluster 路由、重定向、failover 或 bus；不是 Jodis 协议，也不做 proxy 间探活；`CLUSTER SLOTS`、`CLUSTER INFO`、`CLUSTER KEYSLOT`、`CLUSTER SHARDS` 仍不支持；`0-16383` 不改变 1024 slot 的真实路由 |
-| `CLIENT` 命令族 | `CLIENT LIST` 返回当前 Proxy 实例的活动连接，`CLIENT INFO` 返回当前 session 的单行信息及实际 DB | 其余子命令在 Proxy 本地拒绝 |
+| `CLIENT` 命令族 | `CLIENT LIST` 返回当前 Proxy 实例的活动连接，`CLIENT INFO` 返回当前 session 的单行信息及实际 DB，选配 ID、SETNAME、GETNAME、SETINFO 和精确 KILL | KILL 跳过自身。控制台终止独立授权，全部扩展默认关闭 |
 | Stream | 单 key Stream 命令、`XGROUP`/`XINFO` 容器命令、非阻塞 `XREAD`/`XREADGROUP`（所有 stream key 共享同一 hash tag 或同一个 key） | 不是完整 Stream 支持：`XGROUP HELP`/`XINFO HELP`、带 `BLOCK` 的读、跨 hash tag multi-stream、未知 subcommand 由 proxy 拒绝；不含 Vector Set 与 RedisJSON/RedisBloom/RedisTimeSeries/RediSearch 等模块能力 |
 
 ## 热 key 缓存

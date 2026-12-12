@@ -52,6 +52,11 @@ product_auth = ""
 #      to issue AUTH <PASSWORD> before processing any other commands.
 session_auth = ""
 
+# 客户端名称与 ID 兼容。协议和管理端连接终止分别授权。
+client_extensions_enabled = false
+client_kill_enabled = false
+session_admin_kill_enabled = false
+
 # Enable IP-based brute-force protection for session AUTH. Disabled by default.
 session_auth_bruteforce_enabled = false
 session_auth_bruteforce_max_failures = 5
@@ -261,9 +266,12 @@ type Config struct {
 	ClusterNodesRefreshPeriod timesize.Duration `toml:"cluster_nodes_refresh_period" json:"cluster_nodes_refresh_period"`
 	EtcdRegisterOnline        bool              `toml:"etcd_register_online" json:"etcd_register_online"`
 
-	ProductName string `toml:"product_name" json:"product_name"`
-	ProductAuth string `toml:"product_auth" json:"-"`
-	SessionAuth string `toml:"session_auth" json:"-"`
+	ProductName             string `toml:"product_name" json:"product_name"`
+	ProductAuth             string `toml:"product_auth" json:"-"`
+	SessionAuth             string `toml:"session_auth" json:"-"`
+	ClientExtensionsEnabled bool   `toml:"client_extensions_enabled" json:"client_extensions_enabled"`
+	ClientKillEnabled       bool   `toml:"client_kill_enabled" json:"client_kill_enabled"`
+	SessionAdminKillEnabled bool   `toml:"session_admin_kill_enabled" json:"session_admin_kill_enabled"`
 
 	SessionAuthBruteforceEnabled      bool              `toml:"session_auth_bruteforce_enabled" json:"session_auth_bruteforce_enabled"`
 	SessionAuthBruteforceMaxFailures  int               `toml:"session_auth_bruteforce_max_failures" json:"session_auth_bruteforce_max_failures"`

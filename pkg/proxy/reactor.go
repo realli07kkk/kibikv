@@ -688,6 +688,7 @@ func (rt *reactor) addClient(nc net.Conn) {
 	sess.replyDecoder = redis.NewFrameDecoder(8192)
 	incrSessions()
 	c := newReactorClient(rt, sess, rc)
+	sess.reactorClose = func() { rt.postCall(func() { rt.closeClient(c, errSessionClosed) }) }
 	if !clientSessions.register(sess, rt.config.ProxyMaxClients) {
 		rt.rejectClient(c, redis.NewErrorf("ERR max number of clients reached"), ErrTooManySessions)
 		return

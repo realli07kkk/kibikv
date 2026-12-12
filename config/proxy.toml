@@ -16,6 +16,11 @@ product_auth = ""
 #      to issue AUTH <PASSWORD> before processing any other commands.
 session_auth = ""
 
+# 客户端名称与 ID 兼容。协议和管理端连接终止分别授权。
+client_extensions_enabled = false
+client_kill_enabled = false
+session_admin_kill_enabled = false
+
 # Enable IP-based brute-force protection for session AUTH. Disabled by default.
 session_auth_bruteforce_enabled = false
 session_auth_bruteforce_max_failures = 5

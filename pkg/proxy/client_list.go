@@ -114,6 +114,7 @@ func (r *clientSessionRegistry) snapshotByIDs(ids []int64) []*Session {
 }
 
 type clientListEntry struct {
+	clientNames
 	ID     int64
 	Addr   string
 	LAddr  string
@@ -160,14 +161,15 @@ func (s *Session) clientListEntry(now time.Time) clientListEntry {
 	}
 
 	entry := clientListEntry{
-		ID:     s.Id,
-		Age:    age,
-		Idle:   idle,
-		Flags:  "N",
-		DB:     database,
-		Events: "r",
-		Cmd:    cmd,
-		User:   user,
+		clientNames: s.names(),
+		ID:          s.Id,
+		Age:         age,
+		Idle:        idle,
+		Flags:       "N",
+		DB:          database,
+		Events:      "r",
+		Cmd:         cmd,
+		User:        user,
 	}
 	if s.Conn != nil {
 		s.clientAddr.once.Do(func() {
@@ -185,6 +187,10 @@ func (r *clientSessionRegistry) handleRequestClient(caller *Session, req *Reques
 		req.Resp = redis.NewErrorf("ERR wrong number of arguments for 'CLIENT' command")
 		return nil
 	}
+	if len(req.Multi[1].Value) > 256 || strings.ContainsAny(string(req.Multi[1].Value), "\r\n") {
+		req.Resp = redis.NewErrorf("ERR invalid CLIENT subcommand")
+		return nil
+	}
 	subcmd := strings.ToUpper(string(req.Multi[1].Value))
 	switch subcmd {
 	case "INFO":
@@ -197,7 +203,10 @@ func (r *clientSessionRegistry) handleRequestClient(caller *Session, req *Reques
 	case "LIST":
 		return r.handleRequestClientList(req)
 	default:
-		req.Resp = redis.NewErrorf("ERR unsupported CLIENT subcommand '%s'", string(req.Multi[1].Value))
+		req.Resp = r.clientExtension(caller, subcmd, req.Multi[2:])
+		if req.Resp == nil {
+			req.Resp = redis.NewErrorf("ERR unsupported CLIENT subcommand '%s'", string(req.Multi[1].Value))
+		}
 		return nil
 	}
 }
@@ -271,7 +280,17 @@ func appendClientListEntry(b []byte, e clientListEntry) []byte {
 	b = append(b, e.Addr...)
 	b = append(b, " laddr="...)
 	b = append(b, e.LAddr...)
-	b = append(b, " name= age="...)
+	b = append(b, " name="...)
+	b = append(b, e.Name...)
+	if e.Library != "" {
+		b = append(b, " lib-name="...)
+		b = append(b, e.Library...)
+	}
+	if e.Version != "" {
+		b = append(b, " lib-ver="...)
+		b = append(b, e.Version...)
+	}
+	b = append(b, " age="...)
 	b = strconv.AppendInt(b, e.Age, 10)
 	b = append(b, " idle="...)
 	b = strconv.AppendInt(b, e.Idle, 10)

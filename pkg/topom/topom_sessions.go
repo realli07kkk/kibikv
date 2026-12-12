@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/CodisLabs/codis/pkg/proxy"
+	"github.com/CodisLabs/codis/pkg/utils/httpx"
 )
 
 type ProxySessions struct {
@@ -64,5 +65,55 @@ func (s *apiServer) Sessions(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	s.writeJSON(w, result)
+}
+
+func (s *apiServer) Disconnect(w http.ResponseWriter, req *http.Request) {
+	if err := s.verifyXAuth(req); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	var u proxy.SessionDisconnect
+	if err := httpx.DecodeConfigJSON(http.MaxBytesReader(w, req.Body, 128<<10), &u, "confirm", "targets"); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	if e := u.Validate(); e != nil {
+		s.writeError(w, e)
+		return
+	}
+	snap, err := s.topom.readTopoSnapshot()
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	groups := make(map[string][]proxy.SessionTarget)
+	for _, x := range u.Targets {
+		if snap.proxy[x.Token] == nil {
+			s.writeError(w, fmt.Errorf("proxy membership changed"))
+			return
+		}
+		groups[x.Token] = append(groups[x.Token], x)
+	}
+	tokens := slices.Sorted(maps.Keys(groups))
+	pending := collectDiagnostic(tokens, func(t string, budget time.Duration) *[]proxy.DisconnectStatus {
+		c := s.topom.newProxyClient(snap.proxy[t])
+		c.SetTimeout(budget)
+		v, err := c.Disconnect(proxy.SessionDisconnect{Confirm: true, Targets: groups[t]})
+		if err != nil || len(v) != len(groups[t]) {
+			return nil
+		}
+		return &v
+	})
+	var result []proxy.DisconnectStatus
+	for _, t := range tokens {
+		if p := pending[t]; p != nil {
+			result = append(result, (*p)...)
+			continue
+		}
+		for _, x := range groups[t] {
+			result = append(result, proxy.DisconnectStatus{Token: t, ID: x.ID, Status: "unconfirmed"})
+		}
+	}
 	s.writeJSON(w, result)
 }

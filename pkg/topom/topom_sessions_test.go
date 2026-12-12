@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CodisLabs/codis/pkg/proxy"
 	"github.com/CodisLabs/codis/pkg/utils/rpc"
 )
 
@@ -74,3 +75,54 @@ func TestSessionInventory(t *testing.T) {
 		t.Fatal("unauthenticated inspection")
 	}
 }
+
+func TestDisconnectSessions(t *testing.T) {
+	s := openTopom(t)
+	defer s.Close()
+	p, c := openConfiguredProxy(t, func(config *proxy.Config) { config.SessionAdminKillEnabled = true })
+	defer c.Shutdown()
+	contextCreateProxy(t, s, p)
+	if e := c.Start(); e != nil {
+		t.Fatal(e)
+	}
+	conn := sessionSocket(t, p.ProxyAddr)
+	q, _ := proxy.ParseSessionQuery(nil)
+	view, e := c.Sessions(q)
+	if e != nil || len(view.Rows) != 1 || !view.CanClose {
+		t.Fatal(e, view)
+	}
+	x := view.Rows[0]
+	target := proxy.SessionTarget{Boot: view.Boot, Token: p.Token, ID: x.ID, DB: x.DB, Address: x.Address, User: x.User}
+	api := newApiClient(s)
+	path := api.encodeURL("/api/topom/diagnostics/sessions/close/%s", api.xauth)
+	req := proxy.SessionDisconnect{Targets: []proxy.SessionTarget{target}}
+	var result []proxy.DisconnectStatus
+	if rpc.ApiPutJson(path, req, &result) == nil {
+		t.Fatal("must confirm")
+	}
+	req.Confirm = true
+	for _, field := range []string{"boot", "db", "user", "address", "correct", "again"} {
+		a := target
+		want := "stale"
+		switch field {
+		case "boot":
+			a.Boot = "other"
+		case "db":
+			a.DB++
+		case "user":
+			a.User = "someone"
+		case "address":
+			a.Address = "other"
+		case "correct":
+			want = "requested"
+		}
+		req.Targets[0] = a
+		if e := rpc.ApiPutJson(path, req, &result); e != nil || len(result) != 1 || result[0].Status != want {
+			t.Fatal(field, e, result)
+		}
+	}
+	if _, e := conn.Read(make([]byte, 1)); e == nil || isTimeoutSession(e) {
+		t.Fatal("target socket still alive", e)
+	}
+}
+func isTimeoutSession(e error) bool { n, ok := e.(net.Error); return ok && n.Timeout() }
