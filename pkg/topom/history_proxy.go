@@ -124,6 +124,16 @@ func (f *frameBuilder) proxyBase(id string, v *proxy.MonitorSnapshot, extended b
 		counters["qps_rejected_per_second"] = float64(q.Rejected)
 		counters["qps_checked_per_second"] = float64(q.Accepted + q.Rejected)
 	}
+	if u := x.CacheUsage; u != nil {
+		f.Set(id, "cache_resident_bytes", float64(u.Resident))
+		f.inc(clusterResource, "cache_resident_bytes", float64(u.Resident))
+		if u.Budget > 0 {
+			f.Set(id, "cache_budget_bytes", float64(u.Budget))
+		}
+		counters["cache_saved_requests_per_second"] = float64(u.Avoided)
+		counters["cache_served_bytes_per_second"] = float64(u.ServedBytes)
+		counters["cache_budget_rejects_per_second"] = float64(u.Rejected)
+	}
 	if c := x.HotKeyCache; c != nil {
 		f.Set(id, "cache_entries", float64(c.Entries))
 		counters["cache_hits_per_second"] = float64(c.Hits)

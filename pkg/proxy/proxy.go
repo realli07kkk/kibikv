@@ -943,6 +943,7 @@ type Stats struct {
 		PrimaryOnly bool `json:"primary_only"`
 	} `json:"backend"`
 
+	CacheUsage            *CacheUsage              `json:"cache_usage,omitempty"`
 	HotKeyCache           *HotKeyCacheStats        `json:"hot_key_cache,omitempty"`
 	SessionAuthBruteforce *AuthBruteforceStats     `json:"session_auth_bruteforce,omitempty"`
 	ACLAuthEnabled        *bool                    `json:"acl_auth_enabled,omitempty"`
@@ -1057,6 +1058,7 @@ func (s *Proxy) Stats(flags StatsFlags) *Stats {
 	stats.Backend.PrimaryOnly = s.Config().BackendPrimaryOnly
 	if hotKeyCache := s.router.hotKeyCache.Stats(); hotKeyCache.Visible() {
 		stats.HotKeyCache = &hotKeyCache
+		stats.CacheUsage = s.router.hotKeyCache.usage()
 	}
 	if authBruteforce := s.authBruteforce.Stats(); authBruteforce.Visible() {
 		stats.SessionAuthBruteforce = &authBruteforce

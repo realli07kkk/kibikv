@@ -88,6 +88,7 @@ func newApiServer(t *Topom) http.Handler {
 	r.Get("/api/topom/acl/{xauth}", api.GetACL)
 	r.Put("/api/topom/acl/{xauth}", api.SetACL)
 	r.Put("/api/topom/acl/sync/{xauth}", api.SyncACL)
+	r.Get("/api/topom/proxy/cache-entries/{xauth}", api.CacheEntries)
 	r.Get("/api/topom/proxy/cache-rules/{xauth}", api.CacheRules)
 	r.Put("/api/topom/proxy/cache-rules/{xauth}", api.CacheRules)
 	r.Get("/api/topom/diagnostics/sessions/{xauth}", api.Sessions)
@@ -273,6 +274,38 @@ func (s *apiServer) SyncACL(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	s.writeJSON(w, view)
+}
+
+func (s *apiServer) CacheEntries(w http.ResponseWriter, req *http.Request) {
+	if e := s.verifyXAuth(req); e != nil {
+		s.writeError(w, e)
+		return
+	}
+	q := req.URL.Query()
+	query, e := proxy.ParseCachePage(q)
+	if e != nil {
+		s.writeError(w, e)
+		return
+	}
+	snap, e := s.topom.readTopoSnapshot()
+	if e != nil {
+		s.writeError(w, e)
+		return
+	}
+	p := snap.proxy[q.Get("target")]
+	if p == nil || len(q["target"]) != 1 {
+		s.writeError(w, fmt.Errorf("请选择一个已注册的 Proxy"))
+		return
+	}
+	c := s.topom.newProxyClient(p)
+	c.SetTimeout(3 * time.Second)
+	page, e := c.CacheEntries(query)
+	if e != nil {
+		s.writeError(w, fmt.Errorf("无法读取缓存条目，请检查节点状态和版本"))
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	s.writeJSON(w, page)
 }
 
 func (s *apiServer) CacheRules(w http.ResponseWriter, req *http.Request) {

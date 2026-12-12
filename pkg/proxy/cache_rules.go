@@ -18,6 +18,8 @@ const MaxTemporaryCacheRules = 128
 
 // 管理请求中的原始键只在目标 Proxy 存活的临时规则内留存，不进入配置、Stats 或历史记录。
 type CacheRuleChange struct {
+	ConfirmClear     bool   `json:"confirm_clear,omitempty"`
+	EntryID          string `json:"entry_id,omitempty"`
 	Ticket           []byte `json:"ticket,omitempty"`
 	Operation        string `json:"operation"`
 	ID               string `json:"id"`
@@ -31,6 +33,12 @@ type CacheRuleChange struct {
 }
 
 func (u CacheRuleChange) Validate(now time.Time) error {
+	if u.clearing() {
+		return u.validateClear()
+	}
+	if u.ConfirmClear || u.EntryID != "" {
+		return fmt.Errorf("清理参数只适用于清理操作")
+	}
 	if id, e := hex.DecodeString(u.ID); e != nil || len(id) != 16 {
 		return fmt.Errorf("invalid rule id")
 	}
@@ -88,6 +96,8 @@ type CacheRuleProof struct {
 }
 
 type CacheRulesView struct {
+	Usage     *CacheUsage               `json:"usage,omitempty"`
+	Cleared   *CacheClearResult         `json:"cleared,omitempty"`
 	Proofs    map[string]CacheRuleProof `json:"proofs,omitempty"`
 	Rollout   bool                      `json:"rollout,omitempty"`
 	Revision  string                    `json:"revision"`
@@ -192,8 +202,7 @@ func (c *HotKeyCache) publishRulesLocked(next cacheRuleIndex) {
 		sh.mu.Lock()
 		e := sh.entries[key]
 		if e != nil && e.rule == r {
-			delete(sh.entries, key)
-			c.size.Decr()
+			c.removeEntryLocked(sh, e)
 		} else {
 			e = nil
 		}
@@ -242,6 +251,10 @@ func (c *HotKeyCache) closeRules() {
 	c.rules.mu.Lock()
 	defer c.rules.mu.Unlock()
 	c.rules.closed = true
+	c.budget.closed.Store(true)
+	if c.size.Int64() > 0 {
+		c.clearValues(CacheRuleChange{Operation: "clear_all"})
+	}
 	if len(c.ruleIndex()) > 0 {
 		c.publishRulesLocked(nil)
 	}
@@ -274,68 +287,77 @@ func (d *Router) cacheRulesWithProof(change *CacheRuleChange, salt *[32]byte) (C
 		if u.ExpectedRevision != c.rules.revision {
 			return v, fmt.Errorf("cache rules changed, refresh before retrying")
 		}
-		next := maps.Clone(c.ruleIndex())
-		if next == nil {
-			next = make(cacheRuleIndex)
+		if u.clearing() {
+			if u.Operation != "clear_all" && int(u.DB) >= v.Databases {
+				return v, fmt.Errorf("invalid database")
+			}
+			v.Cleared = c.clearValues(u)
+			c.rules.revision = rand.Text()
+		} else {
+			next := maps.Clone(c.ruleIndex())
+			if next == nil {
+				next = make(cacheRuleIndex)
+			}
+			switch u.Operation {
+			case "renew":
+				found := false
+				for k, r := range next {
+					if r.meta.ID != u.ID {
+						continue
+					}
+					if r.meta.DB != u.DB || !d.hotKeyCacheSlotStable(r.meta.Slot) {
+						return v, fmt.Errorf("slot is unstable or DB mismatch")
+					}
+					meta := r.meta
+					meta.TTLMS = u.TTLMS
+					meta.ExpiresMS = u.ExpiresMS
+					// 新身份使旧值及在途回填立即失效。命中等累计计数保持连续。
+					next[k] = &cacheRule{meta: meta, end: now.Add(time.UnixMilli(u.ExpiresMS).Sub(now)), cacheRuleCounters: r.cacheRuleCounters, ticket: r.ticket}
+					found = true
+				}
+				if !found {
+					return v, fmt.Errorf("rule expired or missing")
+				}
+			case "add", "expand":
+				if int(u.DB) >= v.Databases || v.MaxBytes <= 0 || c.maxEntries <= 0 {
+					return v, fmt.Errorf("database or cache capacity unavailable")
+				}
+				if len(next) >= min(MaxTemporaryCacheRules, c.maxEntries) {
+					return v, fmt.Errorf("too many temporary cache rules")
+				}
+				k := hotKeyCacheKey{u.DB, string(u.Key)}
+				if c.isConfigured(u.Key) || next[k] != nil {
+					return v, fmt.Errorf("key already configured")
+				}
+				for _, r := range next {
+					if r.meta.ID == u.ID {
+						return v, fmt.Errorf("duplicate rule id")
+					}
+				}
+				for _, r := range c.rules.history {
+					if r.ID == u.ID && !(u.Operation == "expand" && r.Status == "revoked" && r.DB == u.DB && r.Slot == int(Hash(u.Key)%MaxSlotNum)) {
+						return v, fmt.Errorf("retired rule id")
+					}
+				}
+				slot := int(Hash(u.Key) % MaxSlotNum)
+				if !d.hotKeyCacheSlotStable(slot) {
+					return v, fmt.Errorf("slot is unstable")
+				}
+				// 同时限制本进程的单调时钟截止点和收到的绝对截止时间。
+				end := now.Add(time.UnixMilli(u.ExpiresMS).Sub(now))
+				next[k] = &cacheRule{cacheRuleCounters: new(cacheRuleCounters), ticket: slices.Clone(u.Ticket), meta: CacheRuleStatus{ID: u.ID, DB: u.DB, Slot: slot, Fingerprint: u.Fingerprint, TTLMS: u.TTLMS, StartedMS: now.UnixMilli(), ExpiresMS: u.ExpiresMS}, end: end}
+			case "revoke":
+				for k, r := range next {
+					if r.meta.ID == u.ID {
+						c.recordRetired(r, "revoked")
+						delete(next, k)
+					}
+				}
+			}
+			c.publishRulesLocked(next)
 		}
-		switch u.Operation {
-		case "renew":
-			found := false
-			for k, r := range next {
-				if r.meta.ID != u.ID {
-					continue
-				}
-				if r.meta.DB != u.DB || !d.hotKeyCacheSlotStable(r.meta.Slot) {
-					return v, fmt.Errorf("slot is unstable or DB mismatch")
-				}
-				meta := r.meta
-				meta.TTLMS = u.TTLMS
-				meta.ExpiresMS = u.ExpiresMS
-				// 新身份使旧值及在途回填立即失效。命中等累计计数保持连续。
-				next[k] = &cacheRule{meta: meta, end: now.Add(time.UnixMilli(u.ExpiresMS).Sub(now)), cacheRuleCounters: r.cacheRuleCounters, ticket: r.ticket}
-				found = true
-			}
-			if !found {
-				return v, fmt.Errorf("rule expired or missing")
-			}
-		case "add", "expand":
-			if int(u.DB) >= v.Databases || v.MaxBytes <= 0 || c.maxEntries <= 0 {
-				return v, fmt.Errorf("database or cache capacity unavailable")
-			}
-			if len(next) >= min(MaxTemporaryCacheRules, c.maxEntries) {
-				return v, fmt.Errorf("too many temporary cache rules")
-			}
-			k := hotKeyCacheKey{u.DB, string(u.Key)}
-			if c.isConfigured(u.Key) || next[k] != nil {
-				return v, fmt.Errorf("key already configured")
-			}
-			for _, r := range next {
-				if r.meta.ID == u.ID {
-					return v, fmt.Errorf("duplicate rule id")
-				}
-			}
-			for _, r := range c.rules.history {
-				if r.ID == u.ID && !(u.Operation == "expand" && r.Status == "revoked" && r.DB == u.DB && r.Slot == int(Hash(u.Key)%MaxSlotNum)) {
-					return v, fmt.Errorf("retired rule id")
-				}
-			}
-			slot := int(Hash(u.Key) % MaxSlotNum)
-			if !d.hotKeyCacheSlotStable(slot) {
-				return v, fmt.Errorf("slot is unstable")
-			}
-			// 同时限制本进程的单调时钟截止点和收到的绝对截止时间。
-			end := now.Add(time.UnixMilli(u.ExpiresMS).Sub(now))
-			next[k] = &cacheRule{cacheRuleCounters: new(cacheRuleCounters), ticket: slices.Clone(u.Ticket), meta: CacheRuleStatus{ID: u.ID, DB: u.DB, Slot: slot, Fingerprint: u.Fingerprint, TTLMS: u.TTLMS, StartedMS: now.UnixMilli(), ExpiresMS: u.ExpiresMS}, end: end}
-		case "revoke":
-			for k, r := range next {
-				if r.meta.ID == u.ID {
-					c.recordRetired(r, "revoked")
-					delete(next, k)
-				}
-			}
-		}
-		c.publishRulesLocked(next)
 	}
+	v.Usage = c.usage()
 	v.Revision = c.rules.revision
 	v.Broadcast = d.hotKeyCacheBroadcast.Enabled()
 	v.History = slices.Clone(c.rules.history)

@@ -16,6 +16,8 @@ import (
 
 // 规则为临时变更，Dashboard 只转发键字节，不在 coordinator 中保存或在重启时重放。
 type CacheRuleUpdate struct {
+	ConfirmClear     bool   `json:"confirm_clear,omitempty"`
+	EntryID          string `json:"entry_id,omitempty"`
 	Operation        string `json:"operation"`
 	ExpectedRevision string `json:"expected_revision"`
 	Target           string `json:"target"`
@@ -172,7 +174,7 @@ func (s *Topom) CacheRules(action *CacheRuleUpdate) (*ClusterCacheRules, error) 
 				}
 			}
 		}
-		if req.Operation == "expand" && !before[token].Rollout {
+		if req.ConfirmClear && before[token].Usage == nil || req.Operation == "expand" && !before[token].Rollout {
 			return &result{before[token], "unsupported"}
 		}
 		view, e := c.CacheRulesWithChallenge(&req, challenge)

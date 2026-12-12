@@ -212,6 +212,8 @@ session_break_on_failure = false
 hot_key_cache_enabled = false
 hot_key_cache_ttl = "1s"
 hot_key_cache_max_entries = 1024
+# 静态和临时规则共用的驻留字节预算。0 表示仅按条目数和单值限制。
+hot_key_cache_max_bytes = "0"
 hot_key_cache_max_value_size = "64kb"
 hot_key_cache_keys = []
 hot_key_cache_broadcast_enabled = false
@@ -341,6 +343,7 @@ type Config struct {
 
 	HotKeyCacheEnabled            bool              `toml:"hot_key_cache_enabled" json:"hot_key_cache_enabled"`
 	HotKeyCacheTTL                timesize.Duration `toml:"hot_key_cache_ttl" json:"hot_key_cache_ttl"`
+	HotKeyCacheMaxBytes           bytesize.Int64    `toml:"hot_key_cache_max_bytes" json:"hot_key_cache_max_bytes"`
 	HotKeyCacheMaxEntries         int               `toml:"hot_key_cache_max_entries" json:"hot_key_cache_max_entries"`
 	HotKeyCacheMaxValueSize       bytesize.Int64    `toml:"hot_key_cache_max_value_size" json:"hot_key_cache_max_value_size"`
 	HotKeyCacheKeys               []string          `toml:"hot_key_cache_keys" json:"hot_key_cache_keys"`
@@ -634,6 +637,9 @@ func (c *Config) Validate() error {
 
 	if c.HotKeyCacheTTL < 0 {
 		return errors.New("invalid hot_key_cache_ttl")
+	}
+	if c.HotKeyCacheMaxBytes < 0 {
+		return errors.New("invalid hot_key_cache_max_bytes")
 	}
 	if c.HotKeyCacheMaxEntries < 0 {
 		return errors.New("invalid hot_key_cache_max_entries")

@@ -58,6 +58,8 @@ dashboard.component('cacheRulesPanel', {
                         </div>
                         <div class="cache-rule-submit">
                             <label><input id="cache-accept" type="checkbox" required ng-model="$ctrl.draft.accept_stale"> 业务允许短暂旧值，已确认目标节点和时间范围</label>
+                            <button type="button" class="button button-secondary" ng-disabled="!$ctrl.key || !$ctrl.draft.target || $ctrl.draft.db == null || !$ctrl.view.revision"
+                                ng-click="$ctrl.clear('clear_key',$ctrl.draft.target)">只清理此键</button>
                             <button type="submit" class="button button-primary" ng-disabled="rule.$invalid || $ctrl.busy || !$ctrl.view.revision || !$ctrl.view.proxies.length">启用限时缓存</button>
                         </div>
                     </fieldset>
@@ -77,6 +79,53 @@ dashboard.component('cacheRulesPanel', {
                         <td>{{p.revision ? (p.broadcast ? '已连接' : '未连接') : '—'}}</td></tr></tbody>
                 </table></div>
                 <p class="form-hint" ng-if="!$ctrl.view.proxies.length">没有注册的 Proxy。</p>
+            </section>
+            <section class="card diag-stack" ng-if="$ctrl.view.proxies.length">
+                <header class="card-header">
+                    <div><h2 class="card-title">驻留与收益</h2>
+                        <p>静态与临时缓存共用预算。仅把完整命中的 GET 或 MGET 计为节省一次读取，部分命中按键和字节统计。ACL 校验仍会访问后端。</p></div>
+                    <button type="button" class="button button-danger" ng-click="$ctrl.clear('clear_all','all')" ng-disabled="$ctrl.busy">清理全部节点缓存</button>
+                </header>
+                <div class="diag-scroll">
+                    <table class="diag-table" aria-label="驻留与收益">
+                        <thead><tr><th>Proxy</th><th>条目 / 上限</th><th>驻留 / 预算</th><th>预算拒绝</th><th>命中键数 / 字节</th><th>预计节省读取</th><th>操作</th></tr></thead>
+                        <tbody><tr ng-repeat="p in $ctrl.view.proxies track by p.token">
+                            <td>{{p.address}}</td><td ng-if="!p.usage" colspan="6">暂未上报</td>
+                            <td ng-if="p.usage">{{p.usage.entries}} / {{p.usage.max_entries}}</td>
+                            <td ng-if="p.usage">{{$ctrl.size(p.usage.resident_bytes)}} / {{p.usage.budget_bytes ? $ctrl.size(p.usage.budget_bytes) : '未设字节上限'}}</td>
+                            <td ng-if="p.usage">{{p.usage.budget_rejected}}</td>
+                            <td ng-if="p.usage">{{p.usage.served_keys}} / {{$ctrl.size(p.usage.served_bytes)}}</td>
+                            <td ng-if="p.usage">{{p.usage.avoided_requests}} 次</td>
+                            <td ng-if="p.usage">
+                                <button class="button button-secondary" ng-click="$ctrl.query(p)" ng-disabled="$ctrl.busy">查看条目</button>
+                                <button class="button button-secondary" ng-click="$ctrl.clear('clear_all',p.token)" ng-disabled="$ctrl.busy">清理本节点</button>
+                            </td>
+                        </tr></tbody>
+                    </table>
+                </div>
+                <div ng-if="$ctrl.node" class="diag-stack">
+                    <form class="diag-controls" name="filter" ng-submit="filter.$valid && $ctrl.query($ctrl.node)">
+                        <strong>{{$ctrl.node.address}}</strong>
+                        <label class="form-label">条目 DB<input type="number" min="0" ng-model="$ctrl.filter.db" class="form-control"></label>
+                        <label class="form-label">条目槽号<input type="number" min="0" max="1023" ng-model="$ctrl.filter.slot" class="form-control"></label>
+                        <button class="button button-secondary" ng-disabled="$ctrl.busy || filter.$invalid">查询驻留条目</button>
+                    </form>
+                    <div class="inline-alert inline-alert--error" role="alert" ng-if="$ctrl.pageError">{{$ctrl.pageError}}</div>
+                    <div class="diag-scroll" ng-if="$ctrl.page">
+                        <p class="form-hint">采集于 {{$ctrl.page.captured_at_ms | date:'HH:mm:ss.sss'}}，仅列当时未过期的条目。过期未回收的内存仍占预算。指纹仅在本次 Proxy 进程内可比。</p>
+                        <table class="diag-table" aria-label="驻留条目">
+                            <thead><tr><th>指纹</th><th>规则</th><th>DB / 槽</th><th>值大小</th><th>驻留计费</th><th>采集时剩余 TTL</th><th>本次填充后命中</th><th>操作</th></tr></thead>
+                            <tbody><tr ng-repeat="e in $ctrl.page.entries track by e.entry_id">
+                                <td title="{{e.fingerprint}}">{{e.fingerprint | limitTo:12}}</td><td>{{(e.rule_id | limitTo:8) || '静态'}}</td>
+                                <td>{{e.db}} / {{e.slot}}</td><td>{{$ctrl.size(e.value_bytes)}}</td><td>{{$ctrl.size(e.resident_bytes)}}</td>
+                                <td>{{e.remaining_ms}} ms</td><td>{{e.hits}}</td>
+                                <td><button class="button button-secondary" ng-disabled="$ctrl.busy" ng-click="$ctrl.clear('clear_entry',$ctrl.node.token,e)">清理此条</button></td>
+                            </tr></tbody>
+                        </table>
+                        <p ng-if="!$ctrl.page.entries.length">没有符合条件的驻留条目。</p>
+                        <button class="button button-secondary" ng-if="$ctrl.page.next" ng-disabled="$ctrl.busy" ng-click="$ctrl.query($ctrl.node,$ctrl.page.next)">下一页条目</button>
+                    </div>
+                </div>
             </section>
             <section class="card" ng-if="$ctrl.batches.length">
                 <header class="card-header"><div><h2 class="card-title">规则批次</h2>
@@ -112,11 +161,11 @@ dashboard.component('cacheRulesPanel', {
                 <p class="form-hint" ng-if="!$ctrl.active.length && !$ctrl.history">当前没有生效中的临时规则。</p>
                 <div class="diag-scroll" ng-if="$ctrl.active.length || $ctrl.history">
                     <table class="diag-table" aria-label="规则命中效果">
-                        <thead><tr><th>规则 / 指纹</th><th>Proxy</th><th>DB / 槽</th><th>状态</th><th>值 TTL</th><th>到期时间</th><th>命中 / 未命中</th><th>命中字节</th><th>填充 / 失效 / 跳过</th><th>操作</th></tr></thead>
+                        <thead><tr><th>规则 / 指纹</th><th>Proxy</th><th>DB / 槽</th><th>状态</th><th>值 TTL</th><th>到期时间</th><th>命中 / 未命中</th><th>累计 / 自上次刷新命中率</th><th>命中字节</th><th>填充 / 失效 / 跳过</th><th>操作</th></tr></thead>
                         <tbody><tr ng-repeat="r in ($ctrl.history ? $ctrl.all : $ctrl.active)">
                             <td title="{{r.id}}">{{r.id | limitTo:8}}<br>{{(r.fingerprint | limitTo:12) || '手动'}}</td>
                             <td>{{r.address}}</td><td>{{r.db}} / {{r.slot}}</td><td>{{$ctrl.status[r.status]}}</td><td>{{r.ttl_ms}} ms</td>
-                            <td>{{r.expires_ms | date:'MM-dd HH:mm:ss'}}</td><td>{{r.hits}} / {{r.misses}}</td><td>{{$ctrl.size(r.hit_bytes)}}</td>
+                            <td>{{r.expires_ms | date:'MM-dd HH:mm:ss'}}</td><td>{{r.hits}} / {{r.misses}}</td><td>{{r.rate}} / {{r.interval}}</td><td>{{$ctrl.size(r.hit_bytes)}}</td>
                             <td>{{r.stores}} / {{r.invalidations}} / {{r.skipped}}</td>
                             <td><button type="button" class="button button-secondary" ng-if="r.status === 'active'"
                                 ng-click="$ctrl.revoke(r)" ng-disabled="$ctrl.busy">撤销此节点</button></td>
@@ -149,15 +198,27 @@ dashboard.component('cacheRulesPanel', {
             return Api.request(change ? 'PUT' : 'GET', ctrl.product, path, change).then(view => {
                 if (current !== epoch) { return; }
                 ctrl.view = view;
+                ctrl.page=ctrl.node=null;
                 const proxies = view.proxies || [];
+                const prev=new Map((ctrl.all||[]).map(r=>[r.token+':'+r.id+':'+r.started_ms,r]));
                 ctrl.unavailable = proxies.some(p => !p.broadcast);
                 ctrl.all = proxies.flatMap(p => [...(p.rules || []), ...(p.history || [])].map(r => ({...r, address: p.address, token: p.token})));
+                const pct=(h,m)=>h>=0 && m>=0 && h+m>0 ? (100*h/(h+m)).toFixed(1)+'%' : '—';
+                for (const r of ctrl.all) {
+                    const old=prev.get(r.token+':'+r.id+':'+r.started_ms);
+                    r.rate=pct(r.hits,r.misses);
+                    r.interval=old ? pct(r.hits-old.hits,r.misses-old.misses) : '—';
+                }
                 ctrl.active = ctrl.all.filter(r => r.status === 'active');
                 ctrl.batches = (view.batches || []).map(b => ({...b, nextTTL: b.ttl_ms, seconds: 300}));
                 if (change) {
                     ctrl.partial = view.confirmed !== view.targeted;
                     ctrl.feedback = '已确认 ' + view.confirmed + ' / ' + view.targeted + ' 个目标节点。' +
                         (ctrl.partial ? '部分未确认，请刷新后逐节点核对。' : '');
+                    if (change.confirm_clear) {
+                        const cleared=proxies.filter(p=>p.status==='confirmed' && p.cleared);
+                        ctrl.feedback+=' 已清理 '+cleared.reduce((n,p)=>n+p.cleared.removed,0)+' 条，释放驻留计费 '+ctrl.size(cleared.reduce((n,p)=>n+p.cleared.bytes,0))+'，保留规则。';
+                    }
                     if (change.operation === 'add') { ctrl.reset(); }
                 }
             }).catch(error => {
@@ -180,6 +241,47 @@ dashboard.component('cacheRulesPanel', {
             ctrl.key = '';
             return encoded;
         }
+        ctrl.query=(node,after)=>{
+            if (ctrl.busy) return;
+            if (ctrl.node?.token!==node.token) ctrl.filter={};
+            if (!after) ctrl.applied={...ctrl.filter};
+            ctrl.node=node;
+            ctrl.page=ctrl.pageError=null;
+            const q=new URLSearchParams({target:node.token,limit:'50'});
+            for (const f of ['db','slot']) if (ctrl.applied[f]!=null) q.set(f,ctrl.applied[f]);
+            if (after) q.set('after',after);
+            const current=epoch;
+            ctrl.busy=true;
+            return Api.request('GET',ctrl.product,'/api/topom/proxy/cache-entries/{xauth}?'+q).then(v=>{
+                if (current!==epoch) return;
+                if (v.revision!==node.revision) { ctrl.pageError='节点版本已变化，请刷新规则。'; return; }
+                ctrl.page=v;
+            }).catch(e=>{ if (current===epoch) ctrl.pageError=Api.errorMessage(e); })
+                .finally(()=>{ if (current===epoch) ctrl.busy=false; });
+        };
+        ctrl.clear=(operation,target,entry)=>{
+            if (ctrl.busy) return;
+            const current=epoch;
+            const body={operation,target,db:0,accept_stale:false,confirm_clear:true,expected_revision:ctrl.view.revision};
+            const details=ctrl.view.proxies.filter(p=>target==='all'||p.token===target).map(p=>p.address);
+            if (entry) {
+                body.entry_id=entry.entry_id;
+                body.db=entry.db;
+                details.unshift('DB '+body.db+' · 槽 '+entry.slot+' · 指纹 '+entry.fingerprint.slice(0,12));
+            } else if (operation==='clear_key') {
+                body.db=ctrl.draft.db;
+                body.key_base64=encodedKey();
+                if (!body.key_base64) return;
+                details.unshift('DB '+body.db+' · 指定键');
+            } else details.unshift('所有 DB · 全部驻留条目');
+            ctrl.busy=true;
+            Confirm.open({title:'清理缓存并保留规则？',message:'后续读取将回源并可再次填充。批量清理可能增加后端负载，操作可能部分成功。',
+                details,danger:true,confirmText:'确认清理'}).then(()=>{
+                if (current!==epoch) return;
+                ctrl.busy=false;
+                return ctrl.load(body);
+            },()=>{ if (current===epoch) ctrl.busy=false; });
+        };
         ctrl.batch = (b, operation) => {
             if (ctrl.busy) return;
             const current = epoch;
@@ -217,7 +319,8 @@ dashboard.component('cacheRulesPanel', {
         ctrl.$onChanges = () => {
             epoch++;
             ctrl.busy = false;
-            ctrl.view = null;
+            ctrl.view = ctrl.node = ctrl.page = null;
+            ctrl.all=[];
             ctrl.batches = [];
             ctrl.history = false;
             ctrl.reset(ctrl.candidate);

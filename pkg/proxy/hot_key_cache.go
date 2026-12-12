@@ -4,6 +4,7 @@
 package proxy
 
 import (
+	"crypto/rand"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -50,6 +51,10 @@ type hotKeyCacheKey struct {
 // the version before it unblocks the slot, while the cache scan that removes
 // the entry only runs at the end of the batch).
 type hotKeyCacheEntry struct {
+	sequence    uint64
+	charge      int64
+	clockIndex  int // 只在分片写锁内访问
+	hits        atomic.Uint64
 	rule        *cacheRule
 	key         hotKeyCacheKey
 	resp        *redis.Resp
@@ -75,9 +80,8 @@ func (e *hotKeyCacheEntry) release() {
 }
 
 // hotKeyCacheShard is one independently locked slice of the cache. The clock
-// ring holds every entry that was ever published to this shard; entries that
-// were removed or replaced stay in the ring as stale slots (detected by the
-// map identity check) until the ring is compacted.
+// ring contains nil holes after deletion. Detach entries immediately so a
+// removed value no longer contributes to the resident payload.
 type hotKeyCacheShard struct {
 	mu      sync.RWMutex
 	entries map[hotKeyCacheKey]*hotKeyCacheEntry
@@ -98,11 +102,13 @@ func (sh *hotKeyCacheShard) maybeCompactClockLocked() {
 
 func (sh *hotKeyCacheShard) rebuildClockLocked() {
 	if cap(sh.clock) >= len(sh.entries) {
+		clear(sh.clock)
 		sh.clock = sh.clock[:0]
 	} else {
 		sh.clock = make([]*hotKeyCacheEntry, 0, len(sh.entries))
 	}
 	for _, e := range sh.entries {
+		e.clockIndex = len(sh.clock)
 		sh.clock = append(sh.clock, e)
 	}
 	sh.hand = 0
@@ -202,6 +208,7 @@ func (s HotKeyCacheStats) Visible() bool {
 }
 
 type HotKeyCache struct {
+	budget       cacheBudget
 	rules        cacheRuleBook
 	enabled      bool
 	ttl          time.Duration
@@ -261,6 +268,8 @@ func newHotKeyCache(config *Config) *HotKeyCache {
 		maxValueSize: config.HotKeyCacheMaxValueSize.AsInt(),
 		keys:         make(map[string]struct{}),
 	}
+	c.budget.maxBytes = config.HotKeyCacheMaxBytes.Int64()
+	_, _ = rand.Read(c.budget.salt[:])
 	for i := range c.shards {
 		c.shards[i].entries = make(map[hotKeyCacheKey]*hotKeyCacheEntry)
 	}
@@ -376,8 +385,7 @@ func (c *HotKeyCache) lookupEntry(k hotKeyCacheKey, now int64, slotVersion int64
 			sh.mu.Unlock()
 			continue
 		}
-		delete(sh.entries, k)
-		c.size.Decr()
+		c.removeEntryLocked(sh, cur)
 		sh.mu.Unlock()
 		cur.release()
 		c.misses.Incr()
@@ -412,7 +420,11 @@ func (c *HotKeyCache) storeWithRule(k hotKeyCacheKey, slot int, slotVersion int6
 	// every hit from then on. A non-nil but empty value keeps the pre-change
 	// behavior (the copy of an empty slice is nil, so the cached frame is
 	// $-1\r\n, exactly what the old cached *redis.Resp encoded).
-	immutable := append([]byte(nil), value...)
+	var immutable []byte
+	if len(value) != 0 {
+		immutable = make([]byte, len(value))
+		copy(immutable, value)
+	}
 	// 静态规则保留原有帧约定，动态规则严格区分空字符串与缺失值。
 	if token.rule != nil && len(value) == 0 {
 		immutable = []byte{}
@@ -428,9 +440,9 @@ func (c *HotKeyCache) storeWithRule(k hotKeyCacheKey, slot int, slotVersion int6
 		return
 	}
 	// The frame is canonical RESP2 produced by the encoder itself, and the
-	// writer must not decode it again. NewRawBuffer hands the entry its one
+	// writer must not decode it again. NewResidentFrame hands the entry its one
 	// frame reference, which release returns when the entry leaves its shard.
-	raw := redis.NewRawBuffer(frame)
+	raw := redis.NewResidentFrame(frame)
 	raw.Type, raw.Canonical = resp.Type, true
 
 	entry := &hotKeyCacheEntry{
@@ -443,37 +455,8 @@ func (c *HotKeyCache) storeWithRule(k hotKeyCacheKey, slot int, slotVersion int6
 		rule:        token.rule,
 	}
 	entry.accessed.Store(true)
-
-	sh := c.shard(k)
-	sh.mu.Lock()
-	if rule := token.rule; rule != nil {
-		if c.dynamic(k) != rule || c.version.Int64() != token.cacheVersion || time.Now().UnixNano() >= expires {
-			sh.mu.Unlock()
-			entry.release()
-			rule.skipped.Add(1)
-			return
-		}
-		rule.stores.Add(1)
-	}
-	replaced := sh.entries[k]
-	sh.entries[k] = entry
-	sh.clock = append(sh.clock, entry)
-	sh.maybeCompactClockLocked()
-	sh.mu.Unlock()
-
-	// A refresh replaced the previous entry, which owned the only reference to
-	// its own frame. The map no longer holds it, so no lookup can acquire it
-	// again and this is the one place that releases it.
-	replaced.release()
-
-	if replaced == nil {
-		c.size.Incr()
-	}
-	c.stores.Incr()
-
-	if replaced == nil {
-		c.evictOverflow(sh)
-	}
+	entry.charge = residentCharge(entry)
+	c.publishEntry(entry, token)
 }
 
 // evictOverflow trims the cache back to maxEntries, preferring victims from
@@ -498,12 +481,14 @@ func (c *HotKeyCache) evictOne(skip *hotKeyCacheShard) bool {
 			}
 			sh.mu.Lock()
 			e := sh.evictClockLocked()
+			if e != nil {
+				c.accountRemoval(e)
+			}
 			sh.mu.Unlock()
 			if e == nil {
 				continue
 			}
 			e.release()
-			c.size.Decr()
 			c.evictions.Incr()
 			return true
 		}
@@ -522,11 +507,7 @@ func (c *HotKeyCache) invalidateKey(database int32, key []byte) {
 	sh.mu.Lock()
 	e := sh.entries[k]
 	if e != nil {
-		delete(sh.entries, k)
-		if e.rule != nil {
-			e.rule.invalidations.Add(1)
-		}
-		c.size.Decr()
+		c.invalidateEntryLocked(sh, e)
 		c.invalidations.Incr()
 	}
 	sh.mu.Unlock()
@@ -560,11 +541,7 @@ func (c *HotKeyCache) invalidateRemote(database int32, keys [][]byte) int64 {
 		sh.mu.Lock()
 		e := sh.entries[k]
 		if e != nil {
-			delete(sh.entries, k)
-			if e.rule != nil {
-				e.rule.invalidations.Add(1)
-			}
-			c.size.Decr()
+			c.invalidateEntryLocked(sh, e)
 			n++
 		}
 		sh.mu.Unlock()
@@ -588,13 +565,9 @@ func (c *HotKeyCache) invalidateDatabase(database int32) {
 		sh := &c.shards[i]
 		sh.mu.Lock()
 		var dropped []*hotKeyCacheEntry
-		for k, e := range sh.entries {
+		for _, e := range sh.entries {
 			if e.key.database == database {
-				delete(sh.entries, k)
-				if e.rule != nil {
-					e.rule.invalidations.Add(1)
-				}
-				c.size.Decr()
+				c.invalidateEntryLocked(sh, e)
 				dropped = append(dropped, e)
 				n++
 			}
@@ -683,13 +656,9 @@ func (c *HotKeyCache) invalidateSlotsBitmap(bitmap *hotKeyCacheSlotsBitmap) {
 		sh := &c.shards[i]
 		sh.mu.Lock()
 		var dropped []*hotKeyCacheEntry
-		for k, e := range sh.entries {
+		for _, e := range sh.entries {
 			if bitmap.has(int(e.slot)) {
-				delete(sh.entries, k)
-				if e.rule != nil {
-					e.rule.invalidations.Add(1)
-				}
-				c.size.Decr()
+				c.invalidateEntryLocked(sh, e)
 				dropped = append(dropped, e)
 				n++
 			}
@@ -860,13 +829,12 @@ func (s *Router) handleRequestGet(r *Request) error {
 			e.release()
 			return err
 		}
-		if token.rule != nil {
-			if !s.validCachedHit(token, e.expireAt) {
-				e.release()
-				return s.dispatch(r)
-			}
-			token.rule.countHit(e.resp)
+		if !s.validCachedHit(token, e.expireAt) {
+			e.release()
+			return s.dispatch(r)
 		}
+		s.hotKeyCache.served(e)
+		s.hotKeyCache.budget.avoided.Add(1)
 		// Publish the entry's frame to the writer so the hit is written
 		// without walking (or re-encoding) the RESP tree. The reference taken
 		// by the lookup becomes the request's, and the writer (writeResponse /
@@ -912,8 +880,8 @@ func (s *Session) handleRequestMGetWithHotKeyCache(r *Request, d *Router) error 
 	missed := make([]int, 0, nkeys)
 	var tokens []hotKeyCacheToken
 	type hitClaim struct {
-		token   hotKeyCacheToken
-		expires int64
+		token hotKeyCacheToken
+		entry *hotKeyCacheEntry
 	}
 	var hits []hitClaim
 	sub := r.MakeSubRequest(nkeys)
@@ -927,12 +895,10 @@ func (s *Session) handleRequestMGetWithHotKeyCache(r *Request, d *Router) error 
 		key := r.Multi[i+1].Value
 		if e, token, ok := d.hotKeyCacheLookupCached(r.Database, key, false); ok {
 			values[i] = e.resp
-			if token.rule != nil {
-				if hits == nil {
-					hits = make([]hitClaim, nkeys)
-				}
-				hits[i] = hitClaim{token, e.expireAt}
+			if hits == nil {
+				hits = make([]hitClaim, nkeys)
 			}
+			hits[i] = hitClaim{token, e}
 			hasHit = true
 			continue
 		}
@@ -951,7 +917,7 @@ func (s *Session) handleRequestMGetWithHotKeyCache(r *Request, d *Router) error 
 			return err
 		}
 		for _, hit := range hits {
-			if hit.token.rule != nil && !d.validCachedHit(hit.token, hit.expires) {
+			if hit.entry != nil && !d.validCachedHit(hit.token, hit.entry.expireAt) {
 				return s.handleRequestMGet(r, d)
 			}
 		}
@@ -960,12 +926,11 @@ func (s *Session) handleRequestMGetWithHotKeyCache(r *Request, d *Router) error 
 				continue
 			}
 			r.traffic.hit(i)
-			if hits != nil {
-				hits[i].token.rule.countHit(resp)
-			}
+			d.hotKeyCache.served(hits[i].entry)
 		}
 	}
 	if len(missed) == 0 {
+		d.hotKeyCache.budget.avoided.Add(1)
 		r.Coalesce = func() error {
 			r.Resp = redis.NewArray(values)
 			return nil

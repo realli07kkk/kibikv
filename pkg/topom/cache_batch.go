@@ -154,6 +154,8 @@ func (t cacheTickets) expand(b *cacheBatch, a *CacheRuleUpdate, salt [32]byte) (
 func (s *Topom) planCacheChange(a *CacheRuleUpdate, idx cacheIndex, t cacheTickets, salt [32]byte, now time.Time) (proxy.CacheRuleChange, error) {
 	u := proxy.CacheRuleChange{Operation: a.Operation, ID: a.ID, DB: a.DB, TTLMS: a.TTLMS, AcceptStale: a.AcceptStale}
 	b := idx[a.ID]
+	u.ConfirmClear = a.ConfirmClear
+	u.EntryID = a.EntryID
 	if a.Operation == "add" || a.Operation == "renew" {
 		if a.Seconds < 10 || a.Seconds > 3600 {
 			return u, fmt.Errorf("生效时间须为 10 至 3600 秒")
@@ -161,6 +163,12 @@ func (s *Topom) planCacheChange(a *CacheRuleUpdate, idx cacheIndex, t cacheTicke
 		u.ExpiresMS = now.Add(time.Duration(a.Seconds) * time.Second).UnixMilli()
 	}
 	switch a.Operation {
+	case "clear_entry", "clear_all", "clear_key":
+		if a.Seconds != 0 || a.Fingerprint != "" || a.Operation == "clear_entry" && a.Target == "all" {
+			return u, fmt.Errorf("请核对清理参数和节点范围")
+		}
+		u.Key = slices.Clone(a.Key)
+		return u, nil
 	case "revoke":
 		return u, nil
 	case "revoke_batch":
@@ -225,6 +233,9 @@ func hasRule(v *proxy.CacheRulesView, id string) bool {
 func cacheChangeConfirmed(v *proxy.CacheRulesView, u proxy.CacheRuleChange) bool {
 	if v == nil {
 		return false
+	}
+	if u.ConfirmClear {
+		return v.Cleared != nil && v.Revision != "" && v.Revision != u.ExpectedRevision
 	}
 	if u.Operation == "revoke" {
 		return !hasRule(v, u.ID)

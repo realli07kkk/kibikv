@@ -905,3 +905,36 @@ test('TLS 证书按管理和业务入口展示指纹与近期过期提醒',async
   await table.locator('summary').first().click();
   await expect(table.getByText('ac52'.repeat(16))).toBeVisible();
 });
+
+test('驻留缓存按 DB 过滤、清理指定条目与全节点清理保留规则',async ({page})=>{
+  await page.goto(mock+'diagnostics');
+  await page.getByRole('button',{name:'限时热键缓存'}).click();
+  const p=page.locator('cache-rules-panel');
+  const dialog=page.getByRole('alertdialog');
+  await p.getByText('查看条目').first().click();
+  await expect(p.getByRole('table',{name:'驻留条目'})).toContainText('230 ms');
+  await p.getByLabel('条目 DB').fill('1');
+  await p.getByText('查询驻留条目').click();
+  await expect(p).toContainText('没有符合条件的驻留条目');
+  await p.getByLabel('条目 DB').fill('0');
+  await p.getByText('查询驻留条目').click();
+  await p.getByText('清理此条').click();
+  await expect(dialog).toContainText('槽 42');
+  await dialog.getByText('确认清理').click();
+  await expect(p).toContainText('已清理 1 条');
+  await p.locator('#cache-target').selectOption({label:'127.0.0.1:19000'});
+  await p.locator('#cache-key').fill('mock-private-key');
+  await p.getByText('只清理此键').click();
+  await expect(dialog).not.toContainText('mock-private-key');
+  await dialog.getByText('取消').click();
+  await expect(p.locator('#cache-key')).toHaveValue('');
+  await p.locator('#cache-key').fill('mock-private-key');
+  await p.locator('#cache-accept').check();
+  await p.getByText('启用限时缓存').click();
+  await expect(p).toContainText('已覆盖 1 / 2 个节点');
+  await p.getByText('清理全部节点缓存').click();
+  await expect(dialog).toContainText('127.0.0.1:19001');
+  await dialog.getByText('确认清理').click();
+  await expect(p).toContainText('已确认 2 / 2 个目标节点');
+  await expect(p).toContainText('已覆盖 1 / 2 个节点');
+});

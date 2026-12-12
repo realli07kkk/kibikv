@@ -97,7 +97,8 @@ dashboard.component('historyPanel', {
             error_percent:'失败率 (%)', memory_percent:'内存使用率 (%)', input_bps:'输入 (B/s)', output_bps:'输出 (B/s)',
             key_qps:'键访问 / 秒', key_bytes_per_second:'键流量 (B/s)', pipeline_pending:'积压请求', primary:'主节点标记',
             lag_bytes:'复制积压 (B)', p99_us:'P99 (µs)', p99_max_us:'最大 P99 (µs)', avg_us:'平均耗时 (µs)',
-            cpu_cores:'CPU 核数', cache_hit_percent:'缓存命中率 (%)', matched_per_second:'规则命中 / 秒',
+            cpu_cores:'CPU 核数', cache_hit_percent:'缓存命中率 (%)', cache_resident_bytes:'缓存驻留 (B)', cache_budget_bytes:'缓存预算 (B)',
+            cache_saved_requests_per_second:'缓存节省读取 / 秒',cache_served_bytes_per_second:'缓存命中字节 / 秒',cache_budget_rejects_per_second:'缓存预算拒绝 / 秒', matched_per_second:'规则命中 / 秒',
             rejected_per_second:'规则拒绝 / 秒', window_errors:'窗口错误数', pending_entries:'待处理条目',
             rate_reject_percent:'限流拒绝率 (%)', hit_percent:'命中率 (%)', qps_remaining:'剩余请求额度'
         };

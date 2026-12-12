@@ -142,6 +142,16 @@ func NewRawBuffer(b []byte) *RawBuffer {
 	return rb
 }
 
+// NewResidentFrame 为长期驻留的回复精确分配空间，不持有临时收发使用的 4 KiB slab。
+func NewResidentFrame(b []byte) *RawBuffer {
+	rb := rawBufferPool.Get().(*RawBuffer)
+	rb.refcnt.Store(1)
+	rb.buf = make([]byte, len(b))
+	copy(rb.buf, b)
+	trackBufferCreated(rb)
+	return rb
+}
+
 // Bytes returns the frame bytes. They are valid until Release is called by this
 // holder.
 func (b *RawBuffer) Bytes() []byte { return b.buf }

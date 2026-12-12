@@ -868,7 +868,8 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
     function mockCacheRules(state, body) {
         if (!state.cacheRules) {
             state.cacheRules = {revision: '0', proxies: [0,1].map(i => ({token: i ? 'peer':'demo', address: '127.0.0.1:' + (19000+i), revision: '0',
-                status: 'ready', max_bytes: 65536, broadcast: true, databases: 16, rules: [], history: []}))};
+                status: 'ready', max_bytes: 65536, broadcast: true, databases: 16, rules: [], history: [],
+                usage:{entries:1,max_entries:1024,resident_bytes:640,budget_bytes:4194304,budget_rejected:0,served_keys:80,served_bytes:4000,avoided_requests:45}}))};
         }
         const view = state.cacheRules;
         const now = Date.now();
@@ -880,6 +881,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         };
         view.proxies.forEach(p => {
             p.status = 'ready';
+            delete p.cleared;
             p.rules.filter(r => r.expires_ms <= now).forEach(r => finish(p,r,'expired'));
         });
         let targeted = 0;
@@ -897,7 +899,12 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                 if (body.operation === 'renew' && !r) continue;
                 targeted++;
                 p.status = 'confirmed';
-                if (body.operation === 'add' || body.operation === 'expand') {
+                if (body.operation.startsWith('clear_')) {
+                    if (!body.confirm_clear) fail(800,'未确认');
+                    p.cleared={removed:p.usage.entries,bytes:p.usage.resident_bytes};
+                    p.usage.entries=p.usage.resident_bytes=0;
+                    update(p);
+                } else if (body.operation === 'add' || body.operation === 'expand') {
                     if (r) { p.status = 'unchanged'; continue; }
                     p.rules.push({...original});
                     update(p);
@@ -2168,6 +2175,13 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             ['GET', '/api/topom/acl/{xauth}', function () { return aclView(state); }],
             ['PUT', '/api/topom/acl/{xauth}', function (p, body) { return replaceACL(state, body); }],
             ['PUT', '/api/topom/acl/sync/{xauth}', function () { state.acl.sync_status = 'ready'; return aclView(state); }],
+            ['GET','/api/topom/proxy/cache-entries/{xauth}',()=>{
+                const p=mockCacheRules(state).proxies.find(p=>p.token===query.get('target'));
+                if (!p) fail(800,'节点不存在');
+                const rows=[{entry_id:'1',db:0,slot:42,hits:12,remaining_ms:230,fingerprint:'a53b'.repeat(8),value_bytes:150,resident_bytes:640}];
+                return {revision:p.revision,captured_at_ms:Date.now(),usage:p.usage,entries:p.usage.entries?rows.filter(e=>
+                    (!query.has('db') || +query.get('db')===e.db)&&(!query.has('slot') || +query.get('slot')===e.slot)) : []};
+            }],
             ['GET', '/api/topom/proxy/cache-rules/{xauth}', function () { return mockCacheRules(state); }],
             ['PUT', '/api/topom/proxy/cache-rules/{xauth}', function (p, body) { return mockCacheRules(state, body); }],
             ['PUT', '/api/topom/diagnostics/sessions/close/{xauth}', function (_, body) {
