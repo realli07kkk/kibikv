@@ -33,16 +33,18 @@ type SyncReaderOptions struct {
 	QueueBytes int64
 	// 由接入支持确认屏障的 worker 启用。
 	TrackApplied  bool
-	Cluster       bool             `mapstructure:"cluster" default:"false"`
-	Address       string           `mapstructure:"address" default:""`
-	Username      string           `mapstructure:"username" default:""`
-	Password      string           `mapstructure:"password" default:""`
-	Tls           bool             `mapstructure:"tls" default:"false"`
-	TlsConfig     client.TlsConfig `mapstructure:"tls_config" default:"{}"`
-	SyncRdb       bool             `mapstructure:"sync_rdb" default:"true"`
-	SyncAof       bool             `mapstructure:"sync_aof" default:"true"`
-	PreferReplica bool             `mapstructure:"prefer_replica" default:"false"`
-	TryDiskless   bool             `mapstructure:"try_diskless" default:"false"`
+	MaxReconnects int                                                                        `json:"-" mapstructure:"-"`
+	Reconnect     func(context.Context, string, string, int64) (*client.Redis, int64, error) `json:"-" mapstructure:"-"`
+	Cluster       bool                                                                       `mapstructure:"cluster" default:"false"`
+	Address       string                                                                     `mapstructure:"address" default:""`
+	Username      string                                                                     `mapstructure:"username" default:""`
+	Password      string                                                                     `mapstructure:"password" default:""`
+	Tls           bool                                                                       `mapstructure:"tls" default:"false"`
+	TlsConfig     client.TlsConfig                                                           `mapstructure:"tls_config" default:"{}"`
+	SyncRdb       bool                                                                       `mapstructure:"sync_rdb" default:"true"`
+	SyncAof       bool                                                                       `mapstructure:"sync_aof" default:"true"`
+	PreferReplica bool                                                                       `mapstructure:"prefer_replica" default:"false"`
+	TryDiskless   bool                                                                       `mapstructure:"try_diskless" default:"false"`
 	// StreamRDB feeds the incoming RDB straight into the parser through a
 	// bounded in-memory pipe instead of spooling it to disk first (K6). nil
 	// means "auto": on for RDB-only sync and off for full sync, where the
@@ -80,6 +82,10 @@ type syncStandaloneReaderStat struct {
 	RdbSentHuman     string `json:"rdb_sent_human"`
 
 	// aof info
+	Recovering        bool `json:"recovering,omitempty"`
+	resumeEnd         int64
+	ReconnectAttempts int    `json:"reconnect_attempts,omitempty"`
+	Reconnects        int    `json:"reconnects,omitempty"`
 	ReplID            string `json:"repl_id,omitempty"`
 	CutoverOffset     *int64 `json:"cutover_offset,omitempty"`
 	RDBApplied        bool   `json:"rdb_applied,omitempty"`
@@ -215,7 +221,9 @@ func (r *syncStandaloneReader) StartReadWithPSync(ctx context.Context) []chan *e
 		rdbFilePath := r.receiveRDB()
 		startOffset := r.snapshotStat().AofReceivedOffset
 		if r.opts.SyncAof {
-			go r.sendReplconfAck() // start sent replconf ack
+			if r.opts.Reconnect == nil {
+				go r.sendReplconfAck()
+			}
 			go r.receiveAOF()
 		} else {
 			r.client.Close()
@@ -246,6 +254,9 @@ func (r *syncStandaloneReader) checkpoint(offset int64) {
 			r.updateStat(func(s *syncStandaloneReaderStat) {
 				s.RDBApplied = true
 				s.AofAppliedOffset = offset
+				if s.Recovering && s.resumeEnd >= 0 && offset >= s.resumeEnd {
+					s.Recovering = false
+				}
 			})
 		}
 	}
@@ -626,28 +637,42 @@ func (r *syncStandaloneReader) receiveRDBWithoutDiskless(marker string, wt io.Wr
 
 func (r *syncStandaloneReader) receiveAOF() {
 	log.Debugf("[%s] start receiving aof data, and save to file", r.stat.Name)
-	aofWriter := rotate.NewAOFWriter(r.stat.Name, r.stat.Dir, r.snapshotStat().AofReceivedOffset)
-	defer aofWriter.Close()
-	buf := make([]byte, 16*1024) // 16KB is enough for writing file
+	w := rotate.NewAOFWriter(r.stat.Name, r.stat.Dir, r.snapshotStat().AofReceivedOffset)
+	defer w.Close()
+	buf := make([]byte, 16*1024)
+	c := r.client
 	for {
-		select {
-		case <-r.ctx.Done():
+		err := r.readStream(c, w, buf)
+		if r.ctx.Err() != nil {
 			return
-		default:
-			n, err := r.client.Read(buf)
-			if err != nil {
-				// A cancelled context is the normal way to stop a sync task; the
-				// read only fails once the source connection is torn down. Exit
-				// quietly instead of taking the process down through Panicf.
-				if r.ctx.Err() != nil {
-					log.Infof("[%s] receive aof stopped. error=[%v]", r.stat.Name, err)
-					return
-				}
-				log.Panicf("%v", err)
+		}
+		if r.opts.Reconnect == nil || !r.opts.TrackApplied {
+			log.Panicf("replication stream lost: %v", err)
+			return
+		}
+		c, err = r.resume()
+		if err != nil {
+			if r.ctx.Err() == nil {
+				log.Panicf("[%s] cannot safely resume replication: %v", r.stat.Name, err)
 			}
-			r.updateStat(func(s *syncStandaloneReaderStat) { s.AofReceivedBytes += uint64(n) })
-			aofWriter.Write(buf[:n])
+			return
+		}
+	}
+}
+
+func (r *syncStandaloneReader) readStream(c *client.Redis, w *rotate.AOFWriter, buf []byte) error {
+	if r.opts.Reconnect != nil {
+		stop, done := make(chan struct{}), make(chan struct{})
+		go func() { defer close(done); r.streamACK(c, stop) }()
+		defer func() { close(stop); <-done }()
+	}
+	for r.ctx.Err() == nil {
+		n, err := c.Read(buf)
+		// 一次 Read 可能同时返回字节和错误。先记入文件和偏移，再判定是否可以接续。
+		if n > 0 {
+			w.Write(buf[:n])
 			r.updateStat(func(s *syncStandaloneReaderStat) {
+				s.AofReceivedBytes += uint64(n)
 				before := s.AofReceivedOffset - s.AofAppliedOffset
 				s.AofReceivedOffset += int64(n)
 				if s.RDBApplied && before>>30 < (before+int64(n))>>30 {
@@ -655,7 +680,14 @@ func (r *syncStandaloneReader) receiveAOF() {
 				}
 			})
 		}
+		if err != nil {
+			if r.opts.Reconnect != nil && r.ctx.Err() == nil {
+				r.updateStat(func(s *syncStandaloneReaderStat) { s.Recovering = true; s.resumeEnd = -1 })
+			}
+			return err
+		}
 	}
+	return r.ctx.Err()
 }
 
 func (r *syncStandaloneReader) sendRDB(rdbFilePath string) {
@@ -792,7 +824,7 @@ func (r *syncStandaloneReader) SetCutoverOffset(offset int64) {
 // Progress 与写入屏障的回调共用一份快照。未完成全量确认时不允许切流。
 func (r *syncStandaloneReader) Progress() (string, int64, bool) {
 	s := r.snapshotStat()
-	return s.ReplID, s.AofAppliedOffset, s.Status == kSyncAof && s.RDBApplied
+	return s.ReplID, s.AofAppliedOffset, s.Status == kSyncAof && s.RDBApplied && !s.Recovering
 }
 
 func (r *syncStandaloneReader) Status() interface{} {
@@ -823,7 +855,7 @@ func (r *syncStandaloneReader) StatusString() string {
 func (r *syncStandaloneReader) StatusConsistent() bool {
 	stat := r.snapshotStat()
 	if r.opts != nil && r.opts.TrackApplied {
-		return stat.Status == kSyncAof && stat.RDBApplied && stat.AofReceivedOffset == stat.AofAppliedOffset && stat.AofReceivedOffset == stat.AofSentOffset
+		return !stat.Recovering && stat.Status == kSyncAof && stat.RDBApplied && stat.AofReceivedOffset == stat.AofAppliedOffset && stat.AofReceivedOffset == stat.AofSentOffset
 	}
 	return stat.AofReceivedOffset != 0 &&
 		stat.AofReceivedOffset == stat.AofSentOffset &&

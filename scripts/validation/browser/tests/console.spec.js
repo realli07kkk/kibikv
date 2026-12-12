@@ -1352,3 +1352,30 @@ test('迁移逐键校验明确限速、容差与差异报告',async({page})=>{
   expect(result.ttl_tolerance_ms).toBe(0);
   expect(result.different).toBe(2);
 });
+
+test('迁移重连选项限定拓扑，完成报告区分运行进度和切换确认', async({page})=>{
+  await page.goto(mock+'migration');
+  await page.locator('tbody tr .table-link').first().click();
+  const p=page.locator('migration-report');
+  await p.getByText('查看完成报告').click();
+  await expect(p).toContainText('切换前人工检查');
+  await expect(p).toContainText('待核对');
+  const saved=page.waitForEvent('download');
+  await p.getByText('导出完成报告 JSON').click();
+  const r=JSON.parse(await require('fs').promises.readFile(await (await saved).path(),'utf8'));
+  expect(r.checks.verification).toBe(false);
+  expect(r.manual).toHaveLength(5);
+  expect(r).not.toHaveProperty('reader');
+  await page.reload();
+  await page.locator('page-header button').first().click();
+  await page.locator('summary').filter({hasText:/^高级选项$/}).click();
+  const opt=page.locator('#migration-reconnect');
+  await expect(opt).toHaveValue('number:0');
+  await opt.selectOption({label:'2 次'});
+  await page.locator('#migration-source-prefer-replica').check();
+  await expect(opt).toBeDisabled();
+  await page.locator('#migration-source-prefer-replica').uncheck();
+  await expect(opt).toBeEnabled();
+  await page.locator('#migration-mode').selectOption({index:1});
+  await expect(opt).toHaveCount(0);
+});

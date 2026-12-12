@@ -296,3 +296,39 @@ func TestAlertSMTP(t *testing.T) {
 		}
 	}
 }
+
+func TestMigrationAlertTemplates(t *testing.T) {
+	e := engine(t)
+	for _, r := range templates() {
+		if strings.HasPrefix(r.ID, "migration-") {
+			apply(t, e, Change{Op: "save", Rule: &r})
+		}
+	}
+	const name = "migration/test"
+	for at := int64(100); at <= 160; at += 10 {
+		f := monitor.NewFrame(at)
+		f.Set(name, "stale", 1)
+		f.Set(name, "failed", 1)
+		f.Set(name, "lag_bytes", 17<<20)
+		if at == 140 {
+			f.Event("migration_reconnect", name, "")
+			f.Event("migration_check", name, "")
+		}
+		e.Observe(f)
+	}
+	v := e.View()
+	if len(v.Active) != 3 || len(v.History) != 10 {
+		t.Fatal(v.Active, v.History)
+	}
+	seen := map[string]int{}
+	for _, event := range v.History {
+		if event.Resource == name {
+			seen[event.RuleID+"/"+event.Action]++
+		}
+	}
+	for _, key := range []string{"migration-lag/firing", "migration-stale/firing", "migration-failed/firing", "migration-check/event", "migration-reconnect/event"} {
+		if seen[key] != 1 {
+			t.Fatal(key, seen)
+		}
+	}
+}

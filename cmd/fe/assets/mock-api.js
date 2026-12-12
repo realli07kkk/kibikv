@@ -1592,6 +1592,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             restore_behavior: job.restore_behavior,
             empty_db_before_sync: !!job.empty_db_before_sync,
             target_redis_max_qps: job.target_redis_max_qps === undefined ? 300000 : job.target_redis_max_qps,
+            source_reconnect_attempts: job.source_reconnect_attempts || 0,
             pipeline_count_limit: job.pipeline_count_limit === undefined ? 1024 : job.pipeline_count_limit,
             state: job.state,
             phase: job.phase,
@@ -1837,6 +1838,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             restore_behavior: restore,
             empty_db_before_sync: !!data.empty_db_before_sync,
             target_redis_max_qps: qps,
+            source_reconnect_attempts: data.source_reconnect_attempts || 0,
             pipeline_count_limit: pipeline,
             state: 'running',
             phase: 'hand shaking',
@@ -2401,6 +2403,15 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             ['POST', '/api/topom/data-migration/preflight/{xauth}', (p,b)=>({state:'passed',source:{nodes:1,required:['PING','INFO',b.mode==='scan'?'SCAN':'PSYNC']},
                 target:{nodes:3,valkey:true,required:['PING','INFO','RESTORE']},warnings:b.empty_db_before_sync?['flush']:[]})],
             ['GET', '/api/topom/data-migration/commands/{xauth}', ()=>[{name:'SET',category:'STRING',has_keys:true},{name:'RESTORE',category:'GENERIC',has_keys:true}]],
+            ['GET','/api/topom/data-migration/report/{xauth}/:id',p=>{
+                const j=requireMigration(state,p.id);
+                return {id:p.id,mode:j.mode,state:j.state,as_of:timestamp(),elapsed_seconds:30,stats:j.stats,
+                    check_state:j._check?.state||'none',equal:j._check?.equal||0,different:j._check?.different||0,
+                    recovery:j.source_reconnect_attempts?'live_only':'disabled',reconnect_limit_per_shard:j.source_reconnect_attempts||0,
+                    checks:{finished:j.state==='succeeded',drained:!!j.stats.consistent,topology:true,verification:false},
+                    checkpoints:j.mode==='sync'?[{shard:1,received:'9007199254740993',parsed:'9007199254740993',applied:'9007199254740993',confirmed:false}]:[],
+                    manual:['freeze','backup','scope','sample','rollback']};
+            }],
             ['GET','/api/topom/data-migration/check/{xauth}/:id',p=>requireMigration(state,p.id)._check||{state:'none'}],
             ['PUT','/api/topom/data-migration/check/{xauth}/:id',(p,b)=>{
                 const j=requireMigration(state,p.id),now=Math.floor(Date.now()/1000);

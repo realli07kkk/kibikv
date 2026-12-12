@@ -148,6 +148,7 @@ dashboard.component('migrationPage', {
                             <ui-icon name="refresh" size="16" class="is-spinning" ng-if="$ctrl.detailRefreshing"></ui-icon>
                         </div>
                         <p class="inline-alert inline-alert--error" ng-if="$ctrl.detailJob.abnormalStop">任务异常停止，请检查退出码、错误信息和日志，核对目标数据。</p>
+                        <p class="inline-alert inline-alert--warning" ng-if="$ctrl.detailJob.stats.recovering">正在恢复复制连接或追赶断线期间的增量。请勿切流。</p>
                         <p class="inline-alert inline-alert--error" ng-if="$ctrl.detailJob.stats.stale">状态采集失败，当前进度已过期。请勿切流。</p>
                         <p class="inline-alert inline-alert--error" ng-if="$ctrl.detailJob.stats.extra_keys">启动检查发现目标范围内有 {{$ctrl.detailJob.stats.extra_keys}} 个额外 key，其中 {{$ctrl.detailJob.stats.misplaced_keys || 0}} 个分片归属错误。请核对残留数据，或改用空目标重建任务。</p>
                         <dl class="key-value-grid">
@@ -176,6 +177,7 @@ dashboard.component('migrationPage', {
                     </section>
 
                     <migration-check ng-if="$ctrl.detailOpen" product="$ctrl.product" job-id="$ctrl.detailJob.id"></migration-check>
+                    <migration-report ng-if="$ctrl.detailOpen" product="$ctrl.product" job-id="$ctrl.detailJob.id"></migration-report>
 
                     <div class="inline-alert inline-alert--error" ng-if="$ctrl.hasConsoleTail()" role="alert">
                         <ui-icon name="alert" size="18"></ui-icon>
@@ -487,6 +489,13 @@ dashboard.component('migrationPage', {
                                 ng-change="$ctrl.clearEditorError('pipeline')" ng-disabled="$ctrl.submitting">
                             <p class="form-hint">写入 pipeline 深度；留空或 0 表示使用默认值 1024。</p>
                             <p class="form-error" ng-if="$ctrl.fieldErrors.pipeline" role="alert">{{$ctrl.fieldErrors.pipeline}}</p>
+                        </div>
+                        <div class="form-group form-group--full" ng-if="$ctrl.editor.mode==='sync'">
+                            <label class="form-label" for="migration-reconnect">源端断线重连次数 · 每分片</label>
+                            <select id="migration-reconnect" class="form-control" ng-model="$ctrl.editor.reconnect"
+                                ng-disabled="$ctrl.submitting || !$ctrl.supportsReconnect()" ng-options="v as (v ? v + ' 次' : '关闭') for v in [0,1,2,3,4,5]"></select>
+                            <p class="form-hint" ng-if="!$ctrl.supportsReconnect()">当前组合不启用重连。两端需固定主节点，关闭优先副本。</p>
+                            <p class="form-hint" ng-if="$ctrl.supportsReconnect()">只在增量同步期间从已确认的命令边界续读。无法确认写入、实例变更或进程退出后需人工核对。</p>
                         </div>
                         <div class="form-group form-group--full">
                             <label class="form-hint" for="migration-empty-db">
@@ -926,10 +935,13 @@ dashboard.component('migrationPage', {
                     restoreBehavior: 'rewrite',
                     targetRedisMaxQps: 300000,
                     pipelineCountLimit: 1024,
+                    reconnect: 0,
                     emptyDbBeforeSync: false
                 };
             }
 
+            ctrl.supportsReconnect = () => ctrl.editor?.mode === 'sync' && !ctrl.editor.source.preferReplica &&
+                ctrl.editor.source.kind !== 'cluster' && ctrl.editor.target.kind !== 'cluster';
             ctrl.modeHint = function () {
                 var mode = ctrl.editor && ctrl.editor.mode;
                 if (mode === 'scan') {
@@ -1241,6 +1253,8 @@ dashboard.component('migrationPage', {
                     {key: 'read-ops', label: '读取 QPS · read_ops', value: Format.number(stats.read_ops, 1)},
                     {key: 'write-ops', label: '写入 QPS · write_ops', value: Format.number(stats.write_ops, 1)},
                     {key: 'rdb', label: 'RDB 进度 · rdb_received/rdb_total', value: rdbProgressText(stats)},
+                    {key: 'reconnect', label: '源端重连 · 成功 / 尝试', value: (stats.reconnects || 0) + ' / ' + (stats.reconnect_attempts || 0)},
+                    {key: 'recovering', label: '恢复中的分片', value: stats.recovering || 0},
                     {key: 'aof-lag', label: 'AOF 延迟 · aof_lag_bytes', value: Format.bytes(stats.aof_lag_bytes)},
                     {key: 'shards', label: '已追平分片 · consistent_shards/shards',
                         value: Format.number(stats.consistent_shards) + ' / ' + Format.number(stats.shards)}
@@ -1857,6 +1871,7 @@ dashboard.component('migrationPage', {
                     restoreBehavior: ctrl.editor.restoreBehavior,
                     qps: qps,
                     pipeline: pipeline,
+                    reconnect: ctrl.supportsReconnect() ? ctrl.editor.reconnect : 0,
                     emptyDbBeforeSync: !!ctrl.editor.emptyDbBeforeSync
                 };
             }
@@ -1865,6 +1880,7 @@ dashboard.component('migrationPage', {
                 return {
                     name: value.name, mode: value.mode, source: value.source, target: value.target, filter: value.filter,
                     restore_behavior: value.restoreBehavior, target_redis_max_qps: value.qps,
+                    ...(value.reconnect ? {source_reconnect_attempts: value.reconnect} : {}),
                     pipeline_count_limit: value.pipeline, empty_db_before_sync: value.emptyDbBeforeSync
                 };
             }
@@ -1893,6 +1909,7 @@ dashboard.component('migrationPage', {
                     'restore_behavior: ' + value.restoreBehavior,
                     'empty_db_before_sync: ' + (value.emptyDbBeforeSync ? 'true' : 'false')
                 ];
+                if (value.reconnect) details.push('源端断线每分片最多重连 ' + value.reconnect + ' 次');
                 Object.keys(value.filter).forEach(function (key) {
                     if (value.filter[key].length) { details.push(key + ' · ' + value.filter[key].join(', ')); }
                 });

@@ -219,6 +219,7 @@ func (m *DataMigrationManager) verification(id, action string, options migration
 			t.check = p
 			m.mu.Unlock()
 		})
+		v.AfterFinish = j.FinishedAt != nil && dataMigrationStateIsTerminal(j.State)
 		if v.State == "equal" && m.topologyChanged(checkTask) {
 			v.State = "review"
 			v.Error = "topology"
@@ -226,6 +227,9 @@ func (m *DataMigrationManager) verification(id, action string, options migration
 		if e := saveMigrationCheck(j.Dir, v); e != nil {
 			v.State = "review"
 			v.Error = "storage"
+		}
+		if m.topom != nil && v.State != "equal" && v.State != "canceled" {
+			m.topom.recordEvent("migration_check", "migration/"+id, v.State)
 		}
 		done(v)
 	}()

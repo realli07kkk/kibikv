@@ -141,3 +141,67 @@ dashboard.component('migrationCheck',{
         c.$onDestroy=()=>{epoch++;$interval.cancel(timer);};
     }]
 });
+
+dashboard.component('migrationReport',{
+    bindings:{product:'<',jobId:'<'},
+    template:`
+    <section class="panel diag-stack" aria-label="迁移完成报告">
+        <header class="card-header">
+            <div><h2 class="card-title">完成报告与切换检查</h2><p>报告按查看时点生成，切换流量前请刷新并逐项复核。</p></div>
+            <button type="button" class="button button-secondary" ng-disabled="$ctrl.busy" ng-click="$ctrl.load()">{{$ctrl.v?'刷新报告':'查看完成报告'}}</button>
+        </header>
+        <p class="inline-alert inline-alert--error" role="alert" ng-if="$ctrl.error">{{$ctrl.error}}</p>
+        <div ng-if="$ctrl.v" class="diag-stack">
+            <div class="diag-controls">
+                <b>{{$ctrl.v.state}} · {{$ctrl.v.as_of | date:'yyyy-MM-dd HH:mm:ss'}}</b>
+                <span>耗时 {{$ctrl.v.elapsed_seconds|number:1}} 秒 · 读 {{$ctrl.v.stats.read_count|number}} · 写 {{$ctrl.v.stats.write_count|number}}</span>
+                <button type="button" class="text-button" ng-click="$ctrl.save()">导出完成报告 JSON</button>
+            </div>
+            <p>{{$ctrl.recovery[$ctrl.v.recovery]}} 每分片重连上限 {{$ctrl.v.reconnect_limit_per_shard}} 次，累计成功 {{$ctrl.v.stats.reconnects||0}} 次。</p>
+            <div class="diag-scroll" ng-if="$ctrl.v.checkpoints.length">
+                <table class="diag-table" aria-label="逐分片停写确认">
+                    <thead><tr><th>分片</th><th>接收</th><th>解析</th><th>目标确认</th><th>停写位置</th><th>进度核对</th></tr></thead>
+                    <tbody><tr ng-repeat="x in $ctrl.v.checkpoints">
+                        <td>{{x.shard}}</td><td>{{x.received}}</td><td>{{x.parsed}}</td><td>{{x.applied}}</td>
+                        <td>{{x.cutover||'—'}}</td><td>{{x.confirmed?'已覆盖':'待确认'}}</td>
+                    </tr></tbody>
+                </table>
+            </div>
+            <p>最近校验 · {{$ctrl.states[$ctrl.v.check_state]}} · 相同 {{$ctrl.v.equal|number}} · 差异 {{$ctrl.v.different|number}} · 待核对 {{$ctrl.v.uncertain||0|number}}</p>
+            <div ng-repeat="(k,ok) in $ctrl.v.checks">
+                <b>{{ok?'通过':'待核对'}}</b> · {{$ctrl.labels[k]}}
+            </div>
+            <strong>切换前人工检查</strong>
+            <ol><li ng-repeat="k in $ctrl.v.manual">{{$ctrl.labels[k]}}</li></ol>
+            <p class="form-hint">不会自动切流。校验后若发生写入、过期或拓扑变化，请重新核对。</p>
+        </div>
+    </section>`,
+    controller:['Api','MigrationChecks','$window',function(Api,labels,win){
+        const c=this;
+        c.states=labels.states;
+        c.labels={finished:'正确结束且退出码为零',drained:'所有分片已追平，无积压与启动残留',
+            topology:'任务配置匹配，当前产品自动拓扑未变化',offsets:'目标逐分片覆盖停写位置',
+            verification:'任务结束后完成非空全量校验且范围内无差异',
+            freeze:'确认业务停写，关闭双写与定时写入，保持源端只读。',
+            backup:'核对可恢复备份、目标容量与持久化情况。',
+            scope:'复核端点、主节点、槽表、过滤条件、跳过策略与 TTL 容差。',
+            sample:'抽查关键业务数据和权限，确认连接参数、延迟与告警。',
+            rollback:'准备流量回退和新增写入对账方案，再分批切换并观察。'};
+        c.recovery={disabled:'未启用源端重连。',live_only:'仅当前进程可从已确认位置续读。',
+            finished:'进程已结束，无法从旧目录继续。',review:'禁止盲目重放。请核对目标数据，必要时以隔离空目标重新迁移。'};
+        let epoch=0;
+        c.$onChanges=()=>{epoch++;c.busy=false;c.v=null;c.error='';};
+        c.$onDestroy=()=>{epoch++;};
+        c.load=()=>{
+            const seq=++epoch;c.busy=true;c.v=null;c.error='';
+            return Api.request('GET',c.product,'/api/topom/data-migration/report/{xauth}/'+Api.segment(c.jobId))
+                .then(v=>{if(seq===epoch)c.v=v;})
+                .catch(e=>{if(seq===epoch)c.error=Api.errorMessage(e);}).finally(()=>{if(seq===epoch)c.busy=false;});
+        };
+        c.save=()=>{
+            const url=win.URL.createObjectURL(new Blob([angular.toJson(c.v,true)],{type:'application/json'}));
+            const a=win.document.createElement('a');a.href=url;a.download='migration-report-'+c.jobId+'.json';a.click();
+            win.setTimeout(()=>win.URL.revokeObjectURL(url),1000);
+        };
+    }]
+});

@@ -62,6 +62,8 @@ type KeyDifference struct {
 	Issues     []string `json:"issues"`
 }
 type CheckResult struct {
+	// 由 Dashboard 在启动校验时确认任务当时已经终止，避免二者结束于同一秒时误判。
+	AfterFinish   bool            `json:"after_finish,omitempty"`
 	State         string          `json:"state"`
 	Phase         string          `json:"phase"`
 	Started       int64           `json:"started"`

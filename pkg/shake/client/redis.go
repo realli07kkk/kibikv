@@ -92,7 +92,6 @@ type TlsConfig struct {
 }
 
 func NewRedisClient(ctx context.Context, address string, username string, password string, Tls bool, tlsConfig TlsConfig, replica bool) *Redis {
-	r := new(Redis)
 	var conn net.Conn
 	var dialer = &net.Dialer{
 		Timeout:   5 * time.Minute,
@@ -114,14 +113,7 @@ func NewRedisClient(ctx context.Context, address string, username string, passwo
 		log.Panicf("dial failed. address=[%s], tls=[%v], err=[%v]", address, Tls, err)
 	}
 
-	r.conn = conn
-	// Buffers default to 256KiB in both directions (configurable up to 1MiB) so
-	// large RESTORE payloads do not turn into a flood of small write syscalls.
-	sizes := RedisBufferConfig()
-	r.reader = bufio.NewReaderSize(conn, sizes.ReaderSize)
-	r.writer = bufio.NewWriterSize(conn, sizes.WriterSize)
-	r.protoReader = proto.NewReader(r.reader)
-	r.protoWriter = proto.NewWriter(r.writer)
+	r := NewStream(conn)
 
 	// auth
 	if password != "" {
@@ -155,6 +147,27 @@ func NewRedisClient(ctx context.Context, address string, username string, passwo
 
 	return r
 }
+
+// NewStream 复用同一对缓冲区读取握手和后续复制流，以免丢掉预读字节。
+func NewStream(conn net.Conn) *Redis {
+	r := &Redis{conn: conn}
+	sizes := RedisBufferConfig()
+	r.reader = bufio.NewReaderSize(conn, sizes.ReaderSize)
+	r.writer = bufio.NewWriterSize(conn, sizes.WriterSize)
+	r.protoReader = proto.NewReader(r.reader)
+	r.protoWriter = proto.NewWriter(r.writer)
+	return r
+}
+
+// TrySend 允许复制流自行处理网络故障。普通命令仍由 Send 遇错退出。
+func (r *Redis) TrySend(args ...interface{}) error {
+	if err := r.protoWriter.WriteArgs(args); err != nil {
+		return err
+	}
+	return r.writer.Flush()
+}
+
+func (r *Redis) SetWriteDeadline(t time.Time) error { return r.conn.SetWriteDeadline(t) }
 
 func getTlsConfig(tlsConfig TlsConfig) *tls.Config {
 	if tlsConfig.CACertFilePath == "" || tlsConfig.CertFilePath == "" || tlsConfig.KeyFilePath == "" {

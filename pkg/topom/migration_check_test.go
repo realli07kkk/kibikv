@@ -26,6 +26,7 @@ func TestMigrationInspectionAPI(t *testing.T) {
 	}
 	for _, q := range []topomAPIRequest{
 		{method: "GET", path: "/api/topom/data-migration/commands/bad"},
+		{method: "GET", path: "/api/topom/data-migration/report/bad/task"},
 		{method: "POST", path: "/api/topom/data-migration/preflight/" + auth, body: `{"name":"no source"}`},
 		{method: "GET", path: "/api/topom/data-migration/check/" + auth + "/nonexistent"},
 		{method: "PUT", path: "/api/topom/data-migration/check/" + auth + "/nonexistent", body: `{"action":"start","password":"hidden"}`},
@@ -114,6 +115,16 @@ func TestMigrationInspectionValkey(t *testing.T) {
 	if v = run(); v.State != "equal" || v.Equal != 8 || v.Source.Keys != 8 || v.Target.Keys != 8 {
 		t.Fatalf("verification: %+v", v)
 	}
+	export := api.encodeURL("/api/topom/data-migration/report/%s/%s", api.xauth, j.ID)
+	var summary migrationReport
+	if err := rpc.ApiGetJson(export, &summary); err != nil || summary.Equal != 8 || len(summary.Checks) != 4 || summary.Recovery != "finished" {
+		t.Fatal(summary, err)
+	}
+	for name, passed := range summary.Checks {
+		if !passed {
+			t.Fatal(name, summary)
+		}
+	}
 	dst.do("SET", "in:string", "other")
 	dst.do("PERSIST", "in:ttl")
 	dst.do("DEL", "in:hash")
@@ -124,6 +135,12 @@ func TestMigrationInspectionValkey(t *testing.T) {
 	v = run()
 	if v.State != "different" || v.Types != 1 || v.Content != 1 || v.TTL != 1 || v.Missing != 1 || v.Extra != 1 || v.Different != 5 || v.Equal != 4 {
 		t.Fatalf("diff: %+v", v)
+	}
+	if err := rpc.ApiGetJson(export, &summary); err != nil || summary.Checks["verification"] || summary.Different != 5 {
+		t.Fatal(summary, err)
+	}
+	if b, e := json.Marshal(summary); e != nil || strings.Contains(string(b), "in:string") || strings.Contains(string(b), j.Dir) {
+		t.Fatal("unsafe report", e)
 	}
 	b, e := os.ReadFile(filepath.Join(j.Dir, "check.json"))
 	if e != nil || strings.Contains(string(b), "private-value") || strings.Contains(string(b), "ignored") {

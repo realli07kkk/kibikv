@@ -111,6 +111,11 @@ func preflight(ctx context.Context, s *Spec) (nodes, nodes, error) {
 				targets[identity] = true
 			}
 		}
+		if s.Advanced.SourceReconnectAttempts > 0 {
+			if id == "" || infoValue(c.DoWithStringReply("INFO", "replication"), "role") != "master" {
+				return fmt.Errorf("reconnect requires identifiable primary %s", addr)
+			}
+		}
 		if source && ep.PreferReplica && !replica {
 			return nil
 		}

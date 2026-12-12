@@ -64,35 +64,39 @@ func dataMigrationStateIsTerminal(state string) bool {
 
 // DataMigrationStats is the compact view of the RedisShake status document.
 type DataMigrationStats struct {
-	MisplacedKeys    int64   `json:"misplaced_keys,omitempty"`
-	ExtraKeys        int64   `json:"extra_keys,omitempty"`
-	Stale            bool    `json:"stale,omitempty"`
-	PendingEntries   int64   `json:"pending_entries,omitempty"`
-	ReadCount        uint64  `json:"read_count"`
-	WriteCount       uint64  `json:"write_count"`
-	ReadOps          float64 `json:"read_ops"`
-	WriteOps         float64 `json:"write_ops"`
-	Consistent       bool    `json:"consistent"`
-	Phase            string  `json:"phase"`
-	RdbReceivedBytes uint64  `json:"rdb_received_bytes"`
-	RdbTotalBytes    uint64  `json:"rdb_total_bytes"`
-	AofLagBytes      *int64  `json:"aof_lag_bytes,omitempty"`
-	Shards           int     `json:"shards"`
-	ConsistentShards int     `json:"consistent_shards"`
+	Recovering        int     `json:"recovering,omitempty"`
+	ReconnectAttempts int     `json:"reconnect_attempts,omitempty"`
+	Reconnects        int     `json:"reconnects,omitempty"`
+	MisplacedKeys     int64   `json:"misplaced_keys,omitempty"`
+	ExtraKeys         int64   `json:"extra_keys,omitempty"`
+	Stale             bool    `json:"stale,omitempty"`
+	PendingEntries    int64   `json:"pending_entries,omitempty"`
+	ReadCount         uint64  `json:"read_count"`
+	WriteCount        uint64  `json:"write_count"`
+	ReadOps           float64 `json:"read_ops"`
+	WriteOps          float64 `json:"write_ops"`
+	Consistent        bool    `json:"consistent"`
+	Phase             string  `json:"phase"`
+	RdbReceivedBytes  uint64  `json:"rdb_received_bytes"`
+	RdbTotalBytes     uint64  `json:"rdb_total_bytes"`
+	AofLagBytes       *int64  `json:"aof_lag_bytes,omitempty"`
+	Shards            int     `json:"shards"`
+	ConsistentShards  int     `json:"consistent_shards"`
 }
 
 // DataMigrationJob is the dashboard-side record of one migration task. The
 // definition lives in the task directory (spec.json) and the registry is
 // persisted (redacted) in jobs.json under the workspace.
 type DataMigrationJob struct {
-	CurrentSource bool                   `json:"current_source,omitempty"`
-	CurrentTarget bool                   `json:"current_target,omitempty"`
-	ID            string                 `json:"id"`
-	Name          string                 `json:"name"`
-	Mode          string                 `json:"mode"`
-	Source        migration.EndpointView `json:"source"`
-	Target        migration.EndpointView `json:"target"`
-	Filter        migration.Filter       `json:"filter"`
+	SourceReconnectAttempts int                    `json:"source_reconnect_attempts,omitempty"`
+	CurrentSource           bool                   `json:"current_source,omitempty"`
+	CurrentTarget           bool                   `json:"current_target,omitempty"`
+	ID                      string                 `json:"id"`
+	Name                    string                 `json:"name"`
+	Mode                    string                 `json:"mode"`
+	Source                  migration.EndpointView `json:"source"`
+	Target                  migration.EndpointView `json:"target"`
+	Filter                  migration.Filter       `json:"filter"`
 
 	RestoreBehavior    string `json:"restore_behavior"`
 	EmptyDBBeforeSync  bool   `json:"empty_db_before_sync"`
@@ -288,11 +292,12 @@ type DataMigrationEndpointRequest struct {
 
 // DataMigrationCreateRequest is the body of PUT /api/topom/data-migration/create.
 type DataMigrationCreateRequest struct {
-	Name   string                       `json:"name"`
-	Mode   string                       `json:"mode"`
-	Source DataMigrationEndpointRequest `json:"source"`
-	Target DataMigrationEndpointRequest `json:"target"`
-	Filter migration.Filter             `json:"filter"`
+	SourceReconnectAttempts int                          `json:"source_reconnect_attempts,omitempty"`
+	Name                    string                       `json:"name"`
+	Mode                    string                       `json:"mode"`
+	Source                  DataMigrationEndpointRequest `json:"source"`
+	Target                  DataMigrationEndpointRequest `json:"target"`
+	Filter                  migration.Filter             `json:"filter"`
 
 	RestoreBehavior    string `json:"restore_behavior"`
 	TargetRedisMaxQPS  int    `json:"target_redis_max_qps"`
@@ -550,11 +555,12 @@ func (m *DataMigrationManager) buildSpec(req *DataMigrationCreateRequest) (*migr
 			EmptyDBBeforeSync:  req.EmptyDBBeforeSync,
 			LogLevel:           "info",
 			// Zero keeps the reader/writer defaults in ShakeOptions.
-			ScanCount:        req.ScanCount,
-			ScanDumpParallel: req.ScanDumpParallel,
-			ScanQueueSize:    req.ScanQueueSize,
-			WriterParallel:   req.WriterParallel,
-			StreamRDB:        req.StreamRDB,
+			ScanCount:               req.ScanCount,
+			ScanDumpParallel:        req.ScanDumpParallel,
+			ScanQueueSize:           req.ScanQueueSize,
+			WriterParallel:          req.WriterParallel,
+			SourceReconnectAttempts: req.SourceReconnectAttempts,
+			StreamRDB:               req.StreamRDB,
 		},
 		ParentPID: os.Getpid(),
 	}
@@ -684,23 +690,24 @@ func (m *DataMigrationManager) Create(req *DataMigrationCreateRequest) (*DataMig
 
 	now := time.Now()
 	job := &DataMigrationJob{
-		ID:                 id,
-		Name:               spec.Name,
-		Mode:               spec.Mode,
-		Source:             spec.Source.View(),
-		Target:             spec.Target.View(),
-		Filter:             spec.Filter,
-		RestoreBehavior:    spec.Advanced.RestoreBehavior,
-		EmptyDBBeforeSync:  spec.Advanced.EmptyDBBeforeSync,
-		TargetRedisMaxQPS:  spec.Advanced.TargetRedisMaxQPS,
-		PipelineCountLimit: spec.Advanced.PipelineCountLimit,
-		State:              DataMigrationStatePending,
-		Stats:              DataMigrationStats{},
-		CreatedAt:          now,
-		UpdatedAt:          now,
-		Dir:                jobDir,
-		LogFile:            filepath.Join(jobDir, migration.LogFileName),
-		ConsoleFile:        consolePath,
+		ID:                      id,
+		Name:                    spec.Name,
+		Mode:                    spec.Mode,
+		Source:                  spec.Source.View(),
+		Target:                  spec.Target.View(),
+		Filter:                  spec.Filter,
+		RestoreBehavior:         spec.Advanced.RestoreBehavior,
+		SourceReconnectAttempts: spec.Advanced.SourceReconnectAttempts,
+		EmptyDBBeforeSync:       spec.Advanced.EmptyDBBeforeSync,
+		TargetRedisMaxQPS:       spec.Advanced.TargetRedisMaxQPS,
+		PipelineCountLimit:      spec.Advanced.PipelineCountLimit,
+		State:                   DataMigrationStatePending,
+		Stats:                   DataMigrationStats{},
+		CreatedAt:               now,
+		UpdatedAt:               now,
+		Dir:                     jobDir,
+		LogFile:                 filepath.Join(jobDir, migration.LogFileName),
+		ConsoleFile:             consolePath,
 	}
 
 	cmd := exec.Command(m.shakeBin, m.workerArgs(specPath)...)
@@ -996,6 +1003,9 @@ type shakeStatusReply struct {
 
 // shakeReaderStat mirrors syncStandaloneReaderStat / scanStandaloneReader stat.
 type shakeReaderStat struct {
+	Recovering        bool   `json:"recovering,omitempty"`
+	ReconnectAttempts int    `json:"reconnect_attempts,omitempty"`
+	Reconnects        int    `json:"reconnects,omitempty"`
 	ReplID            string `json:"repl_id"`
 	CutoverOffset     *int64 `json:"cutover_offset"`
 	RDBApplied        bool   `json:"rdb_applied"`
@@ -1078,6 +1088,11 @@ func dataMigrationStats(reply *shakeStatusReply, oneShot bool) DataMigrationStat
 	stats.Phase = dataMigrationPhase(readers)
 	var lag int64
 	for _, r := range readers {
+		stats.Reconnects += r.Reconnects
+		stats.ReconnectAttempts += r.ReconnectAttempts
+		if r.Recovering {
+			stats.Recovering++
+		}
 		stats.RdbTotalBytes += r.RdbFileSizeBytes
 		stats.RdbReceivedBytes += max(r.RdbReceivedBytes, r.RdbSentBytes)
 		applied := r.AofSentOffset
@@ -1087,7 +1102,7 @@ func dataMigrationStats(reply *shakeStatusReply, oneShot bool) DataMigrationStat
 			ready = r.RDBApplied && applied == r.AofSentOffset
 		}
 		lag += max(r.AofReceivedOffset-applied, 0)
-		if (r.Status == "syncing aof" && ready && r.AofReceivedOffset == applied) ||
+		if (r.Status == "syncing aof" && !r.Recovering && ready && r.AofReceivedOffset == applied) ||
 			(r.ScanFinished && (r.DumpFinished == nil || *r.DumpFinished)) || (oneShot && reply.Completed) {
 			stats.ConsistentShards++
 		}
@@ -1169,7 +1184,11 @@ func (m *DataMigrationManager) pollStatus(t *dataMigrationTask) {
 			t.job.StartedAt = &now
 		}
 	}
+	oldAttempts := t.job.Stats.ReconnectAttempts
 	t.job.Stats = dataMigrationStats(reply, oneShot)
+	if m.topom != nil && t.job.Stats.ReconnectAttempts > oldAttempts {
+		m.topom.recordEvent("migration_reconnect", "migration/"+t.job.ID, fmt.Sprintf("attempts=%d resumed=%d", t.job.Stats.ReconnectAttempts, t.job.Stats.Reconnects))
+	}
 	t.job.Phase = t.job.Stats.Phase
 	t.job.Reader = append(json.RawMessage(nil), reply.Reader...)
 	t.job.Writer = append(json.RawMessage(nil), reply.Writer...)
@@ -1214,7 +1233,7 @@ func (m *DataMigrationManager) applyFinalStatus(t *dataMigrationTask) bool {
 	readers := dataMigrationReaderStats(reply.Reader)
 	if !t.spec.OneShot() {
 		for _, r := range readers {
-			if r.ReplID == "" || !r.RDBApplied || r.CutoverOffset == nil || r.AofAppliedOffset < *r.CutoverOffset {
+			if r.Recovering || r.ReplID == "" || !r.RDBApplied || r.CutoverOffset == nil || r.AofAppliedOffset < *r.CutoverOffset {
 				return false
 			}
 		}

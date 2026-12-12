@@ -195,9 +195,16 @@ func (f *frameBuilder) topologyMetrics(s *Topom, snap *topoSnapshot) {
 		name := "migration/" + job.ID
 		f.transition(name, "migration", job.State)
 		f.Set(name, "failed", 0)
-		if job.State == DataMigrationStateFailed {
+		if job.State == DataMigrationStateFailed || job.State == DataMigrationStateStopped && (job.Error != "" || job.Stats.Stale || job.ExitCode != nil && *job.ExitCode != 0) {
 			f.inc(clusterResource, "migration_failures", 1)
 			f.Set(name, "failed", 1)
+		}
+		f.Set(name, "stale", 0)
+		f.Set(name, "reconnect_attempts", float64(job.Stats.ReconnectAttempts))
+		f.Set(name, "reconnects", float64(job.Stats.Reconnects))
+		f.Set(name, "recovering", float64(job.Stats.Recovering))
+		if job.Stats.Stale && !dataMigrationStateIsTerminal(job.State) {
+			f.Set(name, "stale", 1)
 		}
 		if job.Stats.Stale {
 			continue
@@ -209,7 +216,7 @@ func (f *frameBuilder) topologyMetrics(s *Topom, snap *topoSnapshot) {
 		if m.RdbTotalBytes > 0 {
 			f.Set(name, "rdb_percent", float64(m.RdbReceivedBytes)/float64(m.RdbTotalBytes)*100)
 		}
-		if m.AofLagBytes != nil {
+		if m.AofLagBytes != nil && !dataMigrationStateIsTerminal(job.State) {
 			f.Set(name, "lag_bytes", float64(*m.AofLagBytes))
 		}
 	}

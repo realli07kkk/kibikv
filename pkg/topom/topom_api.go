@@ -90,6 +90,7 @@ func newApiServer(t *Topom) http.Handler {
 
 	r.Get("/api/topom/data-migration/commands/{xauth}", api.DataMigrationCommands)
 	r.Post("/api/topom/data-migration/preflight/{xauth}", api.DataMigrationPreflight)
+	r.Get("/api/topom/data-migration/report/{xauth}/{id}", api.DataMigrationReport)
 	r.Get("/api/topom/data-migration/check/{xauth}/{id}", api.DataMigrationCheck)
 	r.Put("/api/topom/data-migration/check/{xauth}/{id}", api.DataMigrationCheck)
 	r.Get("/api/topom/data-migration/jobs/{xauth}", api.DataMigrationJobs)

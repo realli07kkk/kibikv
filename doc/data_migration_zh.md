@@ -11,7 +11,7 @@ Codis Dashboard 提供“数据集成控制台”：在 codis-fe 的 `数据集�
 | 模式 | `sync` 全量 RDB + 增量 AOF，持续运行到手动停止；`scan` SCAN + DUMP/RESTORE 一次性；`rdb` 仅 RDB 一次性 |
 | 执行器 | 每个任务一个 `codis-shake` 子进程，dashboard 只做任务管理、进程监管、状态采集和日志读取 |
 | 状态存储 | Dashboard 本地 workspace 按 product 隔离，保存 `jobs/<id>/` 与脱敏的 `jobs.json` |
-| 不提供 | 断点续传、任务编排/依赖、跨 dashboard 分布式调度、自动修复差异、自动切换编排 |
+| 不提供 | 跨进程断点续传、任务编排/依赖、跨 dashboard 分布式调度、自动修复差异、自动切换编排 |
 
 - 支持 Codis 与 Redis 之间的迁入、迁出，以及 Codis ↔ Codis（另一个 Codis 集群以手动填写分片的方式接入）。
 - 表单默认屏蔽源端 `FLUSHALL` 和 `FLUSHDB`。通过 API 创建的任务同样受 worker 的危险命令检查约束。默认 `rewrite` 会覆盖同名 key。
@@ -183,6 +183,7 @@ data_migration_max_jobs_retained = 50
 | GET | `/api/topom/data-migration/commands/{xauth}` | 迁移内核识别的命令、分类和取键规则 |
 | POST | `/api/topom/data-migration/preflight/{xauth}` | 使用创建任务的请求体进行只读预检，不创建任务 |
 | PUT | `/api/topom/data-migration/check/{xauth}/{id}` | 开始或取消逐键校验 |
+| GET | `/api/topom/data-migration/report/{xauth}/{id}` | 迁移进度、逐分片确认、终态核对和切换清单 |
 | GET | `/api/topom/data-migration/check/{xauth}/{id}` | 最近一次校验的状态和差异报告 |
 | GET | `/api/topom/data-migration/jobs/{xauth}` | 任务列表（JSON 数组，按 `created_at` 新 → 旧），不含 `console_tail` |
 | PUT | `/api/topom/data-migration/create/{xauth}` | 创建并立即启动任务，返回 `{"id": "<uuid-v7>"}` |
@@ -237,6 +238,7 @@ data_migration_max_jobs_retained = 50
 | `scan_dump_parallel` | `scan` 模式读取 DUMP 和过期时间的连接数；`0`/缺省 = 4，上限 16 |
 | `scan_queue_size` | `scan` 模式每分片 dump 队列容量；`0`/缺省 = 65536 |
 | `writer_parallel` | 每目标分片有序写连接数；`0`/缺省 = 4，取值 1..16 |
+| `source_reconnect_attempts` | 每源分片整个任务最多重连 0–5 次，0 关闭。仅固定主节点的 `sync` |
 | `stream_rdb` | K6 流式 RDB；缺省按模式（`rdb` 开、`sync` 关），`true`/`false` 显式覆盖 |
 
 Dashboard 在创建前做以下请求校验，失败时不创建任务。涉及真实实例的检查由 worker 在启动后执行。
@@ -416,6 +418,16 @@ pending → starting → running → succeeded | failed | stopped
 4. `equal` 代表这次扫描未检出差异。`different` 包括缺失、多余、类型、内容、过期时间或错分片。`review` 表示无法充分确认，如重复键、检查时过期、无法解码等。报告保留最多 100 个示例及计数，非 UTF-8 键使用 Base64，长键标注截断。任务目录中的 `check.json` 权限为 0600，含键名，不包含值和凭据。再次执行会替换旧结果，重启后中断的校验显示待复核。
 5. 两次扫描并非原子快照。请先停写、等迁移排空，再执行核对，确认范围、时间、告警和目标业务抽样后人工切换。禁止仅凭复制进度或一次在线校验切流。
 
+### 增量断流、告警与完成报告
+
+在「高级选项」设置每个源分片的累计重连预算，或在创建请求传入 `source_reconnect_attempts`（独立 worker 的 spec 中位于 `advanced`）。默认 0。两端只能是 standalone 或静态分片主节点。禁用优先读副本。要求源支持 PSYNC2，允许读取两端 INFO server 和 replication。首次迁移的 TLS 沿用旧行为，重连握手会验证系统信任链与主机名，自签名环境请先确认信任配置。
+
+- 仅全量已确认且仍在同一 worker 的增量阶段可以重连。保留解析器、当前 DB、目标写入连接和本地文件。源断开后至多等 2 秒排空，要求整个命令或事务已经解析完成，接收位置、解析位置、所有写入车道确认位置一致。无法确认、已开始停写核对或写端异常时终止。不会重新发送可能已执行的写命令。
+- 每次从 250 毫秒开始指数退避，单次握手限时 5 秒。逐台核对全部目标和断流源的 run_id 与主节点角色，复制 ID 必须不变，积压区必须覆盖下一个字节。仅接受 `PSYNC <replid> <applied+1>` 返回的相同 ID 的 CONTINUE，拒绝 FULLRESYNC。手动拓扑的槽表稳定性仍需运维保证。重连不能保证外部客户端未改动目标。
+- `stats.reconnect_attempts`、`reconnects` 分别累计尝试与成功次数，`recovering` 表示恢复中或尚未覆盖重连时采样的源位置的分片数，非零时禁止判定追平。读写 ops 与 `aof_lag_bytes` 反映最近一次 worker 采样，断网期间增量尚未到达，字节差不代表源端业务时延。可在[告警中心](alerts_zh.md)按需采用失败、持续积压、状态失联、重连及校验异常模板。
+- 在详情点击「查看完成报告」。报告单独检查结束方式、分片追平、逐分片停写位置、原任务端点与过滤条件、当前产品拓扑、结束后重新发起的非空逐键校验。旧校验缺少 `after_finish` 证据，须重新检查。偏移以十进制字符串导出，摘要不含键样例、日志、凭据或任务目录。未能确认的项保留为待核对。
+- 保持停写并确认备份、容量与回滚方案，复查人工端点、账号权限、键范围、TTL 容差和关键数据。刷新报告后再分批切换和观察。切换后有新增写入时，回退前需先对账。报告只覆盖生成时点，不会触发切流。
+
 ## 安全默认值与边界
 
 | 项 | 值 | 说明 |
@@ -431,13 +443,13 @@ pending → starting → running → succeeded | failed | stopped
 
 边界 / 不做什么：
 
-- 不做断点续传：RedisShake 4.x 不支持。`stop`、worker 崩溃、dashboard 关闭/重启后都只能新建任务；`sync` 任务会重新走一次全量 RDB + AOF。
+- 不支持跨进程恢复。`stop`、worker 崩溃、dashboard 关闭/重启后都只能新建任务；`sync` 任务会重新走一次全量 RDB + AOF。
 - 切流由运维控制。启动时的重建检查不比较同名 key 内容，也无法排除检查后发生的变动。显式过滤、跳过同名 key 和源端停写时机都会影响结果。
 - 当前 product 出现拓扑变化时停止任务。不会自动重路由或追随 failover。
 - 不做 Codis slot 迁移/重平衡；不经过 proxy、不写 coordinator：Codis 源/目标都直连 codis-server，任务记录只在 dashboard 本地 workspace。
 - CROSSSLOT 是 fatal：多 key 命令（`MSET` / `MGET` / `DEL` 多个 key、Lua 脚本的 `KEYS`、`MULTI` 事务）的 key 落在不同分片时 `log.Panicf`，worker 退出 1。不带 hash tag 的 key 会按 key 自身 hash 分散到各分片，因此来自非 Codis 源的这类命令很容易触发。
 - 混合范围的 `DEL`、`UNLINK`、`MSET` 仅保留命中 key。其他无法保持原语义的混合命令和部分命中的事务会终止任务。显式屏蔽 FLUSH 会保留目标旧数据。
-- TLS 只做 `InsecureSkipVerify`（上游行为），控制台只暴露 `tls` 布尔值，不提供 CA/客户端证书配置。
+- 原迁移连接的 TLS 使用 `InsecureSkipVerify`（上游行为，单独的续传握手除外），控制台只暴露 `tls` 布尔值，不提供 CA/客户端证书配置。
 - `scan_queue_size` 默认每分片 65536 个 key。载荷达到 4 KiB 的命令按源分片平分 256 MiB 队列预算，单条超限值可独占额度。清库回放另设 256 MiB 预算。连接缓冲、解析中对象、小命令、流式 RDB 管道及单个超大值另占内存。
 - 清库不提供备份或回滚。写入失败时应先排查目标状态，必要时使用干净目标重建。
 - 不提供 `codis-admin` 子命令，也没有独立 CLI；任务管理通过 codis-fe 页面或 dashboard HTTP API 操作。
@@ -517,7 +529,7 @@ python3 scripts/validation/migration/run_migration.py --cluster <cluster.json>
 | worker 退出码非 0，任务 `failed` | RedisShake 内部 `Panicf`、认证失败、拓扑变化等 | 看详情页 `console_tail`、`jobs/<id>/shake.log` 和 dashboard 日志中的退出码 |
 | 停止任务长时间不停 | 剩余积压多，或 `target_redis_max_qps` 限速较低 | 等待排空；超过 15 秒会被 SIGKILL，终态 `stopped` 且 `error` 记录退出码 |
 | 状态/日志为空 | worker 还在启动，或已失败在 `shake.log` 创建前 | 查看 `console_tail` 与 `console.log`，确认 `codis-shake` 路径和权限 |
-| dashboard 重启后任务 `failed` | RedisShake 4.x 不支持断点续传 | 重新创建任务，不要复用旧任务目录 |
+| dashboard 重启后任务 `failed` | worker 退出后不能证明目标确认状态 | 重新创建任务，不要复用旧任务目录 |
 
 排障入口：
 

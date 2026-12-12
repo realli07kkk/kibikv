@@ -339,7 +339,7 @@ func Run(ctx context.Context, spec *Spec) error {
 	// SIGTERM 后，先获取停写位置并等待确认，再终止 AOF 读取。
 	readCtx, stopRead := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopRead()
-	theReader, err := buildReader(readCtx, spec, src)
+	theReader, err := buildReader(readCtx, spec, src, dst)
 	if err != nil {
 		return fmt.Errorf("build reader: %w", err)
 	}
@@ -454,7 +454,7 @@ func endpointSummary(e Endpoint) string {
 	}
 }
 
-func buildReader(ctx context.Context, spec *Spec, plan nodes) (reader.Reader, error) {
+func buildReader(ctx context.Context, spec *Spec, plan, dst nodes) (reader.Reader, error) {
 	src := spec.Source
 	queueBytes := int64(256<<20) / int64(len(plan.addresses))
 	switch spec.Mode {
@@ -474,6 +474,9 @@ func buildReader(ctx context.Context, spec *Spec, plan nodes) (reader.Reader, er
 		opts.QueueBytes = queueBytes
 		opts.PreferReplica = false
 		opts.TrackApplied = spec.Mode == ModeSync
+		if opts.MaxReconnects = spec.Advanced.SourceReconnectAttempts; opts.MaxReconnects > 0 {
+			opts.Reconnect = sourceReconnector(spec, plan, dst)
+		}
 		if src.Kind == EndpointStandalone {
 			opts.Address = plan.addresses[0]
 			return reader.NewSyncStandaloneReader(ctx, opts), nil

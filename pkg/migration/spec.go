@@ -88,7 +88,9 @@ type Filter struct {
 
 // Advanced holds the RedisShake advanced options the console exposes.
 type Advanced struct {
-	RestoreBehavior string `json:"restore_behavior,omitempty"`
+	// 每个源分片在同一 worker 中从已确认位置重连的次数上限，默认关闭。
+	SourceReconnectAttempts int    `json:"source_reconnect_attempts,omitempty"`
+	RestoreBehavior         string `json:"restore_behavior,omitempty"`
 	// TargetRedisMaxQPS is the per-target-shard QPS cap. It is presence
 	// sensitive: when the JSON field is absent the RedisShake default (300000)
 	// is kept, while an explicit 0 (also accepted as the string "unlimited")
@@ -298,6 +300,10 @@ func (s *Spec) Validate() error {
 	}
 	if err := validateEndpoint("target", s.Target, true); err != nil {
 		return err
+	}
+	if n := s.Advanced.SourceReconnectAttempts; n < 0 || n > 5 ||
+		n > 0 && (s.Mode != ModeSync || s.Source.PreferReplica || s.Source.Kind == EndpointCluster || s.Target.Kind == EndpointCluster) {
+		return fmt.Errorf("source_reconnect_attempts must be 0 or 1..5 for sync between fixed primary endpoints")
 	}
 	seen := make(map[string]bool)
 	for _, addr := range endpointAddresses(s.Source) {
