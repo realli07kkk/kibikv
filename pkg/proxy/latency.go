@@ -396,6 +396,8 @@ func (p *latencyProbe) ready(r *Request, typ redis.RespType) {
 		event.OrderedWait = t.ready.Sub(t.last).Microseconds()
 	}
 	switch {
+	case r.commandBlocked:
+		event.Outcome = "policy_denied"
 	case r.SkipRedisErrorStats:
 		event.Outcome = "rate_limited"
 	case t.backendFailed:

@@ -61,6 +61,7 @@ type Router struct {
 	qpsLimiter           *QPSLimiter
 	policies             policyStore
 	ratePolicy           atomic.Pointer[ratePolicy]
+	commands             atomic.Pointer[commandPolicy]
 	mirror               *mirrorSink
 	acl                  struct {
 		mu        sync.Mutex

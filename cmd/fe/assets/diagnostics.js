@@ -149,7 +149,7 @@ dashboard.component('latencyPanel', {
         ctrl.label = {
             active: '采样中', expired: '已到期', off: '关闭', unavailable: '未响应', timeout: '超时',
             ok: '成功', info_unavailable: 'INFO 不可用', no_samples: '无样本', local_ok: '本地成功',
-            local_error: '本地错误', rate_limited: '限流', backend_io: '后端通信失败', backend_error: '后端错误', output_error: '写回失败'
+            local_error: '本地错误', rate_limited: '限流', policy_denied: '命令策略拒绝', backend_io: '后端通信失败', backend_error: '后端错误', output_error: '写回失败'
         };
         const stages = {total: '全程', route: '路由与本地处理', queue: '后端排队', roundtrip: '后端往返', ordered_wait: '保序与合并', write: '客户端写回'};
         ctrl.time = seconds => Format.time(seconds * 1000);

@@ -176,3 +176,24 @@ QPS 与输入字节使用独立令牌桶。默认桶容量为一秒额度，可�
 - 按优先级从高到低，同级按提交顺序。观察和执行各取第一条直接命中规则。allow 和 whitelist 命中放行，deny 命中拒绝。每种模式只要有生效中的 whitelist，未命中任何规则时默认拒绝，计入该模式优先级最高白名单的计数。只有 allow 规则时，未命中仍可访问。可在高优先级 deny 上设置 expires_at 做临时封禁，过期后回到下一条适用规则。
 - `POST /api/topom/access-preview/{xauth}` 传入 `{"ip":"192.0.2.42","rules":[...]}`，按当前时间和各节点 token 试算假设版本，返回 allowed、rule、fallback、would_deny 和 observe，不改动配置或计数。试算不代表实际下发成功。请先核对业务 NAT、负载均衡器和探活流量的真实 TCP 来源，再在单台 Proxy 观察和执行。旧版节点不会自动获得访问保护。
 - 在连接总数检查后、IP 连接预算和身份验证前判断。拒绝时回复 `ERR proxy access denied` 并断开。只影响新 TCP 会话，保留现有会话，不影响管理端口和 Unix socket。要清理已有连接请在会话页核实并单独终止。
+
+## 高危命令管控
+
+「安全与限流 → 治理策略 → 高危命令管控」支持观察、执行、定时、按节点灰度、补发和版本回滚。使用 `/api/topom/policies/{xauth}/command-control`。例如，仅观察指定账号对特定前缀的删除操作。
+
+```json
+{
+  "expected_revision": 0,
+  "rules": [
+    {
+      "id": "delete-guard", "mode": "observe", "action": "deny", "commands": ["DEL", "UNLINK", "GETDEL"],
+      "match": {"user": "app", "db": 2, "key": "order:", "key_type": "prefix"}
+    }
+  ]
+}
+```
+
+- commands 指定 1–64 个不重复的命令，忽略大小写。可用单个 match.command 代替列表。支持已注册且未被静态禁止的命令、指定子命令（如 CLIENT|KILL、XGROUP|DESTROY、MEMORY|USAGE）及类别。类别为 @all（所有经此入口鉴权的命令）、@read、@write（含可能写入）、@script（EVAL、EVALSHA 及其只读形式）、@unknown（未注册的命令）。AUTH、QUIT 不参与。静态禁用的命令不能通过动态例外开启。
+- 认证后先判断命令规则，再检查 QPS 和字节额度，随后才进入缓存、镜像和路由。观察和执行各自按优先级取首条命中。deny 命中执行模式返回 `NOPERM command denied by proxy policy`，计入 rejected。仅观察计入 would_reject。allow 仅跳过本类别下更低优先级的规则，不能代替 ACL 授权或绕过限流。
+- match 与多维限流共用匹配语法。拒绝条件按任一声明键命中整条请求处理，多键不会部分执行。放行例外仅允许账号、来源、DB、命令和读写类别限制。未识别的键语法、脚本内部动态访问的键不能按键判断，需要禁止整类命令时不要附加键条件。
+- 临时禁用可设置 expires_at。已有连接下一条命令即应用新版本，已送达后端的请求不撤回。审计和条件追踪使用 policy_denied / COMMAND_DENIED 区分这类拒绝。

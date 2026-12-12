@@ -1,6 +1,15 @@
 'use strict';
 
 dashboard.constant('PolicySchemas', {
+    'command-control': {
+        title:'高危命令管控',
+        hint:'认证后、限流前判断。按优先级从高到低，观察与执行各取首条匹配。放行仅豁免本策略，仍需通过命令支持范围和 ACL 检查。',
+        filter:true, commands:true, defaults:{action:'deny'},
+        fields:[['action','处理动作',[['deny','拒绝'],['allow','例外放行']]],['commands','命令列表','list']],
+        describe:r=>(r.action==='deny'?'拒绝 ':'例外放行 ')+(r.commands?.length?r.commands.join('、'):r.match.command),
+        validate:r=>!r.commands?.length?'请指定要管控的命令。':r.action==='allow' && (r.match.key || r.match.slot!=null || r.match.group)?
+            '例外放行不能限定 Key、Slot 或 Group，请改用账号、来源或 DB。':''
+    },
     'access-control': {
         title: 'IP 访问控制',
         hint: '按真实 TCP 对端判断新连接。优先级高的规则优先。任一白名单生效后，同一模式未命中的来源默认拒绝。已有连接保持不变。',
@@ -69,7 +78,7 @@ dashboard.component('policyCenter', {
                         <label class="form-label">来源 IP / CIDR<input class="form-control" ng-model="$ctrl.draft.match.source" placeholder="192.0.2.0/24"></label>
                         <label class="form-label">账号<input class="form-control" ng-model="$ctrl.draft.match.user"></label>
                         <label class="form-label">DB<input class="form-control" type="number" min="0" ng-model="$ctrl.draft.match.db"></label>
-                        <label class="form-label">命令<input class="form-control" ng-model="$ctrl.draft.match.command" placeholder="GET"></label>
+                        <label class="form-label" ng-if="!$ctrl.schema.commands">命令<input class="form-control" ng-model="$ctrl.draft.match.command" placeholder="GET"></label>
                         <label class="form-label">读写类型<select class="form-control" ng-model="$ctrl.draft.match.access">
                             <option value="">不限</option><option value="read">读</option><option value="write">写</option>
                         </select></label>
@@ -89,6 +98,15 @@ dashboard.component('policyCenter', {
                             <select ng-if="field[2] && field[2]!=='text' && field[2]!=='list'" class="form-control" ng-model="$ctrl.draft[field[0]]"
                                 ng-options="v[0] as v[1] for v in field[2]"></select>
                         </label>
+                    </div>
+                    <div ng-if="$ctrl.schema.commands">
+                        <p class="form-hint">命令用英文逗号分隔。可用 CLIENT|KILL、@script、@write、@read、@unknown 或 @all。禁用的命令不能通过例外放行。多键拒绝按任一命中处理。</p>
+                        <div class="diag-controls">
+                            <button type="button" class="button button-secondary" ng-click="$ctrl.draft.commands=['DEL','UNLINK','GETDEL']">填入删除命令</button>
+                            <button type="button" class="button button-secondary" ng-click="$ctrl.draft.commands=['@script']">填入脚本命令</button>
+                            <button type="button" class="button button-secondary" ng-click="$ctrl.draft.commands=['HGETALL','SMEMBERS','LRANGE','ZRANGE']">填入批量读取</button>
+                            <button type="button" class="button button-secondary" ng-click="$ctrl.draft.commands=['CLIENT|KILL']">填入连接终止</button>
+                        </div>
                     </div>
                     <div ng-if="$ctrl.schema.network">
                         <p class="form-hint">用英文逗号分隔 IPv4、IPv6 或规范 CIDR。地址组模板可被多条规则引用，修改后所有引用同时生效。</p>
@@ -193,6 +211,10 @@ dashboard.component('policyCenter', {
             (r?.groups || []).forEach(g=>{ c.selectedGroups[g]=true; });
             c.draft = angular.copy(r || {id: '', mode: 'observe', priority: 0, ...c.schema.defaults});
             if (c.schema.filter) c.draft.match = {access: '', key_type: 'exact', ...c.draft.match};
+            if (c.schema.commands && c.draft.match.command) {
+                c.draft.commands=[c.draft.match.command];
+                delete c.draft.match.command;
+            }
             c.targets = Object.fromEntries((c.draft.targets || []).map(t => [t, true]));
             c.scope = c.draft.targets?.length ? 'selected' : 'all';
             c.start = r?.starts_at ? new Date(r.starts_at * 1000) : null;

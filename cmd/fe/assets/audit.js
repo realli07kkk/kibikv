@@ -86,7 +86,7 @@ dashboard.component('auditPanel', {
         let frozen;
         const path='/api/topom/audit/{xauth}';
         c.states={disabled:'未启用',unavailable:'未响应或不支持',ready:'可用'};
-        c.outcomes=['ok','error','accepted','local_ok','local_error','rate_limited','backend_error','backend_io','output_error'];
+        c.outcomes=['ok','error','accepted','local_ok','local_error','rate_limited','policy_denied','backend_error','backend_io','output_error'];
         c.date=at=>new Date(at).toLocaleString();
         c.load=before=>{
             if (!before) {

@@ -47,6 +47,8 @@ func (p *latencyProbe) readyResponse(r *Request, typ redis.RespType, resp *redis
 	}
 	event := &p.trace.event
 	switch event.Outcome {
+	case "policy_denied":
+		event.ErrorCode = "COMMAND_DENIED"
 	case "rate_limited":
 		event.ErrorCode = "RATE_LIMIT"
 	case "backend_io":

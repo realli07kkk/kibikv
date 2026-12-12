@@ -52,6 +52,7 @@ type Request struct {
 	latency                    *latencyProbe
 	ACLIdentity                *SessionACLIdentity
 	SkipRedisErrorStats        bool
+	commandBlocked             bool
 
 	// mirrorRouted is set by the router once the request was really handed to
 	// a backend connection. It is written and read only by the session

@@ -205,7 +205,10 @@ func (d *Router) allowRequest(s *Session, r *Request) bool {
 	if t := d.trace.filter.Load(); t != nil {
 		t.start(&f)
 	}
-	if !d.qpsLimiter.Allow(redis.Now()) {
+	if p := d.commands.Load(); p != nil && !p.allow(&f, time.Now().Unix()) {
+		r.commandBlocked = true
+		r.Resp = redis.NewErrorf(commandDenied)
+	} else if !d.qpsLimiter.Allow(redis.Now()) {
 		r.Resp = redis.NewErrorf(qpsLimitExceededMessage)
 	} else if p := d.ratePolicy.Load(); p != nil && !p.admit(&f, time.Now()) {
 		r.Resp = redis.NewErrorf("ERR proxy rate limit exceeded")

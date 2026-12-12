@@ -797,3 +797,26 @@ test('IP 访问控制地址组模板、草稿试算和临时白名单',async ({p
   await dialog.getByText('确认发布').click();
   await expect(p.getByRole('table',{name:'当前策略'})).toContainText('白名单 · office');
 });
+
+test('高危命令管控校验多键例外并灰度启用',async ({page})=>{
+  await page.goto(mock+'security');
+  await page.getByRole('tab',{name:'治理策略'}).click();
+  const p=page.locator('policy-center');
+  await p.getByLabel('策略类型').selectOption({label:'高危命令管控'});
+  await p.getByText('新增规则').click();
+  await p.getByLabel('规则 ID').fill('delete-guard');
+  await p.getByText('填入删除命令').click();
+  await p.getByLabel('Key',{exact:true}).fill('demo-key');
+  await p.getByLabel('处理动作').selectOption({label:'例外放行'});
+  await p.getByText('预览变更').click();
+  await expect(p.getByRole('alert')).toContainText('例外放行不能限定');
+  await p.getByLabel('处理动作').selectOption({label:'拒绝'});
+  await p.getByLabel('下发范围').selectOption('selected');
+  await p.getByRole('checkbox',{name:'10.20.0.10:11000'}).check();
+  await p.getByText('预览变更').click();
+  const dialog=page.getByRole('alertdialog');
+  await expect(dialog).toContainText('UNLINK');
+  await dialog.getByText('确认发布').click();
+  await expect(p.getByRole('table',{name:'当前策略'})).toContainText('拒绝 DEL、UNLINK、GETDEL');
+  await expect(p.getByRole('table',{name:'策略节点回执'}).getByText('delete-guard')).toHaveCount(1);
+});
