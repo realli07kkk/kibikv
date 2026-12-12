@@ -32,16 +32,17 @@ type trafficCPU struct {
 }
 
 type TrafficSource struct {
-	Address         string `json:"address"`
-	Status          string `json:"status"`
-	SampleEvery     int    `json:"sample_every"`
-	TopologyVersion uint64 `json:"topology_version"`
-	TopologyChanged bool   `json:"topology_changed"`
-	StartMS         int64  `json:"start_ms"`
-	EndMS           int64  `json:"end_ms"`
-	ExpiresMS       int64  `json:"expires_ms"`
-	Requests        uint64 `json:"requests"`
-	Dropped         uint64 `json:"dropped"`
+	Memory          *proxy.MemoryResult `json:"memory,omitempty"`
+	Address         string              `json:"address"`
+	Status          string              `json:"status"`
+	SampleEvery     int                 `json:"sample_every"`
+	TopologyVersion uint64              `json:"topology_version"`
+	TopologyChanged bool                `json:"topology_changed"`
+	StartMS         int64               `json:"start_ms"`
+	EndMS           int64               `json:"end_ms"`
+	ExpiresMS       int64               `json:"expires_ms"`
+	Requests        uint64              `json:"requests"`
+	Dropped         uint64              `json:"dropped"`
 }
 
 type TrafficNode struct {
@@ -86,12 +87,14 @@ type HotGroup struct {
 }
 
 type HotKeyView struct {
+	SourceToken string `json:"source_token,omitempty"`
 	proxy.TrafficKey
 	Group      int    `json:"group"`
 	Suggestion string `json:"suggestion"`
 }
 
 type TrafficView struct {
+	proxy.LargeCommands
 	AtMS            int64                 `json:"at_ms"`
 	StartMS         int64                 `json:"start_ms"`
 	EndMS           int64                 `json:"end_ms"`
@@ -129,6 +132,8 @@ func trafficSuggestion(k proxy.TrafficKey) string {
 	switch {
 	case k.MaxReply > 64<<10:
 		return "large_reply"
+	case k.MaxRequest > 64<<10:
+		return "large_request"
 	case k.Visits() < 3:
 		return "observe"
 	case k.Errors*2 >= k.Visits():
@@ -233,6 +238,8 @@ func mergeTraffic(snap *topoSnapshot, views map[string]*proxy.TrafficSnapshot, w
 		db int32
 	}
 	keys := make(map[keyID]*proxy.TrafficKey)
+	origins := make(map[keyID]string)
+	visits := make(map[keyID]uint64)
 	actors := make(map[proxy.TrafficOwner]*proxy.TrafficActor)
 	periods := make(map[int64]*proxy.TrafficPeriod)
 	var first *proxy.TrafficSnapshot
@@ -246,6 +253,9 @@ func mergeTraffic(snap *topoSnapshot, views map[string]*proxy.TrafficSnapshot, w
 		}
 		v.Responded++
 		source.SampleEvery = r.SampleEvery
+		if r.CaptureID == expectedID {
+			source.Memory = r.Memory
+		}
 		source.TopologyVersion, source.TopologyChanged = r.TopologyVersion, r.TopologyChanged
 		source.StartMS, source.EndMS, source.ExpiresMS = r.StartMS, r.EndMS, r.ExpiresMS
 		source.Requests, source.Dropped = r.Totals.Requests, r.Dropped
@@ -282,6 +292,7 @@ func mergeTraffic(snap *topoSnapshot, views map[string]*proxy.TrafficSnapshot, w
 		v.StartMS = min(v.StartMS, r.StartMS)
 		v.EndMS = max(v.EndMS, r.EndMS)
 		v.Totals.Merge(r.Totals)
+		v.MergeLarge(r.LargeCommands, source.Address)
 		for _, row := range r.Slots {
 			if row.ID < 0 || row.ID >= len(slots) {
 				v.Comparable = false
@@ -295,6 +306,10 @@ func mergeTraffic(snap *topoSnapshot, views map[string]*proxy.TrafficSnapshot, w
 				continue
 			}
 			k := keyID{row.ID, row.DB}
+			if r.Active && !r.TopologyChanged && row.Visits() > visits[k] {
+				origins[k] = token
+				visits[k] = row.Visits()
+			}
 			if keys[k] == nil {
 				keys[k] = new(proxy.TrafficKey)
 			}
@@ -351,7 +366,7 @@ func mergeTraffic(snap *topoSnapshot, views map[string]*proxy.TrafficSnapshot, w
 		all = append(all, *k)
 	}
 	for _, k := range proxy.TopTrafficKeys(all, proxy.MaxTrafficKeys) {
-		v.Keys = append(v.Keys, HotKeyView{k, v.Slots[k.Slot].Group, trafficSuggestion(k)})
+		v.Keys = append(v.Keys, HotKeyView{SourceToken: origins[keyID{k.ID, k.DB}], TrafficKey: k, Group: v.Slots[k.Slot].Group, Suggestion: trafficSuggestion(k)})
 	}
 	for _, a := range actors {
 		v.Clients = append(v.Clients, *a)

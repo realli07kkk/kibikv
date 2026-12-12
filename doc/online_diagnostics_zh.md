@@ -98,3 +98,13 @@ Valkey 默认 `hotkeys-top-k=0`。Dashboard 通过 `CONFIG GET` 读取 top-k、�
 聚合按节点返回状态和读取、匹配、格式异常数量。每轮并发至多 8，超时或拒绝访问会保留其他节点的结果。节点时间有偏差时跨节点顺序仅供参考。空日志可能是未采集、日志已轮换或未达到记录阈值。只读取现有配置下的记录，不设置阈值、不执行 RESET。ID 只在单节点、单类型内有意义。
 
 原始命令参数、客户端地址与名称、后端错误原文不会进入返回数据，未知命令统一显示 `(unknown)`。项数含命令名，后端可能已经截断参数。见 [Dashboard 聚合](../pkg/topom/topom_server_logs.go) 和 [控制台](../cmd/fe/assets/server-logs.js)。
+
+## 大请求、大回复与候选内存
+
+「热点与流量」下的整条命令排行在原采样窗口内，按请求、回复两种 RESP 字节数分别保留候选，每 10 秒每个分片各保留至多 16 条，聚合最多各 32 条。接口为 `large_requests` 和 `large_replies`。多键请求的 `slot=-1`，只显示键数。单键表另列 `max_request`、`max_reply`，仅含能归属该键的部分。两种排名均受采样与局部保留上限影响。
+
+选中 Proxy 采样候选点击「确认内存」。页面向 `PUT /api/topom/diagnostics/traffic/memory/{xauth}` 提交 `confirm=true`、本轮 `capture_id`、候选 `id`、`db`、`slot` 和 `token`（取候选的 `source_token`）。没有明文键输入。Dashboard 选择有样本的一个节点、校验拓扑和主节点。Proxy 只接受本轮当前候选堆中存在的条目。每个代理仅保留最近一次检查，发布间隔至少 5 秒。同时最多等待一个候选。
+
+代理在 30 秒内且采集未结束时，下一次命中相同 DB、槽及指纹的请求会触发检查。只临时复制最多 4096 字节的键供一次后台查询，完成后清除，不将其加入统计和管理结果。业务请求失败时不会发起探测。ACL 模式沿用命中请求身份及其 DB 约束，其他情况用现有后端身份，在独立连接上选择对应 DB 后查询主节点 `MEMORY USAGE key SAMPLES 5`。不改变权限和后端配置。
+
+在流量接口的 `proxies[].memory` 查看状态。仅 `ok` 时 `bytes` 有效，表示此次抽样的内存估计值，非整批大小或精确历史值。无访问或键过长可能过期，键已删除显示 missing。采集重启、迁槽或主从变化后需重新确认。遇到未支持、权限不足或网络问题时仍可查阅 Proxy 流量。见 [候选确认](../pkg/proxy/traffic_memory.go)、[排行](../pkg/proxy/traffic_large.go) 和 [管理入口](../pkg/topom/topom_traffic_memory.go)。

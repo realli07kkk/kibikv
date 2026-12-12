@@ -820,7 +820,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         const active = on && now < policy.start + 1000 * policy.seconds;
         const count = (reads = 0, writes = 0) => ({
             reads, writes, cache_hits: 0, nil_reads: 0, input: 24 * (reads + writes), output: 74 * reads + 5 * writes,
-            max_reply: reads ? 74 : 5, errors: 0, string_reads: reads
+            max_request: 24, max_reply: reads ? 74 : 5, errors: 0, string_reads: reads
         });
         const groups = [1, 2].map(group => ({group, ...count(), slots: 512, active_slots: 0, busiest: -1, busiest_visits: 0}));
         const totals = {...count(), requests: 0, unassigned_input: 0, unassigned_output: 0, replacements: 0};
@@ -837,12 +837,14 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         });
         totals.sampled = totals.requests;
         const owner = {user: 'orders', db: 1, command: 'GET'};
-        const key = {...slots[34], id: 'a2c9bc19871fabcd', slot: 34, owner, db: 1, max_us: 2512, suggestion: 'cache_candidate'};
+        const key = {...slots[34], source_token: state.proxies[0]?.token, id: 'a2c9bc19871fabcd', slot: 34, owner, db: 1, max_us: 2512, suggestion: 'cache_candidate'};
         return {
+            capture_id: 'sample', large_requests: on ? [{...owner, keys:1, at_ms:now, input:24, output:74, slot:34, proxy:'127.0.0.1:19000'}] : [],
+            large_replies: on ? [{...owner, keys:1, at_ms:now, input:24, output:74, slot:34, proxy:'127.0.0.1:19000'}] : [],
             at_ms: now, active: active ? 1 : 0, responded: 1, collecting_nodes: 1, comparable: active, topology: '10c3ccab114a',
             sample_every: policy.sample_every, window: Number(query.get('window')), slots, groups, totals, series: [{...totals, start: Math.floor(policy.start / 1000)}],
             keys: on ? [key] : [], clients: on ? [{...owner, ...count(4200), requests: 4200}] : [],
-            proxies: [{address: '127.0.0.1:19000', status: active ? 'active' : on ? 'expired' : 'off', requests: totals.requests, dropped: 0,
+            proxies: [{memory: state.memory, address: '127.0.0.1:19000', status: active ? 'active' : on ? 'expired' : 'off', requests: totals.requests, dropped: 0,
                 sample_every: policy.sample_every, topology_version: 1024, start_ms: policy.start, end_ms: now, expires_ms: policy.start + 1000 * policy.seconds}],
             nodes: [{group: 1, address: '127.0.0.1:6379', role: 'primary', status: 'ok', top_k: 20, sample_percent: 10,
                 window_seconds: 5, collected_ms: now, stale_ms: now + 10000, stats_ms: now, used_bytes: 2200000, keys: [{id: key.id, db: 1, slot: 34, qps: 74}]}]
@@ -2074,7 +2076,11 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             }],
             ['GET', '/api/topom/diagnostics/sessions/{xauth}', function () { return mockSessions(state, query); }],
             ['GET', '/api/topom/diagnostics/traffic/{xauth}', function () { return mockTraffic(state, query); }],
+            ['PUT', '/api/topom/diagnostics/traffic/memory/{xauth}', (p, body) => {
+                return state.memory = {...body, at_ms:Date.now(), bytes:2304, status:'ok'};
+            }],
             ['PUT', '/api/topom/diagnostics/traffic/{xauth}', function (p, body) {
+                state.memory = null;
                 state.traffic = {...body, start: Date.now()};
                 return mockTraffic(state, query);
             }],

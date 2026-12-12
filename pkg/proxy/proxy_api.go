@@ -64,6 +64,7 @@ func newApiServer(p *Proxy) http.Handler {
 	r.Get("/api/proxy/sessions/{xauth}", api.Sessions)
 	r.Put("/api/proxy/sessions/close/{xauth}", api.Disconnect)
 	r.Get("/api/proxy/traffic/{xauth}", api.Traffic)
+	r.Put("/api/proxy/traffic/memory/{xauth}", api.CheckMemory)
 	r.Put("/api/proxy/traffic/{xauth}", api.Traffic)
 	r.Get("/api/proxy/latency/{xauth}", api.Latency)
 	r.Put("/api/proxy/latency/{xauth}", api.Latency)

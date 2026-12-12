@@ -620,3 +620,17 @@ test('Server 日志部分节点无权限与类型筛选', async ({ page }) => {
   await panel.getByText('查询日志').click();
   await expect(panel.getByText(/当前查询范围内没有/)).toBeVisible();
 });
+
+test('热点候选内存确认和整条请求排行', async ({ page }) => {
+  await page.goto(mock + 'diagnostics');
+  await page.getByRole('button', {name:'热点与流量'}).click();
+  const panel = page.locator('traffic-panel');
+  await panel.getByRole('button', {name:'确认内存'}).click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText('MEMORY USAGE');
+  await dialog.getByText('开始检查').click();
+  await expect(panel.getByText(/内存确认 ·/)).toBeVisible();
+  await panel.getByText('大请求和大回复排行').click();
+  await panel.getByLabel('排行类型').selectOption('large_replies');
+  await expect(panel.getByRole('table', {name:'大请求和大回复'})).toContainText('orders');
+});

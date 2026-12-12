@@ -63,6 +63,7 @@ type TrafficCount struct {
 	Hits        uint64 `json:"cache_hits"`
 	NilReads    uint64 `json:"nil_reads"`
 	StringReads uint64 `json:"string_reads"`
+	MaxRequest  uint64 `json:"max_request"`
 	MaxReply    uint64 `json:"max_reply"`
 	Errors      uint64 `json:"errors"`
 }
@@ -79,6 +80,7 @@ func (c *TrafficCount) Add(x TrafficCount) {
 	c.NilReads += x.NilReads
 	c.StringReads += x.StringReads
 	c.Errors += x.Errors
+	c.MaxRequest = max(c.MaxRequest, x.MaxRequest)
 	c.MaxReply = max(c.MaxReply, x.MaxReply)
 }
 
@@ -243,6 +245,7 @@ func (p *TrafficPeriod) Merge(x TrafficPeriod) {
 }
 
 type trafficWindow struct {
+	large        LargeCommands
 	epoch        int64
 	slots        [MaxSlotNum / trafficShards]TrafficSlot
 	clients      map[TrafficOwner]*TrafficActor
@@ -269,6 +272,7 @@ func (sh *trafficShard) window(epoch int64) *trafficWindow {
 }
 
 type trafficRun struct {
+	memory atomic.Pointer[memoryWatch]
 	TrafficPolicy
 	salt       [32]byte
 	id         string
@@ -284,7 +288,9 @@ type trafficStore struct {
 }
 
 type trafficRecorder struct {
-	active atomic.Pointer[trafficStore]
+	checkMu   sync.Mutex
+	lastCheck time.Time
+	active    atomic.Pointer[trafficStore]
 }
 
 func (d *Router) configureTraffic(p TrafficCapture, now time.Time) {
@@ -301,6 +307,8 @@ func (d *Router) configureTraffic(p TrafficCapture, now time.Time) {
 var trafficProbes = sync.Pool{New: func() any { return new(trafficProbe) }}
 
 type trafficProbe struct {
+	watch     *memoryWatch
+	checkKey  []byte
 	run       *trafficRun
 	router    *Router
 	start     time.Time
@@ -332,6 +340,9 @@ func (d *Router) startTraffic(r *Request) {
 	p := trafficProbes.Get().(*trafficProbe)
 	*p = trafficProbe{run: run, router: d, start: now, keys: keys, input: uint64(r.inputSize()), rawSlot: -1,
 		sampled: run.SampleEvery == 1 || rand.IntN(run.SampleEvery) == 0}
+	if w := run.memory.Load(); w != nil {
+		p.watchMemory(w, r)
+	}
 	if r.rawRequest {
 		p.rawSlot = int(Hash(keys.raw) % MaxSlotNum)
 		if p.sampled {
@@ -378,6 +389,9 @@ func (p *trafficProbe) finish(r *Request, typ redis.RespType, resp *redis.Resp, 
 		p.run.dropped.Add(1)
 		return
 	}
+	if p.watch != nil {
+		p.completeMemory(r, typ)
+	}
 	epoch := now.Unix() / trafficPeriod
 	duration := now.Sub(p.start).Microseconds()
 	owner := TrafficOwner{User: r.trafficUser(), DB: r.Database, Command: r.OpStr}
@@ -386,6 +400,7 @@ func (p *trafficProbe) finish(r *Request, typ redis.RespType, resp *redis.Resp, 
 		out = uint64(mirrorRespSize(resp))
 	}
 	total := TrafficActor{TrafficOwner: owner, Requests: 1}
+	singleSlot := -1
 	for i := range p.keys.n {
 		slot, digest := p.rawSlot, p.rawDigest
 		var key []byte
@@ -406,6 +421,7 @@ func (p *trafficProbe) finish(r *Request, typ redis.RespType, resp *redis.Resp, 
 			count.Errors = 1
 		}
 		if p.keys.n == 1 {
+			singleSlot = slot
 			count.Input = p.input
 			count.Output = out
 		} else {
@@ -445,6 +461,7 @@ func (p *trafficProbe) finish(r *Request, typ redis.RespType, resp *redis.Resp, 
 				}
 			}
 		}
+		count.MaxRequest = count.Input
 		count.MaxReply = count.Output
 		total.TrafficCount.Add(count)
 		st := p.router.slots[slot].state.Load()
@@ -482,7 +499,9 @@ func (p *trafficProbe) finish(r *Request, typ redis.RespType, resp *redis.Resp, 
 	w.totals.UnassignedOutput += out - min(total.Output, out)
 	if p.sampled {
 		w.totals.Sampled += total.Visits()
+		w.large.observe(LargeCommand{TrafficOwner: owner, AtMS: now.UnixMilli(), Keys: p.keys.n, Slot: singleSlot, Input: p.input, Output: out})
 	}
+	total.MaxRequest, total.MaxReply = p.input, out
 	w.totals.TrafficCount.Add(total.TrafficCount)
 	total.Input = p.input
 	total.Output = out
@@ -499,6 +518,8 @@ func (p *trafficProbe) finish(r *Request, typ redis.RespType, resp *redis.Resp, 
 }
 
 type TrafficSnapshot struct {
+	LargeCommands
+	Memory *MemoryResult `json:"memory,omitempty"`
 	TrafficPolicy
 	CaptureID       string          `json:"capture_id,omitempty"`
 	Active          bool            `json:"active"`
@@ -599,6 +620,7 @@ func (d *Router) trafficSnapshot(now time.Time, seconds int) TrafficSnapshot {
 	run := store.run
 	v.TrafficPolicy = run.TrafficPolicy
 	v.CaptureID = run.id
+	v.Memory = run.memory.Load().status(now)
 	v.ExpiresMS = run.end
 	v.Active = now.UnixMilli() < run.end
 	v.EndMS = min(now.UnixMilli(), run.end)
@@ -625,6 +647,7 @@ func (d *Router) trafficSnapshot(now time.Time, seconds int) TrafficSnapshot {
 		for _, w := range sh.windows {
 			if w != nil && w.epoch >= first && w.epoch <= last {
 				mergeTrafficWindow(w, slots, keys, actors, &v.Series[w.epoch-first])
+				v.MergeLarge(w.large, "")
 			}
 		}
 		sh.mu.Unlock()

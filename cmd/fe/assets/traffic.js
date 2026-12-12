@@ -88,22 +88,43 @@ dashboard.component('trafficPanel', {
                     <label class="form-label">调用方或命令<input class="form-control" ng-model="$ctrl.query" ng-change="$ctrl.filter()" placeholder="用户、命令、指纹"></label>
                     <button type="button" class="button button-secondary" ng-click="$ctrl.reset()">清除筛选</button>
                 </div>
+                <div class="diag-outcomes" ng-repeat="p in $ctrl.v.proxies" ng-if="p.memory">
+                    <span>内存确认 · {{p.address}} · DB {{p.memory.db}} · <code>{{p.memory.id | limitTo:12}}</code></span>
+                    <strong>{{p.memory.status==='ok' ? $ctrl.size(p.memory.bytes) : $ctrl.memoryState[p.memory.status]}}</strong>
+                    <span>{{$ctrl.time(p.memory.at_ms)}}</span>
+                </div>
+                <p class="form-hint" ng-if="$ctrl.checking">等待下一次匹配访问，最多 30 秒。每 5 秒自动查询状态。</p>
                 <div class="diag-scroll" ng-if="$ctrl.keys.length">
                     <table class="diag-table" aria-label="热键候选"><thead><tr>
-                        <th>键指纹</th><th>DB</th><th>槽</th><th>Group</th><th>读 / 写</th><th>命中 / 空值</th><th>流量</th><th>最大回复</th>
-                        <th>最慢 (µs)</th><th>调用方候选</th><th>命令</th><th>处理建议</th>
+                        <th>键指纹</th><th>DB</th><th>槽</th><th>Group</th><th>读 / 写</th><th>命中 / 空值</th><th>流量</th><th>最大请求</th><th>最大回复</th>
+                        <th>最慢 (µs)</th><th>调用方候选</th><th>命令</th><th>处理建议</th><th>内存</th>
                     </tr></thead>
                     <tbody><tr ng-repeat="k in $ctrl.keys track by k.id + ':' + k.db">
                         <td><code title="{{k.id}}">{{k.id | limitTo:12}}</code></td>
                         <td>{{k.db}}</td><td>{{k.slot}}</td><td>{{k.group}}</td><td>{{k.reads}} / {{k.writes}}</td>
-                        <td>{{k.cache_hits}} / {{k.nil_reads}}</td><td>{{$ctrl.size(k.input+k.output)}}</td><td>{{$ctrl.size(k.max_reply)}}</td>
+                        <td>{{k.cache_hits}} / {{k.nil_reads}}</td><td>{{$ctrl.size(k.input+k.output)}}</td><td>{{$ctrl.size(k.max_request)}}</td><td>{{$ctrl.size(k.max_reply)}}</td>
                         <td>{{k.max_us}}</td><td>{{k.owner.user}}</td><td>{{k.owner.command}}</td><td><button type="button" class="button button-text" ng-if="k.suggestion === 'cache_candidate'"
                             ng-click="$ctrl.onCache({key:k})" ng-disabled="$ctrl.stale || !$ctrl.v.comparable">可评估短缓存</button>
                             <span ng-if="k.suggestion !== 'cache_candidate'">{{$ctrl.advice[k.suggestion]}}</span></td>
+                        <td><button class="button button-secondary" ng-click="$ctrl.inspect(k)"
+                            ng-disabled="$ctrl.busy || $ctrl.stale || !k.source_token || !$ctrl.v.comparable || !$ctrl.v.capture_id">确认内存</button></td>
                     </tr></tbody></table>
                 </div>
                 <p class="form-hint" ng-if="!$ctrl.keys.length">当前窗口或筛选范围内暂无候选。确认采样比例和请求量后刷新。</p>
                 <p class="form-hint">同一键的调用方和命令按样本多数投票推测。未启用 ACL 的请求归为 (shared)。缓存仅适用于允许短暂旧值的读场景。</p>
+                <details class="diag-details"><summary>大请求和大回复排行</summary>
+                    <p class="form-hint">整条采样命令的网络字节数。多键请求按整批展示，不代表单键常驻内存。</p>
+                    <select class="form-control diag-filter" aria-label="排行类型" ng-model="$ctrl.large">
+                        <option value="large_requests">请求最大</option><option value="large_replies">回复最大</option>
+                    </select>
+                    <div class="diag-scroll"><table class="diag-table" aria-label="大请求和大回复">
+                        <thead><tr><th>时间</th><th>Proxy</th><th>账号</th><th>DB</th><th>命令</th><th>键数</th><th>槽</th><th>请求</th><th>回复</th></tr></thead>
+                        <tbody><tr ng-repeat="x in $ctrl.v[$ctrl.large]">
+                            <td>{{$ctrl.time(x.at_ms)}}</td><td>{{x.proxy}}</td><td>{{x.user}}</td><td>{{x.db}}</td><td>{{x.command}}</td>
+                            <td>{{x.keys}}</td><td>{{x.slot < 0 ? '多键' : x.slot}}</td><td>{{$ctrl.size(x.input)}}</td><td>{{$ctrl.size(x.output)}}</td>
+                        </tr></tbody>
+                    </table></div>
+                </details>
                 <details class="diag-details"><summary>按调用方、DB 和命令查看请求</summary>
                     <div class="diag-scroll"><table class="diag-table"><thead><tr><th>调用方</th><th>DB</th><th>命令</th><th>请求</th><th>键访问</th><th>输入</th><th>输出</th><th>空值</th></tr></thead>
                     <tbody><tr ng-repeat="x in $ctrl.v.clients"><td>{{x.user}}</td><td>{{x.db}}</td><td>{{x.command}}</td><td>{{x.requests}}</td><td>{{$ctrl.visits(x)}}</td>
@@ -130,13 +151,13 @@ dashboard.component('trafficPanel', {
                 <p class="form-hint" ng-if="!$ctrl.nodeKeys.length">没有已完成窗口的热点。确认后端 hotkeys-top-k 大于 0，并检查管理身份的只读权限。</p>
             </section>
         </div>`,
-    controller: ['Api', 'Format', 'VisibleTimeout', '$element', '$scope', function (Api, Format, schedule, $element, $scope) {
+    controller: ['Api', 'Format', 'VisibleTimeout', '$element', '$scope', 'Confirm', function (Api, Format, schedule, $element, $scope, Confirm) {
         const ctrl = this;
         let ticket = 0;
         let timer;
         const tones = ['#e7edf2', '#c2e8de', '#89d6c5', '#41bbab', '#169f94', '#077e7c', '#075356', '#ee8a32', '#b24318'];
         ctrl.advice = {
-            observe: '继续观察', large_reply: '大回复，检查并发', negative: '排查重复回源', split_writes: '写热点，考虑拆键',
+            observe: '继续观察', large_reply: '大回复，检查并发', large_request: '大请求，检查写入与批量大小', negative: '排查重复回源', split_writes: '写热点，考虑拆键',
             cache_candidate: '可评估短缓存', cached: '检查缓存收益', errors: '优先排查错误'
         };
         ctrl.status = {
@@ -148,7 +169,7 @@ dashboard.component('trafficPanel', {
             {key: 'bytes', text: '流量'}, {key: 'nil_reads', text: '空值'}, {key: 'cache_hits', text: '缓存命中'},
             {key: 'p99_us', text: 'P99 (µs)'}
         ];
-        ctrl.orders = ctrl.metrics.slice(0, -1).concat([{key: 'max_reply', text: '最大回复'}, {key: 'max_us', text: '最慢耗时'}]);
+        ctrl.orders = ctrl.metrics.slice(0, -1).concat([{key: 'max_request', text: '最大请求'}, {key: 'max_reply', text: '最大回复'}, {key: 'max_us', text: '最慢耗时'}]);
         ctrl.visits = x => x ? x.reads + x.writes : 0;
         ctrl.share = x => ctrl.visits(x) ? Format.percent(100 * x.busiest_visits / ctrl.visits(x)) : '—';
         ctrl.size = Format.bytes;
@@ -208,12 +229,32 @@ dashboard.component('trafficPanel', {
             ctrl.draw();
         };
         ctrl.nodeStatus = n => n.stale_ms && ctrl.now > n.stale_ms && n.top_k ? '快照过期' : ctrl.status[n.status];
+        ctrl.memoryState = {waiting:'等待访问', checking:'探测中', expired:'等待超时', stale:'拓扑或授权已变化', missing:'键已不存在',
+            request_error:'业务请求失败', unavailable:'节点不可用', db_unavailable:'DB 不可用', unsupported_or_denied:'读取失败或无权限'};
+        ctrl.inspect = k => {
+            if (ctrl.busy || ctrl.stale || !ctrl.v.comparable || !k.source_token) return;
+            const id = ticket;
+            ctrl.busy = true;
+            schedule.cancel(timer);
+            const u = {confirm:true, token:k.source_token, db:k.db, slot:k.slot, id:k.id, capture_id:ctrl.v.capture_id};
+            Confirm.open({
+                title: '确认候选键内存？', message: '目标 Proxy 下次命中时将向主节点发起一次 MEMORY USAGE 抽样检查。结果是内存估算，不代表回复长度。',
+                details: ['DB ' + k.db + ' · Group ' + k.group + ' · Slot ' + k.slot, '指纹 ' + k.id], confirmText:'开始检查'
+            }).then(() => {
+                if (id !== ticket) return;
+                return Api.request('PUT', ctrl.product, '/api/topom/diagnostics/traffic/memory/{xauth}', u).then(() => {
+                    if (id === ticket) { ctrl.busy = false; return ctrl.load(); }
+                }).catch(e => { if (id === ticket) ctrl.error = Api.errorMessage(e); });
+            }, angular.noop).finally(() => {
+                if (id === ticket) { ctrl.busy = false; ctrl.schedule(); }
+            });
+        };
         ctrl.schedule = () => {
             schedule.cancel(timer);
             timer = schedule(() => {
                 ctrl.now = Date.now();
                 ctrl.stale = ctrl.now - ctrl.v?.at_ms > 15000;
-                if (ctrl.live && !ctrl.busy) { ctrl.load(); }
+                if ((ctrl.live || ctrl.checking && ctrl.now < ctrl.checkUntil) && !ctrl.busy) { ctrl.load(); }
                 else { ctrl.schedule(); }
             }, 5000);
         };
@@ -230,6 +271,9 @@ dashboard.component('trafficPanel', {
             return request.then(data => {
                 if (id !== ticket) { return; }
                 ctrl.v = data;
+                const pending = (data.proxies || []).filter(p => ['waiting', 'checking'].includes(p.memory?.status));
+                ctrl.checking = pending.length > 0;
+                ctrl.checkUntil = Math.max(0, ...pending.map(p => p.memory.deadline_ms + 6000));
                 ctrl.now = Date.now();
                 ctrl.stale = ctrl.now - data.at_ms > 15000;
                 ctrl.nodeKeys = (data.nodes || []).flatMap(node => (node.keys || []).map(row => ({node, ...row})));
@@ -244,6 +288,8 @@ dashboard.component('trafficPanel', {
             ticket++;
             ctrl.policy = {sample_every: 100, seconds: 300};
             ctrl.window = '60';
+            ctrl.checking = false;
+            ctrl.large = 'large_requests';
             ctrl.metric = ctrl.order = 'visits';
             ctrl.v = ctrl.focus = null;
             ctrl.busy = ctrl.live = false;
