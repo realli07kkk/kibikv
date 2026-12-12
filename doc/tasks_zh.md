@@ -34,7 +34,7 @@ Dashboard 配置 `tasks_enabled = true`、`tasks_directory = "data/tasks"`、`ta
 
 ```json
 {
-  "hook": "/opt/codis/deploy/rollout",
+  "hook": "/opt/kibikv/deploy/rollout",
   "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   "min_online": 2,
   "drain_seconds": 60,

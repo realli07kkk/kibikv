@@ -1,6 +1,6 @@
 # 在线诊断
 
-进入 Codis Console 的「运维工具 → 在线诊断」。建议先将 Proxy、Dashboard 与 FE 升到同一版。旧 Proxy 会显示未响应。管理面只应开放给可信运维人员，沿用 Codis 的 xauth 和网络访问限制。
+进入 KibiKV Console 的「运维工具 → 在线诊断」。建议先将 Proxy、Dashboard 与 FE 升到同一版。旧 Proxy 会显示未响应。管理面只应开放给可信运维人员，沿用 KibiKV 的 xauth 和网络访问限制。
 
 ## 健康诊断报告
 

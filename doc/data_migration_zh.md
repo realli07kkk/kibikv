@@ -1,25 +1,27 @@
 # 数据集成控制台 / 数据迁移
 
-Codis Dashboard 提供“数据集成控制台”：在 codis-fe 的 `数据集成 / 数据迁移` 页面创建、查看、停止、删除数据迁移任务，在单机版 Redis（standalone，含主从）、集群版 Redis（Redis Cluster）和 Codis 集群之间迁移数据。每个任务由 dashboard 拉起一个 `codis-shake` 子进程执行，内核是内嵌的 RedisShake v4.8.0（见 [pkg/shake/README.md](../pkg/shake/README.md)）；Codis 不作为 Redis Cluster 参与自动发现，而是由 dashboard 在**创建任务时**从 topom 快照导出 Group Master + 1024 slot 归属的静态分片拓扑。
+KibiKV Dashboard 提供“数据集成控制台”：在 kibikv-fe 的 `数据集成 / 数据迁移` 页面创建、查看、停止、删除数据迁移任务，在单机版 Redis（standalone，含主从）、集群版 Redis（Redis Cluster）和 KibiKV 集群之间迁移数据。每个任务由 dashboard 拉起一个 `kibikv-shake` 子进程执行，内核是内嵌的 RedisShake v4.8.0（见 [pkg/shake/README.md](../pkg/shake/README.md)）；KibiKV 不作为 Redis Cluster 参与自动发现，而是由 dashboard 在**创建任务时**从 topom 快照导出 Group Master + 1024 slot 归属的静态分片拓扑。
 
 ## 概述
 
+控制台显示「KibiKV 集群」。为兼容已有任务和 API，类型值仍为 `codis`。字段 `codis_scope` 和地址 `topology/codis` 同样保留。详见[迁移说明](kibikv_rename_migration_zh.md)。
+
 | 项 | 内容 |
 | --- | --- |
-| 入口 | codis-fe 的 `数据集成 / 数据迁移` 页面；HTTP API `/api/topom/data-migration/*`。本功能没有 `codis-admin` 子命令 |
+| 入口 | kibikv-fe 的 `数据集成 / 数据迁移` 页面；HTTP API `/api/topom/data-migration/*`。本功能没有 `kibikv-admin` 子命令 |
 | 源 / 目标 | `standalone`（单机或主从）、`cluster`（Redis Cluster，`CLUSTER NODES` 自动发现）、`codis`（当前集群自动拓扑，或手动填写分片） |
 | 模式 | `sync` 全量 RDB + 增量 AOF，持续运行到手动停止；`scan` SCAN + DUMP/RESTORE 一次性；`rdb` 仅 RDB 一次性 |
-| 执行器 | 每个任务一个 `codis-shake` 子进程，dashboard 只做任务管理、进程监管、状态采集和日志读取 |
+| 执行器 | 每个任务一个 `kibikv-shake` 子进程，dashboard 只做任务管理、进程监管、状态采集和日志读取 |
 | 状态存储 | Dashboard 本地 workspace 按 product 隔离，保存 `jobs/<id>/` 与脱敏的 `jobs.json` |
 | 不提供 | 跨进程断点续传、任务编排/依赖、跨 dashboard 分布式调度、自动修复差异、自动切换编排 |
 
-- 支持 Codis 与 Redis 之间的迁入、迁出，以及 Codis ↔ Codis（另一个 Codis 集群以手动填写分片的方式接入）。
+- 支持 KibiKV 与 Redis 之间的迁入、迁出，以及 KibiKV ↔ KibiKV（另一个 KibiKV 集群以手动填写分片的方式接入）。
 - 表单默认屏蔽源端 `FLUSHALL` 和 `FLUSHDB`。通过 API 创建的任务同样受 worker 的危险命令检查约束。默认 `rewrite` 会覆盖同名 key。
 - 迁移期间保持拓扑稳定。Dashboard 会检查当前 product 的槽表和主节点，发现变化时终止任务。手工拓扑和外部 Cluster 需要单独监控。
 
 ### 升级和开跑前检查
 
-1. 同步更新 Dashboard、FE 和 `codis-shake`。旧版 RDB worker 缺少完成标记，新版 Dashboard 无法据此判定成功。升级前先结束任务，保留旧目录。重建任务会重新全量读取。
+1. 同步更新 Dashboard、FE 和 `kibikv-shake`。旧版 RDB worker 缺少完成标记，新版 Dashboard 无法据此判定成功。升级前先结束任务，保留旧目录。重建任务会重新全量读取。
 2. 优先用隔离的空目标。源、目标都要允许 `PING` 和 `INFO`。按模式开放复制或扫描命令，涉及多 DB 时还需 `SELECT`。worker 在连接后检查实例身份、引擎、源端已有的非零 DB 和目标切库能力，连接预检失败会留下失败任务。
 3. 未选择清库的 `sync` 在启动时扫描目标，按 DB 和前缀对源端批量执行 `EXISTS`。需要目标 `SCAN`、源端 `EXISTS` 权限，大目标会延长 `starting`。发现额外 key 时保留原数据并记录 `extra_keys`，任务不会显示已追平。该检查仅在启动时执行一次，写入或过期与扫描并发时结果可能变化。
 4. 选中 `empty_db_before_sync` 会先在本地暂存各源分片的全量结果，校验后对所有目标分片执行 **FLUSHALL**，包括过滤范围之外的 DB 和 key。Redis 7+ 和 Valkey 还需要目标账号的 `ACL DRYRUN` 权限，用于检查清库和暂存写入。旧引擎不支持时记录告警。预留全量暂存、RDB 及增量积压的磁盘空间。清库后如发生断网、权限变更或写入失败，需从备份恢复。
@@ -28,17 +30,17 @@ Codis Dashboard 提供“数据集成控制台”：在 codis-fe 的 `数据集�
 
 ```mermaid
 flowchart LR
-  FE[codis-fe 数据迁移页] -->|xauth + JSON| API[dashboard /api/topom/data-migration/*]
+  FE[kibikv-fe 数据迁移页] -->|xauth + JSON| API[dashboard /api/topom/data-migration/*]
   API --> M[DataMigrationManager]
-  M -->|写 spec.json / 起进程| W[codis-shake worker]
-  W -->|PSYNC / SCAN| S[源 Redis / Codis Server]
-  W -->|RESTORE / 写命令| T[目标 Redis / Codis Server]
+  M -->|写 spec.json / 起进程| W[kibikv-shake worker]
+  W -->|PSYNC / SCAN| S[源 Redis / KibiKV Server]
+  W -->|RESTORE / 写命令| T[目标 Redis / KibiKV Server]
   M -->|GET http://127.0.0.1:port/ 轮询| W
   M -->|读取任务日志| L[jobs/ID/shake.log]
 ```
 
 - Dashboard 的 `DataMigrationManager` 管理并发、进程、状态和日志。每个任务的路径以所属 product 的目录为根。关闭 Dashboard 会停止所有 worker。
-- worker 侧：`codis-shake --spec <job>/spec.json`，工作目录为任务目录；spec 里携带 `status_port` 和 dashboard 的 `parent_pid`。worker 通过 loopback `status_port` 暴露 RedisShake 原生状态 JSON，dashboard 直接 `GET http://127.0.0.1:<status_port>/`（没有 `/api` 前缀，接口无鉴权，仅本机可访问）。
+- worker 侧：`kibikv-shake --spec <job>/spec.json`，工作目录为任务目录；spec 里携带 `status_port` 和 dashboard 的 `parent_pid`。worker 通过 loopback `status_port` 暴露 RedisShake 原生状态 JSON，dashboard 直接 `GET http://127.0.0.1:<status_port>/`（没有 `/api` 前缀，接口无鉴权，仅本机可访问）。
 - 创建流程：校验功能开关、worker、并发上限和请求，解析拓扑并选择状态端口，再在任务目录写入 `spec.json`、打开 `console.log` 并启动 worker。写 spec、打开日志或启动进程出错时返回错误，并尝试清理任务目录。worker 启动后任务进入 `starting`，dashboard 尝试保存 `jobs.json`，随后每秒轮询状态端口，首次成功后进入 `running`。
 - 停止语义：
   - API `stop` 发 SIGTERM。`sync` 先记录各源分片的复制历史标识与 `cutover_offset`，使用 `prefer_replica` 时从原主节点采样。最多用 12 秒等待目标确认这些位置，再结束读取并排空 writer。全量未确认、复制历史变化或超时均返回非零。`scan` / `rdb` 中途取消也返回非零。Dashboard 等 15 秒后可发 SIGKILL，再等最多 5 秒，仍未收到退出通知时接口返回错误。对终态任务调用 `stop` 没有副作用。
@@ -89,9 +91,9 @@ flowchart LR
 - `cluster` 源端的拓扑由 `CLUSTER NODES` 自动发现；`cluster` 目标由 RedisShake 的 cluster writer 写入（按 16384 个 Redis Cluster slot 路由）。
 - FE 在确认当前集群的端点时，将拓扑预览的 `groups` 原样放入该端点的 `expected_groups`。创建时若分组、Master 或槽范围已变化，Dashboard 拒绝本次请求。此字段可选，旧客户端可继续省略。
 - `codis` 目标要求完整的 1024 槽表。`current` 端不允许正在执行的 slot action。源分片有槽表时会逐 key 检查归属。
-- `prefer_replica` 支持 standalone 和 Cluster 源，按在线副本的数值 offset 选择并固定读节点。仅 Cluster 副本使用 `READONLY`。Codis 端使用所选 Master。使用副本切流前须先确认该副本已追上原主。
+- `prefer_replica` 支持 standalone 和 Cluster 源，按在线副本的数值 offset 选择并固定读节点。仅 Cluster 副本使用 `READONLY`。KibiKV 端使用所选 Master。使用副本切流前须先确认该副本已追上原主。
 - `rdb` 在实现上复用 sync reader，只是把 AOF 同步关掉，因此仍然需要源端支持 PSYNC。
-- 未识别的命令拒绝执行。多 key 操作或事务要求所有写入落在同一 Codis 分片或同一 Redis Cluster slot。支持同一 DB 内可完整路由的 `MULTI/EXEC`，逐项核对 EXEC 回复。跨 DB、包含全局命令、部分过滤、负载超过 64 MiB 或超过 65536 条命令的事务会失败。
+- 未识别的命令拒绝执行。多 key 操作或事务要求所有写入落在同一 KibiKV 分片或同一 Redis Cluster slot。支持同一 DB 内可完整路由的 `MULTI/EXEC`，逐项核对 EXEC 回复。跨 DB、包含全局命令、部分过滤、负载超过 64 MiB 或超过 65536 条命令的事务会失败。
 
 #### Redis 与 Valkey 的对象兼容性
 
@@ -143,18 +145,18 @@ flowchart LR
 
 K3 的 slot 计算：
 
-- worker 只为每个 key 计算 CRC16 slot（`e.ComputeSlots()`），当且仅当满足任一条件：目标是原生 Redis Cluster、配置了 slot 过滤器（`filter.allow_slot` / `filter.block_slot`）、或配置了 Lua function（`filter.function`）。standalone / Codis 静态目标在这三者都不满足时只解析 argv，不计算 CRC16（`pkg/migration/worker.go:96-111,125-128`）。
-- `allow_slot` / `block_slot` / `function` 是 RedisShake 原生配置项，Codis 创建请求与 `pkg/migration.Filter` 都不暴露它们（`pkg/migration/spec.go:78-86`），所以 console 任务实际上只在目标是原生 `cluster` 时计算 CRC16。
-- Codis 静态目标的路由用的是 `CodisSlot(key)`（CRC32）而不是 CRC16，因此它不构成需要 CRC16 slot 的条件（`pkg/migration/worker.go:96-102`；`pkg/migration/topology.go:18-23`）。
+- worker 只为每个 key 计算 CRC16 slot（`e.ComputeSlots()`），当且仅当满足任一条件：目标是原生 Redis Cluster、配置了 slot 过滤器（`filter.allow_slot` / `filter.block_slot`）、或配置了 Lua function（`filter.function`）。standalone / KibiKV 静态目标在这三者都不满足时只解析 argv，不计算 CRC16（`pkg/migration/worker.go:96-111,125-128`）。
+- `allow_slot` / `block_slot` / `function` 是 RedisShake 原生配置项，KibiKV 创建请求与 `pkg/migration.Filter` 都不暴露它们（`pkg/migration/spec.go:78-86`），所以 console 任务实际上只在目标是原生 `cluster` 时计算 CRC16。
+- KibiKV 静态目标的路由用的是 `CodisSlot(key)`（CRC32）而不是 CRC16，因此它不构成需要 CRC16 slot 的条件（`pkg/migration/worker.go:96-102`；`pkg/migration/topology.go:18-23`）。
 
 ## 配置项
 
-dashboard 配置（`pkg/topom/config.go` 的 `DefaultConfig`，`make` / `make codis-dashboard` 会刷新到 tracked 的 `config/dashboard.toml`）：
+dashboard 配置（`pkg/topom/config.go` 的 `DefaultConfig`，`make` / `make kibikv-dashboard` 会刷新到 tracked 的 `config/dashboard.toml`）：
 
 ```toml
 data_migration_enabled = true
 data_migration_workspace = "/tmp/codis-data-migration"
-data_migration_shake_bin = "bin/codis-shake"
+data_migration_shake_bin = "bin/kibikv-shake"
 data_migration_max_concurrent_jobs = 2
 data_migration_max_jobs_retained = 50
 ```
@@ -163,13 +165,13 @@ data_migration_max_jobs_retained = 50
 | --- | --- | --- |
 | `data_migration_enabled` | `true` | 功能总开关。为 `false` 时所有 `/api/topom/data-migration/*` 返回 800 `data migration is disabled`，不拉起 worker |
 | `data_migration_workspace` | `/tmp/codis-data-migration` | 任务根目录，按 `products/p-<hex>/` 隔离。空值回退为 `$TMPDIR/codis-data-migration`，启动时转成绝对路径 |
-| `data_migration_shake_bin` | `bin/codis-shake` | dashboard 主机上的 `codis-shake` 路径。空值回退为 `bin/codis-shake`，启动时转成绝对路径；create 阶段检查文件存在且至少一个执行位，否则返回 `codis-shake binary not found or not executable: ...` |
+| `data_migration_shake_bin` | `bin/kibikv-shake` | 设置 Dashboard 主机上的 worker 路径。旧配置中的 `bin/codis-shake` 仍可使用。仅当标准文件名不存在时尝试同目录的另一名称，随后解析成绝对路径。创建任务时检查执行权限 |
 | `data_migration_max_concurrent_jobs` | `2` | 非终态任务上限，超出时 create 返回 `too many running data migration jobs (limit N)`；`<= 0` 按 1 处理 |
 | `data_migration_max_jobs_retained` | `50` | 终态任务保留条数上限；任务结束时若超限，按结束时间从旧到新删除多余任务并移除其任务目录；`<= 0` 按 50 处理 |
 
 部署要求：
 
-- `codis-shake` 必须能从 dashboard 主机直连源端和目标端 Redis / Codis Server 的地址；不经过 Codis Proxy。
+- `kibikv-shake` 必须能从 dashboard 主机直连源端和目标端 Redis / KibiKV Server 的地址；不经过 KibiKV Proxy。
 - `spec.json` 含明文用户名和密码（权限 0600），随任务目录保留。Remove 或保留策略淘汰时，dashboard 尝试删除目录。若文件系统清理失败，文件会残留。`jobs/<id>/` 与 workspace 目录按 0700 创建，保护其中可能含 key 名的日志。
 - 状态端口由 dashboard 在 `127.0.0.1` 上挑选空闲端口，worker 只绑定 loopback，不对外暴露。
 - 修改 `data_migration_*` 配置后需要重启 dashboard 生效（manager 在 `topom.New` 时读取配置）。
@@ -216,7 +218,7 @@ data_migration_max_jobs_retained = 50
 ```
 
 - `groups` 只包含至少拥有一个 slot 的 Group，`master` 取该 Group 的第一台 server（可能为空字符串），`slots` 是合并后的连续区间。
-- `complete = (unassigned_slots == 0 && slot_actions == 0 && 没有缺 master 的 Group && groups 非空)`，即“可作为 Codis 目标”的判据。
+- `complete = (unassigned_slots == 0 && slot_actions == 0 && 没有缺 master 的 Group && groups 非空)`，即“可作为 KibiKV 目标”的判据。
 - `online` 目前恒为 true（保留字段，不反映真实连通性）。
 
 创建请求 body 字段：
@@ -227,7 +229,7 @@ data_migration_max_jobs_retained = 50
 | `mode` | `sync` / `scan` / `rdb`；缺省或空串按 `sync` |
 | `source` / `target` | `kind` 缺省 `standalone`，可选 `standalone` / `cluster` / `codis` |
 | `source` / `target`（standalone、cluster） | `address`（必填，`host:port`）、`username`、`password`、`tls`、`prefer_replica`（仅源端生效，三种模式均支持） |
-| `source.codis_scope` / `target.codis_scope` | 缺省 `current`：使用当前 Codis 集群的自动拓扑和 dashboard backend auth（忽略请求里的 `username`/`password`）；`manual`：使用 `shards` 描述另一个集群，凭据取自请求 |
+| `source.codis_scope` / `target.codis_scope` | 缺省 `current`：使用当前 KibiKV 集群的自动拓扑和 dashboard backend auth（忽略请求里的 `username`/`password`）；`manual`：使用 `shards` 描述另一个集群，凭据取自请求 |
 | `shards` | 仅 `codis` 使用。目标必须无重叠覆盖 0..1023。手工源可只给地址，提供的 `slot_start` / `slot_end` 要合法且互斥，两者都为 0 按未提供处理 |
 | `filter` | `allow_key_prefix`、`block_key_prefix`、`allow_db`、`block_db`、`allow_command`、`block_command`。命令名去除首尾空白并转为大写 |
 | `restore_behavior` | `rewrite`（默认）、`skip`、`panic`，只对全量生成的 RESTORE 生效。增量 BUSYKEY 会终止任务 |
@@ -248,7 +250,7 @@ Dashboard 在创建前做以下请求校验，失败时不创建任务。涉及�
 - `kind` 不在 `standalone|cluster|codis` → `invalid kind "x"`。
 - standalone / cluster 的 `address` 必须能解析成 `host:port`（端口为数字），否则 `<side> address: "x" is not host:port`；这两种 kind 不允许带 `shards`。
 - 地址比较会处理主机名大小写、常见 loopback 别名和数字端口。worker 展开 Cluster、固定读副本后还会检查实际连接地址和 `run_id`。
-- 两端出现同一个 server 地址（忽略大小写）→ `source and target both contain server x; migrating a server into itself is not allowed`。这里的地址包括 standalone / cluster 的 `address`，也包括 `codis`（`current` 自动拓扑 / `manual` 手动分片）静态分片的每个 `shards[].address`，因此把 Codis 集群迁到自己、或把某个分片同时填在两端都会被拒绝。
+- 两端出现同一个 server 地址（忽略大小写）→ `source and target both contain server x; migrating a server into itself is not allowed`。这里的地址包括 standalone / cluster 的 `address`，也包括 `codis`（`current` 自动拓扑 / `manual` 手动分片）静态分片的每个 `shards[].address`，因此把 KibiKV 集群迁到自己、或把某个分片同时填在两端都会被拒绝。
 - `codis_scope` 不在 `current|manual` → `invalid codis_scope "x"`。
 - `codis` + `manual`：`shards` 至少一个；地址必须是 `host:port` 且不重复（`duplicate shard address x`）；目标端必须无重叠地覆盖 0..1023（`slot N is not covered by any shard` / `slot N is owned by both A and B`）。
 - `restore_behavior` 不在 `rewrite|skip|panic` → `invalid restore_behavior "x"`。
@@ -257,11 +259,11 @@ Dashboard 在创建前做以下请求校验，失败时不创建任务。涉及�
 - `writer_parallel` 不在 0..16 → `invalid writer_parallel N (valid values are 1..16, 0 keeps the default)`。
 - `redis_client_buffer_size` 为负 → `invalid redis_client_buffer_size N`；该字段只在 spec.json 的 `advanced` 生效，创建请求不暴露它。
 
-请求示例（Codis → 另一个 Codis，手动分片）：
+请求示例（KibiKV → 另一个 KibiKV，手动分片）：
 
 ```json
 {
-  "name": "prod-to-new-codis",
+  "name": "prod-to-new-kibikv",
   "mode": "sync",
   "source": {"kind": "codis", "codis_scope": "current", "prefer_replica": false},
   "target": {
@@ -369,44 +371,44 @@ pending → starting → running → succeeded | failed | stopped
 
 任务记录存在 dashboard 内存中，脱敏快照尽力写到本地 workspace。重启只恢复已落盘的记录，已落盘的非终态任务会标记为 `failed`。写入快照失败会记日志，创建接口仍可能成功。被打断的任务需要重新创建。
 
-## Codis 拓扑规则
+## KibiKV 拓扑规则
 
 - 拓扑快照在**创建任务时**从 topom 生成：遍历 1024 个 slot，`Action.State != ActionNothing` 计入 slot action，`GroupId == 0` 计入未分配 slot；每个拥有 slot 的 Group 按 group id 排序，Master 取 `servers[0]`，slot 列表合并成连续区间（`pkg/topom/topom_data_migration.go:362-399`；`pkg/topom/context.go:235-240`；`pkg/topom/topom_data_migration.go:336-347`）。它读取已发布的拓扑快照（`readTopoSnapshot`，不持 `Topom.mu`），因此创建任务不会被拓扑写阻塞。
 - `current` 源端每个有 slot 的 Group Master 启一个 reader。过滤后仍需迁移的 key 若落在非归属 slot，任务失败。手工源省略槽表时无法执行归属校验。
-- 目标端 Codis：要求 1024 个 slot 全部分配到 Group。
+- 目标端 KibiKV：要求 1024 个 slot 全部分配到 Group。
 - 两端使用 `current` 时都会检查进行中的 slot action、已分配 slot 的 Group 是否有 master，以及当前 product 是否有 Group 拥有 slot。`manual` 使用请求提供的分片。
 - 创建前可用 `GET /api/topom/data-migration/topology/codis/{xauth}` 预览 `unassigned_slots`、`slot_actions`、`complete`；`complete = true` 等价于“可作为目标端”。
 - 凭据：`codis_scope = current` 时自动使用 dashboard 的 backend auth（`backend_auth_username` / `backend_auth_password`，未配置时回退 `product_auth`）；`manual` 时使用请求里的 `username` / `password`。
-- Codis 端写入直连 codis-server，不经过 proxy：proxy 不支持 `RESTORE`、`SCAN`、`PSYNC`（`FlagNotAllow`），默认也不提供 `CLUSTER NODES`（启用兼容输出时返回的只是伪节点）。
+- KibiKV 端写入直连 kibikv-server，不经过 proxy：proxy 不支持 `RESTORE`、`SCAN`、`PSYNC`（`FlagNotAllow`），默认也不提供 `CLUSTER NODES`（启用兼容输出时返回的只是伪节点）。
 - 静态目标按 `crc32(hashTagOrKey) % 1024` 路由，与 `pkg/proxy.Hash` 一致。内部 PING、确认屏障和明确指定的清库操作会广播。跨分片多 key 命令和事务在写出前拒绝。
 - `current` 任务在轮询和收尾时重新比对快照，发现 slot action、主节点或归属变化时失败。轮询存在时间间隔，迁移期间仍应冻结拓扑。手工分片和外部 Cluster 不自动跟随变化。
-- 手动接入另一个 Codis 集群时：源端每行 `host:port`；目标端每行 `host:port slot_start-slot_end`，必须无重叠地覆盖 0..1023，重复地址会被拒绝。
+- 手动接入另一个 KibiKV 集群时：源端每行 `host:port`；目标端每行 `host:port slot_start-slot_end`，必须无重叠地覆盖 0..1023，重复地址会被拒绝。
 
 ```text
 # manual 源端：每个有 slot 的 Group Master
 10.0.0.1:6379
 10.0.0.2:6379
 
-# manual 目标端：每个分片拥有的 Codis slot 范围（必须完整覆盖 0-1023）
+# manual 目标端：每个分片拥有的 KibiKV slot 范围（必须完整覆盖 0-1023）
 10.0.1.1:6379 0-511
 10.0.1.2:6379 512-1023
 ```
 
 ## 前端页面
 
-- 入口：codis-fe 左侧 `数据集成 / 数据迁移`。页面是 `data-migration.js` 里的 `migrationPage` 组件；`shell.js` 注册菜单与 `migration` 页面切换，`dashboard-fe.js` 打开 `migration` 页面开关，`index.html` 引入脚本，`mock-api.js` 提供 Mock 路由与任务状态。
+- 入口：kibikv-fe 左侧 `数据集成 / 数据迁移`。页面是 `data-migration.js` 里的 `migrationPage` 组件；`shell.js` 注册菜单与 `migration` 页面切换，`dashboard-fe.js` 打开 `migration` 页面开关，`index.html` 引入脚本，`mock-api.js` 提供 Mock 路由与任务状态。
 - 任务列表按新 → 旧展示；非终态任务轮询刷新，非终态可停止、终态可删除；详情展示 `phase`、统计（`read_count` / `write_count` / `read_ops` / `write_ops` / `rdb_received_bytes` / `rdb_total_bytes` / `aof_lag_bytes` / `consistent_shards` / `shards` / `consistent`）、`console_tail` 和增量日志（每页 64KB）。
-- 创建表单按 kind 切换字段：standalone / cluster 填写地址、用户名、密码、TLS、`prefer_replica`；Codis 选择 `current` 自动拓扑或 `manual` 手动分片。
+- 创建表单按 kind 切换字段：standalone / cluster 填写地址、用户名、密码、TLS、`prefer_replica`；KibiKV 选择 `current` 自动拓扑或 `manual` 手动分片。
 - 表单默认值：源端 `standalone`、目标端 `codis`、`mode = sync`、`codis_scope = current`、`block_command = FLUSHALL,FLUSHDB`、`restore_behavior = rewrite`、`target_redis_max_qps = 300000`、`pipeline_count_limit = 1024`、`empty_db_before_sync = false`。
 - 勾选 `empty_db_before_sync` 后表单内出现红色告警，创建确认框也会列出该参数。
-- 选择 Codis 端时可调用拓扑预览接口，展示未分配 slot、进行中的 slot action 和是否可用。
+- 选择 KibiKV 端时可调用拓扑预览接口，展示未分配 slot、进行中的 slot action 和是否可用。
 - 功能关闭时 API 全部返回 800，页面无法创建、查询或操作任务。
 
 ## 只读预检和数据校验
 
 ### 新建前检查
 
-在新增迁移的表单中点击「只读预检」。沿用创建任务时的端点解析与拓扑检查，单独运行 `codis-shake --inspect=preflight`。通过标准输入传递配置，限时 45 秒。它检查连接、实例身份、引擎、DB 选择，并通过 COMMAND INFO 查询本次模式需要的指令。即使选择了清库也不会执行写入、启动复制或清库。预检不代替正式 worker 的执行检查，命令存在也不能证明当前账号拥有执行权限。命令清单来自解析表，未知命令、跨分片、全局操作及过滤限制仍然适用。
+在新增迁移的表单中点击「只读预检」。沿用创建任务时的端点解析与拓扑检查，单独运行 `kibikv-shake --inspect=preflight`。通过标准输入传递配置，限时 45 秒。它检查连接、实例身份、引擎、DB 选择，并通过 COMMAND INFO 查询本次模式需要的指令。即使选择了清库也不会执行写入、启动复制或清库。预检不代替正式 worker 的执行检查，命令存在也不能证明当前账号拥有执行权限。命令清单来自解析表，未知命令、跨分片、全局操作及过滤限制仍然适用。
 
 ### 逐键核对
 
@@ -446,25 +448,25 @@ pending → starting → running → succeeded | failed | stopped
 - 不支持跨进程恢复。`stop`、worker 崩溃、dashboard 关闭/重启后都只能新建任务；`sync` 任务会重新走一次全量 RDB + AOF。
 - 切流由运维控制。启动时的重建检查不比较同名 key 内容，也无法排除检查后发生的变动。显式过滤、跳过同名 key 和源端停写时机都会影响结果。
 - 当前 product 出现拓扑变化时停止任务。不会自动重路由或追随 failover。
-- 不做 Codis slot 迁移/重平衡；不经过 proxy、不写 coordinator：Codis 源/目标都直连 codis-server，任务记录只在 dashboard 本地 workspace。
-- CROSSSLOT 是 fatal：多 key 命令（`MSET` / `MGET` / `DEL` 多个 key、Lua 脚本的 `KEYS`、`MULTI` 事务）的 key 落在不同分片时 `log.Panicf`，worker 退出 1。不带 hash tag 的 key 会按 key 自身 hash 分散到各分片，因此来自非 Codis 源的这类命令很容易触发。
+- 不做 KibiKV slot 迁移/重平衡；不经过 proxy、不写 coordinator：KibiKV 源/目标都直连 kibikv-server，任务记录只在 dashboard 本地 workspace。
+- CROSSSLOT 是 fatal：多 key 命令（`MSET` / `MGET` / `DEL` 多个 key、Lua 脚本的 `KEYS`、`MULTI` 事务）的 key 落在不同分片时 `log.Panicf`，worker 退出 1。不带 hash tag 的 key 会按 key 自身 hash 分散到各分片，因此来自非 KibiKV 源的这类命令很容易触发。
 - 混合范围的 `DEL`、`UNLINK`、`MSET` 仅保留命中 key。其他无法保持原语义的混合命令和部分命中的事务会终止任务。显式屏蔽 FLUSH 会保留目标旧数据。
 - 原迁移连接的 TLS 使用 `InsecureSkipVerify`（上游行为，单独的续传握手除外），控制台只暴露 `tls` 布尔值，不提供 CA/客户端证书配置。
 - `scan_queue_size` 默认每分片 65536 个 key。载荷达到 4 KiB 的命令按源分片平分 256 MiB 队列预算，单条超限值可独占额度。清库回放另设 256 MiB 预算。连接缓冲、解析中对象、小命令、流式 RDB 管道及单个超大值另占内存。
 - 清库不提供备份或回滚。写入失败时应先排查目标状态，必要时使用干净目标重建。
-- 不提供 `codis-admin` 子命令，也没有独立 CLI；任务管理通过 codis-fe 页面或 dashboard HTTP API 操作。
+- 不提供 `kibikv-admin` 子命令，也没有独立 CLI；任务管理通过 kibikv-fe 页面或 dashboard HTTP API 操作。
 
 ## 真机验证脚本
 
-[`../scripts/validation/migration/run_migration.py`](../scripts/validation/migration/run_migration.py) 在验证集群里跑数据迁移控制台的端到端链路：dashboard 的 `data_migration_*` 配置可用、HTTP API 能建任务并驱动 `codis-shake`、任务终态与生命周期正确。共 8 个 case：`migration-precheck`（功能开启、清理 `validation-*` 残留任务、目标拓扑预览 `complete`）、`migration-rejects`（非法建任务请求被拒且不落任务）、standalone → codis 的 `scan` / `rdb` / `sync`（`sync` 含追平后的增量写入与 stop → `stopped`）、codis → standalone 的 `scan`、单节点 cluster-mode Redis → codis 的 `scan`、`migration-lifecycle`（终态 stop no-op、remove 拒绝非终态、log 接口分页、并发上限 2）。浏览器用例 [`../scripts/validation/browser/tests/migration.spec.js`](../scripts/validation/browser/tests/migration.spec.js) 另在一个一次性 codis-server 上种数据、建 `scan` 任务，然后验证 FE 列表反映任务及终态、再 remove。不覆盖 FE 表单交互（浏览器用例只验证列表反映任务），也不覆盖大数据量与增量同步失败恢复。
+[`../scripts/validation/migration/run_migration.py`](../scripts/validation/migration/run_migration.py) 在验证集群里跑数据迁移控制台的端到端链路：dashboard 的 `data_migration_*` 配置可用、HTTP API 能建任务并驱动 `kibikv-shake`、任务终态与生命周期正确。共 8 个 case：`migration-precheck`（功能开启、清理 `validation-*` 残留任务、目标拓扑预览 `complete`）、`migration-rejects`（非法建任务请求被拒且不落任务）、standalone → codis 的 `scan` / `rdb` / `sync`（`sync` 含追平后的增量写入与 stop → `stopped`）、codis → standalone 的 `scan`、单节点 cluster-mode Redis → codis 的 `scan`、`migration-lifecycle`（终态 stop no-op、remove 拒绝非终态、log 接口分页、并发上限 2）。浏览器用例 [`../scripts/validation/browser/tests/migration.spec.js`](../scripts/validation/browser/tests/migration.spec.js) 另在一个一次性 kibikv-server 上种数据、建 `scan` 任务，然后验证 FE 列表反映任务及终态、再 remove。不覆盖 FE 表单交互（浏览器用例只验证列表反映任务），也不覆盖大数据量与增量同步失败恢复。
 
 实测约束：
 
 - cluster-mode 源必须 `codis-enabled no` 且显式 `cluster-port`；`ADDSLOTS` 之后 `cluster_state:ok` 需要轮询。
-- dashboard 的 `data_migration_enabled` / `data_migration_workspace` / `data_migration_shake_bin` / `data_migration_max_concurrent_jobs` 由 `scripts/validation/env/setup_cluster.py` 生成：workspace 在集群 workdir 下，`bin/codis-shake` 缺失时该功能关闭，相关 case 记 blocked。
+- dashboard 的 `data_migration_enabled` / `data_migration_workspace` / `data_migration_shake_bin` / `data_migration_max_concurrent_jobs` 由 `scripts/validation/env/setup_cluster.py` 生成：workspace 在集群 workdir 下，`bin/kibikv-shake` 缺失时该功能关闭，相关 case 记 blocked。
 
 ```bash
-python3 scripts/validation/env/setup_cluster.py --product codis-validation --groups 2 --replicas 1 --proxies 2
+python3 scripts/validation/env/setup_cluster.py --product kibikv-validation --groups 2 --replicas 1 --proxies 2
 python3 scripts/validation/migration/run_migration.py --cluster <cluster.json>
 ```
 
@@ -473,27 +475,27 @@ python3 scripts/validation/migration/run_migration.py --cluster <cluster.json>
 
 ## 端到端验证
 
-先运行 `make codis-server`，再执行 `go test -count=1 ./pkg/topom -run TestDataMigrationRealWorker`。用例在临时目录构建 worker，源、目标和副本统一使用仓库构建的 Valkey 9.2.1。`scan` 和 `rdb` 均校验绝对过期时间、Hash 字段过期、二进制值、Stream 消费组及待确认消息。
+先运行 `make kibikv-server`，再执行 `go test -count=1 ./pkg/topom -run TestDataMigrationRealWorker`。用例在临时目录构建 worker，源、目标和副本统一使用仓库构建的 Valkey 9.2.2。`scan` 和 `rdb` 均校验绝对过期时间、Hash 字段过期、二进制值、Stream 消费组及待确认消息。
 
-本地测试只启动 `bin/codis-server` 或 `CODIS_TEST_CODIS_SERVER` 指定并经版本检查的 Valkey。历史格式通过离线样本验证。不要为迁移测试安装或启动其他引擎。
+本地测试只启动 `bin/kibikv-server` 或 `KIBIKV_TEST_KIBIKV_SERVER` 指定并经版本检查的 Valkey。历史格式通过离线样本验证。不要为迁移测试安装或启动其他引擎。
 
 以下是早期 8.x 冒烟记录，耗时仅供参考。
 
 - `scan`：standalone → standalone。
-- `standalone` → 2 分片 Codis 静态目标：5000 个 key 全部按 `crc32(hashTagOrKey) % 1024` 落到正确分片，0 误路由。
+- `standalone` → 2 分片 KibiKV 静态目标：5000 个 key 全部按 `crc32(hashTagOrKey) % 1024` 落到正确分片，0 误路由。
 - `codis` 静态源（多分片）→ standalone 汇总；`rdb` 模式一次性导入。
 - `sync` + 实时 AOF 增量：追平后发 SIGTERM，约 15ms 内退出码 0（空闲状态下）。
 - Redis Cluster 目标；多 DB 源（db0/1/2）按 `SELECT` 逐库搬运。
-- 开启 `requirepass` 的 Codis 静态目标：凭据透传到每个分片 writer。
+- 开启 `requirepass` 的 KibiKV 静态目标：凭据透传到每个分片 writer。
 - `empty_db_before_sync` 广播到所有目标分片。
 - hash tag 边界用例 22 个，与 `pkg/proxy.Hash` 的 slot 计算结果 0 不一致。
 - 限速下 stop 的耗时受 `target_redis_max_qps` 约束：100 QPS 排空 2000 条积压约 18 秒。
 
 ## 运维手顺
 
-1. 构建：`make codis-shake`（默认 `make` / `make build-all` 也会产出 `bin/codis-shake`，`make build-platforms` 产出 `bin/<os>-<arch>/codis-shake`）。`make gotest` 运行 `./cmd/... ./pkg/...`，覆盖 `pkg/migration`、`cmd/shake`、`pkg/topom` 的测试。
+1. 构建：`make kibikv-shake`（默认 `make` / `make build-all` 也会产出 `bin/kibikv-shake`，`make build-platforms` 产出 `bin/<os>-<arch>/kibikv-shake`）。`make gotest` 运行 `./cmd/... ./pkg/... ./internal/...`，覆盖 `pkg/migration`、`cmd/shake`、`pkg/topom` 的测试。
 2. 配置 `data_migration_*`，确认 `data_migration_shake_bin` 在 dashboard 主机上可执行，并确认 dashboard 主机能直连源/目标地址；重启 dashboard。
-3. 在 `数据集成 / 数据迁移` 页面新建任务（本功能没有 `codis-admin` 入口），选择源、目标、模式和过滤条件；Codis 目标先确认拓扑预览 `complete = true`。
+3. 在 `数据集成 / 数据迁移` 页面新建任务（本功能没有 `kibikv-admin` 入口），选择源、目标、模式和过滤条件；KibiKV 目标先确认拓扑预览 `complete = true`。
 4. 观察任务进入 `syncing aof`，`aof_lag_bytes` 降为 0，`consistent` 为 true。
 5. 业务停写。
 6. 等待副本追上主库，确认 `stale` 不为真、`extra_keys` 与 `pending_entries` 为零、`consistent = true`。若有额外 key，先核实并隔离或重建目标。
@@ -506,18 +508,18 @@ python3 scripts/validation/migration/run_migration.py --cluster <cluster.json>
 
 - `scan` / `rdb` 是一次性任务，等待 `succeeded` 后直接校验、切换，不需要手动停止。
 - `sync` 任务运行期间不要重启 dashboard：dashboard 关闭会停止 worker，该任务被标记 `failed`，只能重新创建。
-- 迁移窗口内不要做 Codis slot 迁移、重平衡或依赖 failover 的运维操作。
+- 迁移窗口内不要做 KibiKV slot 迁移、重平衡或依赖 failover 的运维操作。
 
 ## 排障
 
 | 现象 | 可能原因 | 处置 |
 | --- | --- | --- |
 | 所有 API 返回 800 `data migration is disabled` | `data_migration_enabled = false` | 打开开关并重启 dashboard |
-| create 返回 `codis-shake binary not found or not executable: <path>` | 未构建或路径不对 | `make codis-shake`，修正 `data_migration_shake_bin` 后重启 dashboard |
+| create 返回 `codis-shake binary not found or not executable: <path>` | 未构建或路径不对 | `make kibikv-shake`，修正 `data_migration_shake_bin` 后重启 dashboard |
 | create 返回 `too many running data migration jobs (limit N)` | 非终态任务达到并发上限 | 等待或停止其他任务；必要时调大 `data_migration_max_concurrent_jobs` |
-| create 返回 `N slots are not assigned to any group; ...` | Codis 目标有未分配 slot | 调用拓扑预览；先补齐 slot 分配 |
-| create 返回 `N slot migration action(s) in progress; ...` | Codis 端有进行中的 slot 迁移/重平衡 | 等 action 完成后再创建 |
-| create 返回 `no group owns any slot in the current product` / `group [ids] has no server` | 当前 product 未分配 slot，或 Group 缺 server | 先修复 Codis 拓扑 |
+| create 返回 `N slots are not assigned to any group; ...` | KibiKV 目标有未分配 slot | 调用拓扑预览；先补齐 slot 分配 |
+| create 返回 `N slot migration action(s) in progress; ...` | KibiKV 端有进行中的 slot 迁移/重平衡 | 等 action 完成后再创建 |
+| create 返回 `no group owns any slot in the current product` / `group [ids] has no server` | 当前 product 未分配 slot，或 Group 缺 server | 先修复 KibiKV 拓扑 |
 | create 返回 `slot N is not covered by any shard` / `slot N is owned by both A and B` | 手动分片范围有缺口或重叠 | 修正 `slot_start` / `slot_end` |
 | create 返回 `source and target are the same address x` | 两端填了同一个 standalone/cluster 地址 | 改成不同实例（自迁移没有意义） |
 | `dial failed` / `i/o timeout` / `WRONGPASS` | 地址、认证、网络或防火墙问题 | 在 dashboard 主机用 `bin/valkey-cli` 验证连通性、认证和 TLS 配置 |
@@ -528,7 +530,7 @@ python3 scripts/validation/migration/run_migration.py --cluster <cluster.json>
 | `no online replica found` | 源端设置了 `prefer_replica` 但没有可用副本 | 关闭 `prefer_replica` 或补齐副本 |
 | worker 退出码非 0，任务 `failed` | RedisShake 内部 `Panicf`、认证失败、拓扑变化等 | 看详情页 `console_tail`、`jobs/<id>/shake.log` 和 dashboard 日志中的退出码 |
 | 停止任务长时间不停 | 剩余积压多，或 `target_redis_max_qps` 限速较低 | 等待排空；超过 15 秒会被 SIGKILL，终态 `stopped` 且 `error` 记录退出码 |
-| 状态/日志为空 | worker 还在启动，或已失败在 `shake.log` 创建前 | 查看 `console_tail` 与 `console.log`，确认 `codis-shake` 路径和权限 |
+| 状态/日志为空 | worker 还在启动，或已失败在 `shake.log` 创建前 | 查看 `console_tail` 与 `console.log`，确认 `kibikv-shake` 路径和权限 |
 | dashboard 重启后任务 `failed` | worker 退出后不能证明目标确认状态 | 重新创建任务，不要复用旧任务目录 |
 
 排障入口：
@@ -540,7 +542,7 @@ python3 scripts/validation/migration/run_migration.py --cluster <cluster.json>
 
 ## 与上游 RedisShake 的差异
 
-RedisShake 源码取自上游仓库 `v4` 分支、tag `v4.8.0` 之后的第 2 个提交 `ec0b08a`（`git describe = v4.8.0-2-gec0b08a`，两个提交都是上游修复），来源与提交的完整记录见 [pkg/shake/README.md](../pkg/shake/README.md)（`pkg/shake/README.md:7-19`）；`codis-shake --version` 打印 `redis-shake v4.8.0`（`cmd/shake/main.go:52-55`）。Go 的 internal 包规则不允许其它 module 导入上游 `internal/`，因此其 `internal/` 被逐文件拷贝到 `pkg/shake/`，import path 改为 `github.com/CodisLabs/codis/pkg/shake/...`（初始 vendor 提交为 `2298133d`）。
+RedisShake 源码取自上游仓库 `v4` 分支、tag `v4.8.0` 之后的第 2 个提交 `ec0b08a`（`git describe = v4.8.0-2-gec0b08a`，两个提交都是上游修复），来源与提交的完整记录见 [pkg/shake/README.md](../pkg/shake/README.md)（`pkg/shake/README.md:7-19`）；`kibikv-shake --version` 打印 `redis-shake v4.8.0`（`cmd/shake/main.go:52-55`）。Go 的 internal 包规则不允许其它 module 导入上游 `internal/`，因此其 `internal/` 被逐文件拷贝到 `pkg/shake/`，import path 改为 `github.com/realli07kkk/kibikv/pkg/shake/...`（初始 vendor 提交为 `2298133d`）。
 
 `pkg/shake/` 包含本地集成、M2 性能和迁移正确性改动。升级上游时按 [内嵌内核说明](../pkg/shake/README.md) 逐文件合并。
 
@@ -548,23 +550,23 @@ RedisShake 源码取自上游仓库 `v4` 分支、tag `v4.8.0` 之后的第 2 �
 
 | 文件 | 差异 | 原因 |
 | --- | --- | --- |
-| 全部 `.go` | `RedisShake/internal/...` → `github.com/CodisLabs/codis/pkg/shake/...` | 包路径迁移（`pkg/shake/README.md:32`；`grep -rn "RedisShake/internal" pkg/shake` 只剩文档里的说明） |
-| 上游 `*_test.go` | 未拷贝；本目录的 `*_test.go` 全部是 Codis 自己写的（默认值/命令表、`utils` 解析、`status` 计数、K1–K6 性能与一致性等） | 上游测试依赖 `testify`；Codis 侧集成测试在 `pkg/migration` / `pkg/topom`（`pkg/shake/README.md:33`） |
+| 全部 `.go` | `RedisShake/internal/...` → `github.com/realli07kkk/kibikv/pkg/shake/...` | 包路径迁移（`pkg/shake/README.md:32`；`grep -rn "RedisShake/internal" pkg/shake` 只剩文档里的说明） |
+| 上游 `*_test.go` | 未拷贝；本目录的 `*_test.go` 全部是 KibiKV 自己写的（默认值/命令表、`utils` 解析、`status` 计数、K1–K6 性能与一致性等） | 上游测试依赖 `testify`；KibiKV 侧集成测试在 `pkg/migration` / `pkg/topom`（`pkg/shake/README.md:33`） |
 | `client/proto/license.txt` | 未拷贝（上游只有一行来源说明） | 纯注释，不影响构建（`ls pkg/shake/client/proto/` 只有 reader.go / strconv.go / writer.go） |
-| `config/config.go` | 去掉 viper/TOML 的 `LoadConfig` / `envWithFallback`，改为 `Default()`（内部只调 `defaults.SetDefaults`） | `codis-shake` 通过 JSON spec 接收配置，避免引入 viper（`pkg/shake/config/config.go:128-135`） |
-| `log/func.go` | `Panicf` 的栈帧前缀调整为 `github.com/CodisLabs/codis/cmd/shake/main.go`（显示为 `codis/cmd/...`） | 栈日志指向真正入口；`os.Exit(1)` 语义不变（`pkg/shake/log/func.go:45,54`） |
+| `config/config.go` | 去掉 viper/TOML 的 `LoadConfig` / `envWithFallback`，改为 `Default()`（内部只调 `defaults.SetDefaults`） | `kibikv-shake` 通过 JSON spec 接收配置，避免引入 viper（`pkg/shake/config/config.go:128-135`） |
+| `log/func.go` | `Panicf` 的栈帧前缀调整为 `github.com/realli07kkk/kibikv/cmd/shake/main.go`（显示为 `kibikv/cmd/...`） | 栈日志指向真正入口；`os.Exit(1)` 语义不变（`pkg/shake/log/func.go:45,54`） |
 | `status/handler.go` | 状态端口只绑定 `127.0.0.1:<status_port>` | 状态由同机 dashboard 轮询，不对网络暴露（`pkg/shake/status/handler.go:31-36`） |
 | `utils/UniqueQueue.go` | **已删除**：K2 用有界强类型 `chan dbKey` 队列替代后再无调用方 | 清理 M2 遗留死代码（`pkg/shake/README.md:38`；替代实现见 `pkg/shake/reader/scan_standalone_reader.go:105-160`） |
 | 格式化 | **已变化**：M2 之前不对上游文件执行 `gofmt`（保持可 diff）；M2 起按 `AGENTS.md` 要求，**对本次改动过的文件执行了 `gofmt`**，因此 `gofmt -l pkg/shake` 现为空。代价是这些文件与上游不再逐字节可 diff | 升级上游时：未改动的文件仍保持上游原样（不要顺手 gofmt），已改动文件按表人工合并（`pkg/shake/README.md:39`） |
 
 与上游合并时，请同时核对 [内嵌内核说明](../pkg/shake/README.md) 中的 M2 改动和迁移正确性改动，保留 RDB/Stream/Hash 编解码、过滤、目标确认、状态和资源限制相关补丁。
 
-Codis 侧新增的胶水层（不属于上游）：
+KibiKV 侧新增的胶水层（不属于上游）：
 
 | 文件 | 内容 |
 | --- | --- |
 | `pkg/migration/spec.go` | `Spec`、`Endpoint`、`ModeSync` / `ModeScan` / `ModeRDB`、`Validate`、`ValidateSlotCoverage`、`SlotRouter`、`ShakeOptions()`；spec JSON 含 `parent_pid` / `status_port`（`pkg/migration/spec.go:39-43,66,101,202-218,272,377,445-469`） |
-| `pkg/migration/topology.go` | `NewStaticSyncReader` / `NewStaticScanReader`（每个分片一个 standalone sync/scan reader，合并 channel，返回内部 `staticClusterReader`）、`StaticClusterWriter`（按 Codis slot 路由，无 key 命令广播，多 key 跨分片 `log.Panicf`）、`CodisSlot`（`pkg/migration/topology.go:21,41,60,113,171`） |
+| `pkg/migration/topology.go` | `NewStaticSyncReader` / `NewStaticScanReader`（每个分片一个 standalone sync/scan reader，合并 channel，返回内部 `staticClusterReader`）、`StaticClusterWriter`（按 KibiKV slot 路由，无 key 命令广播，多 key 跨分片 `log.Panicf`）、`CodisSlot`（`pkg/migration/topology.go:21,41,60,113,171`） |
 | `pkg/migration/worker.go` | `Run` 负责预检、读写、命令与事务处理、状态统计和正常停止，`watchParent` 每 5 秒检查父进程 |
 | `pkg/migration/preflight.go`、`snapshot.go`、`cutover.go` | 实例身份、重建差异、清库前暂存和权限检查、停止时等待复制位置确认 |
 | `cmd/shake` | `--spec=FILE`、`--version`、`--help`。参数或 spec 错误退出码 2，运行失败或一次性任务中断退出码 1，正常完成或同步正常停止为 0 |
@@ -573,10 +575,10 @@ Codis 侧新增的胶水层（不属于上游）：
 
 与上游运行方式的差异：
 
-| 方面 | 上游 redis-shake | Codis 数据迁移 |
+| 方面 | 上游 redis-shake | KibiKV 数据迁移 |
 | --- | --- | --- |
 | 配置 | TOML（viper，文件内支持 `${ENV}` 替换） | dashboard 生成 `spec.json`，worker 用 `Default()` + spec 覆盖（`pkg/shake/config/config.go:128-135`；`pkg/migration/spec.go:218`） |
-| 拓扑 | Redis Cluster 用 `CLUSTER NODES` 自动发现 | 在预检中发现并复用 Cluster 路由，Codis 使用静态分片 |
+| 拓扑 | Redis Cluster 用 `CLUSTER NODES` 自动发现 | 在预检中发现并复用 Cluster 路由，KibiKV 使用静态分片 |
 | 生命周期 | 单进程单任务 | Dashboard 监管，联合退出码、停止请求和最终完成记录判定终态 |
 | 状态端口 | 由配置决定，绑定全部网卡 | 只绑定 `127.0.0.1`，由 dashboard 选空闲端口（`pkg/shake/status/handler.go:31`；`pkg/topom/topom_data_migration.go:623-628`） |
 | 任务记录 | 无 | 产品独立的 `jobs.json` 和任务目录 |

@@ -1,5 +1,7 @@
 # Codis 全组件（除 Codis Server）10x 性能优化技术方案
 
+> **历史归档 · 原版本性能设计稿**　下文保留更名前的名称、路径和当时的验收范围。原行号指设计时的版本。现行构建见[构建指南](build_and_release_zh.md)，历史数字不能作为 KibiKV 发布指标。
+
 > **文档状态**：v10（**M1–M4 全部阶段任务已按最终签字口径实施完成并通过本地验收**，2026-12-06；**Linux 真机验收（V0-Pre–V8）统一后置**，尚未执行；本文其余设计口径与不变量不变。实施记录见 [§8 M1 第一批/第二批](#m1-第一批实施记录2026-12-05)、[M1 决策点结论](#m1-决策点结论2026-12-06)、[M2](#m2-实施记录2026-12-06)、[M3](#m3-实施记录2026-12-06)、[M4](#m4-实施记录2026-12-06)）。本文覆盖当前仓库除内嵌 `codis-server`（Valkey 9.2.1）外的全部 Go 组件：`codis-proxy`、`codis-dashboard`、`codis-shake`、`codis-fe`、`codis-ha`、`codis-admin` 及共享基础包（`pkg/models`、`pkg/models/etcd`、`pkg/utils/{rpc,httpx,redis,bufio2,unsafe2}`）与构建/运行时层。所有瓶颈与代码锚点均来自仓库源码逐行审计；实施不触碰 `extern/valkey-9.2.1/` 与 `extern/redis-8.6.3/`，并严格遵守 [能力边界](capability_boundaries_zh.md) 与 [架构总览](architecture_zh.md) 的协议、安全与状态不变量。性能验收严格以 Linux 真机 Valkey 9.2.1 基线与端到端压测为准（遵循 [真机验证进度索引](validation/README.md) 口径）。
 
 ---
@@ -8,12 +10,12 @@
 
 ### 1.1 现状基线与口径纠正
 
-- **历史参考数字（注意：非 Valkey 9.2.1 基线）**：仓库中仅有的 Linux 吞吐记录来自 [真机回归手册 §6.5](validation/functional_regression_zh.md#L324)（2026-11-28，**Redis 8.6.3** 切换期，4C/8G loopback，`-n 100000 -c 50 -P 16`）：
+- **历史参考数字（注意：非 Valkey 9.2.1 基线）**：仓库中仅有的 Linux 吞吐记录来自 [真机回归手册 §6.5](validation/functional_regression_zh.md#65-linux-2026-11-28-host1阶段一linux-单机套件浏览器待本地直连)（2026-11-28，**Redis 8.6.3** 切换期，4C/8G loopback，`-n 100000 -c 50 -P 16`）：
   - 直连 Group 1 master：GET `1,428,571 rps`（P99 `1.079 ms`），SET `552,486 rps`（P99 `2.079 ms`）
   - 经单 `codis-proxy`：GET `699,301 rps`（P99 `2.383 ms`，为单 master 直连的 49%），SET `421,941 rps`（P99 `3.463 ms`，为单 master 直连的 76%）
 - **必须先补齐的基线前提**：
   1. **Valkey 9.2.1 的 Linux 真机性能基线尚未建立**（见 [真机验证索引](validation/README.md)），以上数字只能作为历史参考，不能直接作为 Valkey 9.2.1 的 10x 验收分母。
-  2. 现有脚本 [run_benchmark.py](scripts/validation/perf/run_benchmark.py#L143-L150) 的 `direct` 用例只打 `groups[0].servers[0]`（单分片 master），无法代表多分片集群的后端总容量；在评估 `codis-proxy` 自身极限吞吐时，后端分片数必须充足（避免后端 Valkey 先打满而误判 Proxy 上限）。
+  2. 现有脚本 [run_benchmark.py](../scripts/validation/perf/run_benchmark.py)（原 `L143-L150`） 的 `direct` 用例只打 `groups[0].servers[0]`（单分片 master），无法代表多分片集群的后端总容量；在评估 `codis-proxy` 自身极限吞吐时，后端分片数必须充足（避免后端 Valkey 先打满而误判 Proxy 上限）。
   3. **严格区分“局部操作提速”与“端到端吞吐提速”**：减少 RPC 次数、消除堆分配、缩短单阶段耗时不会自动线性等价于端到端 10x，所有倍数目标在未获 Linux 真机同条件实测前均标为**目标区间 / 待验证假设**。
 
 ### 1.2 分组件量化目标矩阵
@@ -121,7 +123,7 @@ flowchart TB
      }
      ```
   2. `pkg/models/etcd/client.go` 分别实现 `PrefixReader`（S1a）与 `BatchReader` / `BatchWriter`（S1b）：
-     - **`ReadPrefix(prefix)`**：单次 `Get(ctx, dir+"/", clientv3.WithPrefix())`，按 `directChildren`（[etcd/client.go](pkg/models/etcd/client.go#L409-L435)）语义识别直接子路径并提取直接子键的 `Value`；**若遇到仅存在深层嵌套键而直接子键本身不存在的情况**（例如仅存在 `group/group-0001/legacy` 而无 `group/group-0001`），必须显式保留该目录项缺失信号（例如在结果中标记 `nil` 或指示存在嵌套结构），绝不可静默滤掉把目录读成空；若底层 etcd 返回错误则直接向上透传。
+     - **`ReadPrefix(prefix)`**：单次 `Get(ctx, dir+"/", clientv3.WithPrefix())`，按 `directChildren`（[etcd/client.go](../pkg/models/etcd/client.go)（原 `L409-L435`））语义识别直接子路径并提取直接子键的 `Value`；**若遇到仅存在深层嵌套键而直接子键本身不存在的情况**（例如仅存在 `group/group-0001/legacy` 而无 `group/group-0001`），必须显式保留该目录项缺失信号（例如在结果中标记 `nil` 或指示存在嵌套结构），绝不可静默滤掉把目录读成空；若底层 etcd 返回错误则直接向上透传。
      - **`ReadBatch(paths)`**：按确定性顺序切分（每批 `<= maxTxnOps` 默认 `128`，可配），每批一个只读 `Txn().Then(OpGet(p1), OpGet(p2), ...).Commit()`。用于 `codis-fe` / `codis-admin --dashboard-list` 批量读取多个 product 的 `/topom`：配合 `List("/codis3")` 整体 RTT 为 **`1 + ceil(产品数 / maxTxnOps)`**，消除逐产品串行 Read 且不拉取任何 slot 的 **value**（注：`List("/codis3")` 的 `WithKeysOnly()` 仍会扫描 `/codis3/` 下所有后代键名含 slot 键名并在客户端去重；若未来单 etcd 内 product 极多，可单独引入轻量产品索引前缀）。
      - **`UpdateBatch(kvs)`**：按 key 排序分批，同时受**双上限约束**：每批 op 数 `<= maxTxnOps`（默认 `128`，兼容小配置环境可下调）**且**单批序列化字节总和 `<= maxTxnBytes`（默认 `1 MiB`，在 etcd 默认 `--max-request-bytes=1.5 MiB` 下留足 protobuf/gRPC 头部余量）。
      - **多批提交的失败与应答丢失契约**：
@@ -314,7 +316,7 @@ flowchart TB
      - **严格保序的最小堆 TopN（覆盖跨 DB 同名 key 的输入序号 tie-break）**：`topBigKeys` / `topHotKeys` 用容量 `TopN` 的 `container/heap` 最小堆，每条记录额外保存递增的输入到达序号 `seq int64`。比较器**严格保留原 `slices.SortStableFunc` 的三层顺序**：先比 `Size`/`Frequency`（小者优先淘汰）→ 相等比 `Key` 字典序（大者优先淘汰）→ **再相等（例如不同 DB 存在同名 key）比 `seq`（后到达者即 `seq` 大者优先淘汰）**，最终输出与原实现 **100% bit-for-bit 一致**；先与堆顶 O(1) 比较剪枝，移除循环内 `HumanString()` 推迟至导出时计算。
      - **保留现有 `prefixStats` 与分隔符归一化语义**：已通过源码与反例核实——当 `foo` 为 10 B、`foo:bar` 为 20 B 时，`analysisPrefixes`（`topom_rdb_analysis.go:720`）因 `len(parts) <= 1` 跳过 `foo`，使 `db0:foo:*` 为 **20 B、1 个 key**，而 `flameRoot`（`L757`）的 `foo` 节点计入自身加后代为 **30 B**。因此 D1a **明确不做前缀统计与火焰图合并，保留现有 `prefixStats` 聚合与分隔符归一化逻辑**，确保零语义漂移。
   2. **D1b（M1 第二批）：真流式上传与远程拉取**：
-     - **上传入口协同改造**：实测现有 FE 代码 [rdb-analysis.js](cmd/fe/assets/rdb-analysis.js#L912-L913) 先 `append('file')` 后 `append('options')`。需双侧协同：① 调整 `rdb-analysis.js` 改为先 `append('options')` 后 `append('file')`；② 服务端 `RDBAnalysisUpload`（`topom_rdb_analysis_api.go:35-68`）改用 `req.MultipartReader()` 逐 part 消费——当 `options` 先于 `file` 到达时直接流式解析（零落盘）；当旧客户端/脚本仍先发 `file` 后发 `options` 时，仅落**一次**受控临时文件至 `uploads/`（仍消除 `ParseMultipartForm` + `StartUpload` 的双重落盘拷贝）待 `options` 读毕再解析。
+     - **上传入口协同改造**：实测现有 FE 代码 [rdb-analysis.js](../cmd/fe/assets/rdb-analysis.js)（原 `L912-L913`） 先 `append('file')` 后 `append('options')`。需双侧协同：① 调整 `rdb-analysis.js` 改为先 `append('options')` 后 `append('file')`；② 服务端 `RDBAnalysisUpload`（`topom_rdb_analysis_api.go:35-68`）改用 `req.MultipartReader()` 逐 part 消费——当 `options` 先于 `file` 到达时直接流式解析（零落盘）；当旧客户端/脚本仍先发 `file` 后发 `options` 时，仅落**一次**受控临时文件至 `uploads/`（仍消除 `ParseMultipartForm` + `StartUpload` 的双重落盘拷贝）待 `options` 读毕再解析。
      - **Remote Fetch 流式解析**：支持从 `rsp.Body` + `io.LimitedReader` + `bufio.Reader` 直接流式喂给 RDB decoder，零中间落盘。
   3. **D1c（后续独立优化，按实测收益推进）**：
      - **4 MB 读取缓冲**：`bufio.NewReaderSize(file, 4<<20)` 单独对照度量 I/O 收益。
@@ -337,17 +339,17 @@ flowchart TB
 
 ### D4. `Topom` 读写分离与 Proxy 侧下发版本防护（Proxy 级任期拦截 + Per-Slot 序号 + 受控恢复）
 - **为什么不能用 slot KV 的 `ModRevision` / `Header.Revision`（评审关键反例）**：
-  1. **迁移先下发、失败再回滚无新 etcd 提交**：`SlotActionPrepare`（[topom_slots.go](pkg/topom/topom_slots.go#L263-L279)）先将 `Prepared` 下发给 Proxy，成功后才写 etcd；若下发超时，它会立刻再发一条 `Preparing` 回滚。两条下发的路由负载不同（前者指向目标且锁定，后者指向源端且未锁定），但中间**没有任何新的 etcd 提交**——若用 slot KV revision 且仅做 `<` 判定，迟到的 `Prepared` 会因同版本覆盖已生效的 `Preparing` 回滚！
-  2. **仅 Group 变化（`GroupPromote`）时 slot KV 原地不变**：[topom_group.go](pkg/topom/topom_group.go#L257-L275) 仅修改 group 并触发 `resyncSlotMappings`，slot KV 本身并未写入，其 `ModRevision` 完全不变。
+  1. **迁移先下发、失败再回滚无新 etcd 提交**：`SlotActionPrepare`（[topom_slots.go](../pkg/topom/topom_slots.go)（原 `L263-L279`））先将 `Prepared` 下发给 Proxy，成功后才写 etcd；若下发超时，它会立刻再发一条 `Preparing` 回滚。两条下发的路由负载不同（前者指向目标且锁定，后者指向源端且未锁定），但中间**没有任何新的 etcd 提交**——若用 slot KV revision 且仅做 `<` 判定，迟到的 `Prepared` 会因同版本覆盖已生效的 `Preparing` 回滚！
+  2. **仅 Group 变化（`GroupPromote`）时 slot KV 原地不变**：[topom_group.go](../pkg/topom/topom_group.go)（原 `L257-L275`） 仅修改 group 并触发 `resyncSlotMappings`，slot KV 本身并未写入，其 `ModRevision` 完全不变。
 - **正确设计（无锁读 + 串行拓扑写 + Proxy 级任期拦截 + Per-Slot 序号）**：
   1. **只读 API 100% 无锁**：维护不可变拓扑快照 `topoSnapshot` 存放在 `atomic.Pointer[topoSnapshot]`；`Stats()`、`Slots()`、`Overview()`、`GetACL()`、`hotKeyCacheFanoutTargets()`、`codisTopologySnapshot()` 直接无锁读取快照，彻底消除慢写操作对监控、FE、HA、热 key 广播的阻塞。
   2. **拓扑写操作按域串行化**：slot / group / proxy / sentinel 拓扑写经 `topoWriteMu` 串行推进；耗时非拓扑操作（RDB 分析、PITR、数据迁移、Stats 采集、Slot 搬迁循环）彻底移出 `topoWriteMu`。
   3. **Proxy 侧 `(DispatchEpoch, DispatchSeq)` 下发版本防护（首版严格限定于 Dashboard 发出的 `FillSlots`）**：
      - **适用范围与 Sentinel 边界**：
        - 本版本协议**首版严格限定于 Dashboard 经 HTTP API 发出的 `FillSlots`**；
-       - `SwitchMasters` 由各 Proxy 的本地 Sentinel watcher 触发（[proxy.go](pkg/proxy/proxy.go#L664-L680)），无法领取 Dashboard 的下发序号，因此**不纳入 `(DispatchEpoch, DispatchSeq)` 校验，也不改动 Proxy/Slot 版本水位**；Sentinel 与 Dashboard 之间的路由优先级与协调语义单独定义，保持现有 Sentinel 故障切换行为不变。
+       - `SwitchMasters` 由各 Proxy 的本地 Sentinel watcher 触发（[proxy.go](../pkg/proxy/proxy.go)（原 `L664-L680`）），无法领取 Dashboard 的下发序号，因此**不纳入 `(DispatchEpoch, DispatchSeq)` 校验，也不改动 Proxy/Slot 版本水位**；Sentinel 与 Dashboard 之间的路由优先级与协调语义单独定义，保持现有 Sentinel 故障切换行为不变。
      - **版本定义**：在 `models.Slot` 新增可选下发版本字段 `DispatchEpoch int64`（`json:"dispatch_epoch,omitempty"`）与 `DispatchSeq int64`（`json:"dispatch_seq,omitempty"`）：
-       - **`DispatchEpoch`（Dashboard 持锁代次）**：直接取现有 `/topom` 持久锁的 `LockOwnership.CreateRevision`（[store.go](pkg/models/store.go#L130-L137)），不同任期 Dashboard 的代次天然严格区分；
+       - **`DispatchEpoch`（Dashboard 持锁代次）**：直接取现有 `/topom` 持久锁的 `LockOwnership.CreateRevision`（[store.go](../pkg/models/store.go)（原 `L130-L137`）），不同任期 Dashboard 的代次天然严格区分；
        - **`DispatchSeq`（下发序号）**：Dashboard 进程内单调递增计数器，**每次产生新的 `FillSlots` 下发意图均递增**（包含 `Prepared`、超时后的 `Preparing` 回滚、`Migrating`、`Finished`、`GroupPromote` 仅 Group 变化下发等）。
      - **两级校验规则（Dashboard 任期按 Proxy 拦截，同任期序号按 Slot 比较）**：
        - **第 1 级：Proxy（`Router`）级任期拦截 `proxyMaxEpoch`**：一旦新 Dashboard 对任意槽位（如 slot 1）生效，Proxy 级 `proxyMaxEpoch` 立即推进到新 `DispatchEpoch`；此后旧 Dashboard 对**任意其他槽位（如尚未更新过的 slot 2）**发来的迟到 `FillSlots` 因 `m.DispatchEpoch < proxyMaxEpoch` 直接被拒绝（`stale_epoch`），杜绝跨任期残留槽位被旧 Dashboard 覆写。

@@ -1,6 +1,6 @@
-# Codis Proxy QPS 限流
+# KibiKV Proxy QPS 限流
 
-Codis Proxy 支持按 QPS 对普通 Redis 请求做进程级限流。该能力默认关闭，用于在突发流量或误用场景下保护单个 proxy 进程和后端 Redis。
+KibiKV Proxy 支持按 QPS 对普通 Redis 请求做进程级限流。该能力默认关闭，用于在突发流量或误用场景下保护单个 proxy 进程和后端 Redis。
 
 ## 配置
 
@@ -20,7 +20,7 @@ proxy_qps_limit = 0
 
 ## Dashboard 管理
 
-proxy 本地配置只决定启动时的初始运行态。proxy 加入 dashboard 管理后，可以通过 codis-fe 页面中的 `Proxy QPS Limit` 区域修改 product 级目标配置。dashboard/topom 会把目标配置写入 coordinator：
+proxy 本地配置只决定启动时的初始运行态。proxy 加入 dashboard 管理后，可以通过 kibikv-fe 页面中的 `Proxy QPS Limit` 区域修改 product 级目标配置。dashboard/topom 会把目标配置写入 coordinator：
 
 ```text
 /codis3/{product}/proxy_qps_limit
@@ -73,7 +73,7 @@ dashboard/topom 下发配置时会调用单个 proxy 的 admin API：
 PUT /api/proxy/qps-limit/:xauth
 ```
 
-该接口只负责修改当前 proxy 进程运行态，不写 coordinator。运维应优先通过 codis-fe 或 dashboard/topom API 修改 product 级配置，避免单 proxy 临时值在下一次 dashboard sync 或 reinit 后被覆盖。
+该接口只负责修改当前 proxy 进程运行态，不写 coordinator。运维应优先通过 kibikv-fe 或 dashboard/topom API 修改 product 级配置，避免单 proxy 临时值在下一次 dashboard sync 或 reinit 后被覆盖。
 
 业务客户端的 Redis 协议 `CONFIG` 命令仍不开放。当前版本不支持通过业务 Redis 连接执行 `CONFIG SET proxy_qps_limit ...` 修改限流阈值。
 
@@ -102,7 +102,7 @@ PUT /api/proxy/qps-limit/:xauth
 - 证据：`run_qps_limit-<run-id>.json`（默认 `.runtime/realmachine/`），退出码 0 = passed、1 = failed、2 = 仅 blocked / skipped。
 - 实测差异：`PUT /api/topom/proxy/qps-limit/{xauth}` 成功时一律返回 `sync_status="ready"`，`proxy_sync_failed:<token>` 只能通过随后的 GET 观测；proxy stats 无 xauth 路径是 `GET /proxy/stats`（带 xauth 为 `/api/proxy/stats/{xauth}`）。
 - 实测差异：`AUTH` / `QUIT` 不限流，但 `PING`、`ACL WHOAMI`、`INFO`、`SELECT`、`CLIENT LIST` 等本地命令会被限流（上文只提了前者）。
-- 当前状态：2026-12-04 ENV-03 Linux 真机通过（`qps/run_qps_limit.py` 11/11，Valkey 9.2.1）；2026-11-28 macOS 冒烟只作预检。记录见 [validation/functional_regression_zh.md](validation/functional_regression_zh.md) §6.7。
+- 历史记录（改名前的版本）：2026-12-04 ENV-03 Linux 真机通过（`qps/run_qps_limit.py` 11/11，Valkey 9.2.1）；2026-11-28 macOS 冒烟只作预检。记录见 [validation/functional_regression_zh.md](validation/functional_regression_zh.md) §6.7。
 - 脚本总索引见 [`../scripts/validation/README.md`](../scripts/validation/README.md)。
 
 ## 多维限流

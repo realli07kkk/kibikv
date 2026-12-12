@@ -23,7 +23,7 @@ history_period = "15s"
 [[alert_channels]]
 name = "ops"
 type = "webhook"
-url = "https://example.invalid/codis"
+url = "https://example.invalid/kibikv"
 
 [[alert_channels]]
 name = "feishu-ops"
@@ -41,7 +41,7 @@ name = "mail-ops"
 type = "email"
 smtp = "smtp.example.invalid:587"
 implicit_tls = false
-from = "codis@example.invalid"
+from = "kibikv@example.invalid"
 to = ["ops@example.invalid"]
 username = "REPLACE"
 password = "REPLACE"

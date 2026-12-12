@@ -1,4 +1,6 @@
-# Codis 入口 TLS
+# KibiKV 入口 TLS
+
+管理客户端优先读取非空的 `KIBIKV_DASHBOARD_TLS_*`。未设置或留空时逐项读取 `CODIS_DASHBOARD_TLS_*`。升级无需改动已有证书路径。详见[环境变量对照](kibikv_rename_migration_zh.md)。
 
 Proxy 的客户端 TCP 端口、Dashboard 管理端口、FE 浏览器端口可分别启用 TLS，均默认关闭。支持 TLS 1.2 及以上版本。客户端验证服务端证书链、有效期和主机名。配置客户端 CA 的入口还要求客户端提供可信证书。证书校验与业务 AUTH、ACL、[控制台账号](console_roles_zh.md) 及 xauth 独立。协议选择参考 [OWASP TLS 指南](https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html)。
 
@@ -7,9 +9,9 @@ Proxy 的客户端 TCP 端口、Dashboard 管理端口、FE 浏览器端口可�
 在对应的 proxy.toml 或 dashboard.toml 中设置下列项。每个组件应有独立的私钥。示例表示要求双向认证，单向 TLS 将客户端 CA 留空。
 
 ```toml
-tls_cert_file = "/etc/codis/tls/server-chain.pem"
-tls_key_file = "/etc/codis/tls/server.key"
-tls_client_ca_file = "/etc/codis/tls/clients.pem"
+tls_cert_file = "/etc/kibikv/tls/server-chain.pem"
+tls_key_file = "/etc/kibikv/tls/server.key"
+tls_client_ca_file = "/etc/kibikv/tls/clients.pem"
 ```
 
 FE 使用 `--tls-cert-file=FILE --tls-key-file=FILE` 和可选的 `--tls-client-ca-file=FILE`。所有文件采用 PEM，证书链中叶证书在前。使用进程用户可读且组和其他人均无权限的普通私钥文件，例如 0600。不要将密钥放进 FE 静态资源目录。部分配置、无效或过期的叶证书、私钥不匹配、无法加载的 CA 会阻止启动。
@@ -20,15 +22,15 @@ FE 使用 `--tls-cert-file=FILE --tls-key-file=FILE` 和可选的 `--tls-client-
 
 ## Dashboard 调用方
 
-Dashboard 启用 TLS 后，在调用它的 **FE、codis-admin、codis-ha、codis-proxy** 进程上设置环境变量。地址仍使用 host:port。FE 同一进程下的 Dashboard 采用相同协议和信任配置，需要不同信任域时分开部署。
+Dashboard 启用 TLS 后，在调用它的 **FE、kibikv-admin、kibikv-ha、kibikv-proxy** 进程上设置环境变量。地址仍使用 host:port。FE 同一进程下的 Dashboard 采用相同协议和信任配置，需要不同信任域时分开部署。
 
 | 变量 | 作用 |
 | --- | --- |
-| `CODIS_DASHBOARD_TLS_CA_FILE` | 指定信任的 CA 文件，或填 `system` 使用系统根证书，同时启用 HTTPS。未配置这组变量时保持 HTTP |
-| `CODIS_DASHBOARD_TLS_CERT_FILE` | 双向 TLS 所需的客户端证书链 |
-| `CODIS_DASHBOARD_TLS_KEY_FILE` | 与客户端证书成对配置的私钥 |
+| `KIBIKV_DASHBOARD_TLS_CA_FILE` | 指定信任的 CA 文件，或填 `system` 使用系统根证书，同时启用 HTTPS。未配置这组变量时保持 HTTP |
+| `KIBIKV_DASHBOARD_TLS_CERT_FILE` | 双向 TLS 所需的客户端证书链 |
+| `KIBIKV_DASHBOARD_TLS_KEY_FILE` | 与客户端证书成对配置的私钥 |
 
-例如公告地址为 IP 时证书需含相应的 IP SAN。管理请求通过独立连接池发送，TLS 失败不会重试明文，服务调用方拒绝跟随重定向。管理角色的 `CODIS_DASHBOARD_KEY_FILE` 仍然是单独的签名凭据。Proxy 指标上报和 Dashboard 对 Proxy 管理端的调用继续使用各自原有的传输方式。
+例如公告地址为 IP 时证书需含相应的 IP SAN。管理请求通过独立连接池发送，TLS 失败不会重试明文，服务调用方拒绝跟随重定向。管理角色的 `KIBIKV_DASHBOARD_KEY_FILE` 仍然是单独的签名凭据。Proxy 指标上报和 Dashboard 对 Proxy 管理端的调用继续使用各自原有的传输方式。
 
 ## 核对和轮换
 

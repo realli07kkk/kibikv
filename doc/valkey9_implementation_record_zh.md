@@ -1,5 +1,7 @@
 # Valkey 9.2 Codis Server 实施记录
 
+> **历史归档 · Valkey 引擎切换实施记录**　下文保留更名前的名称、路径和当时的验收范围。当前入口见[KibiKV 升级说明](kibikv_rename_migration_zh.md)与[使用教程](tutorial_zh.md)。
+
 本文记录 [valkey9_codis_server_contract_zh.md](valkey9_codis_server_contract_zh.md) 的落地过程：每阶段的提交、验证命令与结果、与契约的偏差、验收表状态。只写事实；结论以执行时的 HEAD 为准。
 
 ## 基线

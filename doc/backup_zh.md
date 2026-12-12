@@ -8,14 +8,14 @@
 
 ```toml
 backup_enabled = true
-backup_directory = "/var/lib/codis/backups"
+backup_directory = "/var/lib/kibikv/backups"
 backup_source_directory = "/srv/rdb"
 backup_interval = "24h"
 backup_stale_after = "36h"
 backup_retention_days = 7
 backup_max_file_bytes = "64gb"
 backup_max_bytes = "512gb"
-backup_s3_config_file = "/etc/codis/backup-s3.json"
+backup_s3_config_file = "/etc/kibikv/backup-s3.json"
 backup_allow_legacy_download = false
 ```
 

@@ -4,18 +4,20 @@
 
 ## 部署和回退
 
+改名后保留旧子密钥文件名与签名身份。原 `CODIS_DASHBOARD_KEY_FILE` 仍生效，非空 `KIBIKV_DASHBOARD_KEY_FILE` 优先。已有账号目录保持原路径，以下步骤仅在初始化新部署时创建账号。
+
 1. 先升级同一信任域内的 FE、Dashboard、Proxy、HA 和 admin 工具，准备独立于静态资源目录的私有目录。每个目录只允许一个 FE 实例读写。通过安全的标准输入提供一行初始口令，长度为 12 至 256 字节。目录必须尚不存在，初始化不会覆盖旧数据。
 
    ```sh
-   ./bin/codis-fe --init-console=/etc/codis/console < /protected/initial-password
+   ./bin/kibikv-fe --init-console=/etc/kibikv/console < /protected/initial-password
    ```
 
 2. 初始账号是 `admin`，在所有产品上有管理员权限。目录权限为 0700，密钥文件为 0600。将 `gateway.key` 安全分发到每个受管 Dashboard，设置 `console_gateway_key_file` 为其文件路径。根密钥只给 FE 和 Dashboard。账号文件和 FE 审计保留在 FE。备份时保护整个目录。
-3. 内部调用方分别设置进程环境变量 `CODIS_DASHBOARD_KEY_FILE`。每个进程只接收对应子密钥。共用根密钥的产品接受相同的服务身份，隔离不同运维域时独立部署 FE 和密钥。
+3. 内部调用方分别设置进程环境变量 `KIBIKV_DASHBOARD_KEY_FILE`。每个进程只接收对应子密钥。共用根密钥的产品接受相同的服务身份，隔离不同运维域时独立部署 FE 和密钥。
    - `codis-admin.key` 允许管理工具调用 Dashboard API。
    - `codis-ha.key` 允许读取模型、健康检查和发起主从提升。
    - `codis-proxy.key` 允许读取模型、上线和转发缓存失效。
-4. 在维护窗口协调重启。FE 保留原有发现和监听参数，追加 `--console-auth-dir=/etc/codis/console`。浏览器入口必须使用 HTTPS，可按 [TLS 配置](tls_zh.md) 开启内置监听和管理链路加密。使用受信反向代理终止 TLS 时限制 FE 明文端口的访问。保护各组件之间的链路。确保主机时间同步。
+4. 在维护窗口协调重启。FE 保留原有发现和监听参数，追加 `--console-auth-dir=/etc/kibikv/console`。浏览器入口必须使用 HTTPS，可按 [TLS 配置](tls_zh.md) 开启内置监听和管理链路加密。使用受信反向代理终止 TLS 时限制 FE 明文端口的访问。保护各组件之间的链路。确保主机时间同步。
 5. 先验证未登录访问 `/list` 返回 401、直接访问 Dashboard 的 `/topom` 返回 403，再登录检查授权产品、HA、Proxy 上线和缓存失效。配置不匹配会拒绝调用，旧版 Dashboard 无签名校验，不能混用。管理模式下 Dashboard 的 debug 入口也不对外开放。
 6. 轮换时备份目录，离线更换同一套根密钥和子密钥，保持账号文件，重启相关进程。回退需先恢复外层网络准入，再同时撤下各进程的上述配置。撤下后恢复原共享入口，原有账号限制随之失效。
 

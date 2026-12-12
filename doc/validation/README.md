@@ -87,7 +87,7 @@
 
 ### Valkey 9.2 codis-server 引擎切换（2026-12-04，ENV-03 Linux 真机登记）
 
-引擎与契约见 [valkey_codis_server_zh.md](../valkey_codis_server_zh.md)、[valkey9_codis_server_contract_zh.md](../valkey9_codis_server_contract_zh.md)；实施与偏差见 [valkey9_implementation_record_zh.md](../valkey9_implementation_record_zh.md)；Linux 真机完整记录与证据见 [valkey9_codis_server_zh.md](valkey9_codis_server_zh.md)。
+引擎与契约见 [valkey_kibikv_server_zh.md](../valkey_kibikv_server_zh.md)、[valkey9_codis_server_contract_zh.md](../valkey9_codis_server_contract_zh.md)；实施与偏差见 [valkey9_implementation_record_zh.md](../valkey9_implementation_record_zh.md)；Linux 真机完整记录与证据见 [valkey9_codis_server_zh.md](valkey9_codis_server_zh.md)。
 
 > 2026-12-12 补充的迁移修复及 `valkey-a3-async-retry` 用例尚未在 Linux 真机复验。下表的 ENV-03 结论仅对应 2026-12-04 记录的版本。
 
@@ -147,10 +147,10 @@ A0–A8 功能与集成面已在 ENV-03 登记完成（见 [Linux 真机记录](
 | 构建与 CLI 契约 | `scripts/validation/build/run_build_contract.py` | — | [build_and_release_zh.md](../build_and_release_zh.md) |
 | Valkey 9.2 功能 gate | `scripts/validation/valkey/run_functional_gate.py` | — | [构建与发布](../build_and_release_zh.md)、[整体回归](functional_regression_zh.md) |
 | 依赖安全扫描 | `scripts/validation/security/run_dependency_audit.py` | — | [build_and_release_zh.md](../build_and_release_zh.md) |
-| Valkey 9.2 引擎专项验收（A0–A8） | `scripts/validation/valkey/run_valkey_engine.py` | — | [valkey_codis_server_zh.md](../valkey_codis_server_zh.md)、[valkey9_codis_server_contract_zh.md](../valkey9_codis_server_contract_zh.md) |
+| Valkey 9.2 引擎专项验收（A0–A8） | `scripts/validation/valkey/run_valkey_engine.py` | — | [valkey_kibikv_server_zh.md](../valkey_kibikv_server_zh.md)、[valkey9_codis_server_contract_zh.md](../valkey9_codis_server_contract_zh.md) |
 | 集群基础功能（拓扑 / 路由 / 迁移 / rebalance / 在线注册） | `scripts/validation/cluster/run_cluster_functions.py` | — | [architecture_zh.md](../architecture_zh.md)、[tutorial_zh.md](../tutorial_zh.md) |
 | Proxy 能力（CLUSTER NODES / CLIENT LIST / Stream / 热 key / AUTH 防暴破） | `scripts/validation/proxy/run_proxy_functions.py` | — | [proxy_protocol_extensions_zh.md](../proxy_protocol_extensions_zh.md)、[proxy_hot_key_cache_zh.md](../proxy_hot_key_cache_zh.md)、[proxy_session_auth_bruteforce_zh.md](../proxy_session_auth_bruteforce_zh.md) |
-| Codis ACL | `scripts/validation/acl/run_acl.py` | `browser/tests/acl.spec.js` | [codis_acl_zh.md](../codis_acl_zh.md) |
+| Codis ACL | `scripts/validation/acl/run_acl.py` | `browser/tests/acl.spec.js` | [kibikv_acl_zh.md](../kibikv_acl_zh.md) |
 | Proxy QPS 限流 | `scripts/validation/qps/run_qps_limit.py` | `browser/tests/qps-limit.spec.js` | [proxy_qps_rate_limit_zh.md](../proxy_qps_rate_limit_zh.md) |
 | Proxy 命令镜像（Mirror 一期） | `scripts/validation/mirror/run_mirror.py` | — | [proxy_mirror_zh.md](../proxy_mirror_zh.md)、[proxy_mirror_design_zh.md](../proxy_mirror_design_zh.md) |
 | PITR | `scripts/validation/pitr/run_pitr.py` | `browser/tests/pitr.spec.js` | [pitr_flashback_zh.md](../pitr_flashback_zh.md) |

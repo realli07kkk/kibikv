@@ -23,7 +23,7 @@ ZooKeeper、Consul、filesystem coordinator 与 Jodis 发现机制的最后支�
 > * 同步迁移性能差，不支持大key迁移
 ### codis 3.x
 > * codis-3.2 是历史 release，早期 codis-server 曾基于 redis-3.2.8；当前主线已移除 Redis 3 支持，改用内嵌 Valkey 9.2.1
-> * 支持 slot 同步迁移、异步迁移和并发迁移，迁移支持范围见 [Valkey 9.2 Codis Server 扩展](valkey_codis_server_zh.md)
+> * 支持 slot 同步迁移、异步迁移和并发迁移，迁移支持范围见 [Valkey 9.2 Codis Server 扩展](valkey_kibikv_server_zh.md)
 > * 相比 2.0：重构了整个集群组件通信方式，codis-proxy 与 zookeeper 实现了解耦，废弃了codis-config 等
 > * 元数据存储当前只使用外部 etcd 3.7.x；历史版本曾支持 zookeeper/filesystem/consul 等（仅旧线 ≤ `c635ade0…`）
 > * 对 codis-proxy 进行了大量性能优化,通过控制GC频率、减少对象创建、内存预分配、引入 `cgo`、`jemalloc` 等，使其吞吐还是延迟，都已达到 codis 项目中最佳
@@ -39,7 +39,7 @@ ZooKeeper、Consul、filesystem coordinator 与 Jodis 发现机制的最后支�
 
 Codis 3.x 由以下组件组成：
 
-* **Codis Server**：基于内嵌 Valkey 9.2.1（`extern/valkey-9.2.1`）开发。增加了额外的数据结构，以支持 slot 有关的操作以及数据迁移指令。具体的修改可以参考文档 [Valkey 9.2 Codis Server 扩展](valkey_codis_server_zh.md)。
+* **Codis Server**：基于内嵌 Valkey 9.2.1（`extern/valkey-9.2.1`）开发。增加了额外的数据结构，以支持 slot 有关的操作以及数据迁移指令。具体的修改可以参考文档 [Valkey 9.2 Codis Server 扩展](valkey_kibikv_server_zh.md)。
 
 * **Codis Proxy**：客户端连接的 Redis 代理服务, 实现了 Redis 协议。 除部分命令不支持以外([不支持的命令列表](unsupported_cmds.md))，表现的和原生的 Redis 没有区别（就像 Twemproxy）。
 
@@ -261,7 +261,7 @@ Dashboard 始终使用 etcd：`coordinator_name` 默认且只接受 `"etcd"`，`
 
 Dashboard 启动时抢占本 product 的持久锁 `/codis3/{product}/topom`（不附 lease，值含每进程随机的 `owner_id`），取得锁并完成拓扑加载后才开放管理写入和后台任务。初始化失败会尝试按本次 revision 释放锁并退出。冲突时记录持有者的 `admin_addr`/`owner_id`/`create_revision` 并每 2 秒退避重试（约 16 次后放弃）；权限或鉴权被拒绝时立即退出；结果未知时重试回读锁，不会把读不到解释成锁空闲。正常停止时按本次持有的 revision 释放锁，异常退出则保留锁，需要人工恢复（见 2.6 与 [FAQ](FAQ_zh.md)）。Dashboard 不再提供 `--remove-lock`。
 
-`product_name` 和 `product_auth` 要在 dashboard 与 proxy 上匹配。客户端单密码使用 proxy 的 `session_auth`。后端 Redis 服务身份由 `backend_auth_username` / `backend_auth_password` 配置，两者都为空时回退到 `product_auth`。多账号认证见 [Codis ACL 管理](codis_acl_zh.md)。
+`product_name` 和 `product_auth` 要在 dashboard 与 proxy 上匹配。客户端单密码使用 proxy 的 `session_auth`。后端 Redis 服务身份由 `backend_auth_username` / `backend_auth_password` 配置，两者都为空时回退到 `product_auth`。多账号认证见 [Codis ACL 管理](kibikv_acl_zh.md)。
 
 ### 2.3 Codis Proxy
 
@@ -281,7 +281,7 @@ TOML 新增 `etcd_register_online`（默认 `false`）：proxy 被 Dashboard 纳
 ./bin/codis-server config/valkey.conf
 ```
 
-自备配置也需要包含 `codis-enabled yes`。配置、slot 模型和迁移命令见 [Valkey 9.2 Codis Server 扩展](valkey_codis_server_zh.md)。codis-server 不依赖 etcd。
+自备配置也需要包含 `codis-enabled yes`。配置、slot 模型和迁移命令见 [Valkey 9.2 Codis Server 扩展](valkey_kibikv_server_zh.md)。codis-server 不依赖 etcd。
 
 ### 2.5 Codis FE（可选组件）
 

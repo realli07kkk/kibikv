@@ -2,7 +2,7 @@
 
 本文是 codis-server 内核从 Redis 8.6.3 切换为 **Valkey 9.2.1** 的实施交接契约：锁定基线与范围、记录决策、给出补丁移植矩阵、proxy 新命令接入清单、实施顺序与验收表。实施 Agent 按本文执行；实施过程中产生的偏差与验收结果写入 [valkey9_implementation_record_zh.md](valkey9_implementation_record_zh.md)，真机验证状态写入 [validation/README.md](validation/README.md)。
 
-> **2026-12-12 收尾完成。** 以下保留切换阶段的决策与历史路径。内嵌 Redis 8 已停用，现行构建与验证入口见[发布说明](valkey9_release_notes_zh.md)，命令与运行边界见 [Valkey Codis Server](valkey_codis_server_zh.md)。
+> **2026-12-12 收尾完成。** 以下保留切换阶段的决策与历史路径。内嵌 Redis 8 已停用，现行构建与验证入口见[发布说明](valkey9_release_notes_zh.md)，命令与运行边界见 [KibiKV Server](valkey_kibikv_server_zh.md)。
 
 ## 0. 结论与范围
 

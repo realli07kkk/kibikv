@@ -41,7 +41,7 @@ For `GET cart:{42}`, the proxy computes `CRC32("42") % 1024` and looks up slot 1
 ## What operators can do
 
 - **Scale and recover** by reviewing a [balance plan](doc/smart_balance_zh.md), migrating slots and tracking replication health. Configure replicas and a failover strategy before relying on high availability.
-- **Control access and traffic** with [ACLs](doc/codis_acl_zh.md), product roles and TLS. Apply [rate limits](doc/proxy_qps_rate_limit_zh.md) by source, account, command, key, slot or group. Tune [read routing](doc/read_routing_zh.md), [hot-key caching](doc/proxy_hot_key_cache_zh.md) and [command mirroring](doc/proxy_mirror_zh.md) independently.
+- **Control access and traffic** with [ACLs](doc/kibikv_acl_zh.md), product roles and TLS. Apply [rate limits](doc/proxy_qps_rate_limit_zh.md) by source, account, command, key, slot or group. Tune [read routing](doc/read_routing_zh.md), [hot-key caching](doc/proxy_hot_key_cache_zh.md) and [command mirroring](doc/proxy_mirror_zh.md) independently.
 - **Investigate incidents** with [live diagnostics](doc/online_diagnostics_zh.md) to inspect latency, hot keys and sessions. Compare [historical metrics](doc/history_monitoring_zh.md), review [alerts](doc/alerts_zh.md) and track [tasks](doc/tasks_zh.md) and audit events.
 - **Manage data** across clusters. [Migrate and verify keys](doc/data_migration_zh.md), [analyze RDB files](doc/rdb_analysis_zh.md) and [archive existing snapshots](doc/backup_zh.md) locally or to compatible S3 storage with read-back verification. [Point-in-time recovery](doc/pitr_flashback_zh.md) uses timestamped AOF files on one server. Group archives do not constitute a synchronized cluster snapshot.
 

@@ -1,5 +1,7 @@
 # etcd 3.7 coordinator 实施交付记录
 
+> **历史归档 · etcd 3.7 切换实施记录**　下文保留更名前的名称、路径和当时的验收范围。当前入口见[KibiKV 升级说明](kibikv_rename_migration_zh.md)与[使用教程](tutorial_zh.md)。
+
 **记录版本 v0.5 · 2026-11-28。** 本文是 [新建 Codis 集群使用 etcd 3.7 的实施契约](etcd_3_7_coordinator_contract_zh.md)（v1.3，2026-11-28）的配套交付记录：契约写承诺，本文写 P0 实测证据、决策、实施进度与 A0–A7 验收状态。结论先行：**P0 前置调研四项交付齐备，A0 通过；接线方案选定"组件内构造"（D2），ha/shake 不引入 gRPC 且产物逐字节不变；第 1–5 步与 A1–A7 已完成（A6 于 2026-11-28 在华为云三台 Linux ECS 的三成员 etcd 3.7.4 上通过（2026-11-28 签收））。**
 
 ## 1. 文档定位
@@ -363,11 +365,11 @@ darwin/arm64，默认 tags，基线与候选同 flags（`-trimpath -buildvcs=fal
 | [cmd/fe/main.go](../cmd/fe/main.go) | `:302-322` 列 `/codis3` 并读各 product `topom` 取 `admin_addr`，5s 缓存；静态文件为 JSON 数组 |
 | [cmd/admin/args.go](../cmd/admin/args.go) | `:522-570` tail 模式；`--remove-lock` 需 `--product`；`dumpConfigV1` 写死 `/zk/codis/db_%s` |
 | [cmd/proxy/args.go](../cmd/proxy/args.go) | 无 `--etcd` flag；`AtMostOne("dashboard","zookeeper","filesystem","consul","fillslots")`（`:85-87`） |
-| [pkg/proxy/jodis.go](../pkg/proxy/jodis.go)、[pkg/proxy/cluster_nodes.go](../pkg/proxy/cluster_nodes.go) | jodis.go 161 行；cluster_nodes.go 435 行，`all` 模式列 jodis 前缀 |
+| `git show c635ade0:pkg/proxy/jodis.go`、[pkg/proxy/cluster_nodes.go](../pkg/proxy/cluster_nodes.go) | jodis.go 161 行；cluster_nodes.go 435 行，`all` 模式列 jodis 前缀 |
 | [pkg/models/proxy.go](../pkg/models/proxy.go) | `:15` `jodis_path`；[pkg/proxy/stats.go](../pkg/proxy/stats.go) 无 jodis 字段；FE 前端仅 README 提到 zk |
 | 依赖链 | `cmd/ha → pkg/topom → pkg/models`；`cmd/shake → pkg/migration → pkg/models` / `pkg/proxy`；`pkg/proxy` 直接导入 `pkg/models` |
 | 旧驱动部署面 | deploy/ 21、ansible/ 2、scripts/ 2、config/ 2、example/ 3 个文件引用（第 4 步用） |
-| 测试约定 | 无 build tag；[pkg/topom/topom_test.go](../pkg/topom/topom_test.go) `:42-54` 用 fsclient 临时目录当 store；[pkg/models/consul_integration_test.go](../pkg/models/consul_integration_test.go) `:17-21` 以 `CODIS_CONSUL_ADDR` 门控 skip；helper-process 模式见 [pkg/topom/topom_data_migration_test.go](../pkg/topom/topom_data_migration_test.go) `:132-138` |
+| 测试约定 | 无 build tag；[pkg/topom/topom_test.go](../pkg/topom/topom_test.go) `:42-54` 用 fsclient 临时目录当 store；`git show c635ade0:pkg/models/consul_integration_test.go` `:17-21` 以 `CODIS_CONSUL_ADDR` 门控 skip；helper-process 模式见 [pkg/topom/topom_data_migration_test.go](../pkg/topom/topom_data_migration_test.go) `:132-138` |
 
 > **第 3 步退役后本表的变化（引用时以此为准）：** `Client` 接口收窄为 6 方法，`NewClient` 工厂与 `pkg/models/{zk,fs,consul}` 已删除；`pkg/proxy/jodis.go`、`models.Proxy.JodisPath`、`models.JodisDir/JodisPath` 已删除；`pkg/proxy/config.go` 的 `jodis_*` 字段已删除（改为 `LoadFromFile` 的 `toml.MetaData.IsDefined` 拒绝）；测试改用 [pkg/models/modelstest](../pkg/models/modelstest)；consul 集成测试与 fsclient 测试替身已随驱动删除。在线注册/发现见 [pkg/proxy/etcdonline](../pkg/proxy/etcdonline) 与 [pkg/proxy/online.go](../pkg/proxy/online.go)；依赖处置见 §3.11。
 

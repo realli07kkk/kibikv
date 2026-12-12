@@ -2,16 +2,16 @@
 
 ## Project Structure & Module Organization
 
-Codis uses Go modules (`go.mod` / `go.sum`, `go 1.26.1`) as its default build path; the module is `github.com/CodisLabs/codis`. Executable entry points live in `cmd/` (`dashboard`, `proxy`, `admin`, `ha`, `fe`, `shake`). Core packages live in `pkg/`, including proxy routing, topology management, models, Redis protocol helpers, and utilities. Runtime configs are under `config/`. Deployment resources are in `deploy/` and `ansible/`. Documentation and images are in `doc/`; examples and helper scripts are in `example/` and `scripts/`. `codis-server` builds exclusively from Valkey 9.2.1 in `extern/valkey-9.2.1/`. The `cgo_jemalloc` build tag uses `third_party/jemalloc-go` via `go.mod` replace. Old `vendor/` and `Godeps/` directories have been retired.
+KibiKV uses Go modules (`go.mod` / `go.sum`, `go 1.26.1`) as its default build path; the module is `github.com/realli07kkk/kibikv`. Executable entry points live in `cmd/` (`dashboard`, `proxy`, `admin`, `ha`, `fe`, `shake`). The standalone `kibikv-bench` module lives under `tools/kibikv-bench/`. Core packages live in `pkg/`, including proxy routing, topology management, models, Redis protocol helpers, and utilities. Runtime configs are under `config/`. Deployment resources are in `deploy/` and `ansible/`. Documentation and images are in `doc/`; examples and helper scripts are in `example/` and `scripts/`. `kibikv-server` builds exclusively from Valkey 9.2.2 in `extern/valkey-9.2.1/`. The `cgo_jemalloc` build tag uses `third_party/jemalloc-go` via `go.mod` replace. Old `vendor/` and `Godeps/` directories have been retired.
 
 ## Build, Test, and Development Commands
 
-- `make`: builds all binaries, embedded Valkey 9.2.1 Codis Server, frontend assets, and default configs.
-- `make gotest`: runs `go test ./cmd/... ./pkg/...` after preparing build dependencies.
+- `make`: builds all binaries, embedded Valkey 9.2.2 KibiKV Server, frontend assets, and default configs.
+- `make gotest`: runs `go test ./cmd/... ./pkg/... ./internal/...` after preparing build dependencies.
 - `make gobench`: runs package benchmarks with inlining disabled.
-- `make codis-proxy` or `make codis-dashboard`: builds one binary and refreshes its default config.
+- `make kibikv-proxy` or `make kibikv-dashboard`: builds one binary and refreshes its default config.
 - `make clean`: removes `bin/`, `scripts/tmp`, and test temp files.
-- `make distclean`: also cleans the embedded Valkey 9.2.1 tree and jemalloc build output.
+- `make distclean`: also cleans the embedded Valkey 9.2.2 tree and jemalloc build output.
 
 ## Coding Style & Naming Conventions
 
@@ -46,7 +46,7 @@ Hard constraints worth repeating here:
 
 - Do not run a full `go mod tidy` to "fix" the module graph; drive minimal, mechanical `go.mod`/`go.sum` changes from the commands that actually verify the change.
 - Regenerate `config/dashboard.toml` with `go run ./cmd/dashboard --default-config` (prints `DefaultConfig` with comments), not `Config.String()`.
-- Keep the embedded Valkey 9.2.1 sources under `extern/valkey-9.2.1/` tracked so patches show up in `git status`.
-- Building `codis-server` requires a C/C++ toolchain, autotools (`gcc`, `gcc-c++`, `autoconf`, `automake`, `libtool` on EL/Rocky or apt equivalents) and `python3` (the upstream `commands.def` generation rule is silently skipped without an interpreter, so the Makefile enforces it and passes `PYTHON=python3`); jemalloc configure/make runs automatically.
+- Keep the embedded Valkey 9.2.2 sources under `extern/valkey-9.2.1/` tracked so patches show up in `git status`.
+- Building `kibikv-server` requires a C/C++ toolchain, autotools (`gcc`, `gcc-c++`, `autoconf`, `automake`, `libtool` on EL/Rocky or apt equivalents) and `python3` (the upstream `commands.def` generation rule is silently skipped without an interpreter, so the Makefile enforces it and passes `PYTHON=python3`); jemalloc configure/make runs automatically.
 - On darwin, `/bin/true` and `/bin/false` usually live under `/usr/bin`; in `os/exec` tests use `exec.LookPath` or a multi-path fallback instead of hardcoding `/bin/xxx`.
 - Use `python3`, not `python`, for repository scripts.

@@ -1,8 +1,8 @@
-# Codis Proxy command compatibility
+# KibiKV Proxy command compatibility
 
 ## Rejected commands
 
-Codis Proxy returns a Redis error for rejected commands. With the default
+KibiKV Proxy returns a Redis error for rejected commands. With the default
 `session_break_on_failure = false`, the connection stays open. Setting it to
 `true` can close the session for command-dispatch errors.
 
@@ -33,7 +33,7 @@ Codis Proxy returns a Redis error for rejected commands. With the default
 |                  |                  |
 |   Server         | BGREWRITEAOF     |
 |                  | BGSAVE           |
-|                  | ACL (except ACL WHOAMI when Codis ACL is active) |
+|                  | ACL (except ACL WHOAMI when KibiKV ACL is active) |
 |                  | RESET            |
 |                  | CLIENT (except LIST, INFO and opt-in extensions below) |
 |                  | CLUSTER (except explicitly enabled discovery operations) |
@@ -67,7 +67,7 @@ Codis Proxy returns a Redis error for rejected commands. With the default
 |                  | CLUSTER FLUSHSLOT |
 |                  | CLUSTERSCAN      |
 |                  |                  |
-|   Codis Slot     | SLOTSCHECK       |
+|   KibiKV Slot     | SLOTSCHECK       |
 |                  | SLOTSDEL         |
 |                  | SLOTSMGRTONE     |
 |                  | SLOTSMGRTSLOT    |
@@ -108,7 +108,7 @@ preloaded. Other SCRIPT subcommands remain blocked.
 `SLOTSMAPPING` reports the proxy's current slot routing table.
 `SLOTSSCAN <slot> <cursor> [COUNT n]` iterates the keys of one slot and returns
 the next cursor plus a key batch. `SLOTSHASHKEY key [key ...]` returns the
-Codis slot id of each key. Both are Codis Server commands that the proxy
+KibiKV slot id of each key. Both are KibiKV Server commands that the proxy
 routes: `SLOTSSCAN` by its slot argument, `SLOTSHASHKEY` by its first key.
 
 `SLOTSRESTORE key ttlms payload [key ttlms payload ...]` writes RDB fragments
@@ -120,13 +120,13 @@ payloads up to 16 MiB. RESTORE-ASKING remains disabled.
 
 `CLIENT INFO` returns the current session and its effective database.
 
-`CLIENT LIST` is supported by codis proxy and returns the client connections
+`CLIENT LIST` is supported by KibiKV Proxy and returns the client connections
 attached to the current proxy instance. `client_extensions_enabled` adds ID,
 SETNAME, GETNAME and SETINFO. KILL requires both this and `client_kill_enabled`
 and only accepts an exact ID or address. Other subcommands remain disallowed.
 
 `CLUSTER NODES` is supported only when `cluster_nodes_compat` is set to `self`
-or `all` in codis proxy config. It returns a limited fake Redis Cluster node
+or `all` in KibiKV Proxy config. It returns a limited fake Redis Cluster node
 list for cluster-mode client bootstrap. With `cluster_discovery_enabled`,
 SLOTS, SHARDS, INFO and KEYSLOT are available. READONLY and READWRITE handshakes
 leave proxy read routing unchanged. The logical discovery view uses 16384 slots.

@@ -1,6 +1,6 @@
-# Codis Proxy 热 key 缓存
+# KibiKV Proxy 热 key 缓存
 
-Codis Proxy 支持对显式配置的 string 热 key 做进程内短 TTL 读缓存。该能力默认关闭，用于缓解少量高频 `GET` / `MGET` 请求对后端 Redis 的读放大。
+KibiKV Proxy 支持对显式配置的 string 热 key 做进程内短 TTL 读缓存。该能力默认关闭，用于缓解少量高频 `GET` / `MGET` 请求对后端 Redis 的读放大。
 
 ## 自动热点准入和退出
 
@@ -36,7 +36,7 @@ Codis Proxy 支持对显式配置的 string 热 key 做进程内短 TTL 读缓�
 
 ## 控制台限时规则
 
-在 Codis Console 的「在线诊断 → 热点与流量」选择「可评估短缓存」，或从「限时热键缓存」手动添加。建议先选择一个 Proxy，观察目标键的命中、后端命令量、客户端 P99 与非热点开销，确认业务接受短暂旧值后再扩大范围。实际收益取决于读写比例、值大小和 ACL 校验成本。
+在 KibiKV Console 的「在线诊断 → 热点与流量」选择「可评估短缓存」，或从「限时热键缓存」手动添加。建议先选择一个 Proxy，观察目标键的命中、后端命令量、客户端 P99 与非热点开销，确认业务接受短暂旧值后再扩大范围。实际收益取决于读写比例、值大小和 ACL 校验成本。
 
 1. 填写精确键名，支持 UTF-8 或 Base64，长度为 1 至 512 字节。从候选进入时 DB 已固定，并用本轮盐校验键指纹。重新采集后旧指纹作废。
 2. 选择单个 Proxy 或全部已注册节点，指定值 TTL（10 至 5000 毫秒）和规则时长（10 至 3600 秒）。确认允许短暂旧值后才会下发。已在静态白名单中的键不能重复添加，未分配槽、锁定或迁移中的槽不接收新规则。
@@ -124,7 +124,7 @@ hot_key_cache_broadcast_queue_size = 1024
 
 广播链路是 best-effort：广播队列满、dashboard/topom 不可达、目标 proxy admin API 超时、部分 proxy 下线或返回错误，都不会改变客户端写命令的响应；未收到通知的 proxy 仍靠 `hot_key_cache_ttl` 收敛。客户端直连后端 Redis Server 的写入也不会触发广播。因此该能力适合能接受短时间旧值的热点读场景，不适合要求跨 proxy 强一致的 key。
 
-如果 proxy 通过 `--fillslots` 离线方式运行，没有 dashboard/topom 管理面地址，广播会自动退化为本 proxy 本地失效 + TTL 收敛。本文中的 admin 指 dashboard/topom 管理面和 proxy admin HTTP API，不指 `codis-admin` 命令行工具。
+如果 proxy 通过 `--fillslots` 离线方式运行，没有 dashboard/topom 管理面地址，广播会自动退化为本 proxy 本地失效 + TTL 收敛。本文中的 admin 指 dashboard/topom 管理面和 proxy admin HTTP API，不指 `kibikv-admin` 命令行工具。
 
 slot 处于迁移或锁定状态时，proxy 不从热 key 缓存返回结果；slot 映射更新后，该 slot 的本地缓存条目会被清理。
 
@@ -150,9 +150,9 @@ slot 处于迁移或锁定状态时，proxy 不从热 key 缓存返回结果；s
 静态配置的验证由 [`../scripts/validation/proxy/run_proxy_functions.py`](../scripts/validation/proxy/run_proxy_functions.py) 的 `proxy-hot-key-cache` case 覆盖（该脚本共 7 个 case，其余属 `CLUSTER NODES` / `CLIENT LIST` / Stream 与 AUTH 防暴破）：allowlist 上的 key 在 proxy 1 命中缓存并记入 `hits`，随后经 proxy 0 写入，proxy 1 在 `hot_key_cache_ttl` 内读到新值（广播失效生效），同时核对 stats 的 `hot_key_cache` 字段。配置由 case 自己写入（`hot_key_cache_enabled` / `hot_key_cache_ttl` / `hot_key_cache_keys` / `hot_key_cache_broadcast_enabled`），结束时把 proxy TOML 原文件全文写回并重启 proxy。不覆盖客户端直连后端 Redis 的写入（那条路径只靠 TTL 收敛）。
 
 ```bash
-python3 scripts/validation/env/setup_cluster.py --product codis-validation --groups 2 --replicas 1 --proxies 2
+python3 scripts/validation/env/setup_cluster.py --product kibikv-validation --groups 2 --replicas 1 --proxies 2
 python3 scripts/validation/proxy/run_proxy_functions.py --cluster <cluster.json>
 ```
 
 - 证据：`run_proxy_functions-<run-id>.json`（默认 `.runtime/realmachine/`）；退出码 0 = 全部 case passed、1 = 有 failed、2 = 仅 blocked / skipped。
-- 当前状态：2026-12-04 ENV-03 Linux 真机通过（`proxy/run_proxy_functions.py`，Valkey 9.2.1，含跨 proxy 广播失效）；2026-11-28 macOS 冒烟只作预检。记录见 [validation/functional_regression_zh.md](validation/functional_regression_zh.md) §6.7。
+- 历史记录（改名前的版本）：2026-12-04 ENV-03 Linux 真机通过（`proxy/run_proxy_functions.py`，Valkey 9.2.1，含跨 proxy 广播失效）；2026-11-28 macOS 冒烟只作预检。记录见 [validation/functional_regression_zh.md](validation/functional_regression_zh.md) §6.7。

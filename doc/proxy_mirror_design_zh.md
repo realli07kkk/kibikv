@@ -1,5 +1,7 @@
 # Codis Proxy 命令镜像（Mirror）技术设计方案
 
+> **历史归档 · 命令镜像一期历史设计稿**　下文保留更名前的名称、路径和当时的验收范围。当前配置和限制见[命令镜像手册](proxy_mirror_zh.md)。
+
 > **文档状态**：设计方案已拍板定稿。**一期（`proxy.toml` 静态配置）已实施**：`pkg/proxy/mirror.go` + 接线（`router.go`/`session.go`/`request.go`/`proxy.go`/`metrics.go`）+ `mirror_test.go` / `mirror_session_test.go`，`go test -race ./pkg/proxy` 通过；二期（控制面动态下发）与三期未实施；一期已于 2026-12-04 在 ENV-03 通过 Linux 真机功能、故障隔离与 ACL 联动验证（详见 [validation/proxy_mirror_zh.md](validation/proxy_mirror_zh.md)），主路径延迟对比压测待性能专项窗口。运维使用手册见 [proxy_mirror_zh.md](proxy_mirror_zh.md)。本文基于当前仓库 `pkg/proxy`、`pkg/topom`、`pkg/utils/bufio2` 源码审计，并对照 Envoy Redis Proxy `request_mirror_policy` 实现，对初版提案进行评审与优化后形成。**总体策略**：第一版保持克制、不堆复杂度，核心目标是稳定、无损主路径地将流量转发至**另一台 Codis Proxy** 或 **普通单机 Redis / Valkey**；动态控制、采样、多目标、TLS 等留在后续分期。文中所有代码锚点均对应当前主线仓库；实施落地后已同步更新 [architecture_zh.md](architecture_zh.md)、[capability_boundaries_zh.md](capability_boundaries_zh.md) 与 [validation/README.md](validation/README.md)。
 >
 > **实施与设计稿的已知偏差**（一期）：

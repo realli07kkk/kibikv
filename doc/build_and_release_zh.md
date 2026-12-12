@@ -1,40 +1,44 @@
 # 构建与发布指南
 
-本仓库用 Go modules 管理 Go 依赖，`make` 是唯一的常规构建入口：它负责编译 Go 二进制、内嵌的 Valkey 9.2.2 Codis Server、前端资源和默认配置。本文说明常用命令、Go modules 约定、`codis-server` 的编译依赖与排障、多平台发布布局，以及测试和路径约定。
+本仓库用 Go modules 管理 Go 依赖，`make` 是唯一的常规构建入口：它负责编译 Go 二进制、内嵌的 Valkey 9.2.2 KibiKV Server、前端资源和默认配置。本文说明常用命令、Go modules 约定、`kibikv-server` 的编译依赖与排障、多平台发布布局，以及测试和路径约定。
 
 ## 常用命令
 
-`make` 的默认目标是 `build-all`。Host build 构建 `codis-server`、`codis-dashboard`、`codis-proxy`、`codis-admin`、`codis-ha`、`codis-fe` 和 `codis-shake`，并清理测试临时目录。
+`make` 的默认目标是 `build-all`。本机构建包含 `kibikv-server`、`kibikv-dashboard`、`kibikv-proxy`、`kibikv-admin`、`kibikv-ha`、`kibikv-fe`、`kibikv-shake` 和 `kibikv-bench`。完整产物包含兼容命令与许可文件。旧的 `make codis-<组件>` 和 `make codis-deps` 转到对应的新目标，详见[兼容入口和升级说明](kibikv_rename_migration_zh.md)。
 
 | 命令 | 作用 |
 | --- | --- |
 | `make` / `make build-all` / `make build-host` | host build，产物平铺在根 `bin/`，并刷新 `config/` 下的默认配置 |
-| `make gotest` | 常规测试入口，执行 `go test ./cmd/... ./pkg/...`，并注入版本 ldflags |
+| `make gotest` | 用版本 ldflags 执行 `go test ./cmd/... ./pkg/... ./internal/...` |
 | `make gobench` | 在 `./pkg/...` 上跑 benchmark（`-gcflags -l -bench=. -v`） |
-| `make codis-dashboard` | 只构建 dashboard，并用新二进制重写 `config/dashboard.toml` |
-| `make codis-proxy` | 只构建 proxy（带 `cgo_jemalloc`），并重写 `config/proxy.toml`；Linux 上会先跑 `jemalloc-config` |
-| `make codis-shake` | 构建数据迁移 worker `bin/codis-shake` |
-| `make codis-server` | 构建内嵌 Valkey 9.2.2，产出 `bin/codis-server` 与 `valkey-*` helper，并重写 `config/valkey.conf`、`config/sentinel.conf` |
+| `make kibikv-dashboard` | 只构建 dashboard，并用新二进制重写 `config/dashboard.toml` |
+| `make kibikv-proxy` | 只构建 proxy（带 `cgo_jemalloc`），并重写 `config/proxy.toml`；Linux 上会先跑 `jemalloc-config` |
+| `make kibikv-shake` | 构建数据迁移 worker `bin/kibikv-shake` |
+| `make kibikv-bench` | 通过独立模块构建 `bin/kibikv-bench` |
+| `make kibikv-fe` | 构建控制台网关，复制 `FE_RUNTIME_ASSETS` 列出的静态文件。日常构建无需图形工具 |
+| `make kibikv-server` | 构建内嵌 Valkey 9.2.2，产出 `bin/kibikv-server` 与 `valkey-*` helper，并重写 `config/valkey.conf`、`config/sentinel.conf` |
 | `make build-platforms` / `make release-platforms` | 按 `TARGET_PLATFORMS` 矩阵构建平台产物到 `bin/<os>-<arch>/` |
-| `make build-no-redis-platform` | 只构建 Go 入口与 FE assets 到 `bin/<os>-<arch>-no-redis/`，不含 Codis Server |
+| `make build-no-redis-platform` | 只构建 Go 入口与 FE assets 到 `bin/<os>-<arch>-no-redis/`，不含 KibiKV Server |
 | `make clean` | 删除 `bin/`、`scripts/tmp/` 和 `pkg/topom/gotest.tmp` |
 | `make distclean` | 在 `clean` 基础上清理内嵌 Valkey 9.2.2 及其 jemalloc 构建输出 |
 
 几个容易踩到的行为：
 
-- `make codis-proxy` 和 `make codis-dashboard` 会顺带刷新对应默认配置文件，配置文件格式属于对外契约，不要随手改动。
-- `make codis-server` 生成 `config/valkey.conf` 时会在 `databases` 行后注入 `codis-enabled yes`（1024 slot 模式）和 `codis-migration-auth-user` / `codis-migration-auth-pass` 空占位，并校验注入结果；`config/sentinel.conf` 由 Valkey 9.2.2 的 `sentinel.conf` 注释掉 `sentinel` 行后生成。这两份文件是生成物，改配置模板请改 `extern/valkey-9.2.1` 下的原始文件。
-- Go 单组件 target 依赖 `codis-deps`，创建 `bin/`、`config/`、`scripts/tmp/` 并用 `version` 脚本生成 `bin/version` 与 `bin/version.ldflags`。`codis-server` target 直接构建内嵌 Valkey 9.2.2。
+- `make kibikv-proxy` 和 `make kibikv-dashboard` 会顺带刷新对应默认配置文件，配置文件格式属于对外契约，不要随手改动。
+- `make kibikv-server` 生成 `config/valkey.conf` 时会在 `databases` 行后注入 `codis-enabled yes`（1024 slot 模式）和 `codis-migration-auth-user` / `codis-migration-auth-pass` 空占位，并校验注入结果；`config/sentinel.conf` 由 Valkey 9.2.2 的 `sentinel.conf` 注释掉 `sentinel` 行后生成。这两份文件是生成物，改配置模板请改 `extern/valkey-9.2.1` 下的原始文件。
+- Go 单组件 target 依赖 `kibikv-deps`，创建 `bin/`、`config/`、`scripts/tmp/` 并用 `version` 脚本生成 `bin/version` 与 `bin/version.ldflags`。`kibikv-server` target 直接构建内嵌 Valkey 9.2.2。
 
 绕过 make 直接构建单个组件也能跑通，代价是不会刷新默认配置，适合快速验证：
 
 ```bash
 go test ./cmd/... ./pkg/...
-go build -o bin/codis-dashboard ./cmd/dashboard
-go build -tags cgo_jemalloc -o bin/codis-proxy ./cmd/proxy
+go build -o bin/kibikv-dashboard ./cmd/dashboard
+go build -tags cgo_jemalloc -o bin/kibikv-proxy ./cmd/proxy
 ```
 
 ## Go modules 约定
+
+根模块为 `github.com/realli07kkk/kibikv`，独立模块为 `github.com/realli07kkk/kibikv/tools/kibikv-bench`。`version` 注入 `github.com/realli07kkk/kibikv/pkg/utils` 的版本与编译时间，独立工具通过自己的 Makefile 注入 `main.GitCommit`。
 
 依赖从 `go.mod` / `go.sum` 解析。模块声明 `go 1.26.1`，推荐工具链由 `toolchain go1.27.4` 指定。旧的 `vendor/` 与 `Godeps/` 路径已退休。
 
@@ -44,9 +48,9 @@ go build -tags cgo_jemalloc -o bin/codis-proxy ./cmd/proxy
 - **jemalloc 走本地 replace。** `pkg/utils/unsafe2` 在 `cgo_jemalloc` build tag 下 import `github.com/spinlock/jemalloc-go`，`go.mod` 用 `replace github.com/spinlock/jemalloc-go => ./third_party/jemalloc-go` 指向本地副本；相关修改改 `third_party/jemalloc-go`，不要改 vendor 副本或 module cache 里的文件。Linux 上构建 proxy 前会先执行 `make -C third_party/jemalloc-go -f config.mk config` 生成 jemalloc 配置。
 - **RDB 解析同样是本地 fork。** `replace github.com/hdt3213/rdb => ./third_party/rdb` 引入了 Redis 8 RDB version 13、stream IDMP、Valkey v81（魔数 `VALKEY`）、`HASH_2` 与 Path Hash 解析，升级该库时要连同本地补丁一起考虑。
 
-## 编译 codis-server（内嵌 Valkey 9.2.2）
+## 编译 kibikv-server（内嵌 Valkey 9.2.2）
 
-`make codis-server` 进入 `extern/valkey-9.2.1` 用 `make -j4` 构建上游 Valkey 9.2.2，然后拷贝 `valkey-server`、`valkey-benchmark`、`valkey-cli`、`valkey-sentinel`、`valkey-check-aof`、`valkey-check-rdb` 到 `bin/`，并断言 `bin/codis-server --version` 含 `v=9.2.2`。Redis 8 内嵌引擎已停用。升级旧工作区时，先用 `make clean` 清理旧产物，再执行 `make build-all`。
+`make kibikv-server` 进入 `extern/valkey-9.2.1` 用 `make -j4` 构建上游 Valkey 9.2.2，然后拷贝 `valkey-server`、`valkey-benchmark`、`valkey-cli`、`valkey-sentinel`、`valkey-check-aof`、`valkey-check-rdb` 到 `bin/`，并断言 `bin/kibikv-server --version` 含 `v=9.2.2`。Redis 8 内嵌引擎已停用。升级旧工作区时，先用 `make clean` 清理旧产物，再执行 `make build-all`。
 
 ### 依赖工具链
 
@@ -85,7 +89,7 @@ make lib/libjemalloc.a
 | `+inf`、`+1.5` 之类带正号的浮点解析失败 | `fast_float_strtod.cpp` 编译时缺 `-DFASTFLOAT_ALLOWS_LEADING_PLUS` | 保留该宏，不要简化成默认 C++17 参数 |
 | `make distclean` 之后重新构建仍复用旧产物 | deps 下的 `clean` / `distclean` 退化成 no-op | `clean` 必须清掉所有 `.o` / `.a`，`distclean` 额外清 jemalloc 生成物 |
 | `BUILD_TLS=yes` 或 `BUILD_TLS=module` 时链接失败 | `deps/libvalkey` 未带 TLS 编译，或系统无 OpenSSL 头文件 | `deps/Makefile` 在 `BUILD_TLS` 为 yes/module 时给 libvalkey 传 `USE_TLS=1`；缺 OpenSSL 开发包时先装再编 |
-| 新增的 Codis 命令 JSON 编译后不生效 | 上游 `commands.def` 生成规则只在检测到解释器时执行（`src/Makefile:833`） | 安装 `python3`；Makefile 的 `check-server-toolchain` 已强制检查并注入 `PYTHON=python3` |
+| 新增的 KibiKV 命令 JSON 编译后不生效 | 上游 `commands.def` 生成规则只在检测到解释器时执行（`src/Makefile:833`） | 安装 `python3`；Makefile 的 `check-server-toolchain` 已强制检查并注入 `PYTHON=python3` |
 | 改了 Valkey 构建文件却不出现在 `git status` | 根 `.gitignore` 的 `makefile` 规则会误伤 `Makefile`（`core.ignorecase=true` 的 macOS 更明显） | `extern/valkey-9.2.1/Makefile` 与 `src/Makefile` 必须保持 tracked/unignored；根 `.gitignore` 已有 `!extern/valkey-9.2.1/**/Makefile` 例外 |
 
 ## 多平台发布
@@ -98,11 +102,11 @@ make build-platforms TARGET_PLATFORMS="darwin/arm64"  # 只构建一个平台
 make build-no-redis-platform TARGET_OS=darwin TARGET_ARCH=arm64
 ```
 
-- 每个平台的 `bin/<os>-<arch>/` 包含 `codis-dashboard`、`codis-proxy`、`codis-admin`、`codis-ha`、`codis-fe`、`codis-shake`、`assets/`、`codis-server` 及 Valkey helper，另附四份默认配置。`bin/<os>-<arch>-no-redis/` 包含同一组 Go 二进制、`assets/` 和配置。
+- 每个平台的 `bin/<os>-<arch>/` 包含上述八个组件、`assets/`、Valkey 工具及四份默认配置。`bin/<os>-<arch>-no-redis/` 保留七个 Go 组件、静态资源和配置。复制时保留 `codis-*` 相对符号链接。
 - **平台校验**：`TARGET_OS` 只接受 `darwin` / `linux`，`TARGET_ARCH` 只接受 `amd64` / `arm64`，label 还要过字符白名单检查。校验发生在 `rm -rf bin/<label>` 之前，任何直接调用产物写入 target 的方式都绕不过去。
 - **交叉构建 fail-fast**：target 与 host 不一致时，必须显式设置 `ALLOW_CROSS_FULL_BUILD=1` 并提供目标编译器（`PLATFORM_CC_<os>_<arch>`，必要时 `PLATFORM_CXX_<os>_<arch>`），否则命令直接失败并打印 host、target 和缺失条件，不会把 host 的 Valkey 产物复制成 target 产物。
 - **配置生成在 host 侧**：`default-configs` 先用 host 可执行程序生成配置到 `scripts/tmp/default-config-bin`，平台构建只复制配置，绝不在 host 上运行目标平台二进制。
-- **产物平台自检**：构建结束对 `codis-dashboard`、`codis-proxy`、`codis-server` 跑 `file`，按目标平台匹配 Mach-O / ELF 与架构特征，不匹配即失败。
+- **产物平台自检**：构建结束对 `kibikv-dashboard`、`kibikv-proxy`、`kibikv-server` 跑 `file`，按目标平台匹配 Mach-O / ELF 与架构特征，不匹配即失败。
 
 这层能力的边界需要写清楚：
 
@@ -113,10 +117,16 @@ make build-no-redis-platform TARGET_OS=darwin TARGET_ARCH=arm64
 
 两个不要：不要为了通用 C 交叉编译去改 `extern/valkey-9.2.1/src/Makefile`（平台检测归上游维护）；不要把不同平台的产物平铺进根 `bin/` 的文件名空间。
 
+## 发布检查
+
+- 完整本机构建、平台构建和不含引擎的平台构建都会调用 [package_licenses.py](../scripts/package_licenses.py)。保留每个发行目录的 `LICENSE`、`MIT-LICENSE.txt`、`wandoujia_license.txt`、`AUTHORS.md`、`THIRD_PARTY_NOTICES.md`、`licenses/` 及前端运行依赖中的授权文本。单组件目标用于开发，请用完整产物准备发行。
+- 检查 `licenses/go/modules.tsv`、[第三方分发声明](../THIRD_PARTY_NOTICES.md)和 [FE 资源](../cmd/fe/assets/README.md)。Highcharts 与 Go jemalloc 封装的再分发权需要单独核实。打包成功不代表已获得授权。
+- 现有 [Travis 配置](../.travis.yml)将发布条件限制到 `realli07kkk/kibikv` 的标签，并要求配置 `KIBIKV_RELEASE_TOKEN`。改名前的仓库和普通分支不会因此发布。不要将令牌写入仓库。
+
 ## 测试约定
 
-- 常规入口是 `make gotest`，它执行 `go test ./cmd/... ./pkg/...`。项目只用 Go 内置 `testing`，不引入额外测试框架。
-- 运行跨组件回归前执行 `make codis-server`，再执行 `CODIS_TEST_CODIS_SERVER="$PWD/bin/codis-server" make gotest`。仅使用当前仓库构建的 Valkey 9.2.2，无需另外下载、安装或启动 Redis。未设置变量时，通信集成用例跳过，迁移、Shake 及 `K5_MEASURE=1` 吞吐测试使用仓库 `bin/codis-server`，产物缺失时跳过。显式路径无效、实际文件名不符或版本错误时测试失败。
+- `make gotest` 覆盖 `./cmd/... ./pkg/... ./internal/...`。独立压测模块需另行执行 `make -C tools/kibikv-bench test vet`。启动本机 etcd 集成测试时，将 `KIBIKV_ETCD_SERVER_BINARY` 指向独立的 etcd 3.7.x 可执行文件。
+- 运行跨组件回归前执行 `make kibikv-server`，再执行 `KIBIKV_TEST_KIBIKV_SERVER="$PWD/bin/kibikv-server" make gotest`。仅使用当前仓库构建的 Valkey 9.2.2，无需另外下载、安装或启动 Redis。未设置变量时，通信集成用例跳过，迁移、Shake 及 `K5_MEASURE=1` 吞吐测试使用仓库 `bin/kibikv-server`，产物缺失时跳过。显式路径无效、实际文件名不符或版本错误时测试失败。
 - 改代理、拓扑、store 等核心包时先跑目标包缩小反馈，例如 `go test ./pkg/proxy -run TestName`，确认通过后再按风险扩大范围。
 - 涉及外部 binary 的 `os/exec` 测试不要硬编码 `/bin/xxx`：darwin 上 `/bin/true`、`/bin/false` 常落在 `/usr/bin/`。用 `exec.LookPath` 或多路径 fallback helper 取可执行文件位置。
 - 需要模拟 Redis 协议时优先复用 `pkg/proxy/redis/redistest` 的共享 fake server：它负责 TCP 监听、RESP 编解码、命令 deep copy 与 `CountCommand`，默认返回 `OK`；`redistest.Array` / `Bulk` / `Int` / `String` / `Error` / `OK` 统一构造测试响应。
@@ -126,11 +136,11 @@ make build-no-redis-platform TARGET_OS=darwin TARGET_ARCH=arm64
 
 ## 真机验证脚本
 
-[`../scripts/validation/build/run_build_contract.py`](../scripts/validation/build/run_build_contract.py) 校验本文提到的构建目标与 CLI 契约，共 8 个 case：`build-all`（`make build-all`）、`binaries-version`（每个产物 `--version`，并断言 `codis-server` 是 Valkey 9.2.2、产物名是 `valkey-cli` / `valkey-check-aof`）、`default-config-dashboard` / `default-config-proxy`（`--default-config` 输出与 `config/dashboard.toml`、`config/proxy.toml` 逐行一致）、`help-no-legacy-coordinator`（各组件 `--help` 不出现旧 coordinator 选项 token）、`legacy-option-rejected`（`--filesystem` / `--zookeeper` 在解析阶段被拒并给出旧线 SHA）、`platform-no-redis-host`（host 平台 `make build-no-redis-platform` 的产物清单）、`gotest`（可选，需 `--with-gotest`）。它只做 host 平台：跨平台产物仍依赖目标工具链（`ALLOW_CROSS_FULL_BUILD=1` + `PLATFORM_CC_<os>_<arch>`），不覆盖运行期行为、性能与交叉 C 工具链构建。
+[`../scripts/validation/build/run_build_contract.py`](../scripts/validation/build/run_build_contract.py) 校验本文提到的构建目标与 CLI 契约，共 8 个 case：`build-all`（`make build-all`）、`binaries-version`（每个产物 `--version`，并断言 `kibikv-server` 是 Valkey 9.2.2、产物名是 `valkey-cli` / `valkey-check-aof`）、`default-config-dashboard` / `default-config-proxy`（`--default-config` 输出与 `config/dashboard.toml`、`config/proxy.toml` 逐行一致）、`help-no-legacy-coordinator`（各组件 `--help` 不出现旧 coordinator 选项 token）、`legacy-option-rejected`（`--filesystem` / `--zookeeper` 在解析阶段被拒并给出旧线 SHA）、`platform-no-redis-host`（host 平台 `make build-no-redis-platform` 的产物清单）、`gotest`（可选，需 `--with-gotest`）。它只做 host 平台：跨平台产物仍依赖目标工具链（`ALLOW_CROSS_FULL_BUILD=1` + `PLATFORM_CC_<os>_<arch>`），不覆盖运行期行为、性能与交叉 C 工具链构建。
 
-`binaries-version` 核对 `Valkey`、`v=9.2.2` 和工具名称。[功能验证脚本](../scripts/validation/valkey/run_functional_gate.py) 检查 `bin/codis-server`、`bin/valkey-cli`、`bin/valkey-benchmark` 和 `config/valkey.conf`，再用临时 etcd 集群验证同步与半异步迁移。
+`binaries-version` 核对 `Valkey`、`v=9.2.2` 和工具名称。[功能验证脚本](../scripts/validation/valkey/run_functional_gate.py) 检查 `bin/kibikv-server`、`bin/valkey-cli`、`bin/valkey-benchmark` 和 `config/valkey.conf`，再用临时 etcd 集群验证同步与半异步迁移。
 
-实测差异：`codis-admin` 不支持 `--version`，脚本按实测把它归入 `unsupported_version_flag` 列表，不判失败。性能基线由 [`../scripts/validation/perf/run_benchmark.py`](../scripts/validation/perf/run_benchmark.py) 只记录直连与经 proxy 的吞吐 / p99，不判阈值，两者都不能替代真机基线。
+`kibikv-admin` 和 `kibikv-bench` 都支持 `--version`。构建契约同时核对组件、兼容链接和随包声明。吞吐与延迟的验证见[性能脚本](../scripts/validation/perf/run_benchmark.py)，构建检查无法代替真机测量。
 
 ```bash
 python3 scripts/validation/build/run_build_contract.py            # 默认跑 make build-all
@@ -138,13 +148,15 @@ python3 scripts/validation/build/run_build_contract.py --skip-build --with-gotes
 ```
 
 - 证据：`build-contract-<run-id>.json`（默认 `.runtime/realmachine/`）；退出码 0 = 全部 case passed、1 = 有 failed、2 = 仅 blocked / skipped（操作者主动跳过的 case 不降级）。
-- 当前状态：2026-12-04 ENV-03 Linux 真机通过（`build/run_build_contract.py` 7/7，`make build-all` 含 cgo/jemalloc 与工作树零污染；`make build-platform-artifact` 已核对 `bin/linux-amd64/`）；2026-11-28 macOS 冒烟只作预检。记录见 [validation/functional_regression_zh.md](validation/functional_regression_zh.md) §6.7。
+- 历史记录（改名前的版本）：2026-12-04 ENV-03 Linux 真机通过（`build/run_build_contract.py` 7/7，`make build-all` 含 cgo/jemalloc 与工作树零污染；`make build-platform-artifact` 已核对 `bin/linux-amd64/`）；2026-11-28 macOS 冒烟只作预检。记录见 [validation/functional_regression_zh.md](validation/functional_regression_zh.md) §6.7。
 
 ## 目录与路径约定
 
 | 路径 | 用途 |
 | --- | --- |
 | `cmd/` | 可执行入口 `dashboard`、`proxy`、`admin`、`ha`、`fe`、`shake` |
+| `tools/kibikv-bench/` | 独立压测工具及测试 |
+| `assets/brand/` | 已提交的[矢量源、导出资源及生成步骤](../assets/brand/README.md) |
 | `pkg/` | 核心 Go 包（proxy、topom、models、utils 等） |
 | `config/` | 运行期默认配置，构建时刷新 `dashboard.toml`、`proxy.toml`、`valkey.conf` 和 `sentinel.conf` |
 | `doc/` | 文档与图片 |
@@ -162,5 +174,5 @@ python3 scripts/validation/build/run_build_contract.py --skip-build --with-gotes
 ## 相关文档
 
 - [architecture_zh.md](architecture_zh.md)：仓库分层、模块职责与关键代码位置。
-- [valkey_codis_server_zh.md](valkey_codis_server_zh.md)：当前引擎（Valkey 9.2.2）在 Codis 下的改造点、配置面与迁移命令。
-- [tutorial_zh.md](tutorial_zh.md)：从零搭一套可运行的 Codis 集群。
+- [valkey_kibikv_server_zh.md](valkey_kibikv_server_zh.md)：当前引擎（Valkey 9.2.2）在 KibiKV 下的改造点、配置面与迁移命令。
+- [tutorial_zh.md](tutorial_zh.md)：从零搭一套可运行的 KibiKV 集群。

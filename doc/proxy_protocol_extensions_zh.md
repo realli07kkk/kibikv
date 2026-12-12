@@ -1,6 +1,6 @@
-# Codis Proxy 协议扩展
+# KibiKV Proxy 协议扩展
 
-Codis Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查询、可选的 Cluster 客户端发现以及 Stream 命令。启用 Codis ACL 后，本地查询仍需通过[权限检查](codis_acl_zh.md#架构与数据流)。
+KibiKV Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查询、可选的 Cluster 客户端发现以及 Stream 命令。启用 KibiKV ACL 后，本地查询仍需通过[权限检查](kibikv_acl_zh.md#架构与数据流)。
 
 ## CLIENT LIST
 
@@ -90,7 +90,7 @@ Codis Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查�
 
 ## 全局 SCAN
 
-在需要遍历整个逻辑 DB 的入口上开启 `global_scan_enabled = true`，默认关闭。要求全部 1024 个槽已分配且非迁移状态，后端支持 Codis 模式的 `SLOTSSCAN`。保持使用同一 Proxy。回退时关掉配置、重启该 Proxy 并丢弃旧游标。
+在需要遍历整个逻辑 DB 的入口上开启 `global_scan_enabled = true`，默认关闭。要求全部 1024 个槽已分配且非迁移状态，后端支持透明分片模式的 `SLOTSSCAN`。保持使用同一 Proxy。回退时关掉配置、重启该 Proxy 并丢弃旧游标。
 
 ```text
 SCAN 0 MATCH order:* COUNT 200 TYPE string
@@ -104,7 +104,7 @@ SCAN 0 MATCH order:* COUNT 200 TYPE string
 
 ## CLUSTER NODES
 
-`CLUSTER NODES` 是可选的伪集群视图，供只依赖该命令做启动发现的 cluster-mode SDK 使用。清单里的每个节点都是等价的 Codis Proxy，返回的 slot 归属只是让 SDK 选择连接，不代表真实数据所有权；实现集中在 `pkg/proxy/cluster_nodes.go` 的 `clusterNodesProvider`。
+`CLUSTER NODES` 是可选的伪集群视图，供只依赖该命令做启动发现的 cluster-mode SDK 使用。清单里的每个节点都是等价的 KibiKV Proxy，返回的 slot 归属只是让 SDK 选择连接，不代表真实数据所有权；实现集中在 `pkg/proxy/cluster_nodes.go` 的 `clusterNodesProvider`。
 
 三种模式由 `config/proxy.toml` 的 `cluster_nodes_compat` 控制，取值校验在 `pkg/proxy/config.go` 的 `Config.Validate`：
 
@@ -135,11 +135,11 @@ SCAN 0 MATCH order:* COUNT 200 TYPE string
 
 与真实 Redis Cluster 的差异，也是本能力的边界：
 
-- `0-16383` 是面向 SDK 的逻辑 slot 标签。Codis 真实路由由 `pkg/models/slots.go` 的 `MaxSlotNum = 1024` 和 dashboard 下发的 slot mapping 决定。用 `SLOTSMAPPING` 查询 proxy 路由，用 `SLOTSINFO <backend-addr>` 查询指定后端的 slot key 计数。
-- 不存在 16384 slot 的数据所有权、slot 迁移或 rebalance；迁移仍由 Codis slot action 完成。
+- `0-16383` 是面向 SDK 的逻辑 slot 标签。KibiKV 真实路由由 `pkg/models/slots.go` 的 `MaxSlotNum = 1024` 和 dashboard 下发的 slot mapping 决定。用 `SLOTSMAPPING` 查询 proxy 路由，用 `SLOTSINFO <backend-addr>` 查询指定后端的 slot key 计数。
+- 不存在 16384 slot 的数据所有权、slot 迁移或 rebalance；迁移仍由 KibiKV slot action 完成。
 - 不实现 `MOVED` / `ASK`、cluster bus、gossip、failover 和 Redis Cluster 配置文件。
 - 不做 proxy 之间的 RPC、探活或广播；`all` 模式只读取 etcd 在线前缀里已注册的 proxy，并按 token、addr 去重（当前 proxy 优先保留）。
-- 该在线记录是 Codis 内部的发现数据，不是 Jodis 协议，也不读取 etcd 的 service registry 或健康检查；只使用 etcd 的 KV、事务、lease 与前缀读。
+- 该在线记录是 KibiKV 内部的发现数据，不是 Jodis 协议，也不读取 etcd 的 service registry 或健康检查；只使用 etcd 的 KV、事务、lease 与前缀读。
 - 仅配置 `cluster_nodes_compat` 时仍只支持 NODES。要求真实重定向、分片独占连接或自动发现副本关系的 SDK 可能无法工作。
 
 ## Cluster 与 Sentinel 客户端发现
@@ -246,8 +246,8 @@ Stream 支持是 proxy 的**受控路由子集**：命令属性写进 `pkg/proxy
 
 - 被拒绝的请求由 proxy 直接返回 Redis error，不转发到任何后端 slot，也不关闭连接。
 - `XGROUP HELP`、`XINFO HELP` 和未知 Stream 子命令返回 `ERR unsupported Stream subcommand for '<cmd>'`，不为静态 help 文本随机挑一个后端。
-- Stream 支持不改变 `MULTI` / `EXEC`、`EVAL` / `EVALSHA`、`SCRIPT`、pub/sub、Redis Cluster 和 Codis 迁移命令的既有 allow/deny 策略，不扩大危险命令面。
-- 后端需使用基于 Valkey 9.2.2 的 Codis Server。
+- Stream 支持不改变 `MULTI` / `EXEC`、`EVAL` / `EVALSHA`、`SCRIPT`、pub/sub、Redis Cluster 和 KibiKV 迁移命令的既有 allow/deny 策略，不扩大危险命令面。
+- 后端需使用基于 Valkey 9.2.2 的 KibiKV Server。
 
 ## 命令预检与键定位
 
@@ -266,7 +266,7 @@ python3 scripts/validation/proxy/check_commands.py --strict commandstats.txt
 
 默认遇到 `unknown` 或 `denied` 退出 1。受限子命令、拆分、同标签、脚本及会话命令需要人工核对，严格模式也退出 1。格式无效或空输入退出 2。统计只能证明出现过哪些命令，不能证明参数、权限或数据兼容。
 
-`make gotest` 包含 `TestValkeyCommandContract`，用内核顶层命令的 arity、flags 和 key_specs 检查 [路由清单](../pkg/proxy/testdata/valkey_commands.tsv)。升级时先检查变更，再显式运行 `CODIS_UPDATE_COMMAND_MATRIX=1 go test ./pkg/proxy -run '^TestValkeyCommandContract$' -count=1` 并评审 diff。清单只用于检查，运行时不会自动放开新命令。
+`make gotest` 包含 `TestValkeyCommandContract`，用内核顶层命令的 arity、flags 和 key_specs 检查 [路由清单](../pkg/proxy/testdata/valkey_commands.tsv)。升级时先检查变更，再显式运行 `KIBIKV_UPDATE_COMMAND_MATRIX=1 go test ./pkg/proxy -run '^TestValkeyCommandContract$' -count=1` 并评审 diff。清单只用于检查，运行时不会自动放开新命令。
 
 ## 真机验证脚本
 
@@ -275,15 +275,15 @@ python3 scripts/validation/proxy/check_commands.py --strict commandstats.txt
 实测约束：compat 模式通过改 proxy TOML（`cluster_nodes_compat`）+ `vlib.restart_proxy` 切换，case 内改完即还原原文件；2 个节点时逻辑 slot 均分 `0-8191` / `8192-16383`，不要断言字面 `0-16383`；CLUSTER NODES 视图按 `cluster_nodes_refresh_period` 刷新（验证集群 1s），断言前需轮询。
 
 ```bash
-python3 scripts/validation/env/setup_cluster.py --product codis-validation --groups 2 --replicas 1 --proxies 2
+python3 scripts/validation/env/setup_cluster.py --product kibikv-validation --groups 2 --replicas 1 --proxies 2
 python3 scripts/validation/proxy/run_proxy_functions.py --cluster <cluster.json>
 ```
 
 - 证据：`run_proxy_functions-<run-id>.json`（默认 `.runtime/realmachine/`）；退出码 0 = 全部 case passed、1 = 有 failed、2 = 仅 blocked / skipped。
-- 当前状态：2026-12-04 ENV-03 Linux 真机通过（`proxy/run_proxy_functions.py` 7/7，Valkey 9.2.1）；2026-11-28 macOS 冒烟 7/7 只作预检。记录见 [validation/functional_regression_zh.md](validation/functional_regression_zh.md) §6.7。
+- 历史记录（改名前的版本）：2026-12-04 ENV-03 Linux 真机通过（`proxy/run_proxy_functions.py` 7/7，Valkey 9.2.1）；2026-11-28 macOS 冒烟 7/7 只作预检。记录见 [validation/functional_regression_zh.md](validation/functional_regression_zh.md) §6.7。
 
 ## 相关文档
 
 - [unsupported_cmds.md](unsupported_cmds.md)：proxy 拒绝与半支持命令清单；本页是它在 `CLIENT LIST`、`CLUSTER NODES` 和 Stream 三处边界的展开说明。
 - [architecture_zh.md](architecture_zh.md)：proxy 命令分流、session registry、cluster nodes provider 与 Stream 路由在整体架构中的位置。
-- [codis_acl_zh.md](codis_acl_zh.md)：ACL 模式下本地命令的 `ACL DRYRUN` 校验、`CLIENT LIST` 的 `user` 字段与 DB 绑定对 `db` 字段的影响。
+- [kibikv_acl_zh.md](kibikv_acl_zh.md)：ACL 模式下本地命令的 `ACL DRYRUN` 校验、`CLIENT LIST` 的 `user` 字段与 DB 绑定对 `db` 字段的影响。

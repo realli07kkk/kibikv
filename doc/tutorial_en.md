@@ -204,7 +204,7 @@ The Dashboard always uses etcd: `coordinator_name` defaults to and only accepts 
 
 On startup the Dashboard acquires the product's persistent lock `/codis3/{product}/topom` (no lease attached, value carries a per-process random `owner_id`); admin writes and background topology work start after the topology has loaded. Initialization failure triggers a conditional lock release and exits the process. On a conflict it logs the holder's `admin_addr`/`owner_id`/`create_revision` and retries every 2 seconds (about 16 attempts); a permission or authentication refusal exits immediately; an unknown result retries and reads the lock back instead of interpreting an unreadable state as a free lock. A normal stop releases the lock with the revision this process acquired; an abnormal exit leaves the lock for the operator to remove (see "Codis Admin" and the [FAQ](FAQ_en.md)). The Dashboard no longer offers `--remove-lock`.
 
-Set matching `product_name` and `product_auth` on the Dashboard and Proxy. Configure client passwords through `session_auth` or [Codis ACL](codis_acl_zh.md), and backend service credentials through `backend_auth_username` and `backend_auth_password`.
+Set matching `product_name` and `product_auth` on the Dashboard and Proxy. Configure client passwords through `session_auth` or [Codis ACL](kibikv_acl_zh.md), and backend service credentials through `backend_auth_username` and `backend_auth_password`.
 
 ### Codis Proxy
 
@@ -222,7 +222,7 @@ The TOML gains `etcd_register_online` (default `false`): after the Dashboard add
 ./bin/codis-server config/valkey.conf
 ```
 
-Your own configuration must also include `codis-enabled yes`. See the [Valkey 9.2 Codis Server extension](valkey_codis_server_zh.md) for the configuration surface, slot model and migration commands. codis-server does not depend on etcd.
+Your own configuration must also include `codis-enabled yes`. See the [Valkey 9.2 Codis Server extension](valkey_kibikv_server_zh.md) for the configuration surface, slot model and migration commands. codis-server does not depend on etcd.
 
 ### Codis FE (optional)
 
@@ -307,4 +307,4 @@ Pause migrations, PITR and automatic promotions during upgrades. Upgrade servers
 
 ## Upgrading from Codis 2.x (old line only)
 
-The historical Codis 2.x metadata upgrade reads the Codis 1.x ZooKeeper tree with `--config-dump -1`, which the new line removed, so that flow only applies to tools built from `c635ade0424a1448fb251f32b88d64ca7cf9a555`. The new line does not migrate existing metadata and makes no promise about in-place upgrades or cutover; create a new cluster as described above and move data with the [data migration console](data_migration_zh.md). The historical steps remain in the [Chinese tutorial](tutorial_zh.md#5-从codis-2x-升级仅旧线). For the current Valkey 9.2.1 engine, see the [Valkey 9.2 Codis Server extension](valkey_codis_server_zh.md) and the [validation index](validation/README.md).
+The historical Codis 2.x metadata upgrade reads the Codis 1.x ZooKeeper tree with `--config-dump -1`, which the new line removed, so that flow only applies to tools built from `c635ade0424a1448fb251f32b88d64ca7cf9a555`. The new line does not migrate existing metadata and makes no promise about in-place upgrades or cutover; create a new cluster as described above and move data with the [data migration console](data_migration_zh.md). The historical steps remain in the [Chinese tutorial](tutorial_zh.md#4-从codis-2x-升级仅旧线). For the current Valkey 9.2.1 engine, see the [Valkey 9.2 Codis Server extension](valkey_kibikv_server_zh.md) and the [validation index](validation/README.md).

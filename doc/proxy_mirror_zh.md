@@ -1,4 +1,4 @@
-# Codis Proxy 命令镜像（Mirror）使用手册
+# KibiKV Proxy 命令镜像（Mirror）使用手册
 
 > 本文是**运维使用手册**：怎么配、怎么观测、什么时候不能用。设计推导、Envoy 对照与分期规划见 [proxy_mirror_design_zh.md](proxy_mirror_design_zh.md)；能力边界见 [capability_boundaries_zh.md](capability_boundaries_zh.md) 的"命令镜像（Mirror）"一节。
 >
@@ -6,17 +6,17 @@
 
 ## 1. 这是什么
 
-命令镜像把**已经真正转发到后端**的客户端命令，按模式过滤后以 fire-and-forget 方式再投递一份到 `mirror_addr`（另一台 Codis Proxy，或单机 Valkey/Redis）。它用于影子流量、双写预热、迁移演练。
+命令镜像把**已经真正转发到后端**的客户端命令，按模式过滤后以 fire-and-forget 方式再投递一份到 `mirror_addr`（另一台 KibiKV Proxy，或单机 Valkey/Redis）。它用于影子流量、双写预热、迁移演练。
 
 **它不是复制**：没有全量快照、没有 ACK、没有断点续传、不保证主库与镜像端最终一致，每条命令**至多投递一次**。镜像端不可达、慢、返回 RESP error、队列满、断连重连，都**不会改变客户端响应，也不会阻塞客户端 session**。
 
 ## 2. 配置
 
-全部在 `proxy.toml`（`make codis-proxy` 会用 `DefaultConfig` 重新生成 `config/proxy.toml`，不要手改生成文件）。改动需**重启 proxy** 生效；一期没有 dashboard 动态开关。
+全部在 `proxy.toml`（`make kibikv-proxy` 会用 `DefaultConfig` 重新生成 `config/proxy.toml`，不要手改生成文件）。改动需**重启 proxy** 生效；一期没有 dashboard 动态开关。
 
 ```toml
 mirror_enabled = false              # 默认关闭
-mirror_addr = ""                    # host:port；另一台 Codis Proxy 或单机 Valkey/Redis
+mirror_addr = ""                    # host:port；另一台 KibiKV Proxy 或单机 Valkey/Redis
 mirror_username = ""                # 可选；非空则必须同时给 mirror_password
 mirror_password = ""                # 可选；username 为空时发单参数 AUTH
 mirror_mode = "write"               # "write" | "all"
@@ -29,14 +29,14 @@ mirror_io_timeout = "5s"            # 镜像连接读写 deadline
 mirror_ping_period = "5s"           # 空闲 PING 保活，0 关闭
 ```
 
-枚举和范围在关闭镜像时也会校验。启用镜像需要有效目标地址，同时启用 Codis ACL 时必须使用 `success`。`mirror_username` 需要配套密码，密码只保存在本地配置中。
+枚举和范围在关闭镜像时也会校验。启用镜像需要有效目标地址，同时启用 KibiKV ACL 时必须使用 `success`。`mirror_username` 需要配套密码，密码只保存在本地配置中。
 
 ### 2.1 `mirror_trigger`
 
 | 值 | 何时投递 | 适用 |
 | --- | --- | --- |
 | `success`（默认） | Proxy 按 session 请求顺序处理到主端非错误响应时投递，多 key 命令先合并结果 | 预热。跳过主端错误。随后客户端写出失败也可能已经投递 |
-| `dispatch` | 完成主端转发后投递 | 未开启 Codis ACL 的影子压测，目标可能执行主端随后拒绝的命令 |
+| `dispatch` | 完成主端转发后投递 | 未开启 KibiKV ACL 的影子压测，目标可能执行主端随后拒绝的命令 |
 
 同时开启镜像和 `codis_acl_enabled` 时，`dispatch` 会导致启动校验失败。升级此类实例前请先将 `mirror_trigger` 改为 `success`。
 
@@ -53,7 +53,7 @@ mirror_ping_period = "5s"           # 空闲 PING 保活，0 关闭
 
 ### 2.3 多 DB 与连接
 
-每个源 DB 使用独立的 RESP2 连接。配置密码时先执行 `AUTH`，非零 DB 再执行 `SELECT`。**所有认证连接（含 DB 0）都执行 `CLIENT INFO` 核实实际 DB**。目标需支持并授权 `+client|info`，多 DB 镜像请使用未绑定 DB 的账号。检测到 DB 不匹配、子命令不受支持或权限不足时，该连接握手失败，业务写入不会发出。目标也是 Codis 时，先升级目标 Proxy。
+每个源 DB 使用独立的 RESP2 连接。配置密码时先执行 `AUTH`，非零 DB 再执行 `SELECT`。**所有认证连接（含 DB 0）都执行 `CLIENT INFO` 核实实际 DB**。目标需支持并授权 `+client|info`，多 DB 镜像请使用未绑定 DB 的账号。检测到 DB 不匹配、子命令不受支持或权限不足时，该连接握手失败，业务写入不会发出。目标也是 KibiKV 时，先升级目标 Proxy。
 
 验收时通过源 Proxy 在两个 DB 对同名测试 key 写入不同值，再分别连接目标 DB 读取并核对。源端使用绑定账号时，镜像遵循该账号的实际 DB。
 
@@ -105,12 +105,14 @@ mirror_ping_period = "5s"           # 空闲 PING 保活，0 关闭
 
 ## 5. 上线步骤建议
 
-1. 目标端就绪（独立实例或另一套 Codis 集群的 proxy 地址），确认容量与网络可达。
+1. 目标端就绪（独立实例或另一套 KibiKV 集群的 proxy 地址），确认容量与网络可达。
 2. 灰度：先在一台 proxy 上开 `mirror_enabled = true`、`mirror_mode = "write"`、`mirror_trigger = "success"`，重启。
 3. 观察 `mirror` 统计：`dropped`/`lost`/`redis_errors` 为 0 或可解释，`commands` 与主库写量同量级；同时确认客户端 P99 无变化。
 4. 全量推开后定期巡检；需要止血时把 `mirror_enabled` 改回 `false` 并滚动重启（一期不支持不停服开关）。
 
 ## 6. 验证状态
+
+以下为改名前的验证记录。涉及的环境、版本和测量结果按当时的范围保留。
 
 当前修订的本地回归覆盖队列满载零分配、在途名额与清零、无业务进展的重连、客户端回写阻塞、保护地址变化、Proxy 目标的 DB 核验，以及大响应流式读取。
 

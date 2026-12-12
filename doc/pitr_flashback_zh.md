@@ -1,6 +1,6 @@
 # PITR 数据闪回
 
-Dashboard 支持编排单台 Codis Server（Valkey 9.2.1）的 AOF 时间点截断恢复（PITR / 数据闪回）：把 keyspace 恢复到指定 unix 秒时间点，用于误删、误改、误 `FLUSH` 后的快速回滚。该能力默认关闭，复用 Valkey 原生的 `aof-timestamp-enabled` 和 `valkey-check-aof --truncate-to-timestamp`，不修改 Valkey C 源码。
+Dashboard 支持编排单台 KibiKV Server（Valkey 9.2.1）的 AOF 时间点截断恢复（PITR / 数据闪回）：把 keyspace 恢复到指定 unix 秒时间点，用于误删、误改、误 `FLUSH` 后的快速回滚。该能力默认关闭，复用 Valkey 原生的 `aof-timestamp-enabled` 和 `valkey-check-aof --truncate-to-timestamp`，不修改 Valkey C 源码。
 
 ## 配置
 
@@ -14,7 +14,7 @@ pitr_job_timeout = "30m"
 pitr_restart_command = ""
 ```
 
-运维需预先在 Codis Server 的 `valkey.conf` 中启用以下设置。
+运维需预先在 KibiKV Server 的 `valkey.conf` 中启用以下设置。
 
 ```text
 appendonly yes
@@ -55,8 +55,8 @@ Dashboard 在内存中保存任务详情、步骤记录和单实例任务锁。v
 
 | 入口 | 用法 |
 | --- | --- |
-| Codis FE | `PITR 数据闪回` 页面，`cmd/fe/assets/pitr.js` 提供 create/list/cancel/remove 和非终态 job 轮询。 |
-| codis-admin | 均需 `--dashboard=ADDR`：`--pitr-create --server=ADDR --truncate-ts=TS`、`--pitr-list`、`--pitr-get --job=ID`、`--pitr-cancel --job=ID`、`--pitr-remove --job=ID`。 |
+| KibiKV FE | `PITR 数据闪回` 页面，`cmd/fe/assets/pitr.js` 提供 create/list/cancel/remove 和非终态 job 轮询。 |
+| kibikv-admin | 均需 `--dashboard=ADDR`：`--pitr-create --server=ADDR --truncate-ts=TS`、`--pitr-list`、`--pitr-get --job=ID`、`--pitr-cancel --job=ID`、`--pitr-remove --job=ID`。 |
 | REST API | `PUT /api/topom/pitr/create/:xauth`、`GET /api/topom/pitr/jobs/:xauth`、`GET /api/topom/pitr/:xauth/:id`、`PUT /api/topom/pitr/cancel/:xauth/:id`、`PUT /api/topom/pitr/remove/:xauth/:id`。 |
 
 9 步状态机（实现位于 `pkg/topom/topom_pitr.go` 和 `pkg/topom/topom_pitr_run.go`）：
@@ -79,12 +79,12 @@ Dashboard 在内存中保存任务详情、步骤记录和单实例任务锁。v
 
 ## 行为边界
 
-- 只做单台 Codis Server 的恢复，不做跨 group 全局一致性恢复，也不做指定 key 子集恢复。
+- 只做单台 KibiKV Server 的恢复，不做跨 group 全局一致性恢复，也不做指定 key 子集恢复。
 - 不修改 Valkey C 源码，不新增 Redis 命令；复用原生 `aof-timestamp-enabled` 和 `valkey-check-aof`。
 - 不自动开启 AOF 或 `aof-timestamp-enabled`，不管理 AOF 保留策略、轮转或备份；能恢复到多久取决于运维既有策略。
 - 只支持同机操作。远程主机或无法确认 PID 的环境会在停机前中止。
 - 不编排 proxy 只读切换，不迁移 slot；恢复期间该 group 的写入失败由业务自行承担。
-- 不在业务 Redis 协议路径暴露 PITR 命令；只能通过 dashboard API、FE 或 `codis-admin` 触发。
+- 不在业务 Redis 协议路径暴露 PITR 命令；只能通过 dashboard API、FE 或 `kibikv-admin` 触发。
 - 不把 job 或截断产物写入 coordinator；job 只在 dashboard 进程内，重启后消失。
 - 不 fork `valkey-server`，不读 `CONFIG GET port/bind/*file` 拼启动命令；进程生命周期交给外部进程管理器。
 - snapshot 只复制 manifest 和最后一个 segment 文件，不复制整个 AOF 目录。
@@ -143,5 +143,5 @@ cancel 只是停止后续步骤并终止 `valkey-check-aof` 子进程的信号�
 - 实测差异：`pitr_enabled=false` 时 `/api/topom/pitr/*` 返回 HTTP 800 + `{"Cause":"pitr is disabled"}`，不是 503。
 - 实测差异：非 master / 不存在的 server 不是 create 阶段 800，而是 create 返回 200 + job_id，随后在 `validate` 步失败、`state=failed`；同步拒绝只有 `truncate_ts<=0`、锁冲突、并发上限、`valkey-check-aof` 缺失。
 - 实测差异：`#TS:` 注解只在该秒有写入时产生，`truncate_ts=int(time.time())` 在空闲 ≥ 1s 后会落在最后 segment 区间之外；脚本用 before → marker → ts → after → marker 构造，或取区间 max。
-- 当前状态：2026-12-04 ENV-03 Linux 真机通过（`pitr/run_pitr.py` 11 passed / 1 固定 skip，`valkey-check-aof` 真机截断，Valkey 9.2.1）；2026-11-28 macOS 冒烟只作预检。记录见 [validation/functional_regression_zh.md](validation/functional_regression_zh.md) §6.7。
+- 历史记录（改名前的版本）：2026-12-04 ENV-03 Linux 真机通过（`pitr/run_pitr.py` 11 passed / 1 固定 skip，`valkey-check-aof` 真机截断，Valkey 9.2.1）；2026-11-28 macOS 冒烟只作预检。记录见 [validation/functional_regression_zh.md](validation/functional_regression_zh.md) §6.7。
 - 脚本总索引见 [`../scripts/validation/README.md`](../scripts/validation/README.md)。

@@ -1,6 +1,6 @@
-# Codis 能力边界
+# KibiKV 能力边界
 
-Codis 的目标是让业务像用单机 Redis 一样使用可扩缩容的 Redis 集群：客户端只连 proxy，分片、迁移和高可用动作都收在服务侧。代价是每项能力都有明确范围——本文按能力域列出“支持什么”和“明确不做什么”，用于判断一个诉求该由 Codis 承担，还是应落到 Redis Server、外部监控或部署层。
+KibiKV 通过 Proxy 将 Redis 协议请求分发到定制 Valkey 服务器。下表区分默认行为、可选开关、外部部署责任与已知限制。升级时另请核对[保留的配置、数据和协议标识](kibikv_rename_migration_zh.md)。
 
 ## 分片与路由
 
@@ -8,8 +8,8 @@ Codis 的目标是让业务像用单机 Redis 一样使用可扩缩容的 Redis 
 | --- | --- | --- |
 | [读写分离](read_routing_zh.md) | 按账号或命令选主库、优先副本、严格副本、主副本权重、同机房优先，支持有键只读脚本、写后读主窗口、副本失败降权及按新样本逐步恢复 | 不改变复制关系或权限，不承诺强一致，严格副本不可用时拒绝，未配策略保留原路由 |
 | 分片 | 固定 1024 slot，key 取第一个 `{...}` 作 hash tag 后按 CRC32 落到 slot | 不是 Redis Cluster：没有 cluster bus、gossip、`MOVED`/`ASK`、cluster failover；1024 与 16384 是两套独立 slot 空间 |
-| 拓扑变更 | 经 dashboard/topom 增删 Codis Server、迁移 slot、重新均衡容量 | 直接访问 coordinator 的运维入口仅用于元数据导出、导入和锁恢复等场景，见 [架构总览](architecture_zh.md)；拓扑锁是持久锁，异常退出后需按 `--show-lock` 观察到的 revision 人工解锁 |
-| 数据归属 | proxy 按 slot 转发，不在业务路径持久化数据；控制面元数据（拓扑、目标配置、拓扑锁、proxy 在线记录）存于外部 etcd 3.7.x，业务键存于 codis-server | 后端容量、持久化和资源隔离仍由 Redis 自身承担，Codis 不代为规划 |
+| 拓扑变更 | 经 dashboard/topom 增删 KibiKV Server、迁移 slot、重新均衡容量 | 直接访问 coordinator 的运维入口仅用于元数据导出、导入和锁恢复等场景，见 [架构总览](architecture_zh.md)；拓扑锁是持久锁，异常退出后需按 `--show-lock` 观察到的 revision 人工解锁 |
+| 数据归属 | proxy 按 slot 转发，不在业务路径持久化数据；控制面元数据（拓扑、目标配置、拓扑锁、proxy 在线记录）存于外部 etcd 3.7.x，业务键存于 kibikv-server | 后端容量、持久化和资源隔离仍由 Redis 自身承担，KibiKV 不代为规划 |
 | Coordinator 能力域 | 只支持外部部署的 etcd 3.7.x（`--etcd` / `--etcd-config`，可带 username/password 与 mTLS）；保存 `/codis3/{product}` 元数据、持久拓扑锁与 `/codis3/{product}/online-proxies/{token}` 在线记录 | 不支持 ZooKeeper、Consul、filesystem 等旧后端（最后支持基线 `c635ade0424a1448fb251f32b88d64ca7cf9a555`）；不做双写或回退开关，不做旧后端到 etcd 的存量元数据迁移，不提供 Jodis 注册协议，不把 etcd 当作 service registry 或健康检查来源 |
 
 ## 集群内 slot 迁移
@@ -27,7 +27,7 @@ Codis 的目标是让业务像用单机 Redis 一样使用可扩缩容的 Redis 
 
 | 能力 | 支持 | 限制 |
 | --- | --- | --- |
-| 数据迁移控制台 | FE / Dashboard API 创建迁移任务，`codis-shake` 直连 standalone、Redis Cluster 或 Codis 静态分片，支持 `sync`、`scan` 和 `rdb` | Codis 使用静态拓扑，发现当前产品拓扑变化时任务失败。跨分片事务和无法等价转换的对象会被拒绝。重建 sync 检查目标额外 key。固定主节点的增量源断流可选同进程、已确认边界的有限重连。拒绝跨进程恢复或重放确认不明的写入。可只读预检和独立校验两端内容、类型、TTL 与分片归属。在线扫描不能保证原子一致，停写、差异处理和切换由运维完成。详见 [数据迁移控制台](data_migration_zh.md) |
+| 数据迁移控制台 | FE / Dashboard API 创建迁移任务，`kibikv-shake` 直连 standalone、Redis Cluster 或 KibiKV 静态分片，支持 `sync`、`scan` 和 `rdb` | KibiKV 使用静态拓扑，发现当前产品拓扑变化时任务失败。跨分片事务和无法等价转换的对象会被拒绝。重建 sync 检查目标额外 key。固定主节点的增量源断流可选同进程、已确认边界的有限重连。拒绝跨进程恢复或重放确认不明的写入。可只读预检和独立校验两端内容、类型、TTL 与分片归属。在线扫描不能保证原子一致，停写、差异处理和切换由运维完成。详见 [数据迁移控制台](data_migration_zh.md) |
 
 ## ACL 与认证
 
@@ -40,7 +40,7 @@ Codis 的目标是让业务像用单机 Redis 一样使用可扩缩容的 Redis 
 | db 绑定 | ACL 用户可绑定固定 db，认证后 proxy 强制该 session 路由到绑定 db，优先级高于 `SELECT` | 只是 proxy 路由属性，不渲染进 `ACL SETUSER`、不放大权限；`default` 用户只能绑一个 db，同一用户无法按密码分流到不同 db |
 | 凭据 | 明文 `new_password` 只作为提交时的短期输入 | 不写 coordinator、stats、API 响应或 FE 视图；backend service 密码与 session 密码仍属运行期凭据，需按配置与进程内存风险管理 |
 
-## Codis 参数管理
+## KibiKV 参数管理
 
 [参数中心](parameters_zh.md) 只在线覆盖列举的 5 个 Proxy 接入参数和 4 个 Dashboard 迁槽参数。新连接或下一批次生效。其余启动设置须通过部署变更。Valkey 只读已有 INFO 样本。
 
@@ -72,7 +72,7 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 
 | 能力 | 支持 | 明确不支持或限制 |
 | --- | --- | --- |
-| session_auth guard | 默认关闭。按来源 IP 统计单密码或 Codis ACL 的错误 `AUTH`，达到阈值后暂时拒绝该 IP 的认证请求 | 锁定在单 proxy 上生效。已有认证身份可继续使用，ACL 模式下锁定期间的重新 `AUTH` 会被拒绝 |
+| session_auth guard | 默认关闭。按来源 IP 统计单密码或 KibiKV ACL 的错误 `AUTH`，达到阈值后暂时拒绝该 IP 的认证请求 | 锁定在单 proxy 上生效。已有认证身份可继续使用，ACL 模式下锁定期间的重新 `AUTH` 会被拒绝 |
 | 状态 | 进程内计数，Dashboard 汇总，选配逐节点查看失败来源并[精确解锁](proxy_session_auth_bruteforce_zh.md) | 不持久化到 coordinator，不跨 Proxy 同步，不按 ACL username 计数。连接访问规则独立管理 |
 | 部署前提 | 同一 IP 下的客户端共享同一失败计数 | 不解析 Proxy Protocol 或 `X-Forwarded-For`；NAT、四层代理场景下多个真实客户端可能共用一个锁定维度 |
 
@@ -113,9 +113,9 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 
 | 能力 | 支持 | 明确不支持或限制 |
 | --- | --- | --- |
-| 命令级镜像 | 默认关闭；`mirror_enabled = true` 时把**已真正转发到后端**的命令按 `mirror_mode` 过滤后 fire-and-forget 投递给 `mirror_addr`（另一台 Codis Proxy 或单机 Valkey/Redis），保留原始 argv（多 key 命令不拆片），每个 DB 一条独立流水线连接 | **不是复制**：无全量快照、无 ACK、无断点续传、不保证主/镜像最终一致；至多投递一次（at-most-once） |
-| 触发时机 | `success` 在按 session 顺序处理主端非错误响应时投递，客户端回写不参与判定。前置转发模式 `dispatch` 可用于影子压测 | 同时启用镜像和 Codis ACL 时，配置校验拒绝 `dispatch` |
-| 过滤 | `mirror_mode = "write"`（默认）镜像 `!OpFlag.IsReadOnly()`（含未知命令的 `FlagMayWrite`）；`"all"` 镜像全部已路由命令；两模式都叠加显式 denylist（会话/控制、Codis 专属、内部调试与独享阻塞命令） | 本地拒绝或本地应答的命令（错参、未就绪 slot、`SELECT`、`SLOTSMAPPING`、hot key cache 命中读）**绝不镜像**；镜像端是原生 Redis Cluster 时不支持多 DB，跨 slot 多 key 命令会得到 `CROSSSLOT` |
+| 命令级镜像 | 默认关闭；`mirror_enabled = true` 时把**已真正转发到后端**的命令按 `mirror_mode` 过滤后 fire-and-forget 投递给 `mirror_addr`（另一台 KibiKV Proxy 或单机 Valkey/Redis），保留原始 argv（多 key 命令不拆片），每个 DB 一条独立流水线连接 | **不是复制**：无全量快照、无 ACK、无断点续传、不保证主/镜像最终一致；至多投递一次（at-most-once） |
+| 触发时机 | `success` 在按 session 顺序处理主端非错误响应时投递，客户端回写不参与判定。前置转发模式 `dispatch` 可用于影子压测 | 同时启用镜像和 KibiKV ACL 时，配置校验拒绝 `dispatch` |
+| 过滤 | `mirror_mode = "write"`（默认）镜像 `!OpFlag.IsReadOnly()`（含未知命令的 `FlagMayWrite`）；`"all"` 镜像全部已路由命令；两模式都叠加显式 denylist（会话/控制、KibiKV 专属、内部调试与独享阻塞命令） | 本地拒绝或本地应答的命令（错参、未就绪 slot、`SELECT`、`SLOTSMAPPING`、hot key cache 命中读）**绝不镜像**；镜像端是原生 Redis Cluster 时不支持多 DB，跨 slot 多 key 命令会得到 `CROSSSLOT` |
 | 背压与故障隔离 | 每 DB 的队列条数和在途数有上限，所有 DB 共享请求载荷字节预算。读完应答才释放在途名额 | 连续三轮失败排空队列，恢复握手及探测成功前拒绝新镜像。镜像故障只影响镜像交付 |
 | 顺序与一致性 | 每个 DB 按镜像入队顺序发送 | 并发 session 或多个 Proxy 的镜像顺序可能与主库执行顺序不同。非确定性操作、条件写和相对 TTL 也会造成差异 |
 | 运维与安全 | 静态配置，凭据保留在本地。认证连接通过 `CLIENT INFO` 核对实际 DB，TCP 对端与本机监听及源后端拓扑重叠时禁止投递 | 目标账号需具备相应权限。代理转发、NAT 及双集群循环需由部署方排除。一期使用单一明文 TCP 目标 |
@@ -128,24 +128,24 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | [多组联合分析](rdb_analysis_zh.md) | 按组选取已完成任务，统计前缀、TTL、永久键、大键与最长子元素并导出报告 | 文件可能来自不同时间，手工归属不可验证，显示缺组和截断情况，不保证跨组一致 |
 | [历史对比](rdb_analysis_zh.md) | 2 至 16 期总量趋势、首尾两期新增消失及增减排名、跨组移动 | 按 DB 和键名比较，逐键结果要求完整索引，无值内容比对，进程退出后索引消失 |
 | [备份归档](backup_zh.md) | 采集已有远端或目录 RDB，定时归档、下载，按需上传 S3 并读回，保存采集拓扑 | 默认关闭，不生成快照，不保证全局一致，不自动恢复，已完成的 S3 对象保留期由桶策略管理 |
-| Remote fetch | dashboard 从当前 product 内 codis-server 的固定 export 拉取已有 `dbfilename` 文件后建分析任务，export auth 取自 dashboard 本地持久化配置 | 只接受当前 product model 中精确匹配的 `server_addr`，不接受任意 URL、path、query 或跨 product server；不支持远端主动上传、tus、Range、断点续传或从 replication stream 抓 RDB |
-| RDB HTTP export | codis-server（Valkey 9.2.2）默认关闭；复用监听端口，只接受 `GET /codis/rdb/latest` 与 `X-Codis-RDB-Auth`，只导出 `VALKEY081` 文件头的最新 RDB | 只导出本机当前 `dbfilename` 的已有 RDB，不触发 `SAVE`/`BGSAVE`（需要新快照时由调用方先 `BGSAVE`）、不扫描其他 RDB；不支持客户端指定路径、Range、压缩、加密或独立端口；不替代网络隔离、TLS 与外层访问控制；`codis-rdb-export-enabled` 与 `codis-rdb-export-auth` 需重启生效 |
+| Remote fetch | dashboard 从当前 product 内 kibikv-server 的固定 export 拉取已有 `dbfilename` 文件后建分析任务，export auth 取自 dashboard 本地持久化配置 | 只接受当前 product model 中精确匹配的 `server_addr`，不接受任意 URL、path、query 或跨 product server；不支持远端主动上传、tus、Range、断点续传或从 replication stream 抓 RDB |
+| RDB HTTP export | kibikv-server（Valkey 9.2.2）默认关闭；复用监听端口，只接受 `GET /codis/rdb/latest` 与 `X-Codis-RDB-Auth`，只导出 `VALKEY081` 文件头的最新 RDB | 只导出本机当前 `dbfilename` 的已有 RDB，不触发 `SAVE`/`BGSAVE`（需要新快照时由调用方先 `BGSAVE`）、不扫描其他 RDB；不支持客户端指定路径、Range、压缩、加密或独立端口；不替代网络隔离、TLS 与外层访问控制；`codis-rdb-export-enabled` 与 `codis-rdb-export-auth` 需重启生效 |
 | 导出限速 | `codis-rdb-export-rate-limit` 可运行期调整，0 表示不限速 | 只限制成功响应 body 的写出，多个 export 连接共享同一预算，不承诺 per-client fairness 或并发连接上限；不影响普通 Redis 命令执行线程模型，也不限制普通 reply |
 
 ## PITR 与高可用
 
 | 能力 | 支持 | 明确不支持或限制 |
 | --- | --- | --- |
-| PITR / 数据闪回 | 默认关闭；对当前 product 内单台 codis-server（Valkey 9.2.2）做 AOF 时间点截断恢复，复用 `aof-timestamp-enabled` 与 `valkey-check-aof --truncate-to-timestamp`，不修改 Valkey C 源码 | 不做跨 group 全局一致性恢复、不做指定 key 子集恢复；不自动开启 AOF 或 `aof-timestamp-enabled`；不做 AOF 保留策略、轮转、备份管理或跨机文件操作；不编排 proxy 只读切换；不在业务协议路径暴露命令；job 不进 coordinator；精度为秒级 |
+| PITR / 数据闪回 | 默认关闭；对当前 product 内单台 kibikv-server（Valkey 9.2.2）做 AOF 时间点截断恢复，复用 `aof-timestamp-enabled` 与 `valkey-check-aof --truncate-to-timestamp`，不修改 Valkey C 源码 | 不做跨 group 全局一致性恢复、不做指定 key 子集恢复；不自动开启 AOF 或 `aof-timestamp-enabled`；不做 AOF 保留策略、轮转、备份管理或跨机文件操作；不编排 proxy 只读切换；不在业务协议路径暴露命令；job 不进 coordinator；精度为秒级 |
 | PITR 运行前提 | Dashboard 与主库同机、共享 PID 命名空间，AOF 目录可读写。外部进程管理器负责拉起主库 | 配有 Sentinel、存在冲突操作或无法证明停机时拒绝执行。维护状态持续到显式 Remove，见 [恢复流程](pitr_flashback_zh.md) |
-| HA | `codis-ha` 定向复探，按正确上游、断链时间和同一复制历史中的偏移量选择候选。已启用 Sentinel 时由 Sentinel 负责选举 | 不自动移除 Proxy、副本或关闭故障实例。异步复制仍可能丢失尚未复制的写入，需要外部隔离旧主并核对数据 |
+| HA | `kibikv-ha` 定向复探，按正确上游、断链时间和同一复制历史中的偏移量选择候选。已启用 Sentinel 时由 Sentinel 负责选举 | 不自动移除 Proxy、副本或关闭故障实例。异步复制仍可能丢失尚未复制的写入，需要外部隔离旧主并核对数据 |
 
 ## 构建与发布
 
 | 能力 | 支持 | 明确不支持或限制 |
 | --- | --- | --- |
-| 默认构建 | `make` / `make build-all` 产出当前机器可运行的根 `bin/` 产物；`codis-server` 只内嵌 Valkey 9.2.2 并启用 `codis-enabled yes` | 不承诺 Linux 性能基线、fork/RDB、复制、部署包装与最终生产切换结论；不承诺跨大版本 RDB/AOF 兼容；Codis 模式不支持 forkless BGSAVE |
-| 平台矩阵 | 发布入口按 `darwin/arm64`、`linux/amd64`、`linux/arm64` 等目标生成独立目录，每个目录是一个平台的完整产物集合 | 不保证在任意 host 上交叉构建任意 target，完整产物仍依赖目标平台环境或配置好的 C/cgo toolchain；不是纯 Go cross build，proxy 与 Codis Server 仍含 C/cgo 边界 |
+| 默认构建 | `make` / `make build-all` 产出当前机器可运行的根 `bin/` 产物；`kibikv-server` 只内嵌 Valkey 9.2.2 并启用 `codis-enabled yes` | 不承诺 Linux 性能基线、fork/RDB、复制、部署包装与最终生产切换结论；不承诺跨大版本 RDB/AOF 兼容；透明分片模式不支持 forkless BGSAVE |
+| 平台矩阵 | 发布入口按 `darwin/arm64`、`linux/amd64`、`linux/arm64` 等目标生成独立目录，每个目录是一个平台的完整产物集合 | 不保证在任意 host 上交叉构建任意 target，完整产物仍依赖目标平台环境或配置好的 C/cgo toolchain；不是纯 Go cross build，proxy 与 KibiKV Server 仍含 C/cgo 边界 |
 | 构建边界 | 构建前检查目标平台与必要工具链，条件不满足直接报错 | 不改变运行期协议、proxy 路由、dashboard 行为或 Valkey 数据格式；不负责 CI 发布流水线、release 包上传或生产部署编排 |
 
 ## 内嵌引擎与验证状态
@@ -154,7 +154,7 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | --- | --- |
 | 引擎 | Valkey 9.2.2（`extern/valkey-9.2.1/`）：`server_name=valkey`、`valkey_version=9.2.2`，`redis_version` 恒为兼容标识 7.2.4，RDB 文件头 `VALKEY081` |
 | 验证状态 | 9.2.2 待复验。9.2.1 **2026-12-04 已在 ENV-03 完成 Linux 真机 A0–A8 功能与集成验证**（详见 [valkey9_codis_server_zh.md](validation/valkey9_codis_server_zh.md) 与 [真机验证索引](validation/README.md)）；A6 30 分钟长稳压测与性能基线按要求延后 |
-| 已知缺口 | 异步迁移的 RedisShake 侧 sentinel / cluster 读取器、`PreferReplica` 与 diskless EOF 帧未验证；14 条 Valkey 命令已补两条迁移路径单测，扩展后的 A7 待 Linux 复验；Codis 模式不支持 forkless BGSAVE；Path Hash 的字段级 RDB 分析推迟到 P4 |
+| 已知缺口 | 异步迁移的 RedisShake 侧 sentinel / cluster 读取器、`PreferReplica` 与 diskless EOF 帧未验证；14 条 Valkey 命令已补两条迁移路径单测，扩展后的 A7 待 Linux 复验；透明分片模式不支持 forkless BGSAVE；Path Hash 的字段级 RDB 分析推迟到 P4 |
 | 旧引擎 | 内嵌 Redis 8 已停用，仓库已移除对应的源码、构建目标、配置和验证入口。离线 RDB 解析与外部数据迁移能力独立保留。 |
 
 ## 智能均衡
@@ -172,13 +172,13 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 ## 相关文档
 
 - [architecture_zh.md](architecture_zh.md)：组件职责、状态归属与模块位置。
-- [codis_acl_zh.md](codis_acl_zh.md)：统一 ACL、多账号认证与 db 绑定。
+- [kibikv_acl_zh.md](kibikv_acl_zh.md)：统一 ACL、多账号认证与 db 绑定。
 - [pitr_flashback_zh.md](pitr_flashback_zh.md)：PITR 状态机与安全边界。
 - [proxy_protocol_extensions_zh.md](proxy_protocol_extensions_zh.md)：proxy 的本地命令与协议扩展。
 - [proxy_hot_key_cache_zh.md](proxy_hot_key_cache_zh.md)、[proxy_qps_rate_limit_zh.md](proxy_qps_rate_limit_zh.md)、[proxy_session_auth_bruteforce_zh.md](proxy_session_auth_bruteforce_zh.md)：proxy 缓存、限流与防暴破配置。
 - [proxy_mirror_zh.md](proxy_mirror_zh.md)：命令镜像（Mirror）的配置、观测与运维须知；设计稿见 [proxy_mirror_design_zh.md](proxy_mirror_design_zh.md)。
 - [rdb_analysis_zh.md](rdb_analysis_zh.md)：RDB Analysis 使用方式与边界。
-- [valkey_codis_server_zh.md](valkey_codis_server_zh.md)：当前引擎（Valkey 9.2.2 Codis Server）的配置面、slot 模型与迁移命令。
+- [valkey_kibikv_server_zh.md](valkey_kibikv_server_zh.md)：当前引擎（Valkey 9.2.2 KibiKV Server）的配置面、slot 模型与迁移命令。
 - [redis8_codis_server_zh.md](redis8_codis_server_zh.md) 保留已停用的内嵌 Redis 8 扩展记录。
 - [build_and_release_zh.md](build_and_release_zh.md)：构建、平台矩阵与发布产物。
 - [etcd_3_7_release_notes_zh.md](etcd_3_7_release_notes_zh.md)：新线首个采用 etcd 3.7 的版本说明（版本分界、不兼容变更、未适配项）。
