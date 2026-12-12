@@ -289,7 +289,14 @@ test('data migration: scan job from a standalone Redis is listed with its termin
     await expect(row).toBeVisible({ timeout: 20 * 1000 });
     await expect(row).toContainText(name);
     await expect(row).toContainText('succeeded');
+    // “源端”属于可选列。先通过表头展开，再核对当前任务的真实源地址。
+    const source = row.locator('[data-key="sourceDisplay"]');
+    await expect(source).toHaveCount(0);
+    await container.getByRole('button', { name: '更多列', exact: true }).click();
+    await expect(source).toBeVisible();
+    await expect(source).toHaveText('单机 Redis · ' + server.addr);
     await expect(row).toContainText(server.addr);
+    await expect(row.locator('[data-key="modeDisplay"]')).toHaveText('SCAN 全量');
 
     expect(await removeJob(request, jobId), 'the job record should be removable').toBe(true);
     await expect.poll(async () => {
