@@ -8,6 +8,7 @@ import (
 	stderrors "errors"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -82,6 +83,8 @@ history_max_bytes = "256mb"
 tasks_enabled = false
 tasks_directory = "data/tasks"
 tasks_parallel = 2
+# 仅受控部署启用，指向本机管理员维护的 JSON 发布清单。需要任务中心及控制台分权。
+proxy_rollout_file = ""
 
 # 可独立启用本地告警，复用 history_period 采集周期。
 alerts_enabled = false
@@ -176,6 +179,7 @@ type Config struct {
 	TasksEnabled          bool              `toml:"tasks_enabled" json:"tasks_enabled"`
 	TasksDirectory        string            `toml:"tasks_directory" json:"tasks_directory"`
 	TasksParallel         int               `toml:"tasks_parallel" json:"tasks_parallel"`
+	ProxyRolloutFile      string            `toml:"proxy_rollout_file" json:"-"`
 	AlertsEnabled         bool              `toml:"alerts_enabled" json:"alerts_enabled"`
 	AlertDirectory        string            `toml:"alert_directory" json:"alert_directory"`
 	AlertChannels         []alert.Channel   `toml:"alert_channels" json:"-"`
@@ -355,6 +359,9 @@ func (c *Config) Validate() error {
 	}
 	if c.AdminAddr == "" {
 		return errors.New("invalid admin_addr")
+	}
+	if c.ProxyRolloutFile != "" && (!c.TasksEnabled || c.ConsoleGatewayKeyFile == "" || !filepath.IsAbs(c.ProxyRolloutFile)) {
+		return errors.New("proxy_rollout_file requires an absolute path, tasks_enabled and console_gateway_key_file")
 	}
 	if c.TasksEnabled && (strings.TrimSpace(c.TasksDirectory) == "" || c.TasksParallel < 1 || c.TasksParallel > 8) {
 		return errors.New("tasks require a directory and parallelism between 1 and 8")

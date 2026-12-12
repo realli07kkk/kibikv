@@ -19,6 +19,10 @@ Codis 的目标是让业务像用单机 Redis 一样使用可扩缩容的 Redis 
 | Valkey 9.2 ↔ Valkey 9.2 | `SLOTSMGRTSLOT`/`SLOTSMGRTONE`/`SLOTSMGRTTAGSLOT`/`SLOTSMGRTTAGONE`、`-ASYNC` 系列，以及 `SLOTSRESTORE`/`SLOTSRESTORE-ASYNC` fragment restore | 同步与异步协议只在同一大版本内互通，不能跨版本假设可用 |
 | 跨大版本 | 不提供兼容性承诺 | 只保证 Valkey 9.2 ↔ Valkey 9.2；不做与 Redis 8 的 fragment / RDB / DUMP 兼容（RDB v81 `VALKEY` 与 v13 `REDIS` 互拒），也不要依赖旧版本二进制或数据文件回滚 |
 
+## Proxy 滚动升级
+
+[任务中心](tasks_zh.md)可按本机清单逐台编排升级。默认关闭，需已接入排空的 Proxy、控制台分权、可用的其他节点以及部署方提供的入口与制品管理程序。不会强制断开客户端或自动回滚，结果不明时停在当前节点。
+
 ## 跨集群数据迁移
 
 | 能力 | 支持 | 限制 |

@@ -35,6 +35,9 @@ func (r *clientSessionRegistry) register(s *Session, maxClients int) error {
 	ip := clientIP(s)
 	r.Lock()
 	defer r.Unlock()
+	if s.owner != nil && s.owner.sessions.drain.active(time.Now()) {
+		return errProxyDraining
+	}
 	if len(r.sessions) >= maxClients {
 		return ErrTooManySessions
 	}

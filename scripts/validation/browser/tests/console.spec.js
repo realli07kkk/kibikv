@@ -1379,3 +1379,30 @@ test('迁移重连选项限定拓扑，完成报告区分运行进度和切换�
   await page.locator('#migration-mode').selectOption({index:1});
   await expect(opt).toHaveCount(0);
 });
+
+test('任务中心滚动升级按勾选顺序绑定清单且不提供重试',async({page})=>{
+  await page.goto(mock+'tasks');
+  const p=page.locator('tasks-page');
+  await p.getByText('创建任务').click();
+  await p.getByLabel('选择操作').selectOption({label:'Proxy 滚动升级'});
+  await expect(p.getByText('预览任务')).toBeDisabled();
+  await expect(p.getByLabel('失败重试次数')).toHaveCount(0);
+  await p.getByText('检查升级条件').click();
+  const rows=p.getByRole('table',{name:'逐台升级顺序'}).locator('tbody tr');
+  await rows.nth(1).getByRole('checkbox').check();
+  await rows.first().getByRole('checkbox').check();
+  await expect(rows.nth(1).locator('td').first()).toHaveText('1');
+  await expect(rows.first().locator('td').first()).toHaveText('2');
+  await p.getByText('预览任务').click();
+  const dialog=page.getByRole('alertdialog');
+  const text=await dialog.innerText();
+  const first=await rows.first().locator('td').nth(1).innerText();
+  const second=await rows.nth(1).locator('td').nth(1).innerText();
+  expect(text).toContain(first);
+  expect(text).toContain(second);
+  expect(text.indexOf(second)).toBeLessThan(text.indexOf(first));
+  await expect(dialog).toContainText('SHA-256 '+'9'.repeat(64));
+  await dialog.getByText('确认操作').click();
+  await expect(p.getByRole('table',{name:'调度任务'})).toContainText('Proxy 滚动升级');
+  await expect(p).toContainText('共 2 台');
+});

@@ -18,6 +18,7 @@ import (
 
 // 启动标识与 Proxy token 分开。即使重用地址和 ID，旧页面也不能选中新进程的连接。
 type sessionMonitor struct {
+	drain               drainLease // 与连接注册共用 clientSessions 锁。
 	closedIn, closedOut int64
 	access              *accessPolicy
 	limits              *connectionPolicy

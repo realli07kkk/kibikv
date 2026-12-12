@@ -48,6 +48,8 @@ history_max_bytes = "256mb"
 tasks_enabled = false
 tasks_directory = "data/tasks"
 tasks_parallel = 2
+# 仅受控部署启用，指向本机管理员维护的 JSON 发布清单。需要任务中心及控制台分权。
+proxy_rollout_file = ""
 
 # 可独立启用本地告警，复用 history_period 采集周期。
 alerts_enabled = false

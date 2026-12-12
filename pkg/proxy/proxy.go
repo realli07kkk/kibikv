@@ -51,6 +51,7 @@ type Proxy struct {
 	closeDone chan struct{}
 	releases  []func()
 
+	artifactSHA    string
 	config         *Config
 	router         *Router
 	ignore         []byte
@@ -117,6 +118,13 @@ func New(config *Config, opts ...Option) (*Proxy, error) {
 	}
 
 	s := &Proxy{}
+	if config.ProxyRolloutEnabled {
+		digest, err := executableSHA()
+		if err != nil {
+			return nil, err
+		}
+		s.artifactSHA = digest
+	}
 	s.config = config
 	for _, opt := range opts {
 		if opt != nil {

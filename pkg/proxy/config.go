@@ -95,6 +95,9 @@ proxy_addr = "0.0.0.0:19000"
 proxy_engine = "legacy"
 proxy_engine_experimental = false
 
+# 允许受控滚动升级临时拒绝新连接。默认不启用，既有会话不强制断开。
+proxy_rollout_enabled = false
+
 # Enable limited CLUSTER NODES compatibility for cluster-mode SDK bootstrap.
 # Allowed values: "disabled", "self", "all".
 cluster_nodes_compat = "disabled"
@@ -286,6 +289,7 @@ type Config struct {
 	// Validate unless this is true, so the engine cannot be enabled by
 	// accident or by copying a config that only flips one field.
 	ProxyEngineExperimental bool `toml:"proxy_engine_experimental" json:"proxy_engine_experimental"`
+	ProxyRolloutEnabled     bool `toml:"proxy_rollout_enabled" json:"proxy_rollout_enabled"`
 
 	HostProxy string `toml:"-" json:"-"`
 	HostAdmin string `toml:"-" json:"-"`

@@ -29,6 +29,7 @@ const (
 	Balance = "rebalance-preview"
 	Probe   = "proxy-probe"
 	Publish = "policy-sync"
+	Rollout = "proxy-rollout"
 
 	maxJobs     = 256
 	maxLog      = 48
@@ -43,6 +44,7 @@ type Spec struct {
 	Policy   string   `json:"policy,omitempty"`
 	Revision int64    `json:"revision,omitempty"`
 	Digest   string   `json:"digest,omitempty"`
+	Plan     string   `json:"plan_digest,omitempty"`
 }
 type Change struct {
 	Action  string `json:"action"`
@@ -100,6 +102,9 @@ var targetRE = regexp.MustCompile("^[a-zA-Z0-9_.:-]{1,96}$")
 var digestRE = regexp.MustCompile("^[a-f0-9]{64}$")
 
 func (s Spec) valid() bool {
+	if s.Kind != Rollout && s.Plan != "" {
+		return false
+	}
 	if s.Retries < 0 || s.Retries > 3 || s.At < 0 || len(s.Targets) > 128 {
 		return false
 	}
@@ -117,6 +122,8 @@ func (s Spec) valid() bool {
 		if len(s.Targets) == 0 {
 			return false
 		}
+	case Rollout:
+		return s.Retries == 0 && len(s.Targets) > 0 && len(s.Targets) <= 8 && digestRE.MatchString(s.Plan) && digestRE.MatchString(s.Digest) && s.Policy == "" && s.Revision == 0
 	case Publish:
 		return s.Retries == 0 && len(s.Targets) > 0 && targetRE.MatchString(s.Policy) && s.Revision > 0 && digestRE.MatchString(s.Digest)
 	default:
@@ -250,7 +257,7 @@ func (q *Queue) Apply(c Change, user string, now int64) error {
 		}
 		t.note(now, user+" 请求取消")
 	case "retry":
-		if t.State != Failed || t.Attempt >= maxAttempts {
+		if t.Kind == Rollout || t.State != Failed || t.Attempt >= maxAttempts {
 			return fmt.Errorf("cannot retry")
 		}
 		t.State = Queued
@@ -279,11 +286,15 @@ func (q *Queue) Apply(c Change, user string, now int64) error {
 func (q *Queue) conflict(t Task) bool {
 	for _, a := range q.data.Tasks {
 		if a.State == Review {
-			if a.Kind != Publish || t.Kind != Publish {
+			if (a.Kind != Publish && a.Kind != Rollout) || (t.Kind != Publish && t.Kind != Rollout) {
 				continue
 			}
 		} else if a.State != Running && a.State != Canceling {
 			continue
+		}
+		// 同一产品最多一批升级。串行执行，防止两个独立批次同时耗尽可用节点。
+		if a.Kind == Rollout && t.Kind == Rollout {
+			return true
 		}
 		if len(a.Targets) == 0 && a.Kind == t.Kind {
 			return true
@@ -327,7 +338,11 @@ func (q *Queue) Tick(now int64) {
 		if q.replace(t) != nil {
 			return
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		timeout := 5 * time.Minute
+		if t.Kind == Rollout {
+			timeout = 2 * time.Hour
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		q.cancels[t.ID] = cancel
 		q.wg.Go(func() { q.execute(ctx, t) })
 		if len(q.cancels) >= q.limit {
@@ -345,6 +360,13 @@ func (q *Queue) progress(id string, p int, msg string) {
 	}
 	t.Progress = max(t.Progress, min(99, p))
 	t.note(time.Now().Unix(), msg)
+	// 升级在每个外部动作前留下持久记录。存储失败立刻取消，执行器须在调用前再检查上下文。
+	if t.Kind == Rollout {
+		if q.replace(t) != nil {
+			q.cancels[id]()
+		}
+		return
+	}
 	// 进度供实时轮询，终态一次性落盘，避免每个目标触发 fsync。
 	q.data.Tasks[id] = t
 }

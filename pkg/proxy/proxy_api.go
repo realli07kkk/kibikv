@@ -50,6 +50,8 @@ func newApiServer(p *Proxy) http.Handler {
 	r.Get("/api/proxy/audit/{xauth}", api.Audit)
 	r.Put("/api/proxy/audit/{xauth}", api.Audit)
 	r.Get("/api/proxy/xping/{xauth}", api.XPing)
+	r.Get("/api/proxy/rollout/{xauth}", api.Rollout)
+	r.Put("/api/proxy/rollout/{xauth}", api.Rollout)
 	r.Get("/api/proxy/stats/{xauth}", api.Stats)
 	r.Get("/api/proxy/stats/{xauth}/{flags}", api.Stats)
 	r.Get("/api/proxy/slots/{xauth}", api.Slots)

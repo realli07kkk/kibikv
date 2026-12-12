@@ -20,6 +20,7 @@ type taskTarget struct {
 	Address string `json:"address"`
 }
 type taskView struct {
+	Rollout bool `json:"rollout,omitempty"`
 	ops.Snapshot
 	Proxies  []taskTarget                   `json:"proxies"`
 	Policies map[string]proxy.PolicyVersion `json:"policies"`
@@ -55,6 +56,8 @@ func (s *Topom) runTask(ctx stdcontext.Context, x ops.Spec, report ops.Report) o
 		return failed
 	}
 	switch x.Kind {
+	case ops.Rollout:
+		return s.runRollout(ctx, x, report)
 	case ops.Health:
 		v, e := s.healthReport(time.Now())
 		if e != nil {
@@ -154,6 +157,13 @@ func (a *apiServer) Tasks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if change.Spec != nil {
+			if change.Spec.Kind == ops.Rollout {
+				plan, e := s.rolloutPreview(r.Context())
+				if e != nil || !plan.accepts(*change.Spec) {
+					a.writeError(w, fmt.Errorf("rollout preview expired or capacity insufficient"))
+					return
+				}
+			}
 			if err = checkTaskSpec(snap, *change.Spec); err != nil {
 				a.writeError(w, err)
 				return
@@ -164,7 +174,7 @@ func (a *apiServer) Tasks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	v := taskView{Snapshot: q.Snapshot(), Policies: map[string]proxy.PolicyVersion{}}
+	v := taskView{Rollout: s.config.ProxyRolloutFile != "" && s.verifier != nil, Snapshot: q.Snapshot(), Policies: map[string]proxy.PolicyVersion{}}
 	for _, token := range slices.Sorted(maps.Keys(snap.proxy)) {
 		v.Proxies = append(v.Proxies, taskTarget{token, snap.proxy[token].ProxyAddr})
 	}

@@ -20,12 +20,35 @@ dashboard.component('tasksPage',{
         <loading-skeleton ng-if="$ctrl.busy && !$ctrl.view"></loading-skeleton>
         <form name="edit" class="card diag-stack" ng-if="$ctrl.draft" ng-submit="edit.$valid && $ctrl.submit()">
             <div class="diag-controls">
-                <label class="form-label">选择操作<select class="form-control" aria-label="选择操作" ng-model="$ctrl.draft.kind" ng-options="k as v for (k,v) in $ctrl.kinds"></select></label>
+                <label class="form-label">选择操作<select class="form-control" aria-label="选择操作" ng-model="$ctrl.draft.kind" ng-change="$ctrl.resetPlan()" ng-options="k as v for (k,v) in $ctrl.availableKinds"></select></label>
                 <label class="form-label">执行时间（本地，留空立即）<input class="form-control" type="datetime-local" ng-model="$ctrl.at"></label>
-                <label class="form-label" ng-if="$ctrl.draft.kind!=='policy-sync'">失败重试次数<input class="form-control" type="number" required min="0" max="3" ng-model="$ctrl.draft.retries"></label>
+                <label class="form-label" ng-if="$ctrl.draft.kind!=='policy-sync' && !$ctrl.upgrade()">失败重试次数<input class="form-control" type="number" required min="0" max="3" ng-model="$ctrl.draft.retries"></label>
                 <label class="form-label" ng-if="$ctrl.draft.kind==='policy-sync'">待补发版本<select class="form-control" required aria-label="待补发版本" ng-model="$ctrl.policy"
                     ng-options="k as (k+' #'+v.revision) for (k,v) in $ctrl.view.policies"><option value="">请选择现有版本</option></select></label>
             </div>
+            <section class="diag-stack" ng-if="$ctrl.upgrade()" aria-label="滚动升级预检">
+                <div class="diag-controls">
+                    <button class="button button-secondary" type="button" ng-disabled="$ctrl.busy" ng-click="$ctrl.preview()">检查升级条件</button>
+                    <span>仅允许本机清单指定的构建。按勾选顺序逐台升级，建议先选一台观察。</span>
+                </div>
+                <div ng-if="$ctrl.plan" class="diag-stack">
+                    <div>目标 SHA-256 <code style="overflow-wrap:anywhere">{{$ctrl.plan.digest}}</code></div>
+                    <p>已确认 {{$ctrl.plan.available}} 台，升级时至少保留 {{$ctrl.plan.min_online}} 台。单台排空 {{$ctrl.plan.drain_seconds}} 秒，验证 {{$ctrl.plan.verify_seconds}} 秒，观察 {{$ctrl.plan.soak_seconds}} 秒。</p>
+                    <p ng-if="$ctrl.plan.available<=$ctrl.plan.min_online" role="alert">当前可用节点不足，无法逐台摘流。</p>
+                    <div class="diag-scroll">
+                        <table class="diag-table" aria-label="逐台升级顺序">
+                            <thead><tr><th>顺序</th><th>Proxy</th><th>状态</th><th>版本 / SHA-256 前缀</th><th>会话</th><th>在途请求</th></tr></thead>
+                            <tbody><tr ng-repeat="n in $ctrl.plan.nodes track by n.token">
+                                <td><input type="checkbox" aria-label="选择升级 {{n.address}}" ng-model="$ctrl.chosen[n.token]"
+                                    ng-change="$ctrl.toggle(n)" ng-disabled="$ctrl.blocked(n)"> {{$ctrl.chosen[n.token] ? $ctrl.order.indexOf(n.token)+1 : ''}}</td>
+                                <td>{{n.address}}</td><td>{{n.status==='ready' && n.artifact===$ctrl.plan.digest?'已是目标构建':$ctrl.reasons[n.status]||n.status}}</td>
+                                <td>{{n.version||'—'}} <code title="{{n.artifact}}">{{n.artifact.slice(0,12)}}</code></td><td>{{n.clients}}</td><td>{{n.in_flight}}</td>
+                            </tr></tbody>
+                        </table>
+                    </div>
+                    <p class="inline-alert inline-alert--warning">部署程序负责摘流、安装和恢复入口。已有会话需自行退出。取消或失败后请核对正在处理的节点，不会自动回滚。</p>
+                </div>
+            </section>
             <div class="diag-controls" ng-if="$ctrl.batch()">
                 <label ng-repeat="p in $ctrl.view.proxies"><input type="checkbox" ng-model="$ctrl.chosen[p.token]"> {{p.address}}</label>
                 <span ng-if="!$ctrl.view.proxies.length">暂无可用 Proxy</span>
@@ -33,7 +56,7 @@ dashboard.component('tasksPage',{
             <p ng-if="$ctrl.draft.kind==='policy-sync'">逐台发送已发布版本。节点或版本发生变化时停止，结果不明确时需人工核对。</p>
             <div class="diag-controls">
                 <button type="button" class="button button-secondary" ng-disabled="$ctrl.busy" ng-click="$ctrl.draft=null">放弃</button>
-                <button class="button button-primary" ng-disabled="$ctrl.busy || edit.$invalid">预览任务</button>
+                <button class="button button-primary" ng-disabled="$ctrl.busy || edit.$invalid || ($ctrl.upgrade() && !$ctrl.order.length)">预览任务</button>
             </div>
         </form>
         <section class="card diag-stack" ng-if="$ctrl.view.tasks">
@@ -47,7 +70,7 @@ dashboard.component('tasksPage',{
                         <td>{{$ctrl.kinds[t.kind]}} {{t.policy}}<br><code>{{t.id}}</code></td><td>{{t.user}}</td><td>{{t.due*1000 | date:'yyyy-MM-dd HH:mm:ss'}}</td>
                         <td>{{$ctrl.states[t.state]}}</td><td>{{t.progress}}% · {{t.attempt}} 次</td>
                         <td><button class="button button-secondary" ng-click="$ctrl.show=t.id">日志</button>
-                            <button ng-if="$ctrl.admin && $ctrl.actions[t.state] && (t.state!=='failed'||t.attempt<8)" class="button button-secondary" ng-disabled="$ctrl.busy||$ctrl.draft" ng-click="$ctrl.change(t)">{{$ctrl.actions[t.state][1]}}</button></td>
+                            <button ng-if="$ctrl.admin && $ctrl.actions[t.state] && (t.state!=='failed'||(t.attempt<8 && t.kind!=='proxy-rollout'))" class="button button-secondary" ng-disabled="$ctrl.busy||$ctrl.draft" ng-click="$ctrl.change(t)">{{$ctrl.actions[t.state][1]}}</button></td>
                     </tr></tbody>
                 </table>
                 <p ng-if="!($ctrl.view.tasks|filter:$ctrl.match).length">没有匹配的任务</p>
@@ -55,6 +78,7 @@ dashboard.component('tasksPage',{
             <div ng-repeat="t in $ctrl.view.tasks | filter:$ctrl.selected track by t.id"><div>
                 <h3>执行日志 · {{t.id}}</h3>
                 <p ng-if="t.state==='review'">执行结果待核对。先检查目标节点和已生效版本，归档不会再次执行。</p>
+                <p ng-if="t.kind==='proxy-rollout'">目标 SHA-256 <code style="overflow-wrap:anywhere">{{t.digest}}</code> · 共 {{t.targets.length}} 台</p>
                 <p ng-if="t.revision">{{t.policy}} #{{t.revision}} · {{t.digest}}</p>
                 <p ng-repeat="row in t.log track by $index">{{row.at*1000 | date:'MM-dd HH:mm:ss'}}　{{row.message}}</p>
             </div></div>
@@ -73,7 +97,7 @@ dashboard.component('tasksPage',{
     controller:['Api','Confirm','$interval','$scope',function(Api,Confirm,$interval,scope){
         const c=this, path='/api/topom/tasks/{xauth}';
         let epoch=0;
-        c.kinds={health:'健康诊断','rebalance-preview':'均衡预览','proxy-probe':'Proxy 批量探测','policy-sync':'配置补发'};
+        c.kinds={health:'健康诊断','rebalance-preview':'均衡预览','proxy-probe':'Proxy 批量探测','policy-sync':'配置补发','proxy-rollout':'Proxy 滚动升级'};
         c.sources={backup:'备份归档',rdb:'RDB 分析',migration:'数据迁移',pitr:'PITR',slots:'Slot 迁移',rebalance:'均衡提交'};
         c.states={queued:'已排队',running:'运行中',canceling:'正在取消',canceled:'已取消',failed:'失败',succeeded:'成功',review:'待核对',closed:'已归档'};
         c.actions={queued:['cancel','取消任务'],running:['cancel','取消任务'],failed:['retry','重试'],review:['ack','已核对并归档']};
@@ -85,6 +109,8 @@ dashboard.component('tasksPage',{
             return Api.request(body?'PUT':'GET',c.product,path,body).then(v=>{
                 if(id!==epoch)return;
                 c.view=v;
+                c.availableKinds={...c.kinds};
+                if(!v.rollout)delete c.availableKinds['proxy-rollout'];
                 c.draft=null;
                 c.active=v.tasks?.filter(t=>['queued','running','canceling'].includes(t.state)).length||0;
                 c.review=v.tasks?.filter(t=>t.state==='review').length||0;
@@ -92,9 +118,26 @@ dashboard.component('tasksPage',{
             }).catch(e=>{if(id===epoch)c.error=Api.errorMessage(e)+'。请刷新并核对任务记录。';})
                 .finally(()=>{if(id===epoch)c.busy=false;});
         };
+        c.upgrade=()=>c.draft?.kind==='proxy-rollout';
+        c.resetPlan=()=>{epoch++;c.chosen={};c.order=[];c.plan=null;c.busy=false;c.error='';};
+        c.reasons={ready:'可升级',offline:'未就绪',unknown:'旧版或探测失败',draining:'正在排空',disabled:'未启用升级',
+            routes:'路由不匹配',acl:'ACL 不一致',policy:'策略不一致',qps:'限流版本不一致',tls:'证书过期'};
+        c.preview=()=>{
+            c.resetPlan();
+            const id=epoch;c.busy=true;
+            return Api.request('GET',c.product,'/api/topom/tasks/rollout/{xauth}').then(v=>{
+                if(id===epoch)c.plan=v;
+            }).catch(e=>{if(id===epoch)c.error=Api.errorMessage(e);}).finally(()=>{if(id===epoch)c.busy=false;});
+        };
+        c.blocked=n=>c.busy||n.status!=='ready'||n.artifact===c.plan.digest||c.plan.available<=c.plan.min_online||
+            (c.order.length>=8&&!c.chosen[n.token]);
+        c.toggle=n=>{
+            c.order=c.order.filter(t=>t!==n.token);
+            if(c.chosen[n.token])c.order.push(n.token);
+        };
         c.batch=()=>['policy-sync','proxy-probe'].includes(c.draft?.kind);
         c.create=()=>{
-            c.at=c.policy=null;c.chosen={};
+            c.at=c.policy=null;c.resetPlan();
             c.id=Array.from(crypto.getRandomValues(new Uint32Array(3)),n=>n.toString(16).padStart(8,'0')).join('');
             c.draft={kind:'health',retries:0};
         };
@@ -106,6 +149,14 @@ dashboard.component('tasksPage',{
         c.submit=()=>{
             const spec={...c.draft,at:c.at?Math.floor(+c.at/1000):0};
             if(spec.at && (spec.at*1000<=Date.now()||spec.at*1000>Date.now()+30*86400000)){c.error='执行时间需在未来 30 天内。';return;}
+            if(c.upgrade()){
+                if(!c.order.length||c.order.length>8||!c.plan)return;
+                Object.assign(spec,{targets:[...c.order],digest:c.plan.digest,plan_digest:c.plan.plan_digest,retries:0});
+                const list=c.order.map((t,i)=>(i+1)+' · '+c.plan.nodes.find(n=>n.token===t).address);
+                list.push('SHA-256 '+spec.digest);
+                return c.confirm({id:c.id,action:'create',spec},'按序滚动升级 Proxy',
+                    (c.at?c.at.toLocaleString():'立即排队')+' · 逐台摘流并替换进程，至少保留 '+c.plan.min_online+' 台。异常时停止并人工核对。',list);
+            }
             const selected=(c.view.proxies||[]).filter(p=>c.chosen[p.token]);
             if(c.batch()){
                 spec.targets=selected.map(p=>p.token);

@@ -910,7 +910,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                 t.state={retry:'queued',ack:'closed',cancel:'canceled'}[body.action];t.version++;
             }
         }
-        return {tasks,status:'ready',limit:2,policies:{parameters:{revision:1,digest:'e'.repeat(64)}},
+        return {tasks,rollout:true,status:'ready',limit:2,policies:{parameters:{revision:1,digest:'e'.repeat(64)}},
             proxies:state.proxies.map(p=>({token:p.token,address:p.proxy_addr})),
             observed:[{kind:'rdb',id:'analysis-demo',state:'running',progress:48,updated:now,detail:'已读取 362 个对象'}]};
     }
@@ -2379,6 +2379,10 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                 return [x.token,{allowed:rule?.mode!=='enforce' || !deny,rule:rule?.id,fallback,would_deny:rule?.mode==='observe' && deny}];
             }))],
             ['GET','/api/topom/tasks/{xauth}',()=>mockTasks(state)],
+            ['GET','/api/topom/tasks/rollout/{xauth}',()=>({plan_digest:'b'.repeat(64),digest:'9'.repeat(64),
+                min_online:1,available:state.proxies.length,drain_seconds:60,verify_seconds:60,soak_seconds:30,
+                nodes:state.proxies.map((p,i)=>({token:p.token,address:p.proxy_addr,version:'demo',artifact:'e'.repeat(64),
+                    clients:32+i,in_flight:i,status:'ready'}))})],
             ['PUT','/api/topom/tasks/{xauth}',(p,body)=>mockTasks(state,body)],
             ['GET','/api/topom/parameters/{xauth}',()=>mockParameters(state)],
             ['PUT','/api/topom/parameters/{xauth}',(p,body)=>mockParameters(state,body)],
