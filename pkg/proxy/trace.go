@@ -109,9 +109,16 @@ type traceRecorder struct {
 	pending atomic.Int64
 	mu      sync.Mutex
 	timer   *time.Timer
+	window  atomic.Pointer[traceWindow]
+}
+
+// 快照只读原子发布的不可变记录，不与客户端的写回路径争锁。
+// 在途样本只引用 run。替换批次后无需等旧请求完成即可回收旧环。
+type traceWindow struct {
 	run     *traceRun
-	records []TraceRecord
-	count   uint64
+	writer  sync.Mutex
+	count   atomic.Uint64
+	records [MaxTraceRecords]atomic.Pointer[TraceRecord]
 }
 type traceProbe struct {
 	start    time.Time
@@ -126,9 +133,7 @@ func (d *traceRecorder) reset() {
 		d.timer.Stop()
 		d.timer = nil
 	}
-	d.run = nil
-	d.count = 0
-	d.records = nil
+	d.window.Store(nil)
 }
 func (d *traceRecorder) clear() { d.mu.Lock(); d.reset(); d.mu.Unlock() }
 func (d *Router) configureTrace(p TraceCapture, now time.Time) error {
@@ -139,7 +144,7 @@ func (d *Router) configureTrace(p TraceCapture, now time.Time) error {
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
 	if p.Operation == "stop" {
-		if p.CaptureID != "" && rec.run != nil && p.CaptureID != rec.run.id {
+		if w := rec.window.Load(); p.CaptureID != "" && w != nil && p.CaptureID != w.run.id {
 			return fmt.Errorf("trace has changed")
 		}
 		rec.reset()
@@ -160,13 +165,13 @@ func (d *Router) configureTrace(p TraceCapture, now time.Time) error {
 	period := time.Duration(p.Seconds) * time.Second
 	run := &traceRun{id: TrafficFingerprint(salt, nil), policy: p.TrafficPolicy, start: now, end: now.Add(period), topo: d.topoVersion.Load(),
 		minUS: p.MinUS, minOutput: p.MinOutput, errorsOnly: p.ErrorsOnly}
-	rec.run = run
+	rec.window.Store(&traceWindow{run: run})
 	filter := &traceFilter{run: run, matcher: matcher, salt: salt, clientID: p.ClientID, minInput: p.MinInput}
 	rec.filter.Store(filter)
 	rec.timer = time.AfterFunc(period, func() {
 		rec.mu.Lock()
 		defer rec.mu.Unlock()
-		if rec.run == run {
+		if w := rec.window.Load(); w != nil && w.run == run {
 			rec.filter.Store(nil)
 			rec.timer = nil
 		}
@@ -174,19 +179,24 @@ func (d *Router) configureTrace(p TraceCapture, now time.Time) error {
 	return nil
 }
 func (d *Router) traceSnapshot(now time.Time) TraceSnapshot {
-	rec := &d.trace
-	rec.mu.Lock()
-	defer rec.mu.Unlock()
-	run := rec.run
-	if run == nil {
+	w := d.trace.window.Load()
+	if w == nil {
 		return TraceSnapshot{}
 	}
-	n := uint64(len(rec.records))
+	run := w.run
+	count := w.count.Load()
+	n := min(uint64(MaxTraceRecords), count)
 	v := TraceSnapshot{TrafficPolicy: run.policy, CaptureID: run.id, StartedAt: run.start.UnixMilli(), ExpiresAt: run.end.UnixMilli(),
-		Active: now.Before(run.end), TopologyChanged: run.topo != d.topoVersion.Load(), Selected: run.selected.Load(), Accepted: rec.count, Dropped: run.dropped.Load(), Overwritten: rec.count - n}
-	v.Records = make([]TraceRecord, n)
+		Active: now.Before(run.end), TopologyChanged: run.topo != d.topoVersion.Load(), Selected: run.selected.Load(), Accepted: count, Dropped: run.dropped.Load(), Overwritten: count - n}
+	v.Records = make([]TraceRecord, 0, n)
 	for i := range n {
-		v.Records[i] = rec.records[(rec.count-1-i)%MaxTraceRecords]
+		seq := count - i
+		if p := w.records[(seq-1)%MaxTraceRecords].Load(); p != nil && p.Sequence == seq {
+			v.Records = append(v.Records, *p)
+		} else {
+			// 读取期间越过环尾，被较新的写入覆盖。不得返回两个相同序号。
+			v.Overwritten++
+		}
 	}
 	return v
 }
@@ -268,21 +278,18 @@ func (p *traceProbe) finish(event SlowRequest, start time.Time) {
 	if event.Total < run.minUS || p.record.Output < run.minOutput || run.errorsOnly && event.ErrorCode == "" {
 		return
 	}
-	// 快照读取和队列竞争时丢弃采样，避免阻塞会话写回。
-	if !d.mu.TryLock() {
+	w := d.window.Load()
+	if w == nil || w.run != run {
+		return
+	}
+	if !w.writer.TryLock() {
 		run.dropped.Add(1)
 		return
 	}
-	defer d.mu.Unlock()
-	if d.run != run {
-		return
-	}
+	defer w.writer.Unlock()
 	p.record.SlowRequest = event
-	d.count++
-	p.record.Sequence = d.count
-	if len(d.records) < MaxTraceRecords {
-		d.records = append(d.records, p.record)
-	} else {
-		d.records[(d.count-1)%MaxTraceRecords] = p.record
-	}
+	seq := w.count.Load() + 1
+	p.record.Sequence = seq
+	w.records[(seq-1)%MaxTraceRecords].Store(&p.record)
+	w.count.Store(seq)
 }

@@ -199,3 +199,46 @@ func BenchmarkTraceAdmission(b *testing.B) {
 		})
 	}
 }
+
+func TestTraceSnapshotDoesNotDropSamples(t *testing.T) {
+	d := NewRouter(newProxyConfig())
+	defer d.Close()
+	if err := d.configureTrace(tracePolicy(RequestMatch{Command: "GET"}), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 4096 {
+			r := &Request{OpStr: "GET", Multi: redisMultiBulk("GET", "key")}
+			d.allowRequest(&Session{}, r)
+			r.latency.readyResponse(r, redis.TypeString, RespOK, nil)
+			r.latency.trace.finish(time.Now(), false)
+		}
+	}()
+	for {
+		v := d.traceSnapshot(time.Now())
+		if v.Dropped != 0 {
+			t.Errorf("snapshot caused drops %d", v.Dropped)
+			<-done
+			return
+		}
+		for i, x := range v.Records {
+			if x.Sequence > v.Accepted || i > 0 && x.Sequence >= v.Records[i-1].Sequence {
+				t.Error("unordered snapshot")
+				<-done
+				return
+			}
+		}
+		select {
+		case <-done:
+			v = d.traceSnapshot(time.Now())
+			if v.Accepted != 4096 || v.Overwritten != 4096-MaxTraceRecords || v.Dropped != 0 {
+				t.Fatal(v.Accepted, v.Overwritten, v.Dropped)
+			}
+			return
+		default:
+			time.Sleep(10 * time.Microsecond)
+		}
+	}
+}
