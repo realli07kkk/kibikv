@@ -1109,7 +1109,7 @@ func (s *Session) forwardParentAsOneShard(r *Request, g *multiKeyGroup) {
 	r.aggFences = g.fences[1:]
 	r.SlotStripe = g.fences[0]
 	g.fences = nil
-	g.read.commit()
+	g.read.commit(r)
 	g.bc.PushBack(r)
 	r.mirrorRouted = true
 }

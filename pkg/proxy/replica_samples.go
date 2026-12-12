@@ -6,7 +6,6 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"sync/atomic"
 	"time"
 
 	"github.com/CodisLabs/codis/pkg/models"
@@ -33,12 +32,16 @@ type ReplicaSamples struct {
 	Nodes []ReplicaSample `json:"nodes"`
 }
 type ReplicaView struct {
+	Weight   int    `json:"weight_percent"`
+	Failures uint64 `json:"failures"`
 	ReplicaSample
 	Reads uint64 `json:"reads"`
 }
 type replicaCandidate struct {
 	ReplicaSample
-	reads *atomic.Uint64
+	health *replicaHealth
+	points [4]replicaPoint
+	salt   uint32
 }
 type replicaSet struct {
 	at, until, epoch int64
@@ -59,11 +62,16 @@ func (d *Router) replicaView() []ReplicaView {
 	rows := make([]ReplicaView, 0, len(v.nodes))
 	for _, a := range slices.Sorted(maps.Keys(v.nodes)) {
 		n := v.nodes[a]
-		row := ReplicaView{ReplicaSample: n.ReplicaSample, Reads: n.reads.Load()}
+		row := ReplicaView{ReplicaSample: n.ReplicaSample, Reads: n.health.reads.Load(), Weight: n.weight(nil), Failures: n.health.failures.Load()}
 		if v.topology != d.topoVersion.Load() {
 			row.State = "topology"
 		} else if now >= v.until || now < v.at-1000 || now >= n.Until && row.State == "ready" {
 			row.State = "stale"
+		}
+		if row.State != "ready" {
+			row.Weight = 0
+		} else if row.Weight == 0 {
+			row.State = "probation"
 		}
 		rows = append(rows, row)
 	}
@@ -86,6 +94,9 @@ func (s *Proxy) applyReplicaSamples(u ReplicaSamples) error {
 		return fmt.Errorf("read policy or topology changed")
 	}
 	old := p.samples.Load()
+	if old == nil {
+		old = p.previous
+	}
 	if old != nil && (old.epoch > u.Epoch || old.epoch == u.Epoch && old.at >= u.At) {
 		return fmt.Errorf("replica report out of order")
 	}
@@ -94,15 +105,10 @@ func (s *Proxy) applyReplicaSamples(u ReplicaSamples) error {
 		if v.Group < 1 || v.Group > models.MaxGroupId || v.Address == "" || v.Primary == "" || v.Primary == v.Address || next.nodes[v.Address] != nil || v.Lag < 0 || v.State == "ready" && (v.Identity == "" || v.Until > v.Sampled+30000 || v.Sampled > u.At+1000 || v.Until <= u.At) {
 			return fmt.Errorf("invalid replica sample")
 		}
-		n := &replicaCandidate{ReplicaSample: v, reads: new(atomic.Uint64)}
-		if old != nil {
-			if prev := old.nodes[v.Address]; prev != nil && prev.Group == v.Group && prev.Primary == v.Primary {
-				n.reads = prev.reads
-			}
-		}
-		next.nodes[v.Address] = n
+		next.nodes[v.Address] = newReplicaCandidate(v, old, next)
 	}
 	p.samples.Store(next)
+	p.previous = nil
 	return nil
 }
 func (a *apiServer) ReplicaSamples(w http.ResponseWriter, r *http.Request) {

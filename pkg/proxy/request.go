@@ -54,6 +54,7 @@ type Request struct {
 	SkipRedisErrorStats        bool
 	commandBlocked             bool
 	readRule                   *readRule
+	readHealth                 *replicaHealth
 	stickPrimary               bool
 
 	// mirrorRouted is set by the router once the request was really handed to

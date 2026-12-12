@@ -19,6 +19,7 @@ type ReadRoute struct {
 	Route         string       `json:"route"`
 	PrimaryWeight int          `json:"primary_weight,omitempty"`
 	ReplicaWeight int          `json:"replica_weight,omitempty"`
+	SoftLag       int64        `json:"soft_lag_bytes,omitempty"`
 	MaxLag        int64        `json:"max_lag_bytes"`
 	StickMS       int64        `json:"primary_after_write_ms,omitempty"`
 	Lua           bool         `json:"read_only_lua,omitempty"`
@@ -26,17 +27,19 @@ type ReadRoute struct {
 
 type readRule struct {
 	ReadRoute
-	matcher                                              requestMatcher
-	policy                                               *readPolicy
-	matched, primary, replica, local, fallback, rejected atomic.Uint64
+	matcher                                                       requestMatcher
+	policy                                                        *readPolicy
+	matched, primary, replica, local, fallback, rejected, reduced atomic.Uint64
 }
 type readPolicy struct {
-	rules   []*readRule
-	samples atomic.Pointer[replicaSet]
-	stick   bool
+	rules    []*readRule
+	samples  atomic.Pointer[replicaSet]
+	previous *replicaSet
+	stick    bool
 }
 
 type ReadCounts struct {
+	Reduced  uint64 `json:"reduced"`
 	Primary  uint64 `json:"primary"`
 	Replica  uint64 `json:"replica"`
 	Local    uint64 `json:"local"`
@@ -61,7 +64,7 @@ func compileReadPolicy(data []byte) (*readPolicy, error) {
 		if e != nil {
 			return nil, e
 		}
-		if match.Access == "write" || s.MaxLag < 0 || s.MaxLag > 1<<40 || s.StickMS < 0 || s.StickMS > 60000 || s.PrimaryWeight < 0 || s.PrimaryWeight > 10000 || s.ReplicaWeight < 0 || s.ReplicaWeight > 10000 {
+		if match.Access == "write" || s.SoftLag < 0 || s.SoftLag > 0 && s.SoftLag >= s.MaxLag || s.MaxLag < 0 || s.MaxLag > 1<<40 || s.StickMS < 0 || s.StickMS > 60000 || s.PrimaryWeight < 0 || s.PrimaryWeight > 10000 || s.ReplicaWeight < 0 || s.ReplicaWeight > 10000 {
 			return nil, fmt.Errorf("invalid read filter, lag, consistency window or weight")
 		}
 		if op := match.Command; op != "" {
@@ -90,6 +93,12 @@ func compileReadPolicy(data []byte) (*readPolicy, error) {
 }
 
 func (p *readPolicy) install(d *Router, token string) {
+	if prev := d.readPolicy.Load(); prev != nil {
+		p.previous = prev.samples.Load()
+		if p.previous == nil {
+			p.previous = prev.previous
+		}
+	}
 	active := p.rules[:0]
 	for _, r := range p.rules {
 		if !r.applies(token) {
@@ -109,7 +118,7 @@ func (p *readPolicy) install(d *Router, token string) {
 func (p *readPolicy) counters() []RuleCounters {
 	a := make([]RuleCounters, 0, len(p.rules))
 	for _, r := range p.rules {
-		a = append(a, RuleCounters{ID: r.ID, Matched: r.matched.Load(), Rejected: r.rejected.Load(), Reads: &ReadCounts{Primary: r.primary.Load(), Replica: r.replica.Load(), Local: r.local.Load(), Fallback: r.fallback.Load()}})
+		a = append(a, RuleCounters{ID: r.ID, Matched: r.matched.Load(), Rejected: r.rejected.Load(), Reads: &ReadCounts{Reduced: r.reduced.Load(), Primary: r.primary.Load(), Replica: r.replica.Load(), Local: r.local.Load(), Fallback: r.fallback.Load()}})
 	}
 	return a
 }
@@ -162,18 +171,23 @@ type readDecision struct {
 	rule     *readRule
 	node     *replicaCandidate
 	fallback bool
+	reduced  bool
 }
 
-func (x readDecision) commit() {
+func (x readDecision) commit(r *Request) {
 	if x.rule == nil {
 		return
+	}
+	if x.reduced {
+		x.rule.reduced.Add(1)
 	}
 	if x.node != nil {
 		x.rule.replica.Add(1)
 		if x.node.Local {
 			x.rule.local.Add(1)
 		}
-		x.node.reads.Add(1)
+		x.node.health.reads.Add(1)
+		r.readHealth = x.node.health
 	} else {
 		x.rule.primary.Add(1)
 		if x.fallback {
@@ -200,7 +214,7 @@ func (d *forwardHelper) resolve(s *Slot, st *slotState, r *Request, seed uint) (
 		primary = true
 	}
 	if !primary {
-		if bc, node := rule.chooseReplica(s, st, r, seed); bc != nil {
+		if bc, node := rule.chooseReplica(s, st, r, seed, &decision); bc != nil {
 			decision.node = node
 			return bc, decision
 		}
@@ -213,7 +227,7 @@ func (d *forwardHelper) resolve(s *Slot, st *slotState, r *Request, seed uint) (
 }
 
 // 副本候选必须同时存在于槽快照和当前进程的有效采样中。ReplicaGroup 可能包含主节点。
-func (rule *readRule) chooseReplica(s *Slot, st *slotState, r *Request, seed uint) (*BackendConn, *replicaCandidate) {
+func (rule *readRule) chooseReplica(s *Slot, st *slotState, r *Request, seed uint, decision *readDecision) (*BackendConn, *replicaCandidate) {
 	if s.router == nil || st.migrateBC != nil || st.switched || len(st.replicaGroups) == 0 {
 		return nil, nil
 	}
@@ -232,7 +246,14 @@ func (rule *readRule) chooseReplica(s *Slot, st *slotState, r *Request, seed uin
 					continue
 				}
 				n := set.nodes[addr]
-				if n == nil || n.State != "ready" || n.Group != st.backendID || n.Primary != st.backendBC.Addr() || n.Lag > rule.MaxLag || now >= n.Until || localFirst && n.Local != (pass == 0) {
+				if n == nil || n.State != "ready" || n.Group != st.backendID || n.Primary != st.backendBC.Addr() || now >= n.Until || localFirst && n.Local != (pass == 0) {
+					continue
+				}
+				weight := n.weight(rule)
+				if weight < 100 {
+					decision.reduced = true
+				}
+				if !n.accepts(seed, weight) {
 					continue
 				}
 				var bc *BackendConn

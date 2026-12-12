@@ -157,8 +157,14 @@ func (f *frameBuilder) proxyBase(id string, v *proxy.MonitorSnapshot, extended b
 		for _, r := range rules {
 			name := "rule/" + kind + ":" + r.ID
 			key := id + "/" + name
-			rates := f.delta(key, fmt.Sprintf("%s/%d", v.Boot, version), map[string]float64{
-				"matched_per_second": float64(r.Matched), "rejected_per_second": float64(r.Rejected), "would_reject_per_second": float64(r.WouldReject)})
+			measures := map[string]float64{"matched_per_second": float64(r.Matched), "rejected_per_second": float64(r.Rejected), "would_reject_per_second": float64(r.WouldReject)}
+			if x := r.Reads; x != nil {
+				measures["primary_reads_per_second"] = float64(x.Primary)
+				measures["replica_reads_per_second"] = float64(x.Replica)
+				measures["replica_fallback_per_second"] = float64(x.Fallback)
+				measures["replica_reduced_per_second"] = float64(x.Reduced)
+			}
+			rates := f.delta(key, fmt.Sprintf("%s/%d", v.Boot, version), measures)
 			for k, n := range rates {
 				f.inc(name, k, n)
 			}

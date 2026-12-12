@@ -41,12 +41,13 @@ func TestReadRoutingEngines(t *testing.T) {
 					waitBackendConn(t, d, server.Addr(), true)
 				}
 				s := &Proxy{model: &models.Proxy{StartTime: "start"}, router: d}
+				base := time.Now().UnixMilli() - 1000
 				publish := func(rev int64, fields string) ReplicaSamples {
 					p := models.Policy{Kind: ReadRoutingPolicy, Revision: rev, Rules: json.RawMessage(`[{"id":"reads","mode":"enforce","max_lag_bytes":128,` + fields + `}]`)}
 					if err := d.applyPolicy("proxy", p); err != nil {
 						t.Fatal(err)
 					}
-					now := time.Now().UnixMilli()
+					now := base + rev*100
 					samples := ReplicaSamples{Start: "start", At: now, PolicyVersion: PolicyVersion{Revision: rev, Digest: p.Digest()}}
 					for i, sv := range []*redistest.Server{remote, local} {
 						samples.Nodes = append(samples.Nodes, ReplicaSample{Address: sv.Addr(), State: "ready", Identity: "id", Primary: primary.Addr(), Local: i == 1, Group: 2, Sampled: now, Until: now + 10000, Lag: 64})
@@ -106,6 +107,22 @@ func TestReadRoutingEngines(t *testing.T) {
 				samples = publish(4, `"route":"weighted","primary_weight":1,"replica_weight":1`)
 				if err := s.applyReplicaSamples(samples); err != nil {
 					t.Fatal(err)
+				}
+				for step := 1; step <= 4; step++ {
+					for _, v := range d.replicaView() {
+						if v.Weight != step*25 {
+							t.Fatal("recovery", step, v)
+						}
+					}
+					if step < 4 {
+						samples.At++
+						for i := range samples.Nodes {
+							samples.Nodes[i].Sampled++
+						}
+						if err := s.applyReplicaSamples(samples); err != nil {
+							t.Fatal(err)
+						}
+					}
 				}
 				n := 0
 				for range 10 {

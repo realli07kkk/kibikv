@@ -617,6 +617,9 @@ func (bc *BackendConn) setResponse(r *Request, resp *redis.Resp, err error) erro
 	// buffer exactly once for every other path (queue drain, close, encode or
 	// flush failure).
 	r.releaseRawReq()
+	if r.readHealth != nil {
+		r.observeReplica(resp, nil, err)
+	}
 	r.Resp, r.Err = resp, err
 	r.latency.reply(bc.addr, err)
 	r.markDone()
@@ -638,6 +641,9 @@ func (bc *BackendConn) setResponse(r *Request, resp *redis.Resp, err error) erro
 // buffer ownership transfers to the request; if the session already abandoned
 // it, the reply is released here instead of leaking.
 func (bc *BackendConn) setRawResponse(r *Request, raw *redis.RawBuffer, err error) error {
+	if r.readHealth != nil {
+		r.observeReplica(nil, raw, err)
+	}
 	if raw != nil {
 		r.RawResp.Store(raw)
 	}

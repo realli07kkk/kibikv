@@ -1069,11 +1069,17 @@ test('读写分离校验只读副本与写后窗口，展示按节点读分布',
   await expect(p.getByRole('alert')).toContainText('冲突');
   await p.getByLabel('读路由').selectOption({label:'同机房副本优先'});
   await p.getByLabel('允许有键').check();
+  await p.getByLabel('开始降权差距').fill('1048576');
+  await p.getByText('预览变更').click();
+  await expect(p.getByRole('alert')).toContainText('须小于最大复制差距');
+  await p.getByLabel('开始降权差距').fill('524288');
   await p.getByText('预览变更').click();
   const dialog=page.getByRole('alertdialog');
   await expect(dialog).toContainText('副本可能返回旧数据');
   await dialog.getByText('确认发布').click();
   await expect(p.getByRole('table',{name:'读流量分布'})).toContainText('read-rule');
   await expect(p.getByRole('table',{name:'副本采样'})).toContainText('样本有效');
+  await expect(p.getByRole('table',{name:'副本采样'})).toContainText('50%');
+  await expect(p.getByRole('progressbar',{name:'副本基础权重'}).first()).toHaveAttribute('value','50');
   await expect(p.getByRole('table',{name:'当前策略'})).toContainText('readonly');
 });

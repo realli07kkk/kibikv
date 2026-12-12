@@ -6,7 +6,7 @@ Codis 的目标是让业务像用单机 Redis 一样使用可扩缩容的 Redis 
 
 | 能力 | 支持 | 明确不支持或限制 |
 | --- | --- | --- |
-| [读写分离](read_routing_zh.md) | 按账号或命令选主库、优先副本、严格副本、主副本权重、同机房优先，支持有键只读脚本和同连接写后读主窗口 | 不改变复制关系或权限，不承诺强一致，严格副本不可用时拒绝，未配策略保留原路由 |
+| [读写分离](read_routing_zh.md) | 按账号或命令选主库、优先副本、严格副本、主副本权重、同机房优先，支持有键只读脚本、写后读主窗口、副本失败降权及按新样本逐步恢复 | 不改变复制关系或权限，不承诺强一致，严格副本不可用时拒绝，未配策略保留原路由 |
 | 分片 | 固定 1024 slot，key 取第一个 `{...}` 作 hash tag 后按 CRC32 落到 slot | 不是 Redis Cluster：没有 cluster bus、gossip、`MOVED`/`ASK`、cluster failover；1024 与 16384 是两套独立 slot 空间 |
 | 拓扑变更 | 经 dashboard/topom 增删 Codis Server、迁移 slot、重新均衡容量 | 直接访问 coordinator 的运维入口仅用于元数据导出、导入和锁恢复等场景，见 [架构总览](architecture_zh.md)；拓扑锁是持久锁，异常退出后需按 `--show-lock` 观察到的 revision 人工解锁 |
 | 数据归属 | proxy 按 slot 转发，不在业务路径持久化数据；控制面元数据（拓扑、目标配置、拓扑锁、proxy 在线记录）存于外部 etcd 3.7.x，业务键存于 codis-server | 后端容量、持久化和资源隔离仍由 Redis 自身承担，Codis 不代为规划 |

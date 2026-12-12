@@ -254,7 +254,7 @@ func (d *forwardHelper) forward2(s *Slot, st *slotState, r *Request) (*BackendCo
 		}
 		return nil, ErrSlotIsNotReady
 	}
-	x.commit()
+	x.commit(r)
 	return bc, nil
 }
 
@@ -452,7 +452,7 @@ func (p *multiKeyPlan) dispatch(sub []Request, build func(dst *Request, idx []in
 		build(dst, g.idx)
 		dst.aggFences = g.fences
 		g.fences = nil
-		g.read.commit()
+		g.read.commit(dst)
 		g.bc.PushBack(dst)
 	}
 	// No account is left in the plan: every merged group transferred its

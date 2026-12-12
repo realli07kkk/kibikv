@@ -4,12 +4,13 @@ dashboard.constant('PolicySchemas', {
     'read-routing': {
         title:'智能读写分离',routing:true,filter:true,
         hint:'作用于已登记的读命令。观察仅统计命中，执行时跳过本地缓存。多键请求按任一键命中并统一应用规则。只读副本模式在没有合格副本时返回错误，其他模式可回主。',
-        defaults:{route:'prefer_replica',primary_weight:1,replica_weight:3,max_lag_bytes:1048576,primary_after_write_ms:0},
+        defaults:{route:'prefer_replica',primary_weight:1,replica_weight:3,soft_lag_bytes:0,max_lag_bytes:1048576,primary_after_write_ms:0},
         fields:[['route','读路由',[['primary_only','强制读主'],['prefer_replica','优先副本'],['replica_only','只读副本'],['weighted','按权重'],['local_dc_first','同机房副本优先']]],
-            ['max_lag_bytes','最大复制差距 (B)'],['primary_after_write_ms','写后读主窗口 (ms)'],['primary_weight','主库权重'],['replica_weight','副本总权重']],
+            ['soft_lag_bytes','开始降权差距 (B)'],['max_lag_bytes','最大复制差距 (B)'],['primary_after_write_ms','写后读主窗口 (ms)'],['primary_weight','主库权重'],['replica_weight','副本总权重']],
         describe:r=>({primary_only:'强制读主',prefer_replica:'优先副本',replica_only:'只读副本',weighted:'主副本权重 '+r.primary_weight+' / '+r.replica_weight,local_dc_first:'同机房副本优先'}[r.route])+' · '+(r.match?.user||'全部账号')+' · '+(r.match?.command||'读命令'),
         validate:r=>r.route==='replica_only'&&r.primary_after_write_ms?'只读副本与写后读主窗口冲突。':
             r.route==='weighted'&&(!r.primary_weight||!r.replica_weight)?'请设置正权重。':
+            r.soft_lag_bytes&&r.soft_lag_bytes>=r.max_lag_bytes?'开始降权差距须小于最大复制差距。':
             r.max_lag_bytes==null||r.max_lag_bytes>1099511627776||r.primary_after_write_ms>60000||r.primary_weight>10000||r.replica_weight>10000?'请核对复制差距、读主窗口及权重范围。':''
     },
     'auto-cache': {
@@ -124,6 +125,7 @@ dashboard.component('policyCenter', {
                     </div>
                     <div ng-if="$ctrl.schema.routing">
                         <label><input type="checkbox" ng-model="$ctrl.draft.read_only_lua"> 允许有键 EVAL_RO 和 EVALSHA_RO 按规则选副本</label>
+                        <p class="form-hint">开始降权差距为 0 时只按最大差距筛选。填入正值后，在两个阈值间逐步降为零。异常后每份新健康样本恢复 25% 基础权重。</p>
                         <p class="form-hint">权重仅在按权重模式生效，范围 1 至 10000。写后读主窗口仅限本连接，最长 60000 ms。账号仍需通过后端 ACL，读路由不授予或撤销写权限。</p>
                     </div>
                     <div ng-if="$ctrl.schema.automatic">
@@ -209,18 +211,20 @@ dashboard.component('policyCenter', {
                 <div ng-if="$ctrl.schema.routing" class="diag-scroll">
                     <p class="form-hint">命中按客户端请求统计。主副本分布按实际转发命令统计，分片拆分会增加次数。策略更新后重新计数。</p>
                     <table class="diag-table" aria-label="读流量分布">
-                        <thead><tr><th>Proxy / 版本</th><th>规则</th><th>命中</th><th>主库</th><th>副本</th><th>同机房副本</th><th>回主</th><th>拒绝</th></tr></thead>
+                        <thead><tr><th>Proxy / 版本</th><th>规则</th><th>命中</th><th>主库</th><th>副本</th><th>同机房副本</th><th>受降权影响</th><th>回主</th><th>拒绝</th></tr></thead>
                         <tbody ng-repeat="p in $ctrl.view.proxies track by p.token">
                             <tr ng-repeat="c in p.counters.length ? p.counters : [null]"><td>{{p.address}} · #{{p.revision}} {{$ctrl.states[p.status]}}</td><td>{{c.id||'—'}}</td>
-                                <td>{{c.matched}}</td><td>{{c.reads.primary}}</td><td>{{c.reads.replica}}</td><td>{{c.reads.local}}</td><td>{{c.reads.fallback}}</td><td>{{c.rejected}}</td></tr>
+                                <td>{{c.matched}}</td><td>{{c.reads.primary}}</td><td>{{c.reads.replica}}</td><td>{{c.reads.local}}</td><td>{{c.reads.reduced}}</td><td>{{c.reads.fallback}}</td><td>{{c.rejected}}</td></tr>
                         </tbody>
                     </table>
                     <table class="diag-table" aria-label="副本采样">
-                        <thead><tr><th>Proxy</th><th>Group</th><th>副本</th><th>采样状态</th><th>复制差距 (B)</th><th>同机房</th><th>读请求</th></tr></thead>
+                        <thead><tr><th>Proxy</th><th>Group</th><th>副本</th><th>采样状态</th><th>基础权重</th><th>本地失败</th><th>复制差距 (B)</th><th>同机房</th><th>读请求</th></tr></thead>
                         <tbody ng-repeat="p in $ctrl.view.proxies track by p.token">
-                            <tr ng-if="!p.replicas.length"><td>{{p.address}}</td><td colspan="6">暂无副本样本</td></tr>
+                            <tr ng-if="!p.replicas.length"><td>{{p.address}}</td><td colspan="8">暂无副本样本</td></tr>
                             <tr ng-repeat="n in p.replicas"><td>{{p.address}}</td><td>{{n.group}}</td><td>{{n.address}}</td>
-                                <td>{{$ctrl.nodeStates[n.state]||n.state}}</td><td>{{n.state==='ready'?n.lag_bytes:'—'}}</td><td>{{n.local?'是':'否'}}</td><td>{{n.reads}}</td></tr>
+                                <td>{{$ctrl.nodeStates[n.state]||n.state}}</td>
+                                <td><progress ng-if="n.weight_percent!=null" max="100" value="{{n.weight_percent}}" aria-label="副本基础权重"></progress> {{n.weight_percent==null?'—':n.weight_percent+'%'}}</td>
+                                <td>{{n.failures}}</td><td>{{n.state==='ready'?n.lag_bytes:'—'}}</td><td>{{n.local?'是':'否'}}</td><td>{{n.reads}}</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -249,7 +253,7 @@ dashboard.component('policyCenter', {
         let epoch = 0;
         c.schemas = schemas;
         c.kinds = Object.keys(schemas);
-        c.nodeStates={ready:'样本有效',unavailable:'探测不可用',identity:'复制历史不符',sync:'加载或同步中',offset:'偏移不可比',topology:'拓扑变化',upstream:'上游不符',stale:'样本过期',disconnected:'复制中断'};
+        c.nodeStates={probation:'等待重新确认',ready:'样本有效',unavailable:'探测不可用',identity:'复制历史不符',sync:'加载或同步中',offset:'偏移不可比',topology:'拓扑变化',upstream:'上游不符',stale:'样本过期',disconnected:'复制中断'};
         c.autoStates={active:'执行中',observe:'仅观察',waiting:'等待授权',inactive:'有效期外',outside:'灰度外',unavailable:'容量或 DB 不可用'};
         c.autoReasons={cold:'降温',writes:'写入超限',hit_rate:'命中率低',slot:'槽变化',value:'值不合格'};
         c.kind = 'rate-limit';

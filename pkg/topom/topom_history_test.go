@@ -127,6 +127,8 @@ func TestHistoryFrameRatesAndHA(t *testing.T) {
 	st := &statsSnapshot{servers: map[string]*RedisStats{"node:1": prim, "node:2": rep}}
 	v := &proxy.MonitorSnapshot{Stats: &proxy.Stats{Online: true}, Boot: "first", Input: 500}
 	v.Stats.Ops.Cmd = []*proxy.OpStats{{OpStr: "GET", Calls: 1, Usecs: 30}}
+	reads := &proxy.ReadCounts{}
+	v.Rules = map[string][]proxy.RuleCounters{proxy.ReadRoutingPolicy: {{ID: "test", Reads: reads}}}
 	build := func() *frameBuilder {
 		f := h.frame(now)
 		f.proxyMetrics(snap, st, map[string]*proxy.MonitorSnapshot{"one": v}, time.Minute)
@@ -145,12 +147,20 @@ func TestHistoryFrameRatesAndHA(t *testing.T) {
 	v.Stats.Ops.Cmd[0].Calls = 11
 	v.Stats.Ops.Cmd[0].Usecs = 130
 	v.Input += 1000
+	reads.Replica = 100
+	reads.Fallback = 20
+	reads.Reduced = 30
+	reads.Primary = 60
 	v.Stats.Ops.Total = 20
 	v.Stats.Ops.Fails = 2
 	f = build()
 	if f.Values["proxy/p:1"]["input_bps"] != 100 || f.Values[clusterResource]["error_percent"] != 10 || f.Values["server/node:1"]["hit_percent"] != 90 ||
 		f.Values["command/GET"]["avg_us"] != 10 {
 		t.Fatal(f.Values)
+	}
+	rates := f.Values["rule/read-routing:test"]
+	if rates["replica_reads_per_second"] != 10 || rates["replica_fallback_per_second"] != 2 || rates["replica_reduced_per_second"] != 3 || rates["primary_reads_per_second"] != 6 {
+		t.Fatal(rates)
 	}
 	v.Boot = "new"
 	rep.Timeout = true
