@@ -10,6 +10,11 @@ import (
 
 // 允许提前部署动态拦截规则，但策略不能自行打开命令。
 var conditionalCommands = map[string]func(*Config) bool{
+	"RENAME":    sameTagWritesEnabled,
+	"RENAMENX":  sameTagWritesEnabled,
+	"BITOP":     sameTagWritesEnabled,
+	"MSETNX":    sameTagWritesEnabled,
+	"RESTORE":   func(c *Config) bool { return c.RestoreEnabled },
 	"SCRIPT":    func(c *Config) bool { return c.ScriptLoadEnabled || c.ScriptExistsEnabled },
 	"READONLY":  func(c *Config) bool { return c.ClusterDiscoveryEnabled },
 	"READWRITE": func(c *Config) bool { return c.ClusterDiscoveryEnabled },

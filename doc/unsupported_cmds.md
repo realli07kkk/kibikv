@@ -13,13 +13,13 @@ Codis Proxy returns a Redis error for rejected commands. With the default
 |                  | MOVE             |
 |                  | OBJECT (unless object_enabled) |
 |                  | RANDOMKEY (unless global_randomkey_enabled) |
-|                  | RENAME           |
-|                  | RENAMENX         |
+|                  | RENAME (unless same_tag_writes_enabled) |
+|                  | RENAMENX (unless same_tag_writes_enabled) |
 |                  | SCAN (unless global_scan_enabled) |
 |                  |                  |
-|   Strings        | BITOP            |
+|   Strings        | BITOP (unless same_tag_writes_enabled) |
 |                  | MSETEX (multi-key atomic write not enabled) |
-|                  | MSETNX           |
+|                  | MSETNX (unless same_tag_writes_enabled) |
 |                  |                  |
 |   Lists          | BLPOP            |
 |                  | BRPOP            |
@@ -59,7 +59,7 @@ Codis Proxy returns a Redis error for rejected commands. With the default
 |                  | MONITOR          |
 |                  | PSYNC            |
 |                  | REPLCONF         |
-|                  | RESTORE          |
+|                  | RESTORE (unless restore_enabled) |
 |                  | SAVE             |
 |                  | SHUTDOWN         |
 |                  | SLAVEOF          |
@@ -125,8 +125,9 @@ routes: `SLOTSSCAN` by its slot argument, `SLOTSHASHKEY` by its first key.
 `SLOTSRESTORE key ttlms payload [key ttlms payload ...]` writes RDB fragments
 straight into the slots of the given keys and is the write path used by
 migration tooling. The proxy routes the request by its first key, so every key
-in one `SLOTSRESTORE` request must belong to the same slot. Plain `RESTORE`
-stays rejected because it carries no slot for the proxy to route on.
+in one `SLOTSRESTORE` request must belong to the same slot. The separate `restore_enabled` switch allows a single-key RESTORE to a stable primary.
+REPLACE requires `restore_replace_enabled` as well. Only restore trusted DUMP
+payloads up to 16 MiB. RESTORE-ASKING remains disabled.
 
 `CLIENT INFO` returns the current session and its effective database.
 
@@ -188,6 +189,8 @@ must have the same hash tag. Requests with mismatched tags return CROSSSLOT
 before dispatch, even when both tags happen to hash to the same slot.
 Use the same key for untagged inputs or migrate related keys to a shared tag.
 
+- With `same_tag_writes_enabled`, RENAME, RENAMENX, MSETNX and BITOP are
+  forwarded intact to one stable primary. Locked or migrating slots are rejected.
 - Lists include RPOPLPUSH, LMOVE and LMPOP.
 - Sets include SDIFF, SINTER, SUNION, their STORE forms, SINTERCARD and SMOVE.
 - Sorted sets include ZINTER, ZDIFF, ZUNION, their STORE forms, ZINTERCARD,

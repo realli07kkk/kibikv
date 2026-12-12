@@ -89,20 +89,22 @@ func (k checkedKeys) first() []byte {
 	return nil
 }
 
-func (k checkedKeys) sameTag() bool {
-	if len(k.args) < 2 && k.dest == nil {
+func (k checkedKeys) policyKeys() requestKeys {
+	keys := requestKeys{args: k.args, stride: 1, n: len(k.args), dest: k.dest}
+	if k.dest != nil {
+		keys.n++
+	}
+	return keys
+}
+
+func (k requestKeys) sameTag() bool {
+	if k.n < 2 {
 		return true
 	}
-	tag, has := hashTagOrKeyWithTag(k.first())
-	equal := func(arg *redis.Resp) bool {
-		t, h := hashTagOrKeyWithTag(arg.Value)
-		return has == h && bytes.Equal(tag, t)
-	}
-	if k.dest != nil && !equal(k.dest) {
-		return false
-	}
-	for _, arg := range k.args[1:] {
-		if !equal(arg) {
+	tag, has := hashTagOrKeyWithTag(k.at(0))
+	for i := 1; i < k.n; i++ {
+		t, h := hashTagOrKeyWithTag(k.at(i))
+		if has != h || !bytes.Equal(t, tag) {
 			return false
 		}
 	}
@@ -162,7 +164,7 @@ func (spec checkedCommand) resolve(name string, a []*redis.Resp) (checkedKeys, *
 	default:
 		return wrong()
 	}
-	if !keys.sameTag() {
+	if !keys.policyKeys().sameTag() {
 		return checkedKeys{}, redis.NewErrorf("CROSSSLOT keys in request don't share the same hash tag")
 	}
 	return keys, nil

@@ -21,6 +21,15 @@ client_extensions_enabled = false
 client_kill_enabled = false
 session_admin_kill_enabled = false
 
+# 允许在稳定主库原子执行同 tag 的 RENAME、RENAMENX、MSETNX 和 BITOP。
+same_tag_writes_enabled = false
+
+# 允许在稳定主库 RESTORE 单键，序列化数据最多 16 MiB。
+restore_enabled = false
+
+# 允许 RESTORE 使用 REPLACE 覆盖已有键，需先开启 restore_enabled。
+restore_replace_enabled = false
+
 # 允许 SCRIPT EXISTS 查询脚本在所有主库的覆盖情况。
 script_exists_enabled = false
 

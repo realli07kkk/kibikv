@@ -21,6 +21,7 @@ import (
 var reactorSlowOps = map[string]struct{}{
 	"SELECT": {}, "PING": {}, "INFO": {}, "CLIENT": {}, "CLUSTER": {}, "READONLY": {}, "READWRITE": {}, "SENTINEL": {},
 	"QUIT": {}, "AUTH": {}, "ACL": {},
+	"RENAME": {}, "RENAMENX": {}, "MSETNX": {}, "BITOP": {}, "RESTORE": {},
 	"MGET": {}, "MSET": {}, "DEL": {}, "UNLINK": {}, "EXISTS": {},
 	"SCRIPT": {}, "TIME": {}, "RANDOMKEY": {}, "DBSIZE": {}, "SCAN": {}, "SLOTSINFO": {}, "SLOTSSCAN": {}, "SLOTSMAPPING": {},
 }

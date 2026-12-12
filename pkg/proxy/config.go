@@ -59,6 +59,15 @@ client_extensions_enabled = false
 client_kill_enabled = false
 session_admin_kill_enabled = false
 
+# 允许在稳定主库原子执行同 tag 的 RENAME、RENAMENX、MSETNX 和 BITOP。
+same_tag_writes_enabled = false
+
+# 允许在稳定主库 RESTORE 单键，序列化数据最多 16 MiB。
+restore_enabled = false
+
+# 允许 RESTORE 使用 REPLACE 覆盖已有键，需先开启 restore_enabled。
+restore_replace_enabled = false
+
 # 允许 SCRIPT EXISTS 查询脚本在所有主库的覆盖情况。
 script_exists_enabled = false
 
@@ -357,6 +366,12 @@ type Config struct {
 
 	ScriptExistsEnabled bool `toml:"script_exists_enabled" json:"script_exists_enabled"`
 
+	RestoreReplaceEnabled bool `toml:"restore_replace_enabled" json:"restore_replace_enabled"`
+
+	RestoreEnabled bool `toml:"restore_enabled" json:"restore_enabled"`
+
+	SameTagWritesEnabled bool `toml:"same_tag_writes_enabled" json:"same_tag_writes_enabled"`
+
 	SessionAuthBruteforceAdmin        bool              `toml:"session_auth_bruteforce_admin" json:"session_auth_bruteforce_admin"`
 	SessionAuthBruteforceEnabled      bool              `toml:"session_auth_bruteforce_enabled" json:"session_auth_bruteforce_enabled"`
 	SessionAuthBruteforceMaxFailures  int               `toml:"session_auth_bruteforce_max_failures" json:"session_auth_bruteforce_max_failures"`
@@ -593,6 +608,9 @@ func (c *Config) Validate() error {
 	default:
 		return errors.New("invalid cluster_nodes_compat")
 	case ClusterNodesCompatDisabled, ClusterNodesCompatSelf, ClusterNodesCompatAll:
+	}
+	if c.RestoreReplaceEnabled && !c.RestoreEnabled {
+		return errors.New("restore_replace_enabled requires restore_enabled")
 	}
 	if c.ClusterDiscoveryEnabled && c.ClusterNodesCompat == ClusterNodesCompatDisabled {
 		return errors.New("cluster_discovery_enabled requires cluster_nodes_compat=self or all")

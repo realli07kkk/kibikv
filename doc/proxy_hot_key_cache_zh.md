@@ -118,6 +118,8 @@ hot_key_cache_broadcast_queue_size = 1024
 
 缓存只存在于单个 proxy 进程内。通过同一个 proxy 执行 `SET`、`MSET`、`DEL`、`EXPIRE`、`PERSIST` 等写命令时，本地缓存会被失效；下一次读取会访问后端 Redis 并重新填充。
 
+[可选同标签写入和恢复](proxy_protocol_extensions_zh.md#同标签写入和单键恢复)也会失效缓存。RENAME 和 RENAMENX 处理源键和目的键，MSETNX 处理每个键，BITOP 只处理目的键，RESTORE 处理被恢复的键。条件写返回 0 时也会保守失效。
+
 如果开启 `hot_key_cache_broadcast_enabled`，写命令经过某个 proxy 并成功返回后，该 source proxy 会把可精确枚举的 DB+key 失效事件放入本地有界队列；短窗口内相同 DB+key 会合并，然后异步上报给 dashboard/topom 管理面。dashboard/topom 再调用其余 online proxy 的 admin HTTP API，让目标 proxy 检查本地 allowlist 并删除对应缓存条目。这里的“刷新”是删除旧 entry 后等待下一次读请求从后端 Redis 重新加载，不会把新 value 主动写入所有 proxy。广播 API 使用 `keys_base64` 承载 Redis key 原始字节，避免非 UTF-8 key 被 JSON string 改写。
 
 广播链路是 best-effort：广播队列满、dashboard/topom 不可达、目标 proxy admin API 超时、部分 proxy 下线或返回错误，都不会改变客户端写命令的响应；未收到通知的 proxy 仍靠 `hot_key_cache_ttl` 收敛。客户端直连后端 Redis Server 的写入也不会触发广播。因此该能力适合能接受短时间旧值的热点读场景，不适合要求跨 proxy 强一致的 key。

@@ -156,6 +156,15 @@ sentinel_discovery_enabled = false
 - `sentinel_discovery_enabled` 可单独开启。仅响应 `SENTINEL get-master-addr-by-name <product_name>`，精确匹配返回当前 Proxy 主机和端口，未知产品返回空数组（null）。没有 Sentinel 订阅、选主或故障转移。统一 ACL 下该命令与 SLOTSMAPPING 一样校验 CLUSTER SLOTS 权限，其他发现命令逐条检查原命令。
 - 两个开关默认关闭。回退时请先让客户端停止依赖新增的发现方式，清空客户端缓存的代理清单，再关闭对应开关。
 
+## 同标签写入和单键恢复
+
+下列开关独立于原有的拆分写入和迁移工具。默认关闭。启用前请确认入口的实际用户、命令策略、后端权限及覆盖风险。未部署统一 ACL 时，能连接并通过会话认证的用户共享后端身份。
+
+- `same_tag_writes_enabled = true` 允许 `RENAME src dst`、`RENAMENX src dst`、`MSETNX k1 v1 [k2 v2 ...]`、`BITOP AND|OR|XOR dest src [src ...]` 和 `BITOP NOT dest src`。所有输入和目标键必须有相同原始 tag，未带标签时仅允许同一原始键。按键校验全部命令策略，操作名和键值不算键。一次请求完整交给一个主库，保留条件写入的原子性。RENAME 和 BITOP 可以覆盖已有目标。
+- `restore_enabled = true` 允许 `RESTORE key ttl-ms payload [ABSTTL] [IDLETIME seconds | FREQ frequency]`。仅接受可信 DUMP 来源。解码后限制序列化载荷为 10 字节到 16 MiB，主库检查版本、校验和、反序列化和 TTL。若要替换已存在的键需另开 `restore_replace_enabled`，并在命令中显式指定 REPLACE。RESTORE-ASKING 继续禁止。原有 SLOTSRESTORE 迁移协议保持不变。
+- 仅访问当前 DB 的稳定主库。加锁、迁槽、无后端或路由变化时可收到 TRYAGAIN。启用统一 ACL 时通过用户连接执行。请求入队后不自动重发，超时或断线需先核对结果。缓存失效覆盖改名两端、全部条件写入键或位运算和恢复的目的键。RESTORE 不向镜像目标复制。
+- 回退时先停用客户端调用，关闭相应开关并重启。关闭 RESTORE 时需同时关闭 REPLACE。改动不会撤销已写入的数据。
+
 ## 脚本缓存
 
 客户端需要预加载脚本时，在 Proxy 上设置 `script_load_enabled = true`。仅需检查覆盖情况时使用 `script_exists_enabled = true`。两个开关默认关闭，重启 Proxy 生效。Dashboard 不下发脚本，Proxy 不保存脚本正文、不自动加载、不转发到镜像端。

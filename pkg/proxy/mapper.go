@@ -317,7 +317,7 @@ func hashTagOrKeyWithTag(key []byte) ([]byte, bool) {
 func getHashKey(multi []*redis.Resp, opstr string) []byte {
 	var index = 1
 	switch opstr {
-	case "SINTERCARD", "ZINTER", "ZINTERCARD", "ZDIFF", "ZUNION", "LMPOP", "ZMPOP", "MEMORY", "OBJECT":
+	case "SINTERCARD", "ZINTER", "ZINTERCARD", "ZDIFF", "ZUNION", "LMPOP", "ZMPOP", "MEMORY", "OBJECT", "BITOP":
 		index = 2
 	case "ZINTERSTORE", "ZUNIONSTORE", "ZDIFFSTORE", "EVAL", "EVALSHA", "EVAL_RO", "EVALSHA_RO":
 		index = 3

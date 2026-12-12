@@ -357,3 +357,61 @@ func TestScriptCacheValkey(t *testing.T) {
 	}
 	check("1")
 }
+
+func TestGuardedWritesValkey(t *testing.T) {
+	p, _ := compatibilityProxy(t, func(c *proxy.Config) {
+		c.SameTagWritesEnabled = true
+		c.RestoreEnabled = true
+		c.RestoreReplaceEnabled = true
+		c.GlobalDBSizeEnabled = true
+	})
+	c := dialCompatibility(t, p)
+	expect := func(value string, args ...string) {
+		t.Helper()
+		if got := string(c.do(args...).Value); got != value {
+			t.Fatalf("%s got %q want %q", args[0], got, value)
+		}
+	}
+	a, b, other := "a{demo}", "\x00b{demo}", "c{demo}"
+	expect("1", "MSETNX", a, "\x0f", b, "\x03")
+	expect("0", "msetnx", a, "z", other, "missing")
+	if c.do("GET", other).Value != nil {
+		t.Fatal("partial write")
+	}
+	expect("1", "BITOP", "xor", other, a, b)
+	expect("\x0c", "GET", other)
+	expect("0", "RENAMENX", other, b)
+	expect("OK", "RENAME", other, b)
+	if c.do("GET", other).Value != nil {
+		t.Fatal("source remains")
+	}
+	expect("\x0c", "GET", b)
+	expect("1", "RENAMENX", b, other)
+	data := string(c.do("DUMP", other).Value)
+	if len(data) < 10 {
+		t.Fatal("missing payload")
+	}
+	expect("OK", "RESTORE", b, "0", data)
+	expect("\x0c", "GET", b)
+	c.send("RESTORE", a, "0", data)
+	if v := c.recv(); !v.IsError() || !strings.Contains(string(v.Value), "BUSYKEY") {
+		t.Fatal(v)
+	}
+	expect("\x0f", "GET", a)
+	c.send("RESTORE", a, "0", data[:len(data)-1]+string([]byte{data[len(data)-1] ^ 1}), "REPLACE")
+	if v := c.recv(); !v.IsError() {
+		t.Fatal("bad checksum accepted")
+	}
+	expect("\x0f", "GET", a)
+	expect("OK", "restore", a, "600000", data, "replace")
+	expect("\x0c", "GET", a)
+	expect("3", "DBSIZE")
+	c.send("RENAME", a, "foreign")
+	if v := c.recv(); !v.IsError() || !strings.Contains(string(v.Value), "CROSSSLOT") {
+		t.Fatal(v)
+	}
+	expect("\x0c", "GET", a)
+	c.do("SELECT", "1")
+	expect("OK", "RESTORE", a, "0", data)
+	expect("1", "DBSIZE")
+}

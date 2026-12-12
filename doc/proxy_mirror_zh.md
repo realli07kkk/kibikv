@@ -95,7 +95,7 @@ mirror_ping_period = "5s"           # 空闲 PING 保活，0 关闭
 1. **目标必须属于独立集群。** 启动时检查监听地址、主机别名与通配监听。工作连接在发送凭据前核对实际 TCP 对端与源 Proxy、主库、迁移源及副本地址，源连接仍在使用的旧 IP 也受保护。确认冲突会立即排空并暂停该 DB 的镜像。拓扑变化会关闭可能冲突的连接并重新核对，主路由照常工作。运维仍需避免 A ↔ B 双向配置，以及负载均衡器或 NAT 间接指回源集群。
 2. **非确定性命令天然漂移**：`XADD stream * ...`（自动 ID）、`SPOP`、脚本内的 `TIME`/随机数，两边结果必然不同；带具体 ID 的后续 `XACK`/`XDEL`/`XCLAIM` 在镜像端会失效或误操作。
 3. **相对 TTL 会偏晚**：`EXPIRE`/`PEXPIRE`/`SET ... EX` 在积压或重连窗口内，镜像端过期时间晚于主库。
-4. **`EVALSHA` 需要目标端预加载脚本**：即使开启 `script_load_enabled`，Proxy 也不会把 `SCRIPT LOAD` 复制到镜像端。未预加载时镜像端返回 `NOSCRIPT`（计入 `redis_errors`）。
+4. **`EVALSHA` 需要目标端预加载脚本**：即使开启 `script_load_enabled` 或 `restore_enabled`，Proxy 也不会把 `SCRIPT LOAD` 或 `RESTORE` 复制到镜像端。未预加载时镜像端返回 `NOSCRIPT`（计入 `redis_errors`）。
 5. **不要与 RedisShake 同目标混跑**：非幂等命令（`INCR`/`APPEND`/`LPUSH`/`ZINCRBY`）会被重放两次。迁移演练只适合幂等为主的负载，或采用"先 mirror 预热、再停 mirror 用 shake 全量覆盖"的明确步骤。
 6. **顺序保证限于每个 DB 的镜像入队顺序。** 同一 Proxy 内多个客户端并发写同一 key，或多个 Proxy 并发写入时，源端和目标端的执行顺序都可能不同。条件写在数据基线不同的两端也可能产生不同结果。
 7. **容量与明文**：镜像端需承接全部写流量（`all` 模式为全部读写流量）。回复按帧流式消费。字节预算覆盖排队及编码中的请求载荷，进程还需要连接缓冲和 Go 对象内存。一期不支持 TLS，跨网段依赖内网隔离或外部隧道。

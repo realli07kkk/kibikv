@@ -45,6 +45,9 @@ func (r *Request) keysForPolicy() requestKeys {
 		return requestKeys{}
 	}
 	switch r.OpStr {
+	case "RENAME", "RENAMENX", "MSETNX", "BITOP", "RESTORE":
+		k, _ := guardedWriteKeys(r.OpStr, r.Multi)
+		return k
 	case "MSET":
 		if len(r.Multi)%2 == 0 {
 			return requestKeys{}
@@ -58,11 +61,7 @@ func (r *Request) keysForPolicy() requestKeys {
 		if err != nil {
 			return requestKeys{}
 		}
-		keys := requestKeys{args: k.args, stride: 1, n: len(k.args), dest: k.dest}
-		if k.dest != nil {
-			keys.n++
-		}
-		return keys
+		return k.policyKeys()
 	}
 	if isStreamCommand(r.OpStr) {
 		route, err := resolveStreamRoute(r.Multi, r.OpStr)

@@ -868,6 +868,8 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 			return s.dispatchRaw(r, d)
 		}
 		return d.handleRequestGet(r)
+	case "RENAME", "RENAMENX", "MSETNX", "BITOP", "RESTORE":
+		return d.guardedWrite(r)
 	case "MGET":
 		return s.handleRequestMGetWithHotKeyCache(r, d)
 	case "MSET":
@@ -933,6 +935,7 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 var rawExcludedOps = map[string]struct{}{
 	"SELECT": {}, "PING": {}, "INFO": {}, "CLIENT": {}, "CLUSTER": {}, "READONLY": {}, "READWRITE": {}, "SENTINEL": {},
 	"QUIT": {}, "AUTH": {}, "ACL": {},
+	"RENAME": {}, "RENAMENX": {}, "MSETNX": {}, "BITOP": {}, "RESTORE": {},
 	"MGET": {}, "MSET": {}, "DEL": {}, "UNLINK": {}, "EXISTS": {},
 	"SCRIPT": {}, "TIME": {}, "RANDOMKEY": {}, "DBSIZE": {}, "SCAN": {}, "SLOTSINFO": {}, "SLOTSSCAN": {}, "SLOTSMAPPING": {},
 }
