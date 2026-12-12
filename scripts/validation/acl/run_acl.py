@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Validate Codis ACL end to end against a running validation cluster.
+"""Validate KibiKV ACL end to end against a running validation cluster.
 
 The script drives the topom ACL API (GET/PUT, dry-run preview, --acl-sync),
-checks that every codis-server received the runtime users, exercises the
+checks that every kibikv-server received the runtime users, exercises the
 proxy-side AUTH/WHOAMI/permission/db-binding behaviour, verifies password
 rotation and fail-closed db binding, and optionally proves that a Redis master
-restart drops the runtime ACL until `codis-admin --acl-sync` replays it.
+restart drops the runtime ACL until `kibikv-admin --acl-sync` replays it.
 
 Every observation lands in one Evidence JSON file; the exit code follows the
 evidence status (0 passed, 1 failed, 2 blocked/skipped). ACL is always left
@@ -165,7 +165,7 @@ def acl_user_lines(bin_dir, addr):
 
 def admin_cmd(ctx, *args, timeout=60, truncate=True):
     command = [
-        str(Path(ctx["bin_dir"]) / "codis-admin"),
+        str(vlib.component_path(Path(ctx["bin_dir"]) / "kibikv-admin")),
         "--dashboard={}".format(ctx["cluster"]["dashboard"]["addr"]),
     ]
     command.extend(str(arg) for arg in args)
@@ -175,7 +175,7 @@ def admin_cmd(ctx, *args, timeout=60, truncate=True):
         timeout=timeout,
         check=False,
         truncate=truncate,
-        log_path=ctx["workdir"] / "codis-admin.log",
+        log_path=ctx["workdir"] / "kibikv-admin.log",
     )
 
 
@@ -184,7 +184,7 @@ def load_slots(ctx):
     result = admin_cmd(ctx, "--slots-status", timeout=60, truncate=False)
     if result["returncode"] != 0:
         raise vlib.ValidationError(
-            "codis-admin --slots-status exited {}: {}".format(
+            "kibikv-admin --slots-status exited {}: {}".format(
                 result["returncode"], result["stderr"].strip()[:1000]
             )
         )
@@ -202,7 +202,7 @@ def load_slots(ctx):
 def pick_key_for_group(ctx, gid, prefix, attempts=256):
     """Pick ``<prefix><n>`` whose slot is owned by group ``gid``.
 
-    Codis maps a key to ``crc32(key) % 1024`` (pkg/proxy/mapper.go), so the
+    KibiKV maps a key to ``crc32(key) % 1024`` (pkg/proxy/mapper.go), so the
     restart case can target the master of a known group without guessing.
     """
     slots = load_slots(ctx)
@@ -354,7 +354,7 @@ def case_acl_initial(evidence, ctx):
 def case_acl_dry_run_preview(evidence, ctx):
     with evidence.case(
         "acl-dry-run-preview",
-        "codis-admin --acl-set without --confirm prints a redacted preview only",
+        "kibikv-admin --acl-set without --confirm prints a redacted preview only",
     ) as case:
         cluster = ctx["cluster"]
         acl_file = ctx["workdir"] / "acl-preview.json"
@@ -370,11 +370,11 @@ def case_acl_dry_run_preview(evidence, ctx):
         )
         if result["returncode"] != 0:
             raise vlib.ValidationError(
-                "codis-admin --acl-set exited {}: {}".format(
+                "kibikv-admin --acl-set exited {}: {}".format(
                     result["returncode"], result["stderr"].strip()[:1000]
                 )
             )
-        # codis-admin marshals with encoding/json, which escapes '<' and '>'
+        # kibikv-admin marshals with encoding/json, which escapes '<' and '>'
         # as \u003c / \u003e, so accept both spellings.
         if "<redacted>" not in result["stdout"] and "\\u003credacted\\u003e" not in result["stdout"]:
             raise vlib.ValidationError(
@@ -463,7 +463,7 @@ def case_acl_enable(evidence, ctx):
 
 def case_acl_backend_synced(evidence, ctx):
     with evidence.case(
-        "acl-backend-synced", "every codis-server carries the runtime ACL users"
+        "acl-backend-synced", "every kibikv-server carries the runtime ACL users"
     ) as case:
         cluster = ctx["cluster"]
         missing = {}
@@ -742,14 +742,14 @@ def case_acl_db99_fail_closed(evidence, ctx):
 
 
 def case_acl_acl_sync(evidence, ctx):
-    with evidence.case("acl-acl-sync", "codis-admin --acl-sync replays the current ACL") as case:
+    with evidence.case("acl-acl-sync", "kibikv-admin --acl-sync replays the current ACL") as case:
         cluster = ctx["cluster"]
         before = get_acl(cluster)
         result = admin_cmd(ctx, "--acl-sync", truncate=False)
         case.set(command=" ".join(result["command"]), returncode=result["returncode"])
         if result["returncode"] != 0:
             raise vlib.ValidationError(
-                "codis-admin --acl-sync exited {}: {}".format(
+                "kibikv-admin --acl-sync exited {}: {}".format(
                     result["returncode"], result["stderr"].strip()[:1000]
                 )
             )
@@ -900,7 +900,7 @@ def case_acl_redis_restart_resync(evidence, ctx):
         case.set(sync_returncode=sync["returncode"])
         if sync["returncode"] != 0:
             raise vlib.ValidationError(
-                "codis-admin --acl-sync exited {}: {}".format(
+                "kibikv-admin --acl-sync exited {}: {}".format(
                     sync["returncode"], sync["stderr"].strip()[:1000]
                 )
             )
@@ -974,7 +974,7 @@ def ensure_cleanup(evidence, ctx):
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        description="Validate Codis ACL on a real cluster and write Evidence JSON."
+        description="Validate KibiKV ACL on a real cluster and write Evidence JSON."
     )
     parser.add_argument("--cluster", required=True, help="path to cluster.json (setup_cluster.py)")
     parser.add_argument(
@@ -985,7 +985,7 @@ def build_parser():
     parser.add_argument(
         "--skip-restart",
         action="store_true",
-        help="skip acl-redis-restart-resync (does not shut down a codis-server)",
+        help="skip acl-redis-restart-resync (does not shut down a kibikv-server)",
     )
     return parser
 

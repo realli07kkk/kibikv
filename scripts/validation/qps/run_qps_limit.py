@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the Codis product-level proxy QPS limit on a real cluster.
+"""Validate the KibiKV product-level proxy QPS limit on a real cluster.
 
 The script drives `GET/PUT /api/topom/proxy/qps-limit/<xauth>`, reads the
 per-proxy token-bucket counters from `GET http://<admin>/proxy/stats`,
@@ -697,7 +697,7 @@ def ensure_cleanup(evidence, ctx):
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        description="Validate the Codis proxy QPS limit on a real cluster and write Evidence JSON."
+        description="Validate the KibiKV proxy QPS limit on a real cluster and write Evidence JSON."
     )
     parser.add_argument("--cluster", required=True, help="path to cluster.json (setup_cluster.py)")
     parser.add_argument(

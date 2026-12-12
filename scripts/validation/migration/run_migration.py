@@ -2,10 +2,10 @@
 """Data-migration console functional checks on a validation cluster.
 
 Starts disposable source/target Redis instances next to the validation
-cluster (a standalone codis-server and a single-node cluster-mode
-codis-server), drives the dashboard ``/api/topom/data-migration/*`` API for
+cluster (a standalone kibikv-server and a single-node cluster-mode
+kibikv-server), drives the dashboard ``/api/topom/data-migration/*`` API for
 the supported source × target × mode combinations and checks the data on the
-other side (through the proxy for Codis targets, directly for standalone
+other side (through the proxy for KibiKV targets, directly for standalone
 targets). Jobs left behind by an earlier interrupted run (name prefix
 ``validation-``) are stopped and removed up front so the script is
 repeatable. Every job and every process it started is removed in ``finally``.
@@ -28,8 +28,8 @@ import vlib
 SCRIPT = "scripts/validation/migration/run_migration.py"
 FEATURE = "data-migration"
 SCOPE = (
-    "dashboard data-migration API and codis-shake workers: standalone / "
-    "cluster-mode Redis / Codis sources and targets x scan / rdb / sync, job "
+    "dashboard data-migration API and kibikv-shake workers: standalone / "
+    "cluster-mode Redis / KibiKV sources and targets x scan / rdb / sync, job "
     "lifecycle (stop, remove, log, concurrency limit) and data verification; "
     "the FE page is covered by browser/tests/migration.spec.js"
 )
@@ -166,7 +166,7 @@ def prune_validation_jobs(case, cluster):
 
 
 class ExtraServer(object):
-    """A codis-server started outside the product (plain or cluster mode)."""
+    """A kibikv-server started outside the product (plain or cluster mode)."""
 
     def __init__(self, cluster, workdir, name, port, cluster_mode=False):
         self.cluster = cluster
@@ -195,7 +195,7 @@ class ExtraServer(object):
             ]
         vlib.render_redis_conf(self.conf, port, self.dir, extra=extra)
         if cluster_mode:
-            # codis-server refuses to start otherwise:
+            # kibikv-server refuses to start otherwise:
             # "codis-enabled and cluster-enabled are mutually exclusive".
             text = self.conf.read_text(encoding="utf-8")
             self.conf.write_text(text.replace("codis-enabled yes", "codis-enabled no"), encoding="utf-8")
@@ -204,7 +204,7 @@ class ExtraServer(object):
     def start(self):
         repo = self.cluster["repo"]
         self.proc = vlib.ManagedProcess(
-            self.name, [Path(self.cluster["bin_dir"]) / "codis-server", self.conf], repo, self.log
+            self.name, [vlib.component_path(Path(self.cluster["bin_dir"]) / "kibikv-server"), self.conf], repo, self.log
         ).start()
         deadline = time.time() + 40
         while time.time() < deadline:
@@ -309,10 +309,10 @@ def snapshot_keys(client, prefix):
 
 
 def verify_keysets(cluster, other, prefix, count):
-    """停写后直连两侧，核对全部样本、绝对到期时间和 Codis 分片归属。"""
+    """停写后直连两侧，核对全部样本、绝对到期时间和 KibiKV 分片归属。"""
     status, topology = vlib.topom_json(cluster, "GET", "/api/topom/data-migration/topology/codis/{xauth}")
     if status != 200 or not isinstance(topology, dict) or not topology.get("complete"):
-        raise vlib.ValidationError("cannot verify data without a complete Codis topology")
+        raise vlib.ValidationError("cannot verify data without a complete KibiKV topology")
     with other.resp() as client:
         standalone = snapshot_keys(client, prefix)
     codis = {}
@@ -353,10 +353,10 @@ def wait_keys_present(client, prefix, count, start=0, timeout=60):
 
 
 def case_precheck(evidence, ctx):
-    with evidence.case("migration-precheck", "feature enabled, stale jobs pruned, Codis topology preview complete") as case:
+    with evidence.case("migration-precheck", "feature enabled, stale jobs pruned, KibiKV topology preview complete") as case:
         cluster = ctx["cluster"]
         if not cluster["features"].get("data_migration"):
-            raise vlib.ValidationError("bin/codis-shake is missing; setup_cluster disabled data migration")
+            raise vlib.ValidationError("bin/kibikv-shake is missing; setup_cluster disabled data migration")
         stale = prune_validation_jobs(case, cluster)
         listing = jobs(cluster)
         status, preview = vlib.topom_json(cluster, "GET", "/api/topom/data-migration/topology/codis/{xauth}")
@@ -388,7 +388,7 @@ def case_rejects(evidence, ctx):
 
 def case_standalone_to_codis(evidence, ctx, mode, count):
     case_id = "migration-standalone-to-codis-{}".format(mode)
-    with evidence.case(case_id, "standalone -> codis (current topology), mode={}, {} keys".format(mode, count)) as case:
+    with evidence.case(case_id, "standalone -> KibiKV (current topology), mode={}, {} keys".format(mode, count)) as case:
         cluster = ctx["cluster"]
         source = ctx["standalone"]
         prefix = "mig:{}:{}:".format(mode, vlib.new_run_id())
@@ -415,7 +415,7 @@ def case_standalone_to_codis(evidence, ctx, mode, count):
                     write_keys(client, prefix, 20, start=count)
                 with ctx["proxy"]() as client:
                     wait_keys_present(client, prefix, total, timeout=60)
-                case.step("live writes reached the Codis side", keys=total)
+                case.step("live writes reached the KibiKV side", keys=total)
                 stop_job(cluster, job_id)
                 job = wait_job(cluster, job_id, timeout=60)
                 if job.get("state") != "stopped" or job.get("exit_code") != 0 or job.get("error"):
@@ -427,7 +427,7 @@ def case_standalone_to_codis(evidence, ctx, mode, count):
             with ctx["proxy"]() as client:
                 missing = keys_present(client, prefix, total)
             if missing:
-                raise vlib.ValidationError("{} keys missing on the Codis side, e.g. {}".format(len(missing), missing[:5]))
+                raise vlib.ValidationError("{} keys missing on the KibiKV side, e.g. {}".format(len(missing), missing[:5]))
             verify_keysets(cluster, source, prefix, total)
             case.set(job=_summary(job), keys=total)
         finally:
@@ -438,7 +438,7 @@ def case_standalone_to_codis(evidence, ctx, mode, count):
 
 
 def case_codis_to_standalone(evidence, ctx, count):
-    with evidence.case("migration-codis-to-standalone-scan", "codis (current topology) -> standalone, mode=scan with a key-prefix filter") as case:
+    with evidence.case("migration-codis-to-standalone-scan", "KibiKV (current topology) -> standalone, mode=scan with a key-prefix filter") as case:
         cluster = ctx["cluster"]
         target = ctx["standalone"]
         prefix = "mig:out:{}:".format(vlib.new_run_id())
@@ -474,7 +474,7 @@ def case_codis_to_standalone(evidence, ctx, count):
 
 
 def case_cluster_to_codis(evidence, ctx, count):
-    with evidence.case("migration-cluster-to-codis-scan", "single-node cluster-mode Redis -> codis, mode=scan") as case:
+    with evidence.case("migration-cluster-to-codis-scan", "single-node cluster-mode Redis -> KibiKV, mode=scan") as case:
         cluster = ctx["cluster"]
         source = ctx["cluster_source"]
         if source is None:
@@ -507,7 +507,7 @@ def case_cluster_to_codis(evidence, ctx, count):
             with ctx["proxy"]() as client:
                 missing = keys_present(client, prefix, count)
             if missing:
-                raise vlib.ValidationError("{} keys missing on the Codis side, e.g. {}".format(len(missing), missing[:5]))
+                raise vlib.ValidationError("{} keys missing on the KibiKV side, e.g. {}".format(len(missing), missing[:5]))
             verify_keysets(cluster, source, prefix, count)
             case.set(job=_summary(job), keys=count, shards=(job.get("stats") or {}).get("shards"))
         finally:

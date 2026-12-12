@@ -22,11 +22,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import vlib
 
 MAIN_BINARIES = [
-    "codis-admin",
-    "codis-dashboard",
-    "codis-fe",
-    "codis-proxy",
-    "codis-server",
+    "kibikv-admin",
+    "kibikv-dashboard",
+    "kibikv-fe",
+    "kibikv-proxy",
+    "kibikv-server",
     "valkey-check-aof",
 ]
 
@@ -219,9 +219,9 @@ def collect_toolchain(repo, bin_dir):
         "bin_version_ldflags": vlib.read_text(bin_dir / "version.ldflags").strip(),
         "binaries": {
             name: {
-                "path": str(bin_dir / name),
-                "exists": (bin_dir / name).is_file(),
-                "sha256": vlib.sha256_file(bin_dir / name),
+                "path": str(vlib.component_path(bin_dir / name)),
+                "exists": (vlib.component_path(bin_dir / name)).is_file(),
+                "sha256": vlib.sha256_file(vlib.component_path(bin_dir / name)),
             }
             for name in MAIN_BINARIES
         },
@@ -229,7 +229,7 @@ def collect_toolchain(repo, bin_dir):
 
 
 def collect_backend_binary(repo, bin_dir):
-    path = bin_dir / "codis-server"
+    path = vlib.component_path(bin_dir / "kibikv-server")
     result = vlib.run([path, "--version"], cwd=repo, timeout=30, check=False)
     return {
         "path": str(path),
@@ -243,8 +243,8 @@ def collect_backend_binary(repo, bin_dir):
 
 def collect_runtime_config(repo, bin_dir, cluster_path):
     versions = {}
-    for name in ("codis-dashboard", "codis-proxy"):
-        binary = bin_dir / name
+    for name in ("kibikv-dashboard", "kibikv-proxy"):
+        binary = vlib.component_path(bin_dir / name)
         if not binary.is_file():
             versions[name] = {"error": "missing binary"}
             continue
@@ -268,7 +268,7 @@ def collect_runtime_config(repo, bin_dir, cluster_path):
         conf_files.append({"role": "dashboard", "path": dashboard["conf"]})
     for proxy in cluster.get("proxies") or []:
         if proxy.get("conf"):
-            conf_files.append({"role": "codis-proxy-{}".format(proxy.get("index")), "path": proxy["conf"]})
+            conf_files.append({"role": "kibikv-proxy-{}".format(proxy.get("index")), "path": proxy["conf"]})
     for group in cluster.get("groups") or []:
         for server in group.get("servers") or []:
             if server.get("conf"):
@@ -320,7 +320,7 @@ def collect_coordinator(repo, cluster):
     config = coordinator.get("config_file")
     try:
         report = vlib.etcd_preflight(
-            Path(repo) / "bin" / "codis-admin", ",".join(endpoints), config, cluster.get("product")
+            vlib.component_path(Path(repo) / "bin" / "kibikv-admin"), ",".join(endpoints), config, cluster.get("product")
         )
         info["endpoint_status"] = {"cluster_id": report["cluster_id"], "versions": report["versions"]}
         info["product_namespace"] = {
@@ -338,7 +338,7 @@ def collect_coordinator(repo, cluster):
     lock_args = ["--show-lock", "--product={}".format(cluster.get("product")), "--etcd=" + ",".join(endpoints)]
     if config:
         lock_args.extend(["--etcd-config", config])
-    lock = vlib.run([Path(repo) / "bin" / "codis-admin"] + lock_args, cwd=repo, timeout=20, check=False)
+    lock = vlib.run([vlib.component_path(Path(repo) / "bin" / "kibikv-admin")] + lock_args, cwd=repo, timeout=20, check=False)
     try:
         info["topom_lock"] = json.loads(lock["stdout"]) if lock["returncode"] == 0 else None
     except ValueError:
@@ -357,7 +357,7 @@ def collect_test_resources(cluster_path):
         ports.append({"role": "dashboard-admin", "port": dashboard["port"]})
     fe = cluster.get("fe") or {}
     if fe.get("addr"):
-        ports.append({"role": "codis-fe", "port": int(fe["addr"].rsplit(":", 1)[1])})
+        ports.append({"role": "kibikv-fe", "port": int(fe["addr"].rsplit(":", 1)[1])})
     for proxy in cluster.get("proxies") or []:
         ports.append({"role": "proxy-{}-admin".format(proxy.get("index")), "port": proxy.get("admin_port")})
         ports.append({"role": "proxy-{}".format(proxy.get("index")), "port": proxy.get("port")})

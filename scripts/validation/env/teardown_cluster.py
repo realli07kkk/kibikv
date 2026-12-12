@@ -2,7 +2,7 @@
 """Stop the processes started by setup_cluster.py and clean the workdir.
 
 Only pids recorded in cluster.json are killed (plus the pid found in a
-codis-server pidfile when the originally recorded pid already exited, e.g.
+kibikv-server pidfile when the originally recorded pid already exited, e.g.
 after a PITR restart).
 """
 
@@ -20,7 +20,7 @@ import vlib
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        description="Stop a Codis validation cluster and write cleanup.json."
+        description="Stop a KibiKV validation cluster and write cleanup.json."
     )
     parser.add_argument("--cluster", required=True, help="path to cluster.json")
     parser.add_argument("--keep-dir", action="store_true", help="keep the workdir on disk")
@@ -35,19 +35,19 @@ def stop_order(cluster):
     targets = []
     for proxy in reversed(cluster.get("proxies") or []):
         targets.append(
-            ("codis-proxy-{}".format(proxy.get("index")), proxy.get("pid"), None)
+            ("kibikv-proxy-{}".format(proxy.get("index")), proxy.get("pid"), None)
         )
     fe = cluster.get("fe") or {}
     if fe:
-        targets.append(("codis-fe", fe.get("pid"), None))
+        targets.append(("kibikv-fe", fe.get("pid"), None))
     dashboard = cluster.get("dashboard") or {}
     if dashboard:
-        targets.append(("codis-dashboard", dashboard.get("pid"), None))
+        targets.append(("kibikv-dashboard", dashboard.get("pid"), None))
     for group in reversed(cluster.get("groups") or []):
         for server in reversed(group.get("servers") or []):
             targets.append(
                 (
-                    "codis-server:{}".format(server.get("port")),
+                    "kibikv-server:{}".format(server.get("port")),
                     server.get("pid"),
                     server.get("pidfile"),
                 )

@@ -26,16 +26,31 @@ class ServerPreflightTest(unittest.TestCase):
                 self.assertIn('"Valkey server v={} "*'.format(vlib.VALKEY_VERSION),
                               (repo / script).read_text())
 
+    def test_binary_selection_with_both_names(self):
+        with tempfile.TemporaryDirectory() as d:
+            old, current = (Path(d) / (p + "-proxy") for p in ("codis", "kibikv"))
+            old.touch()
+            self.assertEqual(vlib.require_binaries(d, [current.name]), [old])
+            current.symlink_to("missing")
+            with self.assertRaises(vlib.ValidationError):
+                vlib.require_binaries(d, [current.name])
+            current.unlink()
+            current.touch()
+            self.assertEqual(vlib.require_binaries(d, [current.name]), [current])
+
     def test_stale_binary_is_not_started(self):
         with tempfile.TemporaryDirectory() as d:
-            path = Path(d) / "codis-server"
-            proc = vlib.ManagedProcess("server", [path, "server.conf"], d, Path(d) / "output")
-            with patch.object(vlib, "run", return_value={"stdout": "Other server v=9.2.2"}), \
-                    patch.object(vlib.subprocess, "Popen") as start, self.assertRaises(vlib.ValidationError):
-                proc.start()
-            start.assert_not_called()
-            with patch.object(vlib, "run", return_value={"stdout": "Valkey server v=9.2.2 sha=test"}):
-                self.assertEqual(vlib.require_valkey_server(path), path.resolve())
+            for name in ("kibikv-server", "codis-server"):
+                self.check_binary_name(Path(d) / name, d)
+
+    def check_binary_name(self, path, d):
+        proc = vlib.ManagedProcess("server", [path, "server.conf"], d, Path(d) / "output")
+        with patch.object(vlib, "run", return_value={"stdout": "Other server v=9.2.2"}), \
+                patch.object(vlib.subprocess, "Popen") as start, self.assertRaises(vlib.ValidationError):
+            proc.start()
+        start.assert_not_called()
+        with patch.object(vlib, "run", return_value={"stdout": "Valkey server v=9.2.2 sha=test"}):
+            self.assertEqual(vlib.require_valkey_server(path), path.resolve())
 
     def test_restart_hook_checks_server_first(self):
         with tempfile.TemporaryDirectory() as d:

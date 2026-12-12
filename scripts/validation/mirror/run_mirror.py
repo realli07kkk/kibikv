@@ -6,7 +6,7 @@ cluster plus a disposable standalone Valkey 9.2.2 mirror target, using the
 official ``redis`` Python SDK (``pip3 install -r scripts/validation/requirements.txt``).
 
 Scope: correctness, filtering/trigger semantics, fault isolation & recovery,
-and Codis ACL linkage (excluding P50/P99 latency benchmarks).
+and KibiKV ACL linkage (excluding P50/P99 latency benchmarks).
 
 Cases:
   * mirror-precheck                - stats omitted when disabled, self-loop rejected, password redacted
@@ -48,7 +48,7 @@ FEATURE = "proxy-mirror"
 SCOPE = (
     "Proxy command mirror phase 1 (proxy.toml static config): zero-loss write "
     "baseline, AUTH & multi-DB, filter/trigger modes, SIGKILL/SIGSTOP fault "
-    "isolation & recovery, and Codis ACL linkage; latency benchmarks are out of scope"
+    "isolation & recovery, and KibiKV ACL linkage; latency benchmarks are out of scope"
 )
 INSTALL_HINT = (
     "official Python Redis SDK is required: "
@@ -208,7 +208,7 @@ class MirrorTarget(object):
     """Disposable standalone Valkey 9.2.2 (codis-enabled no) acting as mirror target."""
 
     def __init__(self, bin_dir, workdir, name, *, password=None, port=None):
-        self.bin_path = Path(bin_dir) / "codis-server"
+        self.bin_path = vlib.component_path(Path(bin_dir) / "kibikv-server")
         self.name = name
         self.port = int(port) if port else vlib.free_port()
         self.password = password
@@ -356,13 +356,13 @@ def case_precheck(evidence, ctx):
             },
         )
         res = vlib.run(
-            [ctx["bin_dir"] / "codis-proxy", "-c", bad_conf],
+            [vlib.component_path(ctx["bin_dir"] / "kibikv-proxy"), "-c", bad_conf],
             cwd=ctx["repo"],
             timeout=10,
             check=False,
         )
         combined = (res["stdout"] or "") + "\n" + (res["stderr"] or "")
-        require(res["returncode"] != 0, "codis-proxy accepted self-loop mirror_addr!")
+        require(res["returncode"] != 0, "kibikv-proxy accepted self-loop mirror_addr!")
         require(
             "points at this proxy" in combined.lower() or "mirroring to itself" in combined.lower(),
             "unexpected self-loop error: {}".format(combined[:600]),
@@ -1089,7 +1089,7 @@ def main(argv=None):
 
     bin_dir = Path(cluster["bin_dir"])
     output.parent.mkdir(parents=True, exist_ok=True)
-    workdir = Path(tempfile.mkdtemp(prefix="codis-mirror-val-", dir=str(output.parent)))
+    workdir = Path(tempfile.mkdtemp(prefix="kibikv-mirror-val-", dir=str(output.parent)))
     ctx = {
         "repo": repo,
         "cluster": cluster,
@@ -1102,7 +1102,7 @@ def main(argv=None):
 
     def run():
         try:
-            vlib.require_binaries(bin_dir, ["codis-server", "codis-proxy"])
+            vlib.require_binaries(bin_dir, ["kibikv-server", "kibikv-proxy"])
             only_set = set(args.only or ())
             skip_set = set(args.skip or ())
             for short_name, fn in ALL_CASES:

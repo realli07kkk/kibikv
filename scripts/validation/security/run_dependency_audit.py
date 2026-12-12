@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dependency and supply-chain audit for the Codis tree.
+"""Dependency and supply-chain audit for the KibiKV tree.
 
 Cases: govulncheck, go-build, go-test, npm-audit, redis3-removed,
 server-version. Result is one Evidence JSON document; exit code follows the
@@ -323,9 +323,9 @@ def case_redis3_removed(evidence, repo, log_dir):
 
 def case_server_version(evidence, repo, log_dir):
     with evidence.case(
-        "server-version", "bin/codis-server is Valkey {}".format(VALKEY_VERSION)
+        "server-version", "bin/kibikv-server is Valkey {}".format(VALKEY_VERSION)
     ) as case:
-        binary = repo / "bin" / "codis-server"
+        binary = repo / "bin" / "kibikv-server"
         log_path = log_dir / "server-version.log"
         case.set(
             command="{} --version".format(binary),
@@ -339,10 +339,10 @@ def case_server_version(evidence, repo, log_dir):
         case.set(version=version)
         missing = [marker for marker in SERVER_VERSION_MARKERS if marker not in version]
         if result["returncode"] != 0:
-            case.fail("bin/codis-server --version exited {}".format(result["returncode"]))
+            case.fail("bin/kibikv-server --version exited {}".format(result["returncode"]))
         elif missing:
             case.fail(
-                "bin/codis-server --version is not Valkey {}: {!r} (missing {})".format(
+                "bin/kibikv-server --version is not Valkey {}: {!r} (missing {})".format(
                     VALKEY_VERSION, version, ", ".join(missing)
                 )
             )

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Orchestrate the Codis functional gates on a real machine.
+"""Orchestrate the KibiKV functional gates on a real machine.
 
 Cases: build-all, gotest, gate-artifacts and e2e-local. Every case is
 recorded in one Evidence JSON file; the exit code follows the evidence status
@@ -30,7 +30,7 @@ E2E_TIMEOUT = 30 * 60
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        description="Run the Valkey Codis functional gate and write Evidence JSON."
+        description="Run the Valkey KibiKV functional gate and write Evidence JSON."
     )
     parser.add_argument("--repo", help="repository root (default: auto-detected)")
     parser.add_argument(
@@ -76,13 +76,13 @@ def record(case, result, log_path):
 def check_artifacts(evidence, repo):
     with evidence.case("gate-artifacts", "Valkey gate artifacts exist") as case:
         case.set(gate="valkey", artifacts=vlib.GATE_ARTIFACTS)
-        missing = [name for name in vlib.GATE_ARTIFACTS if not (repo / name).is_file()]
+        missing = [name for name in vlib.GATE_ARTIFACTS if not vlib.component_path(repo / name).is_file()]
         if missing:
             case.fail("missing Valkey artifacts: {} (run make build-all)".format(", ".join(missing)))
 
 
 def run_e2e(evidence, repo, workdir, keep_temp, etcd_bin=None):
-    with evidence.case("e2e-local", "Valkey Codis cluster e2e on a single-member etcd") as case:
+    with evidence.case("e2e-local", "Valkey KibiKV cluster e2e on a single-member etcd") as case:
         script = repo / "scripts" / "valkey9_local_validation.py"
         if not script.is_file():
             case.blocked("{} is missing".format(script))

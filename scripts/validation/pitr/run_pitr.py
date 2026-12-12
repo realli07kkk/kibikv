@@ -25,7 +25,7 @@ import vlib
 SCRIPT = "scripts/validation/pitr/run_pitr.py"
 FEATURE = "pitr-flashback"
 SCOPE = (
-    "single Valkey Codis Server PITR orchestrated by codis-dashboard on a local "
+    "single Valkey KibiKV Server PITR orchestrated by kibikv-dashboard on a local "
     "validation cluster; cross-group consistency, proxy read-only switching, "
     "performance and FE browser interaction are out of scope"
 )
@@ -297,8 +297,8 @@ def wait_replica_in_sync(master, replica, timeout=RESYNC_TIMEOUT):
 
 
 def restart_server(repo, server, timeout=40):
-    """Start a codis-server from its conf (dashboard never forks redis itself)."""
-    bin_path = vlib.require_valkey_server(Path(repo) / "bin" / "codis-server")
+    """Start a kibikv-server from its conf (dashboard never forks redis itself)."""
+    bin_path = vlib.require_valkey_server(vlib.component_path(Path(repo) / "bin" / "kibikv-server"))
     log_path = Path(server.get("log") or (Path(repo) / ".runtime" / "pitr-server.log"))
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with log_path.open("ab") as handle:
@@ -343,7 +343,7 @@ def wait_master_restart_after_cancel(ctx, case, timeout=RESTART_AFTER_CANCEL_TIM
     never reaches ``restart`` (S17 window). The dashboard's own restart hook
     (``pitr_restart_command`` from cluster.json, rendered by setup_cluster.py)
     only probes and relaunches the server that stopped answering PING, so the
-    script kicks it while polling instead of killing or starting codis-server
+    script kicks it while polling instead of killing or starting kibikv-server
     itself. Returns a report; ``recovered`` is False after ``timeout``.
     """
     command = (ctx.cluster.get("features") or {}).get("pitr_restart_command") or ""
@@ -1284,7 +1284,7 @@ def case_cleanup(evidence, ctx):
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        description="Real-machine validation of Codis PITR (data flashback)."
+        description="Real-machine validation of KibiKV PITR (data flashback)."
     )
     parser.add_argument("--cluster", required=True, help="path to cluster.json")
     parser.add_argument(

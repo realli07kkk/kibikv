@@ -28,7 +28,7 @@ class PreflightTest(unittest.TestCase):
             self.assertNotIn("private-value", str(run.call_args.args))
             self.assertEqual(run.call_args.kwargs["env"]["ETCDCTL_PASSWORD"], "private-value")
 
-    def test_no_codis_service_started_on_invalid_result(self):
+    def test_no_kibikv_service_started_on_invalid_result(self):
         report = dict(endpoints=[self.endpoint], versions=["3.7.4"], file_endpoints=False,
                       cluster_id="ab", namespace_keys=1)
         for result in ({"returncode": -1}, {"returncode": 1, "stderr": "TLS failed"},
@@ -52,6 +52,7 @@ class PreflightTest(unittest.TestCase):
             self.assertNotIn("private-value", str(run.call_args.args))
             self.assertIn("test.toml", run.call_args.args[0])
             self.assertEqual(run.call_args.kwargs["env"]["CODIS_ETCDCTL_USER"], "test:private-value")
+            self.assertEqual(run.call_args.kwargs["env"]["KIBIKV_ETCDCTL_USER"], "test:private-value")
 
 
 if __name__ == "__main__":

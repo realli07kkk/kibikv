@@ -14,6 +14,9 @@ import tempfile
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "validation"))
+import vlib
+
 
 class ValidationError(Exception):
     pass
@@ -86,7 +89,7 @@ def run(args, cwd, timeout=30, check=True, input_text=None, stdout_limit=4000, s
     return result
 
 
-SERVER = "codis-server"
+SERVER = "kibikv-server"
 CLI = "valkey-cli"
 SERVER_CONF = "config/valkey.conf"
 
@@ -217,7 +220,7 @@ def wait_proxy_ready(bin_dir, proxy_port, timeout=40):
 
 
 def admin_cmd(bin_dir, admin_port, *args, timeout=30, check=True, stdout_limit=4000):
-    cmd = [bin_dir / "codis-admin", "--dashboard=127.0.0.1:{}".format(admin_port)]
+    cmd = [vlib.component_path(bin_dir / "kibikv-admin"), "--dashboard=127.0.0.1:{}".format(admin_port)]
     cmd.extend(args)
     return run(cmd, cwd=bin_dir.parent, timeout=timeout, check=check, stdout_limit=stdout_limit)
 
@@ -237,7 +240,7 @@ def write_redis_conf(path, port, data_dir, base_conf):
             "dir {}".format(data_dir),
             "dbfilename dump-{}.rdb".format(port),
             "logfile \"\"",
-            "pidfile {}".format(Path(data_dir) / "codis-server-{}.pid".format(port)),
+            "pidfile {}".format(Path(data_dir) / "kibikv-server-{}.pid".format(port)),
         ]
     )
     Path(path).write_text("\n".join(lines) + "\n")
@@ -332,8 +335,8 @@ def wait_slot_migration(bin_dir, admin_port, slot_ids, timeout=60):
 
 
 def require_binaries(repo, bin_dir):
-    names = ["codis-admin", "codis-dashboard", "codis-proxy", SERVER, CLI]
-    missing = [name for name in names if not (bin_dir / name).exists()]
+    names = ["kibikv-admin", "kibikv-dashboard", "kibikv-proxy", SERVER, CLI]
+    missing = [name for name in names if not vlib.component_path(bin_dir / name).exists()]
     if missing:
         raise ValidationError("missing binaries: {}".format(", ".join(missing)))
     if not (repo / SERVER_CONF).is_file():
@@ -343,10 +346,11 @@ def require_binaries(repo, bin_dir):
 def collect_versions(repo, bin_dir):
     commands = {
         "git_head": ["git", "rev-parse", "--short=12", "HEAD"],
-        "codis_server": [bin_dir / SERVER, "--version"],
+        "codis_server": [vlib.component_path(bin_dir / SERVER), "--version"],
         "codis_cli": [bin_dir / CLI, "--version"],
-        "codis_proxy": [bin_dir / "codis-proxy", "--version"],
-        "codis_dashboard": [bin_dir / "codis-dashboard", "--version"],
+        "codis_admin": [vlib.component_path(bin_dir / "kibikv-admin"), "--version"],
+        "codis_proxy": [vlib.component_path(bin_dir / "kibikv-proxy"), "--version"],
+        "codis_dashboard": [vlib.component_path(bin_dir / "kibikv-dashboard"), "--version"],
     }
     versions = {}
     for name, cmd in commands.items():
@@ -354,7 +358,6 @@ def collect_versions(repo, bin_dir):
             versions[name] = run(cmd, cwd=repo, timeout=10, check=False)
         except Exception as err:
             versions[name] = {"error": str(err)}
-    versions["codis_admin"] = {"status": "codis-admin has no --version command in this tree"}
     return versions
 
 
@@ -365,16 +368,16 @@ def start_redis(processes, bin_path, conf, cwd, log_path, name):
 
 
 def start_dashboard(processes, bin_dir, conf, cwd, log_path):
-    proc = ManagedProcess("codis-dashboard", [bin_dir / "codis-dashboard", "-c", conf], cwd, log_path)
+    proc = ManagedProcess("kibikv-dashboard", [vlib.component_path(bin_dir / "kibikv-dashboard"), "-c", conf], cwd, log_path)
     processes.append(proc)
     return proc
 
 
 def start_proxy(processes, bin_dir, conf, admin_port, cwd, log_path):
     proc = ManagedProcess(
-        "codis-proxy",
+        "kibikv-proxy",
         [
-            bin_dir / "codis-proxy",
+            vlib.component_path(bin_dir / "kibikv-proxy"),
             "-c",
             conf,
             "--dashboard=127.0.0.1:{}".format(admin_port),
@@ -432,7 +435,7 @@ def run_e2e_scenario(repo, bin_dir, work_root, migration_method, keep_temp):
         etcd = start_etcd(processes, scenario_dir, logs, "e2e-{}".format(migration_method.replace("-", "")))
         result["coordinator"] = {"type": "etcd", **etcd}
         result["events"].append("single-member etcd {} is ready".format(etcd["version"].splitlines()[0] if etcd["version"] else ""))
-        server_bin = bin_dir / SERVER
+        server_bin = vlib.require_valkey_server(bin_dir / SERVER)
         base_conf = repo / SERVER_CONF
         result["server_conf"] = str(base_conf)
         redis1_conf = conf / "redis-group-1.conf"
@@ -549,7 +552,7 @@ def build_gate_definitions():
         {
             "name": "default-build",
             "command": "make build-all",
-            "expected": "bin/codis-server is Valkey 9.2.2 and Go binaries are rebuilt",
+            "expected": "bin/kibikv-server is Valkey 9.2.2 and Go binaries are rebuilt",
             "failure_owner": "packaging/build",
             "local_execution": "documented_only",
             "evidence": "runner metadata plus local shell log when executed manually",
@@ -576,7 +579,7 @@ def build_gate_definitions():
 def main():
     global ETCD_BINARY
     parser = argparse.ArgumentParser(
-        description="Run local semi-async and sync Codis migration checks on Valkey 9.2.2."
+        description="Run local semi-async and sync KibiKV migration checks on Valkey 9.2.2."
     )
     parser.add_argument("--repo", default=str(repo_root_from_script()), help="repository root")
     parser.add_argument("--output", help="write JSON evidence to this path")
@@ -605,7 +608,7 @@ def main():
         "e2e": [],
     }
 
-    work_root = Path(tempfile.mkdtemp(prefix="codis-valkey-validation-"))
+    work_root = Path(tempfile.mkdtemp(prefix="kibikv-valkey-validation-"))
     evidence["temporary_root"] = str(work_root)
     overall_ok = True
     try:
@@ -613,7 +616,7 @@ def main():
         evidence["versions"] = collect_versions(repo, bin_dir)
         server = evidence["versions"]["codis_server"]
         if server.get("returncode") != 0 or server.get("stdout", "").split()[:3] != ["Valkey", "server", "v=9.2.2"]:
-            raise ValidationError("expected Valkey 9.2.2, run make codis-server")
+            raise ValidationError("expected Valkey 9.2.2, run make kibikv-server")
 
         for method in ("semi-async", "sync"):
             scenario = run_e2e_scenario(repo, bin_dir, work_root, method, args.keep_temp)

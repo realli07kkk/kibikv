@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Performance baseline for one Codis validation cluster (valkey-benchmark).
+"""Performance baseline for one KibiKV validation cluster (valkey-benchmark).
 
 Default cases: ``perf-precheck``, ``perf-direct``, ``perf-proxy`` and
 ``perf-summary``. Every case is recorded in one Evidence JSON document; the
@@ -96,7 +96,7 @@ ALL_CASES = CASES + EXTENDED_CASES
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        description="Run valkey-benchmark against one Codis cluster and write Evidence JSON."
+        description="Run valkey-benchmark against one KibiKV cluster and write Evidence JSON."
     )
     parser.add_argument("--repo", help="repository root (default: auto-detected)")
     parser.add_argument(
@@ -602,13 +602,15 @@ def group_masters(cluster):
 def fingerprint(bin_dir):
     """Return size + sha256 of the binaries an A/B comparison must pin."""
     digests = {}
-    for name in ("codis-proxy", "codis-server", "valkey-benchmark", "valkey-cli"):
-        path = Path(bin_dir) / name
+    for name in ("kibikv-proxy", "kibikv-server", "valkey-benchmark", "valkey-cli"):
+        path = vlib.component_path(Path(bin_dir) / name)
         entry = {"path": str(path), "exists": path.is_file()}
         if entry["exists"]:
             entry["size"] = path.stat().st_size
             entry["sha256"] = vlib.sha256_file(path)
         digests[name] = entry
+        if name.startswith("kibikv-"):
+            digests[name.replace("kibikv-", "codis-", 1)] = entry
     return digests
 
 
@@ -908,7 +910,7 @@ class MirrorTarget(object):
     """Disposable standalone Valkey (codis-enabled no) used as the mirror endpoint."""
 
     def __init__(self, bin_dir, workdir, name):
-        self.bin_path = Path(bin_dir) / "codis-server"
+        self.bin_path = vlib.component_path(Path(bin_dir) / "kibikv-server")
         self.name = name
         self.port = vlib.free_port()
         self.root = Path(workdir) / name
@@ -1340,7 +1342,7 @@ def case_pprof(evidence, ctx, args):
         case.set(allocs_profile_size=len(body))
         case.step("allocs.pprof captured", path=str(allocs_path), bytes=len(body))
 
-        binary = Path(ctx["bin_dir"]) / "codis-proxy"
+        binary = vlib.component_path(Path(ctx["bin_dir"]) / "kibikv-proxy")
         case.set(cpu_top=pprof_top(ctx, binary, cpu_path))
         case.set(allocs_top=pprof_top(ctx, binary, allocs_path, sample_index="alloc_space"))
         case.step("go tool pprof -top recorded", binary=str(binary))
@@ -1502,7 +1504,7 @@ def case_scenario_qps(evidence, ctx, args):
 def case_scenario_acl(evidence, ctx, args):
     with evidence.case(
         "perf-scenario-acl",
-        "throughput/p99 with Codis ACL enabled and AUTH as {}".format(ACL_BENCH_USER),
+        "throughput/p99 with KibiKV ACL enabled and AUTH as {}".format(ACL_BENCH_USER),
     ) as case:
         attach_context(case, ctx)
         cluster = ctx["cluster"]
@@ -1682,10 +1684,10 @@ def case_scenario_mirror(evidence, ctx, args):
         if not admin_addr:
             case.blocked("cluster.json proxy 0 has no admin_addr; the mirror stats are read from it")
             return
-        if not (Path(ctx["bin_dir"]) / "codis-server").is_file():
+        if not (vlib.component_path(Path(ctx["bin_dir"]) / "kibikv-server")).is_file():
             case.blocked(
-                "{} is missing; the mirror scenario needs a disposable codis-server as the mirror target".format(
-                    Path(ctx["bin_dir"]) / "codis-server"
+                "{} is missing; the mirror scenario needs a disposable kibikv-server as the mirror target".format(
+                    vlib.component_path(Path(ctx["bin_dir"]) / "kibikv-server")
                 )
             )
             return
@@ -1937,7 +1939,7 @@ def main(argv=None):
     }
     if extended:
         evidence.note("bin_dir (measured cluster): {}".format(bin_dir))
-        for name in ("codis-proxy", "codis-server"):
+        for name in ("kibikv-proxy", "kibikv-server"):
             entry = ctx["binaries"].get(name) or {}
             evidence.note("{} sha256: {}".format(name, entry.get("sha256") or "<missing>"))
         evidence.note("extended cases: {}".format(", ".join(c for c in selected if c in EXTENDED_CASES)))

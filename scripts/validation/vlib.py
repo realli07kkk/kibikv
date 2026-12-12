@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shared helpers for the Codis real-machine validation scripts.
+"""Shared helpers for the KibiKV real-machine validation scripts.
 
 Pure standard library, Python 3.10 compatible, runs on Linux (Ubuntu 22.04)
 targets and on macOS developer laptops.
@@ -27,7 +27,7 @@ from pathlib import Path
 
 TRUNCATE_LIMIT = 4000
 VALKEY_VERSION = "9.2.2"
-GATE_ARTIFACTS = ("bin/codis-server", "bin/valkey-cli", "bin/valkey-benchmark", "config/valkey.conf")
+GATE_ARTIFACTS = ("bin/kibikv-server", "bin/valkey-cli", "bin/valkey-benchmark", "config/valkey.conf")
 
 
 class ValidationError(Exception):
@@ -270,28 +270,39 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
+def component_path(path):
+    """新命令缺失时兼容旧构建，不用旧产物掩盖失效链接或权限问题。"""
+    path = Path(path)
+    if path.name.startswith("kibikv-") and not path.exists() and not path.is_symlink():
+        old = path.with_name("codis-" + path.name[len("kibikv-"):])
+        if old.is_file():
+            return old
+    return path
+
+
 def require_valkey_server(binary):
     """启动前拒绝指向其他程序的软链接和旧工作区的同名服务端。"""
-    binary = Path(binary).resolve()
-    if binary.name not in ("codis-server", "valkey-server"):
+    binary = component_path(binary).resolve()
+    if binary.name not in ("kibikv-server", "codis-server", "valkey-server"):
         raise ValidationError("unexpected server executable: {}".format(binary))
     version = run([binary, "--version"], timeout=5)["stdout"].split()
     if version[:3] != ["Valkey", "server", "v=" + VALKEY_VERSION]:
-        raise ValidationError("expected Valkey {}, run make codis-server".format(VALKEY_VERSION))
+        raise ValidationError("expected Valkey {}, run make kibikv-server".format(VALKEY_VERSION))
     return binary
 
 
 def require_binaries(bin_dir, names):
     """Raise ValidationError listing every missing binary."""
     bin_dir = Path(bin_dir)
-    missing = [name for name in names if not (bin_dir / name).is_file()]
+    missing = [name for name in names if not component_path(bin_dir / name).is_file()]
     if missing:
         raise ValidationError(
             "missing binaries under {}: {}".format(bin_dir, ", ".join(missing))
         )
-    if "codis-server" in names:
-        require_valkey_server(bin_dir / "codis-server")
-    return [bin_dir / name for name in names]
+    for name in names:
+        if name in ("kibikv-server", "codis-server"):
+            require_valkey_server(bin_dir / name)
+    return [component_path(bin_dir / name) for name in names]
 
 
 # ---------------------------------------------------------------------------
@@ -616,7 +627,7 @@ def save_cluster(obj, path):
 
 
 class ManagedProcess(object):
-    """A long-running child (codis-server/dashboard/proxy/fe) with a log file.
+    """A long-running child (kibikv-server/dashboard/proxy/fe) with a log file.
 
     stdout/stderr are merged into ``log_path`` (never a pipe, so the child can
     never block on a full pipe buffer).
@@ -631,7 +642,7 @@ class ManagedProcess(object):
         self._log_file = None
 
     def start(self):
-        if Path(self.args[0]).name == "codis-server":
+        if Path(self.args[0]).name in ("kibikv-server", "codis-server"):
             self.args[0] = str(require_valkey_server(Path(self.cwd) / self.args[0]))
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self._log_file = self.log_path.open("ab")
@@ -1169,7 +1180,7 @@ def etcdctl_keys(etcd_binary, endpoints, prefix, user=None):
 
 
 def etcd_preflight(admin, endpoints, config, product=None, user=None):
-    """复用 Codis 的 TOML 和 TLS 实现，避免脚本另行解析证书或保存口令。"""
+    """复用 KibiKV 的 TOML 和 TLS 实现，避免脚本另行解析证书或保存口令。"""
     command = [admin, "--etcd-preflight"]
     if endpoints is not None:
         command.append("--etcd=" + str(endpoints))
@@ -1179,12 +1190,12 @@ def etcd_preflight(admin, endpoints, config, product=None, user=None):
         if not product:
             raise ValidationError("empty product")
         command.append("--product=" + product)
-    env = {"CODIS_ETCDCTL_USER": user} if user else None
+    env = {"KIBIKV_ETCDCTL_USER": user, "CODIS_ETCDCTL_USER": user} if user else None
     result = run(command, env=env, check=False, timeout=30, truncate=False)
     if result.get("timed_out") or result.get("returncode") != 0:
         # 不记录原始命令或未经校验的连接参数。
         reason = result.get("stderr", "").split("[error]:", 1)
-        detail = reason[1].splitlines()[0].strip() if len(reason) > 1 else "check codis-admin, endpoints, TLS and permissions"
+        detail = reason[1].splitlines()[0].strip() if len(reason) > 1 else "check kibikv-admin, endpoints, TLS and permissions"
         raise ValidationError("etcd preflight failed: " + detail)
     try:
         report = json.loads(result["stdout"])
@@ -1227,8 +1238,8 @@ def etcd_endpoint_status(etcd_binary, endpoints, user=None):
 
 
 def admin_cmd(repo, admin_port, *args, timeout=60, check=True, truncate=True, etcd_config=None):
-    """Run ``codis-admin --dashboard=127.0.0.1:<port> ...``."""
-    command = [str(Path(repo) / "bin" / "codis-admin"), "--dashboard=127.0.0.1:{}".format(int(admin_port))]
+    """Run ``kibikv-admin --dashboard=127.0.0.1:<port> ...``."""
+    command = [str(component_path(Path(repo) / "bin" / "kibikv-admin")), "--dashboard=127.0.0.1:{}".format(int(admin_port))]
     command.extend(str(a) for a in args)
     if etcd_config:
         command.extend(["--etcd-config", str(etcd_config)])
@@ -1260,7 +1271,7 @@ def cause_text(data):
 
 
 def slots_status(repo, admin_port, timeout=20):
-    """Return the parsed ``codis-admin --slots-status`` list."""
+    """Return the parsed ``kibikv-admin --slots-status`` list."""
     result = admin_cmd(repo, admin_port, "--slots-status", timeout=timeout, truncate=False)
     try:
         return json.loads(result["stdout"])
@@ -1287,7 +1298,7 @@ def topom_stats(cluster, timeout=15):
 def wait_slot_actions_drained(repo, admin_port, timeout=120, interval=0.5, expect=None, settle=1.5):
     """Wait until no slot is locked / migrating and ``expect(slots)`` holds.
 
-    ``codis-admin --slot-action --create`` returns before the executor picks the
+    ``kibikv-admin --slot-action --create`` returns before the executor picks the
     action up, so a poll that only looks for "nothing in flight" can pass
     before the migration even started. The drained condition must therefore
     hold for ``settle`` seconds, and ``expect`` (e.g. "slot 360 is owned by
@@ -1388,7 +1399,7 @@ def proxy_start_command(cluster, index, repo=None):
     proxy = cluster["proxies"][index]
     bin_dir = Path(cluster.get("bin_dir") or (Path(repo) / "bin"))
     dashboard = connect_addr(cluster["dashboard"]["addr"])
-    command = [str(bin_dir / "codis-proxy"), "-c", proxy["conf"], "--dashboard={}".format(dashboard)]
+    command = [str(component_path(bin_dir / "kibikv-proxy")), "-c", proxy["conf"], "--dashboard={}".format(dashboard)]
     # The proxy takes --dashboard (auto online) together with --etcd-config
     # (connection file); a bare --etcd is a mutually exclusive discovery source.
     etcd_config = (cluster.get("coordinator") or {}).get("config_file")
@@ -1424,9 +1435,9 @@ def restart_proxy(cluster, cluster_path, index, repo, note=None, timeout=60):
     proxy = cluster["proxies"][index]
     old_pid = proxy.get("pid")
     _reap_started_proxy(old_pid)
-    stopped = stop_pid(old_pid, "codis-proxy-{}".format(index), expect_substring=[proxy["conf"], str(repo)])
+    stopped = stop_pid(old_pid, "kibikv-proxy-{}".format(index), expect_substring=[proxy["conf"], str(repo)])
     if stopped.get("status") not in ("stopped", "not_running"):
-        raise ValidationError("cannot stop codis-proxy-{}: {}".format(index, json.dumps(stopped, sort_keys=True)))
+        raise ValidationError("cannot stop kibikv-proxy-{}: {}".format(index, json.dumps(stopped, sort_keys=True)))
     if not wait_port_closed(proxy["port"], host=proxy.get("host", "127.0.0.1"), timeout=15):
         raise ValidationError("proxy port {} stayed open".format(proxy["port"]))
     log_path = Path(proxy["log"])
@@ -1536,7 +1547,7 @@ def render_redis_conf(
     replicaof=None,
     extra=None,
 ):
-    """Render a codis-server (Valkey) config for a validation instance."""
+    """Render a kibikv-server (Valkey) config for a validation instance."""
     port = int(port)
     lines = [
         "port {}".format(port),
@@ -1590,10 +1601,10 @@ def render_dashboard_conf(
     rdb_workspace=None,
     rdb_remote_fetch_auth=None,
     data_migration_enabled=True,
-    data_migration_shake_bin="bin/codis-shake",
+    data_migration_shake_bin="bin/kibikv-shake",
     extra=None,
 ):
-    """Render a codis-dashboard TOML config for the etcd 3.7 line.
+    """Render a kibikv-dashboard TOML config for the etcd 3.7 line.
 
     ``coordinator_addr`` is the comma separated etcd client URL list; it is only
     the address fallback because credentials and TLS material belong to the
@@ -1666,7 +1677,7 @@ def render_proxy_conf(
     bruteforce=None,
     extra=None,
 ):
-    """Render a codis-proxy TOML config.
+    """Render a kibikv-proxy TOML config.
 
     ``etcd_register_online`` / ``cluster_nodes_compat`` are only written when
     given (``all`` requires registration, see pkg/proxy/config.go). The

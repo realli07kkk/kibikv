@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Real-machine validation of RDB Analysis (remote fetch / upload / workspace).
 
-Covers the Valkey 9.2 Codis Server RDB HTTP export and the three dashboard inputs
+Covers the Valkey 9.2 KibiKV Server RDB HTTP export and the three dashboard inputs
 that feed the same parser: ``remote-http:`` (dashboard pulls ``GET
 /codis/rdb/latest`` from a server in the current product), ``upload:`` (browser
 style multipart upload) and ``workspace:`` (a path under
@@ -174,7 +174,7 @@ def store_artifact(workdir, server, body):
 
 def multipart_body(file_path, fields):
     """Build a multipart/form-data body with a random boundary."""
-    boundary = "----codisvalidation" + secrets.token_hex(12)
+    boundary = "----kibikvvalidation" + secrets.token_hex(12)
     file_name = Path(file_path).name
     chunks = []
     for name, value in fields.items():
@@ -1046,7 +1046,7 @@ def case_cleanup(evidence, ctx):
 def build_parser():
     parser = argparse.ArgumentParser(
         description=(
-            "Real-machine validation of Codis RDB Analysis "
+            "Real-machine validation of KibiKV RDB Analysis "
             "(remote fetch / upload / workspace)."
         ),
     )

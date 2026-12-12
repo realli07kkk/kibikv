@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-command Codis regression suite for the etcd 3.7 line.
+"""One-command KibiKV regression suite for the etcd 3.7 line.
 
 This script is an orchestrator, not a test itself: it starts one disposable
 validation cluster, runs the existing feature scripts in a fixed order, tears
@@ -147,7 +147,7 @@ STEPS = (
     },
     {
         "id": "ha",
-        "title": "codis-ha 故障切换",
+        "title": "kibikv-ha 故障切换",
         "script": "ha/run_ha.py",
         "needs_cluster": True,
     },
@@ -197,7 +197,7 @@ PLAYWRIGHT_COUNTS = (
 def build_parser():
     parser = argparse.ArgumentParser(
         description=(
-            "Run the Codis regression suite end to end: start one etcd-backed "
+            "Run the KibiKV regression suite end to end: start one etcd-backed "
             "validation cluster, run every feature script in a fixed order, tear "
             "the cluster down and write one JSON + Markdown report."
         ),
@@ -233,14 +233,14 @@ def build_parser():
         help="start a cluster but do not tear it down at the end",
     )
     parser.add_argument(
-        "--product", default="codis-validation-suite", help="Codis product of the started cluster"
+        "--product", default="kibikv-validation-suite", help="KibiKV product of the started cluster"
     )
     parser.add_argument("--groups", type=int, default=2, help="number of server groups (default 2)")
     parser.add_argument(
         "--replicas", type=int, default=1, help="replicas per group (default 1)"
     )
-    parser.add_argument("--proxies", type=int, default=2, help="number of codis-proxy (default 2)")
-    parser.add_argument("--no-fe", dest="fe", action="store_false", help="do not start codis-fe")
+    parser.add_argument("--proxies", type=int, default=2, help="number of kibikv-proxy (default 2)")
+    parser.add_argument("--no-fe", dest="fe", action="store_false", help="do not start kibikv-fe")
     parser.add_argument("--etcd-bin", help="etcd binary handed to setup and the functional gate")
     parser.add_argument(
         "--etcd-endpoints",
@@ -933,7 +933,7 @@ class Suite(object):
             check=False,
             log_path=step["log"],
             truncate=False,
-            env={"CODIS_CLUSTER": str(self.cluster_path)},
+            env={"KIBIKV_CLUSTER": str(self.cluster_path), "CODIS_CLUSTER": str(self.cluster_path)},
         )
         step["duration_sec"] = round(time.monotonic() - started, 3)
         step["exit_code"] = result["returncode"]
@@ -1182,7 +1182,7 @@ class Suite(object):
         totals = self.totals()
         status = self.status or self.compute_status()
         lines = [
-            "# Codis 回归套件：{}".format(self.run_id),
+            "# KibiKV 回归套件：{}".format(self.run_id),
             "",
             "- HEAD: `{}`{}{}".format(
                 short,

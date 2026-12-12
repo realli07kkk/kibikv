@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""End-to-end codis-ha checks on a validation cluster (etcd 3.7 line).
+"""End-to-end kibikv-ha checks on a validation cluster (etcd 3.7 line).
 
-codis-ha is a single loop that polls ``/api/topom/stats`` every ``--interval``
+kibikv-ha is a single loop that polls ``/api/topom/stats`` every ``--interval``
 seconds and acts on what it sees: it removes proxies and servers whose stats
 are missing/erroring and it promotes a replica when the master of a group with
 replicas stops answering. This script verifies that loop against real
-processes: it starts ``bin/codis-ha``, SIGKILLs the master of group 1, keeps
+processes: it starts ``bin/kibikv-ha``, SIGKILLs the master of group 1, keeps
 client traffic on a key of that group, waits for the replica to be promoted and
 for the dead master to leave the topology, then brings the killed server back as
 a replica and proves the group is synced again. It is written so that it can run
@@ -15,9 +15,9 @@ promoted and restores it the same way.
     python3 scripts/validation/ha/run_ha.py --cluster <cluster.json>
 
 No module internals are fault-injected: the failure signal is a real master
-process that stops existing, which is what codis-ha is meant to survive.
+process that stops existing, which is what kibikv-ha is meant to survive.
 
-The restore at the end is an operator action, so it runs with codis-ha stopped:
+The restore at the end is an operator action, so it runs with kibikv-ha stopped:
 the dashboard reports a transient stats error for a server that is still
 loading its dataset, and ``Maintains`` removes every error-state slave.
 """
@@ -38,11 +38,11 @@ import vlib
 SCRIPT = "scripts/validation/ha/run_ha.py"
 FEATURE = "codis-ha"
 SCOPE = (
-    "codis-ha whole-process behaviour on one validation cluster: dashboard "
+    "kibikv-ha whole-process behaviour on one validation cluster: dashboard "
     "discovery, master promotion after a SIGKILLed master, client recovery "
     "through the proxy, removal of the dead master from the topology and the "
     "operator-side restore of that server as a replica; coordinator fault "
-    "injection, codis-ha unit behaviour and the dashboard proxy/server repair "
+    "injection, kibikv-ha unit behaviour and the dashboard proxy/server repair "
     "paths are covered elsewhere"
 )
 TARGET_GID = 1
@@ -114,7 +114,7 @@ def ps_command(pid):
 
 
 def command_matches_server(command, server):
-    """codis-server rewrites its process title to ``codis-server <addr>``."""
+    """kibikv-server rewrites its process title to ``kibikv-server <addr>``."""
     if not command:
         return False
     tokens = [server.get("conf"), server.get("addr")]
@@ -122,7 +122,7 @@ def command_matches_server(command, server):
 
 
 def live_pid(server):
-    """Pid of the running codis-server for ``server``, guarded by its conf/addr."""
+    """Pid of the running kibikv-server for ``server``, guarded by its conf/addr."""
     candidates = []
     if server.get("pidfile"):
         pidfile_pid = vlib.read_pidfile(server["pidfile"])
@@ -164,11 +164,11 @@ def process_table():
 
 
 def ha_pids(dashboard_addr):
-    """codis-ha processes that point at *this* cluster's dashboard."""
+    """kibikv-ha processes that point at *this* cluster's dashboard."""
     return [
         pid
         for pid, command in process_table()
-        if "codis-ha" in command and str(dashboard_addr) in command
+        if command and Path(command.split()[0]).name in ("kibikv-ha", "codis-ha") and str(dashboard_addr) in command
     ]
 
 
@@ -292,7 +292,7 @@ def wait_proxy_value(cluster, key, expected, index=0, timeout=30):
 
 
 def point_at_master(conf_path, master_addr):
-    """Rewrite the ``replicaof`` line of a codis-server conf in place.
+    """Rewrite the ``replicaof`` line of a kibikv-server conf in place.
 
     Only the ``replicaof``/``slaveof`` lines are touched, so ``port``, ``dir``,
     ``pidfile`` and the AOF settings of the server stay as they were.
@@ -317,18 +317,18 @@ def point_at_master(conf_path, master_addr):
 
 
 def start_ha(ctx):
-    """Start ``bin/codis-ha`` towards this cluster's dashboard."""
+    """Start ``bin/kibikv-ha`` towards this cluster's dashboard."""
     cluster = ctx["cluster"]
-    log_path = Path(cluster["workdir"]) / "logs" / "codis-ha.log"
+    log_path = Path(cluster["workdir"]) / "logs" / "kibikv-ha.log"
     command = [
-        Path(ctx["bin_dir"]) / "codis-ha",
+        vlib.component_path(Path(ctx["bin_dir"]) / "kibikv-ha"),
         "--dashboard={}".format(cluster["dashboard"]["addr"]),
         "--interval={}".format(INTERVAL),
     ]
     # The log is appended to across runs: remember where this run starts so
     # discovery markers and promote lines are read per run, not cumulatively.
     offset = file_size(log_path)
-    proc = vlib.ManagedProcess("codis-ha", command, ctx["repo"], log_path).start()
+    proc = vlib.ManagedProcess("kibikv-ha", command, ctx["repo"], log_path).start()
     ctx["ha"].update({"proc": proc, "log": log_path, "pid": proc.pid, "offset": offset})
     return proc
 
@@ -339,16 +339,16 @@ def ha_running(ctx):
 
 
 def stop_ha(ctx):
-    """Stop the codis-ha started by this script and make sure no stray is left."""
+    """Stop the kibikv-ha started by this script and make sure no stray is left."""
     cluster = ctx["cluster"]
     dashboard_addr = cluster["dashboard"]["addr"]
     proc = ctx["ha"].get("proc")
-    result = proc.stop(timeout=10) if proc is not None else {"name": "codis-ha", "status": "not_started"}
+    result = proc.stop(timeout=10) if proc is not None else {"name": "kibikv-ha", "status": "not_started"}
     ctx["ha"]["proc"] = None
     pids = ha_pids(dashboard_addr)
     stray = []
     for pid in pids:
-        stray.append(vlib.stop_pid(pid, "codis-ha", expect_substring=[dashboard_addr, "codis-ha"]))
+        stray.append(vlib.stop_pid(pid, "kibikv-ha", expect_substring=[dashboard_addr]))
     remaining = ha_pids(dashboard_addr)
     result["stray_pids"] = pids
     result["stray_stopped"] = stray
@@ -358,7 +358,7 @@ def stop_ha(ctx):
 
 
 def wait_ha_log(ctx, markers, timeout=HA_START_TIMEOUT):
-    """Wait until the codis-ha log shows one of ``markers`` while the process lives."""
+    """Wait until the kibikv-ha log shows one of ``markers`` while the process lives."""
     log_path = Path(ctx["ha"]["log"])
     offset = ctx["ha"].get("offset", 0)
     deadline = time.time() + timeout
@@ -370,11 +370,11 @@ def wait_ha_log(ctx, markers, timeout=HA_START_TIMEOUT):
             return hit[0]
         if not ha_running(ctx):
             raise vlib.ValidationError(
-                "codis-ha exited before logging {!r}: {}".format(markers, text[-800:])
+                "kibikv-ha exited before logging {!r}: {}".format(markers, text[-800:])
             )
         time.sleep(POLL_INTERVAL)
     raise vlib.ValidationError(
-        "codis-ha log {} did not show {!r} within {}s (tail: {})".format(
+        "kibikv-ha log {} did not show {!r} within {}s (tail: {})".format(
             log_path, markers, timeout, text[-800:]
         )
     )
@@ -429,7 +429,7 @@ def wait_dead_master_removed(cluster, gid, master, timeout=60):
             return stats
         time.sleep(POLL_INTERVAL)
     raise vlib.ValidationError(
-        "codis-ha did not drop the dead master {} from group {} within {}s: {!r}".format(
+        "kibikv-ha did not drop the dead master {} from group {} within {}s: {!r}".format(
             master, gid, timeout, last
         )
     )
@@ -456,10 +456,10 @@ def restore_group(ctx, report=None):
     if still_up or vlib.port_is_open(server["port"], host=server["host"], timeout=1):
         stopped = vlib.stop_pid(
             still_up,
-            "codis-server:{}".format(server["port"]),
+            "kibikv-server:{}".format(server["port"]),
             expect_substring=[server["conf"], server["addr"]],
         )
-        note("stopped a surviving codis-server on the killed master's port", **stopped)
+        note("stopped a surviving kibikv-server on the killed master's port", **stopped)
         if not vlib.wait_port_closed(server["port"], host=server["host"], timeout=15):
             raise vlib.ValidationError("port {} stayed open after the kill".format(server["port"]))
 
@@ -469,8 +469,8 @@ def restore_group(ctx, report=None):
 
     # 4. start it and wait for a healthy replication link.
     proc = vlib.ManagedProcess(
-        "codis-server:{}".format(server["port"]),
-        [Path(ctx["bin_dir"]) / "codis-server", server["conf"]],
+        "kibikv-server:{}".format(server["port"]),
+        [vlib.component_path(Path(ctx["bin_dir"]) / "kibikv-server"), server["conf"]],
         repo,
         server["log"],
     ).start()
@@ -550,22 +550,22 @@ def topology_restored(cluster, gid):
 def case_precheck(evidence, ctx):
     with evidence.case(
         "ha-precheck",
-        "bin/codis-ha runs, every group has a replica, groups are synced and the dashboard answers",
+        "bin/kibikv-ha runs, every group has a replica, groups are synced and the dashboard answers",
     ) as case:
         cluster = ctx["cluster"]
         if cluster.get("status") != "ready":
             raise vlib.ValidationError("cluster status is {!r}".format(cluster.get("status")))
-        ha_bin = Path(ctx["bin_dir"]) / "codis-ha"
+        ha_bin = vlib.component_path(Path(ctx["bin_dir"]) / "kibikv-ha")
         if not ha_bin.is_file():
-            raise vlib.ValidationError("{} is missing (build bin/codis-ha first)".format(ha_bin))
+            raise vlib.ValidationError("{} is missing (build bin/kibikv-ha first)".format(ha_bin))
         version = vlib.run([str(ha_bin), "--version"], cwd=ctx["repo"], timeout=30, check=False)
         if version["returncode"] != 0 or "version" not in version["stdout"]:
             raise vlib.ValidationError(
-                "codis-ha --version failed: rc={} stdout={!r} stderr={!r}".format(
+                "kibikv-ha --version failed: rc={} stdout={!r} stderr={!r}".format(
                     version["returncode"], version["stdout"][:300], version["stderr"][:300]
                 )
             )
-        case.step("codis-ha --version", stdout=version["stdout"].strip(), binary=str(ha_bin))
+        case.step("kibikv-ha --version", stdout=version["stdout"].strip(), binary=str(ha_bin))
 
         stats = vlib.topom_stats(cluster)
         groups = stats["group"]["models"]
@@ -590,28 +590,28 @@ def case_precheck(evidence, ctx):
             servers={group["id"]: [server["server"] for server in group["servers"]] for group in groups},
         )
 
-        # A codis-ha left behind by an earlier run would fight this script.
+        # A kibikv-ha left behind by an earlier run would fight this script.
         stray = ha_pids(cluster["dashboard"]["addr"])
         if stray:
-            stopped = [vlib.stop_pid(pid, "codis-ha", expect_substring=[cluster["dashboard"]["addr"]]) for pid in stray]
-            case.step("stopped a codis-ha left behind by an earlier run", pids=stray, stopped=stopped)
+            stopped = [vlib.stop_pid(pid, "kibikv-ha", expect_substring=[cluster["dashboard"]["addr"]]) for pid in stray]
+            case.step("stopped a kibikv-ha left behind by an earlier run", pids=stray, stopped=stopped)
         case.set(groups=ids, dashboard=cluster["dashboard"]["addr"], proxies=len(cluster["proxies"]))
 
 
 def case_process_starts(evidence, ctx):
     with evidence.case(
-        "ha-process-starts", "codis-ha discovers the dashboard, logs it and keeps running"
+        "ha-process-starts", "kibikv-ha discovers the dashboard, logs it and keeps running"
     ) as case:
         cluster = ctx["cluster"]
         if ha_running(ctx):
-            case.step("codis-ha already running from an earlier case", pid=ctx["ha"].get("pid"))
+            case.step("kibikv-ha already running from an earlier case", pid=ctx["ha"].get("pid"))
         else:
             proc = start_ha(ctx)
-            case.step("started codis-ha", pid=proc.pid, command=" ".join(proc.args), log=str(proc.log_path))
+            case.step("started kibikv-ha", pid=proc.pid, command=" ".join(proc.args), log=str(proc.log_path))
         marker = wait_ha_log(ctx, HA_MARKERS, timeout=HA_START_TIMEOUT)
         if not ha_running(ctx):
-            raise vlib.ValidationError("codis-ha is not running after logging {!r}".format(marker))
-        case.step("dashboard discovered in the codis-ha log", marker=marker, pid=ctx["ha"].get("pid"))
+            raise vlib.ValidationError("kibikv-ha is not running after logging {!r}".format(marker))
+        case.step("dashboard discovered in the kibikv-ha log", marker=marker, pid=ctx["ha"].get("pid"))
         case.set(
             pid=ctx["ha"].get("pid"),
             log=str(ctx["ha"]["log"]),
@@ -629,7 +629,7 @@ def case_promotes_replica(evidence, ctx):
         gid = TARGET_GID
         if not ha_running(ctx):
             start_ha(ctx)
-            case.step("started codis-ha for this case", pid=ctx["ha"].get("pid"))
+            case.step("started kibikv-ha for this case", pid=ctx["ha"].get("pid"))
         stats = vlib.topom_stats(cluster)
         model = group_model(stats, gid)
         if model is None:
@@ -649,14 +649,14 @@ def case_promotes_replica(evidence, ctx):
                 raise vlib.ValidationError(
                     "group {} replica {} reports role {!r}".format(gid, addr, stats_for(stats, addr).get("role"))
                 )
-        # codis-ha picks the replica with the shortest down time, so with more
+        # kibikv-ha picks the replica with the shortest down time, so with more
         # than one replica the promoter is only known after the fact.
         ctx["ha"].update({"gid": gid, "master": master, "replica": replicas[0]})
         case.set(gid=gid, master=master, replicas=replicas, servers=servers)
         case.step("recorded the failover pair", master=master, replicas=replicas)
 
         # A replica decides its master is gone after repl-timeout; shortening it
-        # keeps the case fast on top of the codis-ha interval.
+        # keeps the case fast on top of the kibikv-ha interval.
         relaxed = {}
         for addr in replicas:
             host, port = vlib.split_addr(addr)
@@ -676,7 +676,7 @@ def case_promotes_replica(evidence, ctx):
         pid = live_pid(server)
         if pid is None:
             raise vlib.ValidationError(
-                "no live codis-server process for {} (conf {})".format(master, server.get("conf"))
+                "no live kibikv-server process for {} (conf {})".format(master, server.get("conf"))
             )
         log_offset = file_size(ctx["ha"]["log"])
         os.kill(pid, signal.SIGKILL)
@@ -734,7 +734,7 @@ def case_promotes_replica(evidence, ctx):
         ctx["ha"]["replica"] = promoted
 
         case.step(
-            "codis-ha promoted the replica and dropped the dead master",
+            "kibikv-ha promoted the replica and dropped the dead master",
             promoted=promoted,
             promote_sec=promote_sec,
             probe_errors=errors,
@@ -753,7 +753,7 @@ def case_promotes_replica(evidence, ctx):
         marker = "try to promote group-[{}] with slave {}".format(gid, promoted)
         if marker not in fresh:
             raise vlib.ValidationError(
-                "codis-ha log after the kill does not contain {!r}: {}".format(marker, fresh[-800:])
+                "kibikv-ha log after the kill does not contain {!r}: {}".format(marker, fresh[-800:])
             )
         case.set(
             promoted=promoted,
@@ -779,14 +779,14 @@ def case_restores_topology(evidence, ctx):
         if not ctx["ha"].get("killed"):
             case.blocked("no failover happened in this run: nothing to restore")
             return
-        # codis-ha removes a server whose stats report an error, and the
+        # kibikv-ha removes a server whose stats report an error, and the
         # dashboard briefly reports one while the re-added server is loading the
         # dataset from its new master. Restoring is an operator action, so the
         # loop is stopped first and its status recorded.
         stopped = stop_ha(ctx)
-        case.step("stopped codis-ha before restoring the replica", **stopped)
+        case.step("stopped kibikv-ha before restoring the replica", **stopped)
         if not stopped.get("ok"):
-            raise vlib.ValidationError("codis-ha did not stop cleanly: {}".format(json.dumps(stopped, sort_keys=True)))
+            raise vlib.ValidationError("kibikv-ha did not stop cleanly: {}".format(json.dumps(stopped, sort_keys=True)))
 
         report = restore_group(ctx, report=case.step)
         stats = vlib.topom_stats(cluster)
@@ -794,7 +794,7 @@ def case_restores_topology(evidence, ctx):
         if problems:
             raise vlib.ValidationError("group problems after restore: {}".format("; ".join(problems)))
         if ha_pids(cluster["dashboard"]["addr"]):
-            raise vlib.ValidationError("a codis-ha process is still running")
+            raise vlib.ValidationError("a kibikv-ha process is still running")
         case.set(**report)
         case.set(codis_ha_stop=stopped, group_problems=[])
 
@@ -806,7 +806,7 @@ def case_restores_topology(evidence, ctx):
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        description="Run codis-ha end-to-end failover checks and write Evidence JSON."
+        description="Run kibikv-ha end-to-end failover checks and write Evidence JSON."
     )
     parser.add_argument("--repo", help="repository root (default: auto-detected)")
     parser.add_argument("--cluster", required=True, help="path to cluster.json")
@@ -828,12 +828,12 @@ CASES = (
 
 
 def finalize(evidence, ctx):
-    """Exit guard: stop codis-ha and finish a restore that a failing case left open."""
+    """Exit guard: stop kibikv-ha and finish a restore that a failing case left open."""
     try:
         stopped = stop_ha(ctx)
-        evidence.note("codis-ha stop at exit: {}".format(json.dumps(stopped, sort_keys=True)))
+        evidence.note("kibikv-ha stop at exit: {}".format(json.dumps(stopped, sort_keys=True)))
     except Exception as err:  # noqa: BLE001 - the guard must not mask the real cause
-        evidence.note("could not stop codis-ha at exit: {}: {}".format(type(err).__name__, err))
+        evidence.note("could not stop kibikv-ha at exit: {}: {}".format(type(err).__name__, err))
 
     gid = ctx["ha"].get("gid") or TARGET_GID
     restored = topology_restored(ctx["cluster"], gid)

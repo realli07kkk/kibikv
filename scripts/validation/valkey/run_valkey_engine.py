@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real-machine functional acceptance checks for the Valkey 9.2.2 codis-server engine (A0-A8).
+"""Real-machine functional acceptance checks for the Valkey 9.2.2 kibikv-server engine (A0-A8).
 
 Run these checks on Linux real machines using the official ``redis`` Python SDK
 (``pip3 install -r scripts/validation/requirements.txt``).
@@ -52,7 +52,7 @@ except ImportError:
 SCRIPT = "scripts/validation/valkey/run_valkey_engine.py"
 FEATURE = "valkey9-codis-server"
 SCOPE = (
-    "Valkey 9.2.2 codis-server engine acceptance A0-A8 (functional & integration, "
+    "Valkey 9.2.2 kibikv-server engine acceptance A0-A8 (functional & integration, "
     "excluding performance benchmarks and long soak tests)"
 )
 INSTALL_HINT = (
@@ -109,7 +109,7 @@ def addr_client(addr, **kwargs):
 
 
 def codis_hash_slot(key):
-    """Reference Codis hash slot: IEEE CRC32 of first ``{...}`` tag (or full key) & 0x3ff."""
+    """Reference KibiKV hash slot: IEEE CRC32 of first ``{...}`` tag (or full key) & 0x3ff."""
     raw = key.encode("utf-8") if isinstance(key, str) else bytes(key)
     beg = raw.find(b"{")
     if beg >= 0:
@@ -149,7 +149,7 @@ def expect_redis_error(fn, needle=None, label="command"):
 
 
 class ValkeyInstance(object):
-    """Disposable ``bin/codis-server`` process managed for one case."""
+    """Disposable ``bin/kibikv-server`` process managed for one case."""
 
     def __init__(
         self,
@@ -163,7 +163,7 @@ class ValkeyInstance(object):
         rdb_export_auth=None,
         password=None,
     ):
-        self.bin_path = Path(bin_dir) / "codis-server"
+        self.bin_path = vlib.component_path(Path(bin_dir) / "kibikv-server")
         self.name = name
         self.port = vlib.free_port()
         self.password = password
@@ -269,7 +269,7 @@ class ValkeyInstance(object):
 
 
 def run_startup_expect_fail(bin_dir, workdir, name, extra_lines, expected_needle):
-    """Run ``codis-server`` expecting a non-zero config rejection on startup."""
+    """Run ``kibikv-server`` expecting a non-zero config rejection on startup."""
     root = Path(workdir) / name
     root.mkdir(parents=True, exist_ok=True)
     port = vlib.free_port()
@@ -283,7 +283,7 @@ def run_startup_expect_fail(bin_dir, workdir, name, extra_lines, expected_needle
     ] + list(extra_lines)
     conf.write_text("\n".join(lines) + "\n", encoding="utf-8")
     result = vlib.run(
-        [Path(bin_dir) / "codis-server", conf],
+        [vlib.component_path(Path(bin_dir) / "kibikv-server"), conf],
         cwd=root,
         timeout=15,
         check=False,
@@ -1710,7 +1710,7 @@ ALL_CASES = (
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        description="Run Valkey 9.2.2 codis-server engine acceptance checks (A0-A8) and write Evidence JSON."
+        description="Run Valkey 9.2.2 kibikv-server engine acceptance checks (A0-A8) and write Evidence JSON."
     )
     parser.add_argument("--repo", help="repository root (default: auto-detected)")
     parser.add_argument(
@@ -1773,7 +1773,7 @@ def main(argv=None):
 
     bin_dir = Path(cluster["bin_dir"]) if cluster else (repo / "bin")
     output.parent.mkdir(parents=True, exist_ok=True)
-    workdir = Path(tempfile.mkdtemp(prefix="codis-valkey-engine-", dir=str(output.parent)))
+    workdir = Path(tempfile.mkdtemp(prefix="kibikv-valkey-engine-", dir=str(output.parent)))
     ctx = {
         "repo": repo,
         "cluster": cluster,
@@ -1785,7 +1785,7 @@ def main(argv=None):
 
     def run():
         try:
-            vlib.require_binaries(bin_dir, ["codis-server"])
+            vlib.require_binaries(bin_dir, ["kibikv-server"])
             only_set = set(args.only or ())
             skip_set = set(args.skip or ())
             for short_name, fn in ALL_CASES:

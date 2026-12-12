@@ -271,7 +271,7 @@ def case_precheck(evidence, ctx):
         if dead:
             raise vlib.ValidationError(
                 "registered but unreachable proxies {}: remove them with "
-                "`codis-admin --dashboard=<addr> --remove-proxy --addr=<admin> --force`".format(dead)
+                "`kibikv-admin --dashboard=<addr> --remove-proxy --addr=<admin> --force`".format(dead)
             )
         case.set(
             groups=[group["id"] for group in stats["group"]["models"]],
@@ -464,7 +464,7 @@ def case_rebalance(evidence, ctx):
         after = _counts(final_slots)
         # Slot actions mark the receiving groups out_of_sync; hand the slot
         # mappings back to the dashboard so the cluster view is clean again
-        # for the steps that follow (codis-ha refuses an out_of_sync cluster).
+        # for the steps that follow (kibikv-ha refuses an out_of_sync cluster).
         vlib.admin_cmd(repo, admin_port, "--resync-group", "--all", timeout=60)
         vlib.wait_groups_synced(cluster, timeout=90)
         case.set(
@@ -522,7 +522,7 @@ def case_proxy_remove_readd(evidence, ctx):
         # so use --force and make sure the model really drops the proxy.
         vlib.admin_cmd(repo, admin_port, "--remove-proxy", "--addr={}".format(proxy["admin_addr"]), "--force", timeout=60)
         if not vlib.wait_port_closed(proxy["admin_port"], timeout=20):
-            stopped = vlib.stop_pid(proxy.get("pid"), "codis-proxy-1", expect_substring=[proxy["conf"], str(repo)])
+            stopped = vlib.stop_pid(proxy.get("pid"), "kibikv-proxy-1", expect_substring=[proxy["conf"], str(repo)])
             case.step("proxy had to be stopped after --remove-proxy --force", **stopped)
             if not vlib.wait_port_closed(proxy["admin_port"], timeout=15):
                 raise vlib.ValidationError("proxy admin {} still listening after --remove-proxy".format(proxy["admin_addr"]))
