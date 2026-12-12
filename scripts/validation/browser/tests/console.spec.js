@@ -645,3 +645,29 @@ test('诊断按错误码筛选命令并核对样本占比', async ({ page }) => 
   await expect(table).toContainText('2.50%');
   await expect(table).not.toContainText('NOAUTH');
 });
+
+test('缓存批次灰度扩展、统一续期和整批撤销', async ({ page }) => {
+  await page.goto(mock + 'diagnostics');
+  await page.getByRole('button', {name:'限时热键缓存'}).click();
+  const panel = page.locator('cache-rules-panel');
+  const detail = panel.getByRole('table', {name:'规则命中效果'});
+  await panel.locator('#cache-target').selectOption({label:'127.0.0.1:19000'});
+  await panel.locator('#cache-key').fill('cache-ui-key');
+  await panel.locator('#cache-accept').check();
+  await panel.getByText('启用限时缓存').click();
+  await expect(panel.getByText('已覆盖 1 / 2 个节点')).toBeVisible();
+  await panel.getByText('扩大到全部 / 补发').click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).not.toContainText('cache-ui-key');
+  await dialog.getByText('允许短暂旧值并确认').click();
+  await expect(panel.getByText('已覆盖 2 / 2 个节点')).toBeVisible();
+  await expect(detail.locator('tbody tr')).toHaveCount(2);
+  await panel.getByText('续期与调整 TTL').click();
+  await panel.getByLabel('新值 TTL（毫秒）', {exact:true}).fill('750');
+  await panel.getByText('统一更新').click();
+  await dialog.getByText('允许短暂旧值并确认').click();
+  await expect(detail.getByText('750 ms')).toHaveCount(2);
+  await panel.getByRole('button', {name:'整批撤销'}).click();
+  await dialog.getByText('确认整批撤销').click();
+  await expect(panel.getByText('当前没有生效中的临时规则。')).toBeVisible();
+});

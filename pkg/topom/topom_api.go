@@ -274,6 +274,7 @@ func (s *apiServer) CacheRules(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	v, err := s.topom.CacheRules(action)
 	if err != nil {
 		s.writeError(w, err)

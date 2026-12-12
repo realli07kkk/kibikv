@@ -36,6 +36,8 @@ type ProxyCacheRules struct {
 }
 
 type ClusterCacheRules struct {
+	Batches   []CacheBatch      `json:"batches"`
+	Unchanged int               `json:"unchanged"`
 	Revision  string            `json:"revision"`
 	Proxies   []ProxyCacheRules `json:"proxies"`
 	RuleID    string            `json:"rule_id,omitempty"`
@@ -50,12 +52,16 @@ func clusterCacheRules(snap *topoSnapshot, views map[string]*proxy.CacheRulesVie
 		entry := ProxyCacheRules{Address: snap.proxy[token].ProxyAddr, Token: token, Status: "unavailable"}
 		if current := views[token]; current != nil {
 			entry.CacheRulesView = *current
+			entry.Proofs = nil
 			entry.Status = "ready"
 		}
 		if state, ok := states[token]; ok {
 			entry.Status = state
 			res.Targeted++
-			if state == "confirmed" {
+			if state == "unchanged" {
+				res.Unchanged++
+			}
+			if state == "confirmed" || state == "unchanged" {
 				res.Confirmed++
 			}
 		}
@@ -73,11 +79,18 @@ func (s *Topom) CacheRules(action *CacheRuleUpdate) (*ClusterCacheRules, error) 
 	if err != nil {
 		return nil, err
 	}
+	box, err := s.cacheTickets()
+	if err != nil {
+		return nil, err
+	}
+	var salt [32]byte
+	_, _ = rand.Read(salt[:])
+	challenge := hex.EncodeToString(salt[:])
 	tokens := slices.Sorted(maps.Keys(snap.proxy))
 	read := func(token string, budget time.Duration) *proxy.CacheRulesView {
 		c := s.newProxyClient(snap.proxy[token])
 		c.SetTimeout(budget)
-		v, err := c.CacheRules(nil)
+		v, err := c.CacheRulesWithChallenge(nil, challenge)
 		if err != nil {
 			return nil
 		}
@@ -85,6 +98,7 @@ func (s *Topom) CacheRules(action *CacheRuleUpdate) (*ClusterCacheRules, error) 
 	}
 	before := collectDiagnostic(tokens, read)
 	current := clusterCacheRules(snap, before, nil)
+	idx := box.expose(current, before)
 	if action == nil {
 		return current, nil
 	}
@@ -101,40 +115,36 @@ func (s *Topom) CacheRules(action *CacheRuleUpdate) (*ClusterCacheRules, error) 
 		}
 		targets = []string{action.Target}
 	}
-	change := proxy.CacheRuleChange{Operation: action.Operation, ExpectedRevision: current.Revision, ID: action.ID}
 	now := time.Now()
-	if action.Operation == "add" {
-		if action.Seconds < 10 || action.Seconds > 3600 {
-			return nil, fmt.Errorf("生效时间须为 10 至 3600 秒")
-		}
-		var id [16]byte
-		_, _ = rand.Read(id[:])
-		change.ID = hex.EncodeToString(id[:])
-		change.Key, change.DB, change.TTLMS, change.AcceptStale = action.Key, action.DB, action.TTLMS, action.AcceptStale
-		change.Fingerprint = action.Fingerprint
-		change.ExpiresMS = now.Add(time.Duration(action.Seconds) * time.Second).UnixMilli()
-		if action.Fingerprint != "" {
-			if err := s.checkTrafficKey(action.Fingerprint, action.Key); err != nil {
-				return nil, err
-			}
-		}
-		slot := int(proxy.Hash(action.Key) % models.MaxSlotNum)
-		if slot >= len(snap.slots) || snap.slots[slot] == nil || snap.slots[slot].GroupId == 0 || snap.slots[slot].Action.State != "" {
-			return nil, fmt.Errorf("当前槽不可用或正在迁移")
-		}
-		g := snap.group[snap.slots[slot].GroupId]
-		if g == nil || g.Promoting.State != "" || g.PitrJobID != "" || g.OutOfSync {
-			return nil, fmt.Errorf("目标组正在变更或尚未同步")
-		}
-		for _, token := range targets {
-			v := before[token]
-			if v == nil || int(action.DB) >= v.Databases || v.MaxBytes == 0 {
-				return nil, fmt.Errorf("目标节点未响应或 DB / 缓存容量不可用")
-			}
-		}
+	change, e := s.planCacheChange(action, idx, box, salt, now)
+	if e != nil {
+		return nil, e
 	}
+	defer clear(change.Key)
+	change.ExpectedRevision = current.Revision
 	if err := change.Validate(now); err != nil {
 		return nil, err
+	}
+	switch change.Operation {
+	case "add", "expand":
+		if err := checkCacheSlot(snap, int(proxy.Hash(change.Key)%models.MaxSlotNum)); err != nil {
+			return nil, err
+		}
+		change.Ticket = box.seal(change)
+		// 无法确认范围时禁止生成另一个 ID。已知批次补发允许部分节点暂时不可用。
+		if change.Operation == "add" {
+			for _, token := range targets {
+				v := before[token]
+				if v == nil || int(change.DB) >= v.Databases || v.MaxBytes == 0 {
+					return nil, fmt.Errorf("目标节点未响应或 DB / 缓存容量不可用")
+				}
+			}
+		}
+	case "renew":
+		if err := checkCacheSlot(snap, idx[change.ID].Slot); err != nil {
+			return nil, err
+		}
+		targets = slices.DeleteFunc(slices.Clone(targets), func(token string) bool { return before[token] != nil && !hasRule(before[token], change.ID) })
 	}
 	if fresh, e := s.readTopoSnapshot(); e != nil || topologyDigest(fresh) != topologyDigest(snap) {
 		return nil, fmt.Errorf("下发前拓扑已变化，请重新确认")
@@ -151,7 +161,21 @@ func (s *Topom) CacheRules(action *CacheRuleUpdate) (*ClusterCacheRules, error) 
 		c.SetTimeout(budget)
 		req := change
 		req.ExpectedRevision = before[token].Revision
-		view, e := c.CacheRules(&req)
+		if req.Operation == "expand" && hasRule(before[token], req.ID) {
+			return &result{before[token], "unchanged"}
+		}
+		if action.Operation == "revoke_batch" {
+			for _, id := range idx[change.ID].Aliases {
+				if hasRule(before[token], id) {
+					req.ID = id
+					break
+				}
+			}
+		}
+		if req.Operation == "expand" && !before[token].Rollout {
+			return &result{before[token], "unsupported"}
+		}
+		view, e := c.CacheRulesWithChallenge(&req, challenge)
 		if e != nil {
 			// RPC 失败可能包含内部地址或认证参数，只给出固定的可操作分类。
 			state := "unconfirmed"
@@ -161,10 +185,9 @@ func (s *Topom) CacheRules(action *CacheRuleUpdate) (*ClusterCacheRules, error) 
 					break
 				}
 			}
-			return &result{nil, state}
+			return &result{before[token], state}
 		}
-		present := slices.ContainsFunc(view.Rules, func(row proxy.CacheRuleStatus) bool { return row.ID == change.ID })
-		if present != (change.Operation == "add") {
+		if !cacheChangeConfirmed(view, req) {
 			return &result{view, "unconfirmed"}
 		}
 		return &result{view, "confirmed"}
@@ -180,6 +203,7 @@ func (s *Topom) CacheRules(action *CacheRuleUpdate) (*ClusterCacheRules, error) 
 		}
 	}
 	v := clusterCacheRules(snap, before, states)
+	box.expose(v, before)
 	v.RuleID = change.ID
 	return v, nil
 }

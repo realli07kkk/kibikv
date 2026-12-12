@@ -787,30 +787,53 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
 
     function mockCacheRules(state, body) {
         if (!state.cacheRules) {
-            state.cacheRules = {revision: '0', proxies: [{token: 'demo', address: '127.0.0.1:19000', revision: '0',
-                status: 'ready', max_bytes: 65536, broadcast: true, databases: 16, rules: [], history: []}]};
+            state.cacheRules = {revision: '0', proxies: [0,1].map(i => ({token: i ? 'peer':'demo', address: '127.0.0.1:' + (19000+i), revision: '0',
+                status: 'ready', max_bytes: 65536, broadcast: true, databases: 16, rules: [], history: []}))};
         }
         const view = state.cacheRules;
-        const p = view.proxies[0];
         const now = Date.now();
-        const finish = (r, status) => {
+        const update = p => { p.revision = view.revision = String(Number(view.revision) + 1); };
+        const finish = (p,r,status) => {
             p.rules = p.rules.filter(x => x.id !== r.id);
             p.history.unshift({...r, status});
-            p.revision = view.revision = String(Number(view.revision) + 1);
+            update(p);
         };
-        p.rules.filter(r => r.expires_ms <= now).forEach(r => finish(r, 'expired'));
+        view.proxies.forEach(p => {
+            p.status = 'ready';
+            p.rules.filter(r => r.expires_ms <= now).forEach(r => finish(p,r,'expired'));
+        });
+        let targeted = 0;
         if (body) {
-            if (body.expected_revision !== view.revision) { fail(800, '规则已变更，请刷新'); }
+            if (body.expected_revision !== view.revision) fail(800, '规则已变更，请刷新');
+            let original = view.proxies.flatMap(p => p.rules).find(r => r.id === body.id);
             if (body.operation === 'add') {
-                if (!body.accept_stale || !body.key_base64 || body.db >= 16) { fail(800, '请检查规则'); }
-                p.rules.push({id: String(now), status: 'active', fingerprint: body.fingerprint, slot: 34, db: body.db,
-                    expires_ms: now + body.seconds * 1000, ttl_ms: body.ttl_ms, hits: 0, misses: 0, hit_bytes: 0, stores: 0, invalidations: 0, skipped: 0});
-                p.revision = view.revision = String(Number(view.revision) + 1);
-            } else {
-                p.rules.filter(r => r.id === body.id).forEach(r => finish(r, 'revoked'));
+                if (!body.accept_stale || !body.key_base64 || body.db >= 16) fail(800, '请检查规则');
+                original = {id: String(now), status: 'active', fingerprint: body.fingerprint, slot: 34, db: body.db,
+                    expires_ms: now + body.seconds * 1000, ttl_ms: body.ttl_ms, hits: 0, misses: 0, hit_bytes: 0, stores: 0, invalidations: 0, skipped: 0};
+            }
+            for (const p of view.proxies) {
+                if (body.target !== 'all' && body.target !== p.token) continue;
+                const r = p.rules.find(x => x.id === body.id);
+                if (body.operation === 'renew' && !r) continue;
+                targeted++;
+                p.status = 'confirmed';
+                if (body.operation === 'add' || body.operation === 'expand') {
+                    if (r) { p.status = 'unchanged'; continue; }
+                    p.rules.push({...original});
+                    update(p);
+                } else if (body.operation === 'renew') {
+                    r.ttl_ms = body.ttl_ms;
+                    r.expires_ms = now + body.seconds * 1000;
+                    update(p);
+                } else if (r) finish(p,r,'revoked');
             }
         }
-        return {...view, targeted: body ? 1 : 0, confirmed: body ? 1 : 0};
+        const batches = new Map();
+        for (const r of view.proxies.flatMap(p => p.rules)) {
+            if (!batches.has(r.id)) batches.set(r.id, {...r, nodes:0});
+            batches.get(r.id).nodes++;
+        }
+        return {...view, batches:[...batches.values()], targeted, confirmed:targeted};
     }
 
     function mockTraffic(state, query) {

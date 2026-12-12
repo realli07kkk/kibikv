@@ -15,6 +15,12 @@ Codis Proxy 支持对显式配置的 string 热 key 做进程内短 TTL 读缓�
 
 **一致性边界**　直接写主库、失效广播关闭或失败、其他代理没有同样的缓存配置，均可能使读取返回 TTL 内的旧值。灰度时未配置该键的节点不会主动广播该键的失效。缓存不能解决副本落后，也无法保证读己之写。ACL 启用时仍对命令执行 `ACL DRYRUN`，一次命中可能仍有授权往返。只有动态规则启用时，无关的常规单键只读命令仍可走原始帧直通。写请求保留失效检查。
 
+### 扩大范围与回滚
+
+在「规则批次」按 ID 查看覆盖数。扩展保留原截止时间，已有相同 ID 的节点跳过下发。节点失联、重启或注册后刷新并补发即可，前提是至少一个节点仍有该规则。调整 TTL 会清除该批次的旧值和在途回填资格，保留累计计数。部分续期成功后先统一到期时间，再扩展。整批撤销对所有已注册代理执行，需核对未确认节点，离线代理的原规则最晚到原截止时间失效。
+
+Dashboard 使用进程期随机密钥封装键，密文只跟随 Proxy 活动规则，不进入历史、统计、etcd 或控制台响应。管理端通过每轮随机挑战比较同 DB 的键。Dashboard 重启后可继续续期和撤销，扩展时若提示需要键名，请在上方输入原键并按批次操作。旧版 Proxy 无法核验的规则需先升级或逐节点撤销。对于历史遗留的同键多 ID，页面提示冲突，整批撤销包含已核实的关联 ID。同一 ID 指向不同键时只允许逐节点排查处理。
+
 ### 管理 API
 
 `GET /api/topom/proxy/cache-rules/{xauth}` 返回当前组合修订号、逐节点配置和统计，`PUT` 必须携带读到的 `expected_revision`。目标为代理 token 或 `all`。下面以 DB 1、键 `hot` 为例，使用时替换修订号和目标标识。
@@ -28,6 +34,14 @@ Codis Proxy 支持对显式配置的 string 热 key 做进程内短 TTL 读缓�
 ```json
 {"operation":"revoke","expected_revision":"<revision>","target":"<proxy-token>","db":1,"id":"<rule_id>","accept_stale":false}
 ```
+
+在同一 PUT 接口使用以下操作。每次先刷新组合修订号，所有操作都携带 `db`、`expected_revision`、`target`、`accept_stale` 和目标 `id`。
+
+| operation | 作用 |
+| --- | --- |
+| `expand` | 显式允许旧读，向指定节点或 all 补发。若 `needs_key` 为真，另传 `key_base64`。已有规则按 unchanged 计入 confirmed。重复 add 相同 DB、键和 TTL 也会沿用原 ID 和到期时间 |
+| `renew` | 目标 all，显式允许旧读，另传 `ttl_ms` 和从现在起算的 `seconds`。仅调整原本持有该 ID 的节点 |
+| `revoke_batch` | 目标 all，`accept_stale=false`，撤销整个批次，包括已验证同键的历史 ID。原 revoke 仍仅按指定 ID 撤销 |
 
 Dashboard 通过 `/api/proxy/cache-rules/{xauth}` 与各目标 Proxy 独立校验修订号。广播状态为已连接仅说明回调地址与本地参数齐备，仍需关注实际广播失败和丢弃计数。命中字节为值的载荷，命中次数按已通过本地授权的键计，MGET 一次可包含多次命中。跳过数包含超出单值大小和过期等回填失败，不能用它推算全部回源量。
 

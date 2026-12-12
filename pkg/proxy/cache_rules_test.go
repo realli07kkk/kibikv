@@ -219,3 +219,32 @@ func TestCacheRuleSlotAndConcurrentRevoke(t *testing.T) {
 		t.Fatal(d.hotKeyCache.Stats())
 	}
 }
+
+func TestCacheRuleRenewResetsEntries(t *testing.T) {
+	be := hotKeyWireServer(t)
+	d := newHotKeyCacheTestRouter(t, newProxyConfig(), be.Addr(), "renew")
+	d.Start()
+	defer d.Close()
+	u := newTemporaryCacheRule(t, d, "renew", 0, 7)
+	v, err := d.cacheRules(&u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := d.hotKeyCacheToken(0, u.Key)
+	d.hotKeyCacheStore(old, redis.NewBulkBytes([]byte("value")))
+	if _, _, hit := d.hotKeyCacheLookup(0, u.Key); !hit {
+		t.Fatal("entry missing")
+	}
+	change := CacheRuleChange{Operation: "renew", ID: u.ID, ExpectedRevision: v.Revision, DB: 0, AcceptStale: true, TTLMS: 50, ExpiresMS: time.Now().Add(5 * time.Minute).UnixMilli()}
+	updated, e := d.cacheRules(&change)
+	if e != nil || updated.Rules[0].Stores != 1 || updated.Rules[0].TTLMS != 50 || updated.Rules[0].StartedMS != v.Rules[0].StartedMS {
+		t.Fatal(e, updated)
+	}
+	d.hotKeyCacheStore(old, redis.NewBulkBytes([]byte("stale")))
+	if _, _, hit := d.hotKeyCacheLookup(0, u.Key); hit {
+		t.Fatal("renew accepted an old lease")
+	}
+	if _, e := d.cacheRules(&change); e == nil {
+		t.Fatal("stale retry")
+	}
+}

@@ -59,15 +59,16 @@ type Topom struct {
 		syncing   bool
 		version   uint64
 	}
-	broadcast     broadcastQueue
-	traffic       trafficControl
-	serverLogMu   sync.Mutex
-	cacheRulesMu  sync.Mutex
-	latencyMu     sync.Mutex
-	qpsWriteMu    sync.Mutex
-	policyWriteMu sync.Mutex
-	aclWriteMu    sync.Mutex
-	qpsProbe      struct {
+	broadcast      broadcastQueue
+	traffic        trafficControl
+	serverLogMu    sync.Mutex
+	cacheRulesMu   sync.Mutex
+	cacheTicketKey [32]byte
+	latencyMu      sync.Mutex
+	qpsWriteMu     sync.Mutex
+	policyWriteMu  sync.Mutex
+	aclWriteMu     sync.Mutex
+	qpsProbe       struct {
 		sync.Mutex
 		snap   *topoSnapshot
 		at     time.Time

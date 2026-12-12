@@ -18,6 +18,7 @@ const MaxTemporaryCacheRules = 128
 
 // 管理请求中的原始键只在目标 Proxy 存活的临时规则内留存，不进入配置、Stats 或历史记录。
 type CacheRuleChange struct {
+	Ticket           []byte `json:"ticket,omitempty"`
 	Operation        string `json:"operation"`
 	ID               string `json:"id"`
 	ExpectedRevision string `json:"expected_revision"`
@@ -39,11 +40,14 @@ func (u CacheRuleChange) Validate(now time.Time) error {
 	switch u.Operation {
 	case "revoke":
 		return nil
-	case "add":
+	case "add", "renew", "expand":
+		if len(u.Ticket) > 640 {
+			return fmt.Errorf("invalid ticket")
+		}
 		if !u.AcceptStale {
 			return fmt.Errorf("explicit stale read acceptance required")
 		}
-		if len(u.Key) == 0 || len(u.Key) > 512 || u.DB < 0 {
+		if (u.Operation != "renew" && len(u.Key) == 0) || len(u.Key) > 512 || u.DB < 0 {
 			return fmt.Errorf("invalid database or key length")
 		}
 		if u.TTLMS < 10 || u.TTLMS > 5000 || u.ExpiresMS <= now.UnixMilli() || u.ExpiresMS > now.Add(time.Hour).UnixMilli() {
@@ -56,7 +60,7 @@ func (u CacheRuleChange) Validate(now time.Time) error {
 		}
 		return nil
 	default:
-		return fmt.Errorf("operation must be add or revoke")
+		return fmt.Errorf("operation must be add, expand, renew or revoke")
 	}
 }
 
@@ -77,18 +81,31 @@ type CacheRuleStatus struct {
 	Skipped       uint64 `json:"skipped"`
 }
 
+// 每轮管理查询用临时盐比较 DB 与键，不在统计或历史中保留指纹凭据。
+type CacheRuleProof struct {
+	Digest string `json:"digest"`
+	Ticket []byte `json:"ticket,omitempty"`
+}
+
 type CacheRulesView struct {
-	Revision  string            `json:"revision"`
-	Broadcast bool              `json:"broadcast"`
-	MaxBytes  int               `json:"max_bytes"`
-	Databases int               `json:"databases"`
-	Rules     []CacheRuleStatus `json:"rules"`
-	History   []CacheRuleStatus `json:"history"`
+	Proofs    map[string]CacheRuleProof `json:"proofs,omitempty"`
+	Rollout   bool                      `json:"rollout,omitempty"`
+	Revision  string                    `json:"revision"`
+	Broadcast bool                      `json:"broadcast"`
+	MaxBytes  int                       `json:"max_bytes"`
+	Databases int                       `json:"databases"`
+	Rules     []CacheRuleStatus         `json:"rules"`
+	History   []CacheRuleStatus         `json:"history"`
 }
 
 type cacheRule struct {
-	meta                                                CacheRuleStatus
-	end                                                 time.Time
+	meta CacheRuleStatus
+	end  time.Time
+	*cacheRuleCounters
+	ticket []byte
+}
+
+type cacheRuleCounters struct {
 	hits, misses, stores, invalidations, bytes, skipped atomic.Uint64
 }
 
@@ -231,6 +248,10 @@ func (c *HotKeyCache) closeRules() {
 }
 
 func (d *Router) cacheRules(change *CacheRuleChange) (CacheRulesView, error) {
+	return d.cacheRulesWithProof(change, nil)
+}
+
+func (d *Router) cacheRulesWithProof(change *CacheRuleChange, salt *[32]byte) (CacheRulesView, error) {
 	c := d.hotKeyCache
 	c.rules.mu.Lock()
 	defer c.rules.mu.Unlock()
@@ -258,7 +279,26 @@ func (d *Router) cacheRules(change *CacheRuleChange) (CacheRulesView, error) {
 			next = make(cacheRuleIndex)
 		}
 		switch u.Operation {
-		case "add":
+		case "renew":
+			found := false
+			for k, r := range next {
+				if r.meta.ID != u.ID {
+					continue
+				}
+				if r.meta.DB != u.DB || !d.hotKeyCacheSlotStable(r.meta.Slot) {
+					return v, fmt.Errorf("slot is unstable or DB mismatch")
+				}
+				meta := r.meta
+				meta.TTLMS = u.TTLMS
+				meta.ExpiresMS = u.ExpiresMS
+				// 新身份使旧值及在途回填立即失效。命中等累计计数保持连续。
+				next[k] = &cacheRule{meta: meta, end: now.Add(time.UnixMilli(u.ExpiresMS).Sub(now)), cacheRuleCounters: r.cacheRuleCounters, ticket: r.ticket}
+				found = true
+			}
+			if !found {
+				return v, fmt.Errorf("rule expired or missing")
+			}
+		case "add", "expand":
 			if int(u.DB) >= v.Databases || v.MaxBytes <= 0 || c.maxEntries <= 0 {
 				return v, fmt.Errorf("database or cache capacity unavailable")
 			}
@@ -275,7 +315,7 @@ func (d *Router) cacheRules(change *CacheRuleChange) (CacheRulesView, error) {
 				}
 			}
 			for _, r := range c.rules.history {
-				if r.ID == u.ID {
+				if r.ID == u.ID && !(u.Operation == "expand" && r.Status == "revoked" && r.DB == u.DB && r.Slot == int(Hash(u.Key)%MaxSlotNum)) {
 					return v, fmt.Errorf("retired rule id")
 				}
 			}
@@ -285,7 +325,7 @@ func (d *Router) cacheRules(change *CacheRuleChange) (CacheRulesView, error) {
 			}
 			// 同时限制本进程的单调时钟截止点和收到的绝对截止时间。
 			end := now.Add(time.UnixMilli(u.ExpiresMS).Sub(now))
-			next[k] = &cacheRule{meta: CacheRuleStatus{ID: u.ID, DB: u.DB, Slot: slot, Fingerprint: u.Fingerprint, TTLMS: u.TTLMS, StartedMS: now.UnixMilli(), ExpiresMS: u.ExpiresMS}, end: end}
+			next[k] = &cacheRule{cacheRuleCounters: new(cacheRuleCounters), ticket: slices.Clone(u.Ticket), meta: CacheRuleStatus{ID: u.ID, DB: u.DB, Slot: slot, Fingerprint: u.Fingerprint, TTLMS: u.TTLMS, StartedMS: now.UnixMilli(), ExpiresMS: u.ExpiresMS}, end: end}
 		case "revoke":
 			for k, r := range next {
 				if r.meta.ID == u.ID {
@@ -299,7 +339,14 @@ func (d *Router) cacheRules(change *CacheRuleChange) (CacheRulesView, error) {
 	v.Revision = c.rules.revision
 	v.Broadcast = d.hotKeyCacheBroadcast.Enabled()
 	v.History = slices.Clone(c.rules.history)
-	for _, r := range c.ruleIndex() {
+	v.Rollout = true
+	if salt != nil {
+		v.Proofs = make(map[string]CacheRuleProof)
+	}
+	for k, r := range c.ruleIndex() {
+		if salt != nil {
+			v.Proofs[r.meta.ID] = CacheRuleProof{Digest: TrafficFingerprint(*salt, []byte(k.key)), Ticket: slices.Clone(r.ticket)}
+		}
 		v.Rules = append(v.Rules, r.snapshot("active"))
 	}
 	slices.SortFunc(v.Rules, func(a, b CacheRuleStatus) int { return cmp.Compare(a.ID, b.ID) })

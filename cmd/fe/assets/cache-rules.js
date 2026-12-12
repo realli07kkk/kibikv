@@ -78,6 +78,32 @@ dashboard.component('cacheRulesPanel', {
                 </table></div>
                 <p class="form-hint" ng-if="!$ctrl.view.proxies.length">没有注册的 Proxy。</p>
             </section>
+            <section class="card" ng-if="$ctrl.batches.length">
+                <header class="card-header"><div><h2 class="card-title">规则批次</h2>
+                    <p>扩大范围会复用原 ID、值 TTL 与截止时间，只向缺少规则的节点补发。仅覆盖本次操作时已注册的 Proxy。</p>
+                </div></header>
+                <div class="diag-stack" ng-repeat="b in $ctrl.batches track by b.id">
+                    <div class="diag-outcomes">
+                        <code title="{{b.id}}">{{b.id | limitTo:8}}</code><span>DB {{b.db}} · 槽 {{b.slot}}</span>
+                        <strong>已覆盖 {{b.nodes}} / {{$ctrl.view.proxies.length}} 个节点</strong>
+                        <span>值 TTL {{b.ttl_ms}} ms · {{b.expires_ms | date:'MM-dd HH:mm:ss'}} 到期</span>
+                        <button class="button button-secondary" ng-click="$ctrl.batch(b,'expand')"
+                            ng-disabled="$ctrl.busy || b.conflict || b.diverged || b.aliases.length || b.nodes===$ctrl.view.proxies.length">扩大到全部 / 补发</button>
+                        <button class="button button-secondary" ng-click="b.edit=!b.edit"
+                            ng-disabled="$ctrl.busy || b.conflict || b.aliases.length">续期与调整 TTL</button>
+                        <button class="button button-danger" ng-click="$ctrl.batch(b,'revoke_batch')" ng-disabled="$ctrl.busy || b.conflict">整批撤销</button>
+                    </div>
+                    <p class="inline-alert inline-alert--warning" ng-if="b.conflict || b.diverged || b.aliases.length">
+                        {{b.conflict ? '同一 ID 对应不同键，请按节点核实并撤销。' : b.aliases.length ? '同一键有多个历史 ID，整批撤销会覆盖所有关联 ID。' : '有效期或 TTL 不一致，请先统一续期。'}}
+                    </p>
+                    <p class="form-hint" ng-if="b.needs_key && b.nodes!==$ctrl.view.proxies.length">扩大范围前请在上方精确键名框重新输入原键。DB 使用本批次记录。</p>
+                    <form name="renew" class="diag-controls" ng-if="b.edit" ng-submit="renew.$valid && $ctrl.batch(b,'renew')">
+                        <label class="form-label">新值 TTL（毫秒）<input type="number" class="form-control" min="10" max="5000" required ng-model="b.nextTTL"></label>
+                        <label class="form-label">从现在起（秒）<input type="number" class="form-control" min="10" max="3600" required ng-model="b.seconds"></label>
+                        <button class="button button-primary" ng-disabled="$ctrl.busy || renew.$invalid">统一更新</button>
+                    </form>
+                </div>
+            </section>
             <section class="card" ng-if="$ctrl.view">
                 <header class="card-header">
                     <div><h2 class="card-title">命中效果</h2><p>按节点显示命中次数和返回值的字节数。启用 ACL 时，缓存命中仍需后端校验权限。</p></div>
@@ -99,13 +125,13 @@ dashboard.component('cacheRulesPanel', {
                 </div>
             </section>
         </div>`,
-    controller: ['Api', 'Format', '$scope', function (Api, Format, $scope) {
+    controller: ['Api', 'Format', '$scope', 'Confirm', function (Api, Format, $scope, Confirm) {
         const ctrl = this;
         const path = '/api/topom/proxy/cache-rules/{xauth}';
         let epoch = 0;
         ctrl.size = Format.bytes;
         ctrl.status = {
-            ready: '已连接', confirmed: '已确认', unavailable: '失联', unconfirmed: '未确认，需回读',
+            unchanged: '已生效，未重发', unsupported: '旧版不支持', ready: '已连接', confirmed: '已确认', unavailable: '失联', unconfirmed: '未确认，需回读',
             'already configured': '已有规则', 'slot is unstable': '槽不稳定', 'too many': '已满',
             'rules changed': '规则已变更', deadline: '检查时钟', active: '生效中', expired: '已到期', revoked: '已撤销'
         };
@@ -127,6 +153,7 @@ dashboard.component('cacheRulesPanel', {
                 ctrl.unavailable = proxies.some(p => !p.broadcast);
                 ctrl.all = proxies.flatMap(p => [...(p.rules || []), ...(p.history || [])].map(r => ({...r, address: p.address, token: p.token})));
                 ctrl.active = ctrl.all.filter(r => r.status === 'active');
+                ctrl.batches = (view.batches || []).map(b => ({...b, nextTTL: b.ttl_ms, seconds: 300}));
                 if (change) {
                     ctrl.partial = view.confirmed !== view.targeted;
                     ctrl.feedback = '已确认 ' + view.confirmed + ' / ' + view.targeted + ' 个目标节点。' +
@@ -140,8 +167,7 @@ dashboard.component('cacheRulesPanel', {
                 if (current === epoch) { ctrl.busy = false; }
             });
         };
-        ctrl.add = () => {
-            if (!ctrl.draft.accept_stale || ctrl.busy || !ctrl.key) { return; }
+        function encodedKey() {
             let encoded;
             try {
                 const raw = ctrl.encoding === 'base64' ? atob(ctrl.key) : String.fromCharCode(...new TextEncoder().encode(ctrl.key));
@@ -152,6 +178,36 @@ dashboard.component('cacheRulesPanel', {
                 return;
             }
             ctrl.key = '';
+            return encoded;
+        }
+        ctrl.batch = (b, operation) => {
+            if (ctrl.busy) return;
+            const current = epoch;
+            const revoke = operation === 'revoke_batch';
+            const body = {operation, expected_revision:ctrl.view.revision, db:b.db, id:b.id, target:'all', accept_stale:!revoke};
+            if (operation === 'expand' && b.needs_key) {
+                body.key_base64 = encodedKey();
+                if (!body.key_base64) return;
+            }
+            if (operation === 'renew') Object.assign(body, {ttl_ms:b.nextTTL, seconds:b.seconds});
+            const details = ['DB ' + b.db + ' · Slot ' + b.slot, ...(b.aliases || [b.id])];
+            if (!revoke) details.push(operation === 'renew' ? '值 TTL ' + b.nextTTL + ' ms · 从现在起 ' + b.seconds + ' 秒' :
+                '值 TTL ' + b.ttl_ms + ' ms · 原截止时间 ' + new Date(b.expires_ms).toLocaleString());
+            ctrl.busy = true;
+            Confirm.open({
+                title: revoke ? '撤销整批规则？' : operation === 'renew' ? '更新当前批次？' : '扩大到全部已注册代理？',
+                message: revoke ? '将清除该批次所有节点的规则和对应缓存值。' : '跨节点修改可能部分成功。请确认业务允许值 TTL 范围内的旧读。',
+                details, confirmText:revoke ? '确认整批撤销' : '允许短暂旧值并确认', danger:true
+            }).then(() => {
+                if (epoch !== current) return;
+                ctrl.busy = false;
+                return ctrl.load(body);
+            }, () => { if (epoch === current) ctrl.busy = false; });
+        };
+        ctrl.add = () => {
+            if (!ctrl.draft.accept_stale || ctrl.busy || !ctrl.key) { return; }
+            const encoded = encodedKey();
+            if (!encoded) return;
             ctrl.load({...ctrl.draft, operation: 'add', expected_revision: ctrl.view.revision,
                 key_base64: encoded, fingerprint: ctrl.source?.id || ''});
             ctrl.draft.accept_stale = false;
@@ -162,6 +218,7 @@ dashboard.component('cacheRulesPanel', {
             epoch++;
             ctrl.busy = false;
             ctrl.view = null;
+            ctrl.batches = [];
             ctrl.history = false;
             ctrl.reset(ctrl.candidate);
             ctrl.load();

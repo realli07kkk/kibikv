@@ -4,6 +4,8 @@
 package proxy
 
 import (
+	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/url"
 	"runtime"
@@ -289,7 +291,17 @@ func (s *apiServer) CacheRules(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 	}
-	v, err := s.proxy.router.cacheRules(u)
+	var salt *[32]byte
+	if text := req.URL.Query().Get("challenge"); text != "" {
+		b, e := hex.DecodeString(text)
+		if e != nil || len(b) != 32 {
+			s.writeError(w, fmt.Errorf("invalid challenge"))
+			return
+		}
+		salt = (*[32]byte)(b)
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	v, err := s.proxy.router.cacheRulesWithProof(u, salt)
 	if err != nil {
 		s.writeError(w, err)
 		return
@@ -511,7 +523,14 @@ func (c *ApiClient) SetACL(acl *models.ACL) error {
 }
 
 func (c *ApiClient) CacheRules(change *CacheRuleChange) (*CacheRulesView, error) {
+	return c.CacheRulesWithChallenge(change, "")
+}
+
+func (c *ApiClient) CacheRulesWithChallenge(change *CacheRuleChange, challenge string) (*CacheRulesView, error) {
 	path := c.encodeURL("/api/proxy/cache-rules/%s", c.xauth)
+	if challenge != "" {
+		path += "?challenge=" + challenge
+	}
 	v := new(CacheRulesView)
 	if change != nil {
 		return v, rpc.ApiPutJsonWithTimeout(path, change, v, c.timeout)
