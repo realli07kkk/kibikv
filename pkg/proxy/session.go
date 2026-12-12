@@ -426,7 +426,7 @@ func (r *Request) localReplyBytes() int {
 		return len(r.slotsMapping.rawBytes)
 	}
 	switch r.OpStr {
-	case "SCAN":
+	case "SCAN", "INFO":
 		return int(mirrorRespSize(r.Resp))
 	case "CLIENT", "CLUSTER", "ACL":
 		if r.Resp != nil && r.Resp.IsBulkBytes() {
@@ -1067,6 +1067,10 @@ func (s *Session) handleRequestPing(r *Request, d *Router) error {
 }
 
 func (s *Session) handleRequestInfo(r *Request, d *Router) error {
+	if d.config.GlobalInfoEnabled && len(r.Multi) > 1 && stringEqualFold(string(r.Multi[1].Value), "AGGREGATE") {
+		r.Resp = d.globalInfo(r)
+		return nil
+	}
 	var addr string
 	var nblks = len(r.Multi) - 1
 	switch {

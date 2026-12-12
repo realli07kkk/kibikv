@@ -59,6 +59,15 @@ Codis Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查�
 - `SLOTSMAPPING` 返回全部 1,024 个 slot，`SLOTSMAPPING <slot>` 只返回指定 slot。并发全量查询共享同一拓扑版本的重建结果。已受理的查询保留自己的快照，后续拓扑更新不会改变该次回复。启用 ACL 时两种形式都需要 `CLUSTER SLOTS` 权限。
 - `PING <backend-addr> [message]`、`INFO <backend-addr> [section ...]` 和 `SLOTSINFO <backend-addr>` 只接受路由表中已知的地址。Proxy 移除地址参数后，将命令排入指定后端及当前 DB 的连接队列。首次请求会等待建连。队列满时不占用全局路由锁，期间若后端连接关闭，请求可收到连接重置错误。
 
+## 主库 INFO 汇总
+
+`global_info_enabled = true` 增加 `INFO AGGREGATE [ALL | CLIENTS MEMORY STATS KEYSPACE]`。可指定一个或多个不重复的区段，不传区段与 ALL 相同。默认关闭。无参 `INFO` 仍选一个槽路由，`INFO <backend-addr> [section ...]` 保留原有按地址转发。
+
+- 返回以 `# Aggregate` 开头的文本，给出实际参与的主库数和槽数。使用业务身份在每个去重的主库执行 INFO。拓扑不稳定、无权限、字段缺失、无效值或求和溢出均返回错误。单台原始回复最多 512 KiB，按最多 8 台并发读取，和全局扫描、DBSIZE 共用并发限制。
+- Clients 统计主库端的连接、连接上限和阻塞连接，不代表 Proxy 客户端数。Memory 汇总已用、RSS、数据集内存和内存上限，任一主库没有上限时 `maxmemory` 返回 0，另列 `unlimited_primaries`。Stats 汇总命令、连接、网络字节、过期、淘汰、命中和未命中等整数字段。各主库运行时间不同，累计量可能因重启而下降。
+- Keyspace 仅输出当前 DB 的物理键数与过期键数，按过期键数加权计算主库所报平均 TTL。没有过期键时返回 0。错分片残留也包括在物理统计里。要按槽归属计数请用 `DBSIZE`。所有区段都没有跨库原子采集保证。
+- 不回传节点地址、原始 INFO 文本和未列入汇总的字段。原有直查 INFO 的权限和返回内容不变。关闭选项并重启可恢复旧行为。
+
 ## 逻辑库 DBSIZE
 
 `global_dbsize_enabled = true` 时，`DBSIZE` 返回当前 DB 在所有已分配槽上的键数量之和，默认关闭。

@@ -98,6 +98,8 @@ Codis Proxy returns a Redis error for rejected commands. With the default
 
 ## Supported extensions
 
+`global_info_enabled` adds `INFO AGGREGATE [ALL | CLIENTS MEMORY STATS KEYSPACE]` for selected primary counters. The keyspace section covers physical keys in the current DB. Plain `INFO` and `INFO <backend-addr> [section ...]` retain their existing behavior.
+
 `global_dbsize_enabled` enables `DBSIZE` for the current logical DB. Counts come from the owning primaries' `SLOTSINFO` replies, excluding replicas and keys in the wrong shard. All primaries must answer successfully.
 
 `global_scan_enabled` opts into `SCAN cursor [MATCH pattern] [COUNT n] [TYPE type]` across stable primary slots. Keep the same proxy process, account, DB and filters. Continue through empty pages until the cursor returns to 0. Reconnects to that process can reuse an unexpired cursor. Restart from 0 after topology changes or cursor expiry and tolerate duplicates.

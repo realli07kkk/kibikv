@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -170,4 +171,36 @@ func TestGlobalDBSizeValkey(t *testing.T) {
 	size(1)
 	c.do("SELECT", "0")
 	size(40)
+}
+
+func TestGlobalInfoValkey(t *testing.T) {
+	p, nodes := compatibilityProxy(t, func(c *proxy.Config) { c.GlobalInfoEnabled = true })
+	c := dialCompatibility(t, p)
+	c.do("SET", "default", "v")
+	c.do("SELECT", "1")
+	c.do("SET", "second", "v", "PX", "600000")
+	c.do("SET", "third", "v")
+	info := string(c.do("INFO", "AGGREGATE").Value)
+	for _, part := range []string{"# Aggregate\r\nprimary_count:2\r\nslot_count:1024\r\n", "# Clients\r\n", "# Memory\r\n", "# Stats\r\n",
+		"# Keyspace\r\ndb1:keys=2,expires=1,avg_ttl=", "used_memory:", "unlimited_primaries:2\r\nmaxmemory:0\r\n"} {
+		if !strings.Contains(info, part) {
+			t.Fatalf("%q missing from %s", part, info)
+		}
+	}
+	if strings.Contains(info, "db0:") || strings.Contains(info, "run_id:") {
+		t.Fatal(info)
+	}
+	info = string(c.do("info", "aggregate", "keyspace").Value)
+	if strings.Contains(info, "# Memory") || !strings.Contains(info, "db1:keys=2") {
+		t.Fatal(info)
+	}
+	for _, node := range nodes {
+		raw := string(c.do("INFO", node.addr, "server").Value)
+		if !strings.Contains(raw, "run_id:") || strings.Contains(raw, "# Aggregate") {
+			t.Fatal("legacy address query changed")
+		}
+	}
+	if raw := string(c.do("INFO").Value); !strings.Contains(raw, "run_id:") || strings.Contains(raw, "# Aggregate") {
+		t.Fatal("legacy INFO changed")
+	}
 }

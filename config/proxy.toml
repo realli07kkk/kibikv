@@ -21,6 +21,9 @@ client_extensions_enabled = false
 client_kill_enabled = false
 session_admin_kill_enabled = false
 
+# 允许 INFO AGGREGATE 按主库汇总白名单指标，原 INFO 与指定地址查询保持不变。
+global_info_enabled = false
+
 # 开启当前逻辑 DB 的 DBSIZE，按主库和实际槽归属统计。
 global_dbsize_enabled = false
 
