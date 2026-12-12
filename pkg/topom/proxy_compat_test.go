@@ -493,3 +493,79 @@ func TestCrossSlotSetsValkey(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+func compareCrossReply(t *testing.T, c *compatibilityClient, split, local []string) {
+	t.Helper()
+	actual, e := redis.EncodeToBytes(c.do(split...))
+	if e != nil {
+		t.Fatal(e)
+	}
+	want, e := redis.EncodeToBytes(c.do(local...))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if string(actual) != string(want) {
+		t.Fatalf("%q got %q want %q", split, actual, want)
+	}
+}
+func TestCrossSlotZSetsValkey(t *testing.T) {
+	p, _ := compatibilityProxy(t, func(c *proxy.Config) { c.CrossSlotZSetsEnabled = true })
+	c := dialCompatibility(t, p)
+	a, b := compatibilityKeys(t)
+	shadow := "copy:" + a
+	first := []string{"-2", "a", "0", "zero", "-2", "\xff", "1", "both", "inf", "high", "0.375", "f", "1e-9", "tiny", "1.25e+21", "huge", "2", ""}
+	second := []string{"3", "b", "1", "both", "-inf", "high", "-4", "zero", "0.125", "f", "-2", "\x00", "1", ""}
+	c.do(append([]string{"ZADD", a}, first...)...)
+	for _, k := range []string{b, shadow} {
+		c.do(append([]string{"ZADD", k}, second...)...)
+	}
+	compare := func(cmd string, opts ...string) {
+		t.Helper()
+		compareCrossReply(t, c, append([]string{cmd, "2", a, b}, opts...), append([]string{cmd, "2", a, shadow}, opts...))
+	}
+	for _, op := range []string{"ZUNION", "ZINTER", "ZDIFF"} {
+		compare(op)
+		compare(op, "WITHSCORES")
+		if op == "ZDIFF" {
+			continue
+		}
+		for _, ag := range []string{"min", "max", "sum"} {
+			compare(op, "weights", "-1.5", "0", "aggregate", ag, "withscores")
+			compare(op, "AGGREGATE", ag, "WEIGHTS", "3", "1.25", "WITHSCORES")
+		}
+		compareCrossReply(t, c, []string{op, "3", a, b, b, "WEIGHTS", "1", "2", "3", "WITHSCORES"}, []string{op, "3", a, shadow, shadow, "WEIGHTS", "1", "2", "3", "WITHSCORES"})
+	}
+	compare("ZINTERCARD")
+	compare("ZINTERCARD", "LIMIT", "2")
+	for _, k := range []string{b, shadow} {
+		c.do("DEL", k)
+		c.do("SADD", k, "b", "both", "zero")
+	}
+	compare("ZUNION", "withscores")
+	compare("ZINTER", "WEIGHTS", "1", "0.5", "WITHSCORES")
+	compare("ZDIFF", "WITHSCORES")
+	c.do("SET", b, "wrong")
+	c.send("ZUNION", "2", a, b)
+	if got := c.recv(); !got.IsError() || !strings.HasPrefix(string(got.Value), "WRONGTYPE") {
+		t.Fatal(got)
+	}
+}
+
+func TestCrossSlotLCSValkey(t *testing.T) {
+	p, _ := compatibilityProxy(t, func(c *proxy.Config) { c.CrossSlotLCSEnabled = true })
+	c := dialCompatibility(t, p)
+	a, b := compatibilityKeys(t)
+	shadow := "copy:" + a
+	for _, values := range [][2]string{{"ohmytext", "mynewtext"}, {"abcbdab", "bdcaba"}, {"", "foo"}, {"a\x00b\xffdef", "a\x00b\xffXef"}, {"equal", "equal"}, {"AYZ", "xyz"}, {"xxaabxxa", "aaaaa"}} {
+		c.do("SET", a, values[0])
+		c.do("SET", b, values[1])
+		c.do("SET", shadow, values[1])
+		for _, opts := range [][]string{nil, {"LEN"}, {"IDX"}, {"IDX", "WITHMATCHLEN"}, {"IDX", "MINMATCHLEN", "2", "WITHMATCHLEN"}, {"IDX", "MINMATCHLEN", "42"}} {
+			compareCrossReply(t, c, append([]string{"LCS", a, b}, opts...), append([]string{"LCS", a, shadow}, opts...))
+		}
+	}
+	c.do("DEL", b)
+	if v := c.do("LCS", a, b); !v.IsBulkBytes() || v.Value == nil || len(v.Value) != 0 {
+		t.Fatal(v)
+	}
+}

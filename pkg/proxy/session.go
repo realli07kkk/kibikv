@@ -426,7 +426,7 @@ func (r *Request) localReplyBytes() int {
 		return len(r.slotsMapping.rawBytes)
 	}
 	switch r.OpStr {
-	case "TOUCH", "SINTER", "SUNION", "SDIFF", "SINTERCARD", "SCRIPT", "SCAN", "INFO", "OBJECT", "TIME", "MEMORY", "RANDOMKEY":
+	case "ZINTER", "ZUNION", "ZDIFF", "ZINTERCARD", "LCS", "TOUCH", "SINTER", "SUNION", "SDIFF", "SINTERCARD", "SCRIPT", "SCAN", "INFO", "OBJECT", "TIME", "MEMORY", "RANDOMKEY":
 		return int(mirrorRespSize(r.Resp))
 	case "CLUSTER", "SENTINEL":
 		if r.Resp != nil && r.Resp.IsArray() {

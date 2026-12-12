@@ -23,6 +23,8 @@ session_admin_kill_enabled = false
 
 # 仅不同迁移单元使用下列开关和限制。同 tag 命令继续由后端直接执行。
 cross_slot_sets_enabled = false
+cross_slot_zsets_enabled = false
+cross_slot_lcs_enabled = false
 cross_slot_touch_enabled = false
 cross_slot_max_keys = 32
 cross_slot_max_primaries = 8

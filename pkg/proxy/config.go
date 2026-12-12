@@ -62,6 +62,8 @@ session_admin_kill_enabled = false
 
 # 仅不同迁移单元使用下列开关和限制。同 tag 命令继续由后端直接执行。
 cross_slot_sets_enabled = false
+cross_slot_zsets_enabled = false
+cross_slot_lcs_enabled = false
 cross_slot_touch_enabled = false
 cross_slot_max_keys = 32
 cross_slot_max_primaries = 8
@@ -383,6 +385,8 @@ type Config struct {
 
 	SameTagWritesEnabled bool `toml:"same_tag_writes_enabled" json:"same_tag_writes_enabled"`
 
+	CrossSlotZSetsEnabled bool              `toml:"cross_slot_zsets_enabled" json:"cross_slot_zsets_enabled"`
+	CrossSlotLCSEnabled   bool              `toml:"cross_slot_lcs_enabled" json:"cross_slot_lcs_enabled"`
 	CrossSlotSetsEnabled  bool              `toml:"cross_slot_sets_enabled" json:"cross_slot_sets_enabled"`
 	CrossSlotTouchEnabled bool              `toml:"cross_slot_touch_enabled" json:"cross_slot_touch_enabled"`
 	CrossSlotMaxKeys      int               `toml:"cross_slot_max_keys" json:"cross_slot_max_keys"`
@@ -629,7 +633,7 @@ func (c *Config) Validate() error {
 		return errors.New("invalid cluster_nodes_compat")
 	case ClusterNodesCompatDisabled, ClusterNodesCompatSelf, ClusterNodesCompatAll:
 	}
-	if c.CrossSlotTouchEnabled || c.CrossSlotSetsEnabled {
+	if c.CrossSlotTouchEnabled || c.CrossSlotSetsEnabled || c.CrossSlotZSetsEnabled || c.CrossSlotLCSEnabled {
 		if c.CrossSlotMaxKeys < 2 || c.CrossSlotMaxKeys > 64 || c.CrossSlotMaxPrimaries < 1 || c.CrossSlotMaxPrimaries > 16 ||
 			c.CrossSlotMaxResults < 1 || c.CrossSlotMaxResults > 32768 || c.CrossSlotMaxBytes < 64<<10 || c.CrossSlotMaxBytes > 16<<20 ||
 			c.CrossSlotTimeout.Duration() < time.Millisecond || c.CrossSlotTimeout.Duration() > 10*time.Second || c.CrossSlotConcurrency < 1 || c.CrossSlotConcurrency > 16 {

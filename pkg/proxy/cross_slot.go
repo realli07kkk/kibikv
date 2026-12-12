@@ -11,6 +11,10 @@ import (
 
 func (c *Config) crossSlotAllowed(op string) bool {
 	switch op {
+	case "ZINTER", "ZUNION", "ZDIFF", "ZINTERCARD":
+		return c.CrossSlotZSetsEnabled
+	case "LCS":
+		return c.CrossSlotLCSEnabled
 	case "TOUCH":
 		return c.CrossSlotTouchEnabled
 	case "SUNION", "SDIFF", "SINTER", "SINTERCARD":
@@ -60,6 +64,10 @@ func (d *Router) crossSlot(r *Request, keys []*redis.Resp) *redis.Resp {
 	}
 	var v *redis.Resp
 	switch r.OpStr {
+	case "ZINTER", "ZUNION", "ZDIFF", "ZINTERCARD":
+		v = x.zsets(keys)
+	case "LCS":
+		v = x.lcs(keys)
 	case "TOUCH":
 		v = x.touch()
 	default:
