@@ -1,9 +1,9 @@
-# Codis FE 浏览器验证（Playwright）
+# KibiKV FE 浏览器验证（Playwright）
 
-针对 Codis dashboard FE（`cmd/fe`）的浏览器级回归测试。套件是纯 JavaScript
+针对 KibiKV Console（`cmd/fe`）的浏览器级回归测试。套件是纯 JavaScript
 （CommonJS），没有构建步骤，只依赖 `@playwright/test`。它驱动由
-`scripts/validation/env/setup_cluster.py` 拉起的真实 `codis-fe` +
-`codis-dashboard` + Redis 集群。
+`scripts/validation/env/setup_cluster.py` 拉起的真实 `kibikv-fe` +
+`kibikv-dashboard` + Valkey 集群。
 
 验证环境：Playwright **1.65.1**、Chromium **159.0.8154.6**
 （Playwright Chromium build 1255）。
@@ -14,11 +14,13 @@
 scripts/validation/browser/
 ├── README.md
 ├── package.json          # private; @playwright/test pinned to 1.65.1
+├── env.js                # 新旧环境变量兼容
 ├── playwright.config.js  # serial chromium project, list + json reporter
 ├── fixtures/
 │   └── sample.rdb        # 5-key RDB saved by codis-server (REDIS0013, ~0.4 KB)
 └── tests/
     ├── helpers.js          # context/env resolution, FE navigation, dashboard API, page errors
+    ├── console.spec.js     # 静态资源、Mock 与拦截请求的离线回归
     ├── fe-smoke.spec.js    # Overview / Security / RDB Analysis / PITR / 数据迁移（5 个页面）
     ├── acl.spec.js         # add + delete an ACL user, API cross-check
     ├── cache-rules.spec.js # 从热键候选灰度启用、检查命中并撤销
@@ -41,9 +43,9 @@ scripts/validation/browser/
   ```
 
   该脚本把 `cluster.json` 路径打印到 stderr。它使用仓库
-  `bin/codis-*`、`bin/valkey-cli` 和 `bin/valkey-check-aof` 二进制，默认开启
+  `bin/kibikv-*`、`bin/valkey-cli` 和 `bin/valkey-check-aof` 二进制，默认开启
   AOF/PITR 以及 RDB HTTP 导出/远程拉取。
-* `bin/valkey-cli`（或 `CODIS_REDIS_CLI`）必须对运行测试的用户可执行。
+* `bin/valkey-cli`（或 `KIBIKV_REDIS_CLI`）必须对运行测试的用户可执行。
 
 ## 安装
 
@@ -59,18 +61,27 @@ Playwright 与浏览器构建可复现。`node_modules/`、`test-results/`
 
 ## 运行
 
+先用离线套件核对 KibiKV 品牌、路由、Mock、资源和交互。无需 Dashboard，也不会连接现有集群。默认读取源码资源，可改用构建后的目录。
+
+```bash
+npx playwright test tests/console.spec.js
+KIBIKV_FE_ASSETS="$PWD/../../../bin/assets" npx playwright test tests/console.spec.js
+```
+
+[控制台截图脚本](../../../cmd/fe/assets/README.md#控制台截图)另用本地临时 FE 核对登录、图标、帮助、窄屏和静态资源。以下联调用例会改动测试数据、管理配置和进程状态，仅限一次性验证集群。
+
 推荐用法（从 cluster 文件推导 FE URL、product、dashboard 地址、xauth、RDB
 文件和 PITR master）：
 
 ```bash
-CODIS_CLUSTER=/path/to/cluster.json npx playwright test
+KIBIKV_CLUSTER=/path/to/cluster.json npx playwright test
 ```
 
 远端（Playwright 在本地、集群在另一台机器，`cluster.json` 的
 `fe.url` / `fe.addr` / `dashboard.addr` 已改成 `EIP:端口`）带上 JSON 证据：
 
 ```bash
-CODIS_CLUSTER=/path/to/cluster.json npx playwright test --reporter=list,json
+KIBIKV_CLUSTER=/path/to/cluster.json npx playwright test --reporter=list,json
 ```
 
 `--reporter` 是命令行覆盖项，但 `json` 仍按 `playwright.config.js` 里的
@@ -85,9 +96,9 @@ CODIS_CLUSTER=/path/to/cluster.json npx playwright test --reporter=list,json
 * `diagnostics.spec.js` 在本地测试集群生成临时键，暂时调整后端 HOTKEYS 参数，结束时清除采样和键并还原参数
 * `pitr.spec.js` — marker window（写 key、验证 `before` 存在 / `after` 消失）
 * `rdb-analysis.spec.js` — upload（种子 key + `SAVE`）与 remote-fetch
-* `migration.spec.js` — 在 Playwright 所在机起一次性 `codis-server` 作为迁移源，远端 dashboard 不可达
+* `migration.spec.js` — 在 Playwright 所在机起一次性 `kibikv-server` 作为迁移源，远端 dashboard 不可达
 
-远端模式（`cluster.json` 顶层 `listen == "0.0.0.0"` 或 `CODIS_REMOTE=1`）下，
+远端模式（`cluster.json` 顶层 `listen == "0.0.0.0"` 或 `KIBIKV_REMOTE=1`）下，
 这些用例会在用例内 `test.skip` 并带上原因
 `server-only: needs valkey-cli and server ports on the cluster host; run with --grep-invert @serverOnly`
 （reporter 里显示为 skipped，不是 failed）。只想跑远端可用的用例时可以显式
@@ -96,12 +107,12 @@ CODIS_CLUSTER=/path/to/cluster.json npx playwright test --reporter=list,json
 单个 spec（每个 spec 都可独立运行并自行复位状态）：
 
 ```bash
-CODIS_CLUSTER=/path/to/cluster.json npx playwright test tests/fe-smoke.spec.js
-CODIS_CLUSTER=/path/to/cluster.json npx playwright test tests/acl.spec.js
-CODIS_CLUSTER=/path/to/cluster.json npx playwright test tests/qps-limit.spec.js
-CODIS_CLUSTER=/path/to/cluster.json npx playwright test tests/pitr.spec.js
-CODIS_CLUSTER=/path/to/cluster.json npx playwright test tests/migration.spec.js
-CODIS_CLUSTER=/path/to/cluster.json npx playwright test tests/rdb-analysis.spec.js
+KIBIKV_CLUSTER=/path/to/cluster.json npx playwright test tests/fe-smoke.spec.js
+KIBIKV_CLUSTER=/path/to/cluster.json npx playwright test tests/acl.spec.js
+KIBIKV_CLUSTER=/path/to/cluster.json npx playwright test tests/qps-limit.spec.js
+KIBIKV_CLUSTER=/path/to/cluster.json npx playwright test tests/pitr.spec.js
+KIBIKV_CLUSTER=/path/to/cluster.json npx playwright test tests/migration.spec.js
+KIBIKV_CLUSTER=/path/to/cluster.json npx playwright test tests/rdb-analysis.spec.js
 ```
 
 npm 快捷命令：`npm test`、`npm run test:smoke`、`npm run test:acl`、
@@ -113,26 +124,28 @@ ACL/QPS/PITR/RDB 状态。
 
 ## 环境变量
 
-`tests/helpers.js` 是读取这些变量的唯一位置。
+`env.js` 对下列变量优先读取非空的 `KIBIKV_*`，回退到对应 `CODIS_*` 名。`tests/helpers.js` 负责解析集群信息。
 
 | 变量 | 用途 | 默认值 |
 | --- | --- | --- |
-| `CODIS_CLUSTER` | `setup_cluster.py` 生成的 `cluster.json` 路径。推荐使用：可推导下方全部取值。 | 未设置 |
-| `CODIS_FE_URL` | FE 基础 URL，例如 `http://127.0.0.1:51563`。 | `cluster.fe.url`，否则 `http://127.0.0.1:8080` |
-| `CODIS_PRODUCT` | Codis product 名。 | `cluster.product`，否则 `codis-validation` |
-| `CODIS_DASHBOARD_ADDR` | 直连 API 使用的 dashboard `host:port`。 | `cluster.dashboard.addr`，否则 `127.0.0.1:18080` |
-| `CODIS_XAUTH` | Dashboard xauth token。 | product 匹配时为 `cluster.xauth`，否则 `sha256("Codis-XAuth-[<product>]")` 前 32 位 hex |
-| `CODIS_RDB_FILE` | upload 用例使用的本地 RDB 文件。相对路径按当前工作目录解析。 | 第一个 Group Master 的 `<dir>/<dbfilename>`；文件不存在时执行一次 `valkey-cli SAVE`；都拿不到时回退到仓库样本 `fixtures/sample.rdb` |
-| `CODIS_PITR_MASTER` | PITR 的目标 `host:port`。 | `cluster.json` 中第一个 `aof: true` 的 Group Master |
-| `CODIS_REDIS_CLI` | `valkey-cli` 二进制覆盖（本地默认不变）。 | `<repo>/bin/valkey-cli`（兼容旧的 `REDIS_CLI`） |
-| `CODIS_REMOTE` | 置 `1` 强制远端模式（`@serverOnly` 用例 skip）。 | `cluster.json` 顶层 `listen == "0.0.0.0"` 时为远端 |
+| `KIBIKV_FE_ASSETS` | 离线测试使用的静态资源目录 | `cmd/fe/assets` |
+| `KIBIKV_FE_SNAPSHOTS` | 离线测试截图目录 | 默认不写入 |
+| `KIBIKV_CLUSTER` | `setup_cluster.py` 生成的 `cluster.json` 路径。推荐使用：可推导下方全部取值。 | 未设置 |
+| `KIBIKV_FE_URL` | FE 基础 URL，例如 `http://127.0.0.1:51563`。 | `cluster.fe.url`，否则 `http://127.0.0.1:8080` |
+| `KIBIKV_PRODUCT` | KibiKV product 名。 | `cluster.product`，否则 `kibikv-validation` |
+| `KIBIKV_DASHBOARD_ADDR` | 直连 API 使用的 dashboard `host:port`。 | `cluster.dashboard.addr`，否则 `127.0.0.1:18080` |
+| `KIBIKV_XAUTH` | Dashboard xauth token。 | product 匹配时为 `cluster.xauth`，否则 `sha256("Codis-XAuth-[<product>]")` 前 32 位 hex |
+| `KIBIKV_RDB_FILE` | upload 用例使用的本地 RDB 文件。相对路径按当前工作目录解析。 | 第一个 Group Master 的 `<dir>/<dbfilename>`；文件不存在时执行一次 `valkey-cli SAVE`；都拿不到时回退到仓库样本 `fixtures/sample.rdb` |
+| `KIBIKV_PITR_MASTER` | PITR 的目标 `host:port`。 | `cluster.json` 中第一个 `aof: true` 的 Group Master |
+| `KIBIKV_REDIS_CLI` | `valkey-cli` 二进制覆盖（本地默认不变）。 | `<repo>/bin/valkey-cli`（兼容旧的 `REDIS_CLI`） |
+| `KIBIKV_REMOTE` | 置 `1` 强制远端模式（`@serverOnly` 用例 skip）。 | `cluster.json` 顶层 `listen == "0.0.0.0"` 时为远端 |
 
-也接受 `CODIS_REPO` 作为仓库根覆盖；未设置时仓库取自 `cluster.json` 或
+也接受 `KIBIKV_REPO` 作为仓库根覆盖；未设置时仓库取自 `cluster.json` 或
 `helpers.js` 所在位置。`loadContext()` 还会暴露 `repo` 和 `rdbMaster`
 （持有默认 `<dir>/<dbfilename>` RDB 文件的 Group Master），供 RDB spec 使用。
 
-`CODIS_FE_URL` 是 `playwright.config.js` 中 `use.baseURL` 唯一使用的值。
-helpers 始终用 `CODIS_CLUSTER`／上述变量拼绝对 URL，因此只给 cluster 也能
+`KIBIKV_FE_URL` 是 `playwright.config.js` 中 `use.baseURL` 唯一使用的值。
+helpers 始终用 `KIBIKV_CLUSTER`／上述变量拼绝对 URL，因此只给 cluster 也能
 运行，无需改配置。
 
 ## FE 路由：`forward` 与 URL hash
@@ -140,12 +153,12 @@ helpers 始终用 `CODIS_CLUSTER`／上述变量拼绝对 URL，因此只给 clu
 已对照 `cmd/fe/assets/dashboard-fe.js` 与 `shell.js` 核实：
 
 * 选中的 product/页面编码在 hash 中：`#/<product>/<page>`
-  （`#/codis-validation/security`、`#/codis-validation/analysis`、
-  `#/codis-validation/recovery`）。`Router.parse()` 只读
+  （`#/kibikv-validation/security`、`#/kibikv-validation/analysis`、
+  `#/kibikv-validation/recovery`）。`Router.parse()` 只读
   `window.location.hash`。
 * `?forward=<product>` **不**写入 localStorage，也不用于在页面上选择
   product。它由 `Api` 服务附加到每个 dashboard API 请求
-  （`/api/topom/...?forward=<product>`），供 `codis-fe` 反向代理选择
+  （`/api/topom/...?forward=<product>`），供 `kibikv-fe` 反向代理选择
   dashboard。
 * 因此 `openFE(page, hashPath)` 导航到
   `${baseURL}/?forward=<product>#/<product><hashPath>`。查询串对 SPA 无害，
@@ -158,7 +171,7 @@ FE 选择器使用稳定 id 和按钮文本（没有 `data-testid` 属性）：
 `#rdb-source-tab-upload`、`#rdb-source-tab-remote`、`#rdb-upload-file`、
 `#rdb-remote-options`、`#rdb-remote-server`、`#analysis-result-panel-summary`、
 `#pitr-master-options`、`#pitr-server-addr`、`#pitr-truncate-ts`，以及
-`codis-data-table` 内的行操作 `详情 / 取消 / 删除` 和确认对话框
+`kibikv-data-table` 内的行操作 `详情 / 取消 / 删除` 和确认对话框
 `.confirm-dialog .confirm-accept`。
 
 ## 每个 spec 做什么
@@ -249,7 +262,7 @@ workspace 偏好跨用例泄漏）：
 ### `migration.spec.js`
 
 `test.setTimeout(180s)`。这是唯一自己起 Redis 的 spec：`child_process.spawn`
-在 `os.tmpdir()` 下用一个一次性 `bin/codis-server` 配置（`codis-enabled yes`、
+在 `os.tmpdir()` 下用一个一次性 `bin/kibikv-server` 配置（`codis-enabled yes`、
 `save ""`、`appendonly no`、`daemonize no`，端口由 `net` 取空闲值），等
 `PING` 成功后写入 5 个 `mig-fe:<ts>:i` key。整条用例带 `@serverOnly`
 （迁移源在 Playwright 所在机，远端 dashboard 访问不到）。
@@ -260,22 +273,22 @@ workspace 偏好跨用例泄漏）：
   `{allow_key_prefix: ["mig-fe:<ts>:"]}`。
 * 轮询 `GET /api/topom/data-migration/get/{xauth}/{id}` 到 `state` ∈
   `succeeded/failed/stopped`，期望 `succeeded`，并通过 proxy 确认
-  `mig-fe:<ts>:0` 已经写进 Codis 侧。
+  `mig-fe:<ts>:0` 已经写进 KibiKV 侧。
 * `openFE(page, '/migration')`：断言 `.migration-page` 可见且含「数据迁移」，
-  再断言 `codis-data-table tbody tr` 中该任务名的行同时包含任务名、临时
+  通过「更多列」展开源端和模式，再断言 `kibikv-data-table tbody tr` 中该任务名的行同时包含任务名、临时
   server 地址和终态 `succeeded`（状态列是 `<status-tag status="...">`，文本
   就是原始 state）。
 * `PUT /api/topom/data-migration/remove/{xauth}/{id}` 清理任务并断言 `get`
-  返回 800；`finally`/`afterAll` 会删除 Codis 侧 key、杀掉临时 server 并删除
+  返回 800；`finally`/`afterAll` 会删除 KibiKV 侧 key、杀掉临时 server 并删除
   临时目录。若 `cluster.json` 的 `features.data_migration` 为 false（缺
-  `bin/codis-shake`），带原因 skip。
+  `bin/kibikv-shake`），带原因 skip。
 
 ## 与 Python 验证脚本的关系
 
 浏览器套件是 API 级 Python 套件的 FE 层补充：
 
 * `scripts/validation/env/setup_cluster.py` 创建集群和 `cluster.json`；
-  把该路径作为 `CODIS_CLUSTER` 传给每条命令。
+  把该路径作为 `KIBIKV_CLUSTER` 传给每条命令。
 * `scripts/validation/env/teardown_cluster.py --cluster <cluster.json>`
   在浏览器运行结束后停止集群（包括 PITR 重启过的 server，其 pid 会从
   pidfile 重新读取）。
@@ -286,7 +299,7 @@ workspace 偏好跨用例泄漏）：
   顺序跑 Python 套件与浏览器套件，或各给一套集群。
 * `fe-smoke.spec.js` 是只读的；ACL/QPS/PITR/RDB/数据迁移 spec 可重复执行，
   因为 `afterAll` 会复位 ACL（移除 `browser-test`）、QPS（`0`）、PITR 任务
-  （移除）、RDB 任务（移除）和数据迁移任务（移除 + 删除 Codis 侧测试 key）。
+  （移除）、RDB 任务（移除）和数据迁移任务（移除 + 删除 KibiKV 侧测试 key）。
 * PITR spec 的成功用例会真实重启目标 Group Master（这是产品行为）。如果
   还排了 Python 的 `run_pitr.py` 或 `run_qps_limit.py`，顺序执行，并让每个
   套件先完成自己的复位阶段。
@@ -308,26 +321,26 @@ workspace 偏好跨用例泄漏）：
 * **RDB 文件生成与种子 key。** `setup_cluster.py` 写入 `save ""`，所以全新
   集群没有 RDB 快照也没有 key。`ctx.rdbFile` 是惰性解析的（只读 spec 不碰
   Redis）；第一个访问它的 RDB 测试会在默认 RDB 文件不存在时写入一次性
-  `codis-browser-validation:rdb-seed` key 并执行 `valkey-cli SAVE`，然后
+  `kibikv-browser-validation:rdb-seed` key 并执行 `valkey-cli SAVE`，然后
   删除在线 key。upload 测试还会用两个
-  `codis-browser-validation:rdb-seed:*` key 刷新默认 RDB，使空集群上的
+  `kibikv-browser-validation:rdb-seed:*` key 刷新默认 RDB，使空集群上的
   `objects_read > 0` 断言有意义。remote 测试会让这些 key 保持在线直到
-  `afterAll`（这样服务端 RDB 导出有对象），然后删除。把 `CODIS_RDB_FILE`
+  `afterAll`（这样服务端 RDB 导出有对象），然后删除。把 `KIBIKV_RDB_FILE`
   指向带数据的 fixture，可让 upload 用例不依赖在线 master；remote-fetch
   用例仍然需要在线 key（因此自己种两个 key）。无可用 master RDB 时
   `ctx.rdbFile` 回退到仓库的离线样本 `fixtures/sample.rdb`，含 5 个 key
   （string / list / hash / set / zset，前缀 `codis-browser-validation:rdb-sample:`）。
   保留该样本用于旧文件格式兼容性检查。生成新样本请使用本仓库构建的 Valkey。
   远端模式下 upload 用例本身是 `@serverOnly`（要种在线 key + `SAVE`），会
-  skip；样本留给本地（或 `CODIS_REMOTE=0`）直连 dashboard 时使用。
+  skip；样本留给本地（或 `KIBIKV_REMOTE=0`）直连 dashboard 时使用。
 * **ACL 状态。** 全新集群是 `enabled=false` 且没有用户。spec 会保持这个状态；
   如果对已有 ACL 用户的集群运行，它会保留这些用户的名称/规则，只移除
   `browser-test`。
 * **QPS 状态。** QPS spec 会故意把集群级限额设为 `3` 几秒钟。不要在承载真实
   流量的集群上运行而不考虑这段临时限流。
 * **数据迁移会真实写数据。** `migration.spec.js` 起一个临时 standalone
-  `codis-server`（`os.tmpdir()`，退出时删除），再把 5 个 `mig-fe:<ts>:i`
-  key 迁进当前 Codis product，因此只能对一次性集群运行；`afterAll` 会在
+  `kibikv-server`（`os.tmpdir()`，退出时删除），再把 5 个 `mig-fe:<ts>:i`
+  key 迁进当前 KibiKV product，因此只能对一次性集群运行；`afterAll` 会在
   proxy 侧删除这些 key 并移除任务记录。desktop 上 spawn 的临时 server 不写入
   `cluster.json`，所以 teardown 不需要知道它。
 * **选择器基于文本/id。** FE 没有 `data-testid`；测试匹配可见中文标签
@@ -337,7 +350,7 @@ workspace 偏好跨用例泄漏）：
 * **超时划分。** 配置默认 90s；`pitr.spec.js` 和 `rdb-analysis.spec.js`
   在本地覆盖（`240s` / `180s`），因为它们文档化的 job 轮询预算可能超过
   90s。
-* **错误状态 800。** Codis dashboard 用 HTTP `800` + JSON `{"Cause": "..."}`
+* **错误状态 800。** KibiKV dashboard 用 HTTP `800` + JSON `{"Cause": "..."}`
   表示应用错误。`helpers.api()` 把它作为 `{status: 800, data: {Cause}}`
   返回而不抛异常；spec 在要求成功处断言 `200`，在可选功能处检查 `Cause`。
 * **不重试。** `retries: 0` 是有意的：重试会在同一集群上重新执行破坏性的

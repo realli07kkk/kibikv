@@ -1,5 +1,7 @@
 # Codis 性能压测脚本需求（自研 Python 压测器）
 
+> **更名前的历史资料**　下文为当时的需求稿，独立交付的 Go 工具见 [kibikv-bench](../../tools/kibikv-bench/README.md)。
+
 > 用途：替换 `scripts/validation/perf/run_benchmark.py` 对 `valkey-benchmark` / `memtier_benchmark` 的依赖。
 > 背景：第 1 轮真机验证（ENV-04）暴露出外部压测工具导致的**负载退化**与**噪声失控**，详见 §2。
 > 交付形态：仓库内 Python 脚本，Python 3.10+，仅依赖 stdlib + `redis-py`（已在 `scripts/validation/requirements.txt`）。

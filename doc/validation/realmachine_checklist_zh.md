@@ -1,5 +1,7 @@
 # Codis 真机脚本验证清单与执行顺序
 
+> **更名前的历史资料**　原版本的命令、环境和验收范围按当时记录保留。KibiKV 当前验证流程见[验证索引](README.md)和[脚本说明](../../scripts/validation/README.md)。
+
 > **执行状态**：本清单已于 **2026-12-04 在 ENV-03 执行完毕**（Valkey 9.2.1 + Proxy 命令镜像一期，4 轮收敛）。结果：单机套件 105 passed / 1 failed（既有 Linux flaky `TestACLDBUnboundUserSelectTakesEffect`）/ 4 skipped，`valkey` 10/10、`mirror` 6/6，FE 远端直连 10 passed / 4 `@serverOnly` skipped。完整记录见 [functional_regression_zh.md §6.7](functional_regression_zh.md#67-linux-2026-12-04-env-03valkey-921--proxy-命令镜像一期全量回归4-轮收敛)、[valkey9_codis_server_zh.md](valkey9_codis_server_zh.md) 与 [proxy_mirror_zh.md](proxy_mirror_zh.md)。本文保留为可重复执行的清单与命令参考；性能测试、Mirror 延迟对比、A6 30 分钟长稳按当轮要求未执行。
 
 本文整理当前仓库（基线 `master`，含 **Valkey 9.2.1 引擎切换** 与 **Proxy 命令镜像 Mirror 一期**）的真机脚本验证范围，并给出单次真机验证的推荐执行顺序与可直接执行的命令。

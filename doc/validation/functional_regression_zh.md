@@ -1,6 +1,6 @@
-# Codis 真机整体功能回归手册
+# KibiKV 真机整体功能回归手册
 
-本文是 Codis 新线（etcd 3.7）**整体功能验证**的长期手册：一次功能迭代做完后，在真实 Linux 环境把集群拉起来，把各功能跑一遍，确认迭代后整体集群仍然 OK。模块内部验证不在本文范围。
+本文是 KibiKV 新线（etcd 3.7）**整体功能验证**的长期手册：一次功能迭代做完后，在真实 Linux 环境把集群拉起来，把各功能跑一遍，确认迭代后整体集群仍然 OK。模块内部验证不在本文范围。
 
 文档链：本索引 [doc/README.md](../README.md) → [真机验证进度索引](README.md) → **本手册** → 各能力的详细文档（各自带 `## 真机验证脚本` 一节）。
 
@@ -9,7 +9,7 @@
 - **整体功能验证，不是模块内部验证。** 目标是"做完一次功能迭代后，在真实 Linux 环境把集群拉起来、把各功能跑一遍、确认迭代后整体集群 OK"。判据是端到端行为：集群能建、拓扑对、路由对、迁移对、各功能页面对。
 - **不做模块级故障注入。** etcd 内部故障（leader 切换、隔离成员、失去/恢复多数派、正常退出）属于 `doc/etcd_3_7_release_notes_zh.md` 的 A6 验收记录（[etcd_3_7_coordinator_a6_zh.md](etcd_3_7_coordinator_a6_zh.md)），由模块级临时脚本执行，不在本手册的套件里，也不提供仓库内脚本。
 - **真机 = Linux**（Ubuntu 22.04、Rocky 等），最好与发布目标同发行版、同架构。**macOS 只算"脚本流程冒烟"**：编排、参数、证据格式、浏览器用例可以验证，但不能作为真机结论。按 [进度索引的口径](README.md#口径)，macOS 结果不计入真机验证。
-- **当前状态**：已完成 2026-12-04 ENV-03 Linux 真机全量功能脚本回归（Valkey 9.2.1 + Proxy 命令镜像一期 + etcd 3.7，记录见第 6.7 节）。
+- 2026-12-04 ENV-03 Linux 真机全量功能脚本记录对应改名前的版本（Valkey 9.2.1、Proxy 命令镜像一期、etcd 3.7，见第 6.7 节）。KibiKV 更名后的本地结果不计作 Linux 验收。
 - **本手册长期维护**：每完成一次迭代验证，就在第 6 节追加一条记录；新增功能必须同步第 3 节总表与 [scripts/validation/README.md](../../scripts/validation/README.md) 的总表。
 - **浏览器验证从本地发起、直连真实地址**：Linux 真机上的 FE 用本地（开发机）的 Playwright 驱动，直接访问 `http://<EIP>:<fe_port>`，**不使用 SSH 端口转发**，安全组对本机出口 IP 的 `/32` 开放 FE 与 dashboard 的真实端口，模拟真实用户从外部访问；**服务器内不安装、不运行 Playwright/chromium**（见 2.5）。本地验证同样优先用 Playwright，不做手工点页。
 
@@ -20,7 +20,7 @@
 | 依赖 | 要求 | 说明 |
 | --- | --- | --- |
 | etcd | 3.7.x | 按 `--etcd-bin` / 环境变量 `ETCD_BIN` / `PATH` / `<repo>/.runtime/tools/etcd-v3.7.x-linux-<arch>/etcd` 的顺序发现（`vlib.find_etcd_binary`，`setup_cluster.py` 自动发现）；也可用 `--etcd-endpoints` / `--etcd-config` 接已有 etcd |
-| Go 工具链 + gcc/make | 能跑 `make build-all`（含 codis-server） | Linux 构建依赖（jemalloc autogen 需要 `autoconf`/`automake`/`libtool`/`gawk`）见 [build_and_release_zh.md](../build_and_release_zh.md) |
+| Go 工具链 + gcc/make | 能跑 `make build-all`（含 kibikv-server） | Linux 构建依赖（jemalloc autogen 需要 `autoconf`/`automake`/`libtool`/`gawk`）见 [build_and_release_zh.md](../build_and_release_zh.md) |
 | node + Playwright chromium | **只装在本地开发机**：`scripts/validation/browser` 下 `npm install` + `npx playwright install chromium`，只需一次 | 浏览器用例从本地发起、直连 EIP（2.5）；服务器不需要 node/playwright |
 | 安全组规则（仅远端真机） | 对本机出口 IP `/32` 开放 FE 端口与 dashboard 端口 | 本地 Playwright 直连真实地址（2.5）；验证结束撤销 |
 | `govulncheck` | 在 `PATH` 中 | 安全审计步骤；本机实测安装在 `~/go/bin`，需要 `PATH=$HOME/go/bin:$PATH` |
@@ -32,7 +32,7 @@
 PATH=$HOME/go/bin:$PATH python3 scripts/validation/suite/run_suite.py
 ```
 
-默认行为：自建一次性 product `codis-validation-suite`，2 group ×（1 master + 1 replica）、2 proxy、带 FE；步骤顺序 `env-host → build → gate → security → setup → env-cluster → valkey → cluster → proxy → acl → qps → mirror → pitr → rdb → migration → [browser] → [benchmark] → ha → teardown`；产物是 `.runtime/realmachine/suite-<run-id>.json` 与 `suite-<run-id>.md`，其中 Markdown 表格可直接贴进第 6 节。
+默认行为：自建一次性 product `kibikv-validation-suite`，2 group ×（1 master + 1 replica）、2 proxy、带 FE；步骤顺序 `env-host → build → gate → security → setup → env-cluster → valkey → cluster → proxy → acl → qps → mirror → pitr → rdb → migration → [browser] → [benchmark] → ha → teardown`；产物是 `.runtime/realmachine/suite-<run-id>.json` 与 `suite-<run-id>.md`，其中 Markdown 表格可直接贴进第 6 节。
 
 常用开关（完整参数用 `--help` 看）：
 
@@ -47,7 +47,7 @@ PATH=$HOME/go/bin:$PATH python3 scripts/validation/suite/run_suite.py
 | `--cluster <cluster.json>` | 复用已有集群，跳过 setup / teardown，也不拆集群 |
 | `--keep-cluster` | 跑完不拆集群 |
 | `--etcd-endpoints` / `--etcd-config` | 接入外部 etcd（例如 ENV-02 的三成员 etcd），或统一传连接文件 |
-| `--no-fe` | 不起 codis-fe |
+| `--no-fe` | 不起 kibikv-fe |
 | `--benchmark-n / --benchmark-c / --benchmark-pipeline` | 传给 `run_benchmark.py`（默认 100000 / 50 / 16） |
 
 ### 2.3 分步运行（手动逐项）
@@ -82,15 +82,15 @@ python3 scripts/validation/env/teardown_cluster.py --cluster <cluster.json>
 
 ### 2.5 浏览器验证：本地 Playwright 直连远端真实地址
 
-浏览器验证一律从本地开发机发起，像真实用户一样直连 `EIP:端口`；服务器只运行 codis-fe / dashboard，不装 node/playwright，也不做端口转发。步骤：
+浏览器验证一律从本地开发机发起，像真实用户一样直连 `EIP:端口`；服务器只运行 kibikv-fe / dashboard，不装 node/playwright，也不做端口转发。步骤：
 
 1. 服务器上的集群用 `setup_cluster.py --fe`（或套件 `--keep-cluster`）拉起并保留，拿到 `cluster.json`；FE 与 dashboard 必须监听 `0.0.0.0`（或私网 IP），而不是只监听 `127.0.0.1`。
 2. 安全组对本机出口 IP 的 `/32` 开放 FE 端口与 dashboard 端口（TCP，入方向）。扩大访问范围前回显命令、记录规则 ID；验证结束按 ID 撤销。先 `curl -s https://ipinfo.io/what-is-my-ip` 取当前出口 IP（会变，不要复用历史 IP）。
 3. 本地复制一份 `cluster.json`，把 `fe.addr`、`dashboard.addr`（及 `port`）改成 `EIP:端口`（浏览器用例会直接调用 dashboard API，所以 dashboard 端口也要开放），其余字段原样保留。
-4. 本地运行：`cd scripts/validation/browser && CODIS_CLUSTER=<本地改写后的 cluster.json> npx playwright test --reporter=list,json`（JSON 报告固定写到 `test-results/results.json`；`--reporter=list,json` 覆盖 config 时不会丢 JSON）。
+4. 本地运行：`cd scripts/validation/browser && KIBIKV_CLUSTER=<本地改写后的 cluster.json> npx playwright test --reporter=list,json`（JSON 报告固定写到 `test-results/results.json`；`--reporter=list,json` 覆盖 config 时不会丢 JSON）。
 5. 跑完在服务器 `teardown_cluster.py --cluster <cluster.json>`，然后撤销本次新增的安全组规则。
 
-`@serverOnly` 约定：需要服务器侧工具（集群机上的 `redis-cli`、`127.0.0.1:<server port>` 直连）的用例在标题里带 `@serverOnly`（目前是 `pitr.spec.js` 的 marker-window、`rdb-analysis.spec.js` 的 upload 与 remote-fetch、`migration.spec.js`），用例内检测到远端模式（`cluster.listen == "0.0.0.0"` 或 `CODIS_REMOTE=1`）时自动 `skip` 并给出原因（`server-only: needs redis-cli and server ports on the cluster host; run with --grep-invert @serverOnly`）。因此远端默认命令不需要任何 `--grep-invert`；只想跑远端可用的用例时仍可显式 `--grep-invert @serverOnly`。
+标有 `@serverOnly` 的 7 项用例需要本地 `valkey-cli` 或直接访问同一主机的 Server 端口。它们覆盖临时缓存规则、两项诊断、PITR 时间窗口、RDB 上传和远程读取、数据迁移。远端模式（`cluster.listen == "0.0.0.0"` 或 `KIBIKV_REMOTE=1`）会按环境跳过这些测试并说明原因。
 
 ## 3. 验证模块 ↔ 脚本总表
 
@@ -101,7 +101,7 @@ python3 scripts/validation/env/teardown_cluster.py --cluster <cluster.json>
 | 环境与集群生命周期 | 8 类环境字段采集（etcd 版本 / 健康 / 命名空间 / 拓扑锁探测）；本地单成员 etcd 或外部 etcd 拉起集群、proxy 在线注册 + CLUSTER NODES compat=all、`sync-action` + `resync-group` 收尾；按 pid/pidfile 停进程（etcd 本地模式一并停）并写 cleanup.json | `env/collect_env.py`、`env/setup_cluster.py`、`env/teardown_cluster.py` | — | `env-<run-id>.json`、`<run-id>/cluster.json`、`<run-id>/cleanup.json` | 多机部署布局；etcd 三成员运维（TLS / 鉴权轮换 / 备份） |
 | 构建与 CLI 契约 | `make build-all`、各二进制 `--version`、`--default-config` 与 `config/*.toml` 逐行一致、`--help` 无旧 coordinator 选项 token、`--filesystem` / `--zookeeper` 被拒、host 平台 no-redis 产物清单、可选 `make gotest` | `build/run_build_contract.py` | — | `build-contract-<run-id>.json`（套件内 `build-<suite-run-id>.json`） | 运行时行为、性能、交叉 C 工具链构建 |
 | Valkey 功能 gate | `make build-all`（可 `--skip-build`）、`make gotest`、产物检查、e2e（semi-async + sync） | `valkey/run_functional_gate.py` | — | `valkey-gate-<run-id>.json`，套件内为 `gate-<suite-run-id>.json` | 性能、Linux 长稳、部署包装 |
-| 安全依赖审计 | `govulncheck`、`go build`、`go test`、`npm audit`、Redis 3 移除断言、codis-server 版本 | `security/run_dependency_audit.py` | — | `security-audit-<run-id>.json` | 供应链以外的运行安全；AngularJS 1.8.3 high 为已知残留 |
+| 安全依赖审计 | `govulncheck`、`go build`、`go test`、`npm audit`、Redis 3 移除断言、kibikv-server 版本 | `security/run_dependency_audit.py` | — | `security-audit-<run-id>.json` | 供应链以外的运行安全；AngularJS 1.8.3 high 为已知残留 |
 | Valkey 9.2 引擎专项（A0–A8） | 11 case（使用 `redis-py` SDK）：A0 配置与启动互斥守卫、A1 1000-key `SLOTSHASHKEY` 对拍 + DB15 + `SWAPDB`/`RELOAD` + `repl-diskless-load swapdb` 全量同步、A2 同步迁移与 `EXEC-WRAPPER`、A3 异步迁移 + `-DUMP` + key-aware 围栏 + ACK 失败保源与重试、A4 `SLOTSRESTORE` 7 类型（含 HFE / `btree` zset / Path Hash）与 AOF 绝对 TTL、A5 `VALKEY081` 导出限速与混合 v81 RDB 分析、A6 `io-threads 4` 功能并发共存、A7 Proxy 14 条 Valkey 新命令与 `MSETEX` 拒绝、A8 裸 Valkey 准入拒绝 | `valkey/run_valkey_engine.py` | — | `run_valkey_engine-<run-id>.json` | 性能基线与 30 分钟长稳压测 |
 | 集群基础功能 | 8 case：precheck（dashboard 应答、各组 synced、1024 slot 已分配、proxy 在线）、拓扑视图、hash tag / 多库路由与 key 落点（master + replica）、单 slot 迁移、32 slot 范围迁移 + 持续负载零错误、rebalance、proxy 在线注册 + CLUSTER NODES all、proxy 删除 / 重上线（`--dashboard` 重启自动上线） | `cluster/run_cluster_functions.py` | — | `run_cluster_functions-<run-id>.json` | coordinator 故障注入（属 A6）；ACL / QPS / PITR / RDB / 迁移（各有脚本） |
 | proxy 能力 | 7 case：CLUSTER NODES all / self / disabled、CLUSTER 其它子命令拒绝、CLIENT LIST、Stream 单 key / 同 tag 多 key / 跨 tag CROSSSLOT 与 BLOCK 拒绝、热 key 缓存 + 跨 proxy 广播失效、AUTH 防暴破锁定 / 解锁 | `proxy/run_proxy_functions.py` | — | `run_proxy_functions-<run-id>.json` | ACL、QPS 限流、命令镜像、slot 路由（各自脚本） |
@@ -111,9 +111,9 @@ python3 scripts/validation/env/teardown_cluster.py --cluster <cluster.json>
 | PITR | 12 case（1 固定 skip）：happy path、并发锁、cancel-before、非 master / 未知 server / 非法 ts / 超出区间拒绝、AOF 关闭拒绝、xauth 守卫、清理 | `pitr/run_pitr.py` | `browser/tests/pitr.spec.js`（非法 ts、成功 9 步、未知 server、删除） | `run_pitr-<run-id>.json` | `pitr-cancel-in-truncate`（S17 语义未定稿，固定 skipped）；`stepResync` 复制结果核对 |
 | RDB 分析 | 7 case：导出端直连、remote fetch、upload、workspace、拒绝类、清理 | `rdb/run_rdb_analysis.py` | `browser/tests/rdb-analysis.spec.js`（upload + remote fetch） | `run_rdb_analysis-<run-id>.json` | 大文件 / 异常 RDB 变体 |
 | 数据迁移控制台 | 8 case：precheck 与 `validation-*` 残留清理、参数拒绝、standalone → codis（scan / rdb / sync）、codis → standalone scan、cluster-mode → codis scan、任务生命周期（stop / remove / log / 并发上限 2） | `migration/run_migration.py` | `browser/tests/migration.spec.js`（列表反映任务终态） | `run_migration-<run-id>.json` | FE 表单交互（浏览器用例只验证列表反映任务）；大数据量、增量同步失败恢复 |
-| codis-ha | 4 case：precheck（各组 synced、有副本）、进程启动并发现 dashboard、SIGKILL master 后副本提升、停 ha 后恢复拓扑为副本 | `ha/run_ha.py` | — | `run_ha-<run-id>.json` | 多副本选择策略；dashboard 的 proxy/server 修复路径；coordinator 故障注入 |
+| kibikv-ha | 4 case：precheck（各组 synced、有副本）、进程启动并发现 dashboard、SIGKILL master 后副本提升、停 ha 后恢复拓扑为副本 | `ha/run_ha.py` | — | `run_ha-<run-id>.json` | 多副本选择策略；dashboard 的 proxy/server 修复路径；coordinator 故障注入 |
 | 性能基线 | 4 个基础 case：precheck、直连 group 1 master、经 proxy、汇总（吞吐与 p99 比值）；`--extended` 追加 11 个 opt-in case：多分片直连 + 聚合、单/多 Proxy 独立容量（`capacity_mode`）、proxy `cpu.pprof`/`allocs.pprof` + `go tool pprof -top`、100-key MGET/MSET（redis-py，含预热成本）、QPS/ACL 动态场景（topom API，`finally` 复位）、HotKeyCache/Mirror 静态场景（重启 proxy 0，`finally` 写回原配置）、可选 `memtier_benchmark` 与场景汇总表。**只记录不判阈值** | `perf/run_benchmark.py` | — | `run_benchmark-<run-id>.json`（另有 `run_benchmark-<run-id>/` 日志目录；`--extended` 内含 `proxy-<i>-cpu.pprof` / `proxy-<i>-allocs.pprof`） | 阈值判定与正式 Linux 基线；ABAB 交替编排、`taskset` 绑核、长稳 / 容量；`perf-memtier` 需 `memtier_benchmark`、`perf-multikey-100` 需 redis-py，缺失即 blocked |
-| FE 浏览器 | 6 个 spec 共 14 用例：`fe-smoke.spec.js`（5 页：overview / security / analysis / recovery / migration 加载无 console error 或 HTTP ≥ 400） + acl 2 + qps 1 + pitr 3 + rdb 2 + migration 1。**一律从本地用 Playwright 发起、直连 EIP:端口**（见 2.5），服务器内不运行 | `browser/tests/*.spec.js`（`helpers.js` 解析 `CODIS_CLUSTER`） | 同左，共 14 用例 | `browser-<run-id>.json`（套件内）或本地 Playwright 报告 | 需要真实集群与 FE；会真实改 ACL / 限流 / 建任务，只能对一次性验证集群跑；依赖服务器侧 `redis-cli` / `127.0.0.1:<server port>` 的 4 个用例打 `@serverOnly`，远端自动 skip（2.5） |
+| FE 浏览器 | 58 个离线用例和 17 个集群用例，覆盖导航、品牌、五个主要页面、ACL、限流、诊断、热键、PITR、RDB 和迁移 | `browser/tests/*.spec.js` | [Playwright 手册](../../scripts/validation/browser/README.md) | `browser-<run-id>.json` 或本地报告 | 集群用例会修改数据和服务，只能使用一次性验证集群。由本地开发机驱动，服务器内不运行。远端范围见 2.5 |
 | 一键套件 | 按固定顺序编排上述步骤，产出单一 JSON + Markdown 报告 | `suite/run_suite.py` | 经 `--with-browser` 触发 | `suite-<run-id>.json` / `suite-<run-id>.md` | 编排本身不做断言；模块级故障注入与正式切换裁决仍在各能力脚本 / A6 记录 |
 
 ## 4. 一键套件说明
@@ -124,7 +124,7 @@ python3 scripts/validation/env/teardown_cluster.py --cluster <cluster.json>
 | --- | --- | --- |
 | `--repo` | 自动探测 | 仓库根 |
 | `--output` / `--markdown` | `.runtime/realmachine/suite-<run-id>.json` / `.md` | 套件报告路径 |
-| `--product` | `codis-validation-suite` | 自建集群的 product（`--cluster` 时取 cluster.json 的 product） |
+| `--product` | `kibikv-validation-suite` | 自建集群的 product（`--cluster` 时取 cluster.json 的 product） |
 | `--groups` / `--replicas` / `--proxies` | 2 / 1 / 2 | 集群规格 |
 | `--no-fe` | 起 FE | 关掉 FE 会让 browser 步骤 skipped |
 | `--etcd-bin` / `--etcd-endpoints` / `--etcd-config` | 本地单成员 etcd | 外部 etcd 与连接文件 |
@@ -142,7 +142,7 @@ python3 scripts/validation/env/teardown_cluster.py --cluster <cluster.json>
 - 场景步骤按"引擎专项与改拓扑的在前、改配置的居中、破坏性的最后"排：`valkey` 在集群就绪后先验 A0–A8 引擎与准入，`cluster` 做 slot 迁移 / rebalance，`proxy` 改 TOML 重启 proxy，`acl` 在 pristine revision=0 下验证，`qps` 与 `mirror` 各自在 `finally` 复位配置与 ACL 状态，`pitr` / `rdb` 复位任务，`migration` 起临时实例。
 - `browser` 在 `ha` 之前：Playwright 用例会在一次性集群里真实种数据再删掉。该步骤只在集群与 Playwright 同机时开启；远端 Linux 真机的浏览器验证按 2.5 从本地直连真实地址单独发起，套件里用 `--skip browser`。
 - `ha` 最后，因为它会 SIGKILL 一个 Group Master 并恢复拓扑。
-- 迁移 / rebalance 会把接收组标 `out_of_sync`，只有显式 resync 才清除；`run_ha.py` 的 precheck 要求各组 synced。所以套件在 `ha` 前按需执行一次 `codis-admin --resync-group --all`（仅当检测到 `out_of_sync` 时），并记录到 `pre_steps` 与 notes。
+- 迁移 / rebalance 会把接收组标 `out_of_sync`，只有显式 resync 才清除；`run_ha.py` 的 precheck 要求各组 synced。所以套件在 `ha` 前按需执行一次 `kibikv-admin --resync-group --all`（仅当检测到 `out_of_sync` 时），并记录到 `pre_steps` 与 notes。
 
 ### 4.3 汇总 JSON / Markdown 字段
 
@@ -180,7 +180,7 @@ python3 scripts/validation/env/teardown_cluster.py --cluster <cluster.json>
 ### 5.3 slot action 时序
 
 - `--slot-action` / `--slots-assign` / `--rebalance --confirm` **返回时 executor 尚未开始**；`--slots-status` 的 `action` / `locked` 字段在开始前可能根本不存在。必须用 `wait_slot_actions_drained(expect=...)`（内置 settle 1.5s）等 action 队列排空。
-- 迁移会把接收组标 `out_of_sync`，需 `codis-admin --resync-group --all` 清除，否则 `codis-ha` 的 precheck 拒绝。`setup_cluster.py`、`cluster/run_cluster_functions.py`（rebalance 之后）与 `ha/run_ha.py`（拓扑恢复之后）都会自己做这一步；套件在 `ha` 前仍会按需兜底一次。
+- 迁移会把接收组标 `out_of_sync`，需 `kibikv-admin --resync-group --all` 清除，否则 `kibikv-ha` 的 precheck 拒绝。`setup_cluster.py`、`cluster/run_cluster_functions.py`（rebalance 之后）与 `ha/run_ha.py`（拓扑恢复之后）都会自己做这一步；套件在 `ha` 前仍会按需兜底一次。
 
 ### 5.4 proxy 行为
 
@@ -193,7 +193,7 @@ python3 scripts/validation/env/teardown_cluster.py --cluster <cluster.json>
 
 - CLUSTER NODES 视图按 `cluster_nodes_refresh_period` 刷新（验证集群 1s），断言前要轮询。
 - 2 个节点时逻辑 slot 均分（`0-8191` / `8192-16383`），不要断言字面 `0-16383`。
-- `/api/topom/model` 只是 dashboard 的描述符，不是集群视图：集群视图用 `/api/topom/stats/{xauth}`（字段 `group_id`）或 `codis-admin --slots-status`（字段 `backend_addr_group_id`）。
+- `/api/topom/model` 只是 dashboard 的描述符，不是集群视图：集群视图用 `/api/topom/stats/{xauth}`（字段 `group_id`）或 `kibikv-admin --slots-status`（字段 `backend_addr_group_id`）。
 
 ### 5.6 子进程 zombie
 
@@ -205,16 +205,18 @@ python3 scripts/validation/env/teardown_cluster.py --cluster <cluster.json>
 - `ADDSLOTS` 之后 `cluster_state:ok` 需要轮询。
 - 脚本 precheck 会清理 `validation-*` 残留任务；并发上限为 2。
 
-### 5.8 codis-ha
+### 5.8 kibikv-ha
 
-- SIGKILL master → 副本提升，实测 2.6–3.6s。
-- HA 会在副本重同步期间把它 `group-del`，所以恢复拓扑前必须先停 codis-ha（`run_ha.py` 就是这么做的）。
+- 脚本在一次性集群上停止主库，检查提升和拓扑恢复。恢复前停止 HA 进程，避免额外故障切换。
+- 更名前的报告包含旧版自动删除故障实例的行为。当前实现保留旧主等待人工核对，详见[故障切换约束](../tutorial_zh.md#34-valkey-后端高可用)。重新验收时区分故障转移和人工清理。
 
 ### 5.9 证据目录
 
 - `.runtime/realmachine/`（已 gitignore）；套件内子证据为 `<step>-<suite-run-id>.json`；日志在 `<workdir>/logs/`。
 
 ## 6. 验证记录（长期追加）
+
+下方第 6.2 至 6.7 节均为改名前的历史环境与原始命令。重复执行使用当前脚本与实际构建版本。
 
 > 本节保留各轮执行时的脚本名称与结果。Redis 8 验证入口已停用，复跑请使用第 3 节的当前路径。
 
@@ -421,7 +423,7 @@ python3 scripts/validation/env/teardown_cluster.py --cluster <cluster.json>
 4. 每次真机运行后在第 6 节追加一条记录，不要改写历史记录；状态与遗留变化写进新记录。
 5. 修改 `setup_cluster.py` 的 `cluster.json` 字段要同步 `env/teardown_cluster.py` 与 `env/collect_env.py`，否则拆除与采集会读到旧字段。
 6. 改 case id 要谨慎：详细文档与 ENV 记录会引用 case id；改名时同步所有引用。
-7. 浏览器用例**不得在服务器内运行，也不走 SSH 端口转发**：新增 spec 必须保证本地 Playwright 直连 `EIP:端口` 可跑通（只依赖 FE/dashboard 的 HTTP 端口，安全组对本机 `/32` 开放）；若 spec 需要一个 dashboard 可达的一次性实例（如迁移源）或依赖集群机上的 `redis-cli` / `127.0.0.1:<server port>`，必须在标题打 `@serverOnly` 标签，并在用例内对远端模式（`cluster.listen == "0.0.0.0"` 或 `CODIS_REMOTE=1`）显式 `test.skip` 写清原因，且在 2.5 登记。验证集群脚本必须支持 FE/dashboard 监听 `0.0.0.0`，否则真实用户无法访问。
+7. 浏览器用例**不得在服务器内运行，也不走 SSH 端口转发**：新增 spec 必须保证本地 Playwright 直连 `EIP:端口` 可跑通（只依赖 FE/dashboard 的 HTTP 端口，安全组对本机 `/32` 开放）；若 spec 需要一个 dashboard 可达的一次性实例（如迁移源）或依赖集群机上的 `redis-cli` / `127.0.0.1:<server port>`，必须在标题打 `@serverOnly` 标签，并在用例内对远端模式（`cluster.listen == "0.0.0.0"` 或 `KIBIKV_REMOTE=1`）显式 `test.skip` 写清原因，且在 2.5 登记。验证集群脚本必须支持 FE/dashboard 监听 `0.0.0.0`，否则真实用户无法访问。
 
 ## 8. 当前功能验证的覆盖范围
 
@@ -431,7 +433,7 @@ Redis 8 的验证步骤已停用，第 6 节保留各轮执行时的命令与结
 | --- | --- | --- |
 | default-build | 覆盖 | `build/run_build_contract.py` 的 `build-all` / `binaries-version` / 默认配置逐行一致 |
 | go-regression | 覆盖 | 默认经 `gate` 的 `gotest` case 跑 `make gotest`（`--fast` 时跳过）；build 步骤的 `--with-gotest` 只是重复的可选项 |
-| gate-artifacts | 覆盖 | `valkey/run_functional_gate.py` 检查 Codis Server、Valkey 工具和配置 |
+| gate-artifacts | 覆盖 | `valkey/run_functional_gate.py` 检查 KibiKV Server、Valkey 工具和配置 |
 | e2e-local | 覆盖 | `scripts/valkey9_local_validation.py` 验证半异步和同步迁移 |
 | Valkey A0–A8 | 功能覆盖 | `valkey/run_valkey_engine.py`，不含 30 分钟长稳压测 |
 | linux-formal-handoff | **不覆盖** | 多机部署、Linux fork/RDB 与复制、部署包装要单独记录 |

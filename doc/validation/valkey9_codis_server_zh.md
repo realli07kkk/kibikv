@@ -1,5 +1,7 @@
 # Valkey 9.2.1 Codis Server · Linux 真机验证记录（2026-12-04，ENV-03）
 
+> **更名前的历史资料**　原版本的命令、环境和验收范围按当时记录保留。KibiKV 当前验证流程见[验证索引](README.md)和[脚本说明](../../scripts/validation/README.md)。
+
 本文记录 [Valkey 9.2.1 引擎契约](../valkey9_codis_server_contract_zh.md) A0–A8 在 Linux 真机环境上的脚本化验证结果。性能基准与 A6 30 分钟长稳压测不在本轮范围（按要求暂不执行性能测试）。
 
 **结论先行：功能与集成面通过（2026-12-04，ENV-03）。** `scripts/validation/valkey/run_valkey_engine.py` 10/10 用例全部通过，一键功能回归套件（不含性能与浏览器）105 passed / 1 failed（既有 Linux flaky `TestACLDBUnboundUserSelectTakesEffect`，已用纯 HEAD 对照证实非本次回归）/ 4 skipped，本地 Playwright 远端直连 FE 10 passed / 4 `@serverOnly` skipped / 0 failed，全过程 `codis-server` 0 次崩溃。验证过程中暴露并修复了两处真实产品缺陷（见第 4 节）。

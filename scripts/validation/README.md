@@ -1,16 +1,16 @@
-# Codis 真机验证脚本索引
+# KibiKV 真机验证脚本索引
 
-`scripts/validation/` 存放 Codis 真机验证的可执行部分：环境采集、单机验证集群的搭建与清理、各能力场景脚本、Playwright 浏览器用例。它们与 [真机验证进度索引](../../doc/validation/README.md) 配套使用：脚本负责跑场景、留证据，结论和遗留项仍写回 `doc/validation/`。开机前按[真机验证部署契约](../../doc/validation/deployment_contract_zh.md)选择单机或三机。
+`scripts/validation/` 存放 KibiKV 真机验证的可执行部分：环境采集、单机验证集群的搭建与清理、各能力场景脚本、Playwright 浏览器用例。它们与 [真机验证进度索引](../../doc/validation/README.md) 配套使用：脚本负责跑场景、留证据，结论和遗留项仍写回 `doc/validation/`。开机前按[真机验证部署契约](../../doc/validation/deployment_contract_zh.md)选择单机或三机。
 
 约束：Python 3.10+ 兼容，Linux 真机（Ubuntu 22.04）与本地 macOS 都能直接运行，不修改被测代码。既有脚本仅依赖 Python 标准库；新增脚本（`valkey/run_valkey_engine.py`、`mirror/run_mirror.py`）按需使用官方 Python Redis SDK（`requirements.txt`：`pip3 install -r scripts/validation/requirements.txt`），缺失时以 `blocked`（退出码 2）显式提示安装命令。
 
 ## 用途与边界
 
-验证进程只启动 Valkey 9.2.2。请先执行 `make codis-server`，复用构建目录时会校验服务端版本。Python 的 `redis` 依赖仅用作协议客户端。
+验证进程只启动 Valkey 9.2.2。请先执行 `make kibikv-server`，复用构建目录时会校验服务端版本。Python 的 `redis` 依赖仅用作协议客户端。
 
-- 覆盖：环境采集与集群生命周期、构建与 CLI 契约、Valkey 9.2.2 功能 gate、依赖与供应链安全扫描、集群基础功能（拓扑 / 路由 / slot 迁移 / rebalance / 在线注册）、Proxy 能力（CLUSTER NODES / CLIENT LIST / Stream / 热 key 缓存 / AUTH 防暴破）、Codis ACL、Proxy QPS 限流、PITR 数据闪回、RDB Analysis、数据迁移控制台、codis-ha、性能基线（`valkey-benchmark` 基础 4 case，`--extended` 追加多分片直连 / 单·多 Proxy 容量 / pprof / 100-key MGET·MSET / QPS·ACL·HotKeyCache·Mirror 场景矩阵，只记录不判阈值）、FE 浏览器用例，以及把它们串起来的一键套件。
+- 覆盖：环境采集与集群生命周期、构建与 CLI 契约、Valkey 9.2.2 功能 gate、依赖与供应链安全扫描、集群基础功能（拓扑 / 路由 / slot 迁移 / rebalance / 在线注册）、Proxy 能力（CLUSTER NODES / CLIENT LIST / Stream / 热 key 缓存 / AUTH 防暴破）、KibiKV ACL、Proxy QPS 限流、PITR 数据闪回、RDB Analysis、数据迁移控制台、kibikv-ha、性能基线（`valkey-benchmark` 基础 4 case，`--extended` 追加多分片直连 / 单·多 Proxy 容量 / pprof / 100-key MGET·MSET / QPS·ACL·HotKeyCache·Mirror 场景矩阵，只记录不判阈值）、FE 浏览器用例，以及把它们串起来的一键套件。
 - 不覆盖：多机部署、coordinator 故障注入、性能阈值判定、Linux 专属行为（fork/RDB、复制）、多平台交叉构建与发布目录结构。完整清单见[限制](#限制)。
-- 脚本只做单机布局：dashboard、fe、proxy、codis-server、etcd（本地模式时）全部同机，coordinator 统一为 etcd 3.7（也可以用 `--etcd-endpoints` / `--etcd-config` 接外部 etcd）。ENV-01 那种双机布局没有脚本化。
+- 脚本只做单机布局：dashboard、fe、proxy、kibikv-server、etcd（本地模式时）全部同机，coordinator 统一为 etcd 3.7（也可以用 `--etcd-endpoints` / `--etcd-config` 接外部 etcd）。ENV-01 那种双机布局没有脚本化。
 - 证据是本地 JSON 文件，默认落在 `.runtime/`（已 gitignore）；入库的只有文档，以及文档里引用的证据路径。
 
 ## 目录结构
@@ -37,7 +37,7 @@ scripts/validation/
 │   ├── check_commands.py       # 离线检查命令名或 INFO commandstats，无需连接集群
 │   └── run_proxy_functions.py   # CLUSTER NODES / CLIENT LIST / Stream / 热 key / AUTH 防暴破，7 个 case
 ├── acl/
-│   └── run_acl.py               # Codis ACL，18 个 case
+│   └── run_acl.py               # KibiKV ACL，18 个 case
 ├── qps/
 │   └── run_qps_limit.py         # Proxy QPS 限流，11 个 case
 ├── mirror/
@@ -49,7 +49,7 @@ scripts/validation/
 ├── migration/
 │   └── run_migration.py         # 数据迁移控制台，8 个 case
 ├── ha/
-│   └── run_ha.py                # codis-ha 故障切换与拓扑恢复，4 个 case
+│   └── run_ha.py                # kibikv-ha 故障切换与拓扑恢复，4 个 case
 ├── perf/
 │   └── run_benchmark.py         # valkey-benchmark 性能基线（只记录不判阈值）：4 个基础 case + 11 个 --extended 扩展 case
 ├── suite/
@@ -60,7 +60,10 @@ scripts/validation/
     ├── playwright.config.js     # 串行 chromium，list + json reporter
     └── tests/
         ├── helpers.js           # 上下文/环境变量解析、FE 导航、dashboard API、页面错误采集
-        ├── fe-smoke.spec.js     # 5 个页面（overview/security/analysis/recovery/migration）无 console error / HTTP >= 400
+        ├── console.spec.js      # 离线 Mock、静态资源和交互
+        ├── diagnostics.spec.js  # 在线诊断与热点采样
+        ├── cache-rules.spec.js  # 热点候选、灰度缓存与撤销
+        ├── fe-smoke.spec.js     # 总览、安全、RDB、PITR 和迁移页面加载
         ├── acl.spec.js          # 新增 + 删除 ACL 用户
         ├── qps-limit.spec.js    # 限流 0 -> 3 -> 0
         ├── pitr.spec.js         # 非法 ts、成功任务 9 步、不存在 server、删除
@@ -68,13 +71,15 @@ scripts/validation/
         └── migration.spec.js    # 数据迁移列表反映任务终态
 ```
 
-共 6 个 spec、14 个用例。`vlib.py` 被所有脚本 import，提供进程启停、RESP 客户端、HTTP、Evidence 文档、集群/配置生成等公共能力；单独执行没有意义，改动它等于改动全部脚本。
+浏览器目录有 9 个 spec，含 58 个离线用例和 17 个集群用例。`vlib.py` 为 Python 脚本提供进程管理、RESP 客户端、HTTP、证据和配置生成能力。
 
 ## 快速开始
 
-建群前需要重新构建 `bin/codis-admin`。脚本通过 `--etcd-preflight` 复用组件的 TOML、认证和 mTLS 解析，对每个端点检查可达性、cluster ID 和 3.7.x 版本。首次建群需成功查到空的 product 前缀。`--no-namespace-check` 仅跳过键数检查，并在 `cluster.json` 记录。缺失工具、权限错误、超时、配置冲突和已有数据都将阻止启动业务服务。
+当前构建默认提供 `kibikv-*` 及相对路径的旧命令链接。场景脚本会在标准文件缺失时查找同目录的旧名称。构建契约仍要求实际提供新产物、兼容命令及许可文件。验证环境变量优先使用非空的 `KIBIKV_*`，保留对应的 `CODIS_*` 作为回退。历史证据字段、迁移类型 `codis` 与 `/codis3/` 不变。详见[改名说明](../../doc/kibikv_rename_migration_zh.md)。
 
-仅传 `--etcd-endpoints` 时为全部组件生成统一地址文件。仅传 `--etcd-config` 时使用文件中的外部地址。若两者同时给出，文件中的非空地址必须与命令行一致。文件仅含认证或证书时，配合 `--etcd-endpoints` 使用，此时 Proxy 用 `--etcd` 上线，需要读本 product 的 `topom`。优先在连接文件中配置账号，临时预检身份可由环境变量 `CODIS_ETCDCTL_USER` 提供。避免在命令行中传入密码。
+建群前需要重新构建 `bin/kibikv-admin`。脚本通过 `--etcd-preflight` 复用组件的 TOML、认证和 mTLS 解析，对每个端点检查可达性、cluster ID 和 3.7.x 版本。首次建群需成功查到空的 product 前缀。`--no-namespace-check` 仅跳过键数检查，并在 `cluster.json` 记录。缺失工具、权限错误、超时、配置冲突和已有数据都将阻止启动业务服务。
+
+仅传 `--etcd-endpoints` 时为全部组件生成统一地址文件。仅传 `--etcd-config` 时使用文件中的外部地址。若两者同时给出，文件中的非空地址必须与命令行一致。文件仅含认证或证书时，配合 `--etcd-endpoints` 使用，此时 Proxy 用 `--etcd` 上线，需要读本 product 的 `topom`。优先在连接文件中配置账号，临时预检身份可由环境变量 `KIBIKV_ETCDCTL_USER` 提供。避免在命令行中传入密码。
 
 前置：Python ≥ 3.10、git、Go 工具链与 make（`make build-all`）、`gcc`、`govulncheck` 在 `PATH`（本机实测在 `~/go/bin`，用 `PATH=$HOME/go/bin:$PATH`）；etcd 3.7.x 可通过 `--etcd-bin` / `ETCD_BIN` / `PATH` / `.runtime/tools/etcd-v3.7.x-linux-<arch>/etcd` 自动发现。浏览器用例另需 Node.js 20+（Playwright 1.65.1 的 `engines` 要求）与 Chromium。
 
@@ -85,22 +90,22 @@ cd <repo>
 PATH=$HOME/go/bin:$PATH python3 scripts/validation/suite/run_suite.py
 ```
 
-默认自建一次性集群（product `codis-validation-suite`，2 group × 1 master + 1 replica、2 proxy、带 FE），按固定顺序跑全部场景脚本，最后自动拆集群，产物 `.runtime/realmachine/suite-<run-id>.json` 与 `suite-<run-id>.md`。常用开关：`--fast`、`--with-browser`、`--with-benchmark`、`--with-gotest`、`--skip/--only <step>`、`--stop-on-failure`、`--cluster <cluster.json>`、`--keep-cluster`、`--etcd-endpoints`/`--etcd-config`、`--no-fe`、`--list`。步骤顺序、参数与结果解读见[真机整体功能回归手册](../../doc/validation/functional_regression_zh.md)第 4 节。
+默认自建一次性集群（product `kibikv-validation-suite`，2 group × 1 master + 1 replica、2 proxy、带 FE），按固定顺序跑全部场景脚本，最后自动拆集群，产物 `.runtime/realmachine/suite-<run-id>.json` 与 `suite-<run-id>.md`。常用开关：`--fast`、`--with-browser`、`--with-benchmark`、`--with-gotest`、`--skip/--only <step>`、`--stop-on-failure`、`--cluster <cluster.json>`、`--keep-cluster`、`--etcd-endpoints`/`--etcd-config`、`--no-fe`、`--list`。步骤顺序、参数与结果解读见[真机整体功能回归手册](../../doc/validation/functional_regression_zh.md)第 4 节。
 
 #### Valkey 功能 gate
 
-`gate-artifacts` 检查 `bin/codis-server`、`bin/valkey-cli`、`bin/valkey-benchmark` 和 `config/valkey.conf`，缺项会失败。`run_suite.py --list` 只打印计划、产物和命令。套件仍接受 `--gate valkey`，省略它即可。Redis 8 基线和对应的 Tcl 步骤已停用。
+`gate-artifacts` 检查 `bin/kibikv-server`、`bin/valkey-cli`、`bin/valkey-benchmark` 和 `config/valkey.conf`，缺项会失败。`run_suite.py --list` 只打印计划、产物和命令。套件仍接受 `--gate valkey`，省略它即可。Redis 8 基线和对应的 Tcl 步骤已停用。
 
 ### 真机（Linux），分步执行
 
 ```bash
 cd <repo>
-make build-all   # 产出 bin/codis-*、bin/valkey-cli、bin/valkey-check-aof；Linux 构建依赖见 doc/build_and_release_zh.md
+make build-all   # 产出 bin/kibikv-*、bin/valkey-cli、bin/valkey-check-aof；Linux 构建依赖见 doc/build_and_release_zh.md
 
 python3 scripts/validation/env/collect_env.py
 python3 scripts/validation/env/setup_cluster.py --groups 2 --replicas 1 --proxies 2 --fe
 # setup_cluster.py 在 stderr 打印 cluster.json 路径，例如
-#   /path/to/codis/.runtime/realmachine/20261124T120000Z/cluster.json
+#   /path/to/kibikv/.runtime/realmachine/20261124T120000Z/cluster.json
 
 python3 scripts/validation/cluster/run_cluster_functions.py --cluster <cluster.json>
 python3 scripts/validation/proxy/run_proxy_functions.py   --cluster <cluster.json>
@@ -142,12 +147,12 @@ python3 scripts/validation/security/run_dependency_audit.py # govulncheck / go b
 cd scripts/validation/browser
 npm install
 npx playwright install chromium
-CODIS_CLUSTER=<cluster.json> npx playwright test
+KIBIKV_CLUSTER=<cluster.json> npx playwright test
 # 远端（本地直连 EIP）带 JSON 证据：
-CODIS_CLUSTER=<本地改写为 EIP 的 cluster.json> npx playwright test --reporter=list,json
+KIBIKV_CLUSTER=<本地改写为 EIP 的 cluster.json> npx playwright test --reporter=list,json
 ```
 
-`CODIS_CLUSTER` 会推导 FE URL、product、dashboard 地址、xauth、RDB 文件与 PITR master，只需对 `setup_cluster.py` 拉起的集群执行。远端（`cluster.listen == "0.0.0.0"` 或 `CODIS_REMOTE=1`）时，标题带 `@serverOnly` 的 4 个用例（`pitr` marker-window、`rdb-analysis` upload / remote-fetch、`migration`）自动 `skip` 并给出原因，不需要 `--grep-invert migration`；需要显式排除时可用 `--grep-invert @serverOnly`。JSON 报告写入 `test-results/results.json`。工程细节、环境变量与每个 spec 的行为见 [browser/README.md](browser/README.md)。
+`KIBIKV_CLUSTER` 提供 FE、产品、Dashboard、RDB 和 PITR 等信息。只对一次性验证集群执行。远端（`cluster.listen == "0.0.0.0"` 或 `KIBIKV_REMOTE=1`）下，标有 `@serverOnly` 的 7 个用例按环境跳过。JSON 报告写入 `test-results/results.json`。环境变量与逐项约束见[浏览器说明](browser/README.md)。
 
 ## 运行约定
 
@@ -193,17 +198,17 @@ CODIS_CLUSTER=<本地改写为 EIP 的 cluster.json> npx playwright test --repor
 | 环境采集 · 集群搭建 · 清理 | [validation/README.md](../../doc/validation/README.md)（ENV 登记） | `env/collect_env.py`、`env/setup_cluster.py`、`env/teardown_cluster.py` | — | collect_env 覆盖 8 类字段（含 etcd 版本 / 健康 / 命名空间 / 拓扑锁探测）；setup 默认开启 aof / rdb-export / pitr，起本地单成员 etcd 或接 `--etcd-endpoints` / `--etcd-config` |
 | 构建与 CLI 契约 | [build_and_release_zh.md](../../doc/build_and_release_zh.md) | `build/run_build_contract.py` | — | build-all / 各二进制 `--version` / `--default-config` 与 `config/*.toml` 逐行一致 / `--help` 无旧 coordinator 选项 token / `--filesystem`、`--zookeeper` 等已移除选项被拒 / host 平台 no-redis 产物；`gotest` 需 `--with-gotest` |
 | Valkey 功能 gate | [构建与发布](../../doc/build_and_release_zh.md) | `valkey/run_functional_gate.py` | — | 构建、Go 测试、产物检查和两种迁移模式的端到端验证 |
-| 依赖与供应链安全 | [build_and_release_zh.md](../../doc/build_and_release_zh.md) | `security/run_dependency_audit.py` | — | govulncheck / go build / go test / npm audit / Redis 3 移除断言 / codis-server 版本 |
+| 依赖与供应链安全 | [build_and_release_zh.md](../../doc/build_and_release_zh.md) | `security/run_dependency_audit.py` | — | govulncheck / go build / go test / npm audit / Redis 3 移除断言 / kibikv-server 版本 |
 | Valkey 9.2 引擎专项（A0–A8） | [valkey_kibikv_server_zh.md](../../doc/valkey_kibikv_server_zh.md)、[valkey9_codis_server_contract_zh.md](../../doc/valkey9_codis_server_contract_zh.md) | `valkey/run_valkey_engine.py` | — | `redis-py` 驱动的 11 项用例包括 A0 配置与互斥、A1 1000-key 对拍 / DB15 / SWAPDB / swapdb 全量同步、A2 同步迁移与 wrapper、A3 异步迁移、围栏、ACK 拆包与断连恢复、A4 `SLOTSRESTORE` 7 类型与 AOF 绝对 TTL、A5 混合 v81 RDB 导出分析、A6 `io-threads 4` 功能共存、A7 14 条 Valkey 新命令与 `MSETEX` 拒绝、A8 裸 Valkey 准入拒绝 |
 | 集群基础功能 | [architecture_zh.md](../../doc/architecture_zh.md)、[tutorial_zh.md](../../doc/tutorial_zh.md) | `cluster/run_cluster_functions.py` | — | 8 个 case：拓扑视图、路由与落点、单 slot / 32 slot 范围迁移（带负载）、rebalance、在线注册、proxy 删除 / 重上线；不做 coordinator 故障注入 |
 | Proxy 能力 | [proxy_protocol_extensions_zh.md](../../doc/proxy_protocol_extensions_zh.md)、[proxy_hot_key_cache_zh.md](../../doc/proxy_hot_key_cache_zh.md)、[proxy_session_auth_bruteforce_zh.md](../../doc/proxy_session_auth_bruteforce_zh.md) | `proxy/run_proxy_functions.py` | — | 7 个 case：CLUSTER NODES all/self/disabled、CLUSTER 其它子命令拒绝、CLIENT LIST、Stream 路由、热 key + 跨 proxy 失效、AUTH 防暴破 |
-| Codis ACL | [kibikv_acl_zh.md](../../doc/kibikv_acl_zh.md) | `acl/run_acl.py` | [tests/acl.spec.js](browser/tests/acl.spec.js) | 18 个 case；浏览器覆盖新增 / 删除用户 |
+| KibiKV ACL | [kibikv_acl_zh.md](../../doc/kibikv_acl_zh.md) | `acl/run_acl.py` | [tests/acl.spec.js](browser/tests/acl.spec.js) | 18 个 case；浏览器覆盖新增 / 删除用户 |
 | Proxy QPS 限流 | [proxy_qps_rate_limit_zh.md](../../doc/proxy_qps_rate_limit_zh.md) | `qps/run_qps_limit.py` | [tests/qps-limit.spec.js](browser/tests/qps-limit.spec.js) | 11 个 case；浏览器 0 -> 3 -> 0 |
 | Proxy 命令镜像（Mirror 一期） | [proxy_mirror_zh.md](../../doc/proxy_mirror_zh.md)、[proxy_mirror_design_zh.md](../../doc/proxy_mirror_design_zh.md) | `mirror/run_mirror.py` | — | 6 个 case（使用 `redis-py`）：未启用隐身 / 自回环拒绝 / 密码脱敏、零丢失写入与多 DB 基线、过滤/触发模式与热 key 缓存、`SIGKILL` 故障隔离与恢复、`SIGSTOP` 背压与超时、ACL `NOPERM` 与 `ForcedDB` 联动 |
 | PITR 数据闪回 | [pitr_flashback_zh.md](../../doc/pitr_flashback_zh.md) | `pitr/run_pitr.py` | [tests/pitr.spec.js](browser/tests/pitr.spec.js) | 12 个 case；`pitr-cancel-in-truncate` 固定 skipped（S17） |
 | RDB Analysis | [rdb_analysis_zh.md](../../doc/rdb_analysis_zh.md) | `rdb/run_rdb_analysis.py` | [tests/rdb-analysis.spec.js](browser/tests/rdb-analysis.spec.js) | 7 个 case；覆盖导出端、remote fetch、upload、workspace、拒绝类 |
 | 数据迁移控制台 | [data_migration_zh.md](../../doc/data_migration_zh.md) | `migration/run_migration.py` | [tests/migration.spec.js](browser/tests/migration.spec.js) | 8 个 case：precheck / 残留清理、参数拒绝、standalone → codis（scan/rdb/sync）、codis → standalone、cluster-mode → codis、任务生命周期与并发上限 |
-| codis-ha | [tutorial_zh.md](../../doc/tutorial_zh.md)（HA）、[architecture_zh.md](../../doc/architecture_zh.md) | `ha/run_ha.py` | — | 4 个 case：precheck、进程启动、SIGKILL master 后副本提升、拓扑恢复；必须最后跑 |
+| kibikv-ha | [tutorial_zh.md](../../doc/tutorial_zh.md)（HA）、[architecture_zh.md](../../doc/architecture_zh.md) | `ha/run_ha.py` | — | 4 个 case：precheck、进程启动、SIGKILL master 后副本提升、拓扑恢复；必须最后跑 |
 | 性能基线 | [benchmark.md](../../doc/benchmark.md)、[performance_10x_zh.md](../../doc/validation/performance_10x_zh.md) | `perf/run_benchmark.py` | — | 4 个基础 case（`perf-precheck` / `perf-direct` / `perf-proxy` / `perf-summary`）默认即跑，只记录吞吐与 p99 不判阈值；`--extended` 追加 11 个 opt-in case：`perf-direct-shards`（逐 group master + 聚合）、`perf-proxy-single` / `perf-proxy-multi`（`capacity_mode` 区分 Proxy 自身极限与集群端到端）、`perf-pprof`（proxy admin 的 `cpu.pprof` / `allocs.pprof` + `go tool pprof -top`）、`perf-multikey-100`（redis-py 的 100-key MGET/MSET，含预热成本）、`perf-scenario-qps` / `perf-scenario-acl`（topom API 动态开关并复位）、`perf-scenario-hotkey` / `perf-scenario-mirror`（静态配置 + 重启 proxy 0，`finally` 还原）、`perf-memtier`、`perf-extended-summary` |
 | FE 浏览器冒烟 | [validation/README.md](../../doc/validation/README.md)（ENV-01 "FE 控制台重设计"）、[cmd/fe/assets/README.md](../../cmd/fe/assets/README.md) | —（环境由 `env/setup_cluster.py --fe` 提供） | [tests/fe-smoke.spec.js](browser/tests/fe-smoke.spec.js) | 5 个页面（overview / security / analysis / recovery / migration）加载无 console error / HTTP >= 400 |
 | 一键套件 | [validation/functional_regression_zh.md](../../doc/validation/functional_regression_zh.md) | `suite/run_suite.py` | 经 `--with-browser` 触发 | 起一次性集群按序跑上述脚本，产出 `suite-<run-id>.json` + `.md` |
@@ -222,7 +227,7 @@ CODIS_CLUSTER=<本地改写为 EIP 的 cluster.json> npx playwright test --repor
 | # | 能力 | 文档说法 | 实测行为 | 出现位置 |
 | --- | --- | --- | --- | --- |
 | 1 | ACL | 规则表只写 `>明文密码` 会被拒绝，未给文案 | 实际文案是 `acl user <name>: plain password token is not allowed`（不是 `plaintext ...`） | `acl/run_acl.py` 的 `acl-reject-plaintext` |
-| 2 | ACL | 文档写 Redis 重启后命令返回 `NOPERM` | 重启后 runtime ACL 丢失，proxy 上该用户 `AUTH` 仍成功，但后续命令返回 `ERR handle response, backend conn failure, EOF`：proxy 为 ACL 用户单独建后端连接并以该用户认证，连 Redis 的 AUTH 就失败；`codis-admin --acl-sync` 后恢复 | `acl/run_acl.py` 的 `acl-redis-restart-resync` |
+| 2 | ACL | 文档写 Redis 重启后命令返回 `NOPERM` | 重启后 runtime ACL 丢失，proxy 上该用户 `AUTH` 仍成功，但后续命令返回 `ERR handle response, backend conn failure, EOF`：proxy 为 ACL 用户单独建后端连接并以该用户认证，连 Redis 的 AUTH 就失败；`kibikv-admin --acl-sync` 后恢复 | `acl/run_acl.py` 的 `acl-redis-restart-resync` |
 | 3 | QPS | 文档把 `proxy_sync_failed:<token>` 列为 `sync_status` 的取值之一 | `PUT /api/topom/proxy/qps-limit/{xauth}` 成功时一律返回 `sync_status="ready"`；`proxy_sync_failed:<token>` 只能通过随后的 GET 观测。另：proxy stats 无 xauth 路径是 `GET /proxy/stats`，带 xauth 才是 `/api/proxy/stats/{xauth}` | `qps/run_qps_limit.py` |
 | 4 | QPS | 文档只列 `AUTH`、`QUIT`（和 admin HTTP API）不限流 | `AUTH` / `QUIT` 确实豁免，但 `PING`、`ACL WHOAMI`、`INFO`、`SELECT`、`CLIENT LIST` 等本地命令都会消耗预算并被限流 | `qps/run_qps_limit.py` 的 `qps-auth-quit-exempt`、`qps-burst-*` |
 | 5 | PITR | 文档只写 `pitr_enabled=false` 时 `/api/topom/pitr/*` 返回 `pitr is disabled` | 实际是 HTTP 800 + `{"Cause":"pitr is disabled"}`，不是 503 | `pitr/run_pitr.py` 的 `pitr-precheck` 前置检查 |
@@ -236,7 +241,7 @@ CODIS_CLUSTER=<本地改写为 EIP 的 cluster.json> npx playwright test --repor
 - 只覆盖单机布局（所有组件同机）；ENV-01 那种多机 / 双机布局未脚本化，多机结论要单独记录。
 - 不做 coordinator 故障注入：etcd 3.7 的 leader 切换、隔离成员、失去 / 恢复多数派、正常退出属于模块级验收（A6），见 [etcd 3.7 发布说明](../../doc/etcd_3_7_release_notes_zh.md) 与 [A6 真机验证](../../doc/validation/etcd_3_7_coordinator_a6_zh.md)，不在本目录脚本里。
 - 不判性能阈值：`perf/run_benchmark.py` 只记录吞吐、p50/p99 与场景前后比值，没有 pass/fail 门槛；正式 Linux 性能基线需要固定机器与基线另行记录。`--extended` 补齐了 V0-Pre/V3 的测量面（多分片直连、单/多 Proxy 容量、pprof、100-key MGET/MSET、QPS/ACL/HotKeyCache/Mirror 场景），但**不包含** ABAB 交替编排、`taskset` 绑核、30 分钟长稳与误差剔除，这些仍靠人工按 [performance_10x_zh.md](../../doc/validation/performance_10x_zh.md) §3/§5 执行。
-- `--extended` 的静态配置场景（`perf-scenario-hotkey`、`perf-scenario-mirror`）会改 `cluster.json` 里 proxy 0 的 TOML 并重启它，`finally` 里写回原始 TOML 再重启；`perf-scenario-mirror` 还会在 run 工作目录里起一个一次性 `codis-server` 作为镜像目标。只对一次性验证集群运行。
+- `--extended` 的静态配置场景（`perf-scenario-hotkey`、`perf-scenario-mirror`）会改 `cluster.json` 里 proxy 0 的 TOML 并重启它，`finally` 里写回原始 TOML 再重启；`perf-scenario-mirror` 还会在 run 工作目录里起一个一次性 `kibikv-server` 作为镜像目标。只对一次性验证集群运行。
 - `perf-memtier` / `perf-multikey-100` 依赖外部能力：`memtier_benchmark` 不在 `PATH`（或 `MEMTIER_BENCHMARK`）时记 `blocked`；`redis-py` 缺失时 `perf-multikey-100` 记 `blocked` 并给安装命令。`perf-proxy-multi` 需要 ≥ 2 个 proxy，否则记 `blocked`。
 - 不覆盖 Linux 专属行为：fork/RDB、复制断连恢复与部署包装仍需在 Linux 真机确认（cgo/jemalloc 构建与发布目录结构已由 ENV-03 的 `build` 步骤和 `make build-platform-artifact` 覆盖）；多平台交叉构建（`linux/arm64`）不在脚本里。macOS 结果只证明脚本流程。
 - `pitr-cancel-in-truncate` 固定 skipped：S17 的取消语义未定稿，脚本不把"failed"当成稳定契约。
@@ -245,13 +250,13 @@ CODIS_CLUSTER=<本地改写为 EIP 的 cluster.json> npx playwright test --repor
 
 ## 一键套件
 
-`suite/run_suite.py` 把上面所有步骤串成一条命令：起一次性 etcd 3.7 验证集群（默认 product `codis-validation-suite`、2 group × 1 master + 1 replica、2 proxy、带 FE）→ 按固定顺序跑 `env-host / build / gate / security / env-cluster / valkey / cluster / proxy / acl / qps / mirror / pitr / rdb / migration / [browser] / [benchmark] / ha` → 拆集群，产出 `suite-<run-id>.json` 与 `suite-<run-id>.md`。`--list` 打印计划（含 gate artifacts）但不执行。
+`suite/run_suite.py` 把上面所有步骤串成一条命令：起一次性 etcd 3.7 验证集群（默认 product `kibikv-validation-suite`、2 group × 1 master + 1 replica、2 proxy、带 FE）→ 按固定顺序跑 `env-host / build / gate / security / env-cluster / valkey / cluster / proxy / acl / qps / mirror / pitr / rdb / migration / [browser] / [benchmark] / ha` → 拆集群，产出 `suite-<run-id>.json` 与 `suite-<run-id>.md`。`--list` 打印计划（含 gate artifacts）但不执行。
 
 ```bash
 PATH=$HOME/go/bin:$PATH python3 scripts/validation/suite/run_suite.py [--fast] [--with-browser] [--with-benchmark] [--with-gotest] [--list] [--skip <step>] [--only <step>] [--cluster <cluster.json>]
 ```
 
-`ha` 固定在最后（会 SIGKILL 一个 Group Master）；`browser` 在 `ha` 之前（用例会在集群里种数据）。迁移 / rebalance 会把接收组标 `out_of_sync`，套件在 `ha` 前按需执行 `codis-admin --resync-group --all` 并记录在 `pre_steps`。完整参数、步骤原因与结果解读见[真机整体功能回归手册](../../doc/validation/functional_regression_zh.md)，每次真机运行的记录也追加在那份手册的第 6 节。
+`ha` 固定在最后（会 SIGKILL 一个 Group Master）；`browser` 在 `ha` 之前（用例会在集群里种数据）。迁移 / rebalance 会把接收组标 `out_of_sync`，套件在 `ha` 前按需执行 `kibikv-admin --resync-group --all` 并记录在 `pre_steps`。完整参数、步骤原因与结果解读见[真机整体功能回归手册](../../doc/validation/functional_regression_zh.md)，每次真机运行的记录也追加在那份手册的第 6 节。
 
 ## 维护规则
 

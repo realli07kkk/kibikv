@@ -1,6 +1,8 @@
 # 真机验证进度索引
 
-本目录记录 Codis 各能力在**真机**上的验证进度。本文只是索引：状态在这里汇总，每个能力的环境、步骤、结果与证据单独开文档放在本目录，不写进这里。
+> **版本边界**　ENV-01 至 ENV-04 的环境、命令和证据沿用当时名称。KibiKV 更名后的 Linux 真机复验尚未登记。本地测试不计作 Linux 验收。请参照[新旧入口对照](../kibikv_rename_migration_zh.md)与[当前脚本手册](../../scripts/validation/README.md)。
+
+本目录记录 KibiKV 与改名前的 Codis 各能力在**真机**上的验证进度。本文只是索引：状态在这里汇总，每个能力的环境、步骤、结果与证据单独开文档放在本目录，不写进这里。
 
 新建或复用真机前，按[真机验证部署契约](deployment_contract_zh.md)选择单机或三机，核对主机角色、端口和部署验收项。
 
@@ -137,7 +139,7 @@ A0–A8 功能与集成面已在 ENV-03 登记完成（见 [Linux 真机记录](
 
 **状态：第 1 轮已部分执行（2026-12-06，ENV-04 候选，2 × 华为云 `ac9.8xlarge.2`，已释放）**——P0/P1/P2 通过，P3 重跑产出可信结论（P4 多键聚合 MGET 2.643x / MSET 1.405x），P4（V2）5 条判据 4 条 MET，P6 的 V4/V5 中途中止、V6–V8 未开始。**全程零产品代码修改**；20 条问题记录（P-01–P-20）见其 §13，其中 6 条需改产品代码、7 条需改压测工具。资源已全部释放，证据拉回本地 `.runtime/`（git 忽略）。
 
-**自研压测工具需求**（`tools/codis-bench` 的前身需求文档，最终以 Go 实现交付）见 [perf_harness_requirements_zh.md](perf_harness_requirements_zh.md)：记录了「每个数字都必须能自证有效」的硬要求、负载真实性/样本有效性/状态确定性/压测端性能四类需求，以及由 `valkey-benchmark` 单热键退化（P-02）引出的验收标准。浏览器用例路径相对 `scripts/validation/`。
+**自研压测工具需求**（`tools/kibikv-bench` 的前身需求文档，最终以 Go 实现交付）见 [perf_harness_requirements_zh.md](perf_harness_requirements_zh.md)：记录了「每个数字都必须能自证有效」的硬要求、负载真实性/样本有效性/状态确定性/压测端性能四类需求，以及由 `valkey-benchmark` 单热键退化（P-02）引出的验收标准。浏览器用例路径相对 `scripts/validation/`。
 
 状态：**2026-12-04 已在 ENV-03 完成 Linux 真机全量功能脚本回归**（Valkey 9.2.1 + Proxy 命令镜像一期，含新增 `valkey` 10/10 与 `mirror` 6/6，见[手册 6.7 节](functional_regression_zh.md#67-linux-2026-12-04-env-03valkey-921--proxy-命令镜像一期全量回归4-轮收敛)）。
 
@@ -150,18 +152,18 @@ A0–A8 功能与集成面已在 ENV-03 登记完成（见 [Linux 真机记录](
 | Valkey 9.2 引擎专项验收（A0–A8） | `scripts/validation/valkey/run_valkey_engine.py` | — | [valkey_kibikv_server_zh.md](../valkey_kibikv_server_zh.md)、[valkey9_codis_server_contract_zh.md](../valkey9_codis_server_contract_zh.md) |
 | 集群基础功能（拓扑 / 路由 / 迁移 / rebalance / 在线注册） | `scripts/validation/cluster/run_cluster_functions.py` | — | [architecture_zh.md](../architecture_zh.md)、[tutorial_zh.md](../tutorial_zh.md) |
 | Proxy 能力（CLUSTER NODES / CLIENT LIST / Stream / 热 key / AUTH 防暴破） | `scripts/validation/proxy/run_proxy_functions.py` | — | [proxy_protocol_extensions_zh.md](../proxy_protocol_extensions_zh.md)、[proxy_hot_key_cache_zh.md](../proxy_hot_key_cache_zh.md)、[proxy_session_auth_bruteforce_zh.md](../proxy_session_auth_bruteforce_zh.md) |
-| Codis ACL | `scripts/validation/acl/run_acl.py` | `browser/tests/acl.spec.js` | [kibikv_acl_zh.md](../kibikv_acl_zh.md) |
+| KibiKV ACL | `scripts/validation/acl/run_acl.py` | `browser/tests/acl.spec.js` | [kibikv_acl_zh.md](../kibikv_acl_zh.md) |
 | Proxy QPS 限流 | `scripts/validation/qps/run_qps_limit.py` | `browser/tests/qps-limit.spec.js` | [proxy_qps_rate_limit_zh.md](../proxy_qps_rate_limit_zh.md) |
 | Proxy 命令镜像（Mirror 一期） | `scripts/validation/mirror/run_mirror.py` | — | [proxy_mirror_zh.md](../proxy_mirror_zh.md)、[proxy_mirror_design_zh.md](../proxy_mirror_design_zh.md) |
 | PITR | `scripts/validation/pitr/run_pitr.py` | `browser/tests/pitr.spec.js` | [pitr_flashback_zh.md](../pitr_flashback_zh.md) |
 | RDB Analysis | `scripts/validation/rdb/run_rdb_analysis.py` | `browser/tests/rdb-analysis.spec.js` | [rdb_analysis_zh.md](../rdb_analysis_zh.md) |
 | 数据迁移控制台 | `scripts/validation/migration/run_migration.py` | `browser/tests/migration.spec.js` | [data_migration_zh.md](../data_migration_zh.md) |
-| codis-ha | `scripts/validation/ha/run_ha.py` | — | [tutorial_zh.md](../tutorial_zh.md)（HA）、[architecture_zh.md](../architecture_zh.md) |
+| kibikv-ha | `scripts/validation/ha/run_ha.py` | — | [tutorial_zh.md](../tutorial_zh.md)（HA）、[architecture_zh.md](../architecture_zh.md) |
 | 性能基线（只记录不判阈值） | `scripts/validation/perf/run_benchmark.py`（默认 4 case；`--extended` 追加多分片 / 单·多 Proxy / pprof / 100-key / QPS·ACL·HotKeyCache·Mirror 场景矩阵） | — | [benchmark.md](../benchmark.md)、[performance_10x_zh.md](performance_10x_zh.md) |
 | FE 浏览器冒烟 | —（环境由 `scripts/validation/env/setup_cluster.py --fe` 提供） | `browser/tests/fe-smoke.spec.js`（5 页） | [../../cmd/fe/assets/README.md](../../cmd/fe/assets/README.md) |
 | 一键套件（编排上述步骤） | `scripts/validation/suite/run_suite.py` | 经 `--with-browser` 触发 | [functional_regression_zh.md](functional_regression_zh.md) |
 
-仍无脚本：旧线（≤ `c635ade0…`）Consul/ZooKeeper coordinator、多机部署、etcd 3.7 coordinator 的模块级故障注入（A6 只有 Go 集成测试入口 `CODIS_ETCD_SERVER_BINARY` 与临时脚本，不是真机脚本）。
+仍无脚本：旧线（≤ `c635ade0…`）Consul/ZooKeeper coordinator、多机部署、etcd 3.7 coordinator 的模块级故障注入（A6 只有 Go 集成测试入口 `KIBIKV_ETCD_SERVER_BINARY` 与临时脚本，不是真机脚本）。
 
 ## 详细文档约定
 

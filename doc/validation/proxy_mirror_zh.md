@@ -1,5 +1,7 @@
 # Proxy 命令镜像（Mirror）一期 · Linux 真机验证记录（2026-12-04，ENV-03）
 
+> **更名前的历史资料**　原版本的命令、环境和验收范围按当时记录保留。KibiKV 当前验证流程见[验证索引](README.md)和[脚本说明](../../scripts/validation/README.md)。
+
 本文记录 [Proxy 命令镜像使用手册](../proxy_mirror_zh.md) 与 [设计方案 §7.2](../proxy_mirror_design_zh.md) 在 Linux 真机环境上的脚本化验证结果。主路径 P50/P99 延迟对比压测不在本轮范围（按要求暂不执行性能测试）。
 
 **结论先行：功能、故障隔离与 ACL 联动全部通过（2026-12-04，ENV-03）。** `scripts/validation/mirror/run_mirror.py` 6/6 用例全部通过（总耗时 6.9s），零丢失基线、`SIGKILL`/`SIGSTOP` 故障隔离与恢复、`codis_acl_enabled` 下的 `NOPERM` 防越权与 `ForcedDB` 多库路由均已取证闭环。
