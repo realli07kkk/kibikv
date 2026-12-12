@@ -197,9 +197,9 @@ func (r *Ranking) add(a, b record, n int) {
 	r.Top = slices.Insert(r.Top, pos, v)
 }
 
-func Compare(ctx context.Context, before, after []Source, n int) (*Diff, error) {
-	if len(before) == 0 || len(after) == 0 || n < 1 || n > 100 {
-		return nil, ErrIndex
+func walk(ctx context.Context, before, after []Source, visit func(record, record, bool)) error {
+	if len(before) == 0 || len(after) == 0 || visit == nil {
+		return ErrIndex
 	}
 	var a, b streams
 	for i, set := range [][]Source{before, after} {
@@ -209,21 +209,20 @@ func Compare(ctx context.Context, before, after []Source, n int) (*Diff, error) 
 		}
 		for _, x := range set {
 			if ctx.Err() != nil {
-				return nil, ctx.Err()
+				return ctx.Err()
 			}
 			if x.Group <= 0 || x.Index == nil || !x.Index.acquire() {
-				return nil, ErrIndex
+				return ErrIndex
 			}
 			defer x.Index.release()
 			if len(a)+len(b)+len(x.Index.runs) > maxRuns {
-				return nil, ErrLimit
+				return ErrLimit
 			}
 			if e := s.open(x); e != nil {
-				return nil, e
+				return e
 			}
 		}
 	}
-	out := &Diff{}
 	for len(a) > 0 || len(b) > 0 {
 		var x, y record
 		var da, db bool
@@ -240,21 +239,54 @@ func Compare(ctx context.Context, before, after []Source, n int) (*Diff, error) 
 		if order <= 0 {
 			x, da, e = a.take(ctx)
 			if e != nil {
-				return nil, e
+				return e
 			}
 		}
 		if order >= 0 {
 			y, db, e = b.take(ctx)
 			if e != nil {
-				return nil, e
+				return e
 			}
 		}
+		visit(x, y, da || db)
+	}
+	return nil
+}
+
+// Entry 暴露归并时的单条摘要。Group 为零表示该侧缺失。长键使用短预览和 SHA-256。
+type Entry struct {
+	DB       int
+	Group    int
+	Key      string
+	Long     bool
+	Metadata string
+	Number   int64
+}
+
+func (r record) entry() Entry {
+	return Entry{DB: r.db, Group: r.group, Key: r.key, Long: r.long, Metadata: r.kind, Number: r.size}
+}
+
+// Walk 每个 DB 和键只回调一次，任意一侧存在重复记录时 ambiguous 为 true。
+func Walk(ctx context.Context, before, after []Source, visit func(left, right Entry, ambiguous bool)) error {
+	if visit == nil {
+		return ErrIndex
+	}
+	return walk(ctx, before, after, func(a, b record, dup bool) { visit(a.entry(), b.entry(), dup) })
+}
+
+func Compare(ctx context.Context, before, after []Source, n int) (*Diff, error) {
+	if n < 1 || n > 100 {
+		return nil, ErrIndex
+	}
+	out := &Diff{}
+	e := walk(ctx, before, after, func(x, y record, duplicate bool) {
 		switch {
-		case da || db:
+		case duplicate:
 			out.Ambiguous++
-		case order < 0:
+		case y.group == 0:
 			out.Removed.add(x, y, n)
-		case order > 0:
+		case x.group == 0:
 			out.Added.add(x, y, n)
 		default:
 			out.Shared++
@@ -271,6 +303,9 @@ func Compare(ctx context.Context, before, after []Source, n int) (*Diff, error) 
 				out.Retyped.add(x, y, n)
 			}
 		}
+	})
+	if e != nil {
+		return nil, e
 	}
 	return out, nil
 }

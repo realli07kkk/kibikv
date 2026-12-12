@@ -69,6 +69,7 @@ func (s *Spec) includesDB(db int) bool {
 func preflight(ctx context.Context, s *Spec) (nodes, nodes, error) {
 	src, dst := discover(ctx, s.Source), discover(ctx, s.Target)
 	src.primaries = slices.Clone(src.addresses)
+	src.identities = make([]string, len(src.addresses))
 	seen := make(map[string]bool)
 	primary := make(map[string]bool)
 	targets := make(map[string]bool)
@@ -125,6 +126,7 @@ func preflight(ctx context.Context, s *Spec) (nodes, nodes, error) {
 		}
 		ns.valkey = v
 		if source {
+			ns.identities[index] = id
 			for _, db := range utils.ParseDBs(c.DoWithStringReply("INFO", "keyspace")) {
 				if db != 0 && s.includesDB(db) {
 					dbs[db] = true

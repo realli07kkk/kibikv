@@ -175,6 +175,8 @@ dashboard.component('migrationPage', {
                         </div>
                     </section>
 
+                    <migration-check ng-if="$ctrl.detailOpen" product="$ctrl.product" job-id="$ctrl.detailJob.id"></migration-check>
+
                     <div class="inline-alert inline-alert--error" ng-if="$ctrl.hasConsoleTail()" role="alert">
                         <ui-icon name="alert" size="18"></ui-icon>
                         <div>
@@ -502,6 +504,8 @@ dashboard.component('migrationPage', {
                         </div>
                     </div>
                 </details>
+                <migration-preflight ng-if="$ctrl.editorOpen" product="$ctrl.product" build="$ctrl.inspectRequest()" editor="$ctrl.editor"
+                    topology="$ctrl.topology" blocked="$ctrl.submitting || $ctrl.confirming || $ctrl.submitBlocked()"></migration-preflight>
             </resource-drawer>
         </div>
     `,
@@ -1857,6 +1861,19 @@ dashboard.component('migrationPage', {
                 };
             }
 
+            function migrationBody(value) {
+                return {
+                    name: value.name, mode: value.mode, source: value.source, target: value.target, filter: value.filter,
+                    restore_behavior: value.restoreBehavior, target_redis_max_qps: value.qps,
+                    pipeline_count_limit: value.pipeline, empty_db_before_sync: value.emptyDbBeforeSync
+                };
+            }
+            ctrl.inspectRequest = function () {
+                if (busy() || destroyed || !ctrl.editor || ctrl.submitBlocked()) return null;
+                const value = validateEditor();
+                return value && migrationBody(value);
+            };
+
             ctrl.submitCreate = function () {
                 if (busy() || destroyed || !ctrl.editor) {
                     return;
@@ -1897,17 +1914,7 @@ dashboard.component('migrationPage', {
                     ctrl.activeMutation = 'create';
                     ctrl.drawerError = '';
                     stopPolling();
-                    return Api.request('PUT', product, '/api/topom/data-migration/create/{xauth}', {
-                        name: value.name,
-                        mode: value.mode,
-                        source: value.source,
-                        target: value.target,
-                        filter: value.filter,
-                        restore_behavior: value.restoreBehavior,
-                        target_redis_max_qps: value.qps,
-                        pipeline_count_limit: value.pipeline,
-                        empty_db_before_sync: value.emptyDbBeforeSync
-                    }).then(function (data) {
+                    return Api.request('PUT', product, '/api/topom/data-migration/create/{xauth}', migrationBody(value)).then(function (data) {
                         if (!currentMutation(product, sequence, '')) {
                             return;
                         }

@@ -519,3 +519,23 @@ func IsNilReply(line []byte) bool {
 		(line[0] == RespString || line[0] == RespArray) &&
 		line[1] == '-' && line[2] == '1'
 }
+
+// ReadBoundedBulk 仅供离线一致性检查使用。超限时排空此回复，不分配整个值。
+func (r *Reader) ReadBoundedBulk(limit int) (string, bool, error) {
+	line, e := r.ReadLine()
+	if e != nil {
+		return "", false, e
+	}
+	if line[0] != RespString {
+		return "", false, errors.New("expected bulk response")
+	}
+	n, e := replyLen(line)
+	if e != nil || n < 0 || n > math.MaxInt-2 {
+		return "", false, errors.New("invalid bulk length")
+	}
+	if n > limit {
+		return "", true, r.Discard(line)
+	}
+	v, e := r.readStringReply(line)
+	return v, false, e
+}

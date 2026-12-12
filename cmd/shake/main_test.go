@@ -138,3 +138,18 @@ func TestShakeUsageErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestInspectionExclusive(t *testing.T) {
+	for _, k := range []string{"preflight", "verify"} {
+		cfg := parseShakeUsage(t, "--inspect="+k)
+		if cfg.Inspect.Value != k || cfg.Spec.Provided {
+			t.Fatal(cfg)
+		}
+		if parseShakeUsageError(t, "--inspect="+k, "--spec=/tmp/job.json") == nil {
+			t.Fatal("writable work with inspection")
+		}
+	}
+	if parseShakeUsageError(t, "--inspect=other") == nil {
+		t.Fatal("unknown operation")
+	}
+}

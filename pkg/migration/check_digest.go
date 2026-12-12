@@ -1,0 +1,118 @@
+package migration
+
+import (
+	"bytes"
+	"cmp"
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
+	"hash"
+	"maps"
+	"math"
+	"slices"
+
+	"github.com/hdt3213/rdb/crc64jones"
+	"github.com/hdt3213/rdb/model"
+	"github.com/hdt3213/rdb/parser"
+
+	"github.com/CodisLabs/codis/pkg/shake/rdb"
+)
+
+type valueDigest struct{ hash.Hash }
+
+func (h valueDigest) number(n uint64) {
+	var b [8]byte
+	binary.BigEndian.PutUint64(b[:], n)
+	_, _ = h.Write(b[:])
+}
+func (h valueDigest) part(v []byte) { h.number(uint64(len(v))); _, _ = h.Write(v) }
+func (h valueDigest) fields(m map[string][]byte, ttl map[string]int64) {
+	h.number(uint64(len(m)))
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		h.part([]byte(k))
+		h.part(m[k])
+		h.number(uint64(max(0, ttl[k])))
+	}
+}
+
+// 按值的逻辑顺序比较。无序集合先排序，所有二进制片段都包含长度，避免分隔符歧义。
+func logicalDigest(o model.RedisObject) (string, bool) {
+	h := valueDigest{sha256.New()}
+	switch v := o.(type) {
+	case *model.StringObject:
+		h.part(v.Value)
+	case *model.ListObject:
+		for _, b := range v.Values {
+			h.part(b)
+		}
+	case *model.HashObject:
+		h.fields(v.Hash, v.FieldExpirations)
+	case *model.PathHashObject:
+		for _, path := range slices.Sorted(maps.Keys(v.Paths)) {
+			h.part([]byte(path))
+			h.fields(v.Paths[path], nil)
+		}
+	case *model.SetObject:
+		slices.SortFunc(v.Members, bytes.Compare)
+		for _, b := range v.Members {
+			h.part(b)
+		}
+	case *model.ZSetObject:
+		slices.SortFunc(v.Entries, func(x, y *model.ZSetEntry) int { return cmp.Compare(x.Member, y.Member) })
+		for _, x := range v.Entries {
+			h.part([]byte(x.Member))
+			h.number(math.Float64bits(x.Score))
+		}
+	default:
+		return "", false
+	}
+	return string(h.Sum(nil)), true
+}
+
+// DUMP 是类型、对象体、二字节版本及 CRC。先校验再补空键名，复用已验证的 RDB 解码器。
+// Stream 的消费组、待确认列表等可能受内部表示影响，仅在归一化对象体一致时确认。
+func dumpDigest(raw string, targetValkey bool) (string, string, bool) {
+	if len(raw) < 11 {
+		return "", "", false
+	}
+	n := len(raw) - 10
+	version := binary.LittleEndian.Uint16([]byte(raw[n : n+2]))
+	crc := crc64jones.New()
+	_, _ = crc.Write([]byte(raw[:n+2]))
+	if crc.Sum64() != binary.LittleEndian.Uint64([]byte(raw[n+2:])) {
+		return "", "", false
+	}
+	if version == 0 || version > 13 && version != 80 && version != 81 {
+		return "", "", false
+	}
+	var b bytes.Buffer
+	if version >= 80 {
+		fmt.Fprintf(&b, "VALKEY%03d", version)
+	} else {
+		fmt.Fprintf(&b, "REDIS%04d", version)
+	}
+	b.WriteByte(raw[0])
+	b.WriteByte(0)
+	b.WriteString(raw[1:n])
+	b.WriteByte(255)
+	if version >= 5 {
+		b.Write(make([]byte, 8))
+	}
+	size := b.Len()
+	dec := parser.NewDecoder(&b)
+	var obj model.RedisObject
+	var count int
+	if e := dec.Parse(func(v model.RedisObject) bool { obj = v; count++; return count == 1 }); e != nil || obj == nil || count != 1 || dec.GetReadCount() != size {
+		return "", "", false
+	}
+	if obj.GetType() == model.StreamType {
+		value, e := rdb.ConvertDump(raw, targetValkey)
+		if e != nil || len(value) < 11 {
+			return "", "", false
+		}
+		digest := sha256.Sum256([]byte(value[:len(value)-10]))
+		return model.StreamType, string(digest[:]), true
+	}
+	sum, ok := logicalDigest(obj)
+	return obj.GetType(), sum, ok
+}

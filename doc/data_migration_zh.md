@@ -11,7 +11,7 @@ Codis Dashboard 提供“数据集成控制台”：在 codis-fe 的 `数据集�
 | 模式 | `sync` 全量 RDB + 增量 AOF，持续运行到手动停止；`scan` SCAN + DUMP/RESTORE 一次性；`rdb` 仅 RDB 一次性 |
 | 执行器 | 每个任务一个 `codis-shake` 子进程，dashboard 只做任务管理、进程监管、状态采集和日志读取 |
 | 状态存储 | Dashboard 本地 workspace 按 product 隔离，保存 `jobs/<id>/` 与脱敏的 `jobs.json` |
-| 不提供 | 断点续传、任务编排/依赖、跨 dashboard 分布式调度、数据校验、自动切换编排 |
+| 不提供 | 断点续传、任务编排/依赖、跨 dashboard 分布式调度、自动修复差异、自动切换编排 |
 
 - 支持 Codis 与 Redis 之间的迁入、迁出，以及 Codis ↔ Codis（另一个 Codis 集群以手动填写分片的方式接入）。
 - 表单默认屏蔽源端 `FLUSHALL` 和 `FLUSHDB`。通过 API 创建的任务同样受 worker 的危险命令检查约束。默认 `rewrite` 会覆盖同名 key。
@@ -180,6 +180,10 @@ data_migration_max_jobs_retained = 50
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
+| GET | `/api/topom/data-migration/commands/{xauth}` | 迁移内核识别的命令、分类和取键规则 |
+| POST | `/api/topom/data-migration/preflight/{xauth}` | 使用创建任务的请求体进行只读预检，不创建任务 |
+| PUT | `/api/topom/data-migration/check/{xauth}/{id}` | 开始或取消逐键校验 |
+| GET | `/api/topom/data-migration/check/{xauth}/{id}` | 最近一次校验的状态和差异报告 |
 | GET | `/api/topom/data-migration/jobs/{xauth}` | 任务列表（JSON 数组，按 `created_at` 新 → 旧），不含 `console_tail` |
 | PUT | `/api/topom/data-migration/create/{xauth}` | 创建并立即启动任务，返回 `{"id": "<uuid-v7>"}` |
 | GET | `/api/topom/data-migration/get/{xauth}/{id}` | 任务详情，额外带 `console_tail`（`console.log` 最后 4KB） |
@@ -396,6 +400,22 @@ pending → starting → running → succeeded | failed | stopped
 - 选择 Codis 端时可调用拓扑预览接口，展示未分配 slot、进行中的 slot action 和是否可用。
 - 功能关闭时 API 全部返回 800，页面无法创建、查询或操作任务。
 
+## 只读预检和数据校验
+
+### 新建前检查
+
+在新增迁移的表单中点击「只读预检」。沿用创建任务时的端点解析与拓扑检查，单独运行 `codis-shake --inspect=preflight`。通过标准输入传递配置，限时 45 秒。它检查连接、实例身份、引擎、DB 选择，并通过 COMMAND INFO 查询本次模式需要的指令。即使选择了清库也不会执行写入、启动复制或清库。预检不代替正式 worker 的执行检查，命令存在也不能证明当前账号拥有执行权限。命令清单来自解析表，未知命令、跨分片、全局操作及过滤限制仍然适用。
+
+### 逐键核对
+
+从任务详情点击「开始只读校验」。可用请求 `{"action":"start","keys_per_second":500,"ttl_tolerance_ms":1000}`，停止使用 `{"action":"cancel"}`。管理员或 DBA 可以查看结果和导出 JSON。每个产品同时只能运行一次校验或预检。检验进程独立于迁移写入进程，可以检查历史任务，需要保留原任务目录内有效的 spec。启动前核对端点和过滤范围。升级时同步部署 Dashboard、FE、worker，旧 worker 不支持检查模式。
+
+1. 使用任务的 DB、键前缀白名单与黑名单分别扫描两端。使用主节点进行比对。保留命令过滤提醒，不能从当前值推断增量命令被过滤的历史。要求两端可执行 INFO、PING、SCAN、DUMP、PEXPIRETIME，按需使用 SELECT 或 CLUSTER NODES。旧端点不识别 PEXPIRETIME 时按 PTTL 与请求往返中点估算绝对过期时间。TLS 继承原有 worker 的证书校验限制。
+2. 默认每秒读取 500 个范围内的键，可设置 1–20,000。TTL 容差 0–60,000 毫秒，默认 1,000，永久键与有过期时间的键始终有差异。键与内容摘要写入任务目录内匿名临时索引，两个端点共享 4 GiB 磁盘上限。单个 DUMP 超过 8 MiB 时排空响应并标为未确认。检查有 24 小时上限，超时、权限失败、磁盘预算不足或实例变化时不会得出一致结论。
+3. 核对 DUMP 的 CRC 后解码，按 DB 和原始键归并。String、List、Hash、Set、ZSet、Path Hash 按逻辑内容做 SHA-256 比较，包含 Hash 字段过期信息。无序成员先排序。Stream 结合迁移转码比较对象体，表示不同时标为需复核。单独检查静态分片和 Cluster 的槽归属。没有槽表的手工源只能比对数据。
+4. `equal` 代表这次扫描未检出差异。`different` 包括缺失、多余、类型、内容、过期时间或错分片。`review` 表示无法充分确认，如重复键、检查时过期、无法解码等。报告保留最多 100 个示例及计数，非 UTF-8 键使用 Base64，长键标注截断。任务目录中的 `check.json` 权限为 0600，含键名，不包含值和凭据。再次执行会替换旧结果，重启后中断的校验显示待复核。
+5. 两次扫描并非原子快照。请先停写、等迁移排空，再执行核对，确认范围、时间、告警和目标业务抽样后人工切换。禁止仅凭复制进度或一次在线校验切流。
+
 ## 安全默认值与边界
 
 | 项 | 值 | 说明 |
@@ -420,7 +440,7 @@ pending → starting → running → succeeded | failed | stopped
 - TLS 只做 `InsecureSkipVerify`（上游行为），控制台只暴露 `tls` 布尔值，不提供 CA/客户端证书配置。
 - `scan_queue_size` 默认每分片 65536 个 key。载荷达到 4 KiB 的命令按源分片平分 256 MiB 队列预算，单条超限值可独占额度。清库回放另设 256 MiB 预算。连接缓冲、解析中对象、小命令、流式 RDB 管道及单个超大值另占内存。
 - 清库不提供备份或回滚。写入失败时应先排查目标状态，必要时使用干净目标重建。
-- 不提供 `codis-admin` 子命令，也没有独立 CLI；所有操作只能通过 codis-fe 页面或 dashboard HTTP API。
+- 不提供 `codis-admin` 子命令，也没有独立 CLI；任务管理通过 codis-fe 页面或 dashboard HTTP API 操作。
 
 ## 真机验证脚本
 

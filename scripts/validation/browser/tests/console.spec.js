@@ -1313,3 +1313,42 @@ test('备份默认关闭，显式授权的下载只指向当前产品',async({pa
   await p.getByText('刷新备份').click();
   await expect(p.getByRole('link',{name:'下载 RDB'})).toHaveAttribute('href',/^\/api\/topom\/rdb-analysis\/backups\/[a-f0-9]{32}\/test-id\/2\?forward=demo$/);
 });
+
+test('迁移只读预检不携带敏感回显，修改条件清除旧结论',async({page})=>{
+  await page.goto(mock+'migration');
+  await page.locator('page-header button').first().click();
+  await page.locator('#migration-name').fill('verify');
+  await page.locator('#migration-source-address').fill('read.test:6379');
+  await page.locator('#migration-source-password').fill('not-for-display');
+  const p=page.locator('migration-preflight');
+  await p.getByText('只读预检').click();
+  await expect(p).toContainText('预检通过');
+  await expect(p).not.toContainText('not-for-display');
+  await p.getByText('迁移命令清单').click();
+  await p.getByLabel('按命令筛选').fill('rest');
+  await expect(p.getByRole('table')).toContainText('RESTORE');
+  await expect(p.getByRole('table')).not.toContainText('SET');
+  await page.locator('#migration-source-address').fill('other.test:6379');
+  await expect(p).not.toContainText('预检通过');
+});
+
+test('迁移逐键校验明确限速、容差与差异报告',async({page})=>{
+  await page.goto(mock+'migration');
+  await page.locator('tbody tr .table-link').first().click();
+  const p=page.locator('migration-check');
+  await p.getByText('查看校验结果').click();
+  await expect(p).toContainText('尚未校验');
+  await p.getByLabel('每秒键数').fill('250');
+  await p.getByLabel('TTL 容差').fill('0');
+  await p.getByText('开始只读校验').click();
+  const dialog=page.getByRole('alertdialog');
+  await expect(dialog).toContainText('250 个键');
+  await dialog.getByText('确认校验').click();
+  await expect(p).toContainText('发现差异');
+  await expect(p.getByRole('table',{name:'差异键报告'})).toContainText('cart:last');
+  const saved=page.waitForEvent('download');
+  await p.getByText('导出差异报告 JSON').click();
+  const {result}=JSON.parse(await require('fs').promises.readFile(await (await saved).path(),'utf8'));
+  expect(result.ttl_tolerance_ms).toBe(0);
+  expect(result.different).toBe(2);
+});

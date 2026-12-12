@@ -85,12 +85,14 @@ type DataMigrationStats struct {
 // definition lives in the task directory (spec.json) and the registry is
 // persisted (redacted) in jobs.json under the workspace.
 type DataMigrationJob struct {
-	ID     string                 `json:"id"`
-	Name   string                 `json:"name"`
-	Mode   string                 `json:"mode"`
-	Source migration.EndpointView `json:"source"`
-	Target migration.EndpointView `json:"target"`
-	Filter migration.Filter       `json:"filter"`
+	CurrentSource bool                   `json:"current_source,omitempty"`
+	CurrentTarget bool                   `json:"current_target,omitempty"`
+	ID            string                 `json:"id"`
+	Name          string                 `json:"name"`
+	Mode          string                 `json:"mode"`
+	Source        migration.EndpointView `json:"source"`
+	Target        migration.EndpointView `json:"target"`
+	Filter        migration.Filter       `json:"filter"`
 
 	RestoreBehavior    string `json:"restore_behavior"`
 	EmptyDBBeforeSync  bool   `json:"empty_db_before_sync"`
@@ -119,6 +121,7 @@ type DataMigrationJob struct {
 
 // dataMigrationTask couples the job record with the live worker process.
 type dataMigrationTask struct {
+	check         *migration.CheckResult // 由管理器锁保护，仅在单任务检查接口返回。
 	mu            sync.Mutex
 	job           *DataMigrationJob
 	spec          *migration.Spec
@@ -162,7 +165,8 @@ func (t *dataMigrationTask) snapshot() *DataMigrationJob {
 // dashboard restart (running tasks are marked failed: RedisShake 4.x has no
 // resume).
 type DataMigrationManager struct {
-	topom *Topom
+	inspection *migrationInspection
+	topom      *Topom
 
 	mu     sync.Mutex
 	tasks  map[string]*dataMigrationTask
@@ -713,8 +717,9 @@ func (m *DataMigrationManager) Create(req *DataMigrationCreateRequest) (*DataMig
 	isCurrent := func(ep DataMigrationEndpointRequest) bool {
 		return strings.EqualFold(strings.TrimSpace(ep.Kind), "codis") && !strings.EqualFold(strings.TrimSpace(ep.CodisScope), "manual")
 	}
+	job.CurrentSource, job.CurrentTarget = isCurrent(req.Source), isCurrent(req.Target)
 	task := &dataMigrationTask{
-		currentSource: isCurrent(req.Source), currentTarget: isCurrent(req.Target),
+		currentSource: job.CurrentSource, currentTarget: job.CurrentTarget,
 		job:        job,
 		spec:       spec,
 		cmd:        cmd,
@@ -827,6 +832,10 @@ func (m *DataMigrationManager) Remove(id string) error {
 	if t == nil {
 		m.mu.Unlock()
 		return errors.Errorf("data migration job %s not found", id)
+	}
+	if m.inspection != nil && m.inspection.id == id {
+		m.mu.Unlock()
+		return errors.New("stop migration verification before removing a task")
 	}
 	t.mu.Lock()
 	state := t.job.State
@@ -1370,7 +1379,7 @@ func (m *DataMigrationManager) enforceRetentionLocked() {
 	var terminal []entry
 	for id, t := range m.tasks {
 		t.mu.Lock()
-		if dataMigrationStateIsTerminal(t.job.State) {
+		if dataMigrationStateIsTerminal(t.job.State) && (m.inspection == nil || m.inspection.id != id) {
 			finat := t.job.CreatedAt
 			if t.job.FinishedAt != nil {
 				finat = *t.job.FinishedAt
@@ -1433,7 +1442,7 @@ func (m *DataMigrationManager) load() {
 		if job.Stats.Phase == "" {
 			job.Stats.Phase = job.Phase
 		}
-		t := &dataMigrationTask{job: job, done: make(chan struct{})}
+		t := &dataMigrationTask{job: job, done: make(chan struct{}), currentSource: job.CurrentSource, currentTarget: job.CurrentTarget, check: loadMigrationCheck(job.Dir)}
 		close(t.done)
 		m.tasks[job.ID] = t
 	}
@@ -1451,6 +1460,10 @@ func (m *DataMigrationManager) Close() {
 		return
 	}
 	m.closed = true
+	inspect := m.inspection
+	if inspect != nil {
+		inspect.cancel()
+	}
 	var running []*dataMigrationTask
 	for _, t := range m.tasks {
 		t.mu.Lock()
@@ -1472,6 +1485,12 @@ func (m *DataMigrationManager) Close() {
 		}(t)
 	}
 	wg.Wait()
+	if inspect != nil {
+		select {
+		case <-inspect.done:
+		case <-time.After(5 * time.Second):
+		}
+	}
 }
 
 // RunningCount reports the number of non-terminal jobs (tests).

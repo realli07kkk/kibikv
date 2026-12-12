@@ -26,9 +26,11 @@ import (
 const shakeUsage = `
 Usage:
 	codis-shake --spec=FILE
+	codis-shake --inspect=preflight|verify
 	codis-shake --version
 
 Options:
+	--inspect=MODE       read-only inspection using the JSON input on stdin.
 	--spec=FILE          run the migration described by the spec.json written by codis-dashboard.
 `
 
@@ -54,6 +56,15 @@ func main() {
 		return
 	}
 
+	if cfg.Inspect.Provided {
+		ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer cancel()
+		if err := migration.RunInspection(ctx, cfg.Inspect.Value); err != nil {
+			fmt.Fprintln(os.Stderr, "inspection failed")
+			os.Exit(1)
+		}
+		return
+	}
 	spec, err := migration.LoadSpec(cfg.Spec.Value)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "ERROR:", err)

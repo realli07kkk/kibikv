@@ -372,3 +372,8 @@ func (r *Redis) Scan(cursor uint64, count int) (newCursor uint64, keys []string)
 	}
 	return
 }
+
+// ReceiveBoundedBulk 供校验进程读取有大小上限的 DUMP 回复。
+func (r *Redis) ReceiveBoundedBulk(limit int) (string, bool, error) {
+	return r.protoReader.ReadBoundedBulk(limit)
+}

@@ -2398,6 +2398,17 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                 return publicPitrJob(job);
             }],
 
+            ['POST', '/api/topom/data-migration/preflight/{xauth}', (p,b)=>({state:'passed',source:{nodes:1,required:['PING','INFO',b.mode==='scan'?'SCAN':'PSYNC']},
+                target:{nodes:3,valkey:true,required:['PING','INFO','RESTORE']},warnings:b.empty_db_before_sync?['flush']:[]})],
+            ['GET', '/api/topom/data-migration/commands/{xauth}', ()=>[{name:'SET',category:'STRING',has_keys:true},{name:'RESTORE',category:'GENERIC',has_keys:true}]],
+            ['GET','/api/topom/data-migration/check/{xauth}/:id',p=>requireMigration(state,p.id)._check||{state:'none'}],
+            ['PUT','/api/topom/data-migration/check/{xauth}/:id',(p,b)=>{
+                const j=requireMigration(state,p.id),now=Math.floor(Date.now()/1000);
+                j._check={state:'different',phase:'finish',started:now-15,updated:now,source:{keys:860,nodes:1,scanned:860},target:{keys:859,nodes:3,scanned:859},
+                    missing:1,ttl:1,equal:858,different:2,keys_per_second:b.keys_per_second,ttl_tolerance_ms:b.ttl_tolerance_ms,
+                    examples:[{db:0,key:'cart:last',source_type:'string',issues:['missing']},{db:0,key:'cart:ttl',source_type:'hash',target_type:'hash',issues:['ttl']}]};
+                return j._check;
+            }],
             ['GET', '/api/topom/data-migration/jobs/{xauth}', function () {
                 state.migrationJobs.forEach(advanceMigration);
                 return state.migrationJobs.map(function (job) { return publicMigrationJob(job, false); });

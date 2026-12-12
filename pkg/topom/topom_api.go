@@ -88,6 +88,10 @@ func newApiServer(t *Topom) http.Handler {
 	r.Put("/api/topom/pitr/cancel/{xauth}/{id}", api.PitrCancel)
 	r.Put("/api/topom/pitr/remove/{xauth}/{id}", api.PitrRemove)
 
+	r.Get("/api/topom/data-migration/commands/{xauth}", api.DataMigrationCommands)
+	r.Post("/api/topom/data-migration/preflight/{xauth}", api.DataMigrationPreflight)
+	r.Get("/api/topom/data-migration/check/{xauth}/{id}", api.DataMigrationCheck)
+	r.Put("/api/topom/data-migration/check/{xauth}/{id}", api.DataMigrationCheck)
 	r.Get("/api/topom/data-migration/jobs/{xauth}", api.DataMigrationJobs)
 	r.Put("/api/topom/data-migration/create/{xauth}", api.DataMigrationCreate)
 	r.Get("/api/topom/data-migration/get/{xauth}/{id}", api.DataMigrationGet)
