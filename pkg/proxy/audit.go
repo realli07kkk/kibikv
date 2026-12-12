@@ -193,6 +193,12 @@ func (s *Proxy) auditState() string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "topology=%d acl=%d qps=%d audit_until=%d", d.topoVersion.Load(), rev, q.Limit, until)
+	if g := s.authBruteforce; g.active() {
+		g.mu.Lock()
+		locked, manual := len(g.locked), g.stats.ManualUnlocks
+		g.mu.Unlock()
+		fmt.Fprintf(&b, " auth_locks=%d manual_unlocks=%d", locked, manual)
+	}
 	versions := d.policyVersions()
 	for _, kind := range PolicyKinds() {
 		if x := versions[kind].Revision; x != 0 {

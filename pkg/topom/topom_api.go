@@ -46,6 +46,8 @@ func newApiServer(t *Topom) http.Handler {
 	r.Get("/topom/slots", api.SlotsNoXAuth)
 
 	r.Get("/api/topom/model", api.Model)
+	r.Get("/api/topom/auth-guard/{xauth}", api.AuthGuard)
+	r.Put("/api/topom/auth-guard/{xauth}", api.AuthGuard)
 	r.Get("/api/topom/audit/{xauth}", api.Audit)
 	r.Put("/api/topom/audit/{xauth}", api.Audit)
 	r.Get("/api/topom/xping/{xauth}", api.XPing)

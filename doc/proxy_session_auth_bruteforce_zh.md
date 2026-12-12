@@ -12,6 +12,7 @@ session_auth = "secret"
 session_auth_bruteforce_enabled = true
 session_auth_bruteforce_max_failures = 5
 session_auth_bruteforce_lock_duration = "60s"
+session_auth_bruteforce_admin = false
 ```
 
 配置含义：
@@ -30,7 +31,7 @@ session_auth_bruteforce_lock_duration = "60s"
 - 锁定期间，单密码模式拒绝该 IP 未认证连接的 `AUTH`。ACL 模式还会拒绝已认证连接的重新 `AUTH`。
 - IP 锁定保留已有会话身份。ACL 模式下被拒绝的重新 `AUTH` 也保留原身份。
 - 如果 proxy 前面有 NAT、四层负载均衡或代理，多个真实客户端可能在 proxy 视角共享同一个来源 IP。
-- 首版不提供手动解锁 API、allowlist/denylist、CIDR 规则或 Redis ACL username 维度。
+- AUTH 失败按 IP 分开计数，不按 ACL 用户名计数。另有独立的[新连接 IP/CIDR 访问控制](proxy_qps_rate_limit_zh.md#ip-访问控制与地址组)，手动解除 AUTH 锁定不会更改连接规则。
 
 ## 观测
 
@@ -45,9 +46,18 @@ session_auth_bruteforce_lock_duration = "60s"
 
 stats 不包含完整 IP 列表，也不会输出客户端提交的密码。锁定和自动解锁事件会写入 proxy 日志，日志中只包含来源 IP、失败次数和锁定截止时间。
 
+## 控制台与手动解锁
+
+「安全与限流 → AUTH 防暴破」显示各 Proxy 的开关、连续失败阈值、锁定时长、跟踪来源数、锁定来源数及累计计数。未响应的节点单独标出。普通 stats 始终不含来源明细。
+
+- 查看明细和手动解锁需在 Proxy 额外启用 `session_auth_bruteforce_admin = true`，重启后生效，仅开放给受信管理网络。未启用时控制台只有汇总。管理入口沿用 xauth 鉴权。
+- GET `/api/topom/auth-guard/{xauth}`，可用 target 指定 Proxy token，ip 精确过滤 IPv4 或 IPv6，locked 默认为 true，设 false 同时查看未到阈值的来源。page 从 1 起，每节点每页 50 项，锁定优先，按到期时间排序。until_ms 为 Unix 毫秒。未锁定行没有 lock_id。
+- 核实来源、NAT 影响和目标节点后，同路径 PUT `{"confirm":true,"token":"节点标识","boot":"进程标识","ip":"192.0.2.23","lock_id":"7"}`。四项标识来自同一条查询结果，lock_id 使用字符串。拒绝通配、进程重启、锁定已失效、锁定编号变化和重复解锁。单 Proxy 路径为 `/api/proxy/auth-guard/{xauth}`。管理面未确认时先刷新核对。
+- 手动解锁只清除此节点当前锁定和对应失败累计，允许重新认证，不替客户端登录。历史累计 failures 和 locks 不回减。manual_unlocks 与自动到期 unlocks 分开统计。启用监控后 Dashboard 记录 auth_unlock 事件，事件不含来源 IP。启用本地审计后可查管理操作和结果。
+
 ## 真机验证脚本
 
-本能力没有独立脚本，由 [`../scripts/validation/proxy/run_proxy_functions.py`](../scripts/validation/proxy/run_proxy_functions.py) 的 `proxy-auth-guard` case 覆盖（该脚本共 7 个 case，其余属 `CLUSTER NODES` / `CLIENT LIST` / Stream 与热 key 缓存）：连续 3 次错误 `AUTH` 后来源 IP 被锁定，锁定期间用正确密码 `AUTH` 仍返回 `ERR too many invalid AUTH attempts, try again later`，等 `session_auth_bruteforce_lock_duration=2s` 过去后自动解锁并认证成功，同时核对 stats 的 `locks` / `locked_ips` / `unlocks`。case 临时把 proxy 切到 `session_auth` 模式并关闭 `codis_acl_enabled`，结束在 `finally` 里把 proxy TOML 原文件全文写回并重启。不覆盖 ACL 模式下的锁定分支、NAT 后共享 IP 与手动解锁（首版无该 API）。
+本能力没有独立脚本，由 [`../scripts/validation/proxy/run_proxy_functions.py`](../scripts/validation/proxy/run_proxy_functions.py) 的 `proxy-auth-guard` case 覆盖（该脚本共 7 个 case，其余属 `CLUSTER NODES` / `CLIENT LIST` / Stream 与热 key 缓存）：连续 3 次错误 `AUTH` 后来源 IP 被锁定，锁定期间用正确密码 `AUTH` 仍返回 `ERR too many invalid AUTH attempts, try again later`，等 `session_auth_bruteforce_lock_duration=2s` 过去后自动解锁并认证成功，同时核对 stats 的 `locks` / `locked_ips` / `unlocks`。case 临时把 proxy 切到 `session_auth` 模式并关闭 `codis_acl_enabled`，结束在 `finally` 里把 proxy TOML 原文件全文写回并重启。不覆盖 ACL 模式下的锁定分支、NAT 后共享 IP 与新增的管理页与手动解锁。
 
 ```bash
 python3 scripts/validation/env/setup_cluster.py --product codis-validation --groups 2 --replicas 1 --proxies 2

@@ -766,6 +766,20 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         return aclView(state);
     }
 
+    function mockAuthGuard(state, query, body) {
+        const ip='192.0.2.23';
+        if (body) {
+            if (body.ip!==ip || body.token!=='p1' || body.boot!=='b1' || body.lock_id!=='2' || !body.confirm || state.unlocked) fail(409,'stale lock');
+            state.unlocked=true;
+            return 'unlocked';
+        }
+        const rows=state.unlocked || query.get('ip') && query.get('ip')!==ip ? [] :
+            [{ip,lock_id:'2',failures:5,until_ms:Date.now()+45000}];
+        return [{token:'p1',boot:'b1',address:'10.0.0.1:19000',status:'ready',enabled:true,managed:true,max_failures:5,duration_ms:60000,
+            tracked_ips:state.unlocked?0:1,locked_ips:state.unlocked?0:1,failures:11,locks:2,unlocks:1,manual_unlocks:state.unlocked?1:0,matched:rows.length,rows},
+            {token:'p2',boot:'b2',address:'10.0.0.2:19000',status:'summary',enabled:true,max_failures:5,duration_ms:60000,tracked_ips:2,locked_ips:1,failures:7,locks:1,unlocks:0}];
+    }
+
     function mockAudit(state, query, body) {
         const now = Date.now();
         if (body) state.auditExpiry=body.operation==='start'?Math.floor(now/1000)+body.seconds:0;
@@ -2062,6 +2076,8 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             ['GET', '/topom', function () { return overview(state); }],
             ['GET', '/api/topom/stats/{xauth}', function () { return buildStats(state); }],
             ['GET', '/api/topom/slots/{xauth}', function () { return state.slots; }],
+            ['GET', '/api/topom/auth-guard/{xauth}', () => mockAuthGuard(state,query)],
+            ['PUT', '/api/topom/auth-guard/{xauth}', (p,body) => mockAuthGuard(state,query,body)],
             ['GET', '/api/topom/audit/{xauth}', () => mockAudit(state,query)],
             ['PUT', '/api/topom/audit/{xauth}', (p,body) => mockAudit(state,query,body)],
             ['GET', '/api/topom/alerts/{xauth}', () => mockAlerts(state)],

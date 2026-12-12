@@ -28,11 +28,18 @@ dashboard.component('securityPage', {
                     ng-class="{active: $ctrl.activeTab === 'policies'}"
                     ng-click="$ctrl.setTab('policies')" aria-controls="security-panel-policies"
                     ng-attr-aria-selected="{{$ctrl.activeTab === 'policies'}}">治理策略</button>
+                <button id="security-tab-auth-guard" class="tab-button" type="button" role="tab"
+                    ng-class="{active: $ctrl.activeTab === 'auth-guard'}"
+                    ng-click="$ctrl.setTab('auth-guard')" aria-controls="security-panel-auth-guard"
+                    ng-attr-aria-selected="{{$ctrl.activeTab === 'auth-guard'}}">AUTH 防暴破</button>
                 <button id="security-tab-audit" class="tab-button" type="button" role="tab"
                     ng-class="{active: $ctrl.activeTab === 'audit'}"
                     ng-click="$ctrl.setTab('audit')" aria-controls="security-panel-audit"
                     ng-attr-aria-selected="{{$ctrl.activeTab === 'audit'}}">审计日志</button>
             </div>
+            <section id="security-panel-auth-guard" role="tabpanel" aria-labelledby="security-tab-auth-guard" ng-if="$ctrl.activeTab === 'auth-guard'">
+                <auth-guard-panel product="$ctrl.product"></auth-guard-panel>
+            </section>
             <section id="security-panel-audit" role="tabpanel" aria-labelledby="security-tab-audit" ng-if="$ctrl.activeTab === 'audit'">
                 <audit-panel product="$ctrl.product"></audit-panel>
             </section>
@@ -965,7 +972,7 @@ dashboard.component('securityPage', {
             }
 
             ctrl.setTab = function (tab) {
-                if (tab === 'acl' || tab === 'qps' || tab === 'policies' || tab === 'audit') { ctrl.activeTab = tab; }
+                if (tab === 'acl' || tab === 'qps' || tab === 'policies' || tab === 'auth-guard' || tab === 'audit') { ctrl.activeTab = tab; }
             };
 
             ctrl.$onInit = function () {

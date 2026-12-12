@@ -820,3 +820,22 @@ test('高危命令管控校验多键例外并灰度启用',async ({page})=>{
   await expect(p.getByRole('table',{name:'当前策略'})).toContainText('拒绝 DEL、UNLINK、GETDEL');
   await expect(p.getByRole('table',{name:'策略节点回执'}).getByText('delete-guard')).toHaveCount(1);
 });
+
+test('AUTH 防暴破按节点查看并确认解除单个锁定',async ({page})=>{
+  await page.goto(mock+'security');
+  await page.getByRole('tab',{name:'AUTH 防暴破'}).click();
+  const p=page.locator('auth-guard-panel');
+  await expect(p.getByRole('table',{name:'认证保护状态'})).toContainText('仅汇总');
+  await p.getByLabel('精确 IP').fill('192.0.2.9');
+  await p.getByText('查询来源').click();
+  await expect(p).toContainText('没有匹配的来源');
+  await p.getByLabel('精确 IP').fill('192.0.2.23');
+  await p.getByText('查询来源').click();
+  await p.getByRole('button',{name:'手动解锁'}).click();
+  const dialog=page.getByRole('alertdialog');
+  await expect(dialog).toContainText('10.0.0.1:19000');
+  await expect(dialog).toContainText('192.0.2.23');
+  await dialog.getByText('确认解锁').click();
+  await expect(p).toContainText('已解锁 10.0.0.1:19000 上的 192.0.2.23');
+  await expect(p.getByRole('button',{name:'手动解锁'})).toHaveCount(0);
+});

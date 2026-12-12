@@ -62,6 +62,8 @@ session_admin_kill_enabled = false
 session_auth_bruteforce_enabled = false
 session_auth_bruteforce_max_failures = 5
 session_auth_bruteforce_lock_duration = "60s"
+# 额外允许管理接口查看来源 IP 明细并按当前锁定编号手动解锁。
+session_auth_bruteforce_admin = false
 
 # Enable Codis-managed Valkey ACL for client sessions. Disabled by default.
 codis_acl_enabled = false
@@ -290,6 +292,7 @@ type Config struct {
 	ClientKillEnabled       bool   `toml:"client_kill_enabled" json:"client_kill_enabled"`
 	SessionAdminKillEnabled bool   `toml:"session_admin_kill_enabled" json:"session_admin_kill_enabled"`
 
+	SessionAuthBruteforceAdmin        bool              `toml:"session_auth_bruteforce_admin" json:"session_auth_bruteforce_admin"`
 	SessionAuthBruteforceEnabled      bool              `toml:"session_auth_bruteforce_enabled" json:"session_auth_bruteforce_enabled"`
 	SessionAuthBruteforceMaxFailures  int               `toml:"session_auth_bruteforce_max_failures" json:"session_auth_bruteforce_max_failures"`
 	SessionAuthBruteforceLockDuration timesize.Duration `toml:"session_auth_bruteforce_lock_duration" json:"session_auth_bruteforce_lock_duration"`

@@ -101,7 +101,7 @@ dashboard.component('historyPanel', {
             rejected_per_second:'规则拒绝 / 秒', window_errors:'窗口错误数', pending_entries:'待处理条目',
             rate_reject_percent:'限流拒绝率 (%)', hit_percent:'命中率 (%)', qps_remaining:'剩余请求额度'
         };
-        c.kinds = {cache:'缓存规则', diagnostics:'诊断采样', disconnect:'连接控制', offline:'探测失败', recovered:'恢复', restart:'重启', primary:'主节点切换', replication:'复制状态',
+        c.kinds = {cache:'缓存规则', diagnostics:'诊断采样', disconnect:'连接控制', auth_unlock:'手动解锁', offline:'探测失败', recovered:'恢复', restart:'重启', primary:'主节点切换', replication:'复制状态',
             policy:'策略版本', acl:'ACL 版本', qps_limit:'限流变更', slot_queue:'迁槽队列', migration:'迁移状态'};
         c.label = key => labels[key] || key;
         c.size = Format.bytes;

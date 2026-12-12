@@ -20,12 +20,13 @@ const (
 )
 
 type AuthBruteforceStats struct {
-	Enabled    bool  `json:"enabled"`
-	TrackedIPs int   `json:"tracked_ips"`
-	LockedIPs  int   `json:"locked_ips"`
-	Failures   int64 `json:"failures"`
-	Locks      int64 `json:"locks"`
-	Unlocks    int64 `json:"unlocks"`
+	ManualUnlocks int64 `json:"manual_unlocks,omitempty"`
+	Enabled       bool  `json:"enabled"`
+	TrackedIPs    int   `json:"tracked_ips"`
+	LockedIPs     int   `json:"locked_ips"`
+	Failures      int64 `json:"failures"`
+	Locks         int64 `json:"locks"`
+	Unlocks       int64 `json:"unlocks"`
 }
 
 func (s AuthBruteforceStats) Visible() bool {
@@ -34,6 +35,7 @@ func (s AuthBruteforceStats) Visible() bool {
 }
 
 type authFailureRecord struct {
+	lockID   int64
 	ip       string
 	failures int
 	deadline time.Time
@@ -178,6 +180,7 @@ func (g *AuthBruteforceGuard) RecordAuthFailure(remoteAddr string, authorized bo
 		r.locked = true
 		heap.Push(&g.locked, r)
 		g.stats.Locks++
+		r.lockID = g.stats.Locks
 	} else if r.index < 0 {
 		heap.Push(&g.pending, r)
 	} else {

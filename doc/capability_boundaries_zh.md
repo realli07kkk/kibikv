@@ -51,6 +51,8 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | --- | --- | --- |
 | proxy QPS limit | 默认关闭；dashboard/FE 读写 `proxy_qps_limit`，topom 写 coordinator 并下发 online proxy，proxy reinit 时重放；超限返回 `ERR proxy qps limit exceeded` 且不访问后端 Redis | 只表示单个 proxy 进程内所有 session 共享的普通请求上限，不是全局分布式限流 |
 | 粒度 | 进程内 token bucket，默认 0 表示不限制 | 无 per-client、per-IP、per-user、per-command、per-DB、per-slot、per-key 或 per-backend group 粒度；token 状态不写 coordinator |
+| IP 访问控制 | 真实 TCP 对端的 IP/CIDR、白名单、拒绝、地址组和定时策略 | 只管新连接。现有连接与 Unix socket 不受影响 |
+| 命令管控 | 认证后按账号、来源、DB、命令、声明键等动态拒绝或观察 | 不放开静态禁用命令或 ACL，不按脚本内动态键判断 |
 | IP 连接保护 | 每 Proxy 的单 IP 在线数和建连速率，支持 CIDR 筛选、观察和灰度 | 只取 TCP 对端，NAT 后来源共享额度，不踢已有连接 |
 | 多维限流 | 在安全与限流的治理策略中按节点灰度，支持来源、用户、DB、读写、命令、Key、Slot、Group、输入、输出和请求大小，支持观察、定时、补发及回滚 | 每代理独立。输出采用最大 250 ms 的软限速，无法识别键时不匹配键条件 |
 | 例外 | `AUTH` 与 `QUIT` 不被限流阻断 | 普通客户端不能通过 Redis 协议 `CONFIG` 管理该能力 |
@@ -60,7 +62,7 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | 能力 | 支持 | 明确不支持或限制 |
 | --- | --- | --- |
 | session_auth guard | 默认关闭。按来源 IP 统计单密码或 Codis ACL 的错误 `AUTH`，达到阈值后暂时拒绝该 IP 的认证请求 | 锁定在单 proxy 上生效。已有认证身份可继续使用，ACL 模式下锁定期间的重新 `AUTH` 会被拒绝 |
-| 状态 | 进程内计数 | 不持久化到 coordinator、不跨 proxy 同步；不提供 dashboard 管理页、手动解锁 API、allowlist/denylist/CIDR 或 ACL username 维度 |
+| 状态 | 进程内计数，Dashboard 汇总，选配逐节点查看失败来源并[精确解锁](proxy_session_auth_bruteforce_zh.md) | 不持久化到 coordinator，不跨 Proxy 同步，不按 ACL username 计数。连接访问规则独立管理 |
 | 部署前提 | 同一 IP 下的客户端共享同一失败计数 | 不解析 Proxy Protocol 或 `X-Forwarded-For`；NAT、四层代理场景下多个真实客户端可能共用一个锁定维度 |
 
 ## 协议兼容

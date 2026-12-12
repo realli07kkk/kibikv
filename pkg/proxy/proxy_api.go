@@ -45,6 +45,8 @@ func newApiServer(p *Proxy) http.Handler {
 	r.Get("/proxy/slots", api.SlotsNoXAuth)
 
 	r.Get("/api/proxy/model", api.Model)
+	r.Get("/api/proxy/auth-guard/{xauth}", api.AuthGuard)
+	r.Put("/api/proxy/auth-guard/{xauth}", api.AuthGuard)
 	r.Get("/api/proxy/audit/{xauth}", api.Audit)
 	r.Put("/api/proxy/audit/{xauth}", api.Audit)
 	r.Get("/api/proxy/xping/{xauth}", api.XPing)

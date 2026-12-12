@@ -25,6 +25,8 @@ session_admin_kill_enabled = false
 session_auth_bruteforce_enabled = false
 session_auth_bruteforce_max_failures = 5
 session_auth_bruteforce_lock_duration = "60s"
+# 额外允许管理接口查看来源 IP 明细并按当前锁定编号手动解锁。
+session_auth_bruteforce_admin = false
 
 # Enable Codis-managed Valkey ACL for client sessions. Disabled by default.
 codis_acl_enabled = false
