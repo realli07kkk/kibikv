@@ -241,7 +241,7 @@ dashboard.component('slotsPage', {
                     {{$ctrl.activeMutation === 'rebalance-preview' ? '生成预览中…' : '自动 Rebalance'}}
                 </button>
             </page-header>
-            <balance-panel ng-if="$ctrl.balanceOpen" product="$ctrl.product"></balance-panel>
+            <balance-panel ng-if="$ctrl.balanceOpen" product="$ctrl.product" on-queued="$ctrl.refresh()"></balance-panel>
             <capacity-panel ng-if="$ctrl.capacityOpen" product="$ctrl.product"></capacity-panel>
 
             <loading-skeleton ng-if="$ctrl.initialLoading" variant="page"></loading-skeleton>

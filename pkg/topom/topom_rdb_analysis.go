@@ -90,6 +90,10 @@ type RDBAnalysisFlameNode struct {
 }
 
 type RDBAnalysisJob struct {
+	SnapshotAt  int64 `json:"snapshot_at,omitempty"`
+	SourceGroup int   `json:"source_group,omitempty"`
+	origin      rdbAnalysisRemoteFetchTarget
+	footprint   *rdbFootprint
 	Truncated   bool               `json:"truncated,omitempty"`
 	ID          string             `json:"id"`
 	CreatedAt   time.Time          `json:"created_at"`
@@ -141,6 +145,7 @@ func (j *RDBAnalysisJob) Snapshot() *RDBAnalysisJob {
 	x.path = ""
 	x.cleanup = false
 	x.reader = nil
+	x.footprint = nil
 	x.maxBytes = 0
 	return &x
 }
@@ -170,6 +175,9 @@ func (j *RDBAnalysisJob) updateSnapshot(snapshot *rdbAnalysisSnapshot) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.applyProgressLocked(snapshot)
+	j.SnapshotAt = snapshot.footprint.at
+	footprint := snapshot.footprint
+	j.footprint = &footprint
 	j.TypeSummary = snapshot.typeSummary()
 	j.DBSummary = snapshot.dbSummary()
 	j.TopBigKeys = snapshot.topBigKeys.export()
@@ -450,7 +458,7 @@ func (m *RDBAnalysisManager) startStreamingJob(source string, reader io.ReadClos
 	return m.startJobWithReader(source, "", reader, maxBytes, fileSize, false, options)
 }
 
-func (m *RDBAnalysisManager) startJobWithReader(source, path string, reader io.ReadCloser, maxBytes, fileSize int64, cleanup bool, options RDBAnalysisOptions) (*RDBAnalysisJob, error) {
+func (m *RDBAnalysisManager) startJobWithReader(source, path string, reader io.ReadCloser, maxBytes, fileSize int64, cleanup bool, options RDBAnalysisOptions, origins ...rdbAnalysisRemoteFetchTarget) (*RDBAnalysisJob, error) {
 	options = m.normalizeOptions(options)
 	cleanupOnError := func() {
 		if reader != nil {
@@ -495,6 +503,10 @@ func (m *RDBAnalysisManager) startJobWithReader(source, path string, reader io.R
 		cleanup:   cleanup,
 		reader:    reader,
 		maxBytes:  maxBytes,
+	}
+	if len(origins) != 0 {
+		job.origin = origins[0]
+		job.SourceGroup = job.origin.group
 	}
 	m.jobs[id] = job
 	m.pruneLocked()
@@ -655,7 +667,7 @@ func (m *RDBAnalysisManager) parseJob(ctx stdcontext.Context, job *RDBAnalysisJo
 	}
 	buffered := bufio.NewReaderSize(source, rdbAnalysisReadBufferSize)
 
-	decoder := parser.NewDecoder(buffered)
+	decoder := parser.NewDecoder(buffered).WithSpecialOpCode()
 	snapshot, err := newRDBAnalysisSnapshot(job.Options)
 	if err != nil {
 		return err
@@ -664,6 +676,13 @@ func (m *RDBAnalysisManager) parseJob(ctx stdcontext.Context, job *RDBAnalysisJo
 	err = decoder.Parse(func(object rdbmodel.RedisObject) bool {
 		if ctx.Err() != nil {
 			return false
+		}
+		switch o := object.(type) {
+		case *rdbmodel.AuxObject:
+			snapshot.footprint.aux(o.GetKey(), o.Value)
+			return true
+		case *rdbmodel.DBSizeObject, *rdbmodel.FunctionsObject:
+			return true
 		}
 		if snapshot.accept(object, now) {
 			snapshot.add(object, int64(decoder.GetReadCount()))
@@ -717,6 +736,7 @@ func (l *rdbAnalysisLimitReader) Read(p []byte) (int, error) {
 }
 
 type rdbAnalysisSnapshot struct {
+	footprint   rdbFootprint
 	truncated   bool
 	prefixBytes int
 	flameNodes  int
@@ -777,6 +797,7 @@ func (s *rdbAnalysisSnapshot) add(object rdbmodel.RedisObject, bytesRead int64) 
 	s.bytesRead = bytesRead
 	s.objectsRead++
 	s.totalSize += size
+	s.footprint.add(object.GetKey(), size)
 	s.dbSet[db] = true
 
 	typeStat := s.typeStats[typ]

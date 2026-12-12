@@ -74,6 +74,7 @@ type Topom struct {
 	trace          traceControl
 	traffic        trafficControl
 	balanceMu      sync.Mutex
+	balanceTickets map[string]*balanceTicket
 	serverLogMu    sync.Mutex
 	cacheRulesMu   sync.Mutex
 	cacheTicketKey [32]byte

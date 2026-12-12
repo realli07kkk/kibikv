@@ -50,6 +50,9 @@ func (b *rdbAnalysisRemoteFetchBody) Close() error {
 }
 
 type rdbAnalysisRemoteFetchTarget struct {
+	group      int
+	primary    bool
+	topology   string
 	serverAddr string
 }
 
@@ -70,10 +73,11 @@ func (s *Topom) verifyRDBAnalysisRemoteFetchServer(addr string) (rdbAnalysisRemo
 		return rdbAnalysisRemoteFetchTarget{}, err
 	}
 	ctx := snap.newContext()
-	if _, _, err := ctx.getGroupByServer(addr); err != nil {
+	group, index, err := ctx.getGroupByServer(addr)
+	if err != nil {
 		return rdbAnalysisRemoteFetchTarget{}, errors.Errorf("rdb analysis remote fetch server %s is not in current product", addr)
 	}
-	return rdbAnalysisRemoteFetchTarget{serverAddr: addr}, nil
+	return rdbAnalysisRemoteFetchTarget{serverAddr: addr, group: group.Id, primary: index == 0, topology: topologyDigest(snap)}, nil
 }
 
 func (s *Topom) startRDBAnalysisRemoteFetch(ctx stdcontext.Context, serverAddr string, options RDBAnalysisOptions) (*RDBAnalysisJob, error) {
@@ -194,7 +198,7 @@ func (m *RDBAnalysisManager) startRemoteFetch(ctx stdcontext.Context, target rdb
 	if size < 0 {
 		size = 0
 	}
-	job, err := m.startStreamingJob(file.source, file.body, size, m.maxUpload, options)
+	job, err := m.startJobWithReader(file.source, "", file.body, m.maxUpload, size, false, options, target)
 	if err != nil {
 		log.Warnf("rdb analysis remote fetch server-[%s] create job failed source=%s size=%d err=%s",
 			target.serverAddr, file.source, file.size, err)

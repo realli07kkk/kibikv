@@ -8,21 +8,25 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CodisLabs/codis/pkg/audit"
 	"github.com/CodisLabs/codis/pkg/balance"
 	"github.com/CodisLabs/codis/pkg/models"
 )
 
 type balancePreview struct {
-	Plan       *balance.Result `json:"plan,omitempty"`
-	Status     string          `json:"status"`
-	At         int64           `json:"at"`
-	Topology   string          `json:"topology"`
-	Capture    string          `json:"capture,omitempty"`
-	Seconds    float64         `json:"seconds,omitempty"`
-	Proxies    int             `json:"proxies"`
-	Responded  int             `json:"responded"`
-	Unassigned float64         `json:"unassigned_bps"`
-	HotKeySlot *int            `json:"hot_key_slot,omitempty"`
+	Evidence   []balanceEvidence `json:"evidence"`
+	Ticket     string            `json:"ticket,omitempty"`
+	Expires    int64             `json:"expires,omitempty"`
+	Plan       *balance.Result   `json:"plan,omitempty"`
+	Status     string            `json:"status"`
+	At         int64             `json:"at"`
+	Topology   string            `json:"topology"`
+	Capture    string            `json:"capture,omitempty"`
+	Seconds    float64           `json:"seconds,omitempty"`
+	Proxies    int               `json:"proxies"`
+	Responded  int               `json:"responded"`
+	Unassigned float64           `json:"unassigned_bps"`
+	HotKeySlot *int              `json:"hot_key_slot,omitempty"`
 }
 
 func parseBalance(q url.Values) (balance.Options, error) {
@@ -66,8 +70,12 @@ func parseBalance(q url.Values) (balance.Options, error) {
 	return o, o.Validate()
 }
 
-func planTraffic(snap *topoSnapshot, traffic *TrafficView, o balance.Options, now time.Time) (*balancePreview, error) {
+func usesTraffic(mode string) bool {
+	return mode == balance.QPS || mode == balance.Bandwidth || mode == balance.Composite
+}
+func planTraffic(snap *topoSnapshot, traffic *TrafficView, o balance.Options, now time.Time, data *balanceData) (*balancePreview, error) {
 	v := &balancePreview{At: now.Unix(), Topology: topologyDigest(snap), Status: "topology", Proxies: len(snap.proxy)}
+	v.Evidence = data.rows
 	ids := make([]int, 0, len(snap.group))
 	for _, g := range models.SortGroup(snap.group) {
 		if len(g.Servers) == 0 {
@@ -92,11 +100,15 @@ func planTraffic(snap *topoSnapshot, traffic *TrafficView, o balance.Options, no
 		}
 	}
 	for i, m := range snap.slots {
-		if m == nil || m.Id != i || m.Action.State != models.ActionNothing || m.GroupId == 0 {
+		if m == nil || m.Id != i || m.Action.State != models.ActionNothing || m.Action.Blocked != "" || m.GroupId == 0 {
 			return v, nil
 		}
 	}
-	if o.Mode != balance.Weighted {
+	if !data.complete && (o.Mode == balance.Capacity || o.Mode == balance.Composite) {
+		v.Status = "sizes_required"
+		return v, nil
+	}
+	if usesTraffic(o.Mode) {
 		v.Status = "incomplete"
 		if traffic == nil {
 			return v, nil
@@ -123,7 +135,10 @@ func planTraffic(snap *topoSnapshot, traffic *TrafficView, o balance.Options, no
 	var total float64
 	for i, m := range snap.slots {
 		x := balance.Slot{ID: i, From: m.GroupId, Load: balance.Load{Slots: 1}}
-		if o.Mode != balance.Weighted {
+		if data.complete {
+			x.Memory = data.bytes[i]
+		}
+		if usesTraffic(o.Mode) {
 			row := traffic.Slots[i]
 			if row.ID != i || row.Unstable || row.Group != m.GroupId {
 				return v, nil
@@ -145,7 +160,11 @@ func planTraffic(snap *topoSnapshot, traffic *TrafficView, o balance.Options, no
 		v.Status = "empty"
 		return v, nil
 	}
-	p, e := balance.Plan(o, ids, slots)
+	var limits map[int]balance.CapacityLimit
+	if data.complete {
+		limits = data.limits
+	}
+	p, e := balance.PlanWithCapacity(o, ids, slots, limits)
 	if e != nil {
 		return nil, e
 	}
@@ -171,23 +190,32 @@ func planTraffic(snap *topoSnapshot, traffic *TrafficView, o balance.Options, no
 	return v, nil
 }
 
-func (s *Topom) previewBalance(o balance.Options) (*balancePreview, error) {
+func (s *Topom) previewBalance(o balance.Options, user string) (*balancePreview, error) {
 	if !s.balanceMu.TryLock() {
 		return nil, fmt.Errorf("balance calculation in progress")
 	}
 	defer s.balanceMu.Unlock()
+	v, err := s.recomputeBalance(o)
+	if err == nil && v.Plan != nil && v.Plan.HasCapacity && len(v.Plan.Moves) > 0 {
+		s.issueBalanceTicket(v, user)
+	}
+	return v, err
+}
+
+func (s *Topom) recomputeBalance(o balance.Options) (*balancePreview, error) {
 	snap, e := s.readTopoSnapshot()
 	if e != nil {
 		return nil, e
 	}
 	var traffic *TrafficView
-	if o.Mode != balance.Weighted {
+	if usesTraffic(o.Mode) {
 		traffic, e = s.trafficReport(nil, 60, false)
 		if e != nil {
 			return nil, e
 		}
 	}
-	v, e := planTraffic(snap, traffic, o, time.Now())
+	now := time.Now()
+	v, e := planTraffic(snap, traffic, o, now, s.balanceSizes(snap, now))
 	if e != nil {
 		return nil, e
 	}
@@ -207,7 +235,7 @@ func (a *apiServer) BalancePreview(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, e)
 		return
 	}
-	v, e := a.topom.previewBalance(o)
+	v, e := a.topom.previewBalance(o, audit.Actor(r))
 	if e != nil {
 		a.writeError(w, e)
 		return

@@ -9,6 +9,8 @@ import (
 )
 
 const (
+	Capacity  = "capacity"
+	Composite = "composite"
 	QPS       = "qps"
 	Bandwidth = "bandwidth"
 	Weighted  = "weighted"
@@ -23,7 +25,7 @@ type Options struct {
 }
 
 func (o Options) Validate() error {
-	if !slices.Contains([]string{QPS, Bandwidth, Weighted}, o.Mode) || o.Limit < 1 || o.Limit > MaxMoves || len(o.Weights) > MaxGroups {
+	if !slices.Contains([]string{QPS, Bandwidth, Weighted, Capacity, Composite}, o.Mode) || o.Limit < 1 || o.Limit > MaxMoves || len(o.Weights) > MaxGroups {
 		return fmt.Errorf("invalid balance mode, move limit or group count")
 	}
 	for id, w := range o.Weights {
@@ -35,16 +37,19 @@ func (o Options) Validate() error {
 }
 
 type Load struct {
+	Memory    float64 `json:"memory_bytes,omitempty"`
 	Slots     int     `json:"slots"`
 	QPS       float64 `json:"qps"`
 	Bandwidth float64 `json:"bytes_per_second"`
 }
 
 func (a Load) plus(b Load, sign int) Load {
-	return Load{Slots: a.Slots + sign*b.Slots, QPS: max(0, a.QPS+float64(sign)*b.QPS), Bandwidth: max(0, a.Bandwidth+float64(sign)*b.Bandwidth)}
+	return Load{Memory: max(0, a.Memory+float64(sign)*b.Memory), Slots: a.Slots + sign*b.Slots, QPS: max(0, a.QPS+float64(sign)*b.QPS), Bandwidth: max(0, a.Bandwidth+float64(sign)*b.Bandwidth)}
 }
 func (a Load) value(mode string) float64 {
 	switch mode {
+	case Capacity:
+		return a.Memory
 	case QPS:
 		return a.QPS
 	case Bandwidth:
@@ -62,17 +67,24 @@ type Step struct {
 	Slot
 	To int `json:"to"`
 }
+type CapacityLimit struct{ Used, Limit float64 }
 type Group struct {
-	ID     int     `json:"id"`
-	Weight int     `json:"weight"`
-	Target float64 `json:"target"`
-	Before Load    `json:"before"`
-	After  Load    `json:"after"`
+	Limit    float64 `json:"capacity_bytes,omitempty"`
+	Incoming float64 `json:"incoming_bytes,omitempty"`
+	targets  [3]float64
+	ID       int     `json:"id"`
+	Weight   int     `json:"weight"`
+	Target   float64 `json:"target"`
+	Before   Load    `json:"before"`
+	After    Load    `json:"after"`
 }
 type Result struct {
 	Options
 	Groups       []Group `json:"groups"`
 	Moves        []Step  `json:"moves"`
+	HasCapacity  bool    `json:"has_capacity"`
+	Transfer     float64 `json:"transfer_bytes,omitempty"`
+	metrics      []measure
 	BeforePeak   float64 `json:"before_peak"`
 	AfterPeak    float64 `json:"after_peak"`
 	BeforeScore  float64 `json:"before_score"`
@@ -80,99 +92,166 @@ type Result struct {
 	DominantSlot *int    `json:"dominant_slot,omitempty"`
 }
 
-func (p *Result) score(g *Group, v Load) float64 {
-	delta := v.value(p.Mode) - g.Target
-	return delta * delta / g.Target
+type measure struct {
+	mode          string
+	total, weight float64
+}
+
+func (p *Result) score(g *Group, v Load) (score, peak float64) {
+	for i, m := range p.metrics {
+		val := v.value(m.mode)
+		delta := val - g.targets[i]
+		score += delta * delta / g.targets[i] / m.total
+		peak = max(peak, val/g.targets[i])
+	}
+	return score / float64(len(p.metrics)), peak
 }
 
 func Plan(o Options, ids []int, slots []Slot) (*Result, error) {
+	return PlanWithCapacity(o, ids, slots, nil)
+}
+
+func PlanWithCapacity(o Options, ids []int, slots []Slot, limits map[int]CapacityLimit) (*Result, error) {
 	if e := o.Validate(); e != nil {
 		return nil, e
 	}
 	if len(ids) < 2 || len(ids) > MaxGroups || len(slots) > 1024 {
 		return nil, fmt.Errorf("expected 2-256 groups and at most 1024 slots")
 	}
+	if (o.Mode == Capacity || o.Mode == Composite) && limits == nil {
+		return nil, fmt.Errorf("missing per-slot memory evidence")
+	}
 	ids = slices.Sorted(slices.Values(ids))
 	slots = slices.SortedFunc(slices.Values(slots), func(a, b Slot) int { return cmp.Compare(a.ID, b.ID) })
 	index := make(map[int]int, len(ids))
-	p := &Result{Options: o, Moves: []Step{}}
-	sum := 0
+	p := &Result{Options: o, Moves: []Step{}, HasCapacity: limits != nil}
+	modes := []string{o.Mode}
+	if o.Mode == Composite {
+		modes = []string{Capacity, QPS, Bandwidth}
+	}
+	for _, m := range modes {
+		p.metrics = append(p.metrics, measure{mode: m})
+	}
 	for i, id := range ids {
 		if id < 1 || i > 0 && ids[i-1] == id {
 			return nil, fmt.Errorf("duplicate or invalid group")
 		}
 		index[id] = i
-		w := max(1, o.Weights[id])
-		sum += w
-		p.Groups = append(p.Groups, Group{ID: id, Weight: w})
+		g := Group{ID: id, Weight: max(1, o.Weights[id])}
+		if limits != nil {
+			x, ok := limits[id]
+			if !ok || !(x.Used >= 0 && x.Used <= 1e20 && x.Limit > 0 && x.Limit <= 1e20) {
+				return nil, fmt.Errorf("invalid capacity")
+			}
+			g.Limit = x.Limit
+		}
+		p.Groups = append(p.Groups, g)
 	}
 	for id := range o.Weights {
 		if _, ok := index[id]; !ok {
 			return nil, fmt.Errorf("unknown weight group")
 		}
 	}
-	var total, largest float64
-	var hot int
 	for i := range slots {
 		s := &slots[i]
 		s.Slots = 1
 		idx, ok := index[s.From]
-		if !ok || s.ID < 0 || s.ID >= 1024 || i > 0 && slots[i-1].ID == s.ID || !(s.QPS >= 0 && s.QPS <= 1e20 && s.Bandwidth >= 0 && s.Bandwidth <= 1e20) {
+		if !ok || s.ID < 0 || s.ID >= 1024 || i > 0 && slots[i-1].ID == s.ID || !(s.QPS >= 0 && s.QPS <= 1e20 && s.Bandwidth >= 0 && s.Bandwidth <= 1e20 && s.Memory >= 0 && s.Memory <= 1e20) {
 			return nil, fmt.Errorf("invalid slot load or owner")
 		}
 		g := &p.Groups[idx]
 		g.Before = g.Before.plus(s.Load, 1)
-		cost := s.value(o.Mode)
-		total += cost
-		if cost > largest {
-			hot = s.ID
-			largest = cost
-		}
 	}
-	if total == 0 {
-		return nil, fmt.Errorf("no load for selected mode")
-	}
-	var maxTarget float64
 	for i := range p.Groups {
 		g := &p.Groups[i]
+		if limits != nil {
+			used := limits[g.ID].Used
+			if g.Before.Memory > used+max(1, used*1e-9) {
+				return nil, fmt.Errorf("slot estimates exceed used memory")
+			}
+			g.Before.Memory = used
+		}
 		g.After = g.Before
-		g.Target = total * float64(g.Weight) / float64(sum)
-		maxTarget = max(maxTarget, g.Target)
-		p.BeforeScore += p.score(g, g.Before) / total
-		p.BeforePeak = max(p.BeforePeak, g.Before.value(o.Mode)/g.Target)
+		for j := range p.metrics {
+			m := &p.metrics[j]
+			w := float64(g.Weight)
+			if m.mode == Capacity {
+				w *= g.Limit
+			}
+			g.targets[j] = w
+			m.weight += w
+			m.total += g.Before.value(m.mode)
+		}
 	}
-	if largest > maxTarget {
-		p.DominantSlot = &hot
+	for _, m := range p.metrics {
+		if m.total <= 0 {
+			return nil, fmt.Errorf("no load for selected mode")
+		}
+	}
+	var maxTarget [3]float64
+	for i := range p.Groups {
+		g := &p.Groups[i]
+		for j, m := range p.metrics {
+			g.targets[j] = m.total * g.targets[j] / m.weight
+			maxTarget[j] = max(maxTarget[j], g.targets[j])
+		}
+		g.Target = g.targets[0]
+		score, peak := p.score(g, g.Before)
+		p.BeforeScore += score
+		p.BeforePeak = max(p.BeforePeak, peak)
+	}
+	largest := 1.0
+	for _, s := range slots {
+		for j, m := range p.metrics {
+			if n := s.value(m.mode) / maxTarget[j]; n > largest {
+				hot := s.ID
+				p.DominantSlot = &hot
+				largest = n
+			}
+		}
 	}
 	var moved [1024]bool
-	// 每轮选择最能降低加权平方偏差的单槽移动，目标峰值不可增加。
-	// 槽号和目标组升序遍历，收益相同优先保留第一项。
+	// 每轮选择最能降低加权平方偏差的单槽移动。槽号和目标组升序遍历，同分保留第一项。
+	prev := make([]float64, len(ids))
+	peaks := make([]float64, len(ids))
 	for len(p.Moves) < o.Limit {
-		best := 1e-12 * total
+		for i := range p.Groups {
+			g := &p.Groups[i]
+			prev[i], peaks[i] = p.score(g, g.After)
+		}
+		best := 1e-12
 		var step Step
 		for _, s := range slots {
-			if moved[s.ID] || s.value(o.Mode) <= 0 {
+			if moved[s.ID] || o.Mode != Composite && s.value(o.Mode) <= 0 || p.HasCapacity && s.Memory <= 0 {
 				continue
 			}
-			from := &p.Groups[index[s.From]]
+			k := index[s.From]
+			from := &p.Groups[k]
 			if from.After.Slots <= 1 {
 				continue
 			}
-			debit := from.After.plus(s.Load, -1)
-			improvement := p.score(from, from.After) - p.score(from, debit)
+			debit, _ := p.score(from, from.After.plus(s.Load, -1))
+			improvement := prev[k] - debit
 			if improvement <= 0 {
 				continue
+			}
+			if o.Mode == Composite {
+				improvement -= 0.05 * s.Memory / p.metrics[0].total
 			}
 			for j := range p.Groups {
 				to := &p.Groups[j]
 				if to.ID == s.From {
 					continue
 				}
-				credit := to.After.plus(s.Load, 1)
-				if credit.value(o.Mode)/to.Target > max(from.After.value(o.Mode)/from.Target, to.After.value(o.Mode)/to.Target)+1e-12 {
+				// 不预支出向迁移将释放的内存。按入向数据 1.2 倍预留，峰值限制为容量上限的 85%。
+				if p.HasCapacity && to.Before.Memory+1.2*(to.Incoming+s.Memory) > 0.85*to.Limit {
 					continue
 				}
-				gain := improvement + p.score(to, to.After) - p.score(to, credit)
+				credit, peak := p.score(to, to.After.plus(s.Load, 1))
+				if peak > max(peaks[k], peaks[j])+1e-12 {
+					continue
+				}
+				gain := improvement + prev[j] - credit
 				if gain > best {
 					best = gain
 					step = Step{Slot: s, To: to.ID}
@@ -184,14 +263,17 @@ func Plan(o Options, ids []int, slots []Slot) (*Result, error) {
 		}
 		moved[step.ID] = true
 		p.Moves = append(p.Moves, step)
+		p.Transfer += step.Memory
 		from, to := &p.Groups[index[step.From]], &p.Groups[index[step.To]]
 		from.After = from.After.plus(step.Load, -1)
 		to.After = to.After.plus(step.Load, 1)
+		to.Incoming += step.Memory
 	}
 	for i := range p.Groups {
 		g := &p.Groups[i]
-		p.AfterScore += p.score(g, g.After) / total
-		p.AfterPeak = max(p.AfterPeak, g.After.value(o.Mode)/g.Target)
+		score, peak := p.score(g, g.After)
+		p.AfterScore += score
+		p.AfterPeak = max(p.AfterPeak, peak)
 	}
 	if math.IsNaN(p.AfterScore) || p.AfterScore > p.BeforeScore+1e-9 || p.AfterPeak > p.BeforePeak+1e-9 {
 		return nil, fmt.Errorf("plan did not improve load")

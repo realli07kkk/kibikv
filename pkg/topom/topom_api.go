@@ -142,6 +142,7 @@ func newApiServer(t *Topom) http.Handler {
 	r.Put("/api/topom/slots/action/disabled/{xauth}/{value}", api.SetSlotActionDisabled)
 	r.Put("/api/topom/slots/assign/{xauth}", api.SlotsAssignGroup)
 	r.Put("/api/topom/slots/assign/{xauth}/offline", api.SlotsAssignOffline)
+	r.Put("/api/topom/slots/smart-balance/{xauth}", api.BalanceExecute)
 	r.Put("/api/topom/slots/rebalance/{xauth}/{confirm}", api.SlotsRebalance)
 
 	r.Put("/api/topom/sentinels/add/{xauth}/{addr}", api.AddSentinel)

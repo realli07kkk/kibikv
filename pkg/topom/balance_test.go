@@ -32,13 +32,13 @@ func TestBalanceCoverage(t *testing.T) {
 	now := time.Now()
 	snap, traffic := balanceFixture(now)
 	o := balance.Options{Mode: balance.QPS, Limit: 2}
-	p, e := planTraffic(snap, traffic, o, now)
+	p, e := planTraffic(snap, traffic, o, now, new(balanceData))
 	if e != nil || p.Plan == nil || len(p.Plan.Moves) != 2 || p.Plan.Groups[0].Before.QPS != 5 || p.Plan.Groups[0].After.QPS != 3 || p.Unassigned != 5 {
 		t.Fatal(p, e)
 	}
 	traffic.Slots[0].Reads = 1000
 	traffic.Keys = []HotKeyView{{TrafficKey: proxy.TrafficKey{Slot: 0, TrafficCount: proxy.TrafficCount{Reads: 55}}}}
-	if v, e := planTraffic(snap, traffic, o, now); e != nil || v.HotKeySlot == nil || *v.HotKeySlot != 0 {
+	if v, e := planTraffic(snap, traffic, o, now, new(balanceData)); e != nil || v.HotKeySlot == nil || *v.HotKeySlot != 0 {
 		t.Fatal(v, e)
 	}
 	for _, alter := range []func(*TrafficView){
@@ -47,12 +47,12 @@ func TestBalanceCoverage(t *testing.T) {
 	} {
 		v := *traffic
 		alter(&v)
-		if p, e := planTraffic(snap, &v, o, now); e != nil || p.Plan != nil {
+		if p, e := planTraffic(snap, &v, o, now, new(balanceData)); e != nil || p.Plan != nil {
 			t.Fatal("unsafe preview", p, e)
 		}
 	}
 	snap.group[2].PitrJobID = "test"
-	if v, e := planTraffic(snap, traffic, o, now); e != nil || v.Status != "topology" {
+	if v, e := planTraffic(snap, traffic, o, now, new(balanceData)); e != nil || v.Status != "topology" {
 		t.Fatal(v, e)
 	}
 }

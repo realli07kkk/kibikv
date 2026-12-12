@@ -1123,3 +1123,21 @@ test('智能均衡核对权重、流量和不可拆热点，参数变化清除�
   await expect(p.getByRole('table',{name:'预计负载变动'})).toContainText('513 → 512');
   await expect(p).not.toContainText('未归属流量');
 });
+
+test('容量均衡有可靠依据才出现提交按钮，逐槽确认后入队',async({page})=>{
+  await page.goto(mock+'slots');
+  await page.getByRole('button',{name:'智能均衡',exact:true}).click();
+  const p=page.locator('balance-panel');
+  await p.getByText('计算建议').click();
+  await expect(p).toContainText('仅提供建议');
+  await expect(p.getByText('核对并提交迁槽')).toHaveCount(0);
+  await p.getByLabel('均衡依据').selectOption('capacity');
+  await p.getByText('计算建议').click();
+  await expect(p.getByRole('table',{name:'槽容量依据'})).toContainText('通过');
+  await p.getByText('核对并提交迁槽').click();
+  const d=page.getByRole('alertdialog');
+  await expect(d).toContainText('Slot 21');
+  await d.getByText('确认提交迁槽').click();
+  await expect(p).toContainText('已提交 1 个槽');
+  await expect(p.getByText('核对并提交迁槽')).toHaveCount(0);
+});
