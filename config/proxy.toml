@@ -21,6 +21,9 @@ client_extensions_enabled = false
 client_kill_enabled = false
 session_admin_kill_enabled = false
 
+# 使用稳定主库的 SLOTSSCAN 逐槽遍历当前 DB，游标在本进程内有效。
+global_scan_enabled = false
+
 # Enable IP-based brute-force protection for session AUTH. Disabled by default.
 session_auth_bruteforce_enabled = false
 session_auth_bruteforce_max_failures = 5

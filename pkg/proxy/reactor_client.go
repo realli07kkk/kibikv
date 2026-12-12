@@ -22,7 +22,7 @@ var reactorSlowOps = map[string]struct{}{
 	"SELECT": {}, "PING": {}, "INFO": {}, "CLIENT": {}, "CLUSTER": {},
 	"QUIT": {}, "AUTH": {}, "ACL": {},
 	"MGET": {}, "MSET": {}, "DEL": {}, "UNLINK": {}, "EXISTS": {},
-	"SLOTSINFO": {}, "SLOTSSCAN": {}, "SLOTSMAPPING": {},
+	"SCAN": {}, "SLOTSINFO": {}, "SLOTSSCAN": {}, "SLOTSMAPPING": {},
 }
 
 // readClient drains one socket read into the client's input buffer and then

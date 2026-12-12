@@ -20,6 +20,8 @@ import (
 const MaxSlotNum = models.MaxSlotNum
 
 type Router struct {
+	scans         scanCursors
+	globalActive  atomic.Int32
 	parameters    atomic.Pointer[runtimeParameters]
 	reactorActive atomic.Bool
 	sessions      sessionMonitor

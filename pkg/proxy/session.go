@@ -426,6 +426,8 @@ func (r *Request) localReplyBytes() int {
 		return len(r.slotsMapping.rawBytes)
 	}
 	switch r.OpStr {
+	case "SCAN":
+		return int(mirrorRespSize(r.Resp))
 	case "CLIENT", "CLUSTER", "ACL":
 		if r.Resp != nil && r.Resp.IsBulkBytes() {
 			return cap(r.Resp.Value)
@@ -750,7 +752,10 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 		return fmt.Errorf("command '%s' is not allowed", opstr)
 	}
 	if flag.IsNotAllowed() {
-		return fmt.Errorf("command '%s' is not allowed", opstr)
+		if !d.optionalCommand(opstr) {
+			return fmt.Errorf("command '%s' is not allowed", opstr)
+		}
+		r.OpFlag &^= FlagNotAllow
 	}
 
 	switch opstr {
@@ -856,6 +861,9 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 		return s.handleRequestExists(r, d)
 	case "SLOTSINFO":
 		return s.handleRequestSlotsInfo(r, d)
+	case "SCAN":
+		r.Resp = d.globalScan(r)
+		return nil
 	case "SLOTSSCAN":
 		return s.handleRequestSlotsScan(r, d)
 	case "SLOTSMAPPING":
@@ -888,7 +896,7 @@ var rawExcludedOps = map[string]struct{}{
 	"SELECT": {}, "PING": {}, "INFO": {}, "CLIENT": {}, "CLUSTER": {},
 	"QUIT": {}, "AUTH": {}, "ACL": {},
 	"MGET": {}, "MSET": {}, "DEL": {}, "UNLINK": {}, "EXISTS": {},
-	"SLOTSINFO": {}, "SLOTSSCAN": {}, "SLOTSMAPPING": {},
+	"SCAN": {}, "SLOTSINFO": {}, "SLOTSSCAN": {}, "SLOTSMAPPING": {},
 }
 
 // rawFrameInfo decides whether the scanned frame may skip the AST. It returns

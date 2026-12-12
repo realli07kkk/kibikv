@@ -59,6 +59,9 @@ client_extensions_enabled = false
 client_kill_enabled = false
 session_admin_kill_enabled = false
 
+# 使用稳定主库的 SLOTSSCAN 逐槽遍历当前 DB，游标在本进程内有效。
+global_scan_enabled = false
+
 # Enable IP-based brute-force protection for session AUTH. Disabled by default.
 session_auth_bruteforce_enabled = false
 session_auth_bruteforce_max_failures = 5
@@ -304,6 +307,8 @@ type Config struct {
 	ClientExtensionsEnabled bool   `toml:"client_extensions_enabled" json:"client_extensions_enabled"`
 	ClientKillEnabled       bool   `toml:"client_kill_enabled" json:"client_kill_enabled"`
 	SessionAdminKillEnabled bool   `toml:"session_admin_kill_enabled" json:"session_admin_kill_enabled"`
+
+	GlobalScanEnabled bool `toml:"global_scan_enabled" json:"global_scan_enabled"`
 
 	SessionAuthBruteforceAdmin        bool              `toml:"session_auth_bruteforce_admin" json:"session_auth_bruteforce_admin"`
 	SessionAuthBruteforceEnabled      bool              `toml:"session_auth_bruteforce_enabled" json:"session_auth_bruteforce_enabled"`

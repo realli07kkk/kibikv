@@ -1,0 +1,147 @@
+package topom
+
+import (
+	"fmt"
+	"net"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/CodisLabs/codis/pkg/models"
+	"github.com/CodisLabs/codis/pkg/proxy"
+	"github.com/CodisLabs/codis/pkg/proxy/redis"
+)
+
+// 使用两个回环实例和真实 Proxy。仅使用本测试创建的实例和临时空目录。
+func compatibilityProxy(t *testing.T, configure func(*proxy.Config)) (*proxy.Proxy, []*migrationRedis) {
+	t.Helper()
+	bin := migrationServerBinary(t)
+	nodes := []*migrationRedis{startMigrationRedis(t, bin, "--codis-enabled", "yes"), startMigrationRedis(t, bin, "--codis-enabled", "yes")}
+	cfg := proxy.NewDefaultConfig()
+	cfg.AdminAddr, cfg.ProxyAddr = "127.0.0.1:0", "127.0.0.1:0"
+	cfg.BackendNumberDatabases = 2
+	cfg.ProxyHeapPlaceholder, cfg.ProxyMaxOffheapBytes = 0, 0
+	cfg.ProxyRawPassthrough = true
+	configure(cfg)
+	p, e := proxy.New(cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { p.Close() })
+	slots := make([]*models.Slot, models.MaxSlotNum)
+	for i := range slots {
+		shard := i % len(nodes)
+		slots[i] = &models.Slot{Id: i, BackendAddr: nodes[shard].addr, BackendAddrGroupId: shard + 1}
+	}
+	if e = p.FillSlots(slots); e != nil {
+		t.Fatal(e)
+	}
+	if e = p.Start(); e != nil {
+		t.Fatal(e)
+	}
+	return p, nodes
+}
+
+type compatibilityClient struct {
+	net.Conn
+	t   *testing.T
+	enc *redis.Encoder
+	dec *redis.Decoder
+}
+
+func dialCompatibility(t *testing.T, p *proxy.Proxy) *compatibilityClient {
+	t.Helper()
+	c, e := net.DialTimeout("tcp", p.Model().ProxyAddr, time.Second)
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { c.Close() })
+	return &compatibilityClient{c, t, redis.NewEncoder(c), redis.NewDecoder(c)}
+}
+func (c *compatibilityClient) send(a ...string) {
+	c.t.Helper()
+	m := make([]*redis.Resp, len(a))
+	for i, k := range a {
+		m[i] = redis.NewBulkBytes([]byte(k))
+	}
+	c.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	if e := c.enc.EncodeMultiBulk(m, true); e != nil {
+		c.t.Fatal(e)
+	}
+}
+func (c *compatibilityClient) recv() *redis.Resp {
+	c.t.Helper()
+	c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	v, e := c.dec.Decode()
+	if e != nil {
+		c.t.Fatal(e)
+	}
+	return v
+}
+func (c *compatibilityClient) do(a ...string) *redis.Resp {
+	c.t.Helper()
+	c.send(a...)
+	v := c.recv()
+	if v.IsError() {
+		c.t.Fatalf("%q: %s", a, v.Value)
+	}
+	return v
+}
+
+func TestGlobalScanValkey(t *testing.T) {
+	p, nodes := compatibilityProxy(t, func(c *proxy.Config) { c.GlobalScanEnabled = true })
+	c := dialCompatibility(t, p)
+	c.do("SET", "row:other-db", "no")
+	c.do("SELECT", "1")
+	var want []string
+	for i := range 180 {
+		k := fmt.Sprintf("row:%03d\x00\xff", i)
+		if i < 100 {
+			k += "{same}"
+		}
+		want = append(want, k)
+		c.do("SET", k, "v")
+	}
+	c.do("LPUSH", "row:list", "ignored")
+	c.do("SET", "ignored", "v")
+	cursor := "0"
+	var keys []string
+	pages := 0
+	for {
+		v := c.do("SCAN", cursor, "MATCH", "row:*", "TYPE", "STRING", "COUNT", "7")
+		if !v.IsArray() || len(v.Array) != 2 || !v.Array[0].IsBulkBytes() || !v.Array[1].IsArray() {
+			t.Fatal(v)
+		}
+		cursor = string(v.Array[0].Value)
+		for _, x := range v.Array[1].Array {
+			keys = append(keys, string(x.Value))
+		}
+		pages++
+		if cursor == "0" {
+			break
+		}
+		if pages > 1024 {
+			t.Fatal("scan did not terminate")
+		}
+		if pages == 2 {
+			c.Close()
+			c = dialCompatibility(t, p)
+			c.send("SCAN", cursor, "MATCH", "row:*", "TYPE", "string")
+			if !c.recv().IsError() {
+				t.Fatal("cursor crossed DB")
+			}
+			c.do("SELECT", "1")
+		}
+	}
+	slices.Sort(want)
+	slices.Sort(keys)
+	if !slices.Equal(slices.Compact(keys), want) {
+		t.Fatalf("got %d keys after %d pages, want %d", len(keys), pages, len(want))
+	}
+	for _, node := range nodes {
+		node.do("SELECT", "1")
+		if node.do("DBSIZE").(int64) == 0 {
+			t.Fatal("shard had no data")
+		}
+	}
+}

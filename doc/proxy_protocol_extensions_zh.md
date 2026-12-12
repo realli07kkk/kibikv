@@ -59,6 +59,20 @@ Codis Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查�
 - `SLOTSMAPPING` 返回全部 1,024 个 slot，`SLOTSMAPPING <slot>` 只返回指定 slot。并发全量查询共享同一拓扑版本的重建结果。已受理的查询保留自己的快照，后续拓扑更新不会改变该次回复。启用 ACL 时两种形式都需要 `CLUSTER SLOTS` 权限。
 - `PING <backend-addr> [message]`、`INFO <backend-addr> [section ...]` 和 `SLOTSINFO <backend-addr>` 只接受路由表中已知的地址。Proxy 移除地址参数后，将命令排入指定后端及当前 DB 的连接队列。首次请求会等待建连。队列满时不占用全局路由锁，期间若后端连接关闭，请求可收到连接重置错误。
 
+## 全局 SCAN
+
+在需要遍历整个逻辑 DB 的入口上开启 `global_scan_enabled = true`，默认关闭。要求全部 1024 个槽已分配且非迁移状态，后端支持 Codis 模式的 `SLOTSSCAN`。保持使用同一 Proxy。回退时关掉配置、重启该 Proxy 并丢弃旧游标。
+
+```text
+SCAN 0 MATCH order:* COUNT 200 TYPE string
+```
+
+- 返回 `[下一游标, [键...]]`，下一游标为十进制字符串。逐槽访问当前 DB 主库。COUNT 是提示，默认 10，最多按 1000 执行，每次最多访问 16 个槽。**空页也要继续**，只有返回游标 `0` 才表示结束。支持二进制键，MATCH 以字节匹配 `*`、`?`、字符组、范围、取反和转义，模式最多 1024 字节。TYPE 按后端的类型名过滤。
+- 可在原 Proxy 进程重新连接并重试相同游标。保持 DB、账号、ACL 版本、MATCH 和 TYPE 一致，可调整 COUNT。每个游标有效 5 分钟，每进程保留最近 16384 个位置，淘汰、过期、重启或换 Proxy 后从 0 重扫。游标不含键名。迁槽、加锁、主库切换、重新下发路由时可能收到 TRYAGAIN，应等待稳定后重新开始。
+- 使用统一 ACL 时，在读取的主库校验原始 SCAN 权限，并以业务身份执行 SLOTSSCAN 和逐键 TYPE。权限不足或任一后端失败时整页报错，禁止依据部分结果推断完成。授权前需评估是否应允许账号枚举键名。
+- 每页最多检查 2048 个后端返回键和 4 MiB 键名，另有通配符工作量上限。过大时降低 COUNT 或简化 MATCH。每个 Proxy 最多 16 个并发全局查询。键长度上限在后端回复解码后检查，超大单键可能需要专门处理。
+- 结果不具有快照隔离。重试、并发写入、过期和后端字典扩容可能出现重复键或变动。调用方需按原始键去重，破坏性操作前另行核对内容和归属。
+
 ## CLUSTER NODES
 
 `CLUSTER NODES` 是可选的伪集群视图，供只依赖该命令做启动发现的 cluster-mode SDK 使用。清单里的每个节点都是等价的 Codis Proxy，返回的 slot 归属只是让 SDK 选择连接，不代表真实数据所有权；实现集中在 `pkg/proxy/cluster_nodes.go` 的 `clusterNodesProvider`。

@@ -15,7 +15,7 @@ Codis Proxy returns a Redis error for rejected commands. With the default
 |                  | RANDOMKEY        |
 |                  | RENAME           |
 |                  | RENAMENX         |
-|                  | SCAN             |
+|                  | SCAN (unless global_scan_enabled) |
 |                  |                  |
 |   Strings        | BITOP            |
 |                  | MSETEX (multi-key atomic write not enabled) |
@@ -97,6 +97,8 @@ Codis Proxy returns a Redis error for rejected commands. With the default
 |                  | SLOTSRESTORE-ASYNC-ACK |
 
 ## Supported extensions
+
+`global_scan_enabled` opts into `SCAN cursor [MATCH pattern] [COUNT n] [TYPE type]` across stable primary slots. Keep the same proxy process, account, DB and filters. Continue through empty pages until the cursor returns to 0. Reconnects to that process can reuse an unexpired cursor. Restart from 0 after topology changes or cursor expiry and tolerate duplicates.
 
 `SLOTSINFO <backend-addr>` queries slot key counts on the specified backend.
 `SLOTSMAPPING` reports the proxy's current slot routing table.
