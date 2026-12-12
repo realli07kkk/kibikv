@@ -18,7 +18,7 @@ const (
 var nameRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$`)
 var metricRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,95}$`)
 var scopes = []string{"cluster", "proxy", "server", "group", "slot", "command", "rule", "error", "migration"}
-var events = []string{"offline", "recovered", "primary", "restart", "replication", "acl", "qps_limit", "policy", "slot_queue", "migration", "cache", "disconnect", "diagnostics", "auth_unlock", "task_result", "task_failed", "smart_balance", "migration_pace"}
+var events = []string{"offline", "recovered", "primary", "restart", "replication", "acl", "qps_limit", "policy", "slot_queue", "migration", "cache", "disconnect", "diagnostics", "auth_unlock", "task_result", "task_failed", "smart_balance", "migration_pace", "backup_failed", "backup_done"}
 
 type Rule struct {
 	ID        string   `json:"id"`
@@ -51,6 +51,10 @@ func templates() []Rule {
 		{ID: "audit-queue", Severity: "warning", Scope: "proxy", Metric: "audit_queue_percent", Op: "ge", Threshold: 80, For: 30, Repeat: 600},
 		{ID: "task-failed", Severity: "warning", Event: "task_failed"},
 		{ID: "task-finished", Severity: "info", Event: "task_result"},
+		{ID: "backup-missing", Severity: "critical", Scope: "cluster", Metric: "backup_missing", Op: "gt", For: 60, Repeat: 1800},
+		{ID: "backup-stale", Severity: "warning", Scope: "cluster", Metric: "backup_stale", Op: "gt", For: 60, Repeat: 1800},
+		{ID: "backup-unavailable", Severity: "critical", Scope: "cluster", Metric: "backup_unavailable", Op: "gt", For: 60, Repeat: 1800},
+		{ID: "backup-failed", Severity: "critical", Event: "backup_failed"},
 	}
 }
 func (r Rule) matches(v float64) bool {

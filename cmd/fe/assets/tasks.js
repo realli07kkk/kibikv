@@ -74,7 +74,7 @@ dashboard.component('tasksPage',{
         const c=this, path='/api/topom/tasks/{xauth}';
         let epoch=0;
         c.kinds={health:'健康诊断','rebalance-preview':'均衡预览','proxy-probe':'Proxy 批量探测','policy-sync':'配置补发'};
-        c.sources={rdb:'RDB 分析',migration:'数据迁移',pitr:'PITR',slots:'Slot 迁移',rebalance:'均衡提交'};
+        c.sources={backup:'备份归档',rdb:'RDB 分析',migration:'数据迁移',pitr:'PITR',slots:'Slot 迁移',rebalance:'均衡提交'};
         c.states={queued:'已排队',running:'运行中',canceling:'正在取消',canceled:'已取消',failed:'失败',succeeded:'成功',review:'待核对',closed:'已归档'};
         c.actions={queued:['cancel','取消任务'],running:['cancel','取消任务'],failed:['retry','重试'],review:['ack','已核对并归档']};
         c.selected=t=>c.show===t.id;

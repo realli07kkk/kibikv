@@ -34,9 +34,11 @@ dashboard.component('analysisPage', {
             </page-header>
             <div class="tabs" role="group" aria-label="RDB 分析范围">
                 <button class="tab-button" ng-class="{active:!$ctrl.combined}" ng-click="$ctrl.combined=false">单文件分析</button>
-                <button class="tab-button" ng-class="{active:$ctrl.combined}" ng-click="$ctrl.combined=true">多 Group 联合分析</button>
+                <button class="tab-button" ng-class="{active:$ctrl.combined===true}" ng-click="$ctrl.combined=true">多 Group 联合分析</button>
+                <button class="tab-button" ng-class="{active:$ctrl.combined==='backup'}" ng-click="$ctrl.combined='backup'">备份归档</button>
             </div>
-            <rdb-report ng-if="$ctrl.combined" product="$ctrl.product"></rdb-report>
+            <rdb-report ng-if="$ctrl.combined===true" product="$ctrl.product"></rdb-report>
+            <backup-sets ng-if="$ctrl.combined==='backup'" product="$ctrl.product"></backup-sets>
             <div ng-show="!$ctrl.combined">
 
             <div class="inline-alert inline-alert--error" ng-if="$ctrl.operationError" role="alert">

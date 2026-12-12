@@ -72,6 +72,17 @@ func (s *Topom) taskObservations(now int64) []ops.Observation {
 			rows = append(rows, row)
 		}
 	}
+	if m := s.backups.Load(); m != nil {
+		for _, v := range m.View(now).Sets {
+			n := v.Collected
+			count := v.Groups
+			if v.S3 {
+				n += v.Uploaded
+				count *= 2
+			}
+			rows = append(rows, ops.Observation{Kind: "backup", ID: v.ID, State: v.State, Created: v.Created, Updated: v.Updated, Progress: 100 * n / max(1, count), Terminal: v.State != "running", Detail: fmt.Sprintf("已采集 %d / %d 组，上传 %d 组", v.Collected, v.Groups, v.Uploaded)})
+		}
+	}
 	if m := s.rdbAnalysis; m != nil {
 		m.mu.Lock()
 		jobs := slices.Collect(maps.Values(m.jobs))

@@ -1,0 +1,70 @@
+# 已有 RDB 归档与 S3 上传
+
+「RDB 数据分析 → 备份归档」按 Group 收集已有文件，保存采集时的主副本和槽归属，检查文件，按需上传到 S3 兼容的对象存储。默认关闭。由持有产品锁的 Dashboard 执行。不会生成新 RDB、修改引擎、执行在线恢复或切换流量。
+
+## 选择来源
+
+仅修改 Dashboard 侧的配置。下例从已提供的目录采集，每 24 小时执行一次，备份目录建议使用独立受控的持久卷。
+
+```toml
+backup_enabled = true
+backup_directory = "/var/lib/codis/backups"
+backup_source_directory = "/srv/rdb"
+backup_interval = "24h"
+backup_stale_after = "36h"
+backup_retention_days = 7
+backup_max_file_bytes = "64gb"
+backup_max_bytes = "512gb"
+backup_s3_config_file = "/etc/codis/backup-s3.json"
+backup_allow_legacy_download = false
+```
+
+- 目录模式只读取指定目录的 `<Group ID>/dump.rdb`，如 `/srv/rdb/1/dump.rdb`。组目录和文件都不接受符号链接。请让上游通过同目录原子替换发布完整的文件。文件与组的对应关系由运维方保证，采集时的主节点记录不代表目录文件一定来自该节点。
+- 将 `backup_source_directory` 留空可复用已经启用的[远程导出入口](rdb_analysis_zh.md)。Dashboard 须已配置 `rdb_analysis_remote_fetch_enabled` 和密钥。只请求拓扑内确认的主节点，共享拉取并发上限和 HTTP 超时。归档使用独立文件大小上限。原始导出链路使用 HTTP，需要隔离的可信网络。
+- `backup_interval` 为 0 时仅手工执行。配置非零间隔时最少 5 分钟，启动后每 15 秒检查，首次调度即运行，之后从上一次定时任务创建时计时。手工操作不重置周期。单集群最多一个操作，忙时推迟到空闲，不积压补跑。
+- 归档目录按产品哈希隔离，元数据和文件权限为 0600。备份记录包含数据库内容、键和节点拓扑，请限制目录权限并使用加密卷。不要放在 FE 静态目录、上传工作区或公共共享目录中。换机须在旧实例停止后迁移本地目录。只有备份的拓扑和数据文件保存在这里，管理锁、ACL、凭据和配置需要另外保护。
+
+## 配置 S3 兼容存储
+
+`backup_s3_config_file` 为空时只做本地归档。开启上传时，提前创建桶，并在 Dashboard 主机创建权限 0600、仅服务用户可读的 JSON 文件。下面均为占位值，凭据不得提交仓库。该文件在每次上传或远端校验开始时重新读取，可原子轮换。不能从浏览器设置任意目标地址或密钥。
+
+```json
+{
+  "endpoint": "https://s3.example.invalid",
+  "region": "us-east-1",
+  "bucket": "database-backups",
+  "prefix": "daily",
+  "path_style": true,
+  "access_key_id": "REPLACE",
+  "secret_access_key": "REPLACE",
+  "session_token": "",
+  "ca_file": "",
+  "part_size_mib": 64,
+  "timeout_seconds": 3600
+}
+```
+
+- 使用 AWS SDK for Go v2 和 SigV4。请使用服务端要求的 region 及无桶、路径和查询参数的 endpoint，保持时钟同步。默认使用路径式寻址，需要虚拟主机寻址时设置 `path_style=false`。临时凭据填入 `session_token`。自签环境可用 `ca_file` 指定受信任的 PEM 根证书。拒绝重定向。仅回环或私网 IP 的路径式服务可显式启用 `allow_private_http=true`，此时备份内容会明文传输。
+- 按桶和前缀授予 `s3:PutObject`、`s3:GetObject`、`s3:AbortMultipartUpload`。其他兼容服务应授予对应权限。请核对加密密钥授权及桶生命周期，配置清理异常中断后遗留的分片。参考 [Multipart upload](https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html) 和 [GetObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html)。
+- 单个文件不超过分片大小时直接 PUT。超过时顺序分片，失败尝试中止当前分片上传。分片大小 5–5120 MiB，默认 64 MiB，每个对象至多 10,000 片。单对象上传和读回共享 10–86400 秒的超时，SDK 对可重试的请求最多尝试 3 次。详见 [S3 分片边界](https://docs.aws.amazon.com/AmazonS3/latest/userguide/qfacts.html)。
+- 目标需要支持 [条件写入](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html)。客户端发送 `If-None-Match: *` 防止覆盖。上传时对文件或每片发送 Content-MD5。上传后完整 GET，按 SHA-256 和长度复核，产生额外读取流量和费用。写入回执不明确时，只有远端已存在且完整内容匹配才接受。不会把多片 ETag 当成文件校验值。
+- 远端布局为 `<prefix>/<product>/<备份集 ID>/group-<组号>.rdb`。所有组的文件核验通过后才写入同目录的 `manifest.json`，并同样读回核验。清单记录组、哈希、大小、生成时间和采集拓扑。单个对象存在不代表整套文件齐全。在本地详情可查看目的地与失败组。解决权限或网络问题后点击「上传至 S3」补传。已绑定的备份集禁止更换 endpoint、桶或前缀，支持凭据更新。
+- 建议正式接入前用测试桶手工归档一轮，核对对象路径、权限、读回校验、清单和恢复演练。现有自动化测试通过本地 HTTP 和 HTTPS 兼容服务验证请求、重试和损坏检测，不代表已在具体云厂商完成生产联调。
+
+## 检查、告警与保留
+
+1. 已有 RDB 通过完整解码、文件长度检查和 CRC64 检查后原子归档，保留 SHA-256。文件未提供 CRC 时额外提示。手工校验重读本地文件并验证哈希，已启用上传的备份集还会完整读回远端对象。「恢复前检查」列出缺组、非当前引擎格式、槽归属异常、拓扑变更、时间未知、时间差和过期情况。生成时间来自 RDB AUX ctime，采集时间另计。即使所有时间相同也不能保证全局一致。恢复前请在隔离环境演练。
+2. 当前主节点信息会与采集开始的拓扑比对。若采集过程发生变更，请重新归档。进程重启时未完成任务进入待核对状态，文件和清单按实际落盘情况复核，不自动重放上传。取消操作不会撤销已经完成的写入。
+3. 本地保留 1–3650 天，每 5 分钟检查文件存在性、大小与保留期。保护最近成功的完整集、待核对记录和未成功送达的副本。目录最多登记 512 套，文件总量另受 `backup_max_bytes` 限制。建议为新一轮留足空间，清理前先确认已有可恢复副本。S3 已完成的对象由桶生命周期管理，Dashboard 不删除。
+4. 在[告警中心](alerts_zh.md)配置 `backup-missing`、`backup-stale`（含未知生成时间）、`backup-unavailable` 和 `backup-failed` 模板。事件 `backup_done` 和 `backup_failed` 可用于通知。启用[任务中心](tasks_zh.md)后可查进展。
+
+## 接口
+
+启用分权后，仅 DBA 和管理员能从控制台访问该模块。旧式管理接口的 xauth 不能代替网络访问控制，必须隔离。未启用分权时，原始下载默认关闭，只有另有鉴权保护的隔离管理网才考虑 `backup_allow_legacy_download=true`。下载前再次校验文件，响应包含 `X-Codis-SHA256`。
+
+| 请求 | 行为 |
+| --- | --- |
+| `GET /api/topom/rdb-analysis/backups/{xauth}` | 当前状态、调度、可用性、缺组和备份集摘要 |
+| `GET /api/topom/rdb-analysis/backups/{xauth}/{id}` | 文件、拓扑、校验状态与恢复前检查 |
+| `GET /api/topom/rdb-analysis/backups/{xauth}/{id}/{gid}` | 下载指定组的本地 RDB |
+| `PUT /api/topom/rdb-analysis/backups/{xauth}` | 提交 `{"action":"collect"}`，或用 `{"action":"verify","id":"备份集 ID","revision":8}` 操作已存在的备份集，动作可选 verify、upload、cancel。提交成功表示已受理，请轮询详情确认终态 |

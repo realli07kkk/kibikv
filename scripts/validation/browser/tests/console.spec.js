@@ -1268,3 +1268,48 @@ test('RDB 未建索引仍显示汇总且不把缺失数据说成无差异',async
   await expect(h).toContainText('时间未知');
   await expect(h.getByText('本分类没有差异。')).toHaveCount(0);
 });
+
+test('备份归档逐组复核 S3 补传、清单与新建归档',async({page})=>{
+  await page.goto(mock+'analysis');
+  await page.getByRole('button',{name:'备份归档'}).click();
+  const p=page.locator('backup-sets');
+  await expect(p).toContainText('本地 + S3');
+  await expect(p).toContainText('远端清单未确认');
+  await expect(p).toContainText('各组快照生成时间不同');
+  await expect(p.getByRole('table',{name:'备份文件'})).toContainText('S3 上传失败');
+  await p.getByText('上传至 S3').click();
+  const dialog=page.getByRole('alertdialog');
+  await expect(dialog).toContainText('不覆盖');
+  await dialog.getByText('确认上传').click();
+  await expect(p).toContainText('远端清单已核验');
+  await expect(p.getByRole('table',{name:'备份文件'})).not.toContainText('S3 上传失败');
+  await p.getByText('采集时拓扑与清单').click();
+  await expect(p.getByRole('table',{name:'备份拓扑'})).toContainText('6379');
+  const saved=page.waitForEvent('download');
+  await p.getByText('导出详情 JSON').click();
+  const item=JSON.parse(await require('fs').promises.readFile(await (await saved).path(),'utf8'));
+  expect(item.topology.slots.length).toBe(1024);
+  expect(item.uploaded).toBe(3);
+  await p.getByText('立即归档').click();
+  await dialog.getByText('确认归档').click();
+  await expect(p.getByRole('table',{name:'备份集目录'}).locator('tbody tr')).toHaveCount(2);
+  await expect(p).toContainText('archive-2');
+  await p.getByText('重新校验').click();
+  await dialog.getByText('确认核验').click();
+  await expect(p).toContainText('已完成 · 核验');
+});
+
+test('备份默认关闭，显式授权的下载只指向当前产品',async({page})=>{
+  let enabled=false;
+  const row={id:'test-id',state:'done',created_at:100,files:[{group:2,sha256:'c'.repeat(64)}],topology:{groups:[],slots:[]}};
+  await page.route('**/api/topom/rdb-analysis/backups/**',route=>route.fulfill({json:!enabled?{enabled:false,issue:'disabled'}:
+    new URL(route.request().url()).pathname.endsWith('test-id')?row:{enabled:true,available:true,source:'directory',download:true,sets:[row]}}));
+  await page.goto(real+'analysis');
+  await page.getByRole('button',{name:'备份归档'}).click();
+  const p=page.locator('backup-sets');
+  await expect(p).toContainText('备份未启用');
+  await expect(p.getByText('立即归档')).toBeDisabled();
+  enabled=true;
+  await p.getByText('刷新备份').click();
+  await expect(p.getByRole('link',{name:'下载 RDB'})).toHaveAttribute('href',/^\/api\/topom\/rdb-analysis\/backups\/[a-f0-9]{32}\/test-id\/2\?forward=demo$/);
+});

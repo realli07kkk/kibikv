@@ -21,6 +21,7 @@ import (
 
 	"github.com/CodisLabs/codis/pkg/alert"
 	"github.com/CodisLabs/codis/pkg/audit"
+	"github.com/CodisLabs/codis/pkg/backup"
 	"github.com/CodisLabs/codis/pkg/consoleauth"
 	"github.com/CodisLabs/codis/pkg/models"
 	"github.com/CodisLabs/codis/pkg/ops"
@@ -61,6 +62,7 @@ type Topom struct {
 	alerts    atomic.Pointer[alert.Engine]
 	history   historyCollector
 	tasks     atomic.Pointer[ops.Queue]
+	backups   atomic.Pointer[backup.Manager]
 	taskSlots slotObservation
 	// topoWriteMu serializes topology writes; see the lock ordering above.
 	topoWriteMu sync.Mutex
@@ -348,6 +350,9 @@ func (s *Topom) Close() error {
 	if q := s.tasks.Load(); q != nil {
 		q.Stop()
 	}
+	if m := s.backups.Load(); m != nil {
+		m.Close()
+	}
 	s.bg.Wait()
 	s.audit.Close()
 
@@ -463,6 +468,9 @@ func (s *Topom) Start(routines bool) error {
 			s.tasks.Store(q)
 		}
 	}
+	if s.config.BackupEnabled {
+		s.openBackups()
+	}
 	s.onlineFlag.Store(true)
 	if !routines {
 		return nil
@@ -472,6 +480,9 @@ func (s *Topom) Start(routines bool) error {
 	}
 	if q := s.tasks.Load(); q != nil {
 		s.startPeriodic("operations tasks", time.Second, func() { now := time.Now().Unix(); q.Observe(s.taskObservations(now), now); q.Tick(now) })
+	}
+	if m := s.backups.Load(); m != nil {
+		s.startPeriodic("backup schedule", 15*time.Second, func() { m.Tick(time.Now().Unix()) })
 	}
 	s.rewatchSentinels(ctx.sentinel.Servers)
 	s.startPeriodic("resume promotions", 5*time.Second, s.resumePromotions)

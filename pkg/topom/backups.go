@@ -1,0 +1,177 @@
+package topom
+
+import (
+	stdcontext "context"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/CodisLabs/codis/pkg/audit"
+	"github.com/CodisLabs/codis/pkg/backup"
+	"github.com/CodisLabs/codis/pkg/models"
+	"github.com/CodisLabs/codis/pkg/proxy"
+	"github.com/CodisLabs/codis/pkg/utils/httpx"
+	"github.com/CodisLabs/codis/pkg/utils/log"
+)
+
+func (s *Topom) backupTopology() (backup.Topology, error) {
+	snap, e := s.readTopoSnapshot()
+	if e != nil {
+		return backup.Topology{}, e
+	}
+	t := backup.Topology{Slots: make([]int, models.MaxSlotNum)}
+	for _, g := range models.SortGroup(snap.group) {
+		group := backup.Group{ID: g.Id}
+		for i, x := range g.Servers {
+			if i == 0 {
+				group.Primary = x.Addr
+			} else {
+				group.Replicas = append(group.Replicas, x.Addr)
+			}
+		}
+		t.Groups = append(t.Groups, group)
+		t.Unstable = t.Unstable || g.Promoting.State != "" || g.OutOfSync
+	}
+	for _, x := range snap.slots {
+		if x == nil || x.Id < 0 || x.Id >= len(t.Slots) {
+			continue
+		}
+		t.Slots[x.Id] = x.GroupId
+		t.Unstable = t.Unstable || x.Action.State != ""
+	}
+	return t, nil
+}
+
+func (s *Topom) openBackups() {
+	h := backup.Hooks{Topology: s.backupTopology, Slot: func(k string) int { return int(proxy.Hash([]byte(k)) % models.MaxSlotNum) },
+		Notify: func(v backup.Summary) {
+			kind := "backup_done"
+			if v.State != "done" {
+				kind = "backup_failed"
+			}
+			s.recordEvent(kind, clusterResource, v.ID+" "+v.State)
+		}}
+	c := s.config
+	if c.RDBAnalysisRemoteFetchEnabled && c.RDBAnalysisRemoteFetchAuth != "" {
+		h.Remote = func(ctx stdcontext.Context, g backup.Group) (io.ReadCloser, int64, error) {
+			target, e := s.verifyRDBAnalysisRemoteFetchServer(g.Primary)
+			if e != nil || target.group != g.ID || !target.primary {
+				return nil, 0, fmt.Errorf("backup primary changed")
+			}
+			file, e := s.rdbAnalysis.fetchLimitedRDB(ctx, target, c.BackupMaxFileBytes.Int64())
+			if e != nil {
+				return nil, 0, e
+			}
+			return file.body, file.size, nil
+		}
+	}
+	m, e := backup.Open(c.Options, c.ProductName, h)
+	if e != nil {
+		log.Warnf("backup catalog unavailable, check local storage and configuration")
+		return
+	}
+	s.backups.Store(m)
+}
+
+func (f *frameBuilder) backupMetrics(s *Topom) {
+	if s.config == nil || !s.config.BackupEnabled {
+		return
+	}
+	f.Set(clusterResource, "backup_unavailable", 1)
+	if m := s.backups.Load(); m != nil {
+		v := m.View(f.At)
+		if v.Available {
+			f.Set(clusterResource, "backup_unavailable", 0)
+		}
+		f.Set(clusterResource, "backup_missing", float64(len(v.Missing)))
+		f.Set(clusterResource, "backup_stale", float64(len(v.Stale)+len(v.Unknown)))
+		f.Set(clusterResource, "backup_used_bytes", float64(v.Used))
+	}
+}
+
+func (a *apiServer) Backups(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if e := a.verifyXAuth(r); e != nil {
+		a.writeError(w, e)
+		return
+	}
+	t := a.topom
+	m := t.backups.Load()
+	id := r.PathValue("id")
+	if m == nil {
+		if r.Method == http.MethodGet && id == "" {
+			v := backup.View{Enabled: t.config.BackupEnabled, Issue: "disabled"}
+			if v.Enabled {
+				v.Issue = "storage"
+			}
+			a.writeJSON(w, v)
+			return
+		}
+		a.writeError(w, fmt.Errorf("backup service unavailable"))
+		return
+	}
+	if r.Method == http.MethodPut {
+		var q struct {
+			Action   string `json:"action"`
+			ID       string `json:"id,omitempty"`
+			Revision int64  `json:"revision,omitempty"`
+		}
+		b, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+		if e != nil || httpx.DecodeStrictJSON(b, &q) != nil {
+			a.writeError(w, fmt.Errorf("invalid backup request"))
+			return
+		}
+		var v backup.Summary
+		if q.Action == "collect" && q.ID == "" && q.Revision == 0 {
+			v, e = m.Collect(false)
+		} else {
+			v, e = m.Run(q.Action, q.ID, q.Revision)
+		}
+		if e != nil {
+			a.writeError(w, e)
+			return
+		}
+		a.writeJSON(w, v)
+		return
+	}
+	download := t.verifier != nil || t.config.BackupAllowLegacyDownload
+	if id == "" {
+		v := m.View(time.Now().Unix())
+		v.Download = download
+		a.writeJSON(w, v)
+		return
+	}
+	if raw := r.PathValue("gid"); raw != "" {
+		gid, e := strconv.Atoi(raw)
+		if !download || e != nil || gid < 1 || gid > models.MaxGroupId {
+			a.writeError(w, fmt.Errorf("backup download unavailable"))
+			return
+		}
+		file, entry, e := m.Download(r.Context(), id, gid)
+		if e != nil {
+			a.writeError(w, e)
+			return
+		}
+		defer file.Close()
+		t.audit.Emit(audit.Record{Kind: "admin", Operation: "GET /api/topom/rdb-analysis/backups/download", User: audit.Actor(r), At: time.Now().UnixMilli(), DB: -1, Slot: -1, Outcome: "accepted", After: fmt.Sprintf("%s/group-%d", id, gid)})
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s-group-%d.rdb\"", id, gid))
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Codis-SHA256", entry.SHA256)
+		if w.Header().Get("Content-Encoding") == "" {
+			w.Header().Set("Content-Length", strconv.FormatInt(entry.Size, 10))
+		}
+		if r.Method == http.MethodGet {
+			_, _ = io.Copy(w, file)
+		}
+		return
+	}
+	v, e := m.Detail(id)
+	if e != nil {
+		a.writeError(w, e)
+		return
+	}
+	a.writeJSON(w, v)
+}

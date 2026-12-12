@@ -68,6 +68,10 @@ func newApiServer(t *Topom) http.Handler {
 	r.Put("/api/topom/shutdown/{xauth}", api.Shutdown)
 	r.Put("/api/topom/loglevel/{xauth}/{value}", api.LogLevel)
 
+	r.Get("/api/topom/rdb-analysis/backups/{xauth}", api.Backups)
+	r.Put("/api/topom/rdb-analysis/backups/{xauth}", api.Backups)
+	r.Get("/api/topom/rdb-analysis/backups/{xauth}/{id}", api.Backups)
+	r.Get("/api/topom/rdb-analysis/backups/{xauth}/{id}/{gid}", api.Backups)
 	r.Post("/api/topom/rdb-analysis/upload/{xauth}", api.RDBAnalysisUpload)
 	r.Put("/api/topom/rdb-analysis/start/{xauth}", api.RDBAnalysisStart)
 	r.Put("/api/topom/rdb-analysis/remote-fetch/{xauth}", api.RDBAnalysisRemoteFetch)

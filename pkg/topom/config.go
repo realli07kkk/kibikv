@@ -15,6 +15,7 @@ import (
 
 	"github.com/CodisLabs/codis/pkg/alert"
 	"github.com/CodisLabs/codis/pkg/audit"
+	"github.com/CodisLabs/codis/pkg/backup"
 	"github.com/CodisLabs/codis/pkg/models"
 	"github.com/CodisLabs/codis/pkg/utils/bytesize"
 	"github.com/CodisLabs/codis/pkg/utils/errors"
@@ -107,6 +108,21 @@ rdb_analysis_remote_fetch_auth = ""
 rdb_analysis_remote_fetch_timeout = "30m"
 rdb_analysis_remote_fetch_max_concurrent = 1
 
+# 仅归档已有 RDB。源目录留空时复用已开启的远端 RDB 导出，目录模式按 <组号>/dump.rdb 读取。
+backup_enabled = false
+backup_directory = "data/backups"
+backup_source_directory = ""
+# 独立的 0600 JSON 配置。留空只在本地归档，配置后自动上传并从 S3 读回核验。
+backup_s3_config_file = ""
+# 0 表示仅手工采集。非零时最小 5 分钟，每个集群同时只运行一个备份操作。
+backup_interval = "0"
+backup_stale_after = "36h"
+backup_retention_days = 7
+backup_max_file_bytes = "64gb"
+backup_max_bytes = "512gb"
+# 未启用分权时默认禁止下载原始 RDB。仅在受隔离和鉴权保护的旧管理网中按需放开。
+backup_allow_legacy_download = false
+
 # Set configs for PITR (point-in-time recovery) jobs.
 # pitr_enabled default false; enable only on a dashboard that shares a
 # filesystem with the target Valkey 9.2 Codis Servers and can run valkey-check-aof.
@@ -153,6 +169,8 @@ sentinel_client_reconfig_script = ""
 
 type Config struct {
 	audit.Settings
+	backup.Options
+	BackupAllowLegacyDownload bool `toml:"backup_allow_legacy_download" json:"-"`
 	tlsconfig.Files
 	ConsoleGatewayKeyFile string            `toml:"console_gateway_key_file" json:"-"`
 	TasksEnabled          bool              `toml:"tasks_enabled" json:"tasks_enabled"`
@@ -282,6 +300,9 @@ func (c *Config) Redacted() *Config {
 	}
 	x := *c
 	x.AlertChannels = nil
+	x.BackupS3ConfigFile = ""
+	x.BackupDirectory = ""
+	x.BackupSourceDirectory = ""
 	x.ProductAuth = redactSecret(x.ProductAuth)
 	x.BackendAuthPassword = redactSecret(x.BackendAuthPassword)
 	x.RDBAnalysisRemoteFetchAuth = redactSecret(x.RDBAnalysisRemoteFetchAuth)
@@ -358,6 +379,9 @@ func (c *Config) Validate() error {
 	}
 	if c.BackendAuthUsername != "" && c.BackendAuthPassword == "" {
 		return errors.New("invalid backend_auth_password")
+	}
+	if err := c.Options.Validate(); err != nil {
+		return err
 	}
 	if c.RDBAnalysisMaxUploadSize < 0 {
 		return errors.New("invalid rdb_analysis_max_upload_size")

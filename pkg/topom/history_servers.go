@@ -186,6 +186,7 @@ func (f *frameBuilder) topologyMetrics(s *Topom, snap *topoSnapshot) {
 	for kind, p := range snap.policies {
 		f.transition("policy/"+kind, "policy", strconv.FormatInt(p.Revision, 10))
 	}
+	f.backupMetrics(s)
 	if s.dataMigration == nil {
 		return
 	}

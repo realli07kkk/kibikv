@@ -2,6 +2,8 @@
 
 Codis Dashboard 支持在浏览器中启动 RDB 文件分析任务，用于查看 RDB 中的内存占用概览、DB/类型分布、big keys、hot keys 和 prefix 聚合结果。
 
+需要保存文件、定时归档或上传到 S3 时，参见[备份归档](backup_zh.md)。
+
 ## 使用方式
 
 1. 启动 `codis-dashboard` 和 `codis-fe`。

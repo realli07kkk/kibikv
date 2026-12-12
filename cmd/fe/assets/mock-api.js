@@ -1996,6 +1996,21 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         };
     }
 
+    function mockBackup(state,create=false) {
+        const now=Math.floor(Date.now()/1000);
+        if(!state.archives)state.archives=[];
+        if(!state.archives.length||create){
+            const id='archive-'+(state.archives.length+1),groups=state.groups.map(g=>({id:g.id,primary:g.servers[0]?.server}));
+            const files=groups.map(g=>({group:g.id,format:'VALKEY081',crc:true,sha256:'f'.repeat(64),keys:39123,size:1048576,
+                collected_at:now,snapshot_at:now-g.id*60,off_slot:0,uploaded:create||g.id!==2,upload_error:!create&&g.id===2?'S3 upload failed':''}));
+            state.archives.unshift({id,revision:1,state:create?'done':'failed',operation:'collect',scheduled:!create,created_at:now,updated_at:now,groups:files.length,collected:files.length,
+                uploaded:files.filter(f=>f.uploaded).length,bytes:files.length*1048576,skew_seconds:120,s3:true,manifest:create,location:'s3://codis-test/demo/'+id+'/',
+                error:create?'':'S3 upload failed',files,issues:create?['skew']:['skew','s3_incomplete'],topology:{groups,slots:Array.from({length:1024},(_,i)=>i%3+1)}});
+        }
+        return {enabled:true,available:true,interval_seconds:86400,next_at:now+3600,stale_after:129600,retention_days:7,source:'remote',s3:true,
+            used:state.archives.reduce((n,s)=>n+s.bytes,0),budget:1099511627776,sets:state.archives};
+    }
+
     function rdbCatalog(state) {
         const groups=state.groups.map(g=>({id:g.id,primary:g.servers[0]?.server}));
         const now=Math.floor(Date.now()/1000);
@@ -2398,6 +2413,19 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             }],
             ['GET', '/api/topom/data-migration/topology/codis/{xauth}', function () { return migrationTopology(state); }],
 
+            ['GET', '/api/topom/rdb-analysis/backups/{xauth}', ()=>mockBackup(state)],
+            ['GET', '/api/topom/rdb-analysis/backups/{xauth}/:id', p=>mockBackup(state).sets.find(s=>s.id===p.id)],
+            ['PUT', '/api/topom/rdb-analysis/backups/{xauth}', (p,b)=>{
+                if(b.action==='collect')return mockBackup(state,true).sets[0];
+                const s=mockBackup(state).sets.find(x=>x.id===b.id);
+                if(!s||b.revision!==s.revision)fail(800,'backup set changed');
+                s.operation=b.action;s.revision++;
+                if(b.action==='upload'){
+                    s.manifest=true;s.uploaded=s.groups;s.issues=['skew'];s.state='done';s.error='';
+                    for(const f of s.files){f.uploaded=true;f.upload_error='';}
+                }
+                return s;
+            }],
             ['GET', '/api/topom/rdb-analysis/catalog/{xauth}', ()=>rdbCatalog(state)],
             ['POST', '/api/topom/rdb-analysis/compare/{xauth}', (p,body)=>{
                 const cat=rdbCatalog(state),points=[];

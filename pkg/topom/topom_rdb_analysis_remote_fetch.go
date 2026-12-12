@@ -111,6 +111,10 @@ func (m *RDBAnalysisManager) releaseRemoteFetch() {
 }
 
 func (m *RDBAnalysisManager) fetchRemoteRDB(ctx stdcontext.Context, target rdbAnalysisRemoteFetchTarget) (*rdbAnalysisRemoteFetchFile, error) {
+	return m.fetchLimitedRDB(ctx, target, m.maxUpload)
+}
+
+func (m *RDBAnalysisManager) fetchLimitedRDB(ctx stdcontext.Context, target rdbAnalysisRemoteFetchTarget, limit int64) (*rdbAnalysisRemoteFetchFile, error) {
 	serverAddr := target.serverAddr
 	start := time.Now()
 	if m.remoteFetchAuth == "" {
@@ -164,10 +168,10 @@ func (m *RDBAnalysisManager) fetchRemoteRDB(ctx stdcontext.Context, target rdbAn
 			serverAddr, rsp.StatusCode, rsp.ContentLength, time.Since(start), err)
 		return nil, err
 	}
-	if rsp.ContentLength > m.maxUpload {
-		err := errors.Errorf("rdb remote fetch exceeds max size %s", bytesize.Int64(m.maxUpload).HumanString())
+	if rsp.ContentLength > limit {
+		err := errors.Errorf("rdb remote fetch exceeds max size %s", bytesize.Int64(limit).HumanString())
 		log.Warnf("rdb analysis remote fetch server-[%s] content_length=%d max_size=%d failed in %v err=%s",
-			serverAddr, rsp.ContentLength, m.maxUpload, time.Since(start), err)
+			serverAddr, rsp.ContentLength, limit, time.Since(start), err)
 		return nil, err
 	}
 
