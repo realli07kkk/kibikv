@@ -53,6 +53,7 @@ type Router struct {
 
 	hotKeyCacheBroadcast *hotKeyCacheBroadcastReporter
 	clusterNodes         *clusterNodesProvider
+	traffic              trafficRecorder
 	latency              latencyRecorder
 	qpsLimiter           *QPSLimiter
 	mirror               *mirrorSink

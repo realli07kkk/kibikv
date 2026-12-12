@@ -487,6 +487,9 @@ func (s *Session) localReplyWritten(size int) {
 // reply (if it already arrived) is released, and a later reply releases itself
 // when it sees abandoned. The Request itself is left to the garbage collector.
 func (s *Session) abandonRequest(r *Request) {
+	if r.traffic != nil {
+		r.traffic.run.dropped.Add(1)
+	}
 	if r.latency != nil {
 		r.latency.trace.run.dropped.Add(1)
 	}
@@ -524,6 +527,7 @@ func (s *Session) writeResponse(r *Request, d *Router, p *redis.FlushEncoder, ta
 		}
 	}
 	r.latency.ready(r, resp.Type)
+	r.traffic.finish(r, resp.Type, resp, nil)
 	// 主端结果已完成合并。镜像提交不依赖客户端 socket 可写或本批次 flush。
 	if d != nil {
 		d.mirrorResponded(r, resp)
@@ -563,6 +567,7 @@ func (s *Session) writeRawResponse(r *Request, p *redis.FlushEncoder, tasks *Req
 	r.Batch.Wait()
 	if err := r.Err; err != nil {
 		r.latency.ready(r, redis.TypeError)
+		r.traffic.finish(r, redis.TypeError, nil, nil)
 		resp := redis.NewErrorf("ERR handle response, %s", err)
 		if breakOnFailure {
 			s.Conn.Encode(resp, true)
@@ -587,6 +592,7 @@ func (s *Session) writeRawResponse(r *Request, p *redis.FlushEncoder, tasks *Req
 		return s.incrOpFails(r, ErrRespIsRequired)
 	}
 	r.latency.ready(r, rb.Type)
+	r.traffic.finish(r, rb.Type, nil, rb.Bytes())
 	fflush := isLast && tasks.IsEmpty()
 	if !rb.Canonical {
 		if s.replyDecoder == nil {
@@ -724,6 +730,7 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 		return s.handleRequestACL(r, d)
 	}
 
+	d.startTraffic(r)
 	err := s.handleRequestRoute(r, d)
 	if err == nil && r.mirrorRouted {
 		// The command passed every local check and was really handed to a

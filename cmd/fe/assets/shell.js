@@ -172,7 +172,7 @@ dashboard.component('appShell', {
                 var route = ctrl.route;
                 ctrl.invalidProduct = !!route.product && ctrl.products.indexOf(route.product) < 0;
                 ctrl.chosenProduct = ctrl.invalidProduct ? '' : route.product;
-                if (route.product && !ctrl.invalidProduct && ['security', 'migration'].indexOf(route.page) >= 0) {
+                if (route.product && !ctrl.invalidProduct && ['security', 'migration', 'diagnostics'].indexOf(route.page) >= 0) {
                     ClusterStore.load(route.product).catch(angular.noop);
                 }
             }

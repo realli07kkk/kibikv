@@ -1,0 +1,89 @@
+package proxy
+
+import "github.com/CodisLabs/codis/pkg/proxy/redis"
+
+// requestKeys 借用当前命令帧，供流量统计和准入策略复用相同口径。
+// 只枚举已知语法声明的键，不把未知命令、AUTH、脚本正文、值或管理员参数当成键。
+type requestKeys struct {
+	raw    []byte
+	args   []*redis.Resp
+	stride int
+	dest   *redis.Resp
+	stream [][]byte
+	n      int
+}
+
+func (k requestKeys) at(i int) []byte {
+	switch {
+	case k.stream != nil:
+		return k.stream[i]
+	case k.dest != nil && i == len(k.args):
+		return k.dest.Value
+	case k.args != nil:
+		return k.args[i*k.stride].Value
+	default:
+		return k.raw
+	}
+}
+
+func (r *Request) keysForPolicy() requestKeys {
+	if _, known := opTable[r.OpStr]; !known {
+		return requestKeys{}
+	}
+	switch r.OpStr {
+	case "AUTH", "QUIT", "SELECT", "PING", "INFO", "ECHO", "CLIENT", "CLUSTER", "ACL", "COMMAND", "PUBSUB", "ROLE",
+		"SLOTSINFO", "SLOTSSCAN", "SLOTSMAPPING", "SLOTSHASHKEY", "SLOTSRESTORE", "PFSELFTEST", "PFDEBUG":
+		return requestKeys{}
+	}
+	if r.rawRequest {
+		if r.RawKey == nil {
+			return requestKeys{}
+		}
+		return requestKeys{raw: r.RawKey, n: 1}
+	}
+	if len(r.Multi) < 2 {
+		return requestKeys{}
+	}
+	switch r.OpStr {
+	case "MSET":
+		if len(r.Multi)%2 == 0 {
+			return requestKeys{}
+		}
+		return requestKeys{args: r.Multi[1:], stride: 2, n: len(r.Multi) / 2}
+	case "MGET", "UNLINK", "DEL", "EXISTS":
+		return requestKeys{args: r.Multi[1:], stride: 1, n: len(r.Multi) - 1}
+	}
+	if spec, ok := checkedCommands[r.OpStr]; ok {
+		k, err := spec.resolve(r.OpStr, r.Multi)
+		if err != nil {
+			return requestKeys{}
+		}
+		keys := requestKeys{args: k.args, stride: 1, n: len(k.args), dest: k.dest}
+		if k.dest != nil {
+			keys.n++
+		}
+		return keys
+	}
+	if isStreamCommand(r.OpStr) {
+		route, err := resolveStreamRoute(r.Multi, r.OpStr)
+		if err != nil {
+			return requestKeys{}
+		}
+		return requestKeys{stream: route.keys, n: len(route.keys)}
+	}
+	return requestKeys{args: r.Multi[1:2], stride: 1, n: 1}
+}
+
+func (r *Request) inputSize() int64 {
+	if rb := r.RawReq.Load(); rb != nil {
+		return int64(len(rb.Bytes()))
+	}
+	return mirrorEstimateSize(r.Multi)
+}
+
+func (r *Request) trafficUser() string {
+	if r.ACLIdentity == nil {
+		return "(shared)"
+	}
+	return r.ACLIdentity.Username
+}

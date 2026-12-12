@@ -805,6 +805,7 @@ func (s *Router) handleRequestGet(r *Request) error {
 		} else {
 			e.release()
 		}
+		r.traffic.hit(0)
 		r.Resp = e.resp
 		return nil
 	}
@@ -848,6 +849,7 @@ func (s *Session) handleRequestMGetWithHotKeyCache(r *Request, d *Router) error 
 		key := r.Multi[i+1].Value
 		if resp, _, ok := d.hotKeyCacheLookup(r.Database, key); ok {
 			values[i] = resp
+			r.traffic.hit(i)
 			hasHit = true
 			continue
 		}

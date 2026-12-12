@@ -34,3 +34,32 @@ PUT 需给出三个整数。`{"sample_every":100,"slow_us":5000,"seconds":300}` 
 节点探测通过管理身份发出单次 PING 和 `INFO latencystats`。前者包含 Dashboard 至节点的往返与排队，后者为 Valkey 自身命令统计，窗口和采样率可以与 Proxy 不同。不要用两个分位数相减推算网络耗时。接口未开放、未采集或无权限时显示状态，不用零代替执行耗时。
 
 代码入口见 [Proxy 采样](../pkg/proxy/latency.go)、[Dashboard 汇总](../pkg/topom/topom_diagnostics.go)、[控制台](../cmd/fe/assets/diagnostics.js) 和 [浏览器回归](../scripts/validation/browser/tests/diagnostics.spec.js)。
+
+## 热点与流量
+
+「在线诊断 → 热点与流量」先只读展示后端窗口。选择键采样分母和采集秒数，开始后再从业务入口发请求。建议先用 1/100，低流量可调整为 1/1，观察节点 CPU 和业务延迟。热力图每行 64 槽，点击或按方向键选中槽，Esc 清除槽筛选。高亮颜色按当前指标相对最大值的平方根缩放。表格可按调用方、命令、DB、Group 和指纹筛选，流量、空值和写热点可以分开排序。
+
+### API 和敏感数据
+
+- `GET /api/topom/diagnostics/traffic/{xauth}?window=60` 返回当前 Proxy、Group、槽、业务、键、时间分桶和 Valkey 采样。只允许 10、30、60 秒，含未结束的 10 秒桶。短窗口可能只有当前桶。以 `start_ms` 和 `end_ms` 为实际时间。`series[].start` 为桶起点秒数。手动刷新或选择每 5 秒刷新。
+- 同路径 `PUT` 接收 `{"sample_every":100,"seconds":300}`。两字段同时置零为立即停采和清空。参数范围分别为 1 至 1000000、10 至 3600。只下发当前注册 Proxy，不写 etcd，不修改后端配置。节点超时、Dashboard 重启、Proxy 重启、成员变动或不同采集批次要重新核对覆盖率。到期冻结最后结果，停止、重新开始或重启 Proxy 后清除。
+- Proxy 内部管理端点为 `/api/proxy/traffic/{xauth}`。Dashboard 每轮用 32 个随机字节作为盐，Proxy 和 Dashboard 计算相同的 128 位截断指纹，按 DB 与指纹归并。统计状态不保存明文键、密码或值。显示的 12 位前缀只供定位，悬停可查看完整指纹。ACL 用户名用于归因，未启用 ACL 时列为 `(shared)`。重启 Dashboard 后旧采集无法关联，标记 `different_capture`，需要重新采集。
+- `comparable` 为覆盖初筛。若 Proxy 未全部响应、窗口时间偏差、丢弃、到期、拓扑变化、不同分母或批次，不能把结果作为完整集群负载。拓扑摘要包含槽、组、迁移状态和代理。每台 Proxy 标记独立路由版本，不能跨代理比较版本号大小。读取不同分片不是原子快照，忙时分项和总计会有短暂偏差。
+
+### 统计口径
+
+| 数据 | 含义与限制 |
+| --- | --- |
+| `totals.requests` | 通过入口认证和准入，且能识别声明键的客户端命令，按有序回复就绪计一次。后端错误计入 errors，不推断脚本运行时动态访问的键。管理命令、未知语法、无键请求不计入 |
+| `slots`、`groups` | 1024 槽全量键访问计数。批量按每个键或键值对计，同一键重复出现重复算。写命令中的源键也按写类统计。槽 P99 使用抽样的请求就绪时间，拆分请求的所有键共享该耗时。与请求延迟页的完成写回时间不同 |
+| `input`、`output` | 字节按 RESP2 帧口径计算，AST 路径按规范编码长度。多键输入归属各个键帧及 MSET 值，MGET 回复归属各个元素。其余无法拆分的输入和输出分别记入 `unassigned_input`、`unassigned_output`。这不是网卡传输或常驻内存大小 |
+| `cache_hits`、`nil_reads` | GET/MGET 已授权本地命中与空值分开计。空值包含 MGET 读取非字符串的结果，不能完全等同于数据库中不存在 |
+| `keys` | 按请求独立抽样。每 10 秒分 16 个分区，每区按访问量和字节量各维护 32 个 Space-Saving 候选，合并时不把淘汰前的权重加到新键。每 Proxy 和集群最多输出 256 条候选，次数、写、空值和流量均保留名额。存在抽样、替换与截断，候选计数不能用作槽分母。用户与命令采用多数投票候选，不代表独占 |
+| `clients` | 按用户、命令、DB 汇总已识别请求，字节包含共享部分。每分区每桶至多保留 32 种组合，溢出归入 `(other)`，最多展示 256 项 |
+| `nodes` | 单独读取主库及已启用读流量的副本。按真实 DB 和 CRC32 槽标注归属是否匹配。CPU 核数是同一进程两次 INFO 间 CPU 秒增量除以经过时间，未有足够信息时不显示。内存、网速和 CPU 取自 Dashboard 周期统计，有独立的指标时间 |
+
+Valkey 默认 `hotkeys-top-k=0`。Dashboard 通过 `CONFIG GET` 读取 top-k、采样率和窗口，仅启用时读取 `HOTKEYS GET`，不下发 `CONFIG SET` 或 `HOTKEYS RESET`。配置 K 大于 2048 时跳过采集，节点列表最多显示 256 条。空窗口、未开启、权限或版本不支持、超时和已过期分别显示。后端只提供上一完整窗口的估算 QPS，可能包含空查询。`collected_ms` 为实际读取时间，`stale_ms` 是前端建议刷新界限，取 5 秒与配置窗口两倍的较大值，不能反推内核窗口结束时间。
+
+高频小字符串读提示评估短缓存，重复空值先检查回源，超过 64 KiB 的回复优先检查带宽与并发，集中写入建议拆分业务键。建议基于当前样本，均不自动改变数据或路由。
+
+实现见 [键识别](../pkg/proxy/traffic_keys.go)、[流量采集](../pkg/proxy/traffic.go)、[Dashboard](../pkg/topom/topom_traffic.go)、[Valkey 解析](../pkg/utils/redis/hotkeys.go) 和 [热力图](../cmd/fe/assets/traffic.js)。

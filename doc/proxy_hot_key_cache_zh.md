@@ -35,7 +35,7 @@ hot_key_cache_broadcast_queue_size = 1024
 - 不缓存 nil bulk、Redis error、超过大小限制的 value。
 - 不缓存 hash、list、set、zset、stream 或 module value。
 - 不缓存 `GETRANGE`、`GETBIT`、`STRLEN`、`TTL`、`PTTL` 等派生读结果。
-- 不自动发现热 key，不维护 per-key QPS 排行。
+- [在线诊断](online_diagnostics_zh.md) 可单独采集热键、空值和本地命中。采集不会自动添加缓存规则。
 
 ## 一致性模型
 

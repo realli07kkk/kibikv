@@ -42,7 +42,7 @@ Codis 是基于代理的高性能 Redis 集群方案。本目录是项目的全�
 
 ## 管理与运维
 
-- [online_diagnostics_zh.md](online_diagnostics_zh.md) 在线延迟分布、慢请求、节点执行时间与采样边界。
+- [online_diagnostics_zh.md](online_diagnostics_zh.md) 在线延迟分布、慢请求、槽热力图、热键、业务流量及节点采样边界。
 
 - [codis_acl_zh.md](codis_acl_zh.md)：Codis 统一 ACL 管理（配置、revision 同步、用户绑定 db、运维恢复手顺）
 - [pitr_flashback_zh.md](pitr_flashback_zh.md)：PITR 数据闪回（AOF 时间点恢复、9 步状态机、切换手顺与运维须知）

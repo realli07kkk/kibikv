@@ -261,6 +261,7 @@ func (rt *reactor) execNative(c *reactorClient, r *Request, idx int, opstr strin
 		sess.incrOpFails(r, nil)
 		return false, nil
 	}
+	d.startTraffic(r)
 	// An ACL identity can only appear through the AUTH slow path, but re-check
 	// it here so a race with that path can never bypass a user backend pool.
 	if r.ACLIdentity != nil {
@@ -384,6 +385,9 @@ func (rt *reactor) flushReady(c *reactorClient) {
 			c.readyBytes = 0
 		}
 		r, typ, resp := s.req, s.typ, s.resp
+		if r != nil {
+			r.traffic.finish(r, typ, resp, s.out)
+		}
 		*s = pendingSlot{}
 		c.head++
 		c.count--

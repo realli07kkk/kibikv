@@ -21,7 +21,7 @@ scripts/validation/browser/
     ├── helpers.js          # context/env resolution, FE navigation, dashboard API, page errors
     ├── fe-smoke.spec.js    # Overview / Security / RDB Analysis / PITR / 数据迁移（5 个页面）
     ├── acl.spec.js         # add + delete an ACL user, API cross-check
-    ├── diagnostics.spec.js # 在线诊断、真实采样、脱敏与清空
+    ├── diagnostics.spec.js # 延迟、热力图、双端采样、二进制键、脱敏与清空
     ├── qps-limit.spec.js   # proxy QPS limit 0 -> 3 -> 0
     ├── pitr.spec.js        # invalid ts, successful 9-step job, detail drawer, delete
     ├── migration.spec.js   # scan job from a throwaway standalone Redis, FE list check
@@ -80,6 +80,7 @@ CODIS_CLUSTER=/path/to/cluster.json npx playwright test --reporter=list,json
 标题带 `@serverOnly` 的用例需要**集群机上的** `valkey-cli` 与
 `127.0.0.1:<server port>` 直连，本地直连 EIP 时跑不了：
 
+* `diagnostics.spec.js` 在本地测试集群生成临时键，暂时调整后端 HOTKEYS 参数，结束时清除采样和键并还原参数
 * `pitr.spec.js` — marker window（写 key、验证 `before` 存在 / `after` 消失）
 * `rdb-analysis.spec.js` — upload（种子 key + `SAVE`）与 remote-fetch
 * `migration.spec.js` — 在 Playwright 所在机起一次性 `codis-server` 作为迁移源，远端 dashboard 不可达

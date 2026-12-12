@@ -4,8 +4,13 @@ dashboard.component('diagnosticsPage', {
     bindings: {product: '<'},
     template: `
         <div class="diagnostics-page">
-            <page-header title="在线诊断" description="核对采样覆盖率，区分请求排队、后端往返和客户端写回。"></page-header>
-            <latency-panel product="$ctrl.product"></latency-panel>
+            <page-header title="在线诊断" description="对照请求延迟、槽负载和节点采样，定位影响集群的流量。"></page-header>
+            <div class="tabs" aria-label="诊断视图">
+                <button type="button" class="tab-button" ng-class="{active: !$ctrl.hot}" ng-click="$ctrl.hot = false">请求延迟</button>
+                <button type="button" class="tab-button" ng-class="{active: $ctrl.hot}" ng-click="$ctrl.hot = true">热点与流量</button>
+            </div>
+            <latency-panel ng-if="!$ctrl.hot" product="$ctrl.product"></latency-panel>
+            <traffic-panel ng-if="$ctrl.hot" product="$ctrl.product"></traffic-panel>
         </div>`
 });
 

@@ -784,6 +784,9 @@ func (rt *reactor) closeClient(c *reactorClient, err error) {
 	for i := 0; i < c.count; i++ {
 		s := &c.slots[(c.head+i)&mask]
 		if r := s.req; r != nil {
+			if r.traffic != nil {
+				r.traffic.run.dropped.Add(1)
+			}
 			if r.latency != nil {
 				r.latency.trace.run.dropped.Add(1)
 			}
