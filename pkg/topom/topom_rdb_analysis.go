@@ -26,6 +26,7 @@ import (
 	rdbmodel "github.com/hdt3213/rdb/model"
 	"github.com/hdt3213/rdb/parser"
 
+	"github.com/CodisLabs/codis/pkg/rdbdiff"
 	"github.com/CodisLabs/codis/pkg/utils/bytesize"
 	"github.com/CodisLabs/codis/pkg/utils/errors"
 	"github.com/CodisLabs/codis/pkg/utils/log"
@@ -56,6 +57,7 @@ const (
 )
 
 type RDBAnalysisOptions struct {
+	Compare          bool     `json:"compare,omitempty"`
 	TopN             int      `json:"top_n"`
 	PrefixSeparators []string `json:"prefix_separators"`
 	MaxDepth         int      `json:"max_depth"`
@@ -91,6 +93,8 @@ type RDBAnalysisFlameNode struct {
 }
 
 type RDBAnalysisJob struct {
+	IndexStatus string `json:"index_status,omitempty"`
+	index       *rdbdiff.Index
 	profile     *rdbProfile
 	SnapshotAt  int64 `json:"snapshot_at,omitempty"`
 	SourceGroup int   `json:"source_group,omitempty"`
@@ -149,6 +153,7 @@ func (j *RDBAnalysisJob) Snapshot() *RDBAnalysisJob {
 	x.reader = nil
 	x.footprint = nil
 	x.profile = nil
+	x.index = nil
 	x.Options.PrefixSeparators = slices.Clone(j.Options.PrefixSeparators)
 	x.maxBytes = 0
 	return &x
@@ -206,6 +211,7 @@ func (j *RDBAnalysisJob) applyProgressLocked(snapshot *rdbAnalysisSnapshot) {
 }
 
 type RDBAnalysisManager struct {
+	budget        rdbdiff.Budget
 	reporting     sync.Mutex
 	mu            sync.Mutex
 	jobs          map[string]*RDBAnalysisJob
@@ -256,6 +262,7 @@ func NewRDBAnalysisManager(config *Config) *RDBAnalysisManager {
 	}
 	return &RDBAnalysisManager{
 		jobs:          make(map[string]*RDBAnalysisJob),
+		budget:        rdbdiff.Budget{Limit: config.RDBAnalysisCompareMaxSize.Int64()},
 		workspace:     workspace,
 		maxUpload:     maxUpload,
 		maxConcurrent: maxConcurrent,
@@ -429,6 +436,7 @@ func (m *RDBAnalysisManager) Remove(id string) error {
 	m.mu.Lock()
 	delete(m.jobs, id)
 	m.mu.Unlock()
+	job.closeIndex()
 	if cleanup && path != "" {
 		_ = os.Remove(path)
 	}
@@ -450,6 +458,7 @@ func (m *RDBAnalysisManager) Close() {
 		if cancel != nil {
 			cancel()
 		}
+		job.closeIndex()
 	}
 }
 
@@ -573,6 +582,7 @@ func (m *RDBAnalysisManager) pruneLocked() {
 		job := jobs[0]
 		jobs = jobs[1:]
 		delete(m.jobs, job.ID)
+		job.closeIndex()
 		job.mu.Lock()
 		path := job.path
 		cleanup := job.cleanup
@@ -643,6 +653,7 @@ func (m *RDBAnalysisManager) runJob(ctx stdcontext.Context, job *RDBAnalysisJob,
 	job.mu.Unlock()
 	switch {
 	case ctx.Err() != nil:
+		job.closeIndex()
 		job.setStatus(RDBAnalysisStatusCanceled, nil)
 		log.Warnf("rdb analysis job-[%s] canceled in %v", job.ID, time.Since(start))
 	case err != nil:
@@ -678,6 +689,11 @@ func (m *RDBAnalysisManager) parseJob(ctx stdcontext.Context, job *RDBAnalysisJo
 	if err != nil {
 		return err
 	}
+	var builder rdbIndexBuilder
+	if job.Options.Compare {
+		builder.start(m)
+		defer builder.close()
+	}
 	now := snapshot.profile.at
 	err = decoder.Parse(func(object rdbmodel.RedisObject) bool {
 		if ctx.Err() != nil {
@@ -692,6 +708,9 @@ func (m *RDBAnalysisManager) parseJob(ctx stdcontext.Context, job *RDBAnalysisJo
 		}
 		if snapshot.accept(object, now) {
 			snapshot.add(object, int64(decoder.GetReadCount()))
+			if builder.index != nil {
+				builder.add(object)
+			}
 			if snapshot.objectsRead%rdbAnalysisProgressInterval == 0 {
 				job.updateProgress(snapshot)
 			}
@@ -710,6 +729,9 @@ func (m *RDBAnalysisManager) parseJob(ctx stdcontext.Context, job *RDBAnalysisJo
 	}
 	if err != nil {
 		return errors.Trace(err)
+	}
+	if job.Options.Compare {
+		builder.publish(ctx, m, job)
 	}
 	return nil
 }

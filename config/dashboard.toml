@@ -67,6 +67,8 @@ rdb_analysis_max_upload_size = "1gb"
 rdb_analysis_max_concurrent_jobs = 1
 rdb_analysis_max_jobs_retained = 16
 rdb_analysis_max_top_n = 100
+# 仅在分析任务主动请求 compare 时建立临时索引。所有保留任务共用磁盘预算，0 禁用。
+rdb_analysis_compare_max_size = "2gb"
 rdb_analysis_remote_fetch_enabled = false
 rdb_analysis_remote_fetch_auth = ""
 rdb_analysis_remote_fetch_timeout = "30m"

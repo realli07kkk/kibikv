@@ -17,20 +17,24 @@ dashboard.component('rdbReport',{
             <span ng-if="!$ctrl.catalog.remote">远端拉取未开启，可使用已上传或工作区分析。</span>
             <span ng-if="$ctrl.catalog.remote&&!$ctrl.canCollect">批量拉取需要有主节点且任务保留数足够。</span>
         </p>
+        <div class="diag-controls" ng-if="$ctrl.catalog.index_budget">
+            <label class="form-hint" ng-if="$ctrl.catalog.remote"><input type="checkbox" ng-model="$ctrl.index" ng-disabled="$ctrl.busy"> 逐组拉取时建立对比索引</label>
+            <span>对比索引已用 {{$ctrl.size($ctrl.catalog.index_used)}} / {{$ctrl.size($ctrl.catalog.index_budget)}}</span>
+        </div>
         <div class="diag-controls" ng-if="$ctrl.collecting">
             <span role="status">{{$ctrl.collecting}}</span>
             <button class="button button-secondary" ng-click="$ctrl.stop()">停止后续拉取</button>
         </div>
         <div class="diag-scroll" ng-if="$ctrl.rows.length">
             <table class="diag-table" aria-label="按组选择 RDB 分析任务">
-                <thead><tr><th>Group</th><th>已完成的分析任务</th><th>快照生成</th><th>开始分析</th><th>来源</th></tr></thead>
+                <thead><tr><th>Group</th><th>已完成的分析任务</th><th>快照生成</th><th>开始分析</th><th>来源</th><th>对比索引</th></tr></thead>
                 <tbody><tr ng-repeat="r in $ctrl.rows track by r.id">
                     <td>{{r.id}}</td>
                     <td><select class="form-control" ng-attr-aria-label="Group {{r.id}} 快照" ng-disabled="$ctrl.busy" ng-model="r.job" ng-change="$ctrl.update()" ng-options="j as j.label for j in r.jobs track by j.job">
                         <option value="">不计入本次分析</option>
                     </select></td>
                     <td>{{$ctrl.date(r.job.snapshot_at)}}</td><td>{{$ctrl.date(r.job.analyzed_at)}}</td>
-                    <td>{{$ctrl.origins[r.job.origin]||'—'}}</td>
+                    <td>{{$ctrl.origins[r.job.origin]||'—'}}</td><td>{{$ctrl.indexState[r.job.index_status]||'—'}}</td>
                 </tr></tbody>
             </table>
         </div>
@@ -40,6 +44,7 @@ dashboard.component('rdbReport',{
             <span>已选 {{$ctrl.selected.length || 0}} 组</span>
         </div>
     </section>
+    <rdb-history ng-if="$ctrl.catalog" product="$ctrl.product" selection="$ctrl.selected" catalog="$ctrl.catalog"></rdb-history>
     <section class="panel diag-stack" ng-if="$ctrl.view" aria-label="RDB 联合报告">
         <header class="card-header">
             <div><h2 class="card-title">联合报告 · {{$ctrl.view.groups.length}} 组</h2><p>各组按文件独立统计，跨组没有全局一致性保证。导出的 JSON 包含键名，请妥善保管。</p></div>
@@ -78,6 +83,7 @@ dashboard.component('rdbReport',{
     controller:['Api','Format','Confirm','$timeout','$window',function(Api,Format,Confirm,$timeout,win){
         const c=this;
         let epoch=0;
+        c.indexState={ready:'可用',disabled:'已禁用',limit:'预算不足',unavailable:'不可用'};
         c.origins={primary:'当前主节点',manual:'手工指定',changed:'拓扑已变',replica:'副本'};
         c.tabs={big_keys:'大 Key 排名',ttl:'TTL 分布',longest:'最长子元素',prefixes:'前缀内存',types:'类型分布'};
         c.buckets={persistent:'永不过期',expired:'已过期','1h':'1 小时内','1d':'1 小时至 1 天','7d':'1 至 7 天','30d':'7 至 30 天',later:'超过 30 天'};
@@ -135,7 +141,7 @@ dashboard.component('rdbReport',{
                         return c.reload(wanted,'Group '+g.id+' 分析失败，已停止后续拉取。'+(v.error||v.status));
                     });
                 }
-                return api('PUT','remote-fetch/{xauth}',{server_addr:g.primary,options:{top_n:20}}).then(v=>poll(v.id));
+                return api('PUT','remote-fetch/{xauth}',{server_addr:g.primary,options:{top_n:20,compare:!!c.index}}).then(v=>poll(v.id));
             }
             return Confirm.open({title:'逐组拉取已有 RDB？',message:'将按顺序分析 '+groups.length+' 个主节点的已有文件。可能淘汰旧任务。切换页面会停止后续拉取，已开始的任务继续运行。',details:groups.map(g=>'Group '+g.id+' · '+g.primary),confirmText:'开始拉取'})
                 .then(()=>{if(id===epoch){c.view=null;return next(0);}},()=>{if(id===epoch)c.busy=false;})
@@ -147,7 +153,7 @@ dashboard.component('rdbReport',{
             const a=win.document.createElement('a');a.href=url;a.download='rdb-report-'+Date.now()+'.json';a.click();
             win.setTimeout(()=>win.URL.revokeObjectURL(url),1000);
         };
-        c.$onChanges=()=>{c.catalog=null;c.rows=[];c.extra=null;c.update();c.reload();};
+        c.$onChanges=()=>{c.index=false;c.catalog=null;c.rows=[];c.extra=null;c.update();c.reload();};
         c.$onDestroy=()=>{epoch++;};
     }]
 });

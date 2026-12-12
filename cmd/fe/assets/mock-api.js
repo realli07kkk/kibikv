@@ -1991,7 +1991,8 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             prefix_separators: Array.isArray(options.prefix_separators) && options.prefix_separators.length ? options.prefix_separators.slice() : [':'],
             max_depth: integer(options.max_depth === undefined ? 3 : options.max_depth, 'max_depth', 0, 16),
             regex: options.regex || '',
-            include_expired: !!options.include_expired
+            include_expired: !!options.include_expired,
+            compare:!!options.compare
         };
     }
 
@@ -1999,12 +2000,13 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         const groups=state.groups.map(g=>({id:g.id,primary:g.servers[0]?.server}));
         const now=Math.floor(Date.now()/1000);
         const jobs=groups.filter(g=>g.primary).map(g=>({job:'snapshot-'+g.id,group:g.id,status:'done',source:'remote-http:'+g.primary+'/dump.rdb',origin:'primary',
-            snapshot_at:now-g.id*60,created_at:now-15,analyzed_at:now-13,keys:1000,size:1048576,persistent:678}));
+            snapshot_at:now-g.id*60,created_at:now-15,analyzed_at:now-13,keys:1000,size:1048576,persistent:678,index_status:'ready'}));
+        jobs.push(...jobs.map(j=>({...j,job:'previous-'+j.group,source:'前期快照 '+j.group,snapshot_at:j.snapshot_at-86400,created_at:j.created_at-86400,size:917504})));
         for(const j of Object.values(state.rdbJobs)){
             const g=groups.find(x=>j.source==='remote:'+x.primary);
-            jobs.unshift({job:j.id,group:g?.id||0,status:j.status,source:j.source,origin:g?'primary':'manual',snapshot_at:now-90,created_at:now-10,analyzed_at:now-9,keys:j.objects_read,size:j.total_size,persistent:811});
+            jobs.unshift({job:j.id,group:g?.id||0,status:j.status,source:j.source,origin:g?'primary':'manual',snapshot_at:now-90,created_at:now-10,analyzed_at:now-9,keys:j.objects_read,size:j.total_size,persistent:811,index_status:j.options.compare?'ready':''});
         }
-        return {groups,jobs,remote:true,retained:16};
+        return {groups,jobs,remote:true,retained:16,index_budget:2147483648,index_used:8388608};
     }
 
     function startRDB(state, source, options, fileSize) {
@@ -2397,6 +2399,22 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             ['GET', '/api/topom/data-migration/topology/codis/{xauth}', function () { return migrationTopology(state); }],
 
             ['GET', '/api/topom/rdb-analysis/catalog/{xauth}', ()=>rdbCatalog(state)],
+            ['POST', '/api/topom/rdb-analysis/compare/{xauth}', (p,body)=>{
+                const cat=rdbCatalog(state),points=[];
+                for(const rows of body.series){
+                    const groups=rows.map(s=>cat.jobs.find(j=>j.job===s.job));
+                    const size=groups.reduce((a,b)=>a+b.size,0),times=groups.map(j=>j.snapshot_at);
+                    points.push({groups,first:Math.min(...times),last:Math.max(...times),keys:groups.length*1000,size,change:size-(points.at(-1)?.size||size)});
+                }
+                const response={points,ordered:points.every((p,i)=>!i||p.first>points[i-1].last),key_change:0,change:points.at(-1).size-points[0].size};
+                if([...points[0].groups,...points.at(-1).groups].some(j=>!j.index_status)) return {...response,reason:'index_required'};
+                const before={group:1,size:128,type:'hash'},after={...before,size:1024};
+                const empty={count:0,top:[]};
+                return {...response,diff:{shared:911,ambiguous:2,moved:empty,retyped:empty,shrink:empty,
+                    growth:{count:1,top:[{db:0,key:'account:profile',before,after,delta:896}]},
+                    added:{count:1,top:[{db:0,key:'account:recent',after,delta:1024}]},
+                    removed:{count:1,top:[{db:0,key:'account:past',before,delta:-128}]}}};
+            }],
             ['POST', '/api/topom/rdb-analysis/aggregate/{xauth}', (p,body)=>{
                 const cat=rdbCatalog(state);
                 const groups=body.jobs.map(o=>({...cat.jobs.find(j=>j.job===o.job),group:o.group}));

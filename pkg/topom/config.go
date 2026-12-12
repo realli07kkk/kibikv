@@ -100,6 +100,8 @@ rdb_analysis_max_upload_size = "1gb"
 rdb_analysis_max_concurrent_jobs = 1
 rdb_analysis_max_jobs_retained = 16
 rdb_analysis_max_top_n = 100
+# 仅在分析任务主动请求 compare 时建立临时索引。所有保留任务共用磁盘预算，0 禁用。
+rdb_analysis_compare_max_size = "2gb"
 rdb_analysis_remote_fetch_enabled = false
 rdb_analysis_remote_fetch_auth = ""
 rdb_analysis_remote_fetch_timeout = "30m"
@@ -191,6 +193,7 @@ type Config struct {
 	RDBAnalysisMaxConcurrentJobs        int               `toml:"rdb_analysis_max_concurrent_jobs" json:"rdb_analysis_max_concurrent_jobs"`
 	RDBAnalysisMaxJobsRetained          int               `toml:"rdb_analysis_max_jobs_retained" json:"rdb_analysis_max_jobs_retained"`
 	RDBAnalysisMaxTopN                  int               `toml:"rdb_analysis_max_top_n" json:"rdb_analysis_max_top_n"`
+	RDBAnalysisCompareMaxSize           bytesize.Int64    `toml:"rdb_analysis_compare_max_size" json:"rdb_analysis_compare_max_size"`
 	RDBAnalysisRemoteFetchEnabled       bool              `toml:"rdb_analysis_remote_fetch_enabled" json:"rdb_analysis_remote_fetch_enabled"`
 	RDBAnalysisRemoteFetchAuth          string            `toml:"rdb_analysis_remote_fetch_auth" json:"-"`
 	RDBAnalysisRemoteFetchTimeout       timesize.Duration `toml:"rdb_analysis_remote_fetch_timeout" json:"rdb_analysis_remote_fetch_timeout"`
@@ -364,6 +367,9 @@ func (c *Config) Validate() error {
 	}
 	if c.RDBAnalysisMaxJobsRetained < 0 {
 		return errors.New("invalid rdb_analysis_max_jobs_retained")
+	}
+	if c.RDBAnalysisCompareMaxSize < 0 {
+		return errors.New("invalid rdb_analysis_compare_max_size")
 	}
 	if c.RDBAnalysisMaxTopN < 0 {
 		return errors.New("invalid rdb_analysis_max_top_n")

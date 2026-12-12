@@ -268,7 +268,7 @@ func (s *apiServer) RDBAnalysisRemove(w http.ResponseWriter, req *http.Request) 
 // options. When at least one has arrived before the file part, the upload can
 // stream straight into the decoder.
 var rdbAnalysisOptionFields = []string{
-	"options", "top_n", "max_depth", "regex", "include_expired", "prefix_separators",
+	"options", "top_n", "max_depth", "regex", "include_expired", "prefix_separators", "compare",
 }
 
 func hasRDBAnalysisOptionValues(values map[string]string) bool {
@@ -291,6 +291,7 @@ func parseRDBAnalysisOptionsFromValues(values map[string]string) (RDBAnalysisOpt
 	options.TopN = parseRDBAnalysisInt(values["top_n"])
 	options.MaxDepth = parseRDBAnalysisInt(values["max_depth"])
 	options.Regex = values["regex"]
+	options.Compare = parseRDBAnalysisBool(values["compare"])
 	options.IncludeExpired = parseRDBAnalysisBool(values["include_expired"])
 	options.PrefixSeparators = splitRDBAnalysisSeparators(values["prefix_separators"])
 	return options, nil

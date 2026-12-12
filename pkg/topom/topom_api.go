@@ -75,6 +75,7 @@ func newApiServer(t *Topom) http.Handler {
 	r.Put("/api/topom/rdb-analysis/remove/{xauth}/{id}", api.RDBAnalysisRemove)
 	r.Get("/api/topom/rdb-analysis/catalog/{xauth}", api.RDBCatalog)
 	r.Post("/api/topom/rdb-analysis/aggregate/{xauth}", api.RDBAggregate)
+	r.Post("/api/topom/rdb-analysis/compare/{xauth}", api.RDBCompare)
 	r.Get("/api/topom/rdb-analysis/{xauth}/{id}", api.RDBAnalysisGet)
 
 	r.Put("/api/topom/pitr/create/{xauth}", api.PitrCreate)

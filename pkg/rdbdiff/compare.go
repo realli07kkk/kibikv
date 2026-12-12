@@ -1,0 +1,276 @@
+package rdbdiff
+
+import (
+	"bufio"
+	"cmp"
+	"container/heap"
+	"context"
+	"encoding/base64"
+	"encoding/binary"
+	"hash"
+	"hash/crc32"
+	"io"
+	"slices"
+	"unicode/utf8"
+)
+
+type Source struct {
+	Index *Index
+	Group int
+}
+
+type cursor struct {
+	r         *bufio.Reader
+	remaining int64
+	crc       hash.Hash32
+	expected  uint32
+	entry     record
+}
+
+func (c *cursor) next() (bool, error) {
+	if c.remaining == 0 {
+		if c.crc.Sum32() != c.expected {
+			return false, ErrIndex
+		}
+		return false, nil
+	}
+	h, e := c.r.Peek(headerBytes)
+	if e != nil {
+		return false, ErrIndex
+	}
+	k, t := int(binary.BigEndian.Uint16(h[16:18])), int(h[18])
+	n := headerBytes + k + t
+	if k > maxKey || int64(n) > c.remaining || h[19] > 1 {
+		return false, ErrIndex
+	}
+	c.entry.db = int(binary.BigEndian.Uint64(h[:8]))
+	c.entry.size = int64(binary.BigEndian.Uint64(h[8:16]))
+	c.entry.long = h[19] == 1
+	p, e := c.r.Peek(n)
+	if e != nil {
+		return false, ErrIndex
+	}
+	c.entry.key = string(p[headerBytes : headerBytes+k])
+	c.entry.kind = string(p[headerBytes+k:])
+	c.remaining -= int64(n)
+	_, _ = c.r.Discard(n)
+	return true, nil
+}
+
+type streams []*cursor
+
+func (s streams) Len() int           { return len(s) }
+func (s streams) Less(i, j int) bool { return byKey(s[i].entry, s[j].entry) < 0 }
+func (s streams) Swap(i, j int)      { s[i], s[j] = s[j], s[i] }
+func (s *streams) Push(v any)        { *s = append(*s, v.(*cursor)) }
+func (s *streams) Pop() any {
+	n := len(*s) - 1
+	v := (*s)[n]
+	(*s)[n] = nil
+	*s = (*s)[:n]
+	return v
+}
+func (s *streams) open(x Source) error {
+	for _, part := range x.Index.runs {
+		crc := crc32.NewIEEE()
+		r := io.NewSectionReader(x.Index.file, part.offset, part.length)
+		c := &cursor{remaining: part.length, crc: crc, expected: part.checksum, r: bufio.NewReaderSize(io.TeeReader(r, crc), 8192)}
+		c.entry.group = x.Group
+		if ok, e := c.next(); e != nil || !ok {
+			return ErrIndex
+		}
+		heap.Push(s, c)
+	}
+	return nil
+}
+
+// 同一快照集内多个组出现相同键时单列歧义，避免任意挑选一个副本。
+func (s *streams) take(ctx context.Context) (record, bool, error) {
+	v := (*s)[0].entry
+	count := 0
+	for len(*s) > 0 && byKey((*s)[0].entry, v) == 0 {
+		if ctx.Err() != nil {
+			return record{}, false, ctx.Err()
+		}
+		count++
+		ok, e := (*s)[0].next()
+		if e != nil {
+			return record{}, false, e
+		}
+		if !ok {
+			heap.Pop(s)
+		} else {
+			heap.Fix(s, 0)
+		}
+	}
+	return v, count > 1, nil
+}
+
+type Value struct {
+	Group int    `json:"group"`
+	Type  string `json:"type"`
+	Size  int64  `json:"size"`
+}
+type Change struct {
+	DB     int    `json:"db"`
+	Key    string `json:"key"`
+	Base64 bool   `json:"base64,omitempty"`
+	Long   bool   `json:"long,omitempty"`
+	Before *Value `json:"before,omitempty"`
+	After  *Value `json:"after,omitempty"`
+	Delta  int64  `json:"delta"`
+}
+type Ranking struct {
+	Count int64    `json:"count"`
+	Top   []Change `json:"top"`
+}
+
+type Diff struct {
+	Added     Ranking `json:"added"`
+	Removed   Ranking `json:"removed"`
+	Growth    Ranking `json:"growth"`
+	Shrink    Ranking `json:"shrink"`
+	Moved     Ranking `json:"moved"`
+	Retyped   Ranking `json:"retyped"`
+	Shared    int64   `json:"shared"`
+	Ambiguous int64   `json:"ambiguous"`
+}
+
+func magnitude(n int64) int64 {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+func better(a, b Change) int {
+	if v := cmp.Compare(magnitude(b.Delta), magnitude(a.Delta)); v != 0 {
+		return v
+	}
+	if a.DB != b.DB {
+		return cmp.Compare(a.DB, b.DB)
+	}
+	if a.Key != b.Key {
+		return cmp.Compare(a.Key, b.Key)
+	}
+	if a.Long != b.Long {
+		if a.Long {
+			return 1
+		}
+		return -1
+	}
+	if a.Base64 != b.Base64 {
+		if a.Base64 {
+			return 1
+		}
+		return -1
+	}
+	return 0
+}
+func (r *Ranking) add(a, b record, n int) {
+	r.Count++
+	d := b.size - a.size
+	if len(r.Top) == n && magnitude(r.Top[n-1].Delta) > magnitude(d) {
+		return
+	}
+	id := a
+	if a.group == 0 {
+		id = b
+	}
+	v := Change{DB: id.db, Key: id.key, Long: id.long, Delta: d}
+	if !utf8.ValidString(v.Key) {
+		v.Key = base64.StdEncoding.EncodeToString([]byte(id.key))
+		v.Base64 = true
+	}
+	if a.group > 0 {
+		v.Before = &Value{Group: a.group, Type: a.kind, Size: a.size}
+	}
+	if b.group > 0 {
+		v.After = &Value{Group: b.group, Type: b.kind, Size: b.size}
+	}
+	pos, _ := slices.BinarySearchFunc(r.Top, v, better)
+	if pos >= n {
+		return
+	}
+	if len(r.Top) == n {
+		r.Top = r.Top[:n-1]
+	}
+	r.Top = slices.Insert(r.Top, pos, v)
+}
+
+func Compare(ctx context.Context, before, after []Source, n int) (*Diff, error) {
+	if len(before) == 0 || len(after) == 0 || n < 1 || n > 100 {
+		return nil, ErrIndex
+	}
+	var a, b streams
+	for i, set := range [][]Source{before, after} {
+		s := &a
+		if i == 1 {
+			s = &b
+		}
+		for _, x := range set {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if x.Group <= 0 || x.Index == nil || !x.Index.acquire() {
+				return nil, ErrIndex
+			}
+			defer x.Index.release()
+			if len(a)+len(b)+len(x.Index.runs) > maxRuns {
+				return nil, ErrLimit
+			}
+			if e := s.open(x); e != nil {
+				return nil, e
+			}
+		}
+	}
+	out := &Diff{}
+	for len(a) > 0 || len(b) > 0 {
+		var x, y record
+		var da, db bool
+		var e error
+		order := 0
+		switch {
+		case len(a) == 0:
+			order = 1
+		case len(b) == 0:
+			order = -1
+		default:
+			order = byKey(a[0].entry, b[0].entry)
+		}
+		if order <= 0 {
+			x, da, e = a.take(ctx)
+			if e != nil {
+				return nil, e
+			}
+		}
+		if order >= 0 {
+			y, db, e = b.take(ctx)
+			if e != nil {
+				return nil, e
+			}
+		}
+		switch {
+		case da || db:
+			out.Ambiguous++
+		case order < 0:
+			out.Removed.add(x, y, n)
+		case order > 0:
+			out.Added.add(x, y, n)
+		default:
+			out.Shared++
+			if x.size < y.size {
+				out.Growth.add(x, y, n)
+			}
+			if x.size > y.size {
+				out.Shrink.add(x, y, n)
+			}
+			if x.group != y.group {
+				out.Moved.add(x, y, n)
+			}
+			if x.kind != y.kind {
+				out.Retyped.add(x, y, n)
+			}
+		}
+	}
+	return out, nil
+}

@@ -18,6 +18,7 @@ type rdbChoice struct {
 	Job   string `json:"job"`
 }
 type rdbJobInfo struct {
+	IndexStatus string `json:"index_status,omitempty"`
 	rdbChoice
 	Source     string `json:"source"`
 	Origin     string `json:"origin"`
@@ -35,15 +36,17 @@ type rdbCatalogGroup struct {
 	Primary string `json:"primary,omitempty"`
 }
 type rdbCatalog struct {
-	Groups   []rdbCatalogGroup `json:"groups"`
-	Jobs     []rdbJobInfo      `json:"jobs"`
-	Remote   bool              `json:"remote"`
-	Retained int               `json:"retained"`
+	IndexBudget int64             `json:"index_budget"`
+	IndexUsed   int64             `json:"index_used"`
+	Groups      []rdbCatalogGroup `json:"groups"`
+	Jobs        []rdbJobInfo      `json:"jobs"`
+	Remote      bool              `json:"remote"`
+	Retained    int               `json:"retained"`
 }
 
 // 调用方持有任务锁，或已确认任务成功结束且结果只读。
 func (j *RDBAnalysisJob) info(topology string) rdbJobInfo {
-	v := rdbJobInfo{rdbChoice: rdbChoice{Group: j.SourceGroup, Job: j.ID}, Source: j.Source, Status: j.Status, At: j.SnapshotAt, Created: j.CreatedAt.Unix(), Keys: j.ObjectsRead, Size: j.TotalSize, Truncated: j.Truncated}
+	v := rdbJobInfo{IndexStatus: j.IndexStatus, rdbChoice: rdbChoice{Group: j.SourceGroup, Job: j.ID}, Source: j.Source, Status: j.Status, At: j.SnapshotAt, Created: j.CreatedAt.Unix(), Keys: j.ObjectsRead, Size: j.TotalSize, Truncated: j.Truncated}
 	if j.profile != nil {
 		v.Parsed = j.profile.at.Unix()
 		v.Persistent = j.profile.ttl[0].KeyCount
@@ -61,7 +64,7 @@ func (j *RDBAnalysisJob) info(topology string) rdbJobInfo {
 	return v
 }
 func (m *RDBAnalysisManager) catalog(snap *topoSnapshot, remote bool) rdbCatalog {
-	v := rdbCatalog{Remote: remote, Retained: m.maxRetained}
+	v := rdbCatalog{IndexBudget: m.budget.Limit, IndexUsed: m.budget.Used(), Remote: remote, Retained: m.maxRetained}
 	for _, g := range models.SortGroup(snap.group) {
 		x := rdbCatalogGroup{ID: g.Id}
 		if len(g.Servers) > 0 {

@@ -1223,3 +1223,48 @@ test('RDB 联合逐组读取只拉取已有文件且不混入上次结果',async
   await expect(p.getByLabel('Group 2 快照')).toHaveValue('');
   await expect(p).toContainText('已选 1 组');
 });
+
+test('RDB 历史对比按时间加入、查看榜外变化与导出',async({page})=>{
+  await page.goto(mock+'analysis');
+  await page.getByText('多 Group 联合分析').click();
+  const p=page.locator('rdb-report'), h=p.locator('rdb-history');
+  await p.getByLabel('Group 2 快照').selectOption('');
+  await p.getByLabel('Group 3 快照').selectOption('');
+  const choice=p.getByLabel('Group 1 快照');
+  await choice.selectOption('previous-1');
+  await h.getByText('加入当前选择').click();
+  await h.getByText('加入当前选择').click();
+  await expect(h.getByRole('alert')).toContainText('与上期相同');
+  await choice.selectOption('snapshot-1');
+  await h.getByText('加入当前选择').click();
+  await h.getByText('对比历史快照').click();
+  await expect(h.getByRole('table',{name:'快照内存趋势'}).locator('tbody tr')).toHaveCount(2);
+  await expect(h).toContainText('account:profile');
+  await h.getByRole('button',{name:/新增/}).click();
+  await expect(h).toContainText('account:recent');
+  await h.getByRole('button',{name:/消失/}).click();
+  await expect(h).toContainText('account:past');
+  const file=page.waitForEvent('download');
+  await h.getByText('导出对比 JSON').click();
+  const report=JSON.parse(await require('fs').promises.readFile(await (await file).path(),'utf8'));
+  expect(report.diff.growth.top[0].delta).toBe(896);
+  await h.getByText('移除此期').first().click();
+  await expect(h.getByText('对比历史快照')).toBeDisabled();
+});
+
+test('RDB 未建索引仍显示汇总且不把缺失数据说成无差异',async({page})=>{
+  await page.route('**/api/topom/rdb-analysis/**',route=>{
+    if(route.request().method()==='POST')return route.fulfill({json:{ordered:false,points:[{size:100},{size:120}],change:20,key_change:1,reason:'index_required'}});
+    return route.fulfill({json:{jobs:['one','two'].map(job=>({group:1,job,origin:'primary',status:'done'})),groups:[{id:1}],retained:16}});
+  });
+  await page.goto(real+'analysis');
+  await page.getByText('多 Group 联合分析').click();
+  const h=page.locator('rdb-history');
+  await h.getByText('加入当前选择').click();
+  await page.getByLabel('Group 1 快照').selectOption('two');
+  await h.getByText('加入当前选择').click();
+  await h.getByText('对比历史快照').click();
+  await expect(h).toContainText('仅展示总量');
+  await expect(h).toContainText('时间未知');
+  await expect(h.getByText('本分类没有差异。')).toHaveCount(0);
+});

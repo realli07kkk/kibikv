@@ -441,6 +441,10 @@ dashboard.component('analysisPage', {
                                         ng-model="$ctrl.form.options.include_expired" ng-disabled="$ctrl.submitting">
                                     include_expired · 将已过期 Key 纳入分析
                                 </label>
+                                <label class="form-hint" for="rdb-compare">
+                                    <input id="rdb-compare" type="checkbox" ng-model="$ctrl.form.options.compare" ng-disabled="$ctrl.submitting">
+                                    建立历史对比索引 · 临时占用 Dashboard 磁盘，保留键名和大小
+                                </label>
                             </div>
                         </div>
                     </div>
@@ -649,6 +653,7 @@ dashboard.component('analysisPage', {
                     {key: 'objects', label: 'objects_read', value: ctrl.number(job.objects_read), numeric: true},
                     {key: 'dbs', label: 'db_count', value: ctrl.number(job.db_count), numeric: true},
                     {key: 'total', label: 'total_size', value: ctrl.number(job.total_size) + ' / ' + ctrl.bytes(job.total_size), numeric: true},
+                    {key:'comparison',label:'对比索引',value:({ready:'可用',disabled:'已禁用',limit:'空间不足',unavailable:'不可用'})[job.index_status] || (options.compare?'未就绪':'未申请')},
                     {key: 'top-n', label: 'options.top_n', value: ctrl.number(options.top_n), numeric: true},
                     {key: 'separators', label: 'options.prefix_separators', value: angular.isArray(options.prefix_separators) ?
                         (options.prefix_separators.length ? options.prefix_separators.join(', ') : '—') : ctrl.text(options.prefix_separators)},
@@ -843,7 +848,8 @@ dashboard.component('analysisPage', {
                     prefix_separators: separators,
                     max_depth: maxDepth,
                     regex: String(options.regex || ''),
-                    include_expired: options.include_expired === true
+                    include_expired: options.include_expired === true,
+                    compare: options.compare === true
                 };
             }
 
