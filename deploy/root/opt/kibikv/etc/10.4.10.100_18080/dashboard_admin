@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+
+set -e
+
+/opt/kibikv/bin/kibikv-admin --dashboard=10.4.10.100:18080 "$@"

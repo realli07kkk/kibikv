@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
 
-CODIS_ADMIN="${BASH_SOURCE-$0}"
-CODIS_ADMIN="$(dirname "${CODIS_ADMIN}")"
-CODIS_ADMIN_DIR="$(cd "${CODIS_ADMIN}"; pwd)"
+KIBIKV_ADMIN="${BASH_SOURCE-$0}"
+KIBIKV_ADMIN="$(dirname "${KIBIKV_ADMIN}")"
+KIBIKV_ADMIN_DIR="$(cd "${KIBIKV_ADMIN}"; pwd)"
 
-CODIS_BIN_DIR=$CODIS_ADMIN_DIR/../bin
-CODIS_LOG_DIR=$CODIS_ADMIN_DIR/../log
-CODIS_CONF_DIR=$CODIS_ADMIN_DIR/../config
+KIBIKV_BIN_DIR=$KIBIKV_ADMIN_DIR/../bin
+KIBIKV_LOG_DIR=$KIBIKV_ADMIN_DIR/../log
+KIBIKV_CONF_DIR=$KIBIKV_ADMIN_DIR/../config
 
-REDIS_SENTINEL_BIN=$CODIS_BIN_DIR/valkey-sentinel
+REDIS_SENTINEL_BIN=$KIBIKV_BIN_DIR/valkey-sentinel
 REDIS_SENTINEL_PID_FILE={{ redis_sentinel_workdir }}/sentinel_{{ redis_sentinel_port }}.pid
 
 REDIS_SENTINEL_LOG_FILE={{ redis_sentinel_workdir }}/sentinel_{{ redis_sentinel_port }}.log
-REDIS_SENTINEL_DAEMON_FILE=$CODIS_LOG_DIR/valkey-sentinel.out
+REDIS_SENTINEL_DAEMON_FILE=$KIBIKV_LOG_DIR/valkey-sentinel.out
 
-REDIS_SENTINEL_CONF_FILE=$CODIS_CONF_DIR/sentinel.conf
+REDIS_SENTINEL_CONF_FILE=$KIBIKV_CONF_DIR/sentinel.conf
 
 echo $REDIS_SENTINEL_CONF_FILE
 
-if [ ! -d $CODIS_LOG_DIR ]; then
-    mkdir -p $CODIS_LOG_DIR
+if [ ! -d "$KIBIKV_LOG_DIR" ]; then
+    mkdir -p "$KIBIKV_LOG_DIR"
 fi
 
 

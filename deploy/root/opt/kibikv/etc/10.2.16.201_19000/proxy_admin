@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+
+set -e
+
+/opt/kibikv/bin/kibikv-admin --proxy=10.2.16.201:11080 "$@"

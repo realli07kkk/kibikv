@@ -1,0 +1,9 @@
+[Unit]
+Description=KibiKV Proxy [demo-beta]@19002
+[Service]
+ExecStart=/opt/kibikv/bin/kibikv-proxy --ncpu=4 --max-ncpu=8 \
+    --config=/opt/kibikv/etc/10.2.16.200_19002/proxy.toml --log=/opt/kibikv/log/10.2.16.200_19002/proxy.log --log-level=WARN
+Restart=always
+[Install]
+WantedBy=default.target
+Alias=codis_proxy_19002.service

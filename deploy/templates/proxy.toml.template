@@ -1,10 +1,10 @@
 ##################################################
 #                                                #
-#                  Codis-Proxy                   #
+#                  KibiKV Proxy                  #
 #                                                #
 ##################################################
 
-# Set Codis Product Name/Auth.
+# Set KibiKV Product Name/Auth.
 product_name = "{PRODUCT_NAME}"
 product_auth = "{PRODUCT_AUTH}"
 
@@ -97,4 +97,3 @@ metrics_report_influxdb_period = "1s"
 metrics_report_influxdb_username = ""
 metrics_report_influxdb_password = ""
 metrics_report_influxdb_database = ""
-

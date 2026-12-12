@@ -7,18 +7,18 @@ import json
 import datetime
 
 
-class CodisServer(Process):
+class KibiKVServer(Process):
 
     def __init__(self, port, master_port=None, requirepass=None):
         self.config = self._open_config(port, master_port, requirepass)
         self.port = port
 
         self.logfile = "redis-{}.log".format(port)
-        self.command = "codis-server {}".format(self.config)
+        self.command = "kibikv-server {}".format(self.config)
         Process.__init__(self, self.command, self.logfile)
 
         dict = {"port": port, "pid": self.proc.pid}
-        print("    >> codis.server = " + json.dumps(dict, sort_keys=True))
+        print("    >> kibikv.server = " + json.dumps(dict, sort_keys=True))
 
     @staticmethod
     def _open_config(port, master_port=None, requirepass=None):
@@ -44,8 +44,8 @@ if __name__ == "__main__":
     passwd = None
 
     for port in range(16380, 16384):
-        children.append(CodisServer(port, requirepass=passwd))
-        children.append(CodisServer(port + 1000, port, requirepass=passwd))
+        children.append(KibiKVServer(port, requirepass=passwd))
+        children.append(KibiKVServer(port + 1000, port, requirepass=passwd))
 
     check_alive(children, 3)
 

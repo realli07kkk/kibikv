@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+
+set -e
+
+d=1
+sleep $d; /opt/kibikv/bin/kibikv-admin --dashboard=127.0.0.1:18080 --online-proxy --addr=127.0.0.1:11080
+sleep $d; /opt/kibikv/bin/kibikv-admin --dashboard=127.0.0.1:18080 --online-proxy --addr=127.0.0.1:11081
+sleep $d; /opt/kibikv/bin/kibikv-admin --dashboard=127.0.0.1:18080 --online-proxy --addr=127.0.0.1:11082

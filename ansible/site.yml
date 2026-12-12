@@ -1,36 +1,36 @@
 ---
-- name: codis environment init
+- name: KibiKV environment init
   hosts: all
-  remote_user: codis
+  remote_user: "{{ kibikv_user }}"
   roles:
     - common
 
-- name: Install codis-dashboard
-  hosts: codis-dashboard-servers
-  remote_user: codis
+- name: Install kibikv-dashboard
+  hosts: "~^(kibikv|codis)-dashboard-servers$"
+  remote_user: "{{ kibikv_user }}"
   roles:
-    - codis-dashboard
+    - kibikv-dashboard
 
-- name: Install codis-proxy
-  hosts: codis-proxy-servers
-  remote_user: codis
+- name: Install kibikv-proxy
+  hosts: "~^(kibikv|codis)-proxy-servers$"
+  remote_user: "{{ kibikv_user }}"
   roles:
-    - codis-proxy
+    - kibikv-proxy
 
-- name: Install codis-server
-  hosts: codis-servers
-  remote_user: codis
+- name: Install kibikv-server
+  hosts: "~^(kibikv|codis)-servers$"
+  remote_user: "{{ kibikv_user }}"
   roles:
-    - codis-server
+    - kibikv-server
 
 - name: Install redis-sentinel
   hosts: redis-sentinel-servers
-  remote_user: codis
+  remote_user: "{{ kibikv_user }}"
   roles:
     - redis-sentinel
 
-- name: Install codis-fe
-  hosts: codis-fe-servers
-  remote_user: codis
+- name: Install kibikv-fe
+  hosts: "~^(kibikv|codis)-fe-servers$"
+  remote_user: "{{ kibikv_user }}"
   roles:
-    - codis-fe
+    - kibikv-fe

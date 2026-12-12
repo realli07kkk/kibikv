@@ -1,12 +1,19 @@
 ---
-- name: Copy codis-proxy binary
-  copy: src={{ codis_dir }}/bin/codis-proxy dest={{ codis_install_dir }}/bin/codis-proxy mode=766
+- name: Copy kibikv-proxy binary
+  copy: src={{ kibikv_dir }}/bin/kibikv-proxy dest={{ kibikv_install_dir }}/bin/kibikv-proxy mode=0755
 
-- name: Copy codis-proxy configuration
-  template: src=proxy.toml dest={{ codis_install_dir }}/config/proxy.toml
+- name: Copy kibikv-proxy configuration
+  template: src=proxy.toml dest={{ kibikv_install_dir }}/config/proxy.toml
 
-- name: Copy codis-proxy admin script
-  template: src=codis-proxy-admin.sh dest={{ codis_install_dir }}/admin/codis-proxy-admin.sh mode=766
+- name: Copy kibikv-proxy admin script
+  template: src=kibikv-proxy-admin.sh dest={{ kibikv_install_dir }}/admin/kibikv-proxy-admin.sh mode=0755
 
-- name: Restart codis-proxy service
-  command: "{{ codis_install_dir }}/admin/codis-proxy-admin.sh restart"
+- name: Install compatibility links
+  include_tasks: "{{ playbook_dir }}/roles/common/tasks/aliases.yml"
+  vars:
+    kibikv_entries:
+      - bin/kibikv-proxy
+      - admin/kibikv-proxy-admin.sh
+
+- name: Restart kibikv-proxy service
+  command: "{{ kibikv_install_dir }}/admin/kibikv-proxy-admin.sh restart"

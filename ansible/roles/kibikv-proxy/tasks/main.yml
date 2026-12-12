@@ -1,0 +1,19 @@
+---
+- name: Copy kibikv-proxy binary
+  copy: src={{ kibikv_dir }}/bin/kibikv-proxy dest={{ kibikv_install_dir }}/bin/kibikv-proxy mode=0755
+
+- name: Copy kibikv-proxy configuration
+  template: src=proxy.toml dest={{ kibikv_install_dir }}/config/proxy.toml
+
+- name: Copy kibikv-proxy admin script
+  template: src=kibikv-proxy-admin.sh dest={{ kibikv_install_dir }}/admin/kibikv-proxy-admin.sh mode=0755
+
+- name: Install compatibility links
+  include_tasks: "{{ playbook_dir }}/roles/common/tasks/aliases.yml"
+  vars:
+    kibikv_entries:
+      - bin/kibikv-proxy
+      - admin/kibikv-proxy-admin.sh
+
+- name: Restart kibikv-proxy service
+  command: "{{ kibikv_install_dir }}/admin/kibikv-proxy-admin.sh restart"

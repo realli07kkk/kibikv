@@ -18,7 +18,9 @@ class ServerPreflightTest(unittest.TestCase):
         header = repo / "extern/valkey-9.2.1/src/version.h"
         self.assertIn('#define VALKEY_VERSION "{}"'.format(vlib.VALKEY_VERSION),
                       header.read_text().splitlines())
-        for script in ("admin/codis-server-admin.sh",
+        for script in ("admin/kibikv-server-admin.sh",
+                       "ansible/roles/kibikv-server/templates/kibikv-server-admin.sh",
+                       "admin/codis-server-admin.sh",
                        "ansible/roles/codis-server/templates/codis-server-admin.sh"):
             with self.subTest(script=script):
                 self.assertIn('"Valkey server v={} "*'.format(vlib.VALKEY_VERSION),

@@ -7,7 +7,7 @@ import json
 import datetime
 
 
-class CodisProxy(Process):
+class KibiKVProxy(Process):
 
     def __init__(self, admin_port, proxy_port, product_name, product_auth=None):
         self.config = self._open_config(admin_port, proxy_port, product_name, product_auth)
@@ -17,11 +17,11 @@ class CodisProxy(Process):
         self.product_auth = product_auth
 
         self.logfile = "proxy-{}.log".format(proxy_port)
-        self.command = "codis-proxy -c {} --etcd http://127.0.0.1:2379".format(self.config)
+        self.command = "kibikv-proxy -c {} --etcd http://127.0.0.1:2379".format(self.config)
         Process.__init__(self, self.command, self.logfile)
 
         dict = {"admin_port": admin_port, "proxy_port": proxy_port, "pid": self.proc.pid}
-        print("    >> codis.proxy = " + json.dumps(dict, sort_keys=True))
+        print("    >> kibikv.proxy = " + json.dumps(dict, sort_keys=True))
 
     @staticmethod
     def _open_config(admin_port, proxy_port, product_name, product_auth=None):
@@ -58,11 +58,11 @@ if __name__ == "__main__":
     children = []
     atexit.register(kill_all, children)
 
-    product_name = "demo-test"
+    product_name = "kibikv-demo"
     product_auth = None
 
     for i in range(0, 4):
-        CodisProxy(11080+i, 19000+i, product_name, product_auth)
+        KibiKVProxy(11080+i, 19000+i, product_name, product_auth)
 
     check_alive(children, 3)
 

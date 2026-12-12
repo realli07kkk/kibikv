@@ -1,0 +1,19 @@
+---
+- name: Copy kibikv-fe binary
+  copy: src={{ kibikv_dir }}/bin/kibikv-fe dest={{ kibikv_install_dir }}/bin/kibikv-fe mode=0755
+
+- name: Copy kibikv-fe assets
+  copy: src={{ kibikv_dir }}/bin/assets dest={{ kibikv_install_dir }}/bin
+
+- name: Copy kibikv-fe admin script
+  template: src=kibikv-fe-admin.sh dest={{ kibikv_install_dir }}/admin/kibikv-fe-admin.sh mode=0755
+
+- name: Install compatibility links
+  include_tasks: "{{ playbook_dir }}/roles/common/tasks/aliases.yml"
+  vars:
+    kibikv_entries:
+      - bin/kibikv-fe
+      - admin/kibikv-fe-admin.sh
+
+- name: Restart kibikv-fe service
+  command: "{{ kibikv_install_dir }}/admin/kibikv-fe-admin.sh restart"

@@ -1,6 +1,6 @@
 ##################################################
 #                                                #
-#                  Codis-Dashboard               #
+#                  KibiKV Dashboard              #
 #                                                #
 ##################################################
 
@@ -11,12 +11,13 @@
 coordinator_name = "{COORDINATOR_NAME}"
 coordinator_addr = "{COORDINATOR_ADDR}"
 
-# Set Codis Product Name/Auth.
+# Set KibiKV Product Name/Auth.
 product_name = "{PRODUCT_NAME}"
 product_auth = "{PRODUCT_AUTH}"
 
 # Set bind address for admin(rpc), tcp only.
 admin_addr = "{ADMIN_ADDR}"
+data_migration_shake_bin = "{BIN_PATH}/kibikv-shake"
 
 # Set arguments for data migration (only accept 'sync' & 'semi-async').
 migration_method = "semi-async"
@@ -32,4 +33,3 @@ sentinel_down_after = "{SENTINEL_DOWN_AFTER}"
 sentinel_failover_timeout = "5m"
 sentinel_notification_script = ""
 sentinel_client_reconfig_script = ""
-

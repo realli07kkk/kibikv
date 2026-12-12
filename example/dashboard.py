@@ -7,7 +7,7 @@ import json
 import datetime
 
 
-class CodisDashboard(Process):
+class KibiKVDashboard(Process):
 
     def __init__(self, admin_port, product_name, product_auth=None):
         self.config = self._open_config(admin_port, product_name, product_auth)
@@ -16,11 +16,11 @@ class CodisDashboard(Process):
         self.product_auth = product_auth
 
         self.logfile = "dashboard-{}.log".format(admin_port)
-        self.command = "codis-dashboard -c {}".format(self.config)
+        self.command = "kibikv-dashboard -c {}".format(self.config)
         Process.__init__(self, self.command, self.logfile)
 
         dict = {"admin_port": admin_port, "pid": self.proc.pid}
-        print("    >> codis.dashboard = " + json.dumps(dict, sort_keys=True))
+        print("    >> kibikv.dashboard = " + json.dumps(dict, sort_keys=True))
 
     @staticmethod
     def _open_config(admin_port, product_name, product_auth=None):
@@ -32,6 +32,7 @@ class CodisDashboard(Process):
             if product_auth is not None:
                 f.write('product_auth = "{}"\n'.format(product_auth))
             f.write('admin_addr = ":{}"\n'.format(admin_port))
+            f.write('data_migration_shake_bin = "../bin/kibikv-shake"\n')
             f.write('migration_method = "semi-async"\n')
             f.write('migration_async_maxbulks = 200\n')
             f.write('migration_async_maxbytes = "32mb"\n')
@@ -51,10 +52,10 @@ if __name__ == "__main__":
     children = []
     atexit.register(kill_all, children)
 
-    product_name = "demo-test"
+    product_name = "kibikv-demo"
     product_auth = None
 
-    children.append(CodisDashboard(18080, product_name, product_auth))
+    children.append(KibiKVDashboard(18080, product_name, product_auth))
 
     check_alive(children, 3)
 

@@ -1,9 +1,9 @@
 [Unit]
-Description=Codis-[{PRODUCT_NAME}]@{ADMIN_PORT}
+Description=KibiKV Dashboard [{PRODUCT_NAME}]@{ADMIN_PORT}
 [Service]
-ExecStart={BIN_PATH}/codis-dashboard \
-    --config={ETC_PATH}/{ADMIN_ADDR}/dashboard.toml --log={LOG_PATH}/{ADMIN_ADDR}/dashboard.log
+ExecStart={BIN_PATH}/kibikv-dashboard \
+    --config={ETC_PATH}/{INSTANCE}/dashboard.toml --log={LOG_PATH}/{INSTANCE}/dashboard.log
 Restart=always
 [Install]
 WantedBy=default.target
-
+Alias=codis_dashboard_{ADMIN_PORT}.service

@@ -1,11 +1,11 @@
 
 ##################################################
 #                                                #
-#                  Codis-Proxy                   #
+#                  KibiKV Proxy                  #
 #                                                #
 ##################################################
 
-# Set Codis Product Name/Auth.
+# Set KibiKV Product Name/Auth.
 product_name = "{{ product_name }}"
 product_auth = "{{ product_auth }}"
 
@@ -24,7 +24,7 @@ proxy_addr = "{{ proxy_addr }}"
 #   3. Connection options come from --etcd/--etcd-config (or the default
 #      http://127.0.0.1:2379); credentials and TLS material belong in the
 #      --etcd-config file. Enabling it here also needs the matching
-#      --etcd-config flag in {{ codis_install_dir }}/admin/codis-proxy-admin.sh.
+#      --etcd-config flag in {{ kibikv_install_dir }}/admin/kibikv-proxy-admin.sh.
 etcd_register_online = false
 
 # Set cluster nodes discovery. Allowed values: "disabled", "self", "all".

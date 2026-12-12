@@ -7,24 +7,24 @@ import json
 import datetime
 
 
-class CodisFE(Process):
+class KibiKVFE(Process):
 
     def __init__(self, port, assets):
         self.port = port
 
         self.logfile = "fe-{}.log".format(port)
-        self.command = "codis-fe --etcd http://127.0.0.1:2379 --listen 0.0.0.0:{} --assets-dir={}".format(self.port, assets)
+        self.command = "kibikv-fe --etcd http://127.0.0.1:2379 --listen 0.0.0.0:{} --assets-dir={}".format(self.port, assets)
         Process.__init__(self, self.command, self.logfile)
 
         dict = {"pid": self.proc.pid, "assets": assets}
-        print("    >> codis.fe = " + json.dumps(dict, sort_keys=True))
+        print("    >> kibikv.fe = " + json.dumps(dict, sort_keys=True))
 
 
 if __name__ == "__main__":
     children = []
     atexit.register(kill_all, children)
 
-    children.append(CodisFE(8080, "../cmd/fe/assets"))
+    children.append(KibiKVFE(8080, "../cmd/fe/assets"))
 
     check_alive(children, 3)
 

@@ -1,0 +1,9 @@
+[Unit]
+Description=KibiKV Dashboard [demo-beta]@18080
+[Service]
+ExecStart=/opt/kibikv/bin/kibikv-dashboard \
+    --config=/opt/kibikv/etc/10.4.10.100_18080/dashboard.toml --log=/opt/kibikv/log/10.4.10.100_18080/dashboard.log
+Restart=always
+[Install]
+WantedBy=default.target
+Alias=codis_dashboard_18080.service

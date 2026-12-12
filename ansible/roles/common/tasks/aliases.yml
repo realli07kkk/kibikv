@@ -1,0 +1,18 @@
+---
+# 升级时保留机器上原有的普通文件与自定义链接。新装时旧命令转到同目录的新程序。
+- name: Inspect legacy component paths
+  stat:
+    path: "{{ kibikv_install_dir }}/{{ item | replace('kibikv-', 'codis-', 1) }}"
+    follow: false
+  loop: "{{ kibikv_entries }}"
+  register: kibikv_legacy_entries
+
+- name: Link missing legacy component paths
+  file:
+    src: "{{ item.item | basename }}"
+    dest: "{{ kibikv_install_dir }}/{{ item.item | replace('kibikv-', 'codis-', 1) }}"
+    state: link
+  when: not item.stat.exists
+  loop: "{{ kibikv_legacy_entries.results }}"
+  loop_control:
+    label: "{{ item.item }}"

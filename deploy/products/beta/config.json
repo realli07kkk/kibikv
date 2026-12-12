@@ -1,8 +1,8 @@
 {
     "env": {
-        "bin_path": "/opt/codis/bin",
-        "etc_path": "/opt/codis/etc",
-        "log_path": "/opt/codis/log"
+        "bin_path": "/opt/kibikv/bin",
+        "etc_path": "/opt/kibikv/etc",
+        "log_path": "/opt/kibikv/log"
     },
     "product_name": "demo-beta",
     "product_auth": "",

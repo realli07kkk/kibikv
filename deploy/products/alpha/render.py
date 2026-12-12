@@ -23,7 +23,7 @@ def generate(path, name, content):
 
 
 def generate_bash(path, name, content):
-    content = "#!/usr/bin/env bash\n\nset -x\nset -e\n\n" + content + "\n"
+    content = "#!/usr/bin/env bash\n\nset -e\n\n" + content.rstrip() + "\n"
     generate(path, name, content)
     file = os.path.join(path, name)
     os.chmod(file, os.stat(file).st_mode | stat.S_IEXEC)
@@ -78,14 +78,15 @@ class Dashboard():
         }
         base = os.path.join(generate_root, self.env.etc_path.lstrip('/'), self.admin_addr.replace(':', '_'))
 
+        kwargs["INSTANCE"] = os.path.basename(base)
         temp = readfile(template_root, "dashboard.toml.template")
         generate(base, "dashboard.toml", temp.format(**kwargs))
 
         temp = readfile(template_root, "dashboard.service.template")
-        generate(base, "codis_dashboard_{}.service".format(self.admin_port), temp.format(**kwargs))
+        generate(base, "kibikv_dashboard_{}.service".format(self.admin_port), temp.format(**kwargs))
 
-        admin = os.path.join(self.env.bin_path, "codis-admin")
-        generate_bash(base, "dashboard_admin", "{} --dashboard={} $@".format(admin, self.admin_addr))
+        admin = os.path.join(self.env.bin_path, "kibikv-admin")
+        generate_bash(base, "dashboard_admin", "{} --dashboard={} \"$@\"".format(admin, self.admin_addr))
 
         scripts = 'd=1\n'
         for p in proxylist:
@@ -101,7 +102,7 @@ class Dashboard():
 
         scripts = 'd=1\n'
         for p in proxylist:
-            scripts += "sleep $d; {} --proxy={} $@".format(admin, p.admin_addr)
+            scripts += "sleep $d; {} --proxy={} \"$@\"".format(admin, p.admin_addr)
             scripts += "\n"
         generate_bash(base, "foreach_proxy", scripts)
 
@@ -157,21 +158,22 @@ class Proxy():
         }
         base = os.path.join(generate_root, self.env.etc_path.lstrip('/'), self.proxy_addr.replace(':', '_'))
 
+        kwargs["INSTANCE"] = os.path.basename(base)
         temp = readfile(template_root, "proxy.toml.template")
         generate(base, "proxy.toml", temp.format(**kwargs))
 
         temp = readfile(template_root, "proxy.service.template")
-        generate(base, "codis_proxy_{}.service".format(self.proxy_port), temp.format(**kwargs))
+        generate(base, "kibikv_proxy_{}.service".format(self.proxy_port), temp.format(**kwargs))
 
-        admin = os.path.join(self.env.bin_path, "codis-admin")
-        generate_bash(base, "proxy_admin", "{} --proxy={} $@".format(admin, self.admin_addr))
+        admin = os.path.join(self.env.bin_path, "kibikv-admin")
+        generate_bash(base, "proxy_admin", "{} --proxy={} \"$@\"".format(admin, self.admin_addr))
 
 
 class Env:
     def __init__(self, config):
-        self.bin_path = os.path.abspath(config.get("bin_path", "/opt/codis/bin"))
-        self.etc_path = os.path.abspath(config.get("etc_path", "/opt/codis/etc"))
-        self.log_path = os.path.abspath(config.get("log_path", "/opt/codis/log"))
+        self.bin_path = os.path.abspath(config.get("bin_path", "/opt/kibikv/bin"))
+        self.etc_path = os.path.abspath(config.get("etc_path", "/opt/kibikv/etc"))
+        self.log_path = os.path.abspath(config.get("log_path", "/opt/kibikv/log"))
         self.log_level = config.get("log_level", "INFO").upper()
 
 

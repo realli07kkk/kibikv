@@ -1,15 +1,15 @@
 ---
 - name: Create valkey sentinel work directory
-  file: path={{ redis_sentinel_workdir }} state=directory owner=codis group=codis
+  file: path={{ redis_sentinel_workdir }} state=directory owner={{ kibikv_user }} group={{ kibikv_group }}
 
 - name: Copy valkey-sentinel binary
-  copy: src={{ codis_dir }}/bin/valkey-sentinel dest={{ codis_install_dir }}/bin/valkey-sentinel mode=766
+  copy: src={{ kibikv_dir }}/bin/valkey-sentinel dest={{ kibikv_install_dir }}/bin/valkey-sentinel mode=0755
 
 - name: Copy sentinel configuration
-  template: src=sentinel.conf dest={{ codis_install_dir }}/config/sentinel.conf
+  template: src=sentinel.conf dest={{ kibikv_install_dir }}/config/sentinel.conf
 
 - name: Copy valkey-sentinel admin script
-  template: src=valkey-sentinel-admin.sh dest={{ codis_install_dir }}/admin/valkey-sentinel-admin.sh mode=766
+  template: src=valkey-sentinel-admin.sh dest={{ kibikv_install_dir }}/admin/valkey-sentinel-admin.sh mode=0755
 
 - name: Restart valkey-sentinel service
-  command: "{{ codis_install_dir }}/admin/valkey-sentinel-admin.sh restart"
+  command: "{{ kibikv_install_dir }}/admin/valkey-sentinel-admin.sh restart"

@@ -1,15 +1,27 @@
 ---
-- name: Copy codis-admin binary
-  copy: src={{ codis_dir }}/bin/codis-admin dest={{ codis_install_dir }}/bin/codis-admin mode=766
+- name: Copy kibikv-admin binary
+  copy: src={{ kibikv_dir }}/bin/kibikv-admin dest={{ kibikv_install_dir }}/bin/kibikv-admin mode=0755
 
-- name: Copy codis-dashboard binary
-  copy: src={{ codis_dir }}/bin/codis-dashboard dest={{ codis_install_dir }}/bin/codis-dashboard mode=766
+- name: Copy kibikv-dashboard binary
+  copy: src={{ kibikv_dir }}/bin/kibikv-dashboard dest={{ kibikv_install_dir }}/bin/kibikv-dashboard mode=0755
 
-- name: Copy codis-dashboard configuration
-  template: src=dashboard.toml dest={{ codis_install_dir }}/config/dashboard.toml
+- name: Copy kibikv-shake binary
+  copy: src={{ kibikv_dir }}/bin/kibikv-shake dest={{ kibikv_install_dir }}/bin/kibikv-shake mode=0755
 
-- name: Copy codis-dashboard admin script
-  template: src=codis-dashboard-admin.sh dest={{ codis_install_dir }}/admin/codis-dashboard-admin.sh mode=766
+- name: Copy kibikv-dashboard configuration
+  template: src=dashboard.toml dest={{ kibikv_install_dir }}/config/dashboard.toml
 
-- name: Restart codis-dashboard service
-  command: "{{ codis_install_dir }}/admin/codis-dashboard-admin.sh restart"
+- name: Copy kibikv-dashboard admin script
+  template: src=kibikv-dashboard-admin.sh dest={{ kibikv_install_dir }}/admin/kibikv-dashboard-admin.sh mode=0755
+
+- name: Install compatibility links
+  include_tasks: "{{ playbook_dir }}/roles/common/tasks/aliases.yml"
+  vars:
+    kibikv_entries:
+      - bin/kibikv-dashboard
+      - admin/kibikv-dashboard-admin.sh
+      - bin/kibikv-admin
+      - bin/kibikv-shake
+
+- name: Restart kibikv-dashboard service
+  command: "{{ kibikv_install_dir }}/admin/kibikv-dashboard-admin.sh restart"

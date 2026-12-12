@@ -1,10 +1,10 @@
-[codis-dashboard-servers]
+[kibikv-dashboard-servers]
 127.0.0.1
-[codis-proxy-servers]
+[kibikv-proxy-servers]
 127.0.0.1
-[codis-servers]
+[kibikv-servers]
 127.0.0.1
-[codis-fe-servers]
+[kibikv-fe-servers]
 127.0.0.1
 [redis-sentinel-servers]
 127.0.0.1

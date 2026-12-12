@@ -1,14 +1,18 @@
 ---
-codis_dir: /home/codis/codis
+# 旧 inventory 仍可使用 codis-* 主机组和下列 codis_* 输入变量。
+kibikv_legacy_inventory: "{{ group_names | select('match', '^codis-') | list | length > 0 }}"
+kibikv_user: "{{ 'codis' if kibikv_legacy_inventory else 'kibikv' }}"
+kibikv_group: "{{ kibikv_user }}"
+kibikv_dir: "{{ codis_dir | default('/home/codis/codis' if kibikv_legacy_inventory else '/home/kibikv/kibikv') }}"
 
 # etcd 3.7 is the only supported coordinator. Endpoints are one or more
 # comma separated http(s) URLs of the same cluster; credentials and TLS
 # material belong in an --etcd-config file, never in this inventory.
 etcd_endpoints: http://127.0.0.1:2379
 
-codis_install_dir: /data/codis-vip
+kibikv_install_dir: "{{ codis_install_dir | default('/data/codis-vip' if kibikv_legacy_inventory else '/data/kibikv-vip') }}"
 
-product_name: codis-demo
+product_name: "{{ 'codis-demo' if kibikv_legacy_inventory else 'kibikv-demo' }}"
 
 product_auth: test
 
@@ -18,9 +22,9 @@ proxy_addr: 127.0.0.1:19000
 
 proxy_admin_addr: 127.0.0.1:11080
 
-codis_server_workdir: /data/redis-6379
+kibikv_server_workdir: "{{ codis_server_workdir | default('/data/redis-6379') }}"
 
-codis_server_port: 6379
+kibikv_server_port: "{{ codis_server_port | default(6379) }}"
 
 redis_sentinel_workdir: /data/sentinel-26379
 

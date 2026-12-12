@@ -5,6 +5,16 @@ import time
 import os
 
 
+def local_args(command):
+    args = command.split()
+    if args[0].startswith("kibikv-"):
+        directory = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../bin")
+        current = os.path.join(directory, args[0])
+        old = os.path.join(directory, args[0].replace("kibikv-", "codis-", 1))
+        args[0] = old if not os.path.lexists(current) and os.path.isfile(old) else current
+    return args
+
+
 class Process:
 
     def __init__(self, command, logfile=None):
@@ -12,13 +22,11 @@ class Process:
         if logfile is not None:
             self.logfile = open(logfile, "wb+")
         try:
-            args = self.command.split()
-            if args[0] == "codis-server":
-                # 示例固定使用仓库构建产物，避免 PATH 中遗留的旧版同名程序。
-                args[0] = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../bin/codis-server")
+            args = local_args(self.command)
+            if os.path.basename(args[0]) in ("kibikv-server", "codis-server"):
                 version = subprocess.check_output([args[0], "--version"], text=True, timeout=5)
                 if version.split()[:3] != ["Valkey", "server", "v=9.2.2"]:
-                    raise RuntimeError("expected Valkey 9.2.2, run make codis-server")
+                    raise RuntimeError("expected Valkey 9.2.2, run make kibikv-server")
             self.proc = subprocess.Popen(args, stderr=subprocess.STDOUT, stdout=self.logfile)
         except Exception:
             print("run command failed: {}".format(self.command))
@@ -59,7 +67,7 @@ def check_alive(children=[], seconds=0):
 
 
 def do_command(command):
-    return subprocess.call(command.split())
+    return subprocess.call(local_args(command))
 
 
 if __name__ != "__main__":
