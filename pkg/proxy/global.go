@@ -10,6 +10,7 @@ import (
 
 // 允许提前部署动态拦截规则，但策略不能自行打开命令。
 var conditionalCommands = map[string]func(*Config) bool{
+	"HELLO":     func(c *Config) bool { return c.RESP3Enabled },
 	"RENAME":    sameTagWritesEnabled,
 	"RENAMENX":  sameTagWritesEnabled,
 	"BITOP":     sameTagWritesEnabled,
@@ -134,11 +135,15 @@ func (q *primaryQuery) batch(commands [][]*redis.Resp) ([]*redis.Resp, *redis.Re
 
 // 调用者明确选择读写标识。连接重置时不会在这里重放请求。
 func (q *primaryQuery) execute(commands [][]*redis.Resp, flag OpFlag) ([]*redis.Resp, *redis.Resp) {
+	return q.executeProtocol(commands, flag, false)
+}
+func (q *primaryQuery) executeProtocol(commands [][]*redis.Resp, flag OpFlag, resp3 bool) ([]*redis.Resp, *redis.Resp) {
 	var wg sync.WaitGroup
 	sub := make([]Request, len(commands))
 	for i, cmd := range commands {
 		m := &sub[i]
 		m.Batch = &wg
+		m.resp3 = resp3
 		m.Database = q.r.Database
 		m.SessionID = q.r.SessionID
 		m.ACLIdentity = q.r.ACLIdentity

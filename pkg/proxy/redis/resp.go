@@ -13,10 +13,40 @@ const (
 	TypeInt       RespType = ':'
 	TypeBulkBytes RespType = '$'
 	TypeArray     RespType = '*'
+	TypeNull      RespType = '_'
+	TypeBoolean   RespType = '#'
+	TypeDouble    RespType = ','
+	TypeBigNumber RespType = '('
+	TypeBlobError RespType = '!'
+	TypeVerbatim  RespType = '='
+	TypeMap       RespType = '%'
+	TypeSet       RespType = '~'
+	TypePush      RespType = '>'
+	TypeAttribute RespType = '|'
 )
 
 func (t RespType) String() string {
 	switch t {
+	case TypeNull:
+		return "<null>"
+	case TypeBoolean:
+		return "<boolean>"
+	case TypeDouble:
+		return "<double>"
+	case TypeBigNumber:
+		return "<big-number>"
+	case TypeBlobError:
+		return "<blob-error>"
+	case TypeVerbatim:
+		return "<verbatim>"
+	case TypeMap:
+		return "<map>"
+	case TypeSet:
+		return "<set>"
+	case TypePush:
+		return "<push>"
+	case TypeAttribute:
+		return "<attribute>"
 	case TypeString:
 		return "<string>"
 	case TypeError:
@@ -44,7 +74,7 @@ func (r *Resp) IsString() bool {
 }
 
 func (r *Resp) IsError() bool {
-	return r.Type == TypeError
+	return r.Type == TypeError || r.Type == TypeBlobError
 }
 
 func (r *Resp) IsInt() bool {

@@ -11,6 +11,7 @@ import (
 
 // 限时运算用短连接。超过预算可以直接断开，避免破坏共享连接上的其他请求。
 type queryWire struct {
+	resp3       bool
 	conn        net.Conn
 	enc         *redis.Encoder
 	dec         *redis.Decoder
@@ -27,6 +28,9 @@ func (w *queryWire) close() {
 func (w *queryWire) call(args []*redis.Resp, budget *int) (*redis.Resp, error) {
 	if e := w.enc.EncodeMultiBulk(args, true); e != nil {
 		return nil, e
+	}
+	if w.resp3 {
+		return decodeRESP3Reply(w.dec, budget)
 	}
 	return w.dec.DecodeBounded(budget)
 }

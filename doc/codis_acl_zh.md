@@ -150,7 +150,7 @@ Forced DB 是 proxy 的路由属性，不会渲染进 Redis `ACL SETUSER`；迁�
 
 - [发布订阅](proxy_stateful_zh.md#发布订阅)需要显式启用。订阅使用当前用户身份，由主库校验命令和频道权限。统一 ACL 界面不管理频道规则，DB 绑定不会限制频道。不得为迁就订阅功能扩大权限。
 - 不实现 Redis Cluster ACL、`MOVED` / `ASK`、Pub/Sub channel ACL 或 Redis module / Redis Stack 命令的完整 key-spec。
-- 首版只支持 RESP2 下的 `AUTH [username] password`；不承诺 `HELLO 3` / RESP3 的完整 reply parity。
+- 默认 RESP2。启用 [RESP3 协商](proxy_stateful_zh.md#resp3-协商) 后，`HELLO 3 AUTH <username> <password>` 复用现有认证流程。先校验账号与绑定 DB，再预检不含口令的 HELLO 和可选 CLIENT SETNAME，全部成功才发布新身份。
 - ACL 允许不会扩大 proxy 的命令边界：原本不支持的命令、`CONFIG` / `MONITOR` 等危险命令仍按既有规则拒绝。
 - 普通客户端不能通过 proxy 执行 ACL 管理命令；ACL 管理只走 dashboard/topom、`codis-admin` 和 FE。
 - 不在 coordinator、日志、stats、API 响应或 FE 中保存或回显客户端明文密码，只保存 SHA-256 hash。

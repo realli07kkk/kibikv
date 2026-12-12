@@ -129,12 +129,26 @@ func (e *Encoder) encodeResp(r *Resp) error {
 	switch r.Type {
 	default:
 		return errors.Errorf("bad resp type %s", r.Type)
-	case TypeString, TypeError, TypeInt:
+	case TypeNull, TypeBoolean, TypeDouble, TypeBigNumber, TypeString, TypeError, TypeInt:
 		return e.encodeTextBytes(r.Value)
-	case TypeBulkBytes:
+	case TypeBulkBytes, TypeVerbatim, TypeBlobError:
 		return e.encodeBulkBytes(r.Value)
-	case TypeArray:
+	case TypeArray, TypePush, TypeSet:
 		return e.encodeArray(r.Array)
+	case TypeMap, TypeAttribute:
+		// Map 使用交错键值，Attribute 的最后一项是随附的完整回复。
+		if (len(r.Array)%2 == 1) != (r.Type == TypeAttribute) {
+			return ErrBadArrayLen
+		}
+		if err := e.encodeInt(int64(len(r.Array) / 2)); err != nil {
+			return err
+		}
+		for _, item := range r.Array {
+			if err := e.encodeResp(item); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 }
 

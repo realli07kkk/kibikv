@@ -319,5 +319,8 @@ inputs:
 		}
 		out = append(out, bulkReply(member))
 	}
+	if x.r != nil && x.r.resp3 {
+		return &redis.Resp{Type: redis.TypeSet, Array: out}
+	}
 	return redis.NewArray(out)
 }

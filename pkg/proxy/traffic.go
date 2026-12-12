@@ -417,7 +417,7 @@ func (p *trafficProbe) finish(r *Request, typ redis.RespType, resp *redis.Resp, 
 		} else {
 			count.Writes = 1
 		}
-		if typ == redis.TypeError {
+		if typ == redis.TypeError || typ == redis.TypeBlobError {
 			count.Errors = 1
 		}
 		if p.keys.n == 1 {
@@ -442,7 +442,7 @@ func (p *trafficProbe) finish(r *Request, typ redis.RespType, resp *redis.Resp, 
 					}
 				}
 			}
-			if typ != redis.TypeError {
+			if typ != redis.TypeError && typ != redis.TypeBlobError {
 				if p.cacheHit(i) {
 					count.Hits = 1
 				}

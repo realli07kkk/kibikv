@@ -46,6 +46,7 @@ type Request struct {
 	seed uint32
 	done uint32
 
+	resp3                      bool // 按请求冻结，不由 writer 查询可变会话状态。
 	dedicatedReply             bool
 	cacheGeneration            uint64
 	limitOutput, observeOutput *rateRule
@@ -235,6 +236,7 @@ func (r *Request) MakeSubRequest(n int) []Request {
 		x.Broken = r.Broken
 		x.Database = r.Database
 		x.UnixNano = r.UnixNano
+		x.resp3 = r.resp3
 		x.SessionID = r.SessionID
 		x.latency = r.latency.child()
 		// Keep each subrequest idempotent while spreading children over

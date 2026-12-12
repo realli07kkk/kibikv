@@ -139,7 +139,11 @@ func (x *crossQuery) subsequence(a, b []byte, o lcsOptions) *redis.Resp {
 		matches = append(matches, redis.NewArray(parts))
 	}
 	if o.index {
-		return arrayReply(bulkReply("matches"), redis.NewArray(matches), bulkReply("len"), intReply(int64(n)))
+		v := arrayReply(bulkReply("matches"), redis.NewArray(matches), bulkReply("len"), intReply(int64(n)))
+		if x.r != nil && x.r.resp3 {
+			v.Type = redis.TypeMap
+		}
+		return v
 	}
 	return redis.NewBulkBytes(seq)
 }

@@ -16,7 +16,7 @@ func CommandRouting(command string) string {
 		return "restricted"
 	case "MULTI", "EXEC", "DISCARD", "WATCH", "UNWATCH":
 		return "restricted"
-	case "SELECT", "AUTH", "QUIT", "ECHO":
+	case "HELLO", "SELECT", "AUTH", "QUIT", "ECHO":
 		return "session"
 	case "MGET", "MSET", "DEL", "EXISTS", "UNLINK":
 		return "split"

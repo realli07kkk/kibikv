@@ -60,6 +60,9 @@ client_extensions_enabled = false
 client_kill_enabled = false
 session_admin_kill_enabled = false
 
+# 启用 HELLO 2/3 协商，默认入站和共享连接继续使用 RESP2。
+resp3_enabled = false
+
 # 在同一迁移单元、身份和 DB 内启用原生 WATCH / MULTI 事务。
 transactions_enabled = false
 
@@ -421,6 +424,8 @@ type Config struct {
 	PubSubEnabled bool `toml:"pubsub_enabled" json:"pubsub_enabled"`
 
 	TransactionsEnabled bool `toml:"transactions_enabled" json:"transactions_enabled"`
+
+	RESP3Enabled bool `toml:"resp3_enabled" json:"resp3_enabled"`
 
 	SessionAuthBruteforceAdmin        bool              `toml:"session_auth_bruteforce_admin" json:"session_auth_bruteforce_admin"`
 	SessionAuthBruteforceEnabled      bool              `toml:"session_auth_bruteforce_enabled" json:"session_auth_bruteforce_enabled"`

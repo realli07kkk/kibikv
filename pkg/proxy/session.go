@@ -41,6 +41,7 @@ type Session struct {
 	params          *runtimeParameters
 	peerIP          netip.Addr
 	clientNames     atomic.Pointer[clientNames]
+	resp3           atomic.Bool
 	tx              *transaction
 	multiCount      atomic.Int32   // MULTI 期间为排队命令数加一，零值表示未进入事务。
 	subscriptions   *subscriptions // 只由有序读循环持有
@@ -761,6 +762,9 @@ func (s *Session) handleResponse(r *Request) (*redis.Resp, error) {
 	} else if r.Resp == nil {
 		return nil, ErrRespIsRequired
 	}
+	if r.resp3 && !r.mirrorRouted && !r.dedicatedReply {
+		return r.localReply3(), nil
+	}
 	return r.Resp, nil
 }
 
@@ -784,6 +788,7 @@ func (s *Session) handleRequest(r *Request, d *Router) error {
 // is shared by the AST path (which gets them from getOpInfo) and the raw path
 // (which gets them from the frame scanner).
 func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFlag) error {
+	r.resp3 = s.resp3.Load()
 	r.OpStr = opstr
 	r.OpFlag = flag
 	r.Broken = &s.broken
@@ -792,7 +797,11 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 	r.SessionID = s.Id
 	s.setLastOpStr(opstr)
 
-	if s.subscriptions != nil && !subscriptionControl(opstr) && opstr != "PING" && opstr != "QUIT" {
+	if s.subscriptions != nil && r.resp3 && (transactionControl(opstr) || opstr == "HELLO" || opstr == "AUTH" || opstr == "SELECT") {
+		r.Resp = redis.NewErrorf("ERR cannot change connection state while subscribed")
+		return nil
+	}
+	if s.subscriptions != nil && !r.resp3 && !subscriptionControl(opstr) && opstr != "PING" && opstr != "QUIT" {
 		r.Resp = redis.NewErrorf("ERR only subscription commands, PING and QUIT are allowed in subscribed mode")
 		return nil
 	}
@@ -814,6 +823,14 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 	switch opstr {
 	case "QUIT":
 		return s.handleQuit(r)
+	case "HELLO":
+		if s.tx != nil {
+			s.rejectTransaction(opstr)
+			r.Resp = redis.NewErrorf("ERR HELLO during WATCH or MULTI")
+			return nil
+		}
+		r.Resp = s.hello(r, d)
+		return nil
 	case "AUTH":
 		if s.tx != nil {
 			s.rejectTransaction(opstr)
@@ -901,7 +918,7 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 		}
 		return s.handleSelect(r)
 	case "PING":
-		if s.subscriptions != nil {
+		if s.subscriptions != nil && !r.resp3 {
 			if err := d.aclDryRunLocal(r); err != nil || r.Resp != nil {
 				return err
 			}
@@ -1017,7 +1034,7 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 // the wrong slot.
 var rawExcludedOps = map[string]struct{}{
 	"SELECT": {}, "PING": {}, "INFO": {}, "CLIENT": {}, "CLUSTER": {}, "READONLY": {}, "READWRITE": {}, "SENTINEL": {},
-	"QUIT": {}, "AUTH": {}, "ACL": {},
+	"HELLO": {}, "QUIT": {}, "AUTH": {}, "ACL": {},
 	"RENAME": {}, "RENAMENX": {}, "MSETNX": {}, "BITOP": {}, "RESTORE": {},
 	"MGET": {}, "MSET": {}, "DEL": {}, "UNLINK": {}, "EXISTS": {},
 	"SCRIPT": {}, "TIME": {}, "RANDOMKEY": {}, "DBSIZE": {}, "SCAN": {}, "SLOTSINFO": {}, "SLOTSSCAN": {}, "SLOTSMAPPING": {},
@@ -1032,7 +1049,7 @@ var rawExcludedOps = map[string]struct{}{
 // (lookup, backfill and invalidation) and the command mirror. Both keep the
 // exact old behavior instead of being partially reimplemented here.
 func (s *Session) rawFrameInfo(d *Router, frame redis.ScannedFrame) (string, OpFlag, bool) {
-	if d == nil || s.config == nil || !s.useRaw() || s.tx != nil || s.subscriptions != nil {
+	if d == nil || s.config == nil || !s.useRaw() || s.resp3.Load() || s.tx != nil || s.subscriptions != nil {
 		return "", 0, false
 	}
 	if !frame.Canonical || len(frame.Op) == 0 {
@@ -1665,6 +1682,9 @@ func (s *Session) handleRequestSlotsMapping(r *Request, d *Router) error {
 	}
 	if nblks == 0 {
 		r.slotsMapping = d.slotsMappingResponse()
+		if r.resp3 {
+			r.slotsMapping = r.slotsMapping.forRESP3()
+		}
 		r.Resp = r.slotsMapping.resp
 		return nil
 	}
@@ -1677,6 +1697,9 @@ func (s *Session) handleRequestSlotsMapping(r *Request, d *Router) error {
 		return nil
 	default:
 		r.Resp = marshalSlotToResp(d.GetSlot(int(slot)))
+		if r.resp3 {
+			r.Resp = typedNulls(r.Resp)
+		}
 		return nil
 	}
 }
@@ -1889,7 +1912,7 @@ func (s *Session) incrOpStats(r *Request, t redis.RespType) {
 		e.nsecs.Add(d)
 	}
 	switch t {
-	case redis.TypeError:
+	case redis.TypeError, redis.TypeBlobError:
 		if !r.SkipRedisErrorStats {
 			e.redis.errors.Incr()
 		}

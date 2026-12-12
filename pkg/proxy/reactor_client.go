@@ -20,7 +20,7 @@ import (
 // Session logic runs (doc §4.2 P8 item 5).
 var reactorSlowOps = map[string]struct{}{
 	"SELECT": {}, "PING": {}, "INFO": {}, "CLIENT": {}, "CLUSTER": {}, "READONLY": {}, "READWRITE": {}, "SENTINEL": {},
-	"QUIT": {}, "AUTH": {}, "ACL": {},
+	"HELLO": {}, "QUIT": {}, "AUTH": {}, "ACL": {},
 	"RENAME": {}, "RENAMENX": {}, "MSETNX": {}, "BITOP": {}, "RESTORE": {},
 	"MGET": {}, "MSET": {}, "DEL": {}, "UNLINK": {}, "EXISTS": {},
 	"SCRIPT": {}, "TIME": {}, "RANDOMKEY": {}, "DBSIZE": {}, "SCAN": {}, "SLOTSINFO": {}, "SLOTSSCAN": {}, "SLOTSMAPPING": {},
@@ -186,7 +186,7 @@ func (rt *reactor) execute(c *reactorClient, r *Request, idx int, opstr string, 
 		rt.completeLocal(c, r, idx)
 		return
 	}
-	if c.session.tx == nil && c.session.subscriptions == nil && rt.nativeEligible(r, opstr, hkey) {
+	if !c.session.resp3.Load() && c.session.tx == nil && c.session.subscriptions == nil && rt.nativeEligible(r, opstr, hkey) {
 		queued, err := rt.execNative(c, r, idx, opstr, flag, hkey)
 		switch {
 		case err == errReactorSlowPath:

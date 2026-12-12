@@ -182,6 +182,8 @@ func (s *Router) GetSlot(id int) *models.Slot {
 // SLOTSMAPPING reply: the *redis.Resp tree and its complete pre-encoded RESP2
 // bytes. It is published once and must never be mutated afterwards.
 type slotsMappingCacheEntry struct {
+	once3    sync.Once
+	proto3   *slotsMappingCacheEntry
 	version  uint64
 	resp     *proxyredis.Resp
 	rawBytes []byte

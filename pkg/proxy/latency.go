@@ -402,9 +402,9 @@ func (p *latencyProbe) ready(r *Request, typ redis.RespType) {
 		event.Outcome = "rate_limited"
 	case t.backendFailed:
 		event.Outcome = "backend_io"
-	case typ == redis.TypeError && event.Branches > 0:
+	case (typ == redis.TypeError || typ == redis.TypeBlobError) && event.Branches > 0:
 		event.Outcome = "backend_error"
-	case typ == redis.TypeError:
+	case typ == redis.TypeError || typ == redis.TypeBlobError:
 		event.Outcome = "local_error"
 	case event.Branches == 0:
 		event.Outcome = "local_ok"

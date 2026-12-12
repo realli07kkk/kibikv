@@ -236,6 +236,13 @@ inputs:
 		if !x.take(len(row.member)) {
 			return crossBudgetError()
 		}
+		if z.withScores && x.r != nil && x.r.resp3 {
+			if !x.take(96) {
+				return crossBudgetError()
+			}
+			out = append(out, arrayReply(bulkReply(row.member), &redis.Resp{Type: redis.TypeDouble, Value: []byte(scoreText(row.score))}))
+			continue
+		}
 		out = append(out, bulkReply(row.member))
 		if z.withScores {
 			out = append(out, bulkReply(scoreText(row.score)))

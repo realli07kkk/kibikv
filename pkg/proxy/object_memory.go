@@ -64,7 +64,11 @@ func (d *Router) memoryReport(r *Request) *redis.Resp {
 				return e
 			}
 			defer q.release()
-			v := q.call(a[:2])
+			values, fail := q.executeProtocol([][]*redis.Resp{a[:2]}, FlagMasterOnly, r.resp3)
+			if fail != nil {
+				return fail
+			}
+			v := values[0]
 			if !d.queryCurrent(r, p.version) {
 				return topologyRetry()
 			}

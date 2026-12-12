@@ -3,6 +3,7 @@ package redis
 import (
 	"errors"
 	"io"
+	"strconv"
 )
 
 var ErrReplyBudget = errors.New("response exceeds decode budget")
@@ -13,14 +14,27 @@ func (d *Decoder) DecodeBounded(budget *int) (*Resp, error) {
 	if d.Err != nil {
 		return nil, ErrFailedDecoder
 	}
-	v, err := d.bounded(budget, 0)
+	v, err := d.bounded(budget, 0, false)
 	if err != nil {
 		d.Err = err
 		return nil, err
 	}
 	return v, nil
 }
-func (d *Decoder) bounded(left *int, depth int) (*Resp, error) {
+
+// DecodeRESP3 只用于已协商 RESP3 的回复流。各层容器共享结构和字节预算。
+// 命令输入与未协商的 RESP2 后端仍只接受原协议。
+func (d *Decoder) DecodeRESP3(budget *int) (*Resp, error) {
+	if d.Err != nil {
+		return nil, ErrFailedDecoder
+	}
+	v, err := d.bounded(budget, 0, true)
+	if err != nil {
+		d.Err = err
+	}
+	return v, err
+}
+func (d *Decoder) bounded(left *int, depth int, resp3 bool) (*Resp, error) {
 	const nodeSize = 96
 	if depth > 32 || *left < nodeSize {
 		return nil, ErrReplyBudget
@@ -31,8 +45,15 @@ func (d *Decoder) bounded(left *int, depth int) (*Resp, error) {
 		return nil, e
 	}
 	r := &Resp{Type: RespType(t)}
+	if !resp3 {
+		switch r.Type {
+		case TypeString, TypeInt, TypeError, TypeArray, TypeBulkBytes:
+		default:
+			return nil, errors.New("invalid bounded reply")
+		}
+	}
 	switch r.Type {
-	case TypeString, TypeInt, TypeError:
+	case TypeString, TypeInt, TypeError, TypeBoolean, TypeBigNumber, TypeDouble, TypeNull:
 		// 简短状态、数字和错误必须在一行缓冲中放下。
 		line, e := d.br.ReadSlice('\n')
 		if e != nil {
@@ -46,15 +67,27 @@ func (d *Decoder) bounded(left *int, depth int) (*Resp, error) {
 		}
 		*left -= len(line)
 		r.Value = append([]byte{}, line[:len(line)-2]...)
-	case TypeArray, TypeBulkBytes:
+		if resp3 && !validRESP3Text(r) {
+			return nil, errors.New("invalid RESP3 scalar")
+		}
+	case TypeArray, TypeBulkBytes, TypeMap, TypeSet, TypePush, TypeVerbatim, TypeBlobError, TypeAttribute:
 		n, e := d.decodeInt()
 		if e != nil {
 			return nil, e
 		}
-		if n == -1 {
+		if n == -1 && !resp3 {
 			return r, nil
 		}
-		if r.Type == TypeArray {
+		if r.Type != TypeBulkBytes && r.Type != TypeBlobError && r.Type != TypeVerbatim {
+			if r.Type == TypeMap || r.Type == TypeAttribute {
+				if n < 0 || n > MaxArrayLen/2 {
+					return nil, ErrBadArrayLen
+				}
+				n *= 2
+				if r.Type == TypeAttribute {
+					n++
+				}
+			}
 			if n < 0 || n > MaxArrayLen {
 				return nil, ErrBadArrayLen
 			}
@@ -64,7 +97,7 @@ func (d *Decoder) bounded(left *int, depth int) (*Resp, error) {
 			*left -= int(n) * 8
 			r.Array = make([]*Resp, n)
 			for i := range r.Array {
-				r.Array[i], e = d.bounded(left, depth+1)
+				r.Array[i], e = d.bounded(left, depth+1, resp3)
 				if e != nil {
 					return nil, e
 				}
@@ -84,10 +117,52 @@ func (d *Decoder) bounded(left *int, depth int) (*Resp, error) {
 			if b[n] != '\r' || b[n+1] != '\n' {
 				return nil, ErrBadCRLFEnd
 			}
+			if r.Type == TypeVerbatim && (n < 4 || b[3] != ':') {
+				return nil, ErrBadBulkBytesLen
+			}
 			r.Value = b[:n]
 		}
 	default:
 		return nil, errors.New("invalid bounded reply")
 	}
 	return r, nil
+}
+
+func validRESP3Text(r *Resp) bool {
+	b := r.Value
+	switch r.Type {
+	case TypeNull:
+		return len(b) == 0
+	case TypeBoolean:
+		return len(b) == 1 && (b[0] == 't' || b[0] == 'f')
+	case TypeInt:
+		_, err := Btoi64(b)
+		return err == nil
+	case TypeBigNumber:
+		if len(b) > 0 && b[0] == '-' {
+			b = b[1:]
+		}
+		if len(b) == 0 {
+			return false
+		}
+		for _, c := range b {
+			if c < '0' || c > '9' {
+				return false
+			}
+		}
+	case TypeDouble:
+		switch string(b) {
+		case "nan", "inf", "-inf":
+			return true
+		}
+		for _, c := range b {
+			if (c < '0' || c > '9') && c != '-' && c != '+' && c != '.' && c != 'e' && c != 'E' {
+				return false
+			}
+		}
+		_, err := strconv.ParseFloat(string(b), 64)
+		// Valkey 的 long double 可能超出 float64 范围。保留原文。
+		return err == nil || errors.Is(err, strconv.ErrRange)
+	}
+	return true
 }

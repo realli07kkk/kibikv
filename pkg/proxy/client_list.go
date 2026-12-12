@@ -154,6 +154,7 @@ type clientListEntry struct {
 	LAddr      string
 	Age        int64
 	Idle       int64
+	RESP3      bool
 	MultiCount int32
 	Counts     subscriptionCounts
 	Flags      string
@@ -201,6 +202,7 @@ func (s *Session) clientListEntry(now time.Time) clientListEntry {
 		ID:          s.Id,
 		Age:         age,
 		Idle:        idle,
+		RESP3:       s.resp3.Load(),
 		MultiCount:  s.multiCount.Load(),
 		Flags:       "N",
 		DB:          database,
@@ -358,5 +360,8 @@ func appendClientListEntry(b []byte, e clientListEntry) []byte {
 	b = append(b, e.Cmd...)
 	b = append(b, " user="...)
 	b = append(b, e.User...)
+	if e.RESP3 {
+		return append(b, " redir=-1 resp=3\n"...)
+	}
 	return append(b, " redir=-1 resp=2\n"...)
 }

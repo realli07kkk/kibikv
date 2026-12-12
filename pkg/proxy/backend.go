@@ -142,6 +142,9 @@ func (q *backendQueue) full() bool {
 }
 
 type BackendConn struct {
+	resp3  bool
+	twinMu sync.Mutex
+	twin   atomic.Pointer[BackendConn]
 	stop   sync.Once
 	done   chan struct{}
 	addr   string
@@ -196,7 +199,10 @@ func NewBackendConnWithAuth(addr string, database int, config *Config, auth Redi
 }
 
 func newBackendConn(addr string, database int, config *Config, auth RedisAuthIdentity, mirror *mirrorSink) *BackendConn {
-	bc := &BackendConn{
+	return newProtocolBackend(addr, database, config, auth, mirror, false)
+}
+func newProtocolBackend(addr string, database int, config *Config, auth RedisAuthIdentity, mirror *mirrorSink, resp3 bool) *BackendConn {
+	bc := &BackendConn{resp3: resp3,
 		addr: addr, config: config, auth: auth, database: database, mirror: mirror,
 	}
 	bc.initQueue()
@@ -222,6 +228,11 @@ func (bc *BackendConn) Close() {
 	bc.stop.Do(func() {
 		bc.lifecycle.Store(backendConnClosed)
 		close(bc.done)
+		bc.twinMu.Lock()
+		if child := bc.twin.Load(); child != nil {
+			child.Close()
+		}
+		bc.twinMu.Unlock()
 		// Wake producers blocked because the ring was full.
 		bc.spaceMu.Lock()
 		bc.spaceCon.Broadcast()
@@ -300,6 +311,12 @@ func (bc *BackendConn) IsConnected() bool {
 }
 
 func (bc *BackendConn) PushBack(r *Request) {
+	if r.resp3 && !bc.resp3 {
+		if child := bc.protocol3(); child != nil {
+			child.PushBack(r)
+			return
+		}
+	}
 	r.latency.enqueue()
 	if r.Batch != nil {
 		r.Batch.Add(1)
@@ -356,6 +373,9 @@ func parseKeepAliveInfo(value []byte) (linkStatus, loading string) {
 }
 
 func (bc *BackendConn) KeepAlive() bool {
+	if child := bc.twin.Load(); child != nil {
+		child.KeepAlive()
+	}
 	if bc.queue.length() != 0 {
 		return false
 	}
@@ -386,8 +406,12 @@ func (bc *BackendConn) KeepAlive() bool {
 					return ErrRespIsRequired
 				case resp.IsError():
 					return fmt.Errorf("bad info resp: %s", resp.Value)
-				case resp.IsBulkBytes():
-					linkStatus, loading := parseKeepAliveInfo(resp.Value)
+				case resp.IsBulkBytes() || resp.Type == redis.TypeVerbatim:
+					body := resp.Value
+					if resp.Type == redis.TypeVerbatim {
+						body = bytes.TrimPrefix(body, []byte("txt:"))
+					}
+					linkStatus, loading := parseKeepAliveInfo(body)
 					if linkStatus == "down" {
 						return nil
 					}
@@ -532,6 +556,12 @@ func (bc *BackendConn) newBackendReader(round int, config *Config) (*redis.Conn,
 		return nil, nil, err
 	}
 
+	if bc.resp3 {
+		if err := negotiateRESP3(c.Encoder, c.Decoder); err != nil {
+			c.Close()
+			return nil, nil, err
+		}
+	}
 	// Both halves are about to start. Mark them before the goroutine exists so
 	// a concurrent Conn.Close never releases a buffer that is in use.
 	c.BeginReader()
@@ -749,7 +779,13 @@ func (bc *BackendConn) loopReader(tasks <-chan *Request, c *redis.Conn, round in
 			bc.setRawResponse(r, reply.Raw, nil)
 			continue
 		}
-		resp, err := c.Decode()
+		var resp *redis.Resp
+		if bc.resp3 {
+			budget := dedicatedReplyBudget
+			resp, err = decodeRESP3Reply(c.Decoder, &budget)
+		} else {
+			resp, err = c.Decode()
+		}
 		if err != nil {
 			return bc.setResponse(r, nil, fmt.Errorf("backend conn failure, %s", err))
 		}

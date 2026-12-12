@@ -66,7 +66,7 @@ var errMirrorUnsafePeer = stderrors.New("mirror peer overlaps the source")
 // blocking commands such as BLMOVE, whose
 // blocking semantics would stall a mirror connection until the read timeout.
 var mirrorDeniedOps = []string{
-	"QUIT", "AUTH", "ACL", "SELECT", "RESET", "CLIENT", "CLUSTER", "PING", "INFO", "SCRIPT",
+	"QUIT", "HELLO", "AUTH", "ACL", "SELECT", "RESET", "CLIENT", "CLUSTER", "PING", "INFO", "SCRIPT",
 	"ECHO", "COMMAND", "ROLE", "PUBSUB",
 	"SLOTSMAPPING", "SLOTSINFO", "SLOTSSCAN", "SLOTSHASHKEY", "SLOTSRESTORE", "RESTORE",
 	"PFDEBUG", "PFSELFTEST",
@@ -1275,18 +1275,22 @@ func mirrorRespSize(r *redis.Resp) int64 {
 		return 5 // $-1\r\n
 	}
 	switch r.Type {
-	case redis.TypeString, redis.TypeError, redis.TypeInt:
+	case redis.TypeNull, redis.TypeBoolean, redis.TypeBigNumber, redis.TypeDouble, redis.TypeString, redis.TypeError, redis.TypeInt:
 		return int64(1 + len(r.Value) + 2)
-	case redis.TypeBulkBytes:
+	case redis.TypeBulkBytes, redis.TypeBlobError, redis.TypeVerbatim:
 		if r.Value == nil {
 			return 5
 		}
 		return int64(1 + mirrorDigits(len(r.Value)) + 2 + len(r.Value) + 2)
-	case redis.TypeArray:
-		if r.Array == nil {
+	case redis.TypeArray, redis.TypeMap, redis.TypeSet, redis.TypePush, redis.TypeAttribute:
+		if r.Array == nil && r.Type == redis.TypeArray {
 			return 5
 		}
-		n := int64(1 + mirrorDigits(len(r.Array)) + 2)
+		count := len(r.Array)
+		if r.Type == redis.TypeMap || r.Type == redis.TypeAttribute {
+			count /= 2
+		}
+		n := int64(1 + mirrorDigits(count) + 2)
 		for _, x := range r.Array {
 			n += mirrorRespSize(x)
 		}

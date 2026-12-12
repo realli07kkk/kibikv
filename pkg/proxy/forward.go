@@ -135,7 +135,7 @@ func (d *forwardSemiAsync) process(s *Slot, st *slotState, r *Request, hkey []by
 		return nil, false, errNoReplica
 	}
 	if st.migrateBC != nil && hkey != nil {
-		resp, moved, err := d.slotsmgrtExecWrapperTrace(s, st, hkey, r.Database, r.Seed16(), r.Multi, r.ACLIdentity, r.latency)
+		resp, moved, err := d.slotsmgrtExecWrapperTrace(s, st, hkey, r.Database, r.Seed16(), r.Multi, r.ACLIdentity, r.latency, r.resp3)
 		switch {
 		case err != nil:
 			log.Debugf("slot-%04d migrate from = %s to %s failed: hash key = '%s', error = %s",
@@ -189,10 +189,10 @@ func (d *forwardHelper) slotsmgrt(s *Slot, st *slotState, hkey []byte, database 
 }
 
 func (d *forwardHelper) slotsmgrtExecWrapper(s *Slot, st *slotState, hkey []byte, database int32, seed uint, multi []*redis.Resp, identity *SessionACLIdentity) (_ *redis.Resp, moved bool, _ error) {
-	return d.slotsmgrtExecWrapperTrace(s, st, hkey, database, seed, multi, identity, nil)
+	return d.slotsmgrtExecWrapperTrace(s, st, hkey, database, seed, multi, identity, nil, false)
 }
 
-func (d *forwardHelper) slotsmgrtExecWrapperTrace(s *Slot, st *slotState, hkey []byte, database int32, seed uint, multi []*redis.Resp, identity *SessionACLIdentity, p *latencyProbe) (_ *redis.Resp, moved bool, _ error) {
+func (d *forwardHelper) slotsmgrtExecWrapperTrace(s *Slot, st *slotState, hkey []byte, database int32, seed uint, multi []*redis.Resp, identity *SessionACLIdentity, p *latencyProbe, resp3 bool) (_ *redis.Resp, moved bool, _ error) {
 	if identity != nil {
 		resp, err := aclDryRunOnBackend(st.migrateBC, database, seed, identity.Username, multi)
 		if err != nil || resp != nil {
@@ -200,6 +200,7 @@ func (d *forwardHelper) slotsmgrtExecWrapperTrace(s *Slot, st *slotState, hkey [
 		}
 	}
 	m := newRequest()
+	m.resp3 = resp3
 	m.latency = p.child()
 	m.Multi = make([]*redis.Resp, 0, 2+len(multi))
 	m.Multi = append(m.Multi,

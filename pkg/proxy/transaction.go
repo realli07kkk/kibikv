@@ -92,7 +92,7 @@ func (s *Session) transactionCommand(d *Router, r *Request) *redis.Resp {
 		defer s.endTransaction()
 		if op == "DISCARD" {
 			if t.failed || !t.current(d, r) || t.lease == nil {
-				return localTransactionControl(d, r)
+				return authorizeLocalResponse(d, r)
 			}
 			return t.run(d, r, requestKeys{})
 		}
@@ -114,7 +114,7 @@ func (s *Session) transactionCommand(d *Router, r *Request) *redis.Resp {
 	if op == "UNWATCH" && (t == nil || !t.multi) {
 		defer s.endTransaction()
 		if t == nil || t.failed || !t.current(d, r) || t.lease == nil {
-			return localTransactionControl(d, r)
+			return authorizeLocalResponse(d, r)
 		}
 		return t.run(d, r, requestKeys{})
 	}
@@ -143,7 +143,7 @@ func (s *Session) transactionCommand(d *Router, r *Request) *redis.Resp {
 		s.multiCount.Store(1)
 		var resp *redis.Resp
 		if t.lease == nil {
-			resp = localTransactionControl(d, r)
+			resp = authorizeLocalResponse(d, r)
 		} else {
 			resp = t.run(d, r, requestKeys{})
 		}
@@ -181,7 +181,7 @@ func (s *Session) transactionCommand(d *Router, r *Request) *redis.Resp {
 		}
 		// PING、ECHO、UNWATCH 在第一个键之前无法选择主库。先按原命令预检，
 		// 仅保存这几类有界无键参数，绑定时按顺序原样交给同一后端。
-		if reply := localTransactionControl(d, r); reply.IsError() {
+		if reply := authorizeLocalResponse(d, r); reply.IsError() {
 			t.fail()
 			return reply
 		}
@@ -205,9 +205,9 @@ func (s *Session) transactionCommand(d *Router, r *Request) *redis.Resp {
 	return reply
 }
 
-func localTransactionControl(d *Router, r *Request) *redis.Resp {
+func authorizeLocalResponse(d *Router, r *Request) *redis.Resp {
 	if err := d.aclDryRunLocal(r); err != nil {
-		return redis.NewErrorf("ERR transaction authorization unavailable")
+		return redis.NewErrorf("ERR command authorization unavailable")
 	}
 	if r.Resp != nil {
 		return r.Resp
@@ -307,7 +307,7 @@ func (t *transaction) run(d *Router, r *Request, k requestKeys) *redis.Resp {
 	v, e := l.call(r.Multi, &budget)
 	if r.OpStr == "EXEC" {
 		// EXEC 可在部分子命令报错时完成其余写。结果未知时也必须清本地缓存。
-		uncertain := e != nil || !v.IsError() && (!v.IsArray() || v.Array != nil && len(v.Array) != t.queued)
+		uncertain := e != nil || !v.IsError() && v.Type != redis.TypeNull && (!v.IsArray() || v.Array != nil && len(v.Array) != t.queued)
 		if uncertain {
 			t.invalidate(d, r, nil)
 		} else if v.IsArray() && v.Array != nil {

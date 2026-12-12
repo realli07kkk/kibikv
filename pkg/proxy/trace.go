@@ -203,7 +203,7 @@ func (d *Router) traceSnapshot(now time.Time) TraceSnapshot {
 
 func (t *traceFilter) start(f *requestFacts) {
 	r := f.r
-	if r.OpStr == "AUTH" || r.OpStr == "ACL" || r.OpStr == "QUIT" || t.clientID != 0 && t.clientID != r.SessionID {
+	if r.OpStr == "HELLO" || r.OpStr == "AUTH" || r.OpStr == "ACL" || r.OpStr == "QUIT" || t.clientID != 0 && t.clientID != r.SessionID {
 		return
 	}
 	run := t.run

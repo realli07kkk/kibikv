@@ -119,7 +119,7 @@ type auditProbe struct {
 
 func (a *requestAudit) start(f *requestFacts) {
 	r := f.r
-	if r.OpStr == "AUTH" || r.OpStr == "ACL" || r.OpStr == "QUIT" {
+	if r.OpStr == "HELLO" || r.OpStr == "AUTH" || r.OpStr == "ACL" || r.OpStr == "QUIT" {
 		return
 	}
 	index := 0

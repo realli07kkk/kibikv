@@ -120,6 +120,9 @@ func (rt *reactor) reactorFeed(c *reactorClient) *pushFeed {
 }
 
 func (s *Session) encodePush(v *redis.Resp) ([]byte, error) {
+	if s.resp3.Load() {
+		v = &redis.Resp{Type: redis.TypePush, Array: typedNulls(v).Array}
+	}
 	return redis.EncodeToBytes(v)
 }
 
