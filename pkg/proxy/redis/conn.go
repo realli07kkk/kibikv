@@ -37,7 +37,7 @@ var coarseClockSample atomic.Pointer[CoarseClockSample]
 // PublishCoarseClock installs the process-wide coarse clock sample, or removes
 // it when s is nil. While no sample is published every reader falls back to
 // time.Now(), which is exactly the behavior of a process that never starts a
-// coarse clock (for example codis-shake, which shares this package).
+// coarse clock (for example kibikv-shake, which shares this package).
 func PublishCoarseClock(s *CoarseClockSample) {
 	coarseClockSample.Store(s)
 }
@@ -139,7 +139,7 @@ type deadlineState struct {
 // path needs timeout >= 2s: every operation is still left with at least ~1s of
 // its configured budget. Shorter timeouts keep the original behavior of
 // installing a fresh deadline on every socket call, so their bound stays
-// exactly the nominal one. With the timeouts codis-proxy actually configures
+// exactly the nominal one. With the timeouts kibikv-proxy actually configures
 // (session_recv_timeout=30m, session_send_timeout=30s,
 // backend_recv/send_timeout=30s) this replaces one SetDeadline syscall per
 // socket call with one per connection per second.

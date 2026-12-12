@@ -454,7 +454,7 @@ func (s *apiServer) Stats(w http.ResponseWriter, req *http.Request) {
 	s.writeJSON(w, stats)
 }
 
-// Topology is the lightweight topology view behind codis-admin's --list-group
+// Topology is the lightweight topology view behind kibikv-admin's --list-group
 // and --list-proxy. Its two arrays are exactly Stats().Group.Models and
 // Stats().Proxy.Models (same types, same models.SortGroup / models.SortProxy
 // order), so a caller that only prints the topology pulls far less: no 1024
@@ -483,7 +483,7 @@ func (s *apiServer) Topology(w http.ResponseWriter, req *http.Request) {
 	})
 }
 
-// Health serves the compact liveness view codis-ha uses for sub-second
+// Health serves the compact liveness view kibikv-ha uses for sub-second
 // failover. Query parameters:
 //
 //	probe=1     re-check the targeted groups right now (200ms budget)
@@ -752,7 +752,7 @@ func (s *apiServer) GroupAddServer(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	dc := req.PathValue("datacenter")
-	// GroupAddServer runs the shared Valkey codis-server admission check, so the
+	// GroupAddServer runs the shared Valkey kibikv-server admission check, so the
 	// REST entry needs no second, separately implemented probe here.
 	if err := s.topom.GroupAddServer(gid, dc, addr); err != nil {
 		s.writeError(w, err)
@@ -1255,7 +1255,7 @@ func (c *ApiClient) Stats() (*Stats, error) {
 }
 
 // Topology fetches the compact group / proxy topology, which is what
-// codis-admin's --list-group and --list-proxy print. It avoids Stats() and
+// kibikv-admin's --list-group and --list-proxy print. It avoids Stats() and
 // therefore the 1024 slot array and the stats maps.
 func (c *ApiClient) Topology() (*Topology, error) {
 	url := c.encodeURL("/api/topom/topology/%s", c.xauth)

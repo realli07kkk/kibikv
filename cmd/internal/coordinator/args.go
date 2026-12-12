@@ -28,7 +28,7 @@ var deprecatedOptions = []string{
 	"consul", "consul-auth",
 }
 
-// Args is the coordinator connection selection shared by the Codis binaries.
+// Args is the coordinator connection selection shared by the KibiKV binaries.
 type Args struct {
 	EndpointsFlag string // raw --etcd value, comma separated URLs
 	ConfigFile    string // --etcd-config value
@@ -55,7 +55,7 @@ func (v *Value) Set(s string) error {
 	return nil
 }
 
-// Flags holds the connection options shared by the Codis binaries.
+// Flags holds the connection options shared by the KibiKV binaries.
 type Flags struct {
 	Etcd       Value
 	EtcdConfig Value

@@ -95,9 +95,9 @@ func BenchmarkSkipCommandLog(b *testing.B) {
 }
 
 // BenchmarkCommandPipeline measures one command's worker path (parse, count,
-// filter, write) for a 1KB RESTORE. The default configuration is a Codis /
+// filter, write) for a 1KB RESTORE. The default configuration is a KibiKV /
 // standalone target with no slot filter and no Lua function, i.e. the common
-// codis-shake deployment and exactly the case K3 removes work from.
+// kibikv-shake deployment and exactly the case K3 removes work from.
 func BenchmarkCommandPipeline(b *testing.B) {
 	withBenchConfig(b)
 	standalone := &Spec{Mode: ModeSync, Target: Endpoint{Kind: EndpointStandalone}}

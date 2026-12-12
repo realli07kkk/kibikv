@@ -15,7 +15,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/shake/writer"
 )
 
-// CodisSlot returns the Codis slot (crc32 of the hash tag or key modulo 1024)
+// CodisSlot returns the KibiKV slot (crc32 of the hash tag or key modulo 1024)
 // exactly the way pkg/proxy routes commands. It is the routing key of the
 // static cluster writer.
 func CodisSlot(key string) int {
@@ -25,7 +25,7 @@ func CodisSlot(key string) int {
 // staticClusterReader fans out to one standalone reader per shard address and
 // merges their entry channels. It mirrors RedisShake's syncClusterReader /
 // scanClusterReader, but the topology is explicit instead of being discovered
-// through CLUSTER NODES, which Codis servers and proxies do not provide.
+// through CLUSTER NODES, which KibiKV servers and proxies do not provide.
 type staticClusterReader struct {
 	readers  []reader.Reader
 	statusId int
@@ -107,7 +107,7 @@ func (rd *staticClusterReader) StatusConsistent() bool {
 	return true
 }
 
-// StaticClusterWriter routes every entry to the shard that owns the Codis slot
+// StaticClusterWriter routes every entry to the shard that owns the KibiKV slot
 // of its first key. Each shard is backed by an upstream standalone writer, so
 // pipelining, rate limiting and reply handling stay identical to RedisShake.
 type StaticClusterWriter struct {
@@ -117,7 +117,7 @@ type StaticClusterWriter struct {
 }
 
 // NewStaticClusterWriter builds the writer. The shard slot ranges must cover
-// every Codis slot exactly once (ValidateSlotCoverage).
+// every KibiKV slot exactly once (ValidateSlotCoverage).
 func NewStaticClusterWriter(ctx context.Context, opts *writer.RedisWriterOptions, shards []Shard) (*StaticClusterWriter, error) {
 	return newStaticClusterWriter(opts, shards, func(theOpts *writer.RedisWriterOptions) writer.Writer {
 		return writer.NewRedisStandaloneWriter(ctx, theOpts)
@@ -128,7 +128,7 @@ func NewStaticClusterWriter(ctx context.Context, opts *writer.RedisWriterOptions
 type shardWriterFactory func(opts *writer.RedisWriterOptions) writer.Writer
 
 // newStaticClusterWriter copies baseOpts (AUTH, TLS, sentinel...) for every
-// shard and only overrides the address. Codis protects its backends with
+// shard and only overrides the address. KibiKV protects its backends with
 // requirepass, so a static target must authenticate exactly like the single
 // target writer does.
 func newStaticClusterWriter(baseOpts *writer.RedisWriterOptions, shards []Shard, factory shardWriterFactory) (*StaticClusterWriter, error) {
@@ -159,7 +159,7 @@ func (w *StaticClusterWriter) StartWrite(ctx context.Context) chan *entry.Entry 
 	return nil
 }
 
-// Shard returns the shard index that owns the Codis slot of key.
+// Shard returns the shard index that owns the KibiKV slot of key.
 func (w *StaticClusterWriter) Shard(key string) int {
 	return w.router.Shard(CodisSlot(key))
 }
@@ -199,7 +199,7 @@ func (w *StaticClusterWriter) Status() interface{} {
 }
 
 func (w *StaticClusterWriter) StatusString() string {
-	return fmt.Sprintf("[codis_static_writer] writing to %d shards", len(w.writers))
+	return fmt.Sprintf("[kibikv_static_writer] writing to %d shards", len(w.writers))
 }
 
 func (w *StaticClusterWriter) StatusConsistent() bool {

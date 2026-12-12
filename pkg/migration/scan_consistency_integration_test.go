@@ -41,7 +41,7 @@ func scanKeysForTest(t *testing.T, c *redisc.Client, db int) []string {
 }
 
 // TestScanMigrationConsistency runs a real SCAN-mode migration between two
-// codis-server instances and compares the target with the source key by key: the
+// kibikv-server instances and compares the target with the source key by key: the
 // keys of several DBs, keys without and with a TTL, a hash, a list, a key that
 // was overwritten before the scan and a key that was deleted before the scan.
 func TestScanMigrationConsistency(t *testing.T) {

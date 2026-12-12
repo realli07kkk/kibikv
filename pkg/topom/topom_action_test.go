@@ -17,7 +17,7 @@ import (
 
 // TestSlotActionPrepareRejectsNonValkeyServer is the D12 second line of defense:
 // a slot action must not start when the source or the target is not a Valkey
-// codis-server, even when the group bypassed GroupAddServer.
+// kibikv-server, even when the group bypassed GroupAddServer.
 func TestSlotActionPrepareRejectsNonValkeyServer(x *testing.T) {
 	t := openTopom(x)
 	defer t.Close()
@@ -158,7 +158,7 @@ func TestSlotActionExecutorSemiAsyncResponse(x *testing.T) {
 // an ActionMigrating task persisted before a dashboard restart is never picked up
 // by SlotActionPrepareFilter, so newSlotActionExecutor must re-run the shared
 // D12 admission check before it hands out a SLOTSMGRT executor. A source or
-// target that stopped being a Valkey codis-server fails the task with the same
+// target that stopped being a Valkey kibikv-server fails the task with the same
 // slot-[%d] rejected error and no migration command reaches either server.
 func TestSlotActionMigratingRechecksAdmissionAfterRestart(x *testing.T) {
 	const sid = 100

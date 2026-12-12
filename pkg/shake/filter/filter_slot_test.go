@@ -54,7 +54,7 @@ func parsedEntry(argv []string, withSlots bool) *entry.Entry {
 // TestSlotFilterBlocksConfiguredSlots is the safety boundary behind K3's
 // approved rule: as soon as filter.block_slot is configured the worker computes
 // slots, and the filter must then drop those keys. This runs with a standalone
-// (non-cluster) filter configuration, i.e. exactly the Codis/standalone case
+// (non-cluster) filter configuration, i.e. exactly the KibiKV/standalone case
 // where slots used to be computed for nothing.
 func TestSlotFilterBlocksConfiguredSlots(t *testing.T) {
 	if blockSlots == nil {
@@ -103,7 +103,7 @@ func TestSlotFilterAllowsOnlyConfiguredSlots(t *testing.T) {
 // an empty Slots slice slotFilter sees zero keys and returns true, so a
 // configured block_slot silently stops filtering. This is why the worker must
 // compute slots whenever len(allow_slot)+len(block_slot) > 0, even for a
-// Codis/standalone target.
+// KibiKV/standalone target.
 func TestSlotFilterFailsOpenWithoutSlots(t *testing.T) {
 	blocked := keyInSlotRange(t, func(slot int) bool { return slot >= 2000 && slot <= 2999 })
 

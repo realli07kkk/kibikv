@@ -307,7 +307,7 @@ func TestDashboardRejectsRemovedCoordinatorFlags(t *testing.T) {
 }
 
 // TestDashboardRemoveLockIsGone pins that the dashboard no longer offers
-// --remove-lock; lock recovery is an operator action of codis-admin.
+// --remove-lock; lock recovery is an operator action of kibikv-admin.
 func TestDashboardRemoveLockIsGone(t *testing.T) {
 	err := parseDashboardUsageError(t, "--remove-lock")
 	if err == nil {
@@ -353,7 +353,7 @@ func TestDashboardDefaultConfigFileLoads(t *testing.T) {
 		t.Fatalf("read %s: %v", path, err)
 	}
 	if string(blob) != topom.DefaultConfig {
-		t.Fatalf("%s is stale: regenerate it with 'codis-dashboard --default-config'", path)
+		t.Fatalf("%s is stale: regenerate it with 'kibikv-dashboard --default-config'", path)
 	}
 
 	c := topom.NewDefaultConfig()

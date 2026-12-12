@@ -165,11 +165,11 @@ func (s *Topom) GroupAddServer(gid int, dc, addr string) error {
 	}
 	s.mu.Unlock()
 
-	// Replicas take the same path: every server must be a Valkey codis-server
+	// Replicas take the same path: every server must be a Valkey kibikv-server
 	// before it can join a group. Adding a server always checks it in real time
 	// (D12 first line of defense), and the check runs outside Topom.mu so the
 	// admission RPCs cannot block the Dashboard.
-	if err := s.admitValkeyCodisServer(s.stats.redisp, addr, true); err != nil {
+	if err := s.admitValkeySlotServer(s.stats.redisp, addr, true); err != nil {
 		return err
 	}
 

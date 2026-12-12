@@ -61,7 +61,7 @@ const (
 var errMirrorUnsafePeer = stderrors.New("mirror peer overlaps the source")
 
 // mirrorDeniedOps are never mirrored, regardless of mode. Session/control
-// commands, Codis-only commands and internal debug commands would either
+// commands, KibiKV extension commands and internal debug commands would either
 // corrupt the mirror connection (AUTH/SELECT), leak diagnostics, or trigger
 // blocking commands such as BLMOVE, whose
 // blocking semantics would stall a mirror connection until the read timeout.
@@ -923,7 +923,7 @@ func (mc *mirrorConn) handshake(sock net.Conn, enc *redis.Encoder, bw *bufio2.Wr
 			redis.NewBulkBytes(strconv.AppendInt(nil, int64(mc.db), 10)),
 		})
 	}
-	// Codis 绑定用户在 AUTH 时切库，后续 SELECT 也会返回 OK。包括 DB 0
+	// KibiKV 绑定用户在 AUTH 时切库，后续 SELECT 也会返回 OK。包括 DB 0
 	// 在内的所有认证连接都核实实际 DB，未获准查看时禁止发送业务数据。
 	if m.password != "" {
 		commands = append(commands, mirrorClientInfoMulti)

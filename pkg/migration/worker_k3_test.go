@@ -93,7 +93,7 @@ func slotTargetCases() []slotTargetCase {
 
 // TestNeedsSlots pins the approved K3 rule: slots are computed for a native
 // cluster target, for configured slot filters and for a configured Lua
-// function; every other combination (Codis static / standalone, no filters, no
+// function; every other combination (KibiKV static / standalone, no filters, no
 // function) may skip them.
 //
 // The design doc's literal wording ("only when the target is a native Redis
@@ -171,7 +171,7 @@ func TestPipelineComputesSlotsForEachCondition(t *testing.T) {
 }
 
 // TestPipelineSkipsSlotsForCodisTarget is the "none of the three conditions"
-// case: a Codis/standalone target without slot filters and without a Lua
+// case: a KibiKV/standalone target without slot filters and without a Lua
 // function keeps Slots empty, and no consumer behaves differently.
 func TestPipelineSkipsSlotsForCodisTarget(t *testing.T) {
 	withDefaultConfig(t)
@@ -205,7 +205,7 @@ func TestPipelineSkipsSlotsForCodisTarget(t *testing.T) {
 		t.Fatalf("filter decision %v without slots, %v with slots", got, want)
 	}
 
-	// The Codis static writer routes on CodisSlot(key), not on Slots: both
+	// The KibiKV static writer routes on CodisSlot(key), not on Slots: both
 	// entries must land in the same single shard.
 	shards := twoShards()
 	var recorders []*recorderWriter
@@ -335,7 +335,7 @@ func TestLuaFunctionSeesSlots(t *testing.T) {
 }
 
 // TestLuaFunctionBehaviourUnchanged compares the whole Lua stage against the
-// frozen pre-K3 body for the scripts codis-shake ships with: identical entries
+// frozen pre-K3 body for the scripts kibikv-shake ships with: identical entries
 // (argv, command name, keys, slots and order) must be written either way.
 func TestLuaFunctionBehaviourUnchanged(t *testing.T) {
 	for _, script := range []string{

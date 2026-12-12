@@ -14,7 +14,7 @@ import (
 )
 
 // NewAdminHTTPServer returns an http.Server with conservative timeouts for the
-// Codis admin APIs. ReadHeaderTimeout and IdleTimeout close the slow-header and
+// KibiKV admin APIs. ReadHeaderTimeout and IdleTimeout close the slow-header and
 // idle-connection holes without imposing a body deadline, because the admin API
 // accepts large RDB uploads and long-running analysis responses.
 func NewAdminHTTPServer(h http.Handler) *http.Server {

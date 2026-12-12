@@ -54,7 +54,7 @@ const (
 // Options tunes the client. The zero value is usable.
 type Options struct {
 	// Logger overrides the SDK logger. When nil, SDK log entries are bridged
-	// into the Codis logger at warn level instead of being printed to stderr.
+	// into the KibiKV logger at warn level instead of being printed to stderr.
 	Logger *zap.Logger
 	// 部署预检要求全部地址可用；业务进程可以先使用已确认的健康节点。
 	RequireAllEndpoints bool
@@ -119,7 +119,7 @@ func NewWithOptions(cfg *Config, opts Options) (*Client, error) {
 	}
 	logger := opts.Logger
 	if logger == nil {
-		logger = codisZapLogger()
+		logger = sdkZapLogger()
 	}
 	metrics := &rpcMetrics{}
 	client, err := clientv3.New(clientv3.Config{
@@ -299,10 +299,10 @@ func describeTLSProbeError(err error) error {
 	return err
 }
 
-// codisZapLogger bridges the SDK log entries into the Codis logger. Only
+// sdkZapLogger bridges the SDK log entries into the KibiKV logger. Only
 // warn and above are forwarded, so the SDK stops writing to stderr.
-func codisZapLogger() *zap.Logger {
-	core := codisCore{
+func sdkZapLogger() *zap.Logger {
+	core := sdkLogCore{
 		LevelEnabler: zap.LevelEnablerFunc(func(l zapcore.Level) bool {
 			return l >= zapcore.WarnLevel
 		}),
@@ -316,27 +316,27 @@ func codisZapLogger() *zap.Logger {
 	return zap.New(core).Named("etcd-client")
 }
 
-type codisCore struct {
+type sdkLogCore struct {
 	zapcore.LevelEnabler
 	encoder zapcore.Encoder
 }
 
-func (c codisCore) With(fields []zapcore.Field) zapcore.Core {
+func (c sdkLogCore) With(fields []zapcore.Field) zapcore.Core {
 	encoder := c.encoder.Clone()
 	for i := range fields {
 		fields[i].AddTo(encoder)
 	}
-	return codisCore{LevelEnabler: c.LevelEnabler, encoder: encoder}
+	return sdkLogCore{LevelEnabler: c.LevelEnabler, encoder: encoder}
 }
 
-func (c codisCore) Check(entry zapcore.Entry, ce *zapcore.CheckedEntry) *zapcore.CheckedEntry {
+func (c sdkLogCore) Check(entry zapcore.Entry, ce *zapcore.CheckedEntry) *zapcore.CheckedEntry {
 	if c.Enabled(entry.Level) {
 		return ce.AddCore(entry, c)
 	}
 	return ce
 }
 
-func (c codisCore) Write(entry zapcore.Entry, fields []zapcore.Field) error {
+func (c sdkLogCore) Write(entry zapcore.Entry, fields []zapcore.Field) error {
 	buf, err := c.encoder.EncodeEntry(entry, fields)
 	if err != nil {
 		return err
@@ -357,7 +357,7 @@ func (c codisCore) Write(entry zapcore.Entry, fields []zapcore.Field) error {
 	return nil
 }
 
-func (c codisCore) Sync() error { return nil }
+func (c sdkLogCore) Sync() error { return nil }
 
 func (c *Client) newContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), c.requestTimeout)

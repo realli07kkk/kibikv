@@ -239,7 +239,7 @@ func TestTargetRedisMaxQPSPresence(t *testing.T) {
 	if got := (&Spec{Advanced: Advanced{TargetRedisMaxQPS: 500}}).ShakeOptions().Advanced.TargetRedisMaxQPS; got != 500 {
 		t.Fatalf("programmatic qps = %d, want 500", got)
 	}
-	// A Go caller (codis-dashboard) can request unlimited explicitly through the
+	// A Go caller (kibikv-dashboard) can request unlimited explicitly through the
 	// exported flag, since a bare zero still means "keep the default".
 	if got := (&Spec{Advanced: Advanced{TargetRedisMaxQPSUnlimited: true}}).ShakeOptions().Advanced.TargetRedisMaxQPS; got != 0 {
 		t.Fatalf("programmatic unlimited qps = %d, want 0", got)

@@ -137,8 +137,8 @@ func TestAdminRemovedBackendsNameTheCommit(t *testing.T) {
 // commands and that no removed flag or credential placeholder remains.
 func TestAdminUsageDocumentsTheRecoveryFlow(t *testing.T) {
 	for _, line := range []string{
-		"codis-admin --etcd-config=etcd.toml --product=demo --show-lock",
-		"codis-admin --etcd-config=etcd.toml --product=demo --remove-lock --expected-revision=417 --confirm",
+		"kibikv-admin --etcd-config=etcd.toml --product=demo --show-lock",
+		"kibikv-admin --etcd-config=etcd.toml --product=demo --remove-lock --expected-revision=417 --confirm",
 	} {
 		if !strings.Contains(adminUsage, line) {
 			t.Fatalf("usage does not document %q", line)

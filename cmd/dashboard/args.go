@@ -34,7 +34,7 @@ var dashboardFlagAliases = map[string]string{
 }
 
 func newDashboardFlagSet(cfg *dashboardConfig) *flag.FlagSet {
-	fs := flag.NewFlagSet("codis-dashboard", flag.ContinueOnError)
+	fs := flag.NewFlagSet("kibikv-dashboard", flag.ContinueOnError)
 	fs.Var(&cfg.DefaultConfig, "default-config", "print the default configuration")
 	fs.Var(&cfg.Version, "version", "print version")
 	fs.Var(&cfg.NCPU, "ncpu", "set runtime.GOMAXPROCS to N")

@@ -1,4 +1,4 @@
-// Package tlsconfig 只为 Codis 自有监听和 Dashboard 管理请求提供 TLS。
+// Package tlsconfig 只为 KibiKV 自有监听和 Dashboard 管理请求提供 TLS。
 package tlsconfig
 
 import (
@@ -10,6 +10,8 @@ import (
 	"net"
 	"os"
 	"time"
+
+	"github.com/realli07kkk/kibikv/internal/compat"
 )
 
 // Files 是进程启动时读取的一套证书。禁止在配置 API 返回私钥位置。
@@ -97,8 +99,8 @@ const DashboardKeyEnv = "CODIS_DASHBOARD_TLS_KEY_FILE"
 // DashboardClient 仅作用于到 Dashboard 的链路。保留正常主机名校验。
 // CA 指定 system 时使用系统信任根，其他情况只信任指定 PEM。
 func DashboardClient() (*tls.Config, error) {
-	root := os.Getenv("CODIS_DASHBOARD_TLS_CA_FILE")
-	cert, key := os.Getenv("CODIS_DASHBOARD_TLS_CERT_FILE"), os.Getenv(DashboardKeyEnv)
+	root := compat.Env("KIBIKV_DASHBOARD_TLS_CA_FILE", "CODIS_DASHBOARD_TLS_CA_FILE")
+	cert, key := compat.Env("KIBIKV_DASHBOARD_TLS_CERT_FILE", "CODIS_DASHBOARD_TLS_CERT_FILE"), compat.Env("KIBIKV_DASHBOARD_TLS_KEY_FILE", DashboardKeyEnv)
 	if root == "" && cert == "" && key == "" {
 		return nil, nil
 	}

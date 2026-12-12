@@ -133,8 +133,8 @@ func (e *Entry) Parse() {
 
 // ParseWithoutSlots decodes CmdName, Group, Keys and KeyIndexes but leaves
 // Slots untouched. The filter (allow_db / block_command / key patterns), the
-// status counters and the Codis static writer route on this metadata only, so
-// targets that never read Slots (standalone, or Codis routing via CodisSlot)
+// status counters and the KibiKV static writer route on this metadata only, so
+// targets that never read Slots (standalone, or KibiKV routing via CodisSlot)
 // can skip the CRC16 pass entirely.
 func (e *Entry) ParseWithoutSlots() {
 	e.CmdName, e.Group, e.Keys, e.KeyIndexes = commands.CalcKeys(e.Argv)

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/realli07kkk/kibikv/internal/compat"
 	"github.com/realli07kkk/kibikv/pkg/shake/commands"
 )
 
@@ -88,14 +89,14 @@ func TestValkeyCommandContract(t *testing.T) {
 	slices.Sort(lines)
 	want := "command\troute\taccess\tarity\tspec_sha256\n" + strings.Join(lines, "\n") + "\n"
 	const filename = "testdata/valkey_commands.tsv"
-	if os.Getenv("CODIS_UPDATE_COMMAND_MATRIX") == "1" && !t.Failed() {
+	if compat.Env("KIBIKV_UPDATE_COMMAND_MATRIX", "CODIS_UPDATE_COMMAND_MATRIX") == "1" && !t.Failed() {
 		if err := os.WriteFile(filename, []byte(want), 0644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	got, err := os.ReadFile(filename)
 	if err != nil || string(got) != want {
-		t.Errorf("命令清单与内核或 Proxy 不符，请检查差异后执行 CODIS_UPDATE_COMMAND_MATRIX=1 go test ./pkg/proxy -run '^TestValkeyCommandContract$' -count=1 (%v)", err)
+		t.Errorf("命令清单与内核或 Proxy 不符，请检查差异后执行 KIBIKV_UPDATE_COMMAND_MATRIX=1 go test ./pkg/proxy -run '^TestValkeyCommandContract$' -count=1 (%v)", err)
 	}
 }
 

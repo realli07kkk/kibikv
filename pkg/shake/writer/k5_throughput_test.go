@@ -19,7 +19,7 @@ import (
 // 吞吐测试同样使用本地构建的 Valkey，在回环端口启动独立实例。
 func startMeasuredValkeyServer(t *testing.T) string {
 	t.Helper()
-	bin := testvalkey.Server(t, "../../../bin/codis-server")
+	bin := testvalkey.Server(t, "../../../bin/kibikv-server")
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("pick port: %v", err)
@@ -91,7 +91,7 @@ func max64(a, b int64) int64 {
 }
 
 // TestK5ThroughputMeasurement is the V7 comparison: one connection vs
-// WriterParallel=4 against a real codis-server. Enable it with K5_MEASURE=1.
+// WriterParallel=4 against a real kibikv-server. Enable it with K5_MEASURE=1.
 func TestK5ThroughputMeasurement(t *testing.T) {
 	if os.Getenv("K5_MEASURE") != "1" {
 		t.Skip("set K5_MEASURE=1 to run the V7 throughput measurement")

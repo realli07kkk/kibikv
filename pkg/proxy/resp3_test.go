@@ -44,7 +44,7 @@ func TestRESP3HelloIdentity(t *testing.T) {
 		t.Fatal("partial negotiation")
 	}
 	deny.Store(false)
-	if v := auth("3", "private-password", "good"); v.Type != redis.TypeMap || string(v.Array[7].Value) != "35" {
+	if v := auth("3", "private-password", "good"); v.Type != redis.TypeMap || len(v.Array) < 8 || string(v.Array[1].Value) != "codis-proxy" || string(v.Array[7].Value) != "35" {
 		t.Fatal(v)
 	}
 	if s.getDatabase() != 2 || !s.isACLAuthorized(d) || !s.resp3.Load() {

@@ -69,7 +69,7 @@ func (t *cmdDashboard) newTopomClient() *topom.ApiClient {
 
 	// The xauth comes from the model, so the separate XPing handshake would
 	// only re-validate what the first real request already checks. Skipping it
-	// removes one serial round trip from every codis-admin command.
+	// removes one serial round trip from every kibikv-admin command.
 	c.SetXAuth(p.ProductName)
 
 	return c

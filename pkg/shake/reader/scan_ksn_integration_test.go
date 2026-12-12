@@ -17,11 +17,11 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/shake/entry"
 )
 
-// startScanValkeyServer launches bin/codis-server on a free port and returns its
+// startScanValkeyServer launches bin/kibikv-server on a free port and returns its
 // address. The test is skipped when the binary was not built.
 func startScanValkeyServer(t *testing.T) string {
 	t.Helper()
-	bin := testvalkey.Server(t, "../../../bin/codis-server")
+	bin := testvalkey.Server(t, "../../../bin/kibikv-server")
 
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

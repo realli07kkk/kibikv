@@ -37,12 +37,12 @@ const LogFileName = "shake.log"
 const SpecFileName = "spec.json"
 
 // StatusFileName is the last status document the worker captures right before
-// it exits. A one-shot task can drain before codis-dashboard polls the status
+// it exits. A one-shot task can drain before kibikv-dashboard polls the status
 // port the first time, so the manager falls back to this file to report the
 // final counters instead of an empty stats block.
 const StatusFileName = "status.json"
 
-// LoadSpec reads a spec written by codis-dashboard.
+// LoadSpec reads a spec written by kibikv-dashboard.
 func LoadSpec(path string) (*Spec, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -104,7 +104,7 @@ func newCommandPipeline(spec *Spec, w writer.Writer, luaRuntime *filter.Runtime,
 // case the worker has to run the CRC16 slot hash for every key. The consumers
 // are the native Redis Cluster writer (redis_cluster_writer.go routing), the
 // slot filters (filter_slot.go) and a Lua function (the SLOTS global built in
-// function.go). Codis/static targets route on CodisSlot(key) instead, so a
+// function.go). KibiKV/static targets route on CodisSlot(key) instead, so a
 // standalone or static target without slot filters and without a function
 // needs no slots at all.
 func needsSlots(spec *Spec) bool {
@@ -292,11 +292,11 @@ func (p *commandPipeline) write(theEntry *entry.Entry) {
 	atomic.AddUint64(&p.logCount.WriteCount, 1)
 }
 
-// Run executes one migration inside a dedicated codis-shake process. The
+// Run executes one migration inside a dedicated kibikv-shake process. The
 // pipeline is the upstream cmd/redis-shake/main.go flow (reader -> filter ->
 // lua function -> writer, with status counting, periodic logging and the PING
 // keepalive); only reader / writer construction differs to support the static
-// Codis topology. A successful return requires a complete one-shot task or
+// KibiKV topology. A successful return requires a complete one-shot task or
 // a sync stop acknowledged through the sampled replication offsets.
 // Runtime failures inside RedisShake still go through
 // its log.Panicf -> os.Exit(1) path; the dashboard reports the exit code.
@@ -314,7 +314,7 @@ func Run(ctx context.Context, spec *Spec) error {
 	defer utils.ReleaseFileLock()
 	utils.SetNcpu()
 	luaRuntime := filter.NewFunctionFilter(config.Opt.Filter.Function)
-	shakelog.Infof("codis-shake start. id=[%s] name=[%s] mode=[%s] source=[%s/%s] target=[%s/%s]",
+	shakelog.Infof("kibikv-shake start. id=[%s] name=[%s] mode=[%s] source=[%s/%s] target=[%s/%s]",
 		spec.ID, spec.Name, spec.Mode, spec.Source.Kind, endpointSummary(spec.Source),
 		spec.Target.Kind, endpointSummary(spec.Target))
 

@@ -2,7 +2,7 @@
 // Licensed under the MIT (MIT-LICENSE.txt) license.
 
 // Package cli provides the small command-line parsing layer shared by the
-// Codis binaries. It builds on the standard library flag package and keeps
+// KibiKV binaries. It builds on the standard library flag package and keeps
 // the historical CLI contract:
 //
 //   - options may appear before or after positional arguments;

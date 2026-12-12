@@ -28,14 +28,14 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
-// proxyUsage documents the codis-proxy command-line contract. It is kept as
+// proxyUsage documents the kibikv-proxy command-line contract. It is kept as
 // the single source of truth for --help output and for the flag names pinned
 // by the parser tests.
 const proxyUsage = `
 Usage:
-	codis-proxy [--ncpu=N [--max-ncpu=MAX]] [--config=CONF] [--log=FILE] [--log-level=LEVEL] [--host-admin=ADDR] [--host-proxy=ADDR] [--dashboard=ADDR|--etcd=URL[,URL...]|--fillslots=FILE] [--etcd-config=FILE] [--ulimit=NLIMIT] [--pidfile=FILE] [--product_name=NAME] [--product_auth=AUTH] [--session_auth=AUTH]
-	codis-proxy  --default-config
-	codis-proxy  --version
+	kibikv-proxy [--ncpu=N [--max-ncpu=MAX]] [--config=CONF] [--log=FILE] [--log-level=LEVEL] [--host-admin=ADDR] [--host-proxy=ADDR] [--dashboard=ADDR|--etcd=URL[,URL...]|--fillslots=FILE] [--etcd-config=FILE] [--ulimit=NLIMIT] [--pidfile=FILE] [--product_name=NAME] [--product_auth=AUTH] [--session_auth=AUTH]
+	kibikv-proxy  --default-config
+	kibikv-proxy  --version
 
 Options:
 	--ncpu=N                    set runtime.GOMAXPROCS to N, default is runtime.NumCPU().
@@ -81,6 +81,7 @@ func main() {
 	case cfg.Version.Value:
 		fmt.Println("version:", utils.Version)
 		fmt.Println("compile:", utils.Compile)
+		fmt.Println("component: kibikv-proxy")
 		return
 
 	}

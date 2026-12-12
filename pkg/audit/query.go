@@ -182,7 +182,7 @@ func Write(w http.ResponseWriter, v Result, export bool) {
 		w.Header().Set("X-Codis-Audit-Incomplete", strconv.FormatBool(v.Incomplete))
 		w.Header().Set("X-Codis-Audit-Next", v.Next)
 		w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
-		w.Header().Set("Content-Disposition", "attachment; filename=codis-audit.jsonl")
+		w.Header().Set("Content-Disposition", "attachment; filename=kibikv-audit.jsonl")
 		enc := json.NewEncoder(w)
 		for _, r := range v.Records {
 			if enc.Encode(r) != nil {

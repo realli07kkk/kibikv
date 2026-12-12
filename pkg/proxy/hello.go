@@ -106,6 +106,7 @@ func (s *Session) hello(r *Request, d *Router) *redis.Resp {
 	r.resp3 = version == 3
 	s.resp3.Store(r.resp3)
 	reply := arrayReply(
+		// 客户端可按 HELLO 的 server 字段识别代理，保持线协议兼容。
 		bulkReply("server"), bulkReply("codis-proxy"),
 		bulkReply("version"), bulkReply(utils.Version),
 		bulkReply("proto"), intReply(int64(version)),

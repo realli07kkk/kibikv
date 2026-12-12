@@ -37,7 +37,7 @@ func mustIndent(t *testing.T, v any) []byte {
 	return b
 }
 
-// wireTopology mimics the dashboard -> codis-admin JSON round trip.
+// wireTopology mimics the dashboard -> kibikv-admin JSON round trip.
 func wireTopology(t *testing.T, topology *topom.Topology) *topom.Topology {
 	t.Helper()
 	b, err := json.Marshal(topology)

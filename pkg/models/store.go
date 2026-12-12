@@ -21,6 +21,7 @@ func init() {
 	}
 }
 
+// CodisDir 是存量集群共用的元数据根，不能随产品品牌变化。
 const CodisDir = "/codis3"
 
 func ProductDir(product string) string {

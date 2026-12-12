@@ -7,7 +7,7 @@
 //
 // main() reports every failure through log.PanicErrorf -> os.Exit(1); the test
 // seam for that is a helper process, so the test re-executes this test binary
-// as the real codis-admin and inspects its output and exit code.
+// as the real kibikv-admin and inspects its output and exit code.
 package main
 
 import (
@@ -21,20 +21,20 @@ import (
 )
 
 const (
-	adminTopologyErrorHelperEnv = "CODIS_ADMIN_TOPOLOGY_ERROR_HELPER"
-	adminTopologyErrorDashboard = "CODIS_ADMIN_TOPOLOGY_ERROR_DASHBOARD"
-	adminTopologyErrorHelperRun = "^TestCodisAdminTopologyErrorHelperProcess$"
+	adminTopologyErrorHelperEnv = "KIBIKV_ADMIN_TOPOLOGY_ERROR_HELPER"
+	adminTopologyErrorDashboard = "KIBIKV_ADMIN_TOPOLOGY_ERROR_DASHBOARD"
+	adminTopologyErrorHelperRun = "^TestKibiKVAdminTopologyErrorHelperProcess$"
 )
 
-// TestCodisAdminTopologyErrorHelperProcess is not a normal test: with the
+// TestKibiKVAdminTopologyErrorHelperProcess is not a normal test: with the
 // helper environment variable set it rewrites os.Args and runs the real main(),
-// exactly like the codis-admin binary.
-func TestCodisAdminTopologyErrorHelperProcess(t *testing.T) {
+// exactly like the kibikv-admin binary.
+func TestKibiKVAdminTopologyErrorHelperProcess(t *testing.T) {
 	if os.Getenv(adminTopologyErrorHelperEnv) != "1" {
-		t.Skip("codis-admin topology error helper process")
+		t.Skip("kibikv-admin topology error helper process")
 	}
 	os.Args = []string{
-		"codis-admin",
+		"kibikv-admin",
 		"--dashboard=" + os.Getenv(adminTopologyErrorDashboard),
 		"--list-group",
 	}

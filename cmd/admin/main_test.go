@@ -806,6 +806,7 @@ func TestAdminOptionsAfterPositional(t *testing.T) {
 // flag registration or validator cannot silently drop a documented command.
 func TestAdminUsageLinesParse(t *testing.T) {
 	lines := [][]string{
+		{"--version"},
 		{"--proxy=127.0.0.1:11080"},
 		{"--proxy=127.0.0.1:11080", "config"},
 		{"--proxy=127.0.0.1:11080", "--start"},
@@ -867,7 +868,7 @@ func TestAdminUsageLinesParse(t *testing.T) {
 		{"--dashboard-list", "--etcd-config=/etc/etcd.toml"},
 	}
 	want := []string{
-		"", "config", "start", "shutdown", "log-level", "fillslots", "reset-stats", "forcegc",
+		"version", "", "config", "start", "shutdown", "log-level", "fillslots", "reset-stats", "forcegc",
 		"", "group", "shutdown", "reload", "log-level", "slots-assign", "slots-status",
 		"list-proxy", "create-proxy", "online-proxy", "remove-proxy", "reinit-proxy",
 		"proxy-status", "list-group", "create-group", "remove-group", "resync-group",
@@ -886,6 +887,18 @@ func TestAdminUsageLinesParse(t *testing.T) {
 		cfg := parseAdminUsage(t, argv...)
 		if cfg.Command != want[i] {
 			t.Fatalf("argv %v: command = %q, want %q", argv, cfg.Command, want[i])
+		}
+	}
+}
+
+func TestAdminVersion(t *testing.T) {
+	cfg := parseAdminUsage(t, "--version")
+	if !cfg.Version.Value || cfg.Command != "version" || !strings.Contains(adminUsage, "kibikv-admin --version") {
+		t.Fatal("version missing")
+	}
+	for _, args := range [][]string{{"--version", "--proxy=a"}, {"--version", "--shutdown"}, {"--version", "model"}, {"--version", "-v"}} {
+		if parseAdminUsageError(t, args...) == nil {
+			t.Fatalf("accepted %v", args)
 		}
 	}
 }

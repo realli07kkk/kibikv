@@ -44,3 +44,14 @@ func TestTLSFiles(t *testing.T) {
 		t.Fatal("public key file mode")
 	}
 }
+
+func TestDashboardClientUsesNewNames(t *testing.T) {
+	p := testtls.New(t)
+	for name, v := range map[string]string{"CA": p.CA, "CERT": p.Cert, "KEY": p.Key} {
+		t.Setenv("KIBIKV_DASHBOARD_TLS_"+name+"_FILE", v)
+		t.Setenv("CODIS_DASHBOARD_TLS_"+name+"_FILE", "/absent")
+	}
+	if cfg, e := DashboardClient(); e != nil || cfg == nil || cfg.RootCAs == nil || len(cfg.Certificates) != 1 || cfg.InsecureSkipVerify {
+		t.Fatal("client identity", e)
+	}
+}

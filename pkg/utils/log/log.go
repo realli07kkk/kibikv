@@ -127,8 +127,8 @@ const (
 // Private attribute keys used to carry the legacy printf API diagnostics
 // through slog.Record without changing their rendered layout.
 const (
-	attrKeyError = "\x00codis.log.error"
-	attrKeyStack = "\x00codis.log.stack"
+	attrKeyError = "\x00kibikv.log.error"
+	attrKeyStack = "\x00kibikv.log.stack"
 )
 
 type nopCloser struct {

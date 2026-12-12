@@ -3,11 +3,11 @@ package rpc
 import (
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/realli07kkk/kibikv/internal/compat"
 	"github.com/realli07kkk/kibikv/pkg/consoleauth"
 	"github.com/realli07kkk/kibikv/pkg/utils/tlsconfig"
 )
@@ -26,7 +26,7 @@ func ConfigureDashboardClient(role string) error {
 	if !consoleauth.IsService(role) {
 		return fmt.Errorf("invalid dashboard service")
 	}
-	file := os.Getenv("CODIS_DASHBOARD_KEY_FILE")
+	file := compat.Env("KIBIKV_DASHBOARD_KEY_FILE", "CODIS_DASHBOARD_KEY_FILE")
 	cfg, e := tlsconfig.DashboardClient()
 	if e != nil {
 		return e

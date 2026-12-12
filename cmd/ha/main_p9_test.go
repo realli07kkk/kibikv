@@ -21,7 +21,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
-// fakeDashboard serves the dashboard API codis-ha talks to and records every
+// fakeDashboard serves the dashboard API kibikv-ha talks to and records every
 // repair call, so the tests can observe ordering, concurrency and safety.
 type fakeDashboard struct {
 	server *httptest.Server

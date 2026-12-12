@@ -471,7 +471,7 @@ func TestProxyDefaultConfigFileLoads(t *testing.T) {
 		t.Fatalf("read %s: %v", path, err)
 	}
 	if string(blob) != proxy.DefaultConfig {
-		t.Fatalf("%s is stale: regenerate it with 'codis-proxy --default-config'", path)
+		t.Fatalf("%s is stale: regenerate it with 'kibikv-proxy --default-config'", path)
 	}
 
 	c := proxy.NewDefaultConfig()

@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/realli07kkk/kibikv/internal/compat"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/models/etcd"
 	"github.com/realli07kkk/kibikv/pkg/proxy/etcdonline"
@@ -28,7 +29,7 @@ import (
 
 // The A5 end-to-end test (contract §7) runs a real single-member etcd and the
 // real registration implementation against started proxies. It is skipped
-// unless CODIS_ETCD_SERVER_BINARY names the etcd binary, like the integration
+// unless KIBIKV_ETCD_SERVER_BINARY names the etcd binary, like the integration
 // tests of pkg/models/etcd and pkg/proxy/etcdonline.
 //
 // The imports of pkg/proxy/etcdonline and pkg/models/etcd live in a _test.go
@@ -42,12 +43,12 @@ const (
 
 func a5EtcdBinary(t *testing.T) string {
 	t.Helper()
-	bin := os.Getenv("CODIS_ETCD_SERVER_BINARY")
+	bin := compat.Env("KIBIKV_ETCD_SERVER_BINARY", "CODIS_ETCD_SERVER_BINARY")
 	if bin == "" {
-		t.Skip("CODIS_ETCD_SERVER_BINARY is not set; skipping etcd integration test")
+		t.Skip("KIBIKV_ETCD_SERVER_BINARY is not set; skipping etcd integration test")
 	}
 	if info, err := os.Stat(bin); err != nil || info.IsDir() {
-		t.Skipf("CODIS_ETCD_SERVER_BINARY = %q is not an executable file", bin)
+		t.Skipf("KIBIKV_ETCD_SERVER_BINARY = %q is not an executable file", bin)
 	}
 	return bin
 }

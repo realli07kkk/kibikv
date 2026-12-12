@@ -20,7 +20,7 @@ import (
 )
 
 // assetCache is the read-only, in-memory snapshot of the assets directory that
-// codis-fe serves from.
+// kibikv-fe serves from.
 //
 // The cache is built once at startup by loadAssets and is never written again,
 // so serving a request performs no disk I/O at all. Before O1 every request

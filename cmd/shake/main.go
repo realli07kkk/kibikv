@@ -1,10 +1,10 @@
 // Copyright 2016 CodisLabs. All Rights Reserved.
 // Licensed under the MIT (MIT-LICENSE.txt) license.
 
-// Command codis-shake runs one Codis data migration task. It embeds the
-// RedisShake v4.8.0 kernel (pkg/shake) and is started by codis-dashboard as
+// Command kibikv-shake runs one KibiKV data migration task. It embeds the
+// RedisShake v4.8.0 kernel (pkg/shake) and is started by kibikv-dashboard as
 //
-//	codis-shake --spec <job-dir>/spec.json
+//	kibikv-shake --spec <job-dir>/spec.json
 //
 // with the job directory as working directory. Progress is published on the
 // loopback status port named in the spec; SIGTERM / SIGINT stop the task
@@ -25,13 +25,13 @@ import (
 
 const shakeUsage = `
 Usage:
-	codis-shake --spec=FILE
-	codis-shake --inspect=preflight|verify
-	codis-shake --version
+	kibikv-shake --spec=FILE
+	kibikv-shake --inspect=preflight|verify
+	kibikv-shake --version
 
 Options:
 	--inspect=MODE       read-only inspection using the JSON input on stdin.
-	--spec=FILE          run the migration described by the spec.json written by codis-dashboard.
+	--spec=FILE          run the migration described by the spec.json written by kibikv-dashboard.
 `
 
 var (
@@ -52,7 +52,7 @@ func main() {
 		return
 	}
 	if cfg.Version.Provided {
-		fmt.Printf("codis-shake version %s (redis-shake v4.8.0, Git SHA: %s)\n", utils.Version, GitCommit)
+		fmt.Printf("kibikv-shake version %s (redis-shake v4.8.0, Git SHA: %s)\n", utils.Version, GitCommit)
 		return
 	}
 

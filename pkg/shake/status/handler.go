@@ -22,8 +22,8 @@ func Handler(w http.ResponseWriter, _ *http.Request) {
 	}
 }
 
-// setStatusPort starts the status HTTP server. codis-shake binds it to the
-// loopback interface only: the port is chosen by codis-dashboard, which polls
+// setStatusPort starts the status HTTP server. kibikv-shake binds it to the
+// loopback interface only: the port is chosen by kibikv-dashboard, which polls
 // it from the same host, and the status must not be reachable from peers.
 func setStatusPort() {
 	if config.Opt.Advanced.StatusPort != 0 {

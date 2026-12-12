@@ -77,7 +77,7 @@ func haStringArg(cfg *haConfig, flag string) cli.String {
 
 var haStringFlags = []string{"--log", "--log-level", "--interval", "--dashboard"}
 
-// TestHARequiresDashboard pins that the run form of codis-ha always requires
+// TestHARequiresDashboard pins that the run form of kibikv-ha always requires
 // --dashboard; --version is the only standalone form.
 func TestHARequiresDashboard(t *testing.T) {
 	tests := [][]string{

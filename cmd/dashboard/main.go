@@ -20,14 +20,14 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/utils/log"
 )
 
-// dashboardUsage documents the codis-dashboard command-line contract. It is
+// dashboardUsage documents the kibikv-dashboard command-line contract. It is
 // kept as the single source of truth for --help output and for the flag names
 // pinned by the parser tests.
 const dashboardUsage = `
 Usage:
-	codis-dashboard [--ncpu=N] [--config=CONF] [--log=FILE] [--log-level=LEVEL] [--host-admin=ADDR] [--pidfile=FILE] [--etcd=URL[,URL...]] [--etcd-config=FILE] [--product_name=NAME] [--product_auth=AUTH]
-	codis-dashboard  --default-config
-	codis-dashboard  --version
+	kibikv-dashboard [--ncpu=N] [--config=CONF] [--log=FILE] [--log-level=LEVEL] [--host-admin=ADDR] [--pidfile=FILE] [--etcd=URL[,URL...]] [--etcd-config=FILE] [--product_name=NAME] [--product_auth=AUTH]
+	kibikv-dashboard  --default-config
+	kibikv-dashboard  --version
 
 Options:
 	--ncpu=N                    set runtime.GOMAXPROCS to N, default is runtime.NumCPU().
@@ -66,6 +66,7 @@ func main() {
 	case cfg.Version.Value:
 		fmt.Println("version:", utils.Version)
 		fmt.Println("compile:", utils.Compile)
+		fmt.Println("component: kibikv-dashboard")
 		return
 
 	}

@@ -1,7 +1,7 @@
 // Copyright 2016 CodisLabs. All Rights Reserved.
 // Licensed under the MIT (MIT-LICENSE.txt) license.
 
-// Package models holds the Codis metadata models and the client interface the
+// Package models holds the KibiKV metadata models and the client interface the
 // coordinator is accessed through.
 //
 // The only backend on the etcd line is etcd (pkg/models/etcd). This package

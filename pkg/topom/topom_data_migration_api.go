@@ -63,7 +63,7 @@ func (s *apiServer) DataMigrationTopologyPreview(w http.ResponseWriter, req *htt
 }
 
 // DataMigrationCreate is PUT /api/topom/data-migration/create/:xauth. It
-// validates the request, resolves the Codis topology when a side is the
+// validates the request, resolves the KibiKV topology when a side is the
 // current product and starts the worker synchronously.
 func (s *apiServer) DataMigrationCreate(w http.ResponseWriter, req *http.Request) {
 	if err := s.verifyXAuth(req); err != nil {
@@ -184,7 +184,7 @@ func parseDataMigrationInt(req *http.Request, name string, fallback int) (int, e
 	return v, nil
 }
 
-// --- ApiClient methods (used by codis-admin, which never connects directly) ---
+// --- ApiClient methods (used by kibikv-admin, which never connects directly) ---
 
 // CreateDataMigration starts a migration task and returns the job id.
 func (c *ApiClient) CreateDataMigration(req *DataMigrationCreateRequest) (string, error) {
@@ -241,7 +241,7 @@ func (c *ApiClient) GetDataMigrationLog(id string, offset, maxBytes int) (*DataM
 	return page, nil
 }
 
-// GetDataMigrationTopology returns the Codis topology preview of the product.
+// GetDataMigrationTopology returns the KibiKV topology preview of the product.
 func (c *ApiClient) GetDataMigrationTopology() (*DataMigrationTopology, error) {
 	url := c.encodeURL("/api/topom/data-migration/topology/codis/%s", c.xauth)
 	topology := &DataMigrationTopology{}

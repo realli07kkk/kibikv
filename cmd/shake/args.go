@@ -17,10 +17,10 @@ type shakeConfig struct {
 }
 
 func newShakeFlagSet(cfg *shakeConfig) *flag.FlagSet {
-	fs := flag.NewFlagSet("codis-shake", flag.ContinueOnError)
+	fs := flag.NewFlagSet("kibikv-shake", flag.ContinueOnError)
 	fs.Var(&cfg.Version, "version", "print version")
 	fs.Var(&cfg.Inspect, "inspect", "read-only preflight or verify using JSON from stdin")
-	fs.Var(&cfg.Spec, "spec", "path of the migration spec.json written by codis-dashboard")
+	fs.Var(&cfg.Spec, "spec", "path of the migration spec.json written by kibikv-dashboard")
 	return fs
 }
 

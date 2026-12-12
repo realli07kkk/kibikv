@@ -10,7 +10,7 @@
 // dependency is strictly one-way: this package may import pkg/models (for the
 // Client interface), but pkg/models must never import pkg/models/etcd.
 //
-// Key space: paths are used as etcd keys verbatim (Codis paths such as
+// Key space: paths are used as etcd keys verbatim (KibiKV paths such as
 // /codis3/{product}/... carry no trailing slash). List returns the direct
 // children of a path, so /codis3/foo and /codis3/foo-bar stay isolated.
 //

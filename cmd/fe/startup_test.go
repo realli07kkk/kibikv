@@ -13,27 +13,27 @@ import (
 	"time"
 )
 
-// codis-fe builds its dashboard loader inside main(), so the startup contract
-// is verified by re-executing this test binary as a real codis-fe process.
+// kibikv-fe builds its dashboard loader inside main(), so the startup contract
+// is verified by re-executing this test binary as a real kibikv-fe process.
 const (
-	feStartupHelperEnv = "CODIS_FE_STARTUP_HELPER"
-	feStartupArgsEnv   = "CODIS_FE_STARTUP_ARGS"
-	feStartupHelperRun = "^TestCodisFEStartupHelperProcess$"
+	feStartupHelperEnv = "KIBIKV_FE_STARTUP_HELPER"
+	feStartupArgsEnv   = "KIBIKV_FE_STARTUP_ARGS"
+	feStartupHelperRun = "^TestKibiKVFEStartupHelperProcess$"
 )
 
-// TestCodisFEStartupHelperProcess is not a normal test: when the helper
+// TestKibiKVFEStartupHelperProcess is not a normal test: when the helper
 // environment variable is set it rewrites os.Args and runs the real main().
-func TestCodisFEStartupHelperProcess(t *testing.T) {
+func TestKibiKVFEStartupHelperProcess(t *testing.T) {
 	if os.Getenv(feStartupHelperEnv) != "1" {
-		t.Skip("codis-fe startup helper process")
+		t.Skip("kibikv-fe startup helper process")
 	}
-	os.Args = append([]string{"codis-fe"}, strings.Split(os.Getenv(feStartupArgsEnv), "\n")...)
+	os.Args = append([]string{"kibikv-fe"}, strings.Split(os.Getenv(feStartupArgsEnv), "\n")...)
 	main()
 }
 
-// runCodisFE starts the helper process and returns its combined output and the
+// runKibiKVFE starts the helper process and returns its combined output and the
 // error from Wait, which is non-nil for a non-zero exit status.
-func runCodisFE(t *testing.T, argv ...string) (string, error) {
+func runKibiKVFE(t *testing.T, argv ...string) (string, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -45,7 +45,7 @@ func runCodisFE(t *testing.T, argv ...string) (string, error) {
 	)
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
-		t.Fatalf("codis-fe %v did not finish: %v\n%s", argv, ctx.Err(), out)
+		t.Fatalf("kibikv-fe %v did not finish: %v\n%s", argv, ctx.Err(), out)
 	}
 	return string(out), err
 }
@@ -61,10 +61,10 @@ func feStartupAssets(t *testing.T) string {
 	return assets
 }
 
-// TestCodisFEExitsNonZeroWhenTheDynamicSourceIsInvalid pins that the dynamic
+// TestKibiKVFEExitsNonZeroWhenTheDynamicSourceIsInvalid pins that the dynamic
 // etcd source is validated before serving: an invalid address or connection
 // file exits non-zero with the reason, before any connection is attempted.
-func TestCodisFEExitsNonZeroWhenTheDynamicSourceIsInvalid(t *testing.T) {
+func TestKibiKVFEExitsNonZeroWhenTheDynamicSourceIsInvalid(t *testing.T) {
 	assets := feStartupAssets(t)
 
 	secretFile := filepath.Join(t.TempDir(), "etcd.toml")
@@ -103,28 +103,28 @@ func TestCodisFEExitsNonZeroWhenTheDynamicSourceIsInvalid(t *testing.T) {
 				"--listen=127.0.0.1:0",
 				"--log-level=ERROR",
 			}, tt.argv...)
-			out, err := runCodisFE(t, argv...)
+			out, err := runKibiKVFE(t, argv...)
 			if err == nil {
-				t.Fatalf("codis-fe %v exited successfully, want a failure\n%s", argv, out)
+				t.Fatalf("kibikv-fe %v exited successfully, want a failure\n%s", argv, out)
 			}
 			if !strings.Contains(out, tt.want) {
-				t.Fatalf("codis-fe %v output does not contain %q:\n%s", argv, tt.want, out)
+				t.Fatalf("kibikv-fe %v output does not contain %q:\n%s", argv, tt.want, out)
 			}
 			for _, leak := range tt.leaks {
 				if strings.Contains(out, leak) {
-					t.Fatalf("codis-fe %v output leaks %q:\n%s", argv, leak, out)
+					t.Fatalf("kibikv-fe %v output leaks %q:\n%s", argv, leak, out)
 				}
 			}
 		})
 	}
 }
 
-// TestCodisFEHelpMentionsBothSources pins the help output of the real binary:
+// TestKibiKVFEHelpMentionsBothSources pins the help output of the real binary:
 // the removed backends are gone and both dashboard sources are documented.
-func TestCodisFEHelpMentionsBothSources(t *testing.T) {
-	out, err := runCodisFE(t, "--help")
+func TestKibiKVFEHelpMentionsBothSources(t *testing.T) {
+	out, err := runKibiKVFE(t, "--help")
 	if err != nil {
-		t.Fatalf("codis-fe --help failed: %v\n%s", err, out)
+		t.Fatalf("kibikv-fe --help failed: %v\n%s", err, out)
 	}
 	for _, legacy := range []string{"zookeeper", "filesystem", "consul"} {
 		if strings.Contains(out, legacy) {

@@ -9,6 +9,7 @@ import (
 func TestServerSelection(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
+	t.Setenv("KIBIKV_TEST_KIBIKV_SERVER", "")
 	t.Setenv("CODIS_TEST_CODIS_SERVER", "")
 	bin := filepath.Join(dir, "codis-server")
 	write := func(path, script string) {
@@ -38,6 +39,12 @@ func TestServerSelection(t *testing.T) {
 	t.Setenv("CODIS_TEST_CODIS_SERVER", bin)
 	if got := Server(t, ""); got != want {
 		t.Fatalf("指定路径错误 %q", got)
+	}
+	current := filepath.Join(dir, "kibikv-server")
+	write(current, "echo 'Valkey server v=9.2.2 sha=branded'")
+	t.Setenv("KIBIKV_TEST_KIBIKV_SERVER", current)
+	if got := Server(t, ""); got != filepath.Join(filepath.Dir(want), "kibikv-server") {
+		t.Fatalf("新入口没有优先使用 %q", got)
 	}
 }
 

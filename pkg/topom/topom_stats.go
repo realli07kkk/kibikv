@@ -28,7 +28,7 @@ import (
 // merges maxmemory from this cache in between.
 const statsMaxmemoryPeriod = 30 * time.Second
 
-// statsProbeTimeout bounds the on-demand liveness re-probe codis-ha triggers
+// statsProbeTimeout bounds the on-demand liveness re-probe kibikv-ha triggers
 // through /api/topom/health?probe=1, so a confirmed-down master can be
 // promoted without waiting for the next periodic refresh.
 const statsProbeTimeout = 200 * time.Millisecond
@@ -39,7 +39,7 @@ type RedisStats struct {
 	Error        *rpc.RemoteError  `json:"error,omitempty"`
 
 	// RedisVersion mirrors INFO server redis_version for compatibility. Only
-	// ValkeyVersion is authoritative on the Valkey codis-server, which keeps
+	// ValkeyVersion is authoritative on the Valkey kibikv-server, which keeps
 	// reporting redis_version:7.2.4 for old clients.
 	RedisVersion  string `json:"redis_version,omitempty"`
 	ValkeyVersion string `json:"valkey_version,omitempty"`
@@ -484,7 +484,7 @@ func (s *Topom) RefreshProxyStats(timeout time.Duration) (*sync2.Future, error) 
 	}), nil
 }
 
-// Health is the compact liveness view used by codis-ha for sub-second
+// Health is the compact liveness view used by kibikv-ha for sub-second
 // failover. It deliberately carries only the fields the failover decision
 // needs, which makes it far smaller than Stats(): the per-server liveness
 // details, the ordered group topology (master first, plus the promoting state
@@ -493,7 +493,7 @@ func (s *Topom) RefreshProxyStats(timeout time.Duration) (*sync2.Future, error) 
 type Health struct {
 	// Proxy maps a proxy token to its online state (legacy shape).
 	Proxy map[string]bool `json:"proxy"`
-	// Servers maps a codis-server address to its liveness details.
+	// Servers maps a kibikv-server address to its liveness details.
 	Servers map[string]*ServerHealth `json:"servers"`
 	// Groups is the ordered group topology; a server without a collected
 	// sample keeps a Missing ServerHealth so the failover decision never
@@ -528,7 +528,7 @@ type ProxyHealth struct {
 	Status string `json:"status"`
 }
 
-// Proxy liveness classes, mirroring codis-ha's Code* classification.
+// Proxy liveness classes, mirroring kibikv-ha's Code* classification.
 const (
 	HealthStatusAlive   = "alive"
 	HealthStatusMissing = "missing"

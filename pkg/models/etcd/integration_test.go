@@ -20,19 +20,21 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/realli07kkk/kibikv/internal/compat"
 )
 
-// etcdBinary returns the etcd server binary named by CODIS_ETCD_SERVER_BINARY
+// etcdBinary returns the etcd server binary named by KIBIKV_ETCD_SERVER_BINARY
 // or skips the integration test. The binary is only executed, never modified.
 func etcdBinary(t *testing.T) string {
 	t.Helper()
-	bin := os.Getenv("CODIS_ETCD_SERVER_BINARY")
+	bin := compat.Env("KIBIKV_ETCD_SERVER_BINARY", "CODIS_ETCD_SERVER_BINARY")
 	if bin == "" {
-		t.Skip("CODIS_ETCD_SERVER_BINARY is not set; skipping etcd integration test")
+		t.Skip("KIBIKV_ETCD_SERVER_BINARY is not set; skipping etcd integration test")
 	}
 	info, err := os.Stat(bin)
 	if err != nil || info.IsDir() {
-		t.Skipf("CODIS_ETCD_SERVER_BINARY = %q is not an executable file", bin)
+		t.Skipf("KIBIKV_ETCD_SERVER_BINARY = %q is not an executable file", bin)
 	}
 	return bin
 }

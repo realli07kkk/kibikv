@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	coordarg "github.com/realli07kkk/kibikv/cmd/internal/coordinator"
+	"github.com/realli07kkk/kibikv/internal/compat"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/utils/log"
 )
@@ -30,7 +31,7 @@ func (t *cmdAdmin) Main(cfg *adminConfig) {
 
 	switch cfg.Command {
 	case "etcd-preflight":
-		report, err := t.preflightEtcd(os.Getenv("CODIS_ETCDCTL_USER"))
+		report, err := t.preflightEtcd(compat.Env("KIBIKV_ETCDCTL_USER", "CODIS_ETCDCTL_USER"))
 		if err != nil {
 			log.PanicErrorf(err, "etcd preflight failed")
 		}

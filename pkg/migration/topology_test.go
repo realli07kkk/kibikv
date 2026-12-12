@@ -170,7 +170,7 @@ func TestStaticClusterWriterRequiresCoverage(t *testing.T) {
 	}
 }
 
-// TestStaticClusterWriterPropagatesConnectionOptions guards the Codis target
+// TestStaticClusterWriterPropagatesConnectionOptions guards the KibiKV target
 // with requirepass: every shard writer must receive the endpoint credentials
 // (and TLS / reply settings), only the address is per shard.
 func TestStaticClusterWriterPropagatesConnectionOptions(t *testing.T) {

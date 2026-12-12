@@ -27,11 +27,11 @@ type testValkey struct {
 	dir  string
 }
 
-// startTestValkey launches bin/codis-server on a free port. It skips the test
-// when the Valkey codis-server binary was not built.
+// startTestValkey launches bin/kibikv-server on a free port. It skips the test
+// when the Valkey kibikv-server binary was not built.
 func startTestValkey(t *testing.T) *testValkey {
 	t.Helper()
-	bin := testvalkey.Server(t, "../../bin/codis-server")
+	bin := testvalkey.Server(t, "../../bin/kibikv-server")
 
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -310,7 +310,7 @@ func assertTTLsPresent(t *testing.T, snap map[string]string) {
 	}
 }
 
-// TestShakeSyncReaderValkey92RDB BGSAVEs a live codis-server holding the mixed
+// TestShakeSyncReaderValkey92RDB BGSAVEs a live kibikv-server holding the mixed
 // dataset, parses that fresh dump with shake's own RDB reader (pkg/shake/rdb,
 // not third_party/rdb), replays the produced entries into a live target and
 // compares the result with the source. This covers the sync-mode RDB phase (A8
@@ -363,7 +363,7 @@ func TestShakeSyncStandaloneReaderIncremental(t *testing.T) {
 	mustDo(t, sc, "PHSET", "{ph}:full", "/api/v1", "FIELDS", "1", "worker", "worker-full")
 
 	// The sync reader keeps its state (received RDB, rotated AOF) in the
-	// working directory, exactly like the codis-shake worker keeps it in the
+	// working directory, exactly like the kibikv-shake worker keeps it in the
 	// job directory.
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -517,7 +517,7 @@ func phgetField(t *testing.T, c *redisc.Client, key, path, field string) string 
 }
 
 // TestShakeScanReaderValkey92 covers scan mode: SCAN + DUMP/PTTL + RESTORE
-// against a live codis-server holding the same mixed dataset.
+// against a live kibikv-server holding the same mixed dataset.
 func TestShakeScanReaderValkey92(t *testing.T) {
 	prev := config.Opt
 	config.Opt = config.Default()

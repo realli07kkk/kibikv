@@ -74,7 +74,7 @@ const timeout = 5 * time.Second
 var httpClient = &http.Client{Timeout: timeout, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 
 func (c Channel) send(product string, r Record) bool {
-	text := fmt.Sprintf("[Codis] %s %s %s %s %s %s=%g %s", product, r.Severity, r.Action, r.RuleID, r.Resource, r.Metric, r.Value, time.Unix(r.At, 0).UTC().Format(time.RFC3339))
+	text := fmt.Sprintf("[KibiKV] %s %s %s %s %s %s=%g %s", product, r.Severity, r.Action, r.RuleID, r.Resource, r.Metric, r.Value, time.Unix(r.At, 0).UTC().Format(time.RFC3339))
 	var payload any
 	switch c.Type {
 	case "email":
@@ -165,7 +165,7 @@ func (c Channel) mail(text string, roots *x509.CertPool) bool {
 	if err != nil {
 		return false
 	}
-	_, err = fmt.Fprintf(w, "From: %s\r\nTo: undisclosed-recipients:;\r\nSubject: Codis alert\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s\r\n", c.From, time.Now().Format(time.RFC1123Z), text)
+	_, err = fmt.Fprintf(w, "From: %s\r\nTo: undisclosed-recipients:;\r\nSubject: KibiKV alert\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s\r\n", c.From, time.Now().Format(time.RFC1123Z), text)
 	if err != nil || w.Close() != nil {
 		return false
 	}

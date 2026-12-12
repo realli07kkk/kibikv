@@ -117,7 +117,7 @@ func TestGroupAddServerRequiresValkeyCodisServer(x *testing.T) {
 	assert.Must(x, err != nil)
 	assert.Must(x, strings.Contains(err.Error(), `is not a Valkey codis-server (server_name="redis")`))
 
-	// Stock Valkey without the Codis patch: correct name but no SLOTSINFO.
+	// Stock Valkey without the KibiKV patch: correct name but no SLOTSINFO.
 	valkeyOnly := newFakeServerWithHandler(x, func(args []string) *redis.Resp {
 		switch strings.ToUpper(args[0]) {
 		case "INFO":
@@ -153,7 +153,7 @@ func TestGroupAddServerRequiresValkeyCodisServer(x *testing.T) {
 	g := getGroup(x, t, 1)
 	assert.Must(x, len(g.Servers) == 0)
 
-	// The codis-server fake is admitted.
+	// The kibikv-server fake is admitted.
 	ok := newFakeServer(x)
 	defer ok.Close()
 	assert.MustNoError(x, t.GroupAddServer(1, "", ok.Addr))

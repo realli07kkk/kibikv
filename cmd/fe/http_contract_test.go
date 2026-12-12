@@ -20,28 +20,28 @@ import (
 	"time"
 )
 
-// codis-fe builds its martini HTTP stack inside main(), so the integration
-// test below re-executes this test binary as a real codis-fe process. The
+// kibikv-fe builds its martini HTTP stack inside main(), so the integration
+// test below re-executes this test binary as a real kibikv-fe process. The
 // remaining tests exercise the production StaticLoader and ReverseProxy
 // building blocks directly. No coordinator is required: --dashboard-list is
 // backed by a temp JSON file.
 
 const (
-	feContractHelperEnv     = "CODIS_FE_CONTRACT_HELPER"
-	feContractDashboardEnv  = "CODIS_FE_CONTRACT_DASHBOARD_LIST"
-	feContractAssetsEnv     = "CODIS_FE_CONTRACT_ASSETS"
-	feContractListenEnv     = "CODIS_FE_CONTRACT_LISTEN"
-	feContractHelperProcess = "^TestCodisFEContractHelperProcess$"
+	feContractHelperEnv     = "KIBIKV_FE_CONTRACT_HELPER"
+	feContractDashboardEnv  = "KIBIKV_FE_CONTRACT_DASHBOARD_LIST"
+	feContractAssetsEnv     = "KIBIKV_FE_CONTRACT_ASSETS"
+	feContractListenEnv     = "KIBIKV_FE_CONTRACT_LISTEN"
+	feContractHelperProcess = "^TestKibiKVFEContractHelperProcess$"
 )
 
-// TestCodisFEContractHelperProcess is not a normal test: when the helper
+// TestKibiKVFEContractHelperProcess is not a normal test: when the helper
 // environment variable is set it rewrites os.Args and runs the real main().
-func TestCodisFEContractHelperProcess(t *testing.T) {
+func TestKibiKVFEContractHelperProcess(t *testing.T) {
 	if os.Getenv(feContractHelperEnv) != "1" {
-		t.Skip("codis-fe contract helper process")
+		t.Skip("kibikv-fe contract helper process")
 	}
 	os.Args = []string{
-		"codis-fe",
+		"kibikv-fe",
 		"--dashboard-list=" + os.Getenv(feContractDashboardEnv),
 		"--assets-dir=" + os.Getenv(feContractAssetsEnv),
 		"--listen=" + os.Getenv(feContractListenEnv),
@@ -164,7 +164,7 @@ func contractFreeTCPAddr(t *testing.T) string {
 	return addr
 }
 
-func contractStartCodisFE(t *testing.T, assets, dashboardList string) string {
+func contractStartKibiKVFE(t *testing.T, assets, dashboardList string) string {
 	t.Helper()
 
 	addr := contractFreeTCPAddr(t)
@@ -180,7 +180,7 @@ func contractStartCodisFE(t *testing.T, assets, dashboardList string) string {
 	cmd.Stderr = output
 
 	if err := cmd.Start(); err != nil {
-		t.Fatalf("start codis-fe helper: %v", err)
+		t.Fatalf("start kibikv-fe helper: %v", err)
 	}
 
 	var waitErr error
@@ -213,7 +213,7 @@ func contractStartCodisFE(t *testing.T, assets, dashboardList string) string {
 			waitMu.Lock()
 			err := waitErr
 			waitMu.Unlock()
-			t.Fatalf("codis-fe helper exited before serving: %v\n%s", err, output.String())
+			t.Fatalf("kibikv-fe helper exited before serving: %v\n%s", err, output.String())
 		default:
 		}
 
@@ -226,15 +226,15 @@ func contractStartCodisFE(t *testing.T, assets, dashboardList string) string {
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("codis-fe did not start: %v\n%s", err, output.String())
+			t.Fatalf("kibikv-fe did not start: %v\n%s", err, output.String())
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
 }
 
-func TestCodisFEStaticAndProxyHTTPContract(t *testing.T) {
+func TestKibiKVFEStaticAndProxyHTTPContract(t *testing.T) {
 	assets := t.TempDir()
-	contractWriteFile(t, filepath.Join(assets, "index.html"), "<html><body>codis-fe-index</body></html>")
+	contractWriteFile(t, filepath.Join(assets, "index.html"), "<html><body>kibikv-fe-index</body></html>")
 	contractWriteFile(t, filepath.Join(assets, "app.js"), `console.log("fe-asset");`)
 	contractWriteFile(t, filepath.Join(assets, "sub", "index.html"), "<html><body>sub-index</body></html>")
 
@@ -254,7 +254,7 @@ func TestCodisFEStaticAndProxyHTTPContract(t *testing.T) {
 	}
 	contractWriteFile(t, dashboardList, string(dashboardJSON))
 
-	base := contractStartCodisFE(t, assets, dashboardList)
+	base := contractStartKibiKVFE(t, assets, dashboardList)
 	client := &http.Client{
 		Timeout:       5 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -303,7 +303,7 @@ func TestCodisFEStaticAndProxyHTTPContract(t *testing.T) {
 		if status != http.StatusOK {
 			t.Fatalf("status = %d, body = %q", status, body)
 		}
-		if !strings.Contains(body, "codis-fe-index") {
+		if !strings.Contains(body, "kibikv-fe-index") {
 			t.Fatalf("body = %q", body)
 		}
 		if ct := header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
@@ -313,7 +313,7 @@ func TestCodisFEStaticAndProxyHTTPContract(t *testing.T) {
 
 	t.Run("static explicit index", func(t *testing.T) {
 		status, _, body := request(t, "GET", "/index.html")
-		if status != http.StatusOK || !strings.Contains(body, "codis-fe-index") {
+		if status != http.StatusOK || !strings.Contains(body, "kibikv-fe-index") {
 			t.Fatalf("status = %d, body = %q", status, body)
 		}
 	})

@@ -83,7 +83,7 @@ func waitMigrationCheck(t *testing.T, check func() bool) {
 
 func migrationServerBinary(t *testing.T) string {
 	t.Helper()
-	return testvalkey.Server(t, "../../bin/codis-server")
+	return testvalkey.Server(t, "../../bin/kibikv-server")
 }
 
 func TestDataMigrationRealWorker(t *testing.T) {

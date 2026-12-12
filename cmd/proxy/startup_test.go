@@ -13,28 +13,28 @@ import (
 	"time"
 )
 
-// codis-proxy resolves its config and logs the effective options inside
+// kibikv-proxy resolves its config and logs the effective options inside
 // main(), so the startup contract is verified by re-executing this test binary
-// as a real codis-proxy process, like cmd/fe/startup_test.go.
+// as a real kibikv-proxy process, like cmd/fe/startup_test.go.
 const (
-	proxyStartupHelperEnv = "CODIS_PROXY_STARTUP_HELPER"
-	proxyStartupArgsEnv   = "CODIS_PROXY_STARTUP_ARGS"
-	proxyStartupHelperRun = "^TestCodisProxyStartupHelperProcess$"
+	proxyStartupHelperEnv = "KIBIKV_PROXY_STARTUP_HELPER"
+	proxyStartupArgsEnv   = "KIBIKV_PROXY_STARTUP_ARGS"
+	proxyStartupHelperRun = "^TestKibiKVProxyStartupHelperProcess$"
 )
 
-// TestCodisProxyStartupHelperProcess is not a normal test: when the helper
+// TestKibiKVProxyStartupHelperProcess is not a normal test: when the helper
 // environment variable is set it rewrites os.Args and runs the real main().
-func TestCodisProxyStartupHelperProcess(t *testing.T) {
+func TestKibiKVProxyStartupHelperProcess(t *testing.T) {
 	if os.Getenv(proxyStartupHelperEnv) != "1" {
-		t.Skip("codis-proxy startup helper process")
+		t.Skip("kibikv-proxy startup helper process")
 	}
-	os.Args = append([]string{"codis-proxy"}, strings.Split(os.Getenv(proxyStartupArgsEnv), "\n")...)
+	os.Args = append([]string{"kibikv-proxy"}, strings.Split(os.Getenv(proxyStartupArgsEnv), "\n")...)
 	main()
 }
 
-// runCodisProxy starts the helper process and returns its combined output and
+// runKibiKVProxy starts the helper process and returns its combined output and
 // the error from Wait, which is non-nil for a non-zero exit status.
-func runCodisProxy(t *testing.T, argv ...string) (string, error) {
+func runKibiKVProxy(t *testing.T, argv ...string) (string, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -46,17 +46,17 @@ func runCodisProxy(t *testing.T, argv ...string) (string, error) {
 	)
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
-		t.Fatalf("codis-proxy %v did not finish: %v\n%s", argv, ctx.Err(), out)
+		t.Fatalf("kibikv-proxy %v did not finish: %v\n%s", argv, ctx.Err(), out)
 	}
 	return string(out), err
 }
 
-// TestCodisProxyStartupLogDoesNotPrintCredentials pins that startup only
+// TestKibiKVProxyStartupLogDoesNotPrintCredentials pins that startup only
 // records whether credentials are set: neither the option lines, the config
 // echo nor an error text may carry the --product_auth or --session_auth value.
 // An unlistenable proxy_addr keeps the run short and independent of backends
 // and of the dashboard, which are reached only after the options were logged.
-func TestCodisProxyStartupLogDoesNotPrintCredentials(t *testing.T) {
+func TestKibiKVProxyStartupLogDoesNotPrintCredentials(t *testing.T) {
 	const productSecret = "proxy-product-secret-4a"
 	const sessionSecret = "proxy-session-secret-4a"
 
@@ -70,9 +70,9 @@ func TestCodisProxyStartupLogDoesNotPrintCredentials(t *testing.T) {
 		"--product_auth=" + productSecret,
 		"--session_auth=" + sessionSecret,
 	}
-	out, err := runCodisProxy(t, argv...)
+	out, err := runKibiKVProxy(t, argv...)
 	if err == nil {
-		t.Fatalf("codis-proxy %v exited successfully, want the listen failure\n%s", argv, out)
+		t.Fatalf("kibikv-proxy %v exited successfully, want the listen failure\n%s", argv, out)
 	}
 	for _, secret := range []string{productSecret, sessionSecret} {
 		if strings.Contains(out, secret) {

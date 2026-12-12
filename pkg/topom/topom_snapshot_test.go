@@ -116,7 +116,7 @@ func openSlowTopom(t *testing.T, client *slowTopologyClient) *Topom {
 // TestReadAPIsDoNotBlockBehindSlowTopologyWrite is the D4 read/write split
 // acceptance test: while a topology write is stuck inside a slow coordinator
 // call, every read-only API must answer with a consistent snapshot, and the
-// API endpoint codis-ha and codis-fe poll must stay fast.
+// API endpoint kibikv-ha and kibikv-fe poll must stay fast.
 func TestReadAPIsDoNotBlockBehindSlowTopologyWrite(t *testing.T) {
 	client := newSlowTopologyClient()
 	s := openSlowTopom(t, client)
@@ -174,7 +174,7 @@ func TestReadAPIsDoNotBlockBehindSlowTopologyWrite(t *testing.T) {
 		t.Fatalf("Stats saw %d groups while group 3 was still uncommitted", len(stats.Group.Models))
 	}
 	if len(topo.groups) != 1 || len(topo.byGroup[1]) != MaxSlotNum {
-		t.Fatalf("codisTopologySnapshot = %+v while group 3 was still uncommitted", topo)
+		t.Fatalf("shardTopologySnapshot = %+v while group 3 was still uncommitted", topo)
 	}
 	if slots[100].BackendAddrGroupId != 1 {
 		t.Fatalf("slot 100 maps to group %d, want 1", slots[100].BackendAddrGroupId)
@@ -183,7 +183,7 @@ func TestReadAPIsDoNotBlockBehindSlowTopologyWrite(t *testing.T) {
 		t.Fatalf("hot key cache targets = %+v, want [dst]", targets)
 	}
 
-	// The dashboard endpoint codis-fe and codis-ha poll stays fast as well.
+	// The dashboard endpoint kibikv-fe and kibikv-ha poll stays fast as well.
 	start = time.Now()
 	rsp, err := http.Get("http://" + s.model.AdminAddr + "/topom/stats")
 	assert.MustNoError(t, err)
@@ -209,7 +209,7 @@ func TestReadAPIsDoNotBlockBehindSlowTopologyWrite(t *testing.T) {
 // assertLockFreeReads runs every read-only API and returns its results. groups
 // is the number of groups Stats must render and topoGroups the number of groups
 // that own at least one slot.
-func assertLockFreeReads(t *testing.T, s *Topom, groups, topoGroups int) (*Stats, []*models.Slot, []*models.Proxy, *codisTopologySnapshot) {
+func assertLockFreeReads(t *testing.T, s *Topom, groups, topoGroups int) (*Stats, []*models.Slot, []*models.Proxy, *shardTopologySnapshot) {
 	t.Helper()
 	stats, err := s.Stats()
 	assert.MustNoError(t, err)
@@ -236,12 +236,12 @@ func assertLockFreeReads(t *testing.T, s *Topom, groups, topoGroups int) (*Stats
 	}
 	targets, err := s.hotKeyCacheFanoutTargets("src")
 	assert.MustNoError(t, err)
-	topo, err := s.codisTopologySnapshot()
+	topo, err := s.shardTopologySnapshot()
 	assert.MustNoError(t, err)
 	if topo == nil || len(topo.groups) != topoGroups {
-		t.Fatalf("codisTopologySnapshot groups = %d, want %d", len(topo.groups), topoGroups)
+		t.Fatalf("shardTopologySnapshot groups = %d, want %d", len(topo.groups), topoGroups)
 	}
-	// Health is the endpoint codis-ha polls; it must stay lock-free too.
+	// Health is the endpoint kibikv-ha polls; it must stay lock-free too.
 	health, err := s.Health(nil, false)
 	assert.MustNoError(t, err)
 	if health == nil || len(health.Groups) != groups {

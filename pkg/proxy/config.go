@@ -13,6 +13,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/realli07kkk/kibikv/internal/compat"
 	"github.com/realli07kkk/kibikv/pkg/audit"
 	"github.com/realli07kkk/kibikv/pkg/utils/bytesize"
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
@@ -40,17 +41,18 @@ var deprecatedJodisOptions = []string{
 const DefaultConfig = `
 ##################################################
 #                                                #
-#                  Codis-Proxy                   #
+#                  KibiKV Proxy                  #
 #                                                #
 ##################################################
 
-# Set Codis Product Name/Auth.
-product_name = "codis-demo"
+# Set KibiKV Product Name/Auth.
+# Omitted product_name keeps the legacy product identity. Keep your existing name on upgrades.
+product_name = "kibikv-demo"
 product_auth = ""
 
 # Set auth for client session
-#   1. product_auth is used for auth validation among codis-dashboard,
-#      codis-proxy and codis-server.
+#   1. product_auth is used for auth validation among kibikv-dashboard,
+#      kibikv-proxy and kibikv-server.
 #   2. session_auth is different from product_auth, it requires clients
 #      to issue AUTH <PASSWORD> before processing any other commands.
 session_auth = ""
@@ -139,7 +141,7 @@ session_auth_bruteforce_lock_duration = "60s"
 # 额外允许管理接口查看来源 IP 明细并按当前锁定编号手动解锁。
 session_auth_bruteforce_admin = false
 
-# Enable Codis-managed Valkey ACL for client sessions. Disabled by default.
+# Enable KibiKV-managed Valkey ACL for client sessions. Disabled by default.
 codis_acl_enabled = false
 
 # Set backend service auth. Empty values keep using product_auth.
@@ -307,7 +309,7 @@ hot_key_cache_broadcast_queue_size = 1024
 # increment stats and never affect the client reply; each client command is mirrored once
 # (original argv) over one pipelined connection per database.
 mirror_enabled = false
-# host:port of the mirror target: standalone Valkey/Redis, or another Codis proxy.
+# host:port of the mirror target: standalone Valkey/Redis, or another KibiKV proxy.
 mirror_addr = ""
 # Optional credentials for AUTH on the mirror connection (password-only AUTH if username is empty).
 # Authenticated connections verify their effective DB with CLIENT INFO (requires +client|info).
@@ -521,6 +523,8 @@ func NewDefaultConfig() *Config {
 	if _, err := toml.Decode(DefaultConfig, c); err != nil {
 		log.PanicErrorf(err, "decode toml failed")
 	}
+	// 未显式配置产品名的存量进程仍须连接原集群。
+	c.ProductName = compat.ImplicitProduct
 	if err := c.Validate(); err != nil {
 		log.PanicErrorf(err, "validate config failed")
 	}

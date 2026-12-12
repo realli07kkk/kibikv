@@ -156,7 +156,7 @@ func (s *apiServer) PitrRemove(w http.ResponseWriter, req *http.Request) {
 	s.writeJSON(w, "OK")
 }
 
-// --- ApiClient methods (used by codis-admin, which never connects directly) ---
+// --- ApiClient methods (used by kibikv-admin, which never connects directly) ---
 
 // CreatePitr starts a PITR job via the dashboard and returns the job id.
 func (c *ApiClient) CreatePitr(serverAddr string, truncateTs int64) (string, error) {

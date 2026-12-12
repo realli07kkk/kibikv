@@ -10,19 +10,19 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/utils/redis"
 )
 
-// valkeyServerName is the INFO server "server_name" reported by the codis-server
-// built on Valkey. Stock Redis reports "redis", Valkey builds without the Codis
+// valkeyServerName is the INFO server "server_name" reported by the kibikv-server
+// built on Valkey. Stock Redis reports "redis", Valkey builds without the KibiKV
 // patch report "valkey" but lack SLOTSINFO.
 const valkeyServerName = "valkey"
 
-// verifyValkeyCodisServer is the single admission check shared by group-server
+// verifyValkeySlotServer is the single admission check shared by group-server
 // admission and slot-migration preparation (contract D12). A node qualifies only
 // when INFO server reports server_name:valkey AND SLOTSINFO answers with a
 // well-formed slot map; SlotsInfo() validates the reply shape, so a server that
 // answers SLOTSINFO with garbage or an error is rejected. It returns the run_id
 // from the same INFO reply so the admission cache can detect a restart without
 // another round trip.
-func (s *Topom) verifyValkeyCodisServer(pool *redis.Pool, addr string) (runID string, err error) {
+func (s *Topom) verifyValkeySlotServer(pool *redis.Pool, addr string) (runID string, err error) {
 	c, err := pool.GetClient(addr)
 	if err != nil {
 		return "", errors.Errorf("server %s is not reachable to verify it is a Valkey codis-server: %v", addr, err)
@@ -42,14 +42,14 @@ func (s *Topom) verifyValkeyCodisServer(pool *redis.Pool, addr string) (runID st
 	return info["run_id"], nil
 }
 
-// admitValkeyCodisServer runs the D12 admission check for addr through the
+// admitValkeySlotServer runs the D12 admission check for addr through the
 // shared server admission cache. A forced check always talks to the node: that
 // is what GroupAddServer and the first entry of SlotActionPrepare use, so the
 // admission defense line keeps seeing the real node state. Otherwise a verdict
 // that is still within its TTL and matches the run_id the stats collector last
 // observed is reused with no RPC at all. Any failure invalidates the verdict, so
 // a restarted or disconnected node is always re-checked.
-func (s *Topom) admitValkeyCodisServer(pool *redis.Pool, addr string, force bool) error {
+func (s *Topom) admitValkeySlotServer(pool *redis.Pool, addr string, force bool) error {
 	if !force {
 		runID, reachable := s.observedServerRunID(addr)
 		if reachable && serverAdmission.hit(addr, time.Now(), runID) {
@@ -61,7 +61,7 @@ func (s *Topom) admitValkeyCodisServer(pool *redis.Pool, addr string, force bool
 			serverAdmission.invalidate(addr)
 		}
 	}
-	runID, err := s.verifyValkeyCodisServer(pool, addr)
+	runID, err := s.verifyValkeySlotServer(pool, addr)
 	if err != nil {
 		serverAdmission.invalidate(addr)
 		return err
@@ -81,7 +81,7 @@ func (s *Topom) checkSlotActionServers(sid int, from, dest string, force bool) e
 		if addr == "" {
 			continue
 		}
-		if err := s.admitValkeyCodisServer(s.action.redisp, addr, force); err != nil {
+		if err := s.admitValkeySlotServer(s.action.redisp, addr, force); err != nil {
 			return errors.Errorf("slot-[%d] rejected: %v", sid, err)
 		}
 	}

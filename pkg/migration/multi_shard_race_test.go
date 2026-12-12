@@ -134,7 +134,7 @@ func TestMultiShardTaskBroadcastNoRace(t *testing.T) {
 		t.Fatalf("the task finished in %v; it must outlive the 1s keep-alive ticker to exercise the broadcast", elapsed)
 	}
 
-	// Every target shard must have been written: the data is routed by Codis
+	// Every target shard must have been written: the data is routed by KibiKV
 	// slot, and both shards own half of the keyspace.
 	for name, target := range map[string]*fakeRedis{"shardA": shardA, "shardB": shardB} {
 		if !target.hasCommand("FLUSHALL") {

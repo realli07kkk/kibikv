@@ -17,7 +17,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/utils/assert"
 )
 
-// admissionFakeServer is a codis-server stand-in whose engine identity, run_id
+// admissionFakeServer is a kibikv-server stand-in whose engine identity, run_id
 // and migration batches are controllable, and which counts the admission RPCs
 // it receives so a test can prove the admission cache does (or does not) skip
 // them. infoGate lets a test block the admission INFO to observe which locks the
@@ -169,7 +169,7 @@ func seedAdmissionDisconnect(t *testing.T, s *Topom, addr string) {
 
 func mustAdmit(t *testing.T, s *Topom, addr string, force bool) {
 	t.Helper()
-	if err := s.admitValkeyCodisServer(s.action.redisp, addr, force); err != nil {
+	if err := s.admitValkeySlotServer(s.action.redisp, addr, force); err != nil {
 		t.Fatalf("admit %s (force=%t): %v", addr, force, err)
 	}
 }
@@ -399,7 +399,7 @@ func TestAdmissionCacheRestartAndDisconnect(t *testing.T) {
 	srv.setIdentity("redis", "run-3")
 	seedAdmissionStats(t, s, srv.Addr, "run-3")
 	before, _, _ := srv.counts()
-	err := s.admitValkeyCodisServer(s.action.redisp, srv.Addr, false)
+	err := s.admitValkeySlotServer(s.action.redisp, srv.Addr, false)
 	if err == nil || !strings.Contains(err.Error(), `not a Valkey codis-server (server_name="redis")`) {
 		t.Fatalf("admission of a restarted stock Redis error = %v, want the D12 rejection", err)
 	}
@@ -423,7 +423,7 @@ func TestAdmissionCacheRestartAndDisconnect(t *testing.T) {
 	assert.MustNoError(t, err)
 	closedAddr := l.Addr().String()
 	_ = l.Close()
-	err = s.admitValkeyCodisServer(s.action.redisp, closedAddr, false)
+	err = s.admitValkeySlotServer(s.action.redisp, closedAddr, false)
 	if err == nil || !strings.Contains(err.Error(), "is not reachable to verify it is a Valkey codis-server") {
 		t.Fatalf("admission of a closed address error = %v, want the unreachable error", err)
 	}

@@ -20,13 +20,13 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
-// haUsage documents the codis-ha command-line contract. It is kept as the
+// haUsage documents the kibikv-ha command-line contract. It is kept as the
 // single source of truth for --help output and for the flag names pinned by
 // the parser tests.
 const haUsage = `
 Usage:
-	codis-ha [--log=FILE] [--log-level=LEVEL] [--interval=SECONDS] --dashboard=ADDR [--no-maintains]
-	codis-ha  --version
+	kibikv-ha [--log=FILE] [--log-level=LEVEL] [--interval=SECONDS] --dashboard=ADDR [--no-maintains]
+	kibikv-ha  --version
 
 Options:
 	-l FILE, --log=FILE         set path/name of daliy rotated log file.
@@ -48,6 +48,7 @@ func main() {
 	if cfg.Version.Value {
 		fmt.Println("version:", utils.Version)
 		fmt.Println("compile:", utils.Compile)
+		fmt.Println("component: kibikv-ha")
 		return
 	}
 

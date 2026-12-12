@@ -40,7 +40,7 @@ var feFlagAliases = map[string]string{
 }
 
 func newFEFlagSet(cfg *feConfig) *flag.FlagSet {
-	fs := flag.NewFlagSet("codis-fe", flag.ContinueOnError)
+	fs := flag.NewFlagSet("kibikv-fe", flag.ContinueOnError)
 	fs.Var(&cfg.Version, "version", "print version")
 	fs.Var(&cfg.NCPU, "ncpu", "set runtime.GOMAXPROCS to N")
 	fs.Var(&cfg.Log, "log", "set path/name of daily rotated log file")

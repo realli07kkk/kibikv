@@ -54,7 +54,7 @@ import (
 // while acquiring either Topom mutex.
 //
 // Readers of the read-only APIs (Stats, Slots, Overview, GetACL,
-// hotKeyCacheFanoutTargets, codisTopologySnapshot) take no mutex at all: they
+// hotKeyCacheFanoutTargets, shardTopologySnapshot) take no mutex at all: they
 // load the immutable snapshot published in topo/statsView with one atomic load.
 type Topom struct {
 	verifier  *consoleauth.Verifier
@@ -202,7 +202,7 @@ type Topom struct {
 
 	rdbAnalysis *RDBAnalysisManager
 	pitr        *PitrManager
-	// dataMigration supervises the codis-shake worker processes of the data
+	// dataMigration supervises the kibikv-shake worker processes of the data
 	// integration console; like the other managers it is process-local.
 	dataMigration *DataMigrationManager
 

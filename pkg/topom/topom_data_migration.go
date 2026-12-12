@@ -22,6 +22,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/realli07kkk/kibikv/internal/compat"
 	"github.com/realli07kkk/kibikv/pkg/migration"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
@@ -163,7 +164,7 @@ func (t *dataMigrationTask) snapshot() *DataMigrationJob {
 }
 
 // DataMigrationManager owns the in-process registry of data migration tasks
-// and supervises the codis-shake worker processes. It mirrors the lifecycle
+// and supervises the kibikv-shake worker processes. It mirrors the lifecycle
 // of PitrManager / RDBAnalysisManager but additionally persists a redacted
 // snapshot of the registry in the workspace so the task history survives a
 // dashboard restart (running tasks are marked failed: RedisShake 4.x has no
@@ -202,8 +203,9 @@ func (m *DataMigrationManager) workerArgs(specPath string) []string {
 func newDataMigrationManager(config *Config, topom *Topom) *DataMigrationManager {
 	shakeBin := config.DataMigrationShakeBin
 	if shakeBin == "" {
-		shakeBin = "bin/codis-shake"
+		shakeBin = "bin/kibikv-shake"
 	}
+	shakeBin = compat.Binary(shakeBin, "shake")
 	if abs, err := filepath.Abs(shakeBin); err == nil {
 		shakeBin = abs
 	}
@@ -251,7 +253,7 @@ func (m *DataMigrationManager) Workspace() string {
 	return m.workspace
 }
 
-// ShakeBin reports the resolved codis-shake path.
+// ShakeBin reports the resolved kibikv-shake path.
 func (m *DataMigrationManager) ShakeBin() string {
 	return m.shakeBin
 }
@@ -264,7 +266,7 @@ func newDataMigrationID() (string, error) {
 	return id.String(), nil
 }
 
-// DataMigrationShardRequest is one manually entered Codis shard.
+// DataMigrationShardRequest is one manually entered KibiKV shard.
 type DataMigrationShardRequest struct {
 	Address   string `json:"address"`
 	SlotStart int    `json:"slot_start"`
@@ -284,7 +286,7 @@ type DataMigrationEndpointRequest struct {
 	// PreferReplica reads from a replica (sync mode, source only).
 	PreferReplica bool `json:"prefer_replica"`
 
-	// CodisScope selects how a Codis endpoint is resolved: "current" (default)
+	// CodisScope selects how a KibiKV endpoint is resolved: "current" (default)
 	// exports the topology of this dashboard's product, "manual" uses Shards.
 	CodisScope string                      `json:"codis_scope"`
 	Shards     []DataMigrationShardRequest `json:"shards"`
@@ -328,7 +330,7 @@ func (r *DataMigrationCreateRequest) normalizeMode() string {
 	return strings.ToLower(strings.TrimSpace(r.Mode))
 }
 
-// DataMigrationTopology is the Codis topology preview of the current product.
+// DataMigrationTopology is the KibiKV topology preview of the current product.
 type DataMigrationTopology struct {
 	Groups          []DataMigrationTopologyGroup `json:"groups"`
 	UnassignedSlots int                          `json:"unassigned_slots"`
@@ -345,8 +347,8 @@ type DataMigrationTopologyGroup struct {
 	Slots     []migration.SlotRange `json:"slots"`
 }
 
-// codisTopologySnapshot exports the Group Master / slot ownership snapshot.
-type codisTopologySnapshot struct {
+// shardTopologySnapshot exports the Group Master / slot ownership snapshot.
+type shardTopologySnapshot struct {
 	groups        []DataMigrationTopologyGroup
 	byGroup       map[int][]int
 	unassigned    int
@@ -369,25 +371,25 @@ func dataMigrationSlotRanges(sorted []int) []migration.SlotRange {
 }
 
 // Topology returns the Group Master / slot ownership snapshot of the current
-// product. It is what the console shows before creating a Codis-side task.
+// product. It is what the console shows before creating a KibiKV migration task.
 func (m *DataMigrationManager) Topology() (*DataMigrationTopology, error) {
-	snap, err := m.topom.codisTopologySnapshot()
+	snap, err := m.topom.shardTopologySnapshot()
 	if err != nil {
 		return nil, err
 	}
 	return snap.topology(), nil
 }
 
-// codisTopologySnapshot derives the Group Master / slot ownership view from the
+// shardTopologySnapshot derives the Group Master / slot ownership view from the
 // published snapshot, lock-free: the data-integration console must not queue
 // behind a topology write.
-func (s *Topom) codisTopologySnapshot() (*codisTopologySnapshot, error) {
+func (s *Topom) shardTopologySnapshot() (*shardTopologySnapshot, error) {
 	snap, err := s.readTopoSnapshot()
 	if err != nil {
 		return nil, err
 	}
 	ctx := snap.newContext()
-	snap2 := &codisTopologySnapshot{byGroup: make(map[int][]int), unstable: s.pendingSlotCount.Load() != 0 || ctx.checkProxyRouting() != nil}
+	snap2 := &shardTopologySnapshot{byGroup: make(map[int][]int), unstable: s.pendingSlotCount.Load() != 0 || ctx.checkProxyRouting() != nil}
 	for _, slot := range ctx.slots {
 		if slot.Action.State != models.ActionNothing {
 			snap2.actions++
@@ -423,7 +425,7 @@ func (s *Topom) codisTopologySnapshot() (*codisTopologySnapshot, error) {
 	return snap2, nil
 }
 
-func (s *codisTopologySnapshot) topology() *DataMigrationTopology {
+func (s *shardTopologySnapshot) topology() *DataMigrationTopology {
 	return &DataMigrationTopology{
 		Groups:          append([]DataMigrationTopologyGroup{}, s.groups...),
 		UnassignedSlots: s.unassigned,
@@ -433,7 +435,7 @@ func (s *codisTopologySnapshot) topology() *DataMigrationTopology {
 	}
 }
 
-func (s *codisTopologySnapshot) shards(isTarget bool) ([]migration.Shard, error) {
+func (s *shardTopologySnapshot) shards(isTarget bool) ([]migration.Shard, error) {
 	if s.unstable {
 		return nil, errors.New("Codis topology is locked for promotion, recovery or pending slot dispatch")
 	}
@@ -474,7 +476,7 @@ func (m *DataMigrationManager) resolveEndpoint(side string, r DataMigrationEndpo
 		}
 		switch scope {
 		case "current":
-			snap, err := m.topom.codisTopologySnapshot()
+			snap, err := m.topom.shardTopologySnapshot()
 			if err != nil {
 				return e, errors.Errorf("%s: resolve codis topology failed: %v", side, err)
 			}
@@ -571,14 +573,14 @@ func (m *DataMigrationManager) buildSpec(req *DataMigrationCreateRequest) (*migr
 
 func (m *DataMigrationManager) binExecutable() error {
 	if !pitrBinExecutable(m.shakeBin) {
-		return errors.Errorf("codis-shake binary not found or not executable: %s (build it with `make codis-shake` and set data_migration_shake_bin)", m.shakeBin)
+		return errors.Errorf("codis-shake binary not found or not executable: %s (build it with `make kibikv-shake` and set data_migration_shake_bin)", m.shakeBin)
 	}
 	return nil
 }
 
 // sharedEndpointAddress returns the first server address (case-insensitive)
 // present on both sides: the single address of standalone/cluster endpoints
-// plus every shard address of static (Codis) endpoints.
+// plus every shard address of static (KibiKV) endpoints.
 func sharedEndpointAddress(source, target migration.Endpoint) string {
 	addresses := func(e migration.Endpoint) map[string]bool {
 		set := make(map[string]bool)
@@ -626,8 +628,8 @@ func freeLoopbackPort() (int, error) {
 	return l.Addr().(*net.TCPAddr).Port, nil
 }
 
-// Create validates the request, resolves the Codis topology when needed,
-// writes spec.json and starts the codis-shake worker. The returned job is a
+// Create validates the request, resolves the KibiKV topology when needed,
+// writes spec.json and starts the kibikv-shake worker. The returned job is a
 // snapshot; callers poll Get for progress.
 func (m *DataMigrationManager) Create(req *DataMigrationCreateRequest) (*DataMigrationJob, error) {
 	m.mu.Lock()
@@ -1038,7 +1040,7 @@ func (m *DataMigrationManager) fetchStatus(port int) (*shakeStatusReply, error) 
 }
 
 // dataMigrationReaderStats accepts the single-object (standalone) and the
-// array (cluster / Codis static) reader status shapes.
+// array (cluster / KibiKV static) reader status shapes.
 func dataMigrationReaderStats(raw json.RawMessage) []shakeReaderStat {
 	trimmed := strings.TrimSpace(string(raw))
 	if trimmed == "" || trimmed == "null" {
@@ -1134,7 +1136,7 @@ func (m *DataMigrationManager) topologyChanged(t *dataMigrationTask) bool {
 	if !t.currentSource && !t.currentTarget {
 		return false
 	}
-	snap, err := m.topom.codisTopologySnapshot()
+	snap, err := m.topom.shardTopologySnapshot()
 	if err != nil {
 		return true
 	}

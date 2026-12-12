@@ -7,6 +7,6 @@ package utils
 
 import "time"
 
-// Linux USER_HZ is 100 on the architectures Codis supports. Without cgo there
+// Linux USER_HZ is 100 on the architectures KibiKV supports. Without cgo there
 // is no portable sysconf(_SC_CLK_TCK) wrapper, so use the standard value.
 var clockTicks = time.Second / 100

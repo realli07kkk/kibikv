@@ -24,7 +24,7 @@ var haFlagAliases = map[string]string{
 }
 
 func newHAFlagSet(cfg *haConfig) *flag.FlagSet {
-	fs := flag.NewFlagSet("codis-ha", flag.ContinueOnError)
+	fs := flag.NewFlagSet("kibikv-ha", flag.ContinueOnError)
 	fs.Var(&cfg.Version, "version", "print version")
 	fs.Var(&cfg.Log, "log", "set path/name of daily rotated log file")
 	fs.Var(&cfg.LogLevel, "log-level", "set the log-level")

@@ -20,23 +20,24 @@ import (
 	"testing"
 	"time"
 
+	"github.com/realli07kkk/kibikv/internal/compat"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/models/etcd"
 )
 
 // The integration tests run a real single-member etcd on a random port in a
-// temporary data directory. They are skipped unless CODIS_ETCD_SERVER_BINARY
+// temporary data directory. They are skipped unless KIBIKV_ETCD_SERVER_BINARY
 // names the etcd binary, exactly like pkg/models/etcd's integration tests.
 const integrationTTL = 2 * time.Second
 
 func etcdServerBinary(t *testing.T) string {
 	t.Helper()
-	bin := os.Getenv("CODIS_ETCD_SERVER_BINARY")
+	bin := compat.Env("KIBIKV_ETCD_SERVER_BINARY", "CODIS_ETCD_SERVER_BINARY")
 	if bin == "" {
-		t.Skip("CODIS_ETCD_SERVER_BINARY is not set; skipping etcd integration test")
+		t.Skip("KIBIKV_ETCD_SERVER_BINARY is not set; skipping etcd integration test")
 	}
 	if info, err := os.Stat(bin); err != nil || info.IsDir() {
-		t.Skipf("CODIS_ETCD_SERVER_BINARY = %q is not an executable file", bin)
+		t.Skipf("KIBIKV_ETCD_SERVER_BINARY = %q is not an executable file", bin)
 	}
 	return bin
 }

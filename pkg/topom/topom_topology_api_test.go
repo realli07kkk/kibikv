@@ -2,7 +2,7 @@
 // Licensed under the MIT (MIT-LICENSE.txt) license.
 
 // topom_topology_api_test.go covers the lightweight /api/topom/topology
-// endpoint that codis-admin's --list-group / --list-proxy use instead of
+// endpoint that kibikv-admin's --list-group / --list-proxy use instead of
 // Stats(): same group / proxy models, far smaller payload.
 package topom
 
@@ -63,7 +63,7 @@ func TestTopologyEndpointMatchesStatsAndIsLightweight(t *testing.T) {
 	}
 }
 
-// TestApiClientTopologyRoundTrip exercises the codis-admin client method.
+// TestApiClientTopologyRoundTrip exercises the kibikv-admin client method.
 func TestApiClientTopologyRoundTrip(t *testing.T) {
 	s, h, _ := newTopomContractServer(t)
 	seedTopologyTestProduct(t, s)

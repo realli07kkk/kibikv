@@ -1,9 +1,9 @@
 // Copyright 2016 CodisLabs. All Rights Reserved.
 // Licensed under the MIT (MIT-LICENSE.txt) license.
 
-// Package migration is the Codis side of the data integration console. It
-// defines the JSON spec that codis-dashboard hands to a codis-shake worker
-// process, the Codis (static shard topology) reader / writer compositions built
+// Package migration is the KibiKV side of the data integration console. It
+// defines the JSON spec that kibikv-dashboard hands to a kibikv-shake worker
+// process, the KibiKV (static shard topology) reader / writer compositions built
 // on top of the vendored RedisShake packages, and the worker pipeline itself.
 package migration
 
@@ -27,8 +27,8 @@ const (
 	EndpointStandalone = "standalone"
 	// EndpointCluster is a Redis Cluster; topology is discovered with CLUSTER NODES.
 	EndpointCluster = "cluster"
-	// EndpointStatic is an explicit shard list (Codis, or any sharded Redis
-	// deployment without a cluster bus). Targets additionally carry the Codis
+	// EndpointStatic is an explicit shard list (KibiKV, or any sharded Redis
+	// deployment without a cluster bus). Targets additionally carry the KibiKV
 	// slot ranges owned by every shard.
 	EndpointStatic = "static"
 )
@@ -51,7 +51,7 @@ const (
 	RestorePanic   = "panic"
 )
 
-// SlotRange is an inclusive Codis slot range owned by one shard.
+// SlotRange is an inclusive KibiKV slot range owned by one shard.
 type SlotRange struct {
 	Start int `json:"start"`
 	End   int `json:"end"`
@@ -103,7 +103,7 @@ type Advanced struct {
 	Ncpu               int    `json:"ncpu,omitempty"`
 	StatusPort         int    `json:"status_port,omitempty"`
 	LogLevel           string `json:"log_level,omitempty"`
-	// TargetRedisMaxQPSUnlimited lets Go callers (codis-dashboard) express the
+	// TargetRedisMaxQPSUnlimited lets Go callers (kibikv-dashboard) express the
 	// explicit "0 means unlimited" that a JSON document says with
 	// target_redis_max_qps:0. It exists because the exported int cannot record
 	// presence; setting TargetRedisMaxQPS=0 alone still means "keep the 300000
@@ -134,7 +134,7 @@ type Advanced struct {
 	// of every Redis connection (K4). 0 keeps the 256KiB default and values
 	// above 1MiB are clamped to 1MiB.
 	RedisClientBufferSize int `json:"redis_client_buffer_size,omitempty"`
-	// Dir is the RedisShake working directory. codis-shake already runs inside
+	// Dir is the RedisShake working directory. kibikv-shake already runs inside
 	// the job directory, so the dashboard leaves it empty (meaning "."). Tests
 	// point it at a temp directory.
 	Dir string `json:"dir,omitempty"`
@@ -179,7 +179,7 @@ func (a *Advanced) UnmarshalJSON(data []byte) error {
 
 // MarshalJSON keeps the Spec wire format stable. An explicit 0 that means
 // "unlimited" is emitted even though the field has omitempty, so a spec that
-// was loaded with an explicit 0 round-trips through codis-dashboard unchanged.
+// was loaded with an explicit 0 round-trips through kibikv-dashboard unchanged.
 func (a Advanced) MarshalJSON() ([]byte, error) {
 	b, err := json.Marshal(advancedJSON(a))
 	if err != nil {
@@ -200,8 +200,8 @@ func (a Advanced) MarshalJSON() ([]byte, error) {
 	return json.Marshal(m)
 }
 
-// Spec is the complete description of one migration task. codis-dashboard
-// writes it as spec.json into the job directory and codis-shake executes it.
+// Spec is the complete description of one migration task. kibikv-dashboard
+// writes it as spec.json into the job directory and kibikv-shake executes it.
 type Spec struct {
 	ID       string   `json:"id"`
 	Name     string   `json:"name"`
@@ -211,7 +211,7 @@ type Spec struct {
 	Filter   Filter   `json:"filter"`
 	Advanced Advanced `json:"advanced"`
 
-	// ParentPID is the codis-dashboard pid. The worker stops itself when the
+	// ParentPID is the kibikv-dashboard pid. The worker stops itself when the
 	// parent disappears so a crashed dashboard never leaves orphan workers.
 	ParentPID int `json:"parent_pid,omitempty"`
 }
@@ -268,7 +268,7 @@ func normalizedCommands(commands []string) []string {
 	return out
 }
 
-// IsStaticTarget reports whether the target uses the Codis slot router.
+// IsStaticTarget reports whether the target uses the KibiKV slot router.
 func (s *Spec) IsStaticTarget() bool {
 	return s.Target.Kind == EndpointStatic
 }
@@ -401,7 +401,7 @@ func validateEndpoint(side string, e Endpoint, requireSlots bool) error {
 }
 
 // ValidateSlotCoverage verifies that the shard slot ranges are well formed,
-// do not overlap and cover every Codis slot exactly once.
+// do not overlap and cover every KibiKV slot exactly once.
 func ValidateSlotCoverage(shards []Shard) error {
 	return validateSlotRanges(shards, true)
 }
@@ -476,7 +476,7 @@ func (e Endpoint) View() EndpointView {
 	}
 }
 
-// SlotRouter maps a Codis slot to the shard index owning it.
+// SlotRouter maps a KibiKV slot to the shard index owning it.
 type SlotRouter struct {
 	owner []int
 }

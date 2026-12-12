@@ -34,11 +34,12 @@ func (v *int64Option) Set(s string) error {
 	return nil
 }
 
-// adminConfig is the typed result of parsing the codis-admin command line.
+// adminConfig is the typed result of parsing the kibikv-admin command line.
 // Command holds the selected command (a positional overview selector or a
 // command flag); the remaining fields hold the option values.
 type adminConfig struct {
 	Verbose cli.Bool
+	Version cli.Bool
 
 	Proxy      cli.String
 	Dashboard  cli.String
@@ -152,8 +153,9 @@ var adminFlagAliases = map[string]string{
 }
 
 func newAdminFlagSet(cfg *adminConfig) *flag.FlagSet {
-	fs := flag.NewFlagSet("codis-admin", flag.ContinueOnError)
+	fs := flag.NewFlagSet("kibikv-admin", flag.ContinueOnError)
 	fs.Var(&cfg.Verbose, "v", "debug logging")
+	fs.Var(&cfg.Version, "version", "print version")
 	fs.Var(&cfg.Proxy, "proxy", "proxy address")
 	fs.Var(&cfg.Dashboard, "dashboard", "dashboard address")
 	fs.Var(&cfg.Auth, "auth", "proxy auth")
@@ -257,6 +259,16 @@ func parseAdminArgs(args []string) (*adminConfig, bool, error) {
 	parsed, help, err := cli.Parse(newAdminFlagSet(cfg), args, adminFlagAliases)
 	if help || err != nil {
 		return nil, help, err
+	}
+	if parsed.IsSet("version") {
+		if err := parsed.Only("version"); err != nil {
+			return nil, false, err
+		}
+		if len(parsed.Positionals) != 0 {
+			return nil, false, fmt.Errorf("unexpected argument %q", parsed.Positionals[0])
+		}
+		cfg.Command = "version"
+		return cfg, false, nil
 	}
 	if len(parsed.Positionals) > 1 {
 		return nil, false, fmt.Errorf("unexpected argument %q", parsed.Positionals[1])

@@ -13,7 +13,7 @@ import (
 )
 
 // handlePitrCommand dispatches the --pitr-* flags to the dashboard ApiClient
-// methods. codis-admin never connects to the dashboard's Redis targets
+// methods. kibikv-admin never connects to the dashboard's Redis targets
 // directly; every call goes through ApiClient (CreatePitr/ListPitr/...).
 func (t *cmdDashboard) handlePitrCommand(cfg *adminConfig) {
 	c := t.newTopomClient()

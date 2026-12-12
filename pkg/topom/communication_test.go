@@ -100,7 +100,7 @@ func TestCommunicationPreparedStuck(t *testing.T) {
 	if !slots[12].Locked || h.Groups[0].Promoting != "prepared" {
 		t.Fatal("unexpected communication state")
 	}
-	snap, e := tm.codisTopologySnapshot()
+	snap, e := tm.shardTopologySnapshot()
 	if e != nil {
 		t.Fatal(e)
 	}

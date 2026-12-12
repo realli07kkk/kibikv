@@ -25,13 +25,13 @@ type testValkeyServer struct {
 	dir  string
 }
 
-// startTestValkeyCodisServer launches bin/codis-server on a free port. Codis
+// startTestValkeyCodisServer launches bin/kibikv-server on a free port. KibiKV
 // targets carry `codis-enabled yes`, so every server of the test topology is
-// started exactly like codis-dashboard starts a Codis group server. The test is
-// skipped when the Valkey codis-server binary was not built.
+// started exactly like kibikv-dashboard starts a KibiKV group server. The test is
+// skipped when the Valkey kibikv-server binary was not built.
 func startTestValkeyCodisServer(t *testing.T) *testValkeyServer {
 	t.Helper()
-	bin := testvalkey.Server(t, "../../bin/codis-server")
+	bin := testvalkey.Server(t, "../../bin/kibikv-server")
 
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -163,8 +163,8 @@ func waitFor(t *testing.T, timeout time.Duration, what string, ok func() bool) {
 }
 
 // TestRunPathHashRoutesPerShard runs the production worker (Run) against a
-// two-shard Codis target and a source holding Path Hash keys in two different
-// Codis slots. The seed is transferred by the full sync (RESTORE), the
+// two-shard KibiKV target and a source holding Path Hash keys in two different
+// KibiKV slots. The seed is transferred by the full sync (RESTORE), the
 // assertions are made on the incremental AOF phase, which is where PHSET
 // travels exactly as a client would send it. It pins the P2 fix that CalcKeys
 // must return the key of PHSET: without a key spec the filter pipeline has

@@ -13,9 +13,11 @@ const (
 	DBA      = "dba"
 	Auditor  = "auditor"
 	Admin    = "admin"
-	CLI      = "codis-admin"
-	HA       = "codis-ha"
-	Proxy    = "codis-proxy"
+
+	// 服务身份参与密钥派生与签名验证，不随可执行文件改名。
+	CLI   = "codis-admin"
+	HA    = "codis-ha"
+	Proxy = "codis-proxy"
 )
 
 func IsRole(role string) bool {

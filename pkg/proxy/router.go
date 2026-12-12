@@ -594,7 +594,7 @@ func (s *Router) FillSlots(slots []*models.Slot) error {
 // the compatibility entry point: it is accepted only while no watermark exists
 // (local startup --fillslots, rolling upgrade from a pre-D4 Dashboard). Once a
 // versioned dispatch has taken effect, unversioned HTTP FillSlots (including
-// online codis-admin --fillslots) is rejected, as is any dispatch from an older
+// online kibikv-admin --fillslots) is rejected, as is any dispatch from an older
 // Dashboard tenure.
 //
 // The effective tenure of a push is the current watermark OR any newer tenure

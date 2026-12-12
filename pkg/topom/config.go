@@ -14,6 +14,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/realli07kkk/kibikv/internal/compat"
 	"github.com/realli07kkk/kibikv/pkg/alert"
 	"github.com/realli07kkk/kibikv/pkg/audit"
 	"github.com/realli07kkk/kibikv/pkg/backup"
@@ -36,7 +37,7 @@ const deprecatedCoordinatorSHA = "c635ade0424a1448fb251f32b88d64ca7cf9a555"
 const DefaultConfig = `
 ##################################################
 #                                                #
-#                  Codis-Dashboard               #
+#                  KibiKV Dashboard              #
 #                                                #
 ##################################################
 
@@ -47,8 +48,9 @@ const DefaultConfig = `
 coordinator_name = "etcd"
 coordinator_addr = "http://127.0.0.1:2379"
 
-# Set Codis Product Name/Auth.
-product_name = "codis-demo"
+# Set KibiKV Product Name/Auth.
+# Omitted product_name keeps the legacy product identity. Keep your existing name on upgrades.
+product_name = "kibikv-demo"
 product_auth = ""
 
 # Set backend service auth. Empty values keep using product_auth.
@@ -67,7 +69,7 @@ admin_addr = "0.0.0.0:18080"
 console_gateway_key_file = ""
 
 # Set how often the dashboard refreshes redis/proxy stats. Lower it together
-# with codis-ha's --interval for sub-second failover; 250ms-500ms is the
+# with kibikv-ha's --interval for sub-second failover; 250ms-500ms is the
 # practical range. One collection never times out sooner than 1s.
 stats_refresh_period = "1s"
 
@@ -128,7 +130,7 @@ backup_allow_legacy_download = false
 
 # Set configs for PITR (point-in-time recovery) jobs.
 # pitr_enabled default false; enable only on a dashboard that shares a
-# filesystem with the target Valkey 9.2 Codis Servers and can run valkey-check-aof.
+# filesystem with the target Valkey 9.2 KibiKV Servers and can run valkey-check-aof.
 pitr_enabled = false
 pitr_redis_check_aof_bin = "bin/valkey-check-aof"
 pitr_max_concurrent_jobs = 1
@@ -136,13 +138,13 @@ pitr_job_timeout = "30m"
 pitr_restart_command = ""
 
 # Set configs for the data integration console (data migration driven by the
-# embedded RedisShake kernel). Each task runs as one codis-shake worker process
+# embedded RedisShake kernel). Each task runs as one kibikv-shake worker process
 # started by this dashboard; the binary must be executable on the dashboard host
 # and must be able to reach the source and target Redis servers directly.
 # data_migration_workspace holds spec.json, shake.log and console.log per task.
 data_migration_enabled = true
 data_migration_workspace = "/tmp/codis-data-migration"
-data_migration_shake_bin = "bin/codis-shake"
+data_migration_shake_bin = "bin/kibikv-shake"
 data_migration_max_concurrent_jobs = 2
 data_migration_max_jobs_retained = 50
 
@@ -167,7 +169,7 @@ sentinel_client_reconfig_script = ""
 # [[alert_channels]]
 # name = "oncall"
 # type = "webhook"
-# url = "https://example.invalid/codis"
+# url = "https://example.invalid/kibikv"
 `
 
 type Config struct {
@@ -254,6 +256,8 @@ func NewDefaultConfig() *Config {
 	if _, err := toml.Decode(DefaultConfig, c); err != nil {
 		log.PanicErrorf(err, "decode toml failed")
 	}
+	// 未显式配置产品名的存量进程仍须连接原集群。
+	c.ProductName = compat.ImplicitProduct
 	if err := c.Validate(); err != nil {
 		log.PanicErrorf(err, "validate config failed")
 	}

@@ -11,13 +11,14 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
-	"os"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/realli07kkk/kibikv/internal/compat"
 )
 
 // This file is the V8 harness for O1: it measures the FE under concurrent
@@ -27,7 +28,7 @@ import (
 //
 // It is opt-in because it takes seconds per scenario:
 //
-//	CODIS_FE_V8=1 go test -run TestV8FEConcurrentProxy -v ./cmd/fe
+//	KIBIKV_FE_V8=1 go test -run TestV8FEConcurrentProxy -v ./cmd/fe
 //
 // Loopback numbers on darwin/arm64 are indicative only; the authoritative V8
 // run is a Linux real-machine benchmark (doc/validation/README.md).
@@ -303,8 +304,8 @@ func v8Run(t *testing.T, name string, handler http.Handler, workers int, dur tim
 // TestV8FEConcurrentProxy measures the before/after throughput and tail
 // latency with injected coordinator latency.
 func TestV8FEConcurrentProxy(t *testing.T) {
-	if os.Getenv("CODIS_FE_V8") != "1" {
-		t.Skip("set CODIS_FE_V8=1 to run the V8 before/after measurement")
+	if compat.Env("KIBIKV_FE_V8", "CODIS_FE_V8") != "1" {
+		t.Skip("set KIBIKV_FE_V8=1 to run the V8 before/after measurement")
 	}
 
 	// A realistic dashboard answers a small JSON request in a few

@@ -22,7 +22,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
-// The manager tests re-execute this test binary as the codis-shake worker:
+// The manager tests re-execute this test binary as the kibikv-shake worker:
 // the manager spawns <test binary> -test.run=^TestDataMigrationHelperProcess$ -- <spec>
 // and the test below behaves like a RedisShake worker (status HTTP server on
 // the spec's status port, graceful exit on SIGTERM, exit 3 when the task name
@@ -50,7 +50,7 @@ func TestDataMigrationHelperProcess(t *testing.T) {
 		os.Exit(3)
 	}
 	_ = os.WriteFile(filepath.Join(filepath.Dir(specPath), migration.LogFileName),
-		[]byte("INF codis-shake start. id=["+spec.ID+"]\nINF start syncing...\n"), 0644)
+		[]byte("INF kibikv-shake start. id=["+spec.ID+"]\nINF start syncing...\n"), 0644)
 	fmt.Println("helper worker started", spec.ID)
 
 	var hits int64
@@ -578,7 +578,7 @@ func TestDataMigrationCodisTopology(t *testing.T) {
 	}
 
 	// Snapshot-level rules: slot actions, missing masters, no groups.
-	snap := &codisTopologySnapshot{byGroup: map[int][]int{}, groups: []DataMigrationTopologyGroup{{GroupID: 1, Master: "a:1"}}}
+	snap := &shardTopologySnapshot{byGroup: map[int][]int{}, groups: []DataMigrationTopologyGroup{{GroupID: 1, Master: "a:1"}}}
 	if _, err := snap.shards(false); err != nil || len(snap.groups) != 1 {
 		t.Fatalf("clean snapshot: %v", err)
 	}
@@ -599,7 +599,7 @@ func TestDataMigrationCodisTopology(t *testing.T) {
 	if _, err := snap.shards(false); err == nil || !strings.Contains(err.Error(), "has no server") {
 		t.Fatalf("expected missing master error, got %v", err)
 	}
-	empty := &codisTopologySnapshot{byGroup: map[int][]int{}}
+	empty := &shardTopologySnapshot{byGroup: map[int][]int{}}
 	if _, err := empty.shards(false); err == nil {
 		t.Fatal("expected no group error")
 	}
@@ -845,5 +845,34 @@ func TestDataMigrationHelperProcessIsExecable(t *testing.T) {
 	}
 	if !strings.Contains(string(out), "simulated worker crash") {
 		t.Fatalf("output = %s", out)
+	}
+}
+
+func TestDataMigrationWorkerNameCompatibility(t *testing.T) {
+	dir := t.TempDir()
+	cfg := NewDefaultConfig()
+	cfg.DataMigrationWorkspace = filepath.Join(dir, "state")
+	old, current := filepath.Join(dir, "codis-shake"), filepath.Join(dir, "kibikv-shake")
+	if cfg.DataMigrationShakeBin != "bin/kibikv-shake" {
+		t.Fatal(cfg.DataMigrationShakeBin)
+	}
+	var workspace string
+	for _, bin := range []string{current, old} {
+		if err := os.WriteFile(bin, []byte("fixture"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		cfg.DataMigrationShakeBin = old
+		m := newDataMigrationManager(cfg, nil)
+		if m.ShakeBin() != bin {
+			t.Fatalf("resolved worker %q, want %q", m.ShakeBin(), bin)
+		}
+		if workspace != "" && m.Workspace() != workspace {
+			t.Fatal("task directory changed")
+		}
+		workspace = m.Workspace()
+	}
+	cfg.DataMigrationShakeBin = current
+	if m := newDataMigrationManager(cfg, nil); m.ShakeBin() != current || m.Workspace() != workspace {
+		t.Fatal("unexpected worker or workspace")
 	}
 }

@@ -113,12 +113,12 @@ func TestCalcKeys(t *testing.T) {
 }
 
 // TestCalcKeysValkey92Commands pins the key specs of the Valkey 9.2 commands
-// the Codis server accepts beyond the classic Redis set. Every one of them is
+// the KibiKV server accepts beyond the classic Redis set. Every one of them is
 // single-key: PHMSET / PHMGET take one key with N path blocks and the cursors
 // (PHPATHSCAN / PHSCAN) still carry the key at argv[1], exactly like the
 // key_specs in extern/valkey-9.2.1/src/commands/*.json. Without these entries
 // CalcKeys returns no key at all, which disables key filtering and makes the
-// static shard writer broadcast the command to every Codis shard.
+// static shard writer broadcast the command to every KibiKV shard.
 func TestCalcKeysValkey92Commands(t *testing.T) {
 	tests := []struct {
 		name      string

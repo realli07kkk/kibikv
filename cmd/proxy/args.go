@@ -43,7 +43,7 @@ var proxyFlagAliases = map[string]string{
 }
 
 func newProxyFlagSet(cfg *proxyConfig) *flag.FlagSet {
-	fs := flag.NewFlagSet("codis-proxy", flag.ContinueOnError)
+	fs := flag.NewFlagSet("kibikv-proxy", flag.ContinueOnError)
 	fs.Var(&cfg.DefaultConfig, "default-config", "print the default configuration")
 	fs.Var(&cfg.Version, "version", "print version")
 	fs.Var(&cfg.NCPU, "ncpu", "set runtime.GOMAXPROCS to N")

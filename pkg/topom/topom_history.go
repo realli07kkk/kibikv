@@ -232,7 +232,7 @@ func (s *apiServer) History(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Query().Get("format") == "csv" {
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-		w.Header().Set("Content-Disposition", "attachment; filename=codis-history.csv")
+		w.Header().Set("Content-Disposition", "attachment; filename=kibikv-history.csv")
 		if err := res.CSV(w); err != nil {
 			log.WarnErrorf(err, "write history CSV")
 		}

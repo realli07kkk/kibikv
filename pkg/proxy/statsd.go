@@ -14,7 +14,7 @@ import (
 
 const statsdMaxPacketSize = 1440
 
-// statsdClient implements the small StatsD surface Codis uses: UDP gauges with
+// statsdClient implements the small StatsD surface KibiKV uses: UDP gauges with
 // bounded datagrams. A report cycle calls Flush explicitly, so no background
 // flush goroutine is needed.
 type statsdClient struct {

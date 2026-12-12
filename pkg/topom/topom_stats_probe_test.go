@@ -12,7 +12,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis/redistest"
 )
 
-// probeTestServer is a mutable fake codis-server: the INFO text it returns
+// probeTestServer is a mutable fake kibikv-server: the INFO text it returns
 // follows the role / master fields the test sets afterwards, so a probe can be
 // shown to return fresher data than the cached sample.
 type probeTestServer struct {

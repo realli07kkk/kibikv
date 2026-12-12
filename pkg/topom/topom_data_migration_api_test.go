@@ -16,12 +16,12 @@ import (
 // These tests pin the HTTP contract of the /api/topom/data-migration/* routes
 // on top of the manager tests. They reuse the helpers of
 // topom_api_contract_test.go (serveTopomAPIRequest & friends) and the helper
-// worker of topom_data_migration_test.go, so no Redis or codis-shake binary is
+// worker of topom_data_migration_test.go, so no Redis or kibikv-shake binary is
 // required.
 
 // newDataMigrationAPIServer builds an online Topom whose data migration manager
 // is enabled against a per-test workspace, using this test binary as the
-// codis-shake worker. It returns the handler and the xauth the routes expect.
+// kibikv-shake worker. It returns the handler and the xauth the routes expect.
 func newDataMigrationAPIServer(t *testing.T) (*Topom, http.Handler, string) {
 	t.Helper()
 	cfg := NewDefaultConfig()
