@@ -45,8 +45,8 @@ func scanKeysForTest(t *testing.T, c *redisc.Client, db int) []string {
 // keys of several DBs, keys without and with a TTL, a hash, a list, a key that
 // was overwritten before the scan and a key that was deleted before the scan.
 func TestScanMigrationConsistency(t *testing.T) {
-	src := startTestValkeyCodisServer(t)
-	dst := startTestValkeyCodisServer(t)
+	src := startTestValkeyServer(t)
+	dst := startTestValkeyServer(t)
 	sc := dialTestServer(t, src.addr)
 	dc := dialTestServer(t, dst.addr)
 

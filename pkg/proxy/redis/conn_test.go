@@ -10,7 +10,7 @@ import (
 	"os"
 	"testing"
 
-	codiserrors "github.com/realli07kkk/kibikv/pkg/utils/errors"
+	traceerrors "github.com/realli07kkk/kibikv/pkg/utils/errors"
 	"github.com/realli07kkk/kibikv/pkg/utils/unsafe2"
 )
 
@@ -54,9 +54,9 @@ func TestIsTimeoutClassifiesWrappedNetErrors(t *testing.T) {
 		{"nil", nil, false},
 		{"plain timeout", timeout, true},
 		{"plain non-timeout", nonTimeout, false},
-		{"traced timeout", codiserrors.Trace(timeout), true},
-		{"multi-layer timeout", codiserrors.Trace(fmt.Errorf("redis: %w", fmt.Errorf("read: %w", timeout))), true},
-		{"multi-layer non-timeout", codiserrors.Trace(fmt.Errorf("redis: %w", nonTimeout)), false},
+		{"traced timeout", traceerrors.Trace(timeout), true},
+		{"multi-layer timeout", traceerrors.Trace(fmt.Errorf("redis: %w", fmt.Errorf("read: %w", timeout))), true},
+		{"multi-layer non-timeout", traceerrors.Trace(fmt.Errorf("redis: %w", nonTimeout)), false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

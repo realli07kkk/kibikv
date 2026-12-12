@@ -41,7 +41,7 @@ func TestMigrationInspectionAPI(t *testing.T) {
 
 func TestMigrationInspectionValkey(t *testing.T) {
 	server := migrationServerBinary(t)
-	bin := filepath.Join(t.TempDir(), "codis-shake")
+	bin := filepath.Join(t.TempDir(), "kibikv-shake")
 	if out, e := exec.Command("go", "build", "-mod=readonly", "-o", bin, "../../cmd/shake").CombinedOutput(); e != nil {
 		t.Fatal(string(out), e)
 	}

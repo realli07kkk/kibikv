@@ -50,7 +50,7 @@ func startTestValkey(t *testing.T) *testValkey {
 		"--logfile", filepath.Join(dir, "server.log"),
 	)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("start codis-server: %v (%s)", err, out)
+		t.Fatalf("start kibikv-server: %v (%s)", err, out)
 	}
 	s := &testValkey{addr: net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), dir: dir}
 	s.waitReady(t)
@@ -76,7 +76,7 @@ func (s *testValkey) waitReady(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	data, _ := os.ReadFile(filepath.Join(s.dir, "server.log"))
-	t.Fatalf("codis-server %s did not become ready: %s", s.addr, data)
+	t.Fatalf("kibikv-server %s did not become ready: %s", s.addr, data)
 }
 
 func dialTestValkey(t *testing.T, addr string) *redisc.Client {

@@ -15,7 +15,7 @@ import (
 
 	proxyredis "github.com/realli07kkk/kibikv/pkg/proxy/redis"
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis/redistest"
-	codiserrors "github.com/realli07kkk/kibikv/pkg/utils/errors"
+	traceerrors "github.com/realli07kkk/kibikv/pkg/utils/errors"
 )
 
 func TestSentinelSubscribeCommandWaitsForAckAndSwitchMaster(t *testing.T) {
@@ -155,9 +155,9 @@ func TestSentinelContextErrorClassification(t *testing.T) {
 		{"nil", nil, false, false},
 		{"context.Canceled", context.Canceled, true, true},
 		{"context.DeadlineExceeded", context.DeadlineExceeded, false, true},
-		{"wrapped canceled", codiserrors.Trace(fmt.Errorf("dispatch: %w", context.Canceled)), true, true},
-		{"multi-layer deadline", codiserrors.Trace(fmt.Errorf("dispatch: %w", fmt.Errorf("inner: %w", context.DeadlineExceeded))), false, true},
-		{"unrelated", codiserrors.Trace(fmt.Errorf("dispatch: %w", unrelated)), false, false},
+		{"wrapped canceled", traceerrors.Trace(fmt.Errorf("dispatch: %w", context.Canceled)), true, true},
+		{"multi-layer deadline", traceerrors.Trace(fmt.Errorf("dispatch: %w", fmt.Errorf("inner: %w", context.DeadlineExceeded))), false, true},
+		{"unrelated", traceerrors.Trace(fmt.Errorf("dispatch: %w", unrelated)), false, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

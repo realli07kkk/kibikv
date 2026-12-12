@@ -40,7 +40,7 @@ func startMeasuredValkeyServer(t *testing.T) string {
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 	if err := cmd.Start(); err != nil {
-		t.Fatalf("start codis-server: %v", err)
+		t.Fatalf("start kibikv-server: %v", err)
 	}
 	stop := sync.OnceFunc(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 	t.Cleanup(stop)
@@ -56,7 +56,7 @@ func startMeasuredValkeyServer(t *testing.T) string {
 		time.Sleep(20 * time.Millisecond)
 	}
 	stop()
-	t.Fatalf("codis-server did not become ready:\n%s", out.String())
+	t.Fatalf("kibikv-server did not become ready:\n%s", out.String())
 	return ""
 }
 

@@ -123,8 +123,8 @@ func writeFile(t *testing.T, dir, name string, data []byte) string {
 func newTestPKI(t *testing.T) *testPKI {
 	t.Helper()
 	dir := t.TempDir()
-	ca := newCA(t, "codis-test-ca")
-	rogue := newCA(t, "codis-test-rogue-ca")
+	ca := newCA(t, "kibikv-test-ca")
+	rogue := newCA(t, "kibikv-test-rogue-ca")
 
 	serverCert, serverKey := ca.newLeaf(t, "etcd-server", x509.ExtKeyUsageServerAuth, []net.IP{net.ParseIP("127.0.0.1")})
 	clientCert, clientKey := ca.newLeaf(t, "etcd-client", x509.ExtKeyUsageClientAuth, nil)

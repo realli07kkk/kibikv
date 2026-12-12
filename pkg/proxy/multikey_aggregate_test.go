@@ -1052,7 +1052,7 @@ func TestListenProxyReusePort(t *testing.T) {
 
 func TestListenProxyUnixSocketUnchanged(t *testing.T) {
 	// A short path: unix socket paths are limited to ~104 bytes on darwin.
-	addr := fmt.Sprintf("/tmp/codis-proxy-listen-%d.sock", os.Getpid())
+	addr := fmt.Sprintf("/tmp/kibikv-proxy-listen-%d.sock", os.Getpid())
 	_ = os.Remove(addr)
 	defer os.Remove(addr)
 	l, err := listenProxy("unix", addr)

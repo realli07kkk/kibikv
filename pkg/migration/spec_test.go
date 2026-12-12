@@ -14,7 +14,7 @@ import (
 func validSpec() *Spec {
 	return &Spec{
 		ID:   "job-1",
-		Name: "order cluster to codis",
+		Name: "order cluster to KibiKV",
 		Mode: ModeSync,
 		Source: Endpoint{
 			Kind:     EndpointCluster,

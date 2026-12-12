@@ -95,7 +95,7 @@ func startEtcd(t *testing.T, scheme string, extraArgs ...string) *testServer {
 		"--initial-advertise-peer-urls", peerEndpoint,
 		"--initial-cluster", "default=" + peerEndpoint,
 		"--initial-cluster-state", "new",
-		"--initial-cluster-token", "codis-etcd-test-" + clientPort,
+		"--initial-cluster-token", "kibikv-etcd-test-" + clientPort,
 		"--log-level", "error",
 	}
 	args = append(args, extraArgs...)

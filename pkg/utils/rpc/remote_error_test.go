@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"testing"
 
-	codiserrors "github.com/realli07kkk/kibikv/pkg/utils/errors"
+	traceerrors "github.com/realli07kkk/kibikv/pkg/utils/errors"
 )
 
 func TestNewRemoteErrorPreservesCauseAndStack(t *testing.T) {
@@ -16,7 +16,7 @@ func TestNewRemoteErrorPreservesCauseAndStack(t *testing.T) {
 		t.Fatalf("NewRemoteError(nil) = %v, want nil", err)
 	}
 
-	local := codiserrors.Trace(stderrors.New("boom"))
+	local := traceerrors.Trace(stderrors.New("boom"))
 	remote := NewRemoteError(local)
 	if remote.Cause != "boom" {
 		t.Fatalf("Cause = %q, want %q", remote.Cause, "boom")
@@ -29,7 +29,7 @@ func TestNewRemoteErrorPreservesCauseAndStack(t *testing.T) {
 	if got, want := traced.Error(), "[Remote Error] boom"; got != want {
 		t.Fatalf("TracedError().Error() = %q, want %q", got, want)
 	}
-	if codiserrors.Stack(traced) == nil {
+	if traceerrors.Stack(traced) == nil {
 		t.Fatal("TracedError() lost the remote stack")
 	}
 	if stderrors.Is(traced, local) {

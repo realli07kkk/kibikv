@@ -117,7 +117,7 @@ func TestNeedsSlots(t *testing.T) {
 		target string
 	}{
 		{"standalone plain", EndpointStandalone},
-		{"codis static plain", EndpointStatic},
+		{"KibiKV static plain", EndpointStatic},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			withDefaultConfig(t)

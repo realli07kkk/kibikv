@@ -41,7 +41,7 @@ func startScanValkeyServer(t *testing.T) string {
 		"--logfile", filepath.Join(dir, "server.log"),
 	)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("start codis-server: %v (%s)", err, out)
+		t.Fatalf("start kibikv-server: %v (%s)", err, out)
 	}
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
 	waitScanServerReady(t, addr, dir)
@@ -61,7 +61,7 @@ func waitScanServerReady(t *testing.T, addr, dir string) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	data, _ := os.ReadFile(filepath.Join(dir, "server.log"))
-	t.Fatalf("codis-server %s did not become ready: %s", addr, data)
+	t.Fatalf("kibikv-server %s did not become ready: %s", addr, data)
 }
 
 func shutdownScanServer(addr string) {

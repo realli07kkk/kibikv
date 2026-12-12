@@ -107,7 +107,7 @@ func a5StartServer(t *testing.T) *a5Server {
 		dataDir:      t.TempDir(),
 		endpoint:     "http://127.0.0.1:" + clientPort,
 		peerEndpoint: "http://127.0.0.1:" + peerPort,
-		clusterToken: "codis-a5-test-" + clientPort,
+		clusterToken: "kibikv-a5-test-" + clientPort,
 		logs:         &a5LogBuffer{},
 	}
 	srv.start(t)

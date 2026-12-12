@@ -92,7 +92,7 @@ func TestDataMigrationRealWorker(t *testing.T) {
 	}
 	valkey := migrationServerBinary(t)
 
-	bin := filepath.Join(t.TempDir(), "codis-shake")
+	bin := filepath.Join(t.TempDir(), "kibikv-shake")
 	if out, err := exec.Command("go", "build", "-mod=readonly", "-o", bin, "../../cmd/shake").CombinedOutput(); err != nil {
 		t.Fatalf("build worker: %s (%v)", out, err)
 	}

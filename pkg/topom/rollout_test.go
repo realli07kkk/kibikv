@@ -81,7 +81,7 @@ func TestRolloutManifestValidation(t *testing.T) {
 func TestRolloutRealProxy(t *testing.T) {
 	t.Setenv("ROLL_OUT_PRIVATE", "not-in-hook")
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "codis-proxy")
+	bin := filepath.Join(dir, "kibikv-proxy")
 	if b, e := exec.Command("go", "build", "-mod=readonly", "-o", bin, "../../cmd/proxy").CombinedOutput(); e != nil {
 		t.Fatal(string(b), e)
 	}

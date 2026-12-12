@@ -25,11 +25,11 @@ type testValkeyServer struct {
 	dir  string
 }
 
-// startTestValkeyCodisServer launches bin/kibikv-server on a free port. KibiKV
+// startTestValkeyServer launches bin/kibikv-server on a free port. KibiKV
 // targets carry `codis-enabled yes`, so every server of the test topology is
 // started exactly like kibikv-dashboard starts a KibiKV group server. The test is
 // skipped when the Valkey kibikv-server binary was not built.
-func startTestValkeyCodisServer(t *testing.T) *testValkeyServer {
+func startTestValkeyServer(t *testing.T) *testValkeyServer {
 	t.Helper()
 	bin := testvalkey.Server(t, "../../bin/kibikv-server")
 
@@ -51,7 +51,7 @@ func startTestValkeyCodisServer(t *testing.T) *testValkeyServer {
 		"--logfile", filepath.Join(dir, "server.log"),
 	)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("start codis-server: %v (%s)", err, out)
+		t.Fatalf("start kibikv-server: %v (%s)", err, out)
 	}
 	s := &testValkeyServer{addr: net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), dir: dir}
 	s.waitReady(t)
@@ -77,7 +77,7 @@ func (s *testValkeyServer) waitReady(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	data, _ := os.ReadFile(filepath.Join(s.dir, "server.log"))
-	t.Fatalf("codis-server %s did not become ready: %s", s.addr, data)
+	t.Fatalf("kibikv-server %s did not become ready: %s", s.addr, data)
 }
 
 func dialTestServer(t *testing.T, addr string) *redisc.Client {
@@ -177,9 +177,9 @@ func TestRunPathHashRoutesPerShard(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chdir(cwd) })
 
-	src := startTestValkeyCodisServer(t)
-	left := startTestValkeyCodisServer(t)
-	right := startTestValkeyCodisServer(t)
+	src := startTestValkeyServer(t)
+	left := startTestValkeyServer(t)
+	right := startTestValkeyServer(t)
 
 	const (
 		keyLeft     = "{a}:ph"
@@ -193,7 +193,7 @@ func TestRunPathHashRoutesPerShard(t *testing.T) {
 
 	slotLeft, slotRight := CodisSlot(keyLeft), CodisSlot(keyRight)
 	if slotLeft == slotRight {
-		t.Fatalf("%s and %s share Codis slot %d, the test needs two slots", keyLeft, keyRight, slotLeft)
+		t.Fatalf("%s and %s share KibiKV slot %d, the test needs two slots", keyLeft, keyRight, slotLeft)
 	}
 	// The shard boundary sits on the lower slot, so the two keys are owned by
 	// different shards whatever their absolute values are.

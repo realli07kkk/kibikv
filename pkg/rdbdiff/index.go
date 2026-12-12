@@ -106,7 +106,7 @@ func New(dir string, b *Budget) (*Index, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, ErrIndex
 	}
-	f, err := os.CreateTemp(dir, ".codis-diff-*")
+	f, err := os.CreateTemp(dir, ".kibikv-diff-*")
 	if err != nil {
 		return nil, ErrIndex
 	}

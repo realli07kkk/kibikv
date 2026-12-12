@@ -96,7 +96,7 @@ func startIntegrationServer(t *testing.T) *integrationServer {
 		"--initial-advertise-peer-urls", peerEndpoint,
 		"--initial-cluster", "default="+peerEndpoint,
 		"--initial-cluster-state", "new",
-		"--initial-cluster-token", "codis-etcdonline-test-"+clientPort,
+		"--initial-cluster-token", "kibikv-etcdonline-test-"+clientPort,
 		"--log-level", "error",
 	)
 	cmd.Stdout = logs

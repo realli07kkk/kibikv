@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	codiserrors "github.com/realli07kkk/kibikv/pkg/utils/errors"
+	traceerrors "github.com/realli07kkk/kibikv/pkg/utils/errors"
 )
 
 func TestLegacyOutputFormatAndLevelFiltering(t *testing.T) {
@@ -72,8 +72,8 @@ func TestLegacyErrorMessageAndStackOrder(t *testing.T) {
 	logger := New(&out, "")
 	logger.SetTraceLevel(LevelError)
 
-	root := codiserrors.New("root cause")
-	traced := codiserrors.Trace(root)
+	root := traceerrors.New("root cause")
+	traced := traceerrors.Trace(root)
 	logger.ErrorErrorf(traced, "operation failed: %d", 7)
 
 	got := out.String()
@@ -111,7 +111,7 @@ func TestLegacyTraceLevelAddsStackToNonError(t *testing.T) {
 
 func TestRollingFileWriteCloseAndReopen(t *testing.T) {
 	dir := t.TempDir()
-	base := filepath.Join(dir, "codis.log")
+	base := filepath.Join(dir, "kibikv.log")
 
 	w, err := NewRollingFile(base, DailyRolling)
 	if err != nil {
