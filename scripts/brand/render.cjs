@@ -92,10 +92,22 @@ async function main() {
         ['logo.svg', lockup(ink, true)], ['logo-light.svg', light],
         ['logo-dark.svg', dark], ['icon-mono.svg', mono]
     ]);
+    // 架构图只同步标识，示例槽位和组件仍由原始 SVG 描述。
+    const pictures = path.resolve(__dirname, '../../doc/pictures');
+    const diagram = path.join(pictures, 'architecture.svg');
+    const source = fs.readFileSync(diagram, 'utf8');
+    const marker = /<!-- brand:start -->[\s\S]*?<!-- brand:end -->/;
+    if (!marker.test(source)) throw Error('架构图缺少品牌标记');
+    const drawing = source.replace(marker,
+        '<!-- brand:start -->\n' + inner(light).split('\n').filter(Boolean).map(line => '    ' + line).join('\n') +
+        '\n    <!-- brand:end -->');
     const browser = await chromium.launch();
     try {
         const page = await browser.newPage({colorScheme: 'light'});
         await page.route('**/*', route => route.abort());
+        const architecture = await render(page, drawing, 2400, 1292);
+        fs.writeFileSync(diagram, drawing);
+        fs.writeFileSync(path.join(pictures, 'architecture.png'), architecture.png);
         const sizes = [];
         for (const size of [16, 32, 48, 64, 128, 256, 512, 1024]) {
             const { png, rgba } = await render(page, icon, size, size, size <= 48);

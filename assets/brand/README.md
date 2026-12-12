@@ -18,7 +18,7 @@
 
 ## 重新生成
 
-只编辑 [icon.svg](icon.svg) 和 [wordmark.svg](wordmark.svg)。两个源使用相同的 64 单位高坐标系。下列操作只在更新品牌时需要，正常 Go 构建直接读取已提交的文件。
+调整 Logo 时只编辑 [icon.svg](icon.svg) 和 [wordmark.svg](wordmark.svg)。两个源使用相同的 64 单位高坐标系。下列操作只在更新品牌时需要，正常 Go 构建直接读取已提交的文件。
 
 ```sh
 # 首次准备，复用控制台测试锁定的 Playwright 及 Chromium
@@ -27,3 +27,5 @@ node scripts/brand/render.cjs
 ```
 
 [生成脚本](../../scripts/brand/render.cjs)在本地组合字标、导出透明图像并同步到 `cmd/fe/assets/brand/` 和 `cmd/fe/assets/favicon.ico`。如更改文件名，同时更新根 Makefile 的 `FE_RUNTIME_ASSETS`。提交前检查 `git diff`，在明暗背景上分别查看预览与最小图标。
+
+[系统架构图](../../doc/pictures/architecture.svg)也是矢量源文件。可直接编辑图中的架构说明。脚本会同步两个 `brand` 标记之间的标志并导出 [PNG](../../doc/pictures/architecture.png)。控制台截图的生成步骤见[前端说明](../../cmd/fe/assets/README.md#控制台截图)。

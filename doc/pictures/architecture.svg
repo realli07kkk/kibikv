@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 646" role="img" aria-labelledby="title details">
+  <title id="title">KibiKV architecture</title>
+  <desc id="details">The proxy routes GET cart:{42} to slot 136 in the first Valkey group. Dashboard publishes the slot map. External etcd stores topology and the product lock.</desc>
+  <defs>
+    <style>
+      text { font: 18px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif; fill: #455d70 }
+      .name { font-size: 24px; font-weight: 650; fill: #142e40 }
+      .label { font-size: 15px; font-weight: 650; letter-spacing: 1.6px; fill: #426688 }
+      .mono { font: 18px "SFMono-Regular",Consolas,"Liberation Mono",monospace; fill: #193643 }
+      .blue { fill: #3466ba }
+      .teal { fill: #00776c }
+      .card { fill: #fff; stroke: #d1dee8; stroke-width: 1.5 }
+      .control { fill: none; stroke: #487acd; stroke-width: 2.5; stroke-dasharray: 7 6; marker-end: url(#blue) }
+      .traffic { fill: none; stroke: #008c7a; stroke-width: 4; marker-end: url(#teal) }
+    </style>
+    <marker id="blue" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="11" refY="6" orient="auto-start-reverse">
+      <path fill="#487acd" d="M0 0L12 6 0 12Z"/>
+    </marker>
+    <marker id="teal" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" refX="13" refY="7" orient="auto">
+      <path fill="#008c7a" d="M0 0L14 7 0 14Z"/>
+    </marker>
+    <g id="servers">
+      <rect width="26" height="34" rx="5" fill="currentColor"/>
+      <path d="M7 10H19M7 17H19M7 24H13" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M30 17H42m-4-4 4 4-4 4" stroke="currentColor" stroke-width="2" fill="none"/>
+      <rect x="47" width="26" height="34" rx="5" fill="none" stroke="currentColor" stroke-width="2"/>
+      <path d="M54 10H66M54 17H66M54 24H60" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+    </g>
+  </defs>
+  <rect width="1200" height="646" rx="22" fill="#f5f8fb"/>
+  <g transform="translate(44 28) scale(.65)">
+    <!-- brand:start -->
+      <path fill="#0B8D99" d="M4 10Q4 7 7 6L17 2Q20 1 20 4V22L12 30H4Z"/>
+      <path fill="#117BA3" d="M4 34H12L20 42V60Q20 63 17 62L7 58Q4 57 4 54Z"/>
+      <path fill="#0CAF91" d="M26 20L41 5Q42 4 44 4H59Q62 4 60 7L37 30H36Z"/>
+      <path fill="#396ED0" d="M26 44L36 34H37L60 57Q62 60 59 60H44Q42 60 41 59Z"/>
+      <path fill="#0B8D99" d="M24 24L32 32 24 40 16 32Z"/>
+      <g class="word" transform="translate(74)" fill="#152B3B">
+        <path d="M0 10H9.5V28.8L26.8 10H38.9L20.5 29.8 39.8 54H27.9L14.1 36.7 9.5 41.6V54H0Z"/>
+        <path d="M43 21.5H52V54H43Z"/>
+        <rect x="42.4" y="7" width="10.2" height="9.8" rx="3"/>
+        <path fill-rule="evenodd" d="M59.5 8H68.5V25.5C70.9 22.3 74.4 20.8 78.6 20.8 87.4 20.8 93.7 27.7 93.7 37.6 93.7 47.7 87.4 54.8 78.5 54.8 74 54.8 70.4 53 68.1 49.9V54H59.5ZM68.3 37.7C68.3 43.1 71.7 46.9 76.6 46.9 81.4 46.9 84.6 43.1 84.6 37.7 84.6 32.3 81.4 28.6 76.6 28.6 71.7 28.6 68.3 32.3 68.3 37.7Z"/>
+        <path d="M99.6 21.5H108.6V54H99.6Z"/>
+        <rect x="99" y="7" width="10.2" height="9.8" rx="3"/>
+        <path d="M117 10H126.5V28.8L143.8 10H155.9L137.5 29.8 156.8 54H144.9L131.1 36.7 126.5 41.6V54H117Z"/>
+        <path d="M160 10H170.6L182.2 42.7 193.8 10H204.1L187.4 54H176.8Z"/>
+      </g>
+    <!-- brand:end -->
+  </g>
+  <path d="M252 31V67" stroke="#c6d6e2" stroke-width="2"/>
+  <text x="278" y="57" class="name">Architecture</text>
+  <path class="traffic" d="M743 50H797"/>
+  <text x="810" y="56">Request</text>
+  <path class="control" d="M944 50H998"/>
+  <text x="1011" y="56">Control</text>
+  <path d="M44 94H1156" stroke="#d1dee8"/>
+
+  <rect class="card" x="44" y="126" width="296" height="110" rx="13"/>
+  <text class="name" x="67" y="171">Console · Admin · HA</text>
+  <text x="67" y="205">Management clients</text>
+  <path class="control" d="M342 181H425"/>
+  <rect class="card" x="428" y="126" width="344" height="110" rx="13"/>
+  <text class="name" x="454" y="171">Dashboard</text>
+  <text x="454" y="205">Slot moves, policies, failover</text>
+  <path class="control" marker-start="url(#blue)" d="M776 181H856"/>
+  <rect class="card" x="860" y="126" width="296" height="110" rx="13"/>
+  <text class="name" x="884" y="171">etcd 3.7</text>
+  <text x="884" y="205">Topology and product lock</text>
+  <path class="control" d="M600 238V345"/>
+  <text x="617" y="296" class="blue">Slot map</text>
+
+  <text class="label" x="44" y="320">APPLICATION</text>
+  <text class="label" x="428" y="320">ROUTING</text>
+  <text class="label" x="860" y="320">VALKEY SERVER GROUPS</text>
+  <rect class="card" x="44" y="349" width="296" height="194" rx="14"/>
+  <text class="name" x="68" y="393">Redis client</text>
+  <rect x="67" y="417" width="250" height="49" rx="8" fill="#edf4f7"/>
+  <text x="82" y="448" class="mono">GET cart:<tspan class="teal" font-weight="bold">{42}</tspan></text>
+  <text x="68" y="510">One logical database</text>
+  <path class="traffic" d="M342 442H424"/>
+  <rect x="428" y="349" width="344" height="194" rx="14" fill="#fff" stroke="#65bfb6" stroke-width="2"/>
+  <text class="name" x="454" y="393">KibiKV Proxy</text>
+  <text class="mono" x="454" y="430">CRC32("42") % 1024</text>
+  <rect fill="#08a695" x="454" y="455" width="94" height="14" rx="4"/>
+  <rect fill="#9cc0e9" x="553" y="455" width="94" height="14" rx="4"/>
+  <rect fill="#c3ccef" x="652" y="455" width="94" height="14" rx="4"/>
+  <path d="M492 451V473" stroke="#104954" stroke-width="4" stroke-linecap="round"/>
+  <text x="454" y="511" class="teal" font-weight="bold">Slot 136 → Group 1</text>
+
+  <path class="traffic" d="M774 442H796Q809 442 809 429V399Q809 386 822 386H856"/>
+  <rect x="860" y="349" width="296" height="74" rx="12" fill="#e0f6f2" stroke="#42b8a5" stroke-width="2"/>
+  <text x="882" y="380" class="name teal">Group 1</text>
+  <text x="882" y="405">Slots 0–341</text>
+  <use href="#servers" x="1058" y="369" color="#028477"/>
+  <rect class="card" x="860" y="435" width="296" height="74" rx="12"/>
+  <text x="882" y="466" class="name">Group 2</text>
+  <text x="882" y="491">Slots 342–682</text>
+  <use href="#servers" x="1058" y="455" color="#567eb0"/>
+  <rect class="card" x="860" y="521" width="296" height="74" rx="12"/>
+  <text x="882" y="552" class="name">Group 3</text>
+  <text x="882" y="577">Slots 683–1023</text>
+  <use href="#servers" x="1058" y="541" color="#727fae"/>
+  <text x="44" y="600">Example slot assignment. The proxy uses its local map for each request.</text>
+</svg>
