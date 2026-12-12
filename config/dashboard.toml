@@ -40,6 +40,14 @@ history_max_bytes = "256mb"
 alerts_enabled = false
 alert_directory = "data/alerts"
 
+# 本地异步审计，按产品和节点隔离。单文件 1 至 16 MiB。
+audit_enabled = false
+audit_directory = "data/audit"
+audit_file_bytes = "4mb"
+audit_keep_files = 8
+audit_days = 7
+audit_queue = 4096
+
 # Set configs for RDB analysis jobs.
 rdb_analysis_workspace = "/tmp/codis-rdb-analysis"
 rdb_analysis_max_upload_size = "1gb"

@@ -298,6 +298,7 @@ func (d *latencyRecorder) add(run *latencyRun, r SlowRequest) {
 
 // 样本脱离 Request 池存在。只保留静态命令名、拓扑地址和数字，绝不持有请求参数。
 type latencyTrace struct {
+	business           *auditProbe
 	detail             *traceProbe
 	recorder           *latencyRecorder
 	run                *latencyRun
@@ -411,6 +412,9 @@ func (p *latencyProbe) ready(r *Request, typ redis.RespType) {
 }
 
 func (t *latencyTrace) drop() {
+	if t.business != nil {
+		t.business.drop()
+	}
 	if t.run != nil {
 		t.run.dropped.Add(1)
 	}
@@ -437,6 +441,9 @@ func (t *latencyTrace) finish(now time.Time, failed bool) {
 	}
 	if t.detail != nil {
 		t.detail.finish(event, t.start)
+	}
+	if t.business != nil {
+		t.business.finish(event, now)
 	}
 }
 

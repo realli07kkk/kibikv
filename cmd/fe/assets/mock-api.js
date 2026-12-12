@@ -766,6 +766,19 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         return aclView(state);
     }
 
+    function mockAudit(state, query, body) {
+        const now = Date.now();
+        if (body) state.auditExpiry=body.operation==='start'?Math.floor(now/1000)+body.seconds:0;
+        const base = {enabled:true,state:'ready',written:15,dropped:0,queued:0,capacity:4096,failures:0};
+        const sources = [{...base,node:'dashboard/127.0.0.1:18080',token:'dashboard'},
+            {...base,node:'proxy/127.0.0.1:19000',token:'demo',expires_at:state.auditExpiry||0}];
+        const records = [{id:'admin-1',kind:'admin',node:sources[0].node,at_ms:now-5000,user:'shared-xauth',ip:'127.0.0.1',
+            operation:'PUT /api/topom/proxy/qps-limit',outcome:'ok',code:'200',before:'qps=100',after:'qps=500',duration_us:1200},
+            {id:'r1',kind:'request',node:sources[1].node,at_ms:now-10142,user:'demo',ip:'192.0.2.1',operation:'SET',db:2,write:true,
+                key_id:'94c8cbc53415950b6f2fc725fb75157b',key_count:1,slot:125,outcome:'ok',client_id:'6',duration_us:256}];
+        return {sources,records:records.filter(r=>['user','kind','ip','operation','key_id'].every(k=>!query.get(k)||query.get(k)===r[k]))};
+    }
+
     function mockTrace(state, body) {
         const at = Date.now();
         if (body) {
@@ -2049,6 +2062,8 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             ['GET', '/topom', function () { return overview(state); }],
             ['GET', '/api/topom/stats/{xauth}', function () { return buildStats(state); }],
             ['GET', '/api/topom/slots/{xauth}', function () { return state.slots; }],
+            ['GET', '/api/topom/audit/{xauth}', () => mockAudit(state,query)],
+            ['PUT', '/api/topom/audit/{xauth}', (p,body) => mockAudit(state,query,body)],
             ['GET', '/api/topom/alerts/{xauth}', () => mockAlerts(state)],
             ['PUT', '/api/topom/alerts/{xauth}', (p, body) => mockAlerts(state,body)],
             ['GET', '/api/topom/monitor/history/{xauth}', () => mockHistory(query)],

@@ -54,6 +54,7 @@ type Router struct {
 
 	hotKeyCacheBroadcast *hotKeyCacheBroadcastReporter
 	clusterNodes         *clusterNodesProvider
+	audit                requestAudit
 	trace                traceRecorder
 	traffic              trafficRecorder
 	latency              latencyRecorder

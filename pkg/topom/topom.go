@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/CodisLabs/codis/pkg/alert"
+	"github.com/CodisLabs/codis/pkg/audit"
 	"github.com/CodisLabs/codis/pkg/models"
 	"github.com/CodisLabs/codis/pkg/utils"
 	"github.com/CodisLabs/codis/pkg/utils/errors"
@@ -52,6 +53,7 @@ import (
 // hotKeyCacheFanoutTargets, codisTopologySnapshot) take no mutex at all: they
 // load the immutable snapshot published in topo/statsView with one atomic load.
 type Topom struct {
+	audit   *audit.Log
 	alerts  atomic.Pointer[alert.Engine]
 	history historyCollector
 	// topoWriteMu serializes topology writes; see the lock ordering above.
@@ -255,6 +257,7 @@ func New(client models.Client, config *Config) (*Topom, error) {
 		return nil, err
 	}
 
+	s.audit = audit.Open(config.Settings, config.ProductName, "dashboard/"+s.model.AdminAddr)
 	log.Warnf("create new topom:\n%s", s.model.Encode())
 
 	go s.serveAdmin()
@@ -321,6 +324,7 @@ func (s *Topom) Close() error {
 	// Periodic functions may need s.mu and their stores while an in-flight
 	// tick finishes, so release both only after they have exited.
 	s.bg.Wait()
+	s.audit.Close()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()

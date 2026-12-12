@@ -163,6 +163,7 @@ func (s *Topom) captureHistory(now time.Time) {
 		return
 	}
 	f := h.frame(now)
+	f.auditMetrics(clusterResource, s.audit.Status(), s.model.StartTime)
 	f.proxyMetrics(snap, stats, samples, max(3*s.statsRefreshPeriod(), 10*time.Second))
 	f.serverMetrics(snap, stats, max(3*s.statsRefreshPeriod(), 10*time.Second))
 	f.topologyMetrics(s, snap)

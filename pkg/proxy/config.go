@@ -12,6 +12,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/CodisLabs/codis/pkg/audit"
 	"github.com/CodisLabs/codis/pkg/utils/bytesize"
 	"github.com/CodisLabs/codis/pkg/utils/errors"
 	"github.com/CodisLabs/codis/pkg/utils/log"
@@ -113,6 +114,18 @@ proxy_qps_limit = 0
 # Sample one request in N for a rolling latency breakdown. 0 disables it.
 diagnostics_sample_every = 0
 diagnostics_slow_us = 5000
+
+# 本地异步审计，按产品和节点隔离。单文件 1 至 16 MiB。
+audit_enabled = false
+audit_directory = "data/audit"
+audit_file_bytes = "4mb"
+audit_keep_files = 8
+audit_days = 7
+audit_queue = 4096
+# 常驻写请求审计，可选限定账号及键前缀。临时全量仅追加，不缩小此范围。
+audit_writes = true
+audit_write_user = ""
+audit_write_prefix = ""
 
 # Write ordinary single-key commands to the backend and back as raw RESP frames
 # instead of decoding and re-encoding the AST. Falls back automatically for
@@ -244,9 +257,13 @@ metrics_report_statsd_prefix = ""
 `
 
 type Config struct {
-	ProtoType string `toml:"proto_type" json:"proto_type"`
-	ProxyAddr string `toml:"proxy_addr" json:"proxy_addr"`
-	AdminAddr string `toml:"admin_addr" json:"admin_addr"`
+	audit.Settings
+	AuditWrites      bool   `toml:"audit_writes" json:"audit_writes"`
+	AuditWriteUser   string `toml:"audit_write_user" json:"-"`
+	AuditWritePrefix string `toml:"audit_write_prefix" json:"-"`
+	ProtoType        string `toml:"proto_type" json:"proto_type"`
+	ProxyAddr        string `toml:"proxy_addr" json:"proxy_addr"`
+	AdminAddr        string `toml:"admin_addr" json:"admin_addr"`
 
 	// ProxyEngine selects the client data-plane engine: EngineLegacy (the
 	// default, one reader and one writer goroutine per session) or
@@ -431,6 +448,8 @@ func (c *Config) Redacted() *Config {
 	x.BackendAuthPassword = redactSecret(x.BackendAuthPassword)
 	x.MetricsReportInfluxdbPassword = redactSecret(x.MetricsReportInfluxdbPassword)
 	x.MirrorPassword = redactSecret(x.MirrorPassword)
+	x.AuditWritePrefix = redactSecret(x.AuditWritePrefix)
+	x.AuditWriteUser = redactSecret(x.AuditWriteUser)
 	return &x
 }
 
@@ -461,6 +480,12 @@ func (c *Config) BackendAuthIdentity() redisutils.RedisAuthIdentity {
 }
 
 func (c *Config) Validate() error {
+	if err := c.ValidateAudit(); err != nil {
+		return err
+	}
+	if c.AuditEnabled && (len(c.AuditWritePrefix) > 1024 || len(c.AuditWriteUser) > 256) {
+		return errors.New("invalid audit filter")
+	}
 	if c.ProtoType == "" {
 		return errors.New("invalid proto_type")
 	}

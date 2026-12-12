@@ -149,6 +149,7 @@ func New(config *Config, opts ...Option) (*Proxy, error) {
 		return nil, err
 	}
 
+	s.router.audit.init(config, s.model.ProxyAddr)
 	log.Warnf("[%p] create new proxy:\n%s", s, s.model.Encode())
 
 	unsafe2.SetMaxOffheapBytes(config.ProxyMaxOffheapBytes.Int64())
@@ -428,6 +429,9 @@ func (s *Proxy) Close() error {
 	s.mu.Unlock()
 
 	s.bg.Wait()
+	if s.router != nil {
+		s.router.audit.close()
+	}
 
 	for _, release := range s.releases {
 		release()

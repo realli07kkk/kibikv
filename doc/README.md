@@ -42,6 +42,7 @@ Codis 是基于代理的高性能 Redis 集群方案。本目录是项目的全�
 
 ## 管理与运维
 
+- [audit_zh.md](audit_zh.md) 管理变更和业务请求审计、临时过滤、文件轮转、缺口与检索导出。
 - [alerts_zh.md](alerts_zh.md) 告警规则、抑制与恢复、通知渠道配置、本地存储和处理历史。
 - [history_monitoring_zh.md](history_monitoring_zh.md) 历史趋势、资源对比、诊断快照、事件、CSV 导出和 Prometheus 抓取。
 

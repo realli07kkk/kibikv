@@ -46,6 +46,8 @@ func newApiServer(t *Topom) http.Handler {
 	r.Get("/topom/slots", api.SlotsNoXAuth)
 
 	r.Get("/api/topom/model", api.Model)
+	r.Get("/api/topom/audit/{xauth}", api.Audit)
+	r.Put("/api/topom/audit/{xauth}", api.Audit)
 	r.Get("/api/topom/xping/{xauth}", api.XPing)
 	r.Get("/api/topom/stats/{xauth}", api.Stats)
 	r.Get("/api/topom/alerts/{xauth}", api.Alerts)
@@ -140,6 +142,7 @@ func newApiServer(t *Topom) http.Handler {
 	return httpx.Chain(r,
 		httpx.Recovery(),
 		httpx.AuditLog(t, t.XAuth),
+		t.audit.Middleware(t.auditState),
 		httpx.Gzip(),
 		httpx.ContentType("application/json; charset=utf-8"),
 	)
@@ -1052,6 +1055,7 @@ func (s *apiServer) Shutdown(w http.ResponseWriter, req *http.Request) {
 		s.writeError(w, err)
 		return
 	}
+	s.topom.audit.AcceptedShutdown(req)
 	if err := s.topom.Close(); err != nil {
 		s.writeError(w, err)
 		return

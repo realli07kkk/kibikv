@@ -45,6 +45,8 @@ func newApiServer(p *Proxy) http.Handler {
 	r.Get("/proxy/slots", api.SlotsNoXAuth)
 
 	r.Get("/api/proxy/model", api.Model)
+	r.Get("/api/proxy/audit/{xauth}", api.Audit)
+	r.Put("/api/proxy/audit/{xauth}", api.Audit)
 	r.Get("/api/proxy/xping/{xauth}", api.XPing)
 	r.Get("/api/proxy/stats/{xauth}", api.Stats)
 	r.Get("/api/proxy/stats/{xauth}/{flags}", api.Stats)
@@ -78,6 +80,7 @@ func newApiServer(p *Proxy) http.Handler {
 	return httpx.Chain(r,
 		httpx.Recovery(),
 		httpx.AuditLog(p, p.XAuth),
+		p.auditLog().Middleware(p.auditState),
 		httpx.Gzip(),
 		httpx.ContentType("application/json; charset=utf-8"),
 	)
@@ -217,6 +220,7 @@ func (s *apiServer) Shutdown(w http.ResponseWriter, req *http.Request) {
 		s.writeError(w, err)
 		return
 	}
+	s.proxy.router.audit.log.AcceptedShutdown(req)
 	if err := s.proxy.Close(); err != nil {
 		s.writeError(w, err)
 		return

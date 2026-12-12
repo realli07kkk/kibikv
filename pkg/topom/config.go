@@ -14,6 +14,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/CodisLabs/codis/pkg/alert"
+	"github.com/CodisLabs/codis/pkg/audit"
 	"github.com/CodisLabs/codis/pkg/models"
 	"github.com/CodisLabs/codis/pkg/utils/bytesize"
 	"github.com/CodisLabs/codis/pkg/utils/errors"
@@ -71,6 +72,14 @@ history_max_bytes = "256mb"
 alerts_enabled = false
 alert_directory = "data/alerts"
 
+# 本地异步审计，按产品和节点隔离。单文件 1 至 16 MiB。
+audit_enabled = false
+audit_directory = "data/audit"
+audit_file_bytes = "4mb"
+audit_keep_files = 8
+audit_days = 7
+audit_queue = 4096
+
 # Set configs for RDB analysis jobs.
 rdb_analysis_workspace = "/tmp/codis-rdb-analysis"
 rdb_analysis_max_upload_size = "1gb"
@@ -127,6 +136,7 @@ sentinel_client_reconfig_script = ""
 `
 
 type Config struct {
+	audit.Settings
 	AlertsEnabled        bool              `toml:"alerts_enabled" json:"alerts_enabled"`
 	AlertDirectory       string            `toml:"alert_directory" json:"alert_directory"`
 	AlertChannels        []alert.Channel   `toml:"alert_channels" json:"-"`
@@ -283,6 +293,9 @@ func (c *Config) BackendAuthIdentity() redisutils.RedisAuthIdentity {
 }
 
 func (c *Config) Validate() error {
+	if err := c.ValidateAudit(); err != nil {
+		return err
+	}
 	if c.CoordinatorName != CoordinatorNameEtcd {
 		return errors.Errorf("invalid coordinator_name: only %q is supported; zookeeper/filesystem/consul coordinators were last supported at %s",
 			CoordinatorNameEtcd, deprecatedCoordinatorSHA)

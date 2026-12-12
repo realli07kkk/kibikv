@@ -5,11 +5,13 @@ import (
 	"slices"
 	"time"
 
+	"github.com/CodisLabs/codis/pkg/audit"
 	"github.com/CodisLabs/codis/pkg/utils/rpc"
 )
 
 // 只有启用历史采集的管理端才读取扩展统计。不经管理 API 暴露命令参数或客户端地址。
 type MonitorSnapshot struct {
+	Audit              audit.Status                  `json:"audit"`
 	Stats              *Stats                        `json:"stats"`
 	Boot               string                        `json:"boot"`
 	Input              int64                         `json:"input"`
@@ -105,7 +107,7 @@ func (l *QPSLimiter) remaining(now time.Time) float64 {
 
 func (s *Proxy) monitorSnapshot(now time.Time) *MonitorSnapshot {
 	d := s.router
-	v := &MonitorSnapshot{Stats: s.Stats(StatsCmds | StatsRuntime), Boot: d.sessions.boot, Rules: make(map[string][]RuleCounters)}
+	v := &MonitorSnapshot{Audit: d.audit.log.Status(), Stats: s.Stats(StatsCmds | StatsRuntime), Boot: d.sessions.boot, Rules: make(map[string][]RuleCounters)}
 	v.Stats.Ops.Cmd = slices.DeleteFunc(v.Stats.Ops.Cmd, func(op *OpStats) bool { return DiagnosticCommand(op.OpStr) == "(unknown)" })
 	d.monitorConnections(v, now)
 	v.RemainingQPS = d.qpsLimiter.remaining(now)

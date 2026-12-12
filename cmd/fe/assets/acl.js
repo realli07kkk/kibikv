@@ -28,7 +28,14 @@ dashboard.component('securityPage', {
                     ng-class="{active: $ctrl.activeTab === 'policies'}"
                     ng-click="$ctrl.setTab('policies')" aria-controls="security-panel-policies"
                     ng-attr-aria-selected="{{$ctrl.activeTab === 'policies'}}">治理策略</button>
+                <button id="security-tab-audit" class="tab-button" type="button" role="tab"
+                    ng-class="{active: $ctrl.activeTab === 'audit'}"
+                    ng-click="$ctrl.setTab('audit')" aria-controls="security-panel-audit"
+                    ng-attr-aria-selected="{{$ctrl.activeTab === 'audit'}}">审计日志</button>
             </div>
+            <section id="security-panel-audit" role="tabpanel" aria-labelledby="security-tab-audit" ng-if="$ctrl.activeTab === 'audit'">
+                <audit-panel product="$ctrl.product"></audit-panel>
+            </section>
             <section id="security-panel-policies" role="tabpanel" aria-labelledby="security-tab-policies" ng-if="$ctrl.activeTab === 'policies'">
                 <policy-center product="$ctrl.product"></policy-center>
             </section>
@@ -958,7 +965,7 @@ dashboard.component('securityPage', {
             }
 
             ctrl.setTab = function (tab) {
-                if (tab === 'acl' || tab === 'qps' || tab === 'policies') { ctrl.activeTab = tab; }
+                if (tab === 'acl' || tab === 'qps' || tab === 'policies' || tab === 'audit') { ctrl.activeTab = tab; }
             };
 
             ctrl.$onInit = function () {

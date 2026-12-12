@@ -389,3 +389,9 @@ func (e *Engine) Observe(f *monitor.Frame) {
 		e.degraded = e.file.Write(s) != nil
 	}
 }
+
+func (e *Engine) Revision() int64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.state.Revision
+}

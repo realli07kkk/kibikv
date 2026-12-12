@@ -740,3 +740,29 @@ test('条件追踪限制筛选、隐藏键和按批次清空',async ({page})=>{
   await expect(results).toHaveCount(0);
   await expect(p.getByLabel('每 3 秒刷新')).not.toBeChecked();
 });
+
+test('审计日志查询、按键筛选、导出和临时规则',async ({page})=>{
+  await page.goto(mock+'security');
+  await page.getByRole('tab',{name:'审计日志'}).click();
+  const p=page.locator('audit-panel');
+  const rows=p.getByRole('table',{name:'审计记录'});
+  await rows.getByText('变更摘要').click();
+  await expect(rows).toContainText('qps=500');
+  await rows.getByText('94c8cbc53415').click();
+  await expect(rows.locator('tbody tr')).toHaveCount(1);
+  await expect(rows).toContainText('SET');
+  const download=page.waitForEvent('download');
+  await p.getByText('导出本页 JSONL').click();
+  expect((await download).suggestedFilename()).toBe('codis-audit.jsonl');
+  await p.getByText('临时追加业务审计').click();
+  await p.getByLabel('键前缀',{exact:true}).fill('test-no-log-secret');
+  await p.getByText('开启临时审计').click();
+  const dialog=page.getByRole('alertdialog');
+  await expect(dialog).not.toContainText('test-no-log-secret');
+  await dialog.getByText('确认开启').click();
+  await expect(p).toContainText('开启确认 1 / 1');
+  await expect(p.getByLabel('键前缀',{exact:true})).toHaveValue('');
+  await p.getByText('停止临时审计').click();
+  await dialog.getByText('确认停止').click();
+  await expect(p).toContainText('停止确认 1 / 1');
+});

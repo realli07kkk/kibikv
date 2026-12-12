@@ -46,6 +46,9 @@ func templates() []Rule {
 		{ID: "latency", Severity: "warning", Scope: "proxy", Metric: "p99_us", Op: "gt", Threshold: 10000, For: 60},
 		{ID: "migration-failed", Severity: "critical", Scope: "migration", Metric: "failed", Op: "eq", Threshold: 1},
 		{ID: "primary-changed", Severity: "info", Event: "primary"},
+		{ID: "audit-storage", Severity: "critical", Scope: "proxy", Metric: "audit_storage_error", Op: "eq", Threshold: 1, Repeat: 300},
+		{ID: "audit-drops", Severity: "critical", Scope: "proxy", Metric: "audit_dropped_per_second", Op: "gt", Repeat: 300},
+		{ID: "audit-queue", Severity: "warning", Scope: "proxy", Metric: "audit_queue_percent", Op: "ge", Threshold: 80, For: 30, Repeat: 600},
 	}
 }
 func (r Rule) matches(v float64) bool {

@@ -199,6 +199,9 @@ func (p *ratePolicy) admit(f *requestFacts, now time.Time) bool {
 
 func (d *Router) allowRequest(s *Session, r *Request) bool {
 	f := requestFacts{router: d, session: s, r: r}
+	if d.audit.log != nil {
+		d.audit.start(&f)
+	}
 	if t := d.trace.filter.Load(); t != nil {
 		t.start(&f)
 	}

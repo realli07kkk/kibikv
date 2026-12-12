@@ -85,6 +85,7 @@ func (f *frameBuilder) proxyMetrics(snap *topoSnapshot, st *statsSnapshot, sampl
 }
 
 func (f *frameBuilder) proxyBase(id string, v *proxy.MonitorSnapshot, extended bool) {
+	f.auditMetrics(id, v.Audit, v.Boot)
 	x := v.Stats
 	f.Set(id, "qps", float64(x.Ops.QPS))
 	f.Set(id, "connections", float64(x.Sessions.Alive))
