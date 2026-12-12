@@ -198,9 +198,13 @@ func (p *ratePolicy) admit(f *requestFacts, now time.Time) bool {
 }
 
 func (d *Router) allowRequest(s *Session, r *Request) bool {
+	f := requestFacts{router: d, session: s, r: r}
+	if t := d.trace.filter.Load(); t != nil {
+		t.start(&f)
+	}
 	if !d.qpsLimiter.Allow(redis.Now()) {
 		r.Resp = redis.NewErrorf(qpsLimitExceededMessage)
-	} else if p := d.ratePolicy.Load(); p != nil && !p.admit(&requestFacts{router: d, session: s, r: r}, time.Now()) {
+	} else if p := d.ratePolicy.Load(); p != nil && !p.admit(&f, time.Now()) {
 		r.Resp = redis.NewErrorf("ERR proxy rate limit exceeded")
 	} else {
 		return true

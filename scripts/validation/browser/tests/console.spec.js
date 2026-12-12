@@ -715,3 +715,28 @@ test('告警中心处理、静默和事件模板', async ({page}) => {
   await expect(row).toHaveCount(0);
   await expect(p.getByRole('table',{name:'告警历史'})).toContainText('删除规则');
 });
+
+test('条件追踪限制筛选、隐藏键和按批次清空',async ({page})=>{
+  await page.goto(mock+'diagnostics');
+  await page.getByRole('button',{name:'条件追踪'}).click();
+  const p=page.locator('request-trace');
+  await p.getByText('开始追踪').click();
+  await expect(p.getByRole('alert')).toContainText('请至少填写');
+  await p.getByLabel('命令',{exact:true}).fill('MGET');
+  await p.getByLabel('Key',{exact:true}).fill('sensitive-raw-key');
+  await p.getByText('开始追踪').click();
+  const dialog=page.getByRole('alertdialog');
+  await expect(dialog).not.toContainText('sensitive-raw-key');
+  await dialog.getByText('确认追踪').click();
+  const results=p.getByRole('table',{name:'请求追踪记录'});
+  await expect(results).toContainText('979c5dc378bc');
+  await expect(p.getByLabel('Key',{exact:true})).toHaveValue('');
+  await expect(p.getByLabel('每 3 秒刷新')).toBeChecked();
+  await results.getByText('517 µs · 2 分支').click();
+  await expect(results).toContainText('往返 375');
+  await p.getByText('停止并清空').click();
+  await expect(dialog).toContainText('1eab947ce105941c');
+  await dialog.getByText('确认停止').click();
+  await expect(results).toHaveCount(0);
+  await expect(p.getByLabel('每 3 秒刷新')).not.toBeChecked();
+});

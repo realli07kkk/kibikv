@@ -502,7 +502,7 @@ func (s *Session) abandonRequest(r *Request) {
 		r.traffic.run.dropped.Add(1)
 	}
 	if r.latency != nil {
-		r.latency.trace.run.dropped.Add(1)
+		r.latency.trace.drop()
 	}
 	s.incrOpFails(r, nil)
 	s.releaseAbandoned(r)

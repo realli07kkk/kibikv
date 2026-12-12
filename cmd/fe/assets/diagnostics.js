@@ -11,6 +11,7 @@ dashboard.component('diagnosticsPage', {
             <page-header title="在线诊断" description="对照请求延迟、槽负载和节点采样，定位影响集群的流量。"></page-header>
             <div class="tabs" aria-label="诊断视图">
                 <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'latency'}" ng-click="$ctrl.tab = 'latency'">请求延迟</button>
+                <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'trace'}" ng-click="$ctrl.tab = 'trace'">条件追踪</button>
                 <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'traffic'}" ng-click="$ctrl.tab = 'traffic'">热点与流量</button>
                 <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'cache'}" ng-click="$ctrl.openCache(null)">限时热键缓存</button>
                 <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'sessions'}" ng-click="$ctrl.tab = 'sessions'">客户端会话</button>
@@ -19,6 +20,7 @@ dashboard.component('diagnosticsPage', {
             <server-logs-panel ng-if="$ctrl.tab === 'logs'" product="$ctrl.product"></server-logs-panel>
             <sessions-panel ng-if="$ctrl.tab === 'sessions'" product="$ctrl.product"></sessions-panel>
             <latency-panel ng-if="$ctrl.tab === 'latency'" product="$ctrl.product"></latency-panel>
+            <request-trace ng-if="$ctrl.tab === 'trace'" product="$ctrl.product"></request-trace>
             <traffic-panel ng-if="$ctrl.tab === 'traffic'" product="$ctrl.product" on-cache="$ctrl.openCache(key)"></traffic-panel>
             <cache-rules-panel ng-if="$ctrl.tab === 'cache'" product="$ctrl.product" candidate="$ctrl.candidate"></cache-rules-panel>
         </div>`

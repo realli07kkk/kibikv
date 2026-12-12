@@ -38,6 +38,13 @@ func (p *latencyProbe) readyResponse(r *Request, typ redis.RespType, resp *redis
 		return
 	}
 	p.ready(r, typ)
+	if d := p.trace.detail; d != nil {
+		if len(frame) > 0 {
+			d.record.Output = int64(len(frame))
+		} else if resp != nil {
+			d.record.Output = mirrorRespSize(resp)
+		}
+	}
 	event := &p.trace.event
 	switch event.Outcome {
 	case "rate_limited":

@@ -114,3 +114,13 @@ Valkey 默认 `hotkeys-top-k=0`。Dashboard 通过 `CONFIG GET` 读取 top-k、�
 「在线诊断 → 请求延迟」中的异常排行复用延迟采样，默认关闭，与慢请求阈值独立。Dashboard 延迟接口返回 `errors`（命令、错误码、发生次数和该命令样本数）、`error_counts`（各码合计）、`error_sources`（支持且报告的节点数）和各代理的 `error_counts`。慢请求新增可选的 `error_code`。节点未启用、版本不支持或失联时不参与错误样本占比。不同分母、窗口或覆盖率的结果不可直接比较。
 
 统计以客户端收到的顶层回复为准，合并请求只计一次，不展开数组内的错误。命令最多 128 个独立系列，溢出归入 (other)。使用固定错误码，例如 WRONGTYPE、NOAUTH、NOPERM、OOM、NOSCRIPT、TRYAGAIN。自定义码归入 OTHER，不保留原文。RATE_LIMIT、BACKEND_IO、OUTPUT_IO 分别代表代理限流、后端通信异常和写回失败。输出失败时以最终交付状态为准。见 [错误码识别](../pkg/proxy/error_codes.go) 和 [延迟汇总](../pkg/topom/topom_diagnostics.go)。
+
+## 条件追踪
+
+在「在线诊断 → 条件追踪」选择全部当前节点或单个 Proxy，填写至少一项条件，建议从 1/100、120 秒开始。可每 3 秒刷新。独立于普通延迟和热点采样，默认关闭，不访问 Valkey 管理接口。
+
+- Dashboard 使用 `GET /api/topom/diagnostics/trace/{xauth}` 查看节点和最近记录，向同路径 PUT 下发临时策略。示例为 `{"operation":"start","sample_every":100,"seconds":120,"match":{"command":"MGET","source":"192.0.2.0/24","db":0},"min_us":5000}`。可加 token 指定节点。Proxy 内部路径为 `/api/proxy/trace/{xauth}`，启动时还需要本轮 32 字节随机盐的十六进制值 salt。
+- 按请求以 1/sample_every 概率抽取，分母 1 至 1000000，持续 10 至 3600 秒。match 复用限流的 source、user、db、command、access、key、key_type、key_base64、slot 和 group。精确键、前缀或单星号模式仅在匹配期间使用，有效期内存在目标 Proxy 内存中，管理链路须受保护。禁用 ACL 时按 default 匹配，共享账号显示 (shared)。还可按顶层 client_id、min_input 和 min_output（字节）、min_us（微秒）和 errors_only 过滤。客户端 ID 只在单台 Proxy 进程内唯一。仅追踪已通过身份验证的业务请求，跳过 AUTH、ACL 和 QUIT。可观察限流以及其后命令检查、后端和输出错误。
+- 每个客户端请求只记一次。记录从进入准入检查至写回结束的时间和各阶段耗时。响应长度按原始帧或 RESP 编码估算，未取得回复时可能为 0。多键条件必须由同一个声明键满足，key_id、key_slot 和 group 取首个匹配键。未指定键条件时取首个声明键。slot 和 backend 仍对应最后完成的后端分支。来源与键按采集批次做带盐指纹，不存储 IP 原文、参数、值和错误正文。
+- 每个 Proxy 同时最多跟踪 2048 个在途请求，最近 256 条按写回顺序覆盖。selected 为采样后通过入口条件的请求数，accepted 还需通过耗时、响应大小和错误条件。丢弃计入 dropped，正常覆盖计入 overwritten。Dashboard 跨节点按完成时间倒序保留最近 256 条，截断计入 truncated。缺少节点、拓扑变化、采样批次或窗口不齐、过期、丢弃和截断都会标记不可比。不同批次独立显示，指纹不可跨批次关联。
+- 到期释放过滤条件，保留最后结果。新一轮覆盖目标节点的上一轮。用 `{"operation":"stop","capture_id":"本轮标识"}` 停止并清空匹配批次，传 token 可限制节点。不传 capture_id 会清空目标的任意批次。节点未确认须回读核实。切换 Dashboard 后可按节点返回的批次逐个停止。重启 Proxy 不保留策略或记录。

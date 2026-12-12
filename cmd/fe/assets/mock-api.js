@@ -766,6 +766,23 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         return aclView(state);
     }
 
+    function mockTrace(state, body) {
+        const at = Date.now();
+        if (body) {
+            state.trace = body.operation === 'stop' ? null : {sample_every:body.sample_every,seconds:body.seconds,command:body.match.command,at};
+        }
+        const t=state.trace;
+        const on=!!t && t.at+t.seconds*1000>at;
+        const id=t ? '1eab947ce105941cd19cc099bb285a3a' : '';
+        const address='127.0.0.1:19000';
+        return {at,responded:1,active:on?1:0,comparable:on,capture_id:id,proxies:[{address,token:'demo',sample_every:t?.sample_every,active:on,
+            status:on?'active':t?'expired':'disabled',selected:t?1:0,accepted:t?1:0,expires_at:t?t.at+t.seconds*1000:0,capture_id:id,dropped:0,overwritten:0}],
+            records:!t?[]:[{capture_id:id,proxy:address,sequence:1,client_id:'51',user:'demo',key_count:2,key_slot:132,group:1,
+                key_id:'979c5dc378bc1337bcf8f33333f9ff00',source_id:'3cc207f09c388433',input:121,output:2048,
+                command:t.command || 'MGET',at_ms:t.at,total_us:517,route_us:22,queue_us:10,roundtrip_us:375,ordered_wait_us:100,write_us:10,
+                outcome:'ok',backend:'127.0.0.1:6379',db:0,branches:2}]};
+    }
+
     function mockAlerts(state, body) {
         const at = Math.floor(Date.now()/1000);
         const rule = {id:'memory', scope:'group', metric:'memory_percent', severity:'warning', op:'ge', threshold:85, for_seconds:120, repeat_seconds:1800};
@@ -2151,6 +2168,8 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                 state.traffic = {...body, start: Date.now()};
                 return mockTraffic(state, query);
             }],
+            ['GET', '/api/topom/diagnostics/trace/{xauth}', () => mockTrace(state)],
+            ['PUT', '/api/topom/diagnostics/trace/{xauth}', (p, body) => mockTrace(state,body)],
             ['GET', '/api/topom/diagnostics/latency/{xauth}', function () { return mockLatency(state); }],
             ['PUT', '/api/topom/diagnostics/latency/{xauth}', function (p, body) {
                 state.latency = Object.assign({start: Math.floor(Date.now() / 1000)}, body);

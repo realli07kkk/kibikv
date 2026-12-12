@@ -111,6 +111,10 @@ func (f *requestFacts) sourceIP() netip.Addr {
 	return f.ip
 }
 func (m *requestMatcher) matches(f *requestFacts) bool {
+	return m.match(f, nil)
+}
+
+func (m *requestMatcher) match(f *requestFacts, index *int) bool {
 	r := f.r
 	if m.Command != "" && m.Command != r.OpStr || m.DB != nil && *m.DB != r.Database ||
 		m.Access != "" && (m.Access == "read") != r.IsReadOnly() {
@@ -160,6 +164,9 @@ func (m *requestMatcher) matches(f *requestFacts) bool {
 					continue
 				}
 			}
+		}
+		if index != nil {
+			*index = i
 		}
 		return true
 	}

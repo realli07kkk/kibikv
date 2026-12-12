@@ -298,6 +298,7 @@ func (d *latencyRecorder) add(run *latencyRun, r SlowRequest) {
 
 // 样本脱离 Request 池存在。只保留静态命令名、拓扑地址和数字，绝不持有请求参数。
 type latencyTrace struct {
+	detail             *traceProbe
 	recorder           *latencyRecorder
 	run                *latencyRun
 	start, last, ready time.Time
@@ -409,9 +410,18 @@ func (p *latencyProbe) ready(r *Request, typ redis.RespType) {
 	}
 }
 
+func (t *latencyTrace) drop() {
+	if t.run != nil {
+		t.run.dropped.Add(1)
+	}
+	if t.detail != nil {
+		t.detail.drop()
+	}
+}
+
 func (t *latencyTrace) finish(now time.Time, failed bool) {
 	if t.ready.IsZero() {
-		t.run.dropped.Add(1)
+		t.drop()
 		return
 	}
 	event := t.event
@@ -422,7 +432,12 @@ func (t *latencyTrace) finish(now time.Time, failed bool) {
 	event.At = now.UnixMilli()
 	event.Write = now.Sub(t.ready).Microseconds()
 	event.Total = now.Sub(t.start).Microseconds()
-	t.recorder.add(t.run, event)
+	if t.run != nil {
+		t.recorder.add(t.run, event)
+	}
+	if t.detail != nil {
+		t.detail.finish(event, t.start)
+	}
 }
 
 // 经典模式在 Flush 后批量结算，Reactor 按 socket 已写出的字节数结算。
@@ -437,7 +452,7 @@ func (q *latencyPending) push(p *latencyProbe, pending int) {
 		return
 	}
 	if len(q.traces) >= latencyMaxPending {
-		p.trace.run.dropped.Add(1)
+		p.trace.drop()
 		return
 	}
 	p.trace.endOffset = q.bytes + uint64(pending)

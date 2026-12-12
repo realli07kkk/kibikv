@@ -54,6 +54,7 @@ type Router struct {
 
 	hotKeyCacheBroadcast *hotKeyCacheBroadcastReporter
 	clusterNodes         *clusterNodesProvider
+	trace                traceRecorder
 	traffic              trafficRecorder
 	latency              latencyRecorder
 	qpsLimiter           *QPSLimiter
@@ -118,6 +119,7 @@ func (s *Router) Close() {
 		return
 	}
 	s.closed = true
+	s.trace.clear()
 	s.hotKeyCache.closeRules()
 	if s.clusterNodes != nil {
 		s.clusterNodes.Close()

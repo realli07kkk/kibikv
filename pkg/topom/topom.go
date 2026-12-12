@@ -63,6 +63,7 @@ type Topom struct {
 		version   uint64
 	}
 	broadcast      broadcastQueue
+	trace          traceControl
 	traffic        trafficControl
 	serverLogMu    sync.Mutex
 	cacheRulesMu   sync.Mutex

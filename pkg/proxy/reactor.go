@@ -795,7 +795,7 @@ func (rt *reactor) closeClient(c *reactorClient, err error) {
 				r.traffic.run.dropped.Add(1)
 			}
 			if r.latency != nil {
-				r.latency.trace.run.dropped.Add(1)
+				r.latency.trace.drop()
 			}
 			if s.state == slotReady {
 				sess.incrOpFails(r, nil)
