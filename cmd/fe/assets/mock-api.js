@@ -2190,6 +2190,12 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                 state.latency = Object.assign({start: Math.floor(Date.now() / 1000)}, body);
                 return mockLatency(state);
             }],
+            ['POST', '/api/topom/access-preview/{xauth}', (p, body) => Object.fromEntries(state.proxies.map(x=>{
+                const rule=body.rules.find(r=>r.action!=='group' && (!r.targets?.length || r.targets.includes(x.token)));
+                const fallback=rule?.action==='whitelist' && !(rule.sources||[]).includes(body.ip);
+                const deny=fallback || rule?.action==='deny';
+                return [x.token,{allowed:rule?.mode!=='enforce' || !deny,rule:rule?.id,fallback,would_deny:rule?.mode==='observe' && deny}];
+            }))],
             ['GET', '/api/topom/policies/{xauth}/:kind', p => mockPolicy(state, p.kind)],
             ['PUT', '/api/topom/policies/{xauth}/:kind', (p, body) => mockPolicy(state, p.kind, body)],
             ['GET', '/api/topom/proxy/qps-limit/{xauth}', function () { return state.qps; }],

@@ -1,6 +1,16 @@
 'use strict';
 
 dashboard.constant('PolicySchemas', {
+    'access-control': {
+        title: 'IP 访问控制',
+        hint: '按真实 TCP 对端判断新连接。优先级高的规则优先。任一白名单生效后，同一模式未命中的来源默认拒绝。已有连接保持不变。',
+        network:true,
+        defaults:{action:'deny'},
+        fields:[['action','访问动作',[['deny','拒绝指定来源'],['allow','放行指定来源'],['whitelist','白名单'],['group','地址组模板']]],
+            ['sources','IP / CIDR 列表','list']],
+        describe:r=>({group:'地址组',allow:'放行',deny:'拒绝',whitelist:'白名单'}[r.action])+' · '+[...(r.sources || []),...(r.groups || [])].join('、'),
+        validate:r=>!r.sources?.length && !r.groups?.length?'请填写来源或选择已有地址组。':''
+    },
     'connection-limit': {
         title: 'IP 连接保护',
         hint: '每个 Proxy 按 TCP 对端 IP 独立计数，同一 NAT 后的客户端共享额度。已有连接计入上限，调低后只限制新连接。条件为空时对每个 IP 分别生效。',
@@ -41,14 +51,14 @@ dashboard.component('policyCenter', {
                 <form class="diag-stack" name="editor" ng-if="$ctrl.draft" ng-submit="editor.$valid && $ctrl.save()">
                     <div class="diag-controls">
                         <label class="form-label">规则 ID<input class="form-control" ng-model="$ctrl.draft.id" required pattern="[A-Za-z0-9_.:\\-]{1,96}" ng-disabled="$ctrl.editing"></label>
-                        <label class="form-label">优先级<input class="form-control" type="number" min="0" max="1000000" ng-model="$ctrl.draft.priority"></label>
-                        <label class="form-label">运行模式<select class="form-control" ng-model="$ctrl.draft.mode">
+                        <label ng-if="!$ctrl.isGroup()" class="form-label">优先级<input class="form-control" type="number" min="0" max="1000000" ng-model="$ctrl.draft.priority"></label>
+                        <label ng-if="!$ctrl.isGroup()" class="form-label">运行模式<select class="form-control" ng-model="$ctrl.draft.mode">
                             <option value="observe">仅观察</option><option value="enforce">执行</option></select></label>
-                        <label class="form-label">生效时间（本地）<input class="form-control" type="datetime-local" step="1" ng-model="$ctrl.start"></label>
-                        <label class="form-label">失效时间（可选）<input class="form-control" type="datetime-local" step="1" ng-model="$ctrl.end"></label>
-                        <button type="button" class="button button-secondary" ng-click="$ctrl.temporary()">限时 30 分钟</button>
+                        <label ng-if="!$ctrl.isGroup()" class="form-label">生效时间（本地）<input class="form-control" type="datetime-local" step="1" ng-model="$ctrl.start"></label>
+                        <label ng-if="!$ctrl.isGroup()" class="form-label">失效时间（可选）<input class="form-control" type="datetime-local" step="1" ng-model="$ctrl.end"></label>
+                        <button type="button" class="button button-secondary" ng-if="!$ctrl.isGroup()" ng-click="$ctrl.temporary()">限时 30 分钟</button>
                     </div>
-                    <div class="diag-controls">
+                    <div class="diag-controls" ng-if="!$ctrl.isGroup()">
                         <label class="form-label">下发范围<select class="form-control" ng-model="$ctrl.scope">
                             <option value="all">全部 Proxy（含新增）</option><option value="selected">指定节点灰度</option>
                         </select></label>
@@ -75,26 +85,45 @@ dashboard.component('policyCenter', {
                         <label class="form-label" ng-repeat="field in $ctrl.schema.fields">{{field[1]}}
                             <input ng-if="!field[2]" class="form-control" type="number" min="0" ng-model="$ctrl.draft[field[0]]">
                             <input ng-if="field[2]==='text'" class="form-control" ng-model="$ctrl.draft[field[0]]">
-                            <select ng-if="field[2] && field[2]!=='text'" class="form-control" ng-model="$ctrl.draft[field[0]]"
+                            <input ng-if="field[2]==='list'" class="form-control" ng-list placeholder="多项用英文逗号分隔" ng-model="$ctrl.draft[field[0]]">
+                            <select ng-if="field[2] && field[2]!=='text' && field[2]!=='list'" class="form-control" ng-model="$ctrl.draft[field[0]]"
                                 ng-options="v[0] as v[1] for v in field[2]"></select>
                         </label>
+                    </div>
+                    <div ng-if="$ctrl.schema.network">
+                        <p class="form-hint">用英文逗号分隔 IPv4、IPv6 或规范 CIDR。地址组模板可被多条规则引用，修改后所有引用同时生效。</p>
+                        <div class="diag-controls" ng-if="$ctrl.isGroup()">
+                            <button type="button" class="button button-secondary" ng-click="$ctrl.draft.sources=['127.0.0.0/8','::1']">填入本机回环</button>
+                            <button type="button" class="button button-secondary" ng-click="$ctrl.draft.sources=['10.0.0.0/8','172.16.0.0/12','192.168.0.0/16']">填入 IPv4 私网</button>
+                        </div>
+                        <div class="diag-controls" ng-if="!$ctrl.isGroup()">
+                            <label ng-repeat="g in $ctrl.groups"><input type="checkbox" ng-model="$ctrl.selectedGroups[g.id]"> 地址组 {{g.id}}</label>
+                            <label class="form-label">试算来源 IP<input class="form-control" ng-model="$ctrl.testIP" placeholder="192.0.2.1"></label>
+                            <button class="button button-secondary" type="button" ng-click="$ctrl.save(true)" ng-disabled="$ctrl.busy || editor.$invalid || !$ctrl.testIP">试算草稿</button>
+                        </div>
+                        <div ng-if="$ctrl.trial">
+                            <p class="form-hint">上次试算 · {{$ctrl.trial.ip}} · 包含当时草稿，按当前时间判断。修改后请重新试算。</p>
+                            <div ng-repeat="p in $ctrl.view.proxies">{{p.address}} · {{$ctrl.trial.data[p.token].allowed ? '执行放行' : '执行拒绝'}}
+                                {{$ctrl.trial.data[p.token].rule || '默认'}} {{$ctrl.trial.data[p.token].fallback ? '· 白名单外' : ''}}
+                                {{$ctrl.trial.data[p.token].would_deny ? '· 观察将拒绝' : ''}}</div>
+                        </div>
                     </div>
                     <div class="diag-controls">
                         <button class="button button-primary" type="submit" ng-disabled="editor.$invalid || $ctrl.busy">预览变更</button>
                         <button class="button button-secondary" type="button" ng-click="$ctrl.draft=null" ng-disabled="$ctrl.busy">取消编辑</button>
-                        <span class="form-hint">空条件匹配全部。时间留空时立即生效、长期有效。</span>
+                        <span class="form-hint" ng-if="!$ctrl.isGroup()">时间留空时立即生效、长期有效。</span>
                     </div>
                 </form>
                 <p class="form-hint" ng-if="$ctrl.view && !$ctrl.view.rules.length && !$ctrl.draft">尚无规则。建议先选单节点观察，确认命中范围后再执行。</p>
                 <div class="diag-scroll" ng-if="$ctrl.view.rules.length && !$ctrl.draft">
                     <table class="diag-table" aria-label="当前策略"><thead><tr><th>规则 / 优先级</th><th>模式</th><th>范围</th><th>条件与额度</th><th>有效期</th><th>操作</th></tr></thead>
                         <tbody><tr ng-repeat="r in $ctrl.view.rules track by r.id">
-                            <td>{{r.id}} · {{r.priority || 0}}</td><td>{{r.disabled ? '已停用' : r.mode==='enforce' ? '执行' : '仅观察'}}</td>
+                            <td>{{r.id}} · {{r.priority || 0}}</td><td>{{r.action==='group' ? '模板' : r.disabled ? '已停用' : r.mode==='enforce' ? '执行' : '仅观察'}}</td>
                             <td>{{r.targets.length ? r.targets.length + ' 个节点' : '全部节点'}}</td>
                             <td><details><summary>{{$ctrl.describe(r)}}</summary><pre>{{r | json}}</pre></details></td>
                             <td>{{$ctrl.date(r.starts_at) || '立即'}} 至 {{$ctrl.date(r.expires_at) || '长期'}}</td>
                             <td><button class="button button-secondary" ng-disabled="$ctrl.busy" ng-click="$ctrl.edit(r)">编辑</button>
-                                <button class="button button-secondary" ng-disabled="$ctrl.busy" ng-click="$ctrl.toggle(r)">{{r.disabled ? '启用' : '停用'}}</button>
+                                <button class="button button-secondary" ng-disabled="$ctrl.busy" ng-if="r.action!=='group'" ng-click="$ctrl.toggle(r)">{{r.disabled ? '启用' : '停用'}}</button>
                                 <button class="button button-secondary" ng-disabled="$ctrl.busy" ng-click="$ctrl.remove(r)">删除</button></td>
                         </tr></tbody>
                     </table>
@@ -134,7 +163,8 @@ dashboard.component('policyCenter', {
         c.kind = 'rate-limit';
         c.states = {ready: '已同步', behind: '版本落后', conflict: '版本冲突', unsupported: '旧版不支持'};
         c.date = v => v ? new Date(v * 1000).toLocaleString() : '';
-        c.describe = r => c.schema.fields.filter(f => r[f[0]]).map(f => f[1] + ' ' + r[f[0]]).join(' · ') || '查看详情';
+        c.isGroup = () => c.schema.network && c.draft?.action==='group';
+        c.describe = r => c.schema.describe ? c.schema.describe(r) : c.schema.fields.filter(f => r[f[0]]).map(f => f[1] + ' ' + r[f[0]]).join(' · ') || '查看详情';
         c.load = body => {
             const id = ++epoch;
             c.busy = true;
@@ -142,6 +172,7 @@ dashboard.component('policyCenter', {
             return Api.request(body ? 'PUT' : 'GET', c.product, '/api/topom/policies/{xauth}/' + c.kind, body).then(v => {
                 if (id !== epoch) return;
                 c.view = v;
+                c.groups = v.rules.filter(r=>r.action==='group');
                 c.ready = v.proxies.filter(p => p.status === 'ready').length;
                 c.draft = null;
             }).catch(err => { if (id === epoch) c.error = Api.errorMessage(err); })
@@ -156,6 +187,10 @@ dashboard.component('policyCenter', {
         c.edit = r => {
             c.error = '';
             c.editing = !!r;
+            c.trial = null;
+            c.testIP = '';
+            c.selectedGroups = Object.create(null);
+            (r?.groups || []).forEach(g=>{ c.selectedGroups[g]=true; });
             c.draft = angular.copy(r || {id: '', mode: 'observe', priority: 0, ...c.schema.defaults});
             if (c.schema.filter) c.draft.match = {access: '', key_type: 'exact', ...c.draft.match};
             c.targets = Object.fromEntries((c.draft.targets || []).map(t => [t, true]));
@@ -170,14 +205,14 @@ dashboard.component('policyCenter', {
             const body = angular.copy({...data, expected_revision: c.view.revision});
             c.busy = true;
             return Confirm.open({
-                title: action + '？', message: c.schema.title + ' · 当前版本 #' + c.view.revision + '。请核对适用范围与运行模式。',
+                title: action + '？', message: c.schema.title + ' · 当前版本 #' + c.view.revision + '。请核对适用范围与运行模式。' + (c.schema.network ? '启用执行白名单会拒绝未命中的新连接，修改模板将同时影响所有引用规则。' : ''),
                 details: preview || body.rules || '向所有节点重发已保存的版本，不更新额度。',
                 danger: true, confirmText: '确认发布'
             }).then(() => { if (id === epoch) return c.load(body); }, () => { if (id === epoch) c.busy = false; });
         };
         c.toggle = r => c.publish((r.disabled ? '启用 ' : '停用 ') + r.id, {rules: c.view.rules.map(x => x === r ? {...r, disabled: !r.disabled} : x)});
         c.remove = r => c.publish('删除 ' + r.id, {rules: c.view.rules.filter(x => x !== r)});
-        c.save = () => {
+        c.save = trial => {
             const clean = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null && v !== ''));
             const r = clean(c.draft);
             if (r.match) {
@@ -187,12 +222,26 @@ dashboard.component('policyCenter', {
             r.starts_at = c.start ? Math.floor(c.start.getTime() / 1000) : 0;
             r.expires_at = c.end ? Math.floor(c.end.getTime() / 1000) : 0;
             r.targets = c.scope === 'selected' ? Object.keys(c.targets).filter(k => c.targets[k]) : [];
-            if (c.scope === 'selected' && !r.targets.length) { c.error = '请至少选择一个节点。'; return; }
+            if (c.isGroup()) {
+                Object.assign(r,{mode:'observe',priority:0,targets:[],starts_at:0,expires_at:0});
+                delete r.groups;
+                delete r.disabled;
+            } else if (c.schema.network) r.groups=Object.keys(c.selectedGroups).filter(g=>c.selectedGroups[g]);
+            if (!c.isGroup() && c.scope === 'selected' && !r.targets.length) { c.error = '请至少选择一个节点。'; return; }
             if (r.expires_at && r.expires_at <= r.starts_at) { c.error = '失效时间必须晚于生效时间。'; return; }
             if (!c.editing && c.view.rules.some(x => x.id === r.id)) { c.error = '规则 ID 已存在。'; return; }
             c.error = c.schema.validate(r);
             if (c.error) return;
             const rules = c.editing ? c.view.rules.map(x => x.id === r.id ? r : x) : [...c.view.rules, r];
+            if (trial && c.schema.network) {
+                const id=epoch, ip=c.testIP;
+                c.busy=true;
+                c.trial=null;
+                return Api.request('POST',c.product,'/api/topom/access-preview/{xauth}',{ip,rules}).then(data=>{
+                    if (id===epoch) c.trial={ip,data};
+                }).catch(e=>{ if (id===epoch) c.error=Api.errorMessage(e); })
+                    .finally(()=>{ if (id===epoch) c.busy=false; });
+            }
             return c.publish('发布规则 ' + r.id, {rules}, [r]);
         };
     }]

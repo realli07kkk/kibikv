@@ -156,3 +156,23 @@ QPS 与输入字节使用独立令牌桶。默认桶容量为一秒额度，可�
 - 原全局 `proxy_max_clients` 先检查。在注册锁内对每个来源判断 `max_online`（并发连接数）和 `new_per_second`（建连速率）。两者至少设置一项。突发额度 `burst` 默认等于每秒速率。关闭连接只归还在线名额。启用前已有的连接计入在线数，调低额度不会断开已有连接。
 - 每种模式按优先级选择第一条匹配规则。执行模式超限时立即返回 `ERR proxy connection limit exceeded` 并断开，观察模式只记录 `would_reject`。每种模式最多记录 16384 个未恢复速率额度的规则与 IP 组合。满载时新来源按超限处理，计入 `saturated`。过期记录按建连请求回收。在线 IP 表的大小受实际在线连接数约束。
 - 本规则在 AUTH 前生效，不限制 Dashboard 的管理连接。先用单节点观察验证 NAT 影响，再启用执行模式。见 [连接策略](../pkg/proxy/connection_policy.go) 与 [注册表](../pkg/proxy/client_list.go)。
+
+## IP 访问控制与地址组
+
+在「安全与限流 → 治理策略 → IP 访问控制」创建地址组模板，再选择放行、拒绝或白名单。新策略默认仅观察。向 `/api/topom/policies/{xauth}/access-control` 发布或回滚的格式与多维限流相同。例如，以下规则在本机回环和示例网段外模拟拒绝连接，并排除网段内的一个地址。
+
+```json
+{
+  "expected_revision": 0,
+  "rules": [
+    {"id":"office","action":"group","sources":["127.0.0.1","::1","192.0.2.0/24"]},
+    {"id":"permit","action":"whitelist","mode":"observe","groups":["office"]},
+    {"id":"exception","action":"deny","mode":"observe","sources":["192.0.2.42"],"priority":10}
+  ]
+}
+```
+
+- `group` 只定义地址集，不产生准入动作。地址为单个 IP 或规范 IPv4、IPv6 CIDR。组支持多处复用，不可嵌套或单独定时。规则可同时引用多个地址组和直接地址，取并集。不能删除仍被引用的组。变更组和规则在同一版本下发。每项最多 256 个直接地址，每条规则最多 32 个组，全策略展开不超过 4096 个地址项。
+- 按优先级从高到低，同级按提交顺序。观察和执行各取第一条直接命中规则。allow 和 whitelist 命中放行，deny 命中拒绝。每种模式只要有生效中的 whitelist，未命中任何规则时默认拒绝，计入该模式优先级最高白名单的计数。只有 allow 规则时，未命中仍可访问。可在高优先级 deny 上设置 expires_at 做临时封禁，过期后回到下一条适用规则。
+- `POST /api/topom/access-preview/{xauth}` 传入 `{"ip":"192.0.2.42","rules":[...]}`，按当前时间和各节点 token 试算假设版本，返回 allowed、rule、fallback、would_deny 和 observe，不改动配置或计数。试算不代表实际下发成功。请先核对业务 NAT、负载均衡器和探活流量的真实 TCP 来源，再在单台 Proxy 观察和执行。旧版节点不会自动获得访问保护。
+- 在连接总数检查后、IP 连接预算和身份验证前判断。拒绝时回复 `ERR proxy access denied` 并断开。只影响新 TCP 会话，保留现有会话，不影响管理端口和 Unix socket。要清理已有连接请在会话页核实并单独终止。

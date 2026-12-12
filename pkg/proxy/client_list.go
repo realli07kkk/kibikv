@@ -40,6 +40,9 @@ func (r *clientSessionRegistry) register(s *Session, maxClients int) error {
 	}
 	if s.owner != nil && ip.IsValid() {
 		m := &s.owner.sessions
+		if m.access != nil && !m.access.decide(ip, time.Now().Unix(), "", true).Allowed {
+			return errAccessDenied
+		}
 		if m.limits != nil && !m.limits.allow(ip, m.online[ip], time.Now()) {
 			return errConnectionLimit
 		}

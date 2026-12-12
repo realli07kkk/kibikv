@@ -766,3 +766,34 @@ test('审计日志查询、按键筛选、导出和临时规则',async ({page})=
   await dialog.getByText('确认停止').click();
   await expect(p).toContainText('停止确认 1 / 1');
 });
+
+test('IP 访问控制地址组模板、草稿试算和临时白名单',async ({page})=>{
+  await page.goto(mock+'security');
+  await page.getByRole('tab',{name:'治理策略'}).click();
+  const p=page.locator('policy-center');
+  await p.getByLabel('策略类型').selectOption({label:'IP 访问控制'});
+  const dialog=page.getByRole('alertdialog');
+  await p.getByText('新增规则').click();
+  await p.getByLabel('规则 ID').fill('office');
+  await p.getByLabel('访问动作').selectOption({label:'地址组模板'});
+  await p.getByText('填入本机回环').click();
+  await p.getByText('预览变更').click();
+  await expect(dialog).toContainText('127.0.0.0/8');
+  await dialog.getByText('确认发布').click();
+  await p.getByText('新增规则').click();
+  await p.getByLabel('规则 ID').fill('local');
+  await p.getByLabel('访问动作').selectOption({label:'白名单'});
+  await p.getByText('预览变更').click();
+  await expect(p.getByRole('alert')).toContainText('请填写来源');
+  await p.getByLabel('地址组 office').check();
+  await p.getByLabel('运行模式').selectOption('enforce');
+  await p.getByText('限时 30 分钟').click();
+  await p.getByLabel('试算来源 IP').fill('192.0.2.2');
+  await p.getByText('试算草稿').click();
+  await expect(p).toContainText('执行拒绝');
+  await expect(p).toContainText('版本 #1');
+  await p.getByText('预览变更').click();
+  await expect(dialog).toContainText('拒绝未命中');
+  await dialog.getByText('确认发布').click();
+  await expect(p.getByRole('table',{name:'当前策略'})).toContainText('白名单 · office');
+});

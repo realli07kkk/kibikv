@@ -211,11 +211,17 @@ func (s *Topom) restorePolicies(c *proxy.ApiClient, token string) error {
 		}
 		if v, err := c.Policy(kind, &h.Policy); err != nil || v.Revision != h.Revision || v.Digest != h.Digest() {
 			// 仅当旧 Proxy 无需执行任何规则且本身不支持该类策略时才允许跳过。
-			var scopes []proxy.RuleScope
+			var scopes []struct {
+				proxy.RuleScope
+				Action string `json:"action"`
+			}
 			if json.Unmarshal(h.Rules, &scopes) != nil {
 				return fmt.Errorf("invalid %s policy", kind)
 			}
 			for _, scope := range scopes {
+				if kind == proxy.AccessPolicy && scope.Action == "group" {
+					continue
+				}
 				if !scope.Disabled && (scope.ExpiresAt == 0 || scope.ExpiresAt > time.Now().Unix()) &&
 					(len(scope.Targets) == 0 || slices.Contains(scope.Targets, token)) {
 					return fmt.Errorf("proxy %s did not confirm %s", token, kind)
@@ -241,4 +247,35 @@ func repairPolicies(c *proxy.ApiClient, token string, book policyBook, st *proxy
 			}
 		}
 	}
+}
+
+type accessPreviewRequest struct {
+	IP    string          `json:"ip"`
+	Rules json.RawMessage `json:"rules"`
+}
+
+func (s *apiServer) AccessPreview(w http.ResponseWriter, r *http.Request) {
+	if err := s.verifyXAuth(r); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	var req accessPreviewRequest
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2*models.MaxPolicyBytes))
+	if err != nil || httpx.DecodeStrictJSON(b, &req) != nil || len(req.Rules) > models.MaxPolicyBytes {
+		s.writeError(w, fmt.Errorf("invalid access preview"))
+		return
+	}
+	snap, err := s.topom.readTopoSnapshot()
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	tokens := slices.Sorted(maps.Keys(snap.proxy))
+	out, err := proxy.PreviewAccess(req.Rules, req.IP, tokens, time.Now().Unix())
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	s.writeJSON(w, out)
 }
