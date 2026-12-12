@@ -26,7 +26,7 @@ import urllib.request
 from pathlib import Path
 
 TRUNCATE_LIMIT = 4000
-VALKEY_VERSION = "9.2.1"
+VALKEY_VERSION = "9.2.2"
 GATE_ARTIFACTS = ("bin/codis-server", "bin/valkey-cli", "bin/valkey-benchmark", "config/valkey.conf")
 
 

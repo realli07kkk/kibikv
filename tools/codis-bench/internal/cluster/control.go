@@ -428,8 +428,8 @@ func StartMirrorTarget(binDir, workdir string) (*MirrorTarget, error) {
 	if err != nil {
 		return nil, fmt.Errorf("check codis-server at %s: %w", serverBin, err)
 	}
-	if fields := strings.Fields(string(version)); len(fields) < 3 || fields[0] != "Valkey" || fields[1] != "server" || fields[2] != "v=9.2.1" {
-		return nil, fmt.Errorf("expected Valkey 9.2.1 at %s", serverBin)
+	if fields := strings.Fields(string(version)); len(fields) < 3 || fields[0] != "Valkey" || fields[1] != "server" || fields[2] != "v=9.2.2" {
+		return nil, fmt.Errorf("expected Valkey 9.2.2 at %s", serverBin)
 	}
 	port, err := freePort()
 	if err != nil {

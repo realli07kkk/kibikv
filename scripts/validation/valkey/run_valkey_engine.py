@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real-machine functional acceptance checks for the Valkey 9.2.1 codis-server engine (A0-A8).
+"""Real-machine functional acceptance checks for the Valkey 9.2.2 codis-server engine (A0-A8).
 
 Run these checks on Linux real machines using the official ``redis`` Python SDK
 (``pip3 install -r scripts/validation/requirements.txt``).
@@ -52,7 +52,7 @@ except ImportError:
 SCRIPT = "scripts/validation/valkey/run_valkey_engine.py"
 FEATURE = "valkey9-codis-server"
 SCOPE = (
-    "Valkey 9.2.1 codis-server engine acceptance A0-A8 (functional & integration, "
+    "Valkey 9.2.2 codis-server engine acceptance A0-A8 (functional & integration, "
     "excluding performance benchmarks and long soak tests)"
 )
 INSTALL_HINT = (
@@ -1683,7 +1683,7 @@ ALL_CASES = (
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        description="Run Valkey 9.2.1 codis-server engine acceptance checks (A0-A8) and write Evidence JSON."
+        description="Run Valkey 9.2.2 codis-server engine acceptance checks (A0-A8) and write Evidence JSON."
     )
     parser.add_argument("--repo", help="repository root (default: auto-detected)")
     parser.add_argument(

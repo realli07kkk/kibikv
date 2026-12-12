@@ -4,6 +4,8 @@
 
 新建或复用真机前，按[真机验证部署契约](deployment_contract_zh.md)选择单机或三机，核对主机角色、端口和部署验收项。
 
+> 2026-12-12 工作树已合入 Valkey 9.2.2。下方 9.2.1 的验证结果保留原版本口径，9.2.2 尚未在 Linux 真机验收。
+
 ## 口径
 
 - **真机**指 Linux 真实部署环境（云 ECS 或等价的物理机/虚拟机），不是 macOS 本机。macOS 上的单测、`make gotest`、`scripts/valkey9_local_validation.py` e2e、Playwright headless 都只算本地回归，不计入真机验证。

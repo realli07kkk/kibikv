@@ -82,14 +82,14 @@ Codis 的目标是让业务像用单机 Redis 一样使用可扩缩容的 Redis 
 | --- | --- | --- |
 | RDB Analysis | dashboard 进程内异步分析 RDB，输出进度、summary、big/hot keys、prefix 与 flamegraph | 只分析已有 RDB 文件；不是在线 keyspace 订阅，不替代 `INFO`/stats，不自动生成 RDB；结果可能含 key 名，只经 dashboard `xauth` API 暴露，dashboard 重启后任务消失；只保留摘要与 top N |
 | Remote fetch | dashboard 从当前 product 内 codis-server 的固定 export 拉取已有 `dbfilename` 文件后建分析任务，export auth 取自 dashboard 本地持久化配置 | 只接受当前 product model 中精确匹配的 `server_addr`，不接受任意 URL、path、query 或跨 product server；不支持远端主动上传、tus、Range、断点续传或从 replication stream 抓 RDB |
-| RDB HTTP export | codis-server（Valkey 9.2.1）默认关闭；复用监听端口，只接受 `GET /codis/rdb/latest` 与 `X-Codis-RDB-Auth`，只导出 `VALKEY081` 文件头的最新 RDB | 只导出本机当前 `dbfilename` 的已有 RDB，不触发 `SAVE`/`BGSAVE`（需要新快照时由调用方先 `BGSAVE`）、不扫描其他 RDB；不支持客户端指定路径、Range、压缩、加密或独立端口；不替代网络隔离、TLS 与外层访问控制；`codis-rdb-export-enabled` 与 `codis-rdb-export-auth` 需重启生效 |
+| RDB HTTP export | codis-server（Valkey 9.2.2）默认关闭；复用监听端口，只接受 `GET /codis/rdb/latest` 与 `X-Codis-RDB-Auth`，只导出 `VALKEY081` 文件头的最新 RDB | 只导出本机当前 `dbfilename` 的已有 RDB，不触发 `SAVE`/`BGSAVE`（需要新快照时由调用方先 `BGSAVE`）、不扫描其他 RDB；不支持客户端指定路径、Range、压缩、加密或独立端口；不替代网络隔离、TLS 与外层访问控制；`codis-rdb-export-enabled` 与 `codis-rdb-export-auth` 需重启生效 |
 | 导出限速 | `codis-rdb-export-rate-limit` 可运行期调整，0 表示不限速 | 只限制成功响应 body 的写出，多个 export 连接共享同一预算，不承诺 per-client fairness 或并发连接上限；不影响普通 Redis 命令执行线程模型，也不限制普通 reply |
 
 ## PITR 与高可用
 
 | 能力 | 支持 | 明确不支持或限制 |
 | --- | --- | --- |
-| PITR / 数据闪回 | 默认关闭；对当前 product 内单台 codis-server（Valkey 9.2.1）做 AOF 时间点截断恢复，复用 `aof-timestamp-enabled` 与 `valkey-check-aof --truncate-to-timestamp`，不修改 Valkey C 源码 | 不做跨 group 全局一致性恢复、不做指定 key 子集恢复；不自动开启 AOF 或 `aof-timestamp-enabled`；不做 AOF 保留策略、轮转、备份管理或跨机文件操作；不编排 proxy 只读切换；不在业务协议路径暴露命令；job 不进 coordinator；精度为秒级 |
+| PITR / 数据闪回 | 默认关闭；对当前 product 内单台 codis-server（Valkey 9.2.2）做 AOF 时间点截断恢复，复用 `aof-timestamp-enabled` 与 `valkey-check-aof --truncate-to-timestamp`，不修改 Valkey C 源码 | 不做跨 group 全局一致性恢复、不做指定 key 子集恢复；不自动开启 AOF 或 `aof-timestamp-enabled`；不做 AOF 保留策略、轮转、备份管理或跨机文件操作；不编排 proxy 只读切换；不在业务协议路径暴露命令；job 不进 coordinator；精度为秒级 |
 | PITR 运行前提 | Dashboard 与主库同机、共享 PID 命名空间，AOF 目录可读写。外部进程管理器负责拉起主库 | 配有 Sentinel、存在冲突操作或无法证明停机时拒绝执行。维护状态持续到显式 Remove，见 [恢复流程](pitr_flashback_zh.md) |
 | HA | `codis-ha` 定向复探，按正确上游、断链时间和同一复制历史中的偏移量选择候选。已启用 Sentinel 时由 Sentinel 负责选举 | 不自动移除 Proxy、副本或关闭故障实例。异步复制仍可能丢失尚未复制的写入，需要外部隔离旧主并核对数据 |
 
@@ -97,7 +97,7 @@ Codis 的目标是让业务像用单机 Redis 一样使用可扩缩容的 Redis 
 
 | 能力 | 支持 | 明确不支持或限制 |
 | --- | --- | --- |
-| 默认构建 | `make` / `make build-all` 产出当前机器可运行的根 `bin/` 产物；`codis-server` 只内嵌 Valkey 9.2.1 并启用 `codis-enabled yes` | 不承诺 Linux 性能基线、fork/RDB、复制、部署包装与最终生产切换结论；不承诺跨大版本 RDB/AOF 兼容；Codis 模式不支持 forkless BGSAVE |
+| 默认构建 | `make` / `make build-all` 产出当前机器可运行的根 `bin/` 产物；`codis-server` 只内嵌 Valkey 9.2.2 并启用 `codis-enabled yes` | 不承诺 Linux 性能基线、fork/RDB、复制、部署包装与最终生产切换结论；不承诺跨大版本 RDB/AOF 兼容；Codis 模式不支持 forkless BGSAVE |
 | 平台矩阵 | 发布入口按 `darwin/arm64`、`linux/amd64`、`linux/arm64` 等目标生成独立目录，每个目录是一个平台的完整产物集合 | 不保证在任意 host 上交叉构建任意 target，完整产物仍依赖目标平台环境或配置好的 C/cgo toolchain；不是纯 Go cross build，proxy 与 Codis Server 仍含 C/cgo 边界 |
 | 构建边界 | 构建前检查目标平台与必要工具链，条件不满足直接报错 | 不改变运行期协议、proxy 路由、dashboard 行为或 Valkey 数据格式；不负责 CI 发布流水线、release 包上传或生产部署编排 |
 
@@ -105,8 +105,8 @@ Codis 的目标是让业务像用单机 Redis 一样使用可扩缩容的 Redis 
 
 | 项 | 现状 |
 | --- | --- |
-| 引擎 | Valkey 9.2.1（`extern/valkey-9.2.1/`）：`server_name=valkey`、`valkey_version=9.2.1`，`redis_version` 恒为兼容标识 7.2.4，RDB 文件头 `VALKEY081` |
-| 验证状态 | **2026-12-04 已在 ENV-03 完成 Linux 真机 A0–A8 功能与集成验证**（详见 [valkey9_codis_server_zh.md](validation/valkey9_codis_server_zh.md) 与 [真机验证索引](validation/README.md)）；A6 30 分钟长稳压测与性能基线按要求延后 |
+| 引擎 | Valkey 9.2.2（`extern/valkey-9.2.1/`）：`server_name=valkey`、`valkey_version=9.2.2`，`redis_version` 恒为兼容标识 7.2.4，RDB 文件头 `VALKEY081` |
+| 验证状态 | 9.2.2 待复验。9.2.1 **2026-12-04 已在 ENV-03 完成 Linux 真机 A0–A8 功能与集成验证**（详见 [valkey9_codis_server_zh.md](validation/valkey9_codis_server_zh.md) 与 [真机验证索引](validation/README.md)）；A6 30 分钟长稳压测与性能基线按要求延后 |
 | 已知缺口 | 异步迁移的 RedisShake 侧 sentinel / cluster 读取器、`PreferReplica` 与 diskless EOF 帧未验证；14 条 Valkey 命令在 proxy 两条迁移路径（`ForwardSync` / `ForwardSemiAsync`）下的断言待补；Codis 模式不支持 forkless BGSAVE；Path Hash 的字段级 RDB 分析推迟到 P4 |
 | 旧引擎 | 内嵌 Redis 8 已停用，仓库已移除对应的源码、构建目标、配置和验证入口。离线 RDB 解析与外部数据迁移能力独立保留。 |
 
@@ -119,7 +119,7 @@ Codis 的目标是让业务像用单机 Redis 一样使用可扩缩容的 Redis 
 - [proxy_hot_key_cache_zh.md](proxy_hot_key_cache_zh.md)、[proxy_qps_rate_limit_zh.md](proxy_qps_rate_limit_zh.md)、[proxy_session_auth_bruteforce_zh.md](proxy_session_auth_bruteforce_zh.md)：proxy 缓存、限流与防暴破配置。
 - [proxy_mirror_zh.md](proxy_mirror_zh.md)：命令镜像（Mirror）的配置、观测与运维须知；设计稿见 [proxy_mirror_design_zh.md](proxy_mirror_design_zh.md)。
 - [rdb_analysis_zh.md](rdb_analysis_zh.md)：RDB Analysis 使用方式与边界。
-- [valkey_codis_server_zh.md](valkey_codis_server_zh.md)：当前引擎（Valkey 9.2.1 Codis Server）的配置面、slot 模型与迁移命令。
+- [valkey_codis_server_zh.md](valkey_codis_server_zh.md)：当前引擎（Valkey 9.2.2 Codis Server）的配置面、slot 模型与迁移命令。
 - [redis8_codis_server_zh.md](redis8_codis_server_zh.md) 保留已停用的内嵌 Redis 8 扩展记录。
 - [build_and_release_zh.md](build_and_release_zh.md)：构建、平台矩阵与发布产物。
 - [etcd_3_7_release_notes_zh.md](etcd_3_7_release_notes_zh.md)：新线首个采用 etcd 3.7 的版本说明（版本分界、不兼容变更、未适配项）。

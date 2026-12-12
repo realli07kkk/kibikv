@@ -549,7 +549,7 @@ def build_gate_definitions():
         {
             "name": "default-build",
             "command": "make build-all",
-            "expected": "bin/codis-server is Valkey 9.2.1 and Go binaries are rebuilt",
+            "expected": "bin/codis-server is Valkey 9.2.2 and Go binaries are rebuilt",
             "failure_owner": "packaging/build",
             "local_execution": "documented_only",
             "evidence": "runner metadata plus local shell log when executed manually",
@@ -576,7 +576,7 @@ def build_gate_definitions():
 def main():
     global ETCD_BINARY
     parser = argparse.ArgumentParser(
-        description="Run local semi-async and sync Codis migration checks on Valkey 9.2.1."
+        description="Run local semi-async and sync Codis migration checks on Valkey 9.2.2."
     )
     parser.add_argument("--repo", default=str(repo_root_from_script()), help="repository root")
     parser.add_argument("--output", help="write JSON evidence to this path")
@@ -612,8 +612,8 @@ def main():
         require_binaries(repo, bin_dir)
         evidence["versions"] = collect_versions(repo, bin_dir)
         server = evidence["versions"]["codis_server"]
-        if server.get("returncode") != 0 or server.get("stdout", "").split()[:3] != ["Valkey", "server", "v=9.2.1"]:
-            raise ValidationError("expected Valkey 9.2.1, run make codis-server")
+        if server.get("returncode") != 0 or server.get("stdout", "").split()[:3] != ["Valkey", "server", "v=9.2.2"]:
+            raise ValidationError("expected Valkey 9.2.2, run make codis-server")
 
         for method in ("semi-async", "sync"):
             scenario = run_e2e_scenario(repo, bin_dir, work_root, method, args.keep_temp)

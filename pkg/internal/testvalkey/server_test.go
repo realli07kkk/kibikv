@@ -18,13 +18,13 @@ func TestServerSelection(t *testing.T) {
 		}
 	}
 	// 同名旧产物、不同版本、缺失的指定路径都不能回退到 PATH。
-	for _, version := range []string{"Other server v=9.2.1", "Valkey server v=9.2.10", "unexpected"} {
+	for _, version := range []string{"Other server v=9.2.2", "Valkey server v=9.2.1", "Valkey server v=9.2.20", "unexpected"} {
 		write(bin, "echo '"+version+"'")
 		if _, err := resolveServer(bin); err == nil {
 			t.Fatalf("接受了不匹配的版本 %q", version)
 		}
 	}
-	write(bin, "test \"$1\" = --version || exit 1\necho 'Valkey server v=9.2.1 sha=test'")
+	write(bin, "test \"$1\" = --version || exit 1\necho 'Valkey server v=9.2.2 sha=test'")
 	if _, err := resolveServer(filepath.Join(dir, "missing", "codis-server")); err == nil {
 		t.Fatal("指定路径缺失时使用了其他路径")
 	}

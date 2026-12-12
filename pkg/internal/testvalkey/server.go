@@ -55,8 +55,8 @@ func resolveServer(path string) (string, error) {
 		return "", err
 	}
 	fields := strings.Fields(string(out))
-	if len(fields) < 3 || fields[0] != "Valkey" || fields[1] != "server" || fields[2] != "v=9.2.1" {
-		return "", fmt.Errorf("需要 Valkey 9.2.1，请用当前源码重新构建 codis-server")
+	if len(fields) < 3 || fields[0] != "Valkey" || fields[1] != "server" || fields[2] != "v=9.2.2" {
+		return "", fmt.Errorf("需要 Valkey 9.2.2，请用当前源码重新构建 codis-server")
 	}
 	return bin, nil
 }

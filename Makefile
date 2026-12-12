@@ -19,7 +19,7 @@ define copy-fe-assets
 endef
 
 VERSION_LDFLAGS = -ldflags "$$(cat bin/version.ldflags)"
-# Valkey 9.2.1 is the only engine built into codis-server (doc/valkey9_codis_server_contract_zh.md).
+# Valkey 9.2.2 is the only engine built into codis-server (doc/valkey9_codis_server_contract_zh.md).
 VALKEY9_DIR ?= extern/valkey-9.2.1
 TARGET_PLATFORMS ?= darwin/arm64 linux/amd64 linux/arm64
 HOST_OS := $(shell go env GOHOSTOS)
@@ -294,7 +294,7 @@ codis-server: check-server-toolchain
 	@cp -f $(VALKEY9_DIR)/src/valkey-check-aof bin/
 	@cp -f $(VALKEY9_DIR)/src/valkey-check-rdb bin/
 	@$(MAKE) --no-print-directory server-configs
-	@bin/codis-server --version | grep -q 'v=9\.2\.1' || { echo "ERROR: bin/codis-server is not Valkey 9.2.1:"; bin/codis-server --version; exit 1; }
+	@bin/codis-server --version | grep -q '^Valkey server v=9\.2\.2 ' || { echo "ERROR: bin/codis-server is not Valkey 9.2.2:"; bin/codis-server --version; exit 1; }
 
 clean-gotest:
 	@rm -rf ./pkg/topom/gotest.tmp

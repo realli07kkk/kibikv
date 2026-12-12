@@ -2,7 +2,7 @@
 """Real-machine functional validation for Proxy Command Mirror (phase 1).
 
 Drives ``proxy.toml`` static mirror configuration against a running validation
-cluster plus a disposable standalone Valkey 9.2.1 mirror target, using the
+cluster plus a disposable standalone Valkey 9.2.2 mirror target, using the
 official ``redis`` Python SDK (``pip3 install -r scripts/validation/requirements.txt``).
 
 Scope: correctness, filtering/trigger semantics, fault isolation & recovery,
@@ -205,7 +205,7 @@ def put_acl(cluster, body):
 
 
 class MirrorTarget(object):
-    """Disposable standalone Valkey 9.2.1 (codis-enabled no) acting as mirror target."""
+    """Disposable standalone Valkey 9.2.2 (codis-enabled no) acting as mirror target."""
 
     def __init__(self, bin_dir, workdir, name, *, password=None, port=None):
         self.bin_path = Path(bin_dir) / "codis-server"

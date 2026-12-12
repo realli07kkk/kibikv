@@ -1,25 +1,25 @@
-# Codis Server（内嵌 Valkey 9.2.1）
+# Codis Server（内嵌 Valkey 9.2.2）
 
-`make codis-server` 现在构建 **Valkey 9.2.1 + Codis 补丁** 的 `bin/codis-server`，它是 Codis 的后端 slot server：配置 `codis-enabled yes` 后进程进入 Codis 1024 slot 模式。本文是该引擎的行为与运维文档，描述配置面、slot 模型、tag 索引、25 条 `SLOTS*` 命令、同步/异步迁移、ACL、RDB HTTP 导出、线程约束、与 Redis 8 版本的差异以及运维提示。
+`make codis-server` 现在构建 **Valkey 9.2.2 + Codis 补丁** 的 `bin/codis-server`，它是 Codis 的后端 slot server：配置 `codis-enabled yes` 后进程进入 Codis 1024 slot 模式。本文是该引擎的行为与运维文档，描述配置面、slot 模型、tag 索引、25 条 `SLOTS*` 命令、同步/异步迁移、ACL、RDB HTTP 导出、线程约束、与 Redis 8 版本的差异以及运维提示。
 
 来源：决策与不变量见 [Valkey 9.2 实施契约](valkey9_codis_server_contract_zh.md)（D1–D15、§4、§7、附录 A/B），实际落地与偏差见 [实施记录](valkey9_implementation_record_zh.md)。Redis 8 内嵌引擎已停用，原有实现见[历史文档](redis8_codis_server_zh.md)。
 
-验证状态：**2026-12-04 已在 ENV-03 完成 Linux 真机 A0–A8 功能与集成验证**（A6 30 分钟长稳与性能基线延后，见[真机验证记录](validation/valkey9_codis_server_zh.md)与[真机验证索引](validation/README.md)）。macOS 上的构建、Tcl 级与 e2e 冒烟只作预检，不计入真机结论。
+9.2.2 尚待 Linux 真机复验。9.2.1 验证状态：**2026-12-04 已在 ENV-03 完成 Linux 真机 A0–A8 功能与集成验证**（A6 30 分钟长稳与性能基线延后，见[真机验证记录](validation/valkey9_codis_server_zh.md)与[真机验证索引](validation/README.md)）。macOS 上的构建、Tcl 级与 e2e 冒烟只作预检，不计入真机结论。
 
 ## 概览
 
 | 项 | 值 |
 |---|---|
-| 内核 | Valkey tag `9.2.1` / `d1a551720f5feb1a2ff5b9a7b5e22520ae77eeef` |
-| 源码 | `extern/valkey-9.2.1/`（`git archive 9.2.1` 导出，git-tracked，Codis 补丁直接改在树内） |
+| 内核 | Valkey tag `9.2.2` / `c949477343c6fcdd984530d905f8b73f35951da8` |
+| 源码 | `extern/valkey-9.2.1/`（保留原导入路径，已合入 9.2.1 → 9.2.2 全部上游增量，git-tracked，Codis 补丁直接改在树内） |
 | 二进制 | `bin/codis-server`（上游 `valkey-server`），helper 为 `bin/valkey-cli`、`valkey-benchmark`、`valkey-sentinel`、`valkey-check-aof`、`valkey-check-rdb` |
 | 随包配置 | `config/valkey.conf`（由 `extern/valkey-9.2.1/valkey.conf` 注入 `codis-enabled yes` 与两个空迁移认证项生成）、`config/sentinel.conf`（由上游 `sentinel.conf` 生成） |
-| 引擎标识 | `INFO server` 的 `server_name:valkey`、`valkey_version:9.2.1`（`src/server.c:6558-6560`） |
+| 引擎标识 | `INFO server` 的 `server_name:valkey`、`valkey_version:9.2.2`（`src/server.c:6558-6560`） |
 | `redis_version` | 恒为 `7.2.4`（`src/version.h` 的兼容标识，永不超 7.2.x），**不能**当引擎版本使用 |
 | RDB | 版本 81、魔数 `VALKEY`（`src/rdb.h`）；文件头 9 字节 `VALKEY081`；DUMP/RESTORE payload 版本 81 |
 | 许可证 | `extern/valkey-9.2.1/COPYING`（BSD-3）与 `LICENSES/` 原样保留；Codis 自身 MIT |
 
-- 单引擎：`make codis-server` 只产出 Valkey 9.2.1 内核，不与 Redis 8 双跑。Redis 8.6.3 写 v13 / `REDIS0013`，Valkey 9.2 写 v81 / `VALKEY081`，DUMP payload 版本也互不相同，因此**跨引擎 slot 迁移、互为主从、RDB 互读均不可行**（契约 §1.2）。
+- 单引擎：`make codis-server` 只产出 Valkey 9.2.2 内核，不与 Redis 8 双跑。Redis 8.6.3 写 v13 / `REDIS0013`，Valkey 9.2 写 v81 / `VALKEY081`，DUMP payload 版本也互不相同，因此**跨引擎 slot 迁移、互为主从、RDB 互读均不可行**（契约 §1.2）。
 - 准入：dashboard 的 `GroupAddServer` 同时校验 `server_name == valkey` 与 `SLOTSINFO` 能力，裸 Valkey 与旧 Redis 8 codis-server 都会被拒绝；slot 迁移发起前再校验一次（D12）。
 - 行为契约不变：命令名、arity、flags、返回数组格式、1024 slot 模型、tag 索引语义、RDB 导出入口、线程约束保持 [附录 A](valkey9_codis_server_contract_zh.md#附录-a行为契约不变量切换后不得改变) 的不变量；变的是承载它们的 Valkey API（例如 `redisDb` → `serverDb`、`robj` 内嵌 key/expire、`ConnectionType` 出站连接）。
 
@@ -232,7 +232,7 @@ Dashboard 侧配置键（`rdb_analysis_remote_fetch_enabled` / `_auth` / `_timeo
 
 以下差异来自[实施记录](valkey9_implementation_record_zh.md)的"偏差"与批次说明；行为契约不变，变的是错误文案、实现载体和 Valkey 特有的数据类型。
 
-| 项 | Redis 8 基线 | Valkey 9.2.1 |
+| 项 | Redis 8 基线 | Valkey 9.2.2 |
 |---|---|---|
 | `SLOTSCHECK` 分区违例文案 | `codis slot keyspace mismatch: …` | `codis tag index check failed: …`（复用 `codisTagIndexAssert()`；Go 侧不解析该文案，`+OK` 与 `codis mode is disabled` 一致） |
 | 目标拒连错误 | 直接给出连接错误 | `-IOERR error or timeout writing to target` / `reading from target`（`connBlockingConnect` 在首次写时才报错，与上游 `MIGRATE` 一致） |
@@ -261,7 +261,7 @@ Dashboard 侧配置键（`rdb_analysis_remote_fetch_enabled` / `_auth` / `_timeo
 - 可选运维能力（`repl-compression`、priority clients、服务端热 key、`maxmemory-scripts`、`extended-redis-compatibility`）默认关闭、随包不开启；开启前需评估资源与兼容性代价。
 - 迁移认证建议配置命名用户（`codis-migration-auth-user` / `-pass`），否则所有迁移连接共用 `requirepass`。
 - RDB 导出默认关闭；开启后必须设置 auth，并依赖网络隔离、TLS 或外层访问控制，限速只是进程级 body 预算。
-- 验证状态：**2026-12-04 已在 ENV-03 完成 Linux 真机 A0–A8 功能与集成验证**（见 [validation/valkey9_codis_server_zh.md](validation/valkey9_codis_server_zh.md) 与[真机验证索引](validation/README.md)）；A6 30 分钟长稳压测与性能基线按要求延后。
+- 9.2.2 尚待 Linux 真机复验。9.2.1 验证状态：**2026-12-04 已在 ENV-03 完成 Linux 真机 A0–A8 功能与集成验证**（见 [validation/valkey9_codis_server_zh.md](validation/valkey9_codis_server_zh.md) 与[真机验证索引](validation/README.md)）；A6 30 分钟长稳压测与性能基线按要求延后。
 
 ## 已知限制
 

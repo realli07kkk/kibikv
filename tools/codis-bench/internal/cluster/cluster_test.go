@@ -60,11 +60,11 @@ func TestLoadClusterAndTOMLRewrite(t *testing.T) {
 
 func TestMirrorTargetRejectsStaleBinary(t *testing.T) {
 	dir := t.TempDir()
-	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'Other server v=9.2.1'; fi\n"
+	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'Other server v=9.2.2'; fi\n"
 	if err := os.WriteFile(filepath.Join(dir, "codis-server"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := StartMirrorTarget(dir, dir); err == nil || !strings.Contains(err.Error(), "Valkey 9.2.1") {
+	if _, err := StartMirrorTarget(dir, dir); err == nil || !strings.Contains(err.Error(), "Valkey 9.2.2") {
 		t.Fatalf("旧引擎未被预检拒绝: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "mirror-target")); !os.IsNotExist(err) {

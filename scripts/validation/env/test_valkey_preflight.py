@@ -13,15 +13,26 @@ from setup_cluster import vlib
 
 
 class ServerPreflightTest(unittest.TestCase):
+    def test_pinned_release_matches_embedded_source(self):
+        repo = vlib.find_repo()
+        header = repo / "extern/valkey-9.2.1/src/version.h"
+        self.assertIn('#define VALKEY_VERSION "{}"'.format(vlib.VALKEY_VERSION),
+                      header.read_text().splitlines())
+        for script in ("admin/codis-server-admin.sh",
+                       "ansible/roles/codis-server/templates/codis-server-admin.sh"):
+            with self.subTest(script=script):
+                self.assertIn('"Valkey server v={} "*'.format(vlib.VALKEY_VERSION),
+                              (repo / script).read_text())
+
     def test_stale_binary_is_not_started(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "codis-server"
             proc = vlib.ManagedProcess("server", [path, "server.conf"], d, Path(d) / "output")
-            with patch.object(vlib, "run", return_value={"stdout": "Other server v=9.2.1"}), \
+            with patch.object(vlib, "run", return_value={"stdout": "Other server v=9.2.2"}), \
                     patch.object(vlib.subprocess, "Popen") as start, self.assertRaises(vlib.ValidationError):
                 proc.start()
             start.assert_not_called()
-            with patch.object(vlib, "run", return_value={"stdout": "Valkey server v=9.2.1 sha=test"}):
+            with patch.object(vlib, "run", return_value={"stdout": "Valkey server v=9.2.2 sha=test"}):
                 self.assertEqual(vlib.require_valkey_server(path), path.resolve())
 
     def test_restart_hook_checks_server_first(self):
@@ -30,8 +41,9 @@ class ServerPreflightTest(unittest.TestCase):
             binary = root / "bin" / "codis-server"
             binary.parent.mkdir()
             hook = setup_cluster.write_pitr_restart_script(root / "restart.sh", root, [])
-            for version, expected in (("Other server v=9.2.1 sha=test", 1),
-                                      ("Valkey server v=9.2.1 sha=test", 0)):
+            for version, expected in (("Other server v=9.2.2 sha=test", 1),
+                                      ("Valkey server v=9.2.1 sha=test", 1),
+                                      ("Valkey server v=9.2.2 sha=test", 0)):
                 binary.write_text("#!/bin/sh\necho '{}'\n".format(version))
                 binary.chmod(0o700)
                 result = subprocess.run(["sh", hook], capture_output=True, timeout=5)
