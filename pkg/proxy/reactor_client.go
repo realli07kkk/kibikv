@@ -532,6 +532,16 @@ func (rt *reactor) execSlow(c *reactorClient, r *Request, idx int, opstr string,
 	// Close already closed. When it cannot accept the job, the request never
 	// touched the session's routing state, so it is safe to answer it here
 	// and close the client instead of leaking it.
+	if rt.config.BlockingCommandsEnabled && mayWait(opstr, r.Multi) {
+		c.waiting = rt.engine.slow.submitWaiting(job, rt.config.DedicatedMaxConnections)
+		if !c.waiting {
+			c.slowInFlight = false
+			r.OpStr, r.OpFlag = opstr, flag
+			r.Resp = redis.NewErrorf("BUSY dedicated connection limit reached")
+			rt.completeLocal(c, r, idx)
+		}
+		return
+	}
 	if !rt.engine.slow.submit(job) {
 		c.slowInFlight = false
 		rt.finishLocalError(c, r, idx, errReactorSlowUnavailable)
@@ -560,6 +570,10 @@ func (rt *reactor) onSlowDone(res *slowResult) {
 			releaseRequest(res.req)
 		}
 		return
+	}
+	if c.waiting {
+		c.waiting = false
+		c.lastRead = rt.now
 	}
 	if res.quit {
 		c.closing = true

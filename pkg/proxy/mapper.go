@@ -73,9 +73,6 @@ func init() {
 		{"BITFIELD", FlagWrite},
 		{"BITOP", FlagWrite | FlagNotAllow},
 		{"BITPOS", 0},
-		{"BLPOP", FlagWrite | FlagNotAllow},
-		{"BRPOP", FlagWrite | FlagNotAllow},
-		{"BRPOPLPUSH", FlagWrite | FlagNotAllow},
 		{"CLIENT", 0},
 		{"CLUSTER", 0},
 		{"COMMAND", 0},
@@ -319,7 +316,7 @@ func getHashKey(multi []*redis.Resp, opstr string) []byte {
 	switch opstr {
 	case "SINTERCARD", "ZINTER", "ZINTERCARD", "ZDIFF", "ZUNION", "LMPOP", "ZMPOP", "MEMORY", "OBJECT", "BITOP":
 		index = 2
-	case "ZINTERSTORE", "ZUNIONSTORE", "ZDIFFSTORE", "EVAL", "EVALSHA", "EVAL_RO", "EVALSHA_RO":
+	case "BLMPOP", "BZMPOP", "ZINTERSTORE", "ZUNIONSTORE", "ZDIFFSTORE", "EVAL", "EVALSHA", "EVAL_RO", "EVALSHA_RO":
 		index = 3
 	}
 	if index < len(multi) {

@@ -310,6 +310,9 @@ func (e *reactorEngine) Close() {
 		for _, rt := range e.reactors {
 			rt.beginDrain()
 		}
+		if e.router != nil {
+			e.router.dedicated.revoke(func(l *dedicatedConn) bool { return l.purpose == dedicatedBlocking }, false)
+		}
 		// Drain the slow path next: Close waits for every queued and running
 		// job, so once it returns no worker owns any session.
 		if e.slow != nil {
@@ -675,14 +678,15 @@ func (rt *reactor) addClient(nc net.Conn) {
 	// (the reactor owns the descriptor) but it must still carry the scratch
 	// state the offloaded legacy handlers use, exactly like NewSession does.
 	sess := &Session{
-		owner:          rt.router,
-		params:         rt.router.parameters.Load(),
-		Id:             clientSessions.nextID(),
-		Conn:           &redis.Conn{Sock: nc},
-		config:         rt.config,
-		authBruteforce: rt.engine.authBruteforce,
-		CreateUnix:     time.Now().Unix(),
-		seedBase:       rand.Uint64(),
+		reactorStopping: &rt.stopping,
+		owner:           rt.router,
+		params:          rt.router.parameters.Load(),
+		Id:              clientSessions.nextID(),
+		Conn:            &redis.Conn{Sock: nc},
+		config:          rt.config,
+		authBruteforce:  rt.engine.authBruteforce,
+		CreateUnix:      time.Now().Unix(),
+		seedBase:        rand.Uint64(),
 	}
 	sess.stats.opmap = make(map[string]*opStats, 16)
 	sess.frameDecoder = redis.NewFrameDecoder(8192)
@@ -835,7 +839,7 @@ func (rt *reactor) sweep() {
 			rt.closeClient(c, errReactorSlowClient)
 			continue
 		}
-		if recvTimeout > 0 && rt.now.Sub(c.lastRead) >= recvTimeout {
+		if recvTimeout > 0 && rt.now.Sub(c.lastRead) >= recvTimeout && !c.waiting {
 			rt.closeClient(c, errReactorIdleClient)
 			continue
 		}
@@ -983,6 +987,7 @@ type reactorClient struct {
 	ringPaused   bool
 	writePaused  bool
 	slowInFlight bool
+	waiting      bool // 从提交阻塞操作到事件循环处理完成消息，暂停会话空闲检查。
 	closing      bool
 	closed       bool
 	parked       bool

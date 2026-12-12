@@ -63,10 +63,17 @@ func registerKeyRoutes(table map[string]OpInfo) {
 		rawExcludedOps[n] = struct{}{}
 		reactorSlowOps[n] = struct{}{}
 	}
+	for _, name := range []string{"BLMOVE", "BLMPOP", "BLPOP", "BRPOP", "BRPOPLPUSH", "BZMPOP", "BZPOPMAX", "BZPOPMIN"} {
+		table[name] = OpInfo{name, FlagWrite | FlagNotAllow}
+		conditionalCommands[name] = func(c *Config) bool { return c.BlockingCommandsEnabled }
+		rawExcludedOps[name] = struct{}{}
+		reactorSlowOps[name] = struct{}{}
+		mirrorDeniedOps = append(mirrorDeniedOps, name)
+	}
 	table["UNLINK"] = OpInfo{"UNLINK", FlagWrite}
 	// 共享后端连接不承载阻塞操作或复制屏障。函数库需另行管理分片覆盖。
 	for _, n := range []string{
-		"BLMOVE", "BLMPOP", "BZPOPMIN", "BZPOPMAX", "BZMPOP", "WAITAOF", "FCALL", "FCALL_RO",
+		"WAITAOF", "FCALL", "FCALL_RO",
 		"CLUSTERSCAN", "SPUBLISH", "REPLICAOF", "FAILOVER", "SWAPDB", "FUNCTION", "MODULE", "SENTINEL",
 		"COMMANDLOG", "HOTKEYS", "SLOTSMGRTONE-ASYNC-DUMP", "SLOTSMGRTTAGONE-ASYNC-DUMP",
 		"SLOTSRESTORE-ASYNC-AUTH2", "SLOTSRESTORE-ASYNC-SELECT",

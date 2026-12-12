@@ -60,6 +60,9 @@ client_extensions_enabled = false
 client_kill_enabled = false
 session_admin_kill_enabled = false
 
+# 仅允许同一迁移单元的 List、ZSet 和 Stream 阻塞命令，独占一条主库连接。
+blocking_commands_enabled = false
+
 # 独享后端连接配额。只在显式启用的功能实际使用时建连。
 dedicated_max_connections = 256
 dedicated_max_per_user = 64
@@ -406,6 +409,8 @@ type Config struct {
 	CrossSlotMaxBytes     bytesize.Int64    `toml:"cross_slot_max_bytes" json:"cross_slot_max_bytes"`
 	CrossSlotTimeout      timesize.Duration `toml:"cross_slot_timeout" json:"cross_slot_timeout"`
 	CrossSlotConcurrency  int               `toml:"cross_slot_concurrency" json:"cross_slot_concurrency"`
+
+	BlockingCommandsEnabled bool `toml:"blocking_commands_enabled" json:"blocking_commands_enabled"`
 
 	SessionAuthBruteforceAdmin        bool              `toml:"session_auth_bruteforce_admin" json:"session_auth_bruteforce_admin"`
 	SessionAuthBruteforceEnabled      bool              `toml:"session_auth_bruteforce_enabled" json:"session_auth_bruteforce_enabled"`

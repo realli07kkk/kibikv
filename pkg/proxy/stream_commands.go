@@ -4,8 +4,6 @@
 package proxy
 
 import (
-	"bytes"
-
 	"github.com/CodisLabs/codis/pkg/proxy/redis"
 )
 
@@ -86,12 +84,12 @@ func resolveStreamRoute(multi []*redis.Resp, opstr string) (streamRoute, *redis.
 	case streamRouteXInfo:
 		return resolveStreamContainerRoute(multi, opstr, streamXInfoSubcommands)
 	case streamRouteXRead:
-		return resolveStreamReadRoute(multi, opstr, 1)
+		return resolveStreamReadRoute(multi, opstr)
 	case streamRouteXReadGroup:
 		if len(multi) < 4 || !streamTokenEqual(multi[1].Value, "GROUP") {
 			return streamRoute{}, redis.NewErrorf("ERR wrong number of arguments for '%s' command", opstr)
 		}
-		return resolveStreamReadRoute(multi, opstr, 4)
+		return resolveStreamReadRoute(multi, opstr)
 	default:
 		return resolveStreamSingleKeyRoute(multi, opstr)
 	}
@@ -108,44 +106,22 @@ func resolveStreamSingleKeyRoute(multi []*redis.Resp, opstr string) (streamRoute
 	}, nil
 }
 
-func resolveStreamReadRoute(multi []*redis.Resp, opstr string, startFrom int) (streamRoute, *redis.Resp) {
-	streams := -1
-	for i := startFrom; i < len(multi); i++ {
-		switch {
-		case streamTokenEqual(multi[i].Value, "STREAMS"):
-			streams = i
-			i = len(multi)
-		case streamTokenEqual(multi[i].Value, "BLOCK"):
-			return streamRoute{}, redis.NewErrorf("ERR unsupported blocking Stream command '%s'", opstr)
-		}
+func resolveStreamReadRoute(multi []*redis.Resp, opstr string) (streamRoute, *redis.Resp) {
+	p, err := parseStreamRead(opstr, multi)
+	if err != nil {
+		return streamRoute{}, err
 	}
-	if streams < 0 {
-		return streamRoute{}, redis.NewErrorf("ERR missing STREAMS for '%s' command", opstr)
+	if p.block {
+		return streamRoute{}, redis.NewErrorf("ERR unsupported blocking Stream command '%s'", opstr)
 	}
-
-	nblks := len(multi) - streams - 1
-	if nblks < 2 || nblks%2 != 0 {
-		return streamRoute{}, redis.NewErrorf("ERR Stream keys and IDs must be paired for '%s' command", opstr)
+	if !p.keys.sameTag() {
+		return streamRoute{}, redis.NewErrorf("CROSSSLOT Stream keys in request don't share the same hash tag")
 	}
-
-	nkeys := nblks / 2
-	keys := make([][]byte, 0, nkeys)
-	keyStart := streams + 1
-	firstKey := multi[keyStart].Value
-	firstHashKey, firstHasTag := hashTagOrKeyWithTag(firstKey)
-	for i := 0; i < nkeys; i++ {
-		key := multi[keyStart+i].Value
-		hashKey, hasTag := hashTagOrKeyWithTag(key)
-		if !bytes.Equal(hashKey, firstHashKey) || hasTag != firstHasTag {
-			return streamRoute{}, redis.NewErrorf("CROSSSLOT Stream keys in request don't share the same hash tag")
-		}
-		keys = append(keys, key)
+	keys := make([][]byte, p.keys.n)
+	for i := range keys {
+		keys[i] = p.keys.at(i)
 	}
-
-	return streamRoute{
-		hashKey: firstKey,
-		keys:    keys,
-	}, nil
+	return streamRoute{hashKey: keys[0], keys: keys}, nil
 }
 
 func streamTokenEqual(value []byte, token string) bool {

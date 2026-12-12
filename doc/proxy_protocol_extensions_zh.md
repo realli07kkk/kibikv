@@ -205,7 +205,7 @@ Stream 支持是 proxy 的**受控路由子集**：命令属性写进 `pkg/proxy
 | `XGROUP CREATE` / `SETID` / `DESTROY` / `CREATECONSUMER` / `DELCONSUMER` | 第 2 参数是 stream key，子命令不是 key | 写命令 |
 | `XINFO STREAM` / `GROUPS` / `CONSUMERS` | 第 2 参数是 stream key | 只读命令 |
 | `XREAD` | 从 `STREAMS` 之后解析 key/id 对 | 只读命令 |
-| `XREADGROUP GROUP ...` | 从 `STREAMS` 之后解析 key/id 对，第 2 参数必须是 `GROUP` | 写命令：会改动 consumer group 与 PEL，即使 key spec 标为只读 |
+| `XREADGROUP GROUP ...` | 从 `STREAMS` 之后解析 key/id 对，非阻塞读要求第 2 参数为 `GROUP` | 写命令：会改动 consumer group 与 PEL，即使 key spec 标为只读 |
 
 关键差异是容器命令按子命令定位 key：`XGROUP CREATE mystream ...` 按 `mystream` 路由，而不是把 `CREATE` 当 key 发到错误 slot。解析只扫描当前命令参数，不加载全局命令表，也不做每请求 JSON 解析。
 
@@ -216,10 +216,10 @@ Stream 支持是 proxy 的**受控路由子集**：命令属性写进 `pkg/proxy
 | 单 stream key，不带 `BLOCK` | 支持，按该 key 路由 |
 | 多 stream key，共享同一 hash tag（如 `{u1}:a`、`{u1}:b`） | 支持，整条命令转发到第一个 key 所在 slot |
 | 多 stream key，hash tag 不一致，或裸 key 与带 tag key 混用 | `CROSSSLOT Stream keys in request don't share the same hash tag` |
-| 带 `BLOCK` | `ERR unsupported blocking Stream command '<cmd>'` |
+| 带 `BLOCK` | 默认拒绝。启用 [`blocking_commands_enabled`](proxy_stateful_zh.md#阻塞命令) 后走稳定主库独享连接，支持 `BLOCK` 在 `GROUP` 前 |
 | 缺少 `STREAMS` | `ERR missing STREAMS for '<cmd>' command` |
 | key 与 id 数量不一致或不成对 | `ERR Stream keys and IDs must be paired for '<cmd>' command` |
-| `XREADGROUP` 不以 `GROUP` 开头或参数不足 | `ERR wrong number of arguments for 'XREADGROUP' command` |
+| 非阻塞 `XREADGROUP` 不以 `GROUP` 开头或参数不足 | `ERR wrong number of arguments for 'XREADGROUP' command` |
 
 放行条件比较的是 hash tag / key 原文是否一致，而不只是 `Hash(key) % 1024` 相同：迁移期同 slot 但不同 tag 的 key 不会进入同一个 `SLOTSMGRTTAGONE` 批次。proxy 不拆分 multi-stream 请求、不并发转发、不合并响应。
 
@@ -236,7 +236,7 @@ Stream 支持是 proxy 的**受控路由子集**：命令属性写进 `pkg/proxy
 
 `SINTERCARD`、`ZINTER[STORE]`、`ZINTERCARD`、`ZDIFF[STORE]`、`ZUNION[STORE]`、`LMPOP`、`ZMPOP` 等先验证键数量和实际参数，再按首个输入键转发。除显式开启的[跨槽运算](#跨槽只读运算与-touch)外，集合运算、列表移动、带目标的 STORE 和脚本的所有声明键（含目标）都要属于同一迁移单元。不同键必须使用同一 hash tag，未打标签时只能重复同一原始键。不同 tag 即使恰巧同槽也返回 `CROSSSLOT`。原始帧和 Reactor 路径都要经过检查。无键脚本保留原路由，脚本内访问未声明的键仍由调用方负责。`MEMORY` 默认只提供 `USAGE`，`COPY` 只允许当前 DB。
 
-**升级影响**　历史上某些多键调用将数量当作键，或依赖不同键暂时在同一个后端。请给同一业务单元的键增加一致的标签并迁移原数据，或将独立操作在客户端显式拆开。以前可能透传的阻塞、管理和未完整支持的函数命令改为拒绝，见 [命令清单](unsupported_cmds.md)。自定义扩展命令仍使用 `FlagMayWrite` 和第一个参数，不保证模块语义。动态引用键的 `SORT` 和带 STORE 的 `GEORADIUS` 等仍需业务自行保证同一迁移单元。
+**升级影响**　历史上某些多键调用将数量当作键，或依赖不同键暂时在同一个后端。请给同一业务单元的键增加一致的标签并迁移原数据，或将独立操作在客户端显式拆开。以前可能透传的阻塞、管理和未完整支持的函数命令默认拒绝，见 [命令清单](unsupported_cmds.md)。自定义扩展命令仍使用 `FlagMayWrite` 和第一个参数，不保证模块语义。动态引用键的 `SORT` 和带 STORE 的 `GEORADIUS` 等仍需业务自行保证同一迁移单元。
 
 上线前可拿脱敏后的 `INFO commandstats` 文本或每行一个命令名做离线检查。不要输入真实请求参数。
 

@@ -62,15 +62,15 @@ var errMirrorUnsafePeer = stderrors.New("mirror peer overlaps the source")
 
 // mirrorDeniedOps are never mirrored, regardless of mode. Session/control
 // commands, Codis-only commands and internal debug commands would either
-// corrupt the mirror connection (AUTH/SELECT), leak diagnostics, or hit
-// commands kept out of opTable (blocking commands such as BLMOVE), whose
+// corrupt the mirror connection (AUTH/SELECT), leak diagnostics, or trigger
+// blocking commands such as BLMOVE, whose
 // blocking semantics would stall a mirror connection until the read timeout.
 var mirrorDeniedOps = []string{
 	"QUIT", "AUTH", "ACL", "SELECT", "RESET", "SSUBSCRIBE", "SUNSUBSCRIBE", "CLIENT", "CLUSTER", "PING", "INFO", "SCRIPT",
 	"ECHO", "COMMAND", "ROLE", "PUBSUB",
 	"SLOTSMAPPING", "SLOTSINFO", "SLOTSSCAN", "SLOTSHASHKEY", "SLOTSRESTORE", "RESTORE",
 	"PFDEBUG", "PFSELFTEST",
-	"BLMOVE", "BLMPOP", "BZPOPMIN", "BZPOPMAX", "BZMPOP", "WAIT", "WAITAOF",
+	"WAIT", "WAITAOF",
 }
 
 // mirrorOpInfo is the immutable per-command mirror bookkeeping: where to count

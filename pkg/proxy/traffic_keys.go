@@ -45,6 +45,9 @@ func (r *Request) keysForPolicy() requestKeys {
 		return requestKeys{}
 	}
 	switch r.OpStr {
+	case "BLMOVE", "BLMPOP", "BLPOP", "BRPOP", "BRPOPLPUSH", "BZMPOP", "BZPOPMAX", "BZPOPMIN", "XREAD", "XREADGROUP":
+		plan, _ := parseWaiting(r.OpStr, r.Multi)
+		return plan.keys
 	case "RENAME", "RENAMENX", "MSETNX", "BITOP", "RESTORE":
 		k, _ := guardedWriteKeys(r.OpStr, r.Multi)
 		return k

@@ -58,10 +58,11 @@ type slowResult struct {
 // submit return false instead of blocking the event-loop thread or racing a
 // close of the channel; the caller answers that one request with an error.
 type slowPathPool struct {
-	ch     chan *slowJob
-	wg     sync.WaitGroup
-	mu     sync.Mutex
-	closed bool
+	ch      chan *slowJob
+	wg      sync.WaitGroup
+	mu      sync.Mutex
+	closed  bool
+	waiting int
 }
 
 func newSlowPathPool(workers, queue int) *slowPathPool {
@@ -94,6 +95,25 @@ func (p *slowPathPool) submit(job *slowJob) bool {
 	default:
 		return false
 	}
+}
+
+// 长等待独立计数。即使只有一个普通慢路径 worker，其他会话仍能做认证等操作。
+func (p *slowPathPool) submitWaiting(job *slowJob, max int) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed || p.waiting >= max {
+		return false
+	}
+	p.waiting++
+	p.wg.Add(1)
+	go func() {
+		defer p.wg.Done()
+		job.run()
+		p.mu.Lock()
+		p.waiting--
+		p.mu.Unlock()
+	}()
+	return true
 }
 
 // Close refuses further submissions, closes the queue and waits for every

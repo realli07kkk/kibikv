@@ -21,9 +21,8 @@ Codis Proxy returns a Redis error for rejected commands. With the default
 |                  | MSETEX (multi-key atomic write not enabled) |
 |                  | MSETNX (unless same_tag_writes_enabled) |
 |                  |                  |
-|   Lists          | BLPOP            |
-|                  | BRPOP            |
-|                  | BRPOPLPUSH       |
+|   Lists          | BLPOP, BRPOP, BRPOPLPUSH, BLMOVE, BLMPOP (unless blocking_commands_enabled) |
+|   Sorted sets    | BZPOPMIN, BZPOPMAX, BZMPOP (unless blocking_commands_enabled) |
 |                  |                  |
 |   Pub/Sub        | PSUBSCRIBE       |
 |                  | PUBLISH          |
@@ -157,7 +156,7 @@ supports `CREATE`, `SETID`, `DESTROY`, `CREATECONSUMER`, and `DELCONSUMER`,
 and `XINFO` supports `STREAM`, `GROUPS`, and `CONSUMERS`; both route by the
 stream key argument after the subcommand. Non-blocking `XREAD` and `XREADGROUP`
 are supported when all stream keys in one request share the same hash tag/key.
-`XREAD` / `XREADGROUP` with `BLOCK`, cross-hash-tag multi-stream requests,
+With `blocking_commands_enabled`, [dedicated connections](proxy_stateful_zh.md#阻塞命令) also support `BLOCK` under the same key restriction. Cross-hash-tag multi-stream requests,
 `XGROUP HELP`, `XINFO HELP`, and unknown Stream subcommands are rejected by
 proxy instead of being forwarded to an arbitrary backend slot.
 
@@ -171,8 +170,7 @@ and `PHPATHSCAN` stay on the primary like `HSCAN` / `SSCAN` / `ZSCAN`; the other
 read commands may go to a replica. Path Hash payloads use the Valkey syntax
 `PHSET key path FIELDS n field value ...`.
 
-Proxy also rejects `BLMOVE`, `BLMPOP`, `BZPOPMIN`, `BZPOPMAX`, `BZMPOP`,
-`WAITAOF`, `FCALL`, `FCALL_RO`, `SPUBLISH`, `REPLICAOF`, `FAILOVER`, `SWAPDB`,
+Proxy also rejects `WAITAOF`, `FCALL`, `FCALL_RO`, `SPUBLISH`, `REPLICAOF`, `FAILOVER`, `SWAPDB`,
 `FUNCTION`, `MODULE`, other `SENTINEL` operations, `COMMANDLOG`, `HOTKEYS` and internal async
 migration DUMP, AUTH2 and SELECT operations. Shared backend connections cannot
 safely block or carry per-client replication barriers. `MSETEX` stays disabled.

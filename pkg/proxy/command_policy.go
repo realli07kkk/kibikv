@@ -6,6 +6,8 @@ import "strings"
 func CommandRouting(command string) string {
 	name, _, _ := strings.Cut(strings.ToUpper(command), "|")
 	switch name {
+	case "BLMOVE", "BLMPOP", "BLPOP", "BRPOP", "BRPOPLPUSH", "BZMPOP", "BZPOPMAX", "BZPOPMIN":
+		return "same_tag"
 	case "RENAME", "RENAMENX", "MSETNX", "BITOP", "RESTORE":
 		return "restricted"
 	case "SCRIPT", "SENTINEL", "READONLY", "READWRITE", "OBJECT", "TIME", "RANDOMKEY", "DBSIZE", "SCAN", "ACL", "CLIENT", "CLUSTER", "MEMORY", "INFO", "PING", "SLOTSINFO", "SLOTSSCAN", "SLOTSRESTORE", "SLOTSHASHKEY", "SLOTSMAPPING", "SORT", "GEORADIUS", "GEORADIUSBYMEMBER", "COMMAND", "ROLE", "PUBSUB", "PFDEBUG", "PFSELFTEST":

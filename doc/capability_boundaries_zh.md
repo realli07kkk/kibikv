@@ -81,7 +81,8 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | 能力 | 支持 | 明确不支持或限制 |
 | --- | --- | --- |
 | 普通 Redis 命令 | 常用命令按 key 所在 slot 路由，普通客户端无需改造 | 不保证支持所有 Redis 命令，边界以 [unsupported_cmds.md](unsupported_cmds.md) 和 proxy 命令处理逻辑为准 |
-| 现代命令 | Hash 字段 TTL、GETDEL、DELEX、UNLINK、同 tag 集合与有序集合运算等，支持[离线预检](proxy_protocol_extensions_zh.md#命令预检与键定位) | 默认数量型多键及 STORE 的所有键含目标必须属于同一迁移单元。阻塞命令与 MSETEX 仍拒绝 |
+| 现代命令 | Hash 字段 TTL、GETDEL、DELEX、UNLINK、同 tag 集合与有序集合运算等，支持[离线预检](proxy_protocol_extensions_zh.md#命令预检与键定位) | 默认数量型多键及 STORE 的所有键含目标必须属于同一迁移单元。MSETEX 仍拒绝 |
+| [阻塞命令](proxy_stateful_zh.md#阻塞命令) | 可选同迁移单元的 List、ZSet、Stream 阻塞操作，独占主库连接 | 默认关闭。迁槽或切主会撤销等待，结果不确定时不重放 |
 | [独享连接](proxy_stateful_zh.md) | 进程、账号及后端三级配额，空闲回收、会话诊断及路由和 ACL 变化撤销 | 不复用带状态的套接字，不提供跨进程全局配额，断连后不重放已发操作 |
 | 跨槽运算 | 可独立开启分组 TOUCH、集合及有序集合交并差和交集基数、短字符串 LCS。均设有[资源限制](proxy_protocol_extensions_zh.md#跨槽只读运算与-touch) | 只用稳定主库，无跨槽快照。拒绝跨槽 STORE 和 SMOVE，TOUCH 失败可能已部分影响访问时间 |
 | 同标签写入及恢复 | 可选 RENAME、RENAMENX、MSETNX、BITOP，同一迁移单元由主库整条执行。RESTORE 单键与 REPLACE 分别控制 | 仅稳定槽。拒绝同槽不同 tag，不跨分片拆写，不镜像恢复载荷，不自动重放 |
@@ -93,7 +94,7 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | `CLUSTER NODES` | 默认关闭；`cluster_nodes_compat = "self"` 只返回当前 proxy，`"all"` 从 etcd 的 `/codis3/{product}/online-proxies` 轮询已注册在线 proxy（需 `etcd_register_online = true`）并均分逻辑 slot `0-16383` | 只服务 cluster-mode SDK bootstrap；不实现真实 Redis Cluster 路由、重定向、failover 或 bus；不是 Jodis 协议，也不做 proxy 间探活；`0-16383` 不改变 1024 slot 的真实路由 |
 | 客户端发现 | `cluster_discovery_enabled` 在 self 或 all 下提供 SLOTS、INFO、KEYSLOT、SHARDS 及 READONLY/READWRITE 握手。`sentinel_discovery_enabled` 可单独提供产品名到当前 Proxy 地址的查询 | 均默认关闭。仅发布逻辑视图，不反映后端健康、主从复制或选主状态，不更改实际读路由 |
 | `CLIENT` 命令族 | `CLIENT LIST` 返回当前 Proxy 实例的活动连接，`CLIENT INFO` 返回当前 session 的单行信息及实际 DB，选配 ID、SETNAME、GETNAME、SETINFO 和精确 KILL | KILL 跳过自身。控制台终止独立授权，全部扩展默认关闭 |
-| Stream | 单 key Stream 命令、`XGROUP`/`XINFO` 容器命令、非阻塞 `XREAD`/`XREADGROUP`（所有 stream key 共享同一 hash tag 或同一个 key） | 不是完整 Stream 支持：`XGROUP HELP`/`XINFO HELP`、带 `BLOCK` 的读、跨 hash tag multi-stream、未知 subcommand 由 proxy 拒绝；不含 Vector Set 与 RedisJSON/RedisBloom/RedisTimeSeries/RediSearch 等模块能力 |
+| Stream | 单 key Stream 命令、`XGROUP`/`XINFO` 容器命令、非阻塞 `XREAD`/`XREADGROUP`（所有 stream key 共享同一 hash tag 或同一个 key） | 不是完整 Stream 支持：`XGROUP HELP`/`XINFO HELP`、跨 hash tag multi-stream、未知 subcommand 由 proxy 拒绝；不含 Vector Set 与 RedisJSON/RedisBloom/RedisTimeSeries/RediSearch 等模块能力 |
 
 ## 热 key 缓存
 
@@ -110,7 +111,7 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | --- | --- | --- |
 | 命令级镜像 | 默认关闭；`mirror_enabled = true` 时把**已真正转发到后端**的命令按 `mirror_mode` 过滤后 fire-and-forget 投递给 `mirror_addr`（另一台 Codis Proxy 或单机 Valkey/Redis），保留原始 argv（多 key 命令不拆片），每个 DB 一条独立流水线连接 | **不是复制**：无全量快照、无 ACK、无断点续传、不保证主/镜像最终一致；至多投递一次（at-most-once） |
 | 触发时机 | `success` 在按 session 顺序处理主端非错误响应时投递，客户端回写不参与判定。前置转发模式 `dispatch` 可用于影子压测 | 同时启用镜像和 Codis ACL 时，配置校验拒绝 `dispatch` |
-| 过滤 | `mirror_mode = "write"`（默认）镜像 `!OpFlag.IsReadOnly()`（含未知命令的 `FlagMayWrite`）；`"all"` 镜像全部已路由命令；两模式都叠加显式 denylist（会话/控制、Codis 专属、内部调试与未入 `opTable` 的阻塞命令） | 本地拒绝或本地应答的命令（错参、`XREADGROUP BLOCK`、未就绪 slot、`SELECT`、`SLOTSMAPPING`、hot key cache 命中读）**绝不镜像**；镜像端是原生 Redis Cluster 时不支持多 DB，跨 slot 多 key 命令会得到 `CROSSSLOT` |
+| 过滤 | `mirror_mode = "write"`（默认）镜像 `!OpFlag.IsReadOnly()`（含未知命令的 `FlagMayWrite`）；`"all"` 镜像全部已路由命令；两模式都叠加显式 denylist（会话/控制、Codis 专属、内部调试与独享阻塞命令） | 本地拒绝或本地应答的命令（错参、未就绪 slot、`SELECT`、`SLOTSMAPPING`、hot key cache 命中读）**绝不镜像**；镜像端是原生 Redis Cluster 时不支持多 DB，跨 slot 多 key 命令会得到 `CROSSSLOT` |
 | 背压与故障隔离 | 每 DB 的队列条数和在途数有上限，所有 DB 共享请求载荷字节预算。读完应答才释放在途名额 | 连续三轮失败排空队列，恢复握手及探测成功前拒绝新镜像。镜像故障只影响镜像交付 |
 | 顺序与一致性 | 每个 DB 按镜像入队顺序发送 | 并发 session 或多个 Proxy 的镜像顺序可能与主库执行顺序不同。非确定性操作、条件写和相对 TTL 也会造成差异 |
 | 运维与安全 | 静态配置，凭据保留在本地。认证连接通过 `CLIENT INFO` 核对实际 DB，TCP 对端与本机监听及源后端拓扑重叠时禁止投递 | 目标账号需具备相应权限。代理转发、NAT 及双集群循环需由部署方排除。一期使用单一明文 TCP 目标 |

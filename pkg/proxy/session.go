@@ -37,15 +37,16 @@ const sessionWriteBatchSize = 128
 // a plain field would need a mutex again, and a plain read of one of these
 // fields would race with loopReader.
 type Session struct {
-	lastWriteMS   atomic.Int64
-	params        *runtimeParameters
-	peerIP        netip.Addr
-	clientNames   atomic.Pointer[clientNames]
-	disconnecting atomic.Bool
-	reactorClose  func()
-	owner         *Router
-	Id            int64
-	Conn          *redis.Conn
+	lastWriteMS     atomic.Int64
+	params          *runtimeParameters
+	peerIP          netip.Addr
+	clientNames     atomic.Pointer[clientNames]
+	disconnecting   atomic.Bool
+	reactorStopping *atomic.Bool
+	reactorClose    func()
+	owner           *Router
+	Id              int64
+	Conn            *redis.Conn
 
 	Ops  atomic.Int64
 	flow connectionFlow
@@ -428,6 +429,8 @@ func (r *Request) localReplyBytes() int {
 		return len(r.slotsMapping.rawBytes)
 	}
 	switch r.OpStr {
+	case "BLMOVE", "BLMPOP", "BLPOP", "BRPOP", "BRPOPLPUSH", "BZMPOP", "BZPOPMAX", "BZPOPMIN", "XREAD", "XREADGROUP":
+		return int(mirrorRespSize(r.Resp))
 	case "ZINTER", "ZUNION", "ZDIFF", "ZINTERCARD", "LCS", "TOUCH", "SINTER", "SUNION", "SDIFF", "SINTERCARD", "SCRIPT", "SCAN", "INFO", "OBJECT", "TIME", "MEMORY", "RANDOMKEY":
 		return int(mirrorRespSize(r.Resp))
 	case "CLUSTER", "SENTINEL":
@@ -871,6 +874,8 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 			return s.dispatchRaw(r, d)
 		}
 		return d.handleRequestGet(r)
+	case "BLMOVE", "BLMPOP", "BLPOP", "BRPOP", "BRPOPLPUSH", "BZMPOP", "BZPOPMAX", "BZPOPMIN", "XREAD", "XREADGROUP":
+		return s.waitingCommand(r, d)
 	case "RENAME", "RENAMENX", "MSETNX", "BITOP", "RESTORE":
 		return d.guardedWrite(r)
 	case "MGET":

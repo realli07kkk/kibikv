@@ -25,3 +25,25 @@ dedicated_idle_timeout = "2m"
 每个节点最多展示当前页会话所持的前 128 条明细。账号和后端占用为节点总数，不随页面筛选而缩小。可用会话 ID 与下方连接明细核对，必要时通过[批量终止连接](online_diagnostics_zh.md#批量终止连接)释放。结束业务会话会同时中断该会话的其他在途请求。
 
 沿用 `GET /api/topom/diagnostics/sessions/{xauth}` 和 `GET /api/proxy/sessions/{xauth}`，响应中的 `dedicated` 提供配额、计数和 `rows` 明细。旧节点可能缺少此字段。当观察到大量 BUSY 时，先确认请求涉及的分片数、各账号并发及命令耗时。不同 Proxy 的限额相互独立。
+
+## 阻塞命令
+
+`blocking_commands_enabled = false` 是默认值。只在需要承接阻塞客户端的 Proxy 开启。滚动期间将此类客户端指向已升级且已开启的节点。关闭开关并重启即可恢复原拒绝行为，先让已有等待结束或由应用主动断开。
+
+| 类型 | 命令 | 超时单位 |
+|---|---|---|
+| List | BLPOP、BRPOP、BRPOPLPUSH、BLMOVE、BLMPOP | 秒，可用小数 |
+| ZSet | BZPOPMIN、BZPOPMAX、BZMPOP | 秒，可用小数 |
+| Stream | XREAD BLOCK、XREADGROUP BLOCK | 整数毫秒 |
+
+所有声明的键（含移动目标）必须是同一原始键或有相同 hash tag，单纯哈希碰撞不足以保证一起迁移。只使用稳定主库。跨单元返回 CROSSSLOT，槽锁定、迁移中或只许读副本时返回 TRYAGAIN。仍检查准入、限流、ACL、实际 DB 及独享配额。独享操作不镜像。列表和有序集合写入以及消费组操作会使相应的本地缓存失效。
+
+```text
+BLPOP {queue}:fast {queue}:slow 1.5
+BZMPOP 2 2 {queue}:high {queue}:low MIN COUNT 5
+XREAD BLOCK 5000 STREAMS {stream}:A {stream}:B $ $
+```
+
+- 同一客户端先等前序命令完成，再向独享连接发送一次原始命令。等待期间暂停本会话后续命令。Reactor 额外限制并行等待数，不占普通慢路径 worker。触及上限返回 BUSY。
+- 前序请求排空、建连与发送共享 5 秒预算。超时参数最大为 2147483647 秒。正值由主库执行超时，Proxy 另留 5 秒接收裕量。0 允许持续等待，等待期间暂停独享空闲回收。单次回复解码预算 64 MiB（含结构开销），嵌套最多 32 层。大结果应限制 COUNT 并控制单个元素大小。
+- 客户端 TCP 关闭、会话终止、ACL 变化、目标槽更新、切主及关机将撤销等待。迁槽在等待旧请求退出前先断开该槽专用连接。若命令已投递但未取得完整回复，包括超过预算或断线，返回 `ERR blocking command interrupted, outcome unknown`（客户端已经断开时无法送达）。应用应核查队列或消费组状态，Proxy 不重放。正常等待超时保留后端空回复。
