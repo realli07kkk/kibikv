@@ -56,6 +56,7 @@ func newApiServer(t *Topom) http.Handler {
 	r.Put("/api/topom/tasks/{xauth}", api.Tasks)
 	r.Get("/api/topom/alerts/{xauth}", api.Alerts)
 	r.Put("/api/topom/alerts/{xauth}", api.Alerts)
+	r.Get("/api/topom/monitor/balance/{xauth}", api.BalancePreview)
 	r.Get("/api/topom/monitor/capacity/{xauth}", api.Capacity)
 	r.Get("/api/topom/monitor/history/{xauth}", api.History)
 	r.Get("/api/topom/monitor/snapshot/{xauth}", api.HistorySnapshot)

@@ -1102,3 +1102,24 @@ test('容量趋势按 Group 展示，缩容模拟保留原数据量',async ({pag
   await expect(p).toContainText('剩余总容量不足');
   await expect(page.locator('button.slot-cell')).toHaveCount(1024);
 });
+
+test('智能均衡核对权重、流量和不可拆热点，参数变化清除预览',async({page})=>{
+  await page.goto(mock+'slots');
+  await page.getByRole('button',{name:'智能均衡',exact:true}).click();
+  const p=page.locator('balance-panel');
+  await p.getByLabel('Group 权重').fill('1:2,1:4');
+  await p.getByText('计算建议').click();
+  await expect(p.getByRole('alert')).toContainText('每组仅填一次');
+  await p.getByLabel('Group 权重').fill('1:2,2:2');
+  await p.getByText('计算建议').click();
+  await expect(p.getByRole('table',{name:'预计负载变动'})).toContainText('800.0 → 650.0');
+  await expect(p).toContainText('迁槽无法拆开一个热点');
+  await p.getByLabel('均衡依据').selectOption('bandwidth');
+  await expect(p.getByRole('table',{name:'预计负载变动'})).toHaveCount(0);
+  await p.getByText('计算建议').click();
+  await expect(p.getByRole('table',{name:'建议迁移明细'})).toContainText('1 → 2');
+  await p.getByLabel('均衡依据').selectOption('weighted');
+  await p.getByText('计算建议').click();
+  await expect(p.getByRole('table',{name:'预计负载变动'})).toContainText('513 → 512');
+  await expect(p).not.toContainText('未归属流量');
+});

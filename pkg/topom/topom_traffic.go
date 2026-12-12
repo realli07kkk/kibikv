@@ -383,6 +383,10 @@ func mergeTraffic(snap *topoSnapshot, views map[string]*proxy.TrafficSnapshot, w
 }
 
 func (s *Topom) Traffic(policy *proxy.TrafficPolicy, window int) (*TrafficView, error) {
+	return s.trafficReport(policy, window, true)
+}
+
+func (s *Topom) trafficReport(policy *proxy.TrafficPolicy, window int, backends bool) (*TrafficView, error) {
 	s.traffic.mu.Lock()
 	defer s.traffic.mu.Unlock()
 	snap, err := s.readTopoSnapshot()
@@ -411,7 +415,7 @@ func (s *Topom) Traffic(policy *proxy.TrafficPolicy, window int) (*TrafficView, 
 		return v
 	})
 	v := mergeTraffic(snap, readings, window, id)
-	if policy == nil {
+	if policy == nil && backends {
 		s.trafficNodes(snap, v)
 	}
 	if current, err := s.readTopoSnapshot(); err != nil || topologyDigest(current) != v.Topology || s.traffic.topology != "" && s.traffic.topology != v.Topology {

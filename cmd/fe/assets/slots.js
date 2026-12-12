@@ -233,12 +233,15 @@ dashboard.component('slotsPage', {
                 </button>
                 <button type="button" class="button button-secondary" ng-click="$ctrl.capacityOpen=!$ctrl.capacityOpen" ng-disabled="!$ctrl.loaded"
                     aria-expanded="{{$ctrl.capacityOpen===true}}">{{$ctrl.capacityOpen?'收起容量分析':'容量分析'}}</button>
+                <button type="button" class="button button-secondary" ng-click="$ctrl.balanceOpen=!$ctrl.balanceOpen" ng-disabled="!$ctrl.loaded"
+                    aria-expanded="{{$ctrl.balanceOpen===true}}">{{$ctrl.balanceOpen?'收起智能均衡':'智能均衡'}}</button>
                 <button type="button" class="button button-primary" ng-click="$ctrl.previewRebalance()"
                     ng-disabled="!$ctrl.loaded || $ctrl.refreshing || $ctrl.submitting || $ctrl.confirming || !$ctrl.groups.length">
                     <ui-icon name="slots" size="16"></ui-icon>
                     {{$ctrl.activeMutation === 'rebalance-preview' ? '生成预览中…' : '自动 Rebalance'}}
                 </button>
             </page-header>
+            <balance-panel ng-if="$ctrl.balanceOpen" product="$ctrl.product"></balance-panel>
             <capacity-panel ng-if="$ctrl.capacityOpen" product="$ctrl.product"></capacity-panel>
 
             <loading-skeleton ng-if="$ctrl.initialLoading" variant="page"></loading-skeleton>

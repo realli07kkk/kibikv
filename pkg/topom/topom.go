@@ -73,6 +73,7 @@ type Topom struct {
 	broadcast      broadcastQueue
 	trace          traceControl
 	traffic        trafficControl
+	balanceMu      sync.Mutex
 	serverLogMu    sync.Mutex
 	cacheRulesMu   sync.Mutex
 	cacheTicketKey [32]byte

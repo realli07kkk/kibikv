@@ -828,6 +828,18 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         return angular.copy(v);
     }
 
+    function mockBalance(query){
+        const mode=query.get('mode'), weighted=mode==='weighted';
+        const load=(slots,qps)=>({slots,qps,bytes_per_second:qps*300});
+        const target=weighted?512:mode==='qps'?500:150000;
+        const plan={mode,limit:+query.get('limit'),groups:[
+            {id:1,weight:1,target,before:load(513,800),after:load(512,650)},
+            {id:2,weight:1,target,before:load(511,200),after:load(512,350)}],
+            before_peak:weighted?513/512:1.6,after_peak:weighted?1:1.3,before_score:0.36,after_score:0.09,
+            moves:[{slot:21,from:1,to:2,...load(1,150)}],dominant_slot:weighted?undefined:17};
+        return {plan,status:'ready',proxies:2,responded:2,seconds:60,unassigned_bps:30,capture:weighted?'':'example',hot_key_slot:weighted?undefined:17};
+    }
+
     function mockCapacity(query) {
         const at=Math.floor(Date.now()/1000),unit=2**30,target=+query.get('target'),days=+query.get('days'),remove=+query.get('remove');
         const groups=[1,2].map(id=>{
@@ -2162,6 +2174,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             ['PUT', '/api/topom/audit/{xauth}', (p,body) => mockAudit(state,query,body)],
             ['GET', '/api/topom/alerts/{xauth}', () => mockAlerts(state)],
             ['PUT', '/api/topom/alerts/{xauth}', (p, body) => mockAlerts(state,body)],
+            ['GET', '/api/topom/monitor/balance/{xauth}', () => mockBalance(query)],
             ['GET', '/api/topom/monitor/capacity/{xauth}', () => mockCapacity(query)],
             ['GET', '/api/topom/monitor/history/{xauth}', () => mockHistory(query)],
             ['GET', '/api/topom/monitor/snapshot/{xauth}', () => ({
