@@ -91,6 +91,12 @@ func (f *frameBuilder) serverMetrics(snap *topoSnapshot, stats *statsSnapshot, f
 				f.Set(key, "hit_percent", 100*hits/(hits+misses))
 			}
 			if i == 0 {
+				if generation := capacityGeneration(m); generation != "" {
+					if f.GroupRuns == nil {
+						f.GroupRuns = make(map[int]string)
+					}
+					f.GroupRuns[gid] = generation
+				}
 				primaryOffset, haveOffset = infoNumber(m, "master_repl_offset")
 				f.Set(key, "primary", 1)
 				f.inc(clusterResource, "primaries_online", 1)

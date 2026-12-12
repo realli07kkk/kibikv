@@ -828,6 +828,20 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         return angular.copy(v);
     }
 
+    function mockCapacity(query) {
+        const at=Math.floor(Date.now()/1000),unit=2**30,target=+query.get('target'),days=+query.get('days'),remove=+query.get('remove');
+        const groups=[1,2].map(id=>{
+            const used=id===1?8:4,rate=id===1?0.5:0;
+            return {id,slots:512,status:'ready',trend:rate?'growing':'stable',percent:used*100/12,used_bytes:used*unit,capacity_bytes:12*unit,
+                qps:1000/id,fit:1,days_to_full:rate?(12-used)/rate:null,growth_per_day:unit*rate,
+                points:Array.from({length:25},(_,i)=>[at-(24-i)*3600,(used-rate*(24-i)/24)*unit])};
+        });
+        const cap=remove?12:24;
+        return {groups,remove,days,at,target_percent:target,memory_peak_ratio:1.33,qps_peak_ratio:1.33,traffic:'ready',complete:2,predicted:2,
+            remaining_bytes:cap*unit,current_gap_bytes:Math.max(0,12*100/target-cap)*unit,forecast_gap_bytes:Math.max(0,(12+0.5*days)*100/target-cap)*unit,
+            risk:remove?'exhausted':(12+0.5*days)*100/target>cap?'future':'within',hot:[{slot:17,group:1,key_qps:777,bytes_per_second:1504537}]};
+    }
+
     function mockHistory(query) {
         const now = Math.floor(Date.now()/1000);
         if (query.get('format')==='csv') return 'timestamp,scope,resource,metric,value,period\n' + new Date().toISOString() + ',cluster,total,qps,200,current\n';
@@ -2148,6 +2162,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             ['PUT', '/api/topom/audit/{xauth}', (p,body) => mockAudit(state,query,body)],
             ['GET', '/api/topom/alerts/{xauth}', () => mockAlerts(state)],
             ['PUT', '/api/topom/alerts/{xauth}', (p, body) => mockAlerts(state,body)],
+            ['GET', '/api/topom/monitor/capacity/{xauth}', () => mockCapacity(query)],
             ['GET', '/api/topom/monitor/history/{xauth}', () => mockHistory(query)],
             ['GET', '/api/topom/monitor/snapshot/{xauth}', () => ({
                 at:+query.get('at'), values:{'cluster/total':{qps:200}}, diagnostics:[{address:'10.0.0.1:19000',

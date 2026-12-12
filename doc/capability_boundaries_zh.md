@@ -136,6 +136,10 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | 已知缺口 | 异步迁移的 RedisShake 侧 sentinel / cluster 读取器、`PreferReplica` 与 diskless EOF 帧未验证；14 条 Valkey 命令已补两条迁移路径单测，扩展后的 A7 待 Linux 复验；Codis 模式不支持 forkless BGSAVE；Path Hash 的字段级 RDB 分析推迟到 P4 |
 | 旧引擎 | 内嵌 Redis 8 已停用，仓库已移除对应的源码、构建目标、配置和验证入口。离线 RDB 解析与外部数据迁移能力独立保留。 |
 
+## 容量分析
+
+[容量评估](capacity_zh.md) 按主节点去重，复用历史样本估算增长和扩缩容缺口。缺测时不推算整体趋势，模拟移除 Group 不会改变现有槽归属。
+
 ## 统一任务中心
 
 [任务中心](tasks_zh.md) 在单 Dashboard 本地调度读操作和已发布版本的定向补发。RDB、迁移、PITR 和槽任务接入状态，控制仍由各模块负责。未确认的操作需人工核对，历史不跨机器自动复制。

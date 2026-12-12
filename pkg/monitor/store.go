@@ -38,6 +38,7 @@ type Event struct {
 }
 
 type Frame struct {
+	GroupRuns   map[int]string                `json:"group_runs,omitempty"`
 	Topology    string                        `json:"topology,omitempty"`
 	At          int64                         `json:"at"`
 	Values      map[string]map[string]float64 `json:"values"`

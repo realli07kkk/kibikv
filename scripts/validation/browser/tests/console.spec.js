@@ -1083,3 +1083,22 @@ test('读写分离校验只读副本与写后窗口，展示按节点读分布',
   await expect(p.getByRole('progressbar',{name:'副本基础权重'}).first()).toHaveAttribute('value','50');
   await expect(p.getByRole('table',{name:'当前策略'})).toContainText('readonly');
 });
+
+test('容量趋势按 Group 展示，缩容模拟保留原数据量',async ({page})=>{
+  await page.goto(mock+'slots');
+  await page.getByRole('button',{name:'容量分析',exact:true}).click();
+  const p=page.locator('capacity-panel');
+  await expect(p.getByRole('table',{name:'Group 容量排行'})).toContainText('8.0 天');
+  await expect(p.getByRole('table',{name:'高流量 Slot'})).toContainText('777');
+  await p.getByRole('button',{name:'Group 2',exact:true}).click();
+  await expect(p.getByRole('heading',{name:'Group 2 已用 MiB'})).toBeVisible();
+  await expect(p.locator('trend-chart')).toContainText('4096');
+  await p.getByLabel('预测天数').fill('91');
+  await expect(p.getByText('重新评估')).toBeDisabled();
+  await p.getByLabel('预测天数').fill('14');
+  await p.getByLabel('模拟移除').selectOption('2');
+  await p.getByText('重新评估').click();
+  await expect(p).toContainText('移除 Group 2 后');
+  await expect(p).toContainText('剩余总容量不足');
+  await expect(page.locator('button.slot-cell')).toHaveCount(1024);
+});
