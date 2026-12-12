@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/CodisLabs/codis/pkg/alert"
 	"github.com/CodisLabs/codis/pkg/models"
 	"github.com/CodisLabs/codis/pkg/utils"
 	"github.com/CodisLabs/codis/pkg/utils/errors"
@@ -51,6 +52,7 @@ import (
 // hotKeyCacheFanoutTargets, codisTopologySnapshot) take no mutex at all: they
 // load the immutable snapshot published in topo/statsView with one atomic load.
 type Topom struct {
+	alerts  atomic.Pointer[alert.Engine]
 	history historyCollector
 	// topoWriteMu serializes topology writes; see the lock ordering above.
 	topoWriteMu sync.Mutex
@@ -409,11 +411,22 @@ func (s *Topom) Start(routines bool) error {
 		releaseErr := s.releaseLock()
 		return errors.Errorf("%w: %w", ErrInitialization, stderrors.Join(err, releaseErr))
 	}
+	if s.config.AlertsEnabled {
+		engine, e := alert.Open(s.config.AlertDirectory, s.config.ProductName, s.config.HistoryPeriod.Duration(), s.config.AlertChannels)
+		if e != nil {
+			log.Warnf("alert store unavailable, check local storage and configuration")
+		} else {
+			s.alerts.Store(engine)
+			if routines {
+				s.bg.Go(func() { engine.Run(s.exit.C) })
+			}
+		}
+	}
 	s.onlineFlag.Store(true)
 	if !routines {
 		return nil
 	}
-	if s.config.HistoryEnabled {
+	if s.config.HistoryEnabled || s.config.AlertsEnabled {
 		s.startPeriodic("monitoring history", s.config.HistoryPeriod.Duration(), func() { s.captureHistory(time.Now()) })
 	}
 	s.rewatchSentinels(ctx.sentinel.Servers)

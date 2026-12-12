@@ -36,6 +36,10 @@ history_period = "15s"
 history_retention_days = 30
 history_max_bytes = "256mb"
 
+# 可独立启用本地告警，复用 history_period 采集周期。
+alerts_enabled = false
+alert_directory = "data/alerts"
+
 # Set configs for RDB analysis jobs.
 rdb_analysis_workspace = "/tmp/codis-rdb-analysis"
 rdb_analysis_max_upload_size = "1gb"
@@ -83,3 +87,9 @@ sentinel_down_after = "30s"
 sentinel_failover_timeout = "5m"
 sentinel_notification_script = ""
 sentinel_client_reconfig_script = ""
+
+# 通知渠道仅允许在本地配置，放在所有顶层参数之后。示例见 doc/alerts_zh.md。
+# [[alert_channels]]
+# name = "oncall"
+# type = "webhook"
+# url = "https://example.invalid/codis"

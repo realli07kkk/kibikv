@@ -30,8 +30,10 @@ dashboard.component('overviewPage', {
             <div class="tabs overview-sections" aria-label="集群视图">
                 <button class="tab-button" ng-class="{active: !$ctrl.section}" ng-click="$ctrl.section=''">实时概览</button>
                 <button class="tab-button" ng-class="{active: $ctrl.section==='history'}" ng-click="$ctrl.section='history'">历史监控</button>
+                <button class="tab-button" ng-class="{active: $ctrl.section==='alerts'}" ng-click="$ctrl.section='alerts'">告警中心</button>
             </div>
             <history-panel ng-if="$ctrl.section==='history'" product="$ctrl.product"></history-panel>
+            <alerts-panel ng-if="$ctrl.section==='alerts'" product="$ctrl.product"></alerts-panel>
             <loading-skeleton ng-if="!$ctrl.section && $ctrl.initialLoading" variant="page"></loading-skeleton>
 
             <empty-state ng-if="!$ctrl.section && !$ctrl.initialLoading && !$ctrl.loaded && $ctrl.loadError"

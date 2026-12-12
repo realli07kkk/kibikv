@@ -1,0 +1,97 @@
+// Package alert 用现有监控帧评估阈值与运维事件，不访问业务节点。
+package alert
+
+import (
+	"fmt"
+	"math"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+const (
+	maxRules   = 128
+	maxActive  = 512
+	maxRecords = 512
+)
+
+var nameRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$`)
+var metricRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,95}$`)
+var scopes = []string{"cluster", "proxy", "server", "group", "slot", "command", "rule", "error", "migration"}
+var events = []string{"offline", "recovered", "primary", "restart", "replication", "acl", "qps_limit", "policy", "slot_queue", "migration", "cache", "disconnect", "diagnostics"}
+
+type Rule struct {
+	ID        string   `json:"id"`
+	Severity  string   `json:"severity"`
+	Scope     string   `json:"scope,omitempty"`
+	Resource  string   `json:"resource,omitempty"`
+	Metric    string   `json:"metric,omitempty"`
+	Op        string   `json:"op,omitempty"`
+	Threshold float64  `json:"threshold"`
+	For       int64    `json:"for_seconds"`
+	Repeat    int64    `json:"repeat_seconds"`
+	Event     string   `json:"event,omitempty"`
+	InhibitBy string   `json:"inhibit_by,omitempty"`
+	Disabled  bool     `json:"disabled,omitempty"`
+	Channels  []string `json:"channels,omitempty"`
+}
+
+func templates() []Rule {
+	return []Rule{
+		{ID: "memory", Severity: "warning", Scope: "group", Metric: "memory_percent", Op: "ge", Threshold: 85, For: 120, Repeat: 1800},
+		{ID: "proxy-down", Severity: "critical", Scope: "proxy", Metric: "online", Op: "eq", For: 30, Repeat: 300},
+		{ID: "server-down", Severity: "critical", Scope: "server", Metric: "online", Op: "eq", For: 30, Repeat: 300},
+		{ID: "lag", Severity: "warning", Scope: "group", Metric: "lag_bytes", Op: "gt", Threshold: 16 << 20, For: 60, Repeat: 900},
+		{ID: "errors", Severity: "critical", Scope: "cluster", Metric: "error_percent", Op: "gt", Threshold: 1, For: 60, Repeat: 600},
+		{ID: "latency", Severity: "warning", Scope: "proxy", Metric: "p99_us", Op: "gt", Threshold: 10000, For: 60},
+		{ID: "migration-failed", Severity: "critical", Scope: "migration", Metric: "failed", Op: "eq", Threshold: 1},
+		{ID: "primary-changed", Severity: "info", Event: "primary"},
+	}
+}
+func (r Rule) matches(v float64) bool {
+	switch r.Op {
+	case "gt":
+		return v > r.Threshold
+	case "ge":
+		return v >= r.Threshold
+	case "lt":
+		return v < r.Threshold
+	case "le":
+		return v <= r.Threshold
+	case "eq":
+		return v == r.Threshold
+	}
+	return false
+}
+func validate(rules map[string]Rule) error {
+	if len(rules) > maxRules {
+		return fmt.Errorf("too many rules")
+	}
+	for key, r := range rules {
+		if key != r.ID || !nameRE.MatchString(key) || !slices.Contains([]string{"critical", "warning", "info"}, r.Severity) || len(r.Resource) > 256 || strings.ContainsAny(r.Resource, "\r\n\x00") || len(r.Channels) > 8 {
+			return fmt.Errorf("invalid rule identity, severity, resource or channel count")
+		}
+		if r.Event != "" {
+			if !slices.Contains(events, r.Event) || r.For != 0 || r.Repeat != 0 || r.Op != "" || r.Metric != "" || r.Scope != "" || r.Threshold != 0 {
+				return fmt.Errorf("event rule cannot have metric or duration")
+			}
+		} else if !slices.Contains(scopes, r.Scope) || !metricRE.MatchString(r.Metric) || !slices.Contains([]string{"gt", "ge", "lt", "le", "eq"}, r.Op) ||
+			(r.Resource != "" && !strings.HasPrefix(r.Resource, r.Scope+"/")) || math.IsNaN(r.Threshold) || math.IsInf(r.Threshold, 0) || r.For < 0 || r.For > 86400 ||
+			(r.Repeat != 0 && (r.Repeat < 60 || r.Repeat > 86400)) {
+			return fmt.Errorf("invalid metric rule or duration")
+		}
+		for i, c := range r.Channels {
+			if !nameRE.MatchString(c) || slices.Contains(r.Channels[:i], c) {
+				return fmt.Errorf("unknown or duplicate alert channel")
+			}
+		}
+		for parent, n := r.InhibitBy, 0; parent != ""; n++ {
+			p, ok := rules[parent]
+			if !ok || p.Event != "" || n >= len(rules) {
+				return fmt.Errorf("invalid or cyclic inhibition")
+			}
+			parent = p.InhibitBy
+		}
+	}
+	return nil
+}

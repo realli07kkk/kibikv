@@ -1,0 +1,62 @@
+# 告警中心
+
+在「集群总览 → 告警中心」按模板创建规则、查看告警、认领、静默、恢复通知和检索历史。默认关闭。只需在 Dashboard 配置中开启并重启。先不配外发渠道即可在本地试用。
+
+```toml
+alerts_enabled = true
+alert_directory = "data/alerts"
+history_period = "15s"
+```
+
+- 复用[监控帧](history_monitoring_zh.md)，周期 5 秒至 5 分钟，可单独启用告警。开启后会采集当前帧，受鉴权保护的 Prometheus 接口也会提供最近指标。仅开启历史才会将监控快照落盘。
+- 按产品隔离，每个目录仅供单台 Dashboard 写入。文件上限 4 MiB，临时文件写完再替换。最多 128 条规则、512 个活动实例和最近 512 条处理记录。规则、静默截止时间、告警和历史随文件恢复，换机须迁移目录。文件异常不会覆盖损坏数据，启动后显示存储错误。运行时写盘失败会继续评估，管理变更必须写入成功才生效。关闭功能重启即可停止采集告警，保留原文件。
+- 不稳定的槽流量、缺测、超过两个采样周期的间断以及进程重启均打断持续计时。已触发的告警缺测时保留，可手工关闭。下一次收到正常值才判定恢复。事件只记录发生时刻与资源，不转发详情。
+- 认领会停止重复提醒，保留恢复通知。静默和抑制期间保留状态，暂停发送，结束后仍触发的未通知告警将在下一次采集通知。若触发和恢复均在抑制期内，仅记录历史。编辑或停用规则会取消旧实例并重新计时。规则与通知渠道独立，未指定渠道只记历史。
+
+## 配置渠道
+
+将需要的 `[[alert_channels]]` 置于所有顶层参数之后，替换示例值，每个渠道一个表，最多 32 个。仅信任 Dashboard 本地管理员设置的目的地，限制配置文件权限，避免把凭据提交到代码库。接口仅返回名称。Webhook 会发送产品、资源、规则、级别、时刻和指标等信息。将通用 HTTP 地址仅用于受控的本地接收器，外部地址使用 HTTPS。
+
+```toml
+[[alert_channels]]
+name = "ops"
+type = "webhook"
+url = "https://example.invalid/codis"
+
+[[alert_channels]]
+name = "feishu-ops"
+type = "feishu"
+url = "https://open.feishu.cn/open-apis/bot/v2/hook/REPLACE"
+secret = "REPLACE"
+
+[[alert_channels]]
+name = "wecom-ops"
+type = "wecom"
+url = "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=REPLACE"
+
+[[alert_channels]]
+name = "mail-ops"
+type = "email"
+smtp = "smtp.example.invalid:587"
+implicit_tls = false
+from = "codis@example.invalid"
+to = ["ops@example.invalid"]
+username = "REPLACE"
+password = "REPLACE"
+```
+
+通用 Webhook 使用 JSON POST，主体含 `product` 和 `record`，2xx 为成功，不跟随重定向。[飞书自定义机器人](https://open.feishu.cn/document/client-docs/bot-v3/add-custom-bot?lang=zh-CN) 支持签名，未启用签名时省略 secret。企业微信使用[群机器人文本消息](https://developer.work.weixin.qq.com/document/path/91770)。两种机器人都检查返回码。邮件默认要求 STARTTLS，直接 TLS 设 implicit_tls 为 true，要求有效证书，最多 16 个收件人。不需要认证时同时省略 username 和 password。
+
+异步队列最多 128 条通知，按序投递，每个渠道 5 秒超时，已入队的通知不会被后续静默撤回。查看历史区分已发送、失败、部分失败、丢弃和重启时结果未知。投递失败不会自动重放，可用重复间隔持续提醒。丢弃计数包括超出活动实例上限的采样和通知队列已满的记录。
+
+## 管理 API
+
+`GET /api/topom/alerts/{xauth}` 返回状态、模板、支持的作用域与事件、渠道名、规则、活动实例及倒序历史。用同路径 PUT 更新，每次携带读到的 `expected_revision`。单次不超过 16 KiB。所有时间为 Unix 秒。
+
+```json
+{"expected_revision":0,"op":"save","rule":{"id":"memory","scope":"group","metric":"memory_percent","op":"ge","threshold":85,"severity":"warning","for_seconds":120,"repeat_seconds":1800,"channels":[]}}
+```
+
+- `save` 按规则 ID 新建或替换。级别 info、warning、critical。指标名按历史监控，比较 gt、ge、lt、le、eq，持续 0–86400 秒，重复 0 或 60–86400 秒。可填 resource 精确匹配如 group/1。用 event 替代 scope、metric、op、阈值及计时字段可订阅运维事件。disabled 暂停，inhibit_by 指向同一资源或集群总计上的另一条指标规则，拒绝循环依赖。每条规则最多 8 个渠道。
+- `delete` 携带 id，先解除其他规则对它的依赖。`silence` 携带 id 和 until，最多 30 天，填 0 解除。
+- `ack` 认领已触发实例，`close` 关闭已触发且缺测的实例，两者携带 incident_id。标识来自当前 active 中的 id。

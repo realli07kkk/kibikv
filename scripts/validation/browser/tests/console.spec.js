@@ -692,3 +692,26 @@ test('历史监控多代理对比、事件快照和导出', async ({ page }) => 
   await page.getByRole('button', {name:'实时概览'}).click();
   await expect(p).toHaveCount(0);
 });
+
+test('告警中心处理、静默和事件模板', async ({page}) => {
+  await page.goto(mock+'overview');
+  await page.getByRole('button',{name:'告警中心'}).click();
+  const p = page.locator('alerts-panel');
+  await p.getByText('认领并停止提醒').click();
+  await expect(p.getByRole('table',{name:'当前告警'})).toContainText('已认领');
+  await p.getByText('静默 1 小时').click();
+  await expect(p.getByRole('table',{name:'告警规则'})).toContainText('静默至');
+  await p.getByRole('button',{name:'恢复通知'}).click();
+  await p.getByText('新建规则').click();
+  await p.getByLabel('规则模板').selectOption({label:'failover · primary'});
+  await p.getByLabel('规则 ID').fill('ha-ops');
+  await p.getByLabel('oncall').check();
+  await p.getByText('保存规则').click();
+  await page.getByRole('alertdialog').getByText('确认变更').click();
+  const row = p.getByRole('table',{name:'告警规则'}).locator('tbody tr').filter({hasText:'ha-ops'});
+  await expect(row).toContainText('oncall');
+  await row.getByText('删除').click();
+  await page.getByRole('alertdialog').getByText('确认变更').click();
+  await expect(row).toHaveCount(0);
+  await expect(p.getByRole('table',{name:'告警历史'})).toContainText('删除规则');
+});

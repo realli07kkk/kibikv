@@ -27,7 +27,7 @@ history_max_bytes = "256mb"
 | --- | --- |
 | `/api/topom/monitor/history/{xauth}` | 查询趋势、可选指标、来源、峰值排名与故障变更事件。加 `format=csv` 可导出查询结果，时间为 UTC，比较序列保留原时间 |
 | `/api/topom/monitor/snapshot/{xauth}?at=时间戳` | 指定 Unix 秒或此前最近一份采集，省略则取最新。包含 values、events 和可选 diagnostics |
-| `/api/topom/monitor/metrics/{xauth}` | Prometheus 文本格式最近一次采集，指标名为 codis_ 前缀，标签 product、scope、resource。未启用或无采样时返回 503 |
+| `/api/topom/monitor/metrics/{xauth}` | Prometheus 文本格式最近一次采集，指标名为 codis_ 前缀，标签 product、scope、resource。历史和告警均未启用或无采样时返回 503 |
 
 趋势查询参数如下。
 

@@ -70,7 +70,7 @@ func (h *historyCollector) frame(now time.Time) *frameBuilder {
 
 // 运维事件必须传固定动作名和公开资源标识，不能传原始请求体或错误文本。
 func (s *Topom) recordEvent(kind, resource, detail string) {
-	if !s.config.HistoryEnabled {
+	if !s.config.HistoryEnabled && !s.config.AlertsEnabled {
 		return
 	}
 	h := &s.history
@@ -176,6 +176,9 @@ func (s *Topom) captureHistory(now time.Time) {
 	}
 	h.previous, h.up, h.state = f.counters, f.up, f.state
 	h.latest.Store(f.Frame)
+	if a := s.alerts.Load(); a != nil {
+		a.Observe(f.Frame)
+	}
 	if !s.config.HistoryEnabled {
 		return
 	}

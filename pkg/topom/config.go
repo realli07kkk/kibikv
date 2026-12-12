@@ -13,6 +13,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/CodisLabs/codis/pkg/alert"
 	"github.com/CodisLabs/codis/pkg/models"
 	"github.com/CodisLabs/codis/pkg/utils/bytesize"
 	"github.com/CodisLabs/codis/pkg/utils/errors"
@@ -66,6 +67,10 @@ history_period = "15s"
 history_retention_days = 30
 history_max_bytes = "256mb"
 
+# 可独立启用本地告警，复用 history_period 采集周期。
+alerts_enabled = false
+alert_directory = "data/alerts"
+
 # Set configs for RDB analysis jobs.
 rdb_analysis_workspace = "/tmp/codis-rdb-analysis"
 rdb_analysis_max_upload_size = "1gb"
@@ -113,9 +118,18 @@ sentinel_down_after = "30s"
 sentinel_failover_timeout = "5m"
 sentinel_notification_script = ""
 sentinel_client_reconfig_script = ""
+
+# 通知渠道仅允许在本地配置，放在所有顶层参数之后。示例见 doc/alerts_zh.md。
+# [[alert_channels]]
+# name = "oncall"
+# type = "webhook"
+# url = "https://example.invalid/codis"
 `
 
 type Config struct {
+	AlertsEnabled        bool              `toml:"alerts_enabled" json:"alerts_enabled"`
+	AlertDirectory       string            `toml:"alert_directory" json:"alert_directory"`
+	AlertChannels        []alert.Channel   `toml:"alert_channels" json:"-"`
 	HistoryEnabled       bool              `toml:"history_enabled" json:"history_enabled"`
 	HistoryDirectory     string            `toml:"history_directory" json:"history_directory"`
 	HistoryPeriod        timesize.Duration `toml:"history_period" json:"history_period"`
@@ -235,6 +249,7 @@ func (c *Config) Redacted() *Config {
 		return nil
 	}
 	x := *c
+	x.AlertChannels = nil
 	x.ProductAuth = redactSecret(x.ProductAuth)
 	x.BackendAuthPassword = redactSecret(x.BackendAuthPassword)
 	x.RDBAnalysisRemoteFetchAuth = redactSecret(x.RDBAnalysisRemoteFetchAuth)
@@ -281,6 +296,14 @@ func (c *Config) Validate() error {
 	}
 	if c.AdminAddr == "" {
 		return errors.New("invalid admin_addr")
+	}
+	if c.AlertsEnabled {
+		if strings.TrimSpace(c.AlertDirectory) == "" || c.HistoryPeriod.Duration() < 5*time.Second || c.HistoryPeriod.Duration() > 5*time.Minute {
+			return errors.New("alerts require a directory and 5s-5m history_period")
+		}
+		if err := alert.ValidateChannels(c.AlertChannels); err != nil {
+			return err
+		}
 	}
 	if c.HistoryEnabled && (strings.TrimSpace(c.HistoryDirectory) == "" || c.HistoryPeriod.Duration() < 5*time.Second || c.HistoryPeriod.Duration() > 5*time.Minute ||
 		c.HistoryRetentionDays < 1 || c.HistoryRetentionDays > 30 || c.HistoryMaxBytes.Int64() < 1<<20) {

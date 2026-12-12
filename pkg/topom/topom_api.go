@@ -48,6 +48,8 @@ func newApiServer(t *Topom) http.Handler {
 	r.Get("/api/topom/model", api.Model)
 	r.Get("/api/topom/xping/{xauth}", api.XPing)
 	r.Get("/api/topom/stats/{xauth}", api.Stats)
+	r.Get("/api/topom/alerts/{xauth}", api.Alerts)
+	r.Put("/api/topom/alerts/{xauth}", api.Alerts)
 	r.Get("/api/topom/monitor/history/{xauth}", api.History)
 	r.Get("/api/topom/monitor/snapshot/{xauth}", api.HistorySnapshot)
 	r.Get("/api/topom/monitor/metrics/{xauth}", api.MonitorMetrics)

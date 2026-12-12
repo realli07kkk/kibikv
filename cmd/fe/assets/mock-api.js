@@ -766,6 +766,23 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         return aclView(state);
     }
 
+    function mockAlerts(state, body) {
+        const at = Math.floor(Date.now()/1000);
+        const rule = {id:'memory', scope:'group', metric:'memory_percent', severity:'warning', op:'ge', threshold:85, for_seconds:120, repeat_seconds:1800};
+        const v = state.alerts ||= {status:'ready', revision:1, at, rules:{memory:rule}, silence:{}, active:{memory:{id:1, rule_id:'memory', resource:'group/1',
+            metric:rule.metric, value:93, severity:'warning', since:at-210, fired:at-90}}, history:[], templates:[rule,{id:'failover',severity:'info',event:'primary'}],
+            events:['primary','restart','offline'],scopes:['group','server','proxy','cluster'],channels:['oncall']};
+        if (body) {
+            if (body.expected_revision !== v.revision) fail(409,'alert revision changed');
+            if (body.op === 'save') v.rules[body.rule.id]=body.rule;
+            if (body.op === 'delete') delete v.rules[body.id];
+            if (body.op === 'silence') v.silence[body.id]=body.until;
+            if (body.op === 'ack') v.active.memory.ack=at;
+            v.history.unshift({action:body.op,rule_id:body.id||body.rule?.id||'memory',at,delivery:'local',seq:++v.revision});
+        }
+        return angular.copy(v);
+    }
+
     function mockHistory(query) {
         const now = Math.floor(Date.now()/1000);
         if (query.get('format')==='csv') return 'timestamp,scope,resource,metric,value,period\n' + new Date().toISOString() + ',cluster,total,qps,200,current\n';
@@ -2015,6 +2032,8 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             ['GET', '/topom', function () { return overview(state); }],
             ['GET', '/api/topom/stats/{xauth}', function () { return buildStats(state); }],
             ['GET', '/api/topom/slots/{xauth}', function () { return state.slots; }],
+            ['GET', '/api/topom/alerts/{xauth}', () => mockAlerts(state)],
+            ['PUT', '/api/topom/alerts/{xauth}', (p, body) => mockAlerts(state,body)],
             ['GET', '/api/topom/monitor/history/{xauth}', () => mockHistory(query)],
             ['GET', '/api/topom/monitor/snapshot/{xauth}', () => ({
                 at:+query.get('at'), values:{'cluster/total':{qps:200}}, diagnostics:[{address:'10.0.0.1:19000',
