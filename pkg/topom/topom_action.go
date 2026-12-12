@@ -39,7 +39,7 @@ func (s *Topom) ProcessSlotAction() error {
 			plans[m.Id] = true
 			return true
 		}
-		var parallel = max(1, s.config.MigrationParallelSlots)
+		var parallel = max(1, s.migrationParameters().parallel)
 		for parallel > len(plans) {
 			_, ok, err := s.SlotActionPrepareFilter(accept, update)
 			if err != nil {
@@ -188,10 +188,11 @@ func (s *Topom) newSlotActionMigration(sid int) (*slotActionMigration, error) {
 
 		method, _ = models.ParseForwardMethod(s.config.MigrationMethod)
 		if method == models.ForwardSemiAsync {
+			params := s.migrationParameters()
 			option = &redis.MigrateSlotAsyncOption{
-				MaxBulks: s.config.MigrationAsyncMaxBulks,
-				MaxBytes: s.config.MigrationAsyncMaxBytes.AsInt(),
-				NumKeys:  s.config.MigrationAsyncNumKeys,
+				MaxBulks: params.bulks,
+				MaxBytes: params.bytes,
+				NumKeys:  params.keys,
 				Timeout: min(time.Second*5,
 					s.config.MigrationTimeout.Duration()),
 			}

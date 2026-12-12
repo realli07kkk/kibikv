@@ -273,6 +273,7 @@ func (s *Proxy) setupEngine() {
 		return
 	}
 	s.reactor = engine
+	s.router.reactorActive.Store(true)
 	log.Warnf("[%p] proxy_engine = %q, %d reactors", s, EngineReactor, len(engine.reactors))
 }
 
@@ -793,6 +794,7 @@ func (s *Proxy) serveProxy() {
 			log.WarnErrorf(err, "[%p] reactor engine failed to start, falling back to %q", s, EngineLegacy)
 			s.reactor.Close()
 			s.reactor = nil
+			s.router.reactorActive.Store(false)
 			if s.config.ProxyEngine == EngineReactor {
 				log.Warnf("[%p] reusing the bound proxy listener with the legacy accept loop", s)
 			}

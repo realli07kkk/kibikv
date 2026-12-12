@@ -35,6 +35,10 @@ Codis 的目标是让业务像用单机 Redis 一样使用可扩缩容的 Redis 
 | db 绑定 | ACL 用户可绑定固定 db，认证后 proxy 强制该 session 路由到绑定 db，优先级高于 `SELECT` | 只是 proxy 路由属性，不渲染进 `ACL SETUSER`、不放大权限；`default` 用户只能绑一个 db，同一用户无法按密码分流到不同 db |
 | 凭据 | 明文 `new_password` 只作为提交时的短期输入 | 不写 coordinator、stats、API 响应或 FE 视图；backend service 密码与 session 密码仍属运行期凭据，需按配置与进程内存风险管理 |
 
+## Codis 参数管理
+
+[参数中心](parameters_zh.md) 只在线覆盖列举的 5 个 Proxy 接入参数和 4 个 Dashboard 迁槽参数。新连接或下一批次生效。其余启动设置须通过部署变更。Valkey 只读已有 INFO 样本。
+
 ## 历史监控
 
 [Dashboard 本地历史](history_monitoring_zh.md) 默认关闭。按保留期与空间上限淘汰旧样本，支持趋势、事件、导出和 Prometheus 抓取。代理诊断窗口需单独启用。跨 Dashboard 的历史不自动复制。

@@ -846,6 +846,31 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             events:[{at:Math.floor((from+to)/2),kind:'primary',resource:'group/1',detail:'10.2.0.2:6379'}]};
     }
 
+    function mockParameters(state,body) {
+        const {proxies,...view}=mockPolicy(state,'parameters',body);
+        const definitions=[
+            {component:'proxy',category:'连接',name:'session_max_pipeline',default:'10000',unit:'请求',min:1,max:1000000,activation:'new_session',description:'新连接允许积压的请求数。'},
+            {component:'proxy',category:'连接',name:'proxy_max_clients',default:'1000',unit:'连接',min:1,max:1000000,activation:'new_session',description:'新连接准入上限。'},
+            {component:'proxy',category:'缓存',name:'hot_key_cache_max_bytes',default:'0',unit:'B',activation:'restart',description:'缓存字节上限。'},
+            {component:'dashboard',category:'迁槽',name:'migration_parallel_slots',default:'100',min:1,max:1024,unit:'槽',activation:'new_batch',description:'迁槽并行度。'},
+            {component:'valkey',category:'引擎',name:'maxmemory',default:'',unit:'B',activation:'readonly',description:'已有 INFO 数据。'}
+        ];
+        const node=(component,address,token)=>{
+            const startup=Object.fromEntries(definitions.filter(d=>d.component===component).map(d=>[d.name,d.default]));
+            const current={...startup};
+            for (const r of view.rules) {
+                if (r.component===component && !r.template && (!r.targets?.length||r.targets.includes(token))) {
+                    for (const [k,v] of Object.entries(r.values)) current[k]=String(v);
+                }
+            }
+            return {component,address,token,startup,current,target:current,revision:view.revision,status:'ready',drift:[]};
+        };
+        const nodes=proxies.map(p=>node('proxy',p.address,p.token));
+        const inconsistent=definitions.filter(d=>d.component==='proxy'&&new Set(nodes.map(n=>n.current[d.name])).size>1).map(d=>d.name);
+        nodes.push(node('dashboard','127.0.0.1:18080'),{component:'valkey',address:'127.0.0.1:6379',current:{maxmemory:'1073741824'},status:'ready'});
+        return {...view,definitions,nodes,inconsistent};
+    }
+
     function mockPolicy(state, kind, body) {
         state.policies = state.policies || {};
         let v = state.policies[kind] || {kind, revision: 0, rules: [], history: []};
@@ -2241,6 +2266,8 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                 const deny=fallback || rule?.action==='deny';
                 return [x.token,{allowed:rule?.mode!=='enforce' || !deny,rule:rule?.id,fallback,would_deny:rule?.mode==='observe' && deny}];
             }))],
+            ['GET','/api/topom/parameters/{xauth}',()=>mockParameters(state)],
+            ['PUT','/api/topom/parameters/{xauth}',(p,body)=>mockParameters(state,body)],
             ['GET', '/api/topom/policies/{xauth}/:kind', p => mockPolicy(state, p.kind)],
             ['PUT', '/api/topom/policies/{xauth}/:kind', (p, body) => mockPolicy(state, p.kind, body)],
             ['GET', '/api/topom/proxy/qps-limit/{xauth}', function () { return state.qps; }],

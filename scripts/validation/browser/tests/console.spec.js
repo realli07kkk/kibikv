@@ -42,7 +42,7 @@ async function snap(page, name) {
   if (snapshots) await page.screenshot({ path: path.join(snapshots, name + '.png'), animations: 'disabled' });
 }
 
-test('窄屏保留集群切换和十个导航入口，跳过导航不改路由', async ({ page }) => {
+test('窄屏保留集群切换和全部导航入口，跳过导航不改路由', async ({ page }) => {
   await page.goto(mock + 'proxies');
   await expect(page.locator('tbody tr').first()).toBeVisible();
   for (const width of [1366, 820, 390, 320]) {
@@ -50,7 +50,7 @@ test('窄屏保留集群切换和十个导航入口，跳过导航不改路由',
     await page.waitForTimeout(250);
     await snap(page, 'proxies-' + width);
     const menu = page.locator('.sidebar-navigation button');
-    const entries = ['集群总览','Proxy 实例','Group 与 Server','Slots 分片','Sentinel 高可用','安全与限流','在线诊断','RDB 数据分析','PITR 数据闪回','数据迁移'];
+    const entries = ['集群总览','Proxy 实例','Group 与 Server','Slots 分片','Sentinel 高可用','安全与限流','在线诊断','参数管理','RDB 数据分析','PITR 数据闪回','数据迁移'];
     await expect(menu).toHaveCount(entries.length);
     for (const [i, name] of entries.entries()) await expect(menu.nth(i)).toHaveAccessibleName(name);
     await expect(menu.last()).toBeInViewport({ ratio: 1 });
@@ -982,4 +982,44 @@ test('实例报告区分缺测和容量风险，筛选后仍导出同一份完�
   await expect(p).toContainText('没有匹配的记录');
   await p.getByLabel('风险等级').selectOption('');
   await expect(p).toContainText('评估扩容空间');
+});
+
+test('参数模板、灰度差异、只读引擎信息和按基准版本回滚',async({page})=>{
+  await page.goto(mock+'parameters');
+  const p=page.locator('parameters-page');
+  const dialog=page.getByRole('alertdialog');
+  await p.getByLabel('搜索参数').fill('cache');
+  await expect(p.getByRole('table',{name:'参数目录'})).toContainText('修改后重启');
+  await p.getByRole('combobox',{name:'组件',exact:true}).selectOption('valkey');
+  await p.getByText('maxmemory',{exact:true}).click();
+  await expect(p.getByRole('table',{name:'逐节点参数'})).toContainText('1073741824');
+  await p.getByRole('combobox',{name:'组件',exact:true}).selectOption('proxy');
+  await p.getByText('新增参数组').click();
+  await p.getByLabel('名称',{exact:true}).fill('template-A');
+  await p.getByLabel('仅保存为模板').check();
+  await p.getByRole('checkbox',{name:'session_max_pipeline'}).check();
+  await p.getByLabel('session_max_pipeline 参数值').fill('550');
+  await p.getByText('预览配置差异').click();
+  await expect(dialog).toContainText('模板');
+  await dialog.getByText('确认变更').click();
+  await p.getByText('使用模板').click();
+  await p.getByLabel('名称',{exact:true}).fill('canary');
+  await p.getByText('预览配置差异').click();
+  await expect(p.getByRole('alert')).toContainText('请指定节点');
+  await p.locator('form').getByRole('checkbox').nth(1).check();
+  await p.getByText('预览配置差异').click();
+  await expect(dialog).toContainText('550');
+  await dialog.getByText('确认变更').click();
+  await expect(p).toContainText('当前版本 #2');
+  await p.getByRole('tab',{name:'运行参数'}).click();
+  await p.getByLabel('仅显示差异').check();
+  await p.getByRole('button',{name:'session_max_pipeline'}).click();
+  await expect(p.getByRole('table',{name:'逐节点参数'})).toContainText('550');
+  await p.getByRole('tab',{name:'配置历史'}).click();
+  await expect(p.getByRole('table',{name:'参数版本差异'})).toContainText('canary');
+  await p.getByText('回滚到基准版本').click();
+  await expect(dialog).toContainText('回滚到 #1');
+  await dialog.getByText('确认变更').click();
+  await expect(p).toContainText('当前版本 #3');
+  await expect(p).not.toContainText('canary');
 });

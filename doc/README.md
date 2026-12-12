@@ -42,6 +42,7 @@ Codis 是基于代理的高性能 Redis 集群方案。本目录是项目的全�
 
 ## 管理与运维
 
+- [parameters_zh.md](parameters_zh.md) 参数目录、跨节点对比、动态参数组、模板、版本差异与回滚。
 - [tls_zh.md](tls_zh.md) Proxy 客户端、Dashboard 和 FE 的 TLS、双向认证及证书轮换。
 - [console_roles_zh.md](console_roles_zh.md) 控制台登录、产品角色、内部服务签名及账号审计。
 - [audit_zh.md](audit_zh.md) 管理变更和业务请求审计、临时过滤、文件轮转、缺口与检索导出。

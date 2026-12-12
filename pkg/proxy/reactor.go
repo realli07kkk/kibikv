@@ -676,6 +676,7 @@ func (rt *reactor) addClient(nc net.Conn) {
 	// state the offloaded legacy handlers use, exactly like NewSession does.
 	sess := &Session{
 		owner:          rt.router,
+		params:         rt.router.parameters.Load(),
 		Id:             clientSessions.nextID(),
 		Conn:           &redis.Conn{Sock: nc},
 		config:         rt.config,
@@ -689,7 +690,7 @@ func (rt *reactor) addClient(nc net.Conn) {
 	incrSessions()
 	c := newReactorClient(rt, sess, rc)
 	sess.reactorClose = func() { rt.postCall(func() { rt.closeClient(c, errSessionClosed) }) }
-	if err := clientSessions.register(sess, rt.config.ProxyMaxClients); err != nil {
+	if err := clientSessions.register(sess, sess.maxClients()); err != nil {
 		rt.rejectClient(c, redis.NewErrorf("%s", clientRejectMessage(err)), err)
 		return
 	}
@@ -1009,7 +1010,7 @@ type reactorClient struct {
 
 func newReactorClient(rt *reactor, sess *Session, conn *reactorConn) *reactorClient {
 	cfg := rt.config
-	ringMax := max(1, cfg.SessionMaxPipeline)
+	ringMax := max(1, sess.pipelineLimit())
 	ringCap := nextPowerOfTwo(ringMax)
 	high := cfg.sessionWriteHighWater()
 	c := &reactorClient{
@@ -1021,6 +1022,10 @@ func newReactorClient(rt *reactor, sess *Session, conn *reactorConn) *reactorCli
 		sendTimeout:    cfg.SessionSendTimeout.Duration(),
 		recvTimeout:    cfg.SessionRecvTimeout.Duration(),
 		lastRead:       time.Now(),
+	}
+	if v := sess.params; v != nil {
+		c.sendTimeout = v.send
+		c.recvTimeout = v.recv
 	}
 	// Start small and grow on demand. Both values are powers of two, and the
 	// physical capacity never exceeds ringCap.

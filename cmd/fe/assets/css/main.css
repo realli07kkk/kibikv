@@ -732,9 +732,10 @@ sparkline {
     transition: background-color 140ms ease, color 140ms ease;
 }
 
-/* 在常见 768–800px 高度下为十个入口留出完整按钮高度。 */
+/* 在常见 768–800px 高度下保留完整导航入口。 */
 @media (min-width: 901px) and (max-height: 840px) {
     .menu-section + .menu-section { margin-top: 6px; }
+    .menu-section button { min-height: 34px; padding-block: 6px; }
     .menu-section h2 { line-height: 19px; margin-bottom: 3px; }
 }
 

@@ -37,6 +37,7 @@ const sessionWriteBatchSize = 128
 // a plain field would need a mutex again, and a plain read of one of these
 // fields would race with loopReader.
 type Session struct {
+	params        *runtimeParameters
 	peerIP        netip.Addr
 	clientNames   atomic.Pointer[clientNames]
 	disconnecting atomic.Bool
@@ -218,9 +219,14 @@ func (g *handshakeGate) handshake(conn net.Conn) error {
 func (s *Session) Start(d *Router) {
 	s.start.Do(func() {
 		s.owner = d
+		s.params = d.parameters.Load()
+		if v := s.params; v != nil {
+			s.Conn.ReaderTimeout = v.recv
+			s.Conn.WriterTimeout = v.send
+		}
 		incrSessions()
 
-		if err := clientSessions.register(s, s.config.ProxyMaxClients); err != nil {
+		if err := clientSessions.register(s, s.maxClients()); err != nil {
 			go func() {
 				if d.handshakes == nil {
 					s.Conn.Encode(redis.NewErrorf("%s", clientRejectMessage(err)), true)
@@ -302,8 +308,8 @@ func (s *Session) loopReader(tasks *RequestChan, d *Router) (err error) {
 	}
 	var (
 		breakOnFailure = s.config.SessionBreakOnFailure
-		maxPipelineLen = s.config.SessionMaxPipeline
-		rawEnabled     = s.config.ProxyRawPassthrough
+		maxPipelineLen = s.pipelineLimit()
+		rawEnabled     = s.useRaw()
 	)
 
 	var scanner *redis.FrameScanner
@@ -468,7 +474,7 @@ func (s *Session) loopWriter(tasks *RequestChan, d *Router) (err error) {
 
 	var (
 		breakOnFailure = s.config.SessionBreakOnFailure
-		maxPipelineLen = s.config.SessionMaxPipeline
+		maxPipelineLen = s.pipelineLimit()
 	)
 
 	p := s.Conn.FlushEncoder()
@@ -882,7 +888,7 @@ var rawExcludedOps = map[string]struct{}{
 // (lookup, backfill and invalidation) and the command mirror. Both keep the
 // exact old behavior instead of being partially reimplemented here.
 func (s *Session) rawFrameInfo(d *Router, frame redis.ScannedFrame) (string, OpFlag, bool) {
-	if d == nil || s.config == nil || !s.config.ProxyRawPassthrough {
+	if d == nil || s.config == nil || !s.useRaw() {
 		return "", 0, false
 	}
 	if !frame.Canonical || len(frame.Op) == 0 {

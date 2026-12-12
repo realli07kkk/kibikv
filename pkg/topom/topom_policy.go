@@ -186,6 +186,11 @@ func (s *apiServer) Policies(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, err)
 		return
 	}
+	// 参数组有独立的管理权限，禁止从通用策略入口修改。
+	if r.PathValue("kind") == proxy.ParameterPolicy {
+		s.writeError(w, fmt.Errorf("use parameters endpoint"))
+		return
+	}
 	var u *PolicyUpdate
 	if r.Method == http.MethodPut {
 		b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2*models.MaxPolicyBytes))
@@ -213,12 +218,17 @@ func (s *Topom) restorePolicies(c *proxy.ApiClient, token string) error {
 			// 仅当旧 Proxy 无需执行任何规则且本身不支持该类策略时才允许跳过。
 			var scopes []struct {
 				proxy.RuleScope
-				Action string `json:"action"`
+				Action    string `json:"action"`
+				Template  bool   `json:"template"`
+				Component string `json:"component"`
 			}
 			if json.Unmarshal(h.Rules, &scopes) != nil {
 				return fmt.Errorf("invalid %s policy", kind)
 			}
 			for _, scope := range scopes {
+				if kind == proxy.ParameterPolicy && (scope.Template || scope.Component != "proxy") {
+					continue
+				}
 				if kind == proxy.AccessPolicy && scope.Action == "group" {
 					continue
 				}

@@ -18,7 +18,7 @@ const RateLimitPolicy = "rate-limit"
 
 // 类型白名单同时用于校验路径和识别混合版本 Proxy 的能力。
 func PolicyKinds() []string {
-	return []string{RateLimitPolicy, ConnectionPolicy, AccessPolicy, CommandControlPolicy, AutoCachePolicy}
+	return []string{RateLimitPolicy, ConnectionPolicy, AccessPolicy, CommandControlPolicy, AutoCachePolicy, ParameterPolicy}
 }
 
 type RuleScope struct {
@@ -84,6 +84,7 @@ type RuleCounters struct {
 }
 
 type PolicyStatus struct {
+	Parameters *ParameterSnapshot `json:"parameters,omitempty"`
 	PolicyVersion
 	Counters []RuleCounters `json:"counters"`
 }
@@ -108,6 +109,8 @@ func compilePolicy(kind string, rules json.RawMessage) (runtimePolicy, error) {
 		return nil, fmt.Errorf("policy exceeds size limit")
 	}
 	switch kind {
+	case ParameterPolicy:
+		return compileParameters(rules)
 	case AutoCachePolicy:
 		return compileAutoCache(rules)
 	case RateLimitPolicy:
@@ -176,8 +179,11 @@ func (d *Router) policyVersions() map[string]PolicyVersion {
 func (d *Router) policyStatus(kind string) *PolicyStatus {
 	d.policies.mu.Lock()
 	p := d.policies.values[kind]
-	d.policies.mu.Unlock()
 	result := &PolicyStatus{PolicyVersion: p.PolicyVersion, Counters: []RuleCounters{}}
+	if kind == ParameterPolicy {
+		result.Parameters = d.parameterSnapshot()
+	}
+	d.policies.mu.Unlock()
 	if p.runtimePolicy != nil {
 		result.Counters = p.counters()
 	}
