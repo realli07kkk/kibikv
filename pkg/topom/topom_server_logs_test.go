@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	rt "github.com/CodisLabs/codis/pkg/proxy/redis/redistest"
-	"github.com/CodisLabs/codis/pkg/utils/rpc"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	rt "github.com/realli07kkk/kibikv/pkg/proxy/redis/redistest"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 func logTestRow(id, at, n, op string) *rt.Resp {

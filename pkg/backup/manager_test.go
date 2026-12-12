@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/utils/bytesize"
-	"github.com/CodisLabs/codis/pkg/utils/timesize"
 	"github.com/hdt3213/rdb/core"
 	"github.com/hdt3213/rdb/crc64jones"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/utils/bytesize"
+	"github.com/realli07kkk/kibikv/pkg/utils/timesize"
 )
 
 func backupRDB(t *testing.T, g int, when int64) []byte {

@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/CodisLabs/codis/pkg/consoleauth"
-	"github.com/CodisLabs/codis/pkg/utils/log"
-	"github.com/CodisLabs/codis/pkg/utils/rpc"
+	"github.com/realli07kkk/kibikv/pkg/consoleauth"
+	"github.com/realli07kkk/kibikv/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 // adminUsage documents the codis-admin command-line contract. It is kept as

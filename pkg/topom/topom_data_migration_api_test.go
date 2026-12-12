@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/migration"
+	"github.com/realli07kkk/kibikv/pkg/migration"
 )
 
 // These tests pin the HTTP contract of the /api/topom/data-migration/* routes

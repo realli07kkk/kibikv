@@ -312,17 +312,31 @@ func FingerprintFile(path string) BinaryDigest {
 	return d
 }
 
-// FingerprintBinDir digests key Codis binaries in binDir plus the current
-// codis-bench executable.
+// BinaryPath 允许 A/B 压测使用旧工作区。仅当新文件缺失时回退，不绕过权限或坏链接。
+func BinaryPath(binDir, component string) string {
+	current := filepath.Join(binDir, "kibikv-"+component)
+	if _, err := os.Lstat(current); os.IsNotExist(err) {
+		old := filepath.Join(binDir, "codis-"+component)
+		if _, err := os.Lstat(old); err == nil {
+			return old
+		}
+	}
+	return current
+}
+
+// FingerprintBinDir digests key KibiKV binaries in binDir plus the current
+// kibikv-bench executable.
 func FingerprintBinDir(binDir string) map[string]BinaryDigest {
-	out := make(map[string]BinaryDigest, 4)
+	out := make(map[string]BinaryDigest, 8)
 	if binDir != "" {
-		for _, name := range []string{"codis-proxy", "codis-server", "codis-dashboard"} {
-			out[name] = FingerprintFile(filepath.Join(binDir, name))
+		for _, name := range []string{"proxy", "server", "dashboard"} {
+			digest := FingerprintFile(BinaryPath(binDir, name))
+			out["kibikv-"+name], out["codis-"+name] = digest, digest
 		}
 	}
 	if exe, err := os.Executable(); err == nil {
-		out["codis-bench"] = FingerprintFile(exe)
+		out["kibikv-bench"] = FingerprintFile(exe)
+		out["codis-bench"] = out["kibikv-bench"]
 	}
 	return out
 }

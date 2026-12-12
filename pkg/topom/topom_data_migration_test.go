@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/migration"
-	"github.com/CodisLabs/codis/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/migration"
+	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
 // The manager tests re-execute this test binary as the codis-shake worker:

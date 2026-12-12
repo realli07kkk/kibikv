@@ -9,7 +9,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/utils/bufio2"
+	"github.com/realli07kkk/kibikv/pkg/utils/bufio2"
 )
 
 // frameLimitsBuffer is far smaller than any long line or bulk these tests use,

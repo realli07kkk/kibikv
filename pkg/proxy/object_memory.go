@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
 func proxyTime(r *Request) *redis.Resp {

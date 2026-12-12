@@ -11,7 +11,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/utils/httpx"
+	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
 )
 
 const ConnectionPolicy = "connection-limit"

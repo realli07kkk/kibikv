@@ -10,11 +10,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/shake/client"
-	"github.com/CodisLabs/codis/pkg/shake/client/proto"
-	"github.com/CodisLabs/codis/pkg/shake/config"
-	"github.com/CodisLabs/codis/pkg/shake/entry"
-	"github.com/CodisLabs/codis/pkg/shake/log"
+	"github.com/realli07kkk/kibikv/pkg/shake/client"
+	"github.com/realli07kkk/kibikv/pkg/shake/client/proto"
+	"github.com/realli07kkk/kibikv/pkg/shake/config"
+	"github.com/realli07kkk/kibikv/pkg/shake/entry"
+	"github.com/realli07kkk/kibikv/pkg/shake/log"
 )
 
 const (

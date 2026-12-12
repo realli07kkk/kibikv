@@ -3,7 +3,7 @@ package proxy
 import (
 	"errors"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
 // 同一地址、认证、DB 和并行序号对应两条独立协议的连接。按首次 RESP3 访问

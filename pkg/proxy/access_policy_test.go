@@ -6,7 +6,7 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
 func TestAccessPolicyDecisions(t *testing.T) {

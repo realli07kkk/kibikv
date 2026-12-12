@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/migration"
+	"github.com/realli07kkk/kibikv/pkg/migration"
 )
 
 // 仅转发到测试创建的本机实例。在已确认的位置断流，并模拟下一次握手失败。

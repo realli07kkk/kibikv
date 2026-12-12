@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/ops"
-	"github.com/CodisLabs/codis/pkg/proxy"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/ops"
+	"github.com/realli07kkk/kibikv/pkg/proxy"
 )
 
 type rolloutNode struct {

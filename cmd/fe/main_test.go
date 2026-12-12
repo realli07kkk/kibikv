@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/cmd/internal/cli"
-	coordarg "github.com/CodisLabs/codis/cmd/internal/coordinator"
-	"github.com/CodisLabs/codis/pkg/models"
-	etcdclient "github.com/CodisLabs/codis/pkg/models/etcd"
+	"github.com/realli07kkk/kibikv/cmd/internal/cli"
+	coordarg "github.com/realli07kkk/kibikv/cmd/internal/coordinator"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	etcdclient "github.com/realli07kkk/kibikv/pkg/models/etcd"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )

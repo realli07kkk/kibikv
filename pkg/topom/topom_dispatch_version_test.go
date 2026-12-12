@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/models/modelstest"
-	"github.com/CodisLabs/codis/pkg/utils/assert"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/models/modelstest"
+	"github.com/realli07kkk/kibikv/pkg/utils/assert"
 )
 
 func topomRefusedAddr(t *testing.T) string {

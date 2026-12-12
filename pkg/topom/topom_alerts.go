@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/alert"
-	"github.com/CodisLabs/codis/pkg/utils/httpx"
+	"github.com/realli07kkk/kibikv/pkg/alert"
+	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
 )
 
 func (s *apiServer) Alerts(w http.ResponseWriter, r *http.Request) {

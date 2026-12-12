@@ -7,8 +7,8 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/CodisLabs/codis/pkg/utils/errors"
-	"github.com/CodisLabs/codis/pkg/utils/rpc"
+	"github.com/realli07kkk/kibikv/pkg/utils/errors"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 // PitrCreateRequest is the body of PUT /api/topom/pitr/create/:xauth.

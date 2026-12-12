@@ -5,7 +5,7 @@ import (
 	"math/rand/v2"
 	"strconv"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
 func (d *Router) globalDBSize(r *Request) *redis.Resp {

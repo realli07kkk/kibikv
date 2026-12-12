@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/utils/httpx"
+	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
 )
 
 const ReadRoutingPolicy = "read-routing"

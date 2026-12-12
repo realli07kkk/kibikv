@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	proxyredis "github.com/CodisLabs/codis/pkg/proxy/redis"
-	"github.com/CodisLabs/codis/pkg/proxy/redis/redistest"
+	proxyredis "github.com/realli07kkk/kibikv/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis/redistest"
 )
 
 const pipelineTestInfo = "# Replication\r\n" +

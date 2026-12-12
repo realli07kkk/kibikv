@@ -6,7 +6,7 @@ import (
 	"math"
 	"strconv"
 
-	"github.com/CodisLabs/codis/pkg/shake/log"
+	"github.com/realli07kkk/kibikv/pkg/shake/log"
 )
 
 func ReadFloat(rd io.Reader) float64 {

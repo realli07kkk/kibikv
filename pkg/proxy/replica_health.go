@@ -5,7 +5,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
 // 以同一个主从身份共享故障水位。旧连接迟到的错误不会污染换代后的新副本。

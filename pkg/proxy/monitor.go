@@ -5,8 +5,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/audit"
-	"github.com/CodisLabs/codis/pkg/utils/rpc"
+	"github.com/realli07kkk/kibikv/pkg/audit"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 // 只有启用历史采集的管理端才读取扩展统计。不经管理 API 暴露命令参数或客户端地址。

@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/utils/log"
 )
 
 // List reads every online record of the product with ONE consistent range

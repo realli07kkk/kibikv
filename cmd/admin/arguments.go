@@ -6,8 +6,8 @@ package main
 import (
 	"strconv"
 
-	"github.com/CodisLabs/codis/cmd/internal/cli"
-	"github.com/CodisLabs/codis/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/cmd/internal/cli"
+	"github.com/realli07kkk/kibikv/pkg/utils/log"
 )
 
 // argumentMust returns a required typed option value, preserving the

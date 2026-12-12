@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
 func TestCreateRejectsExistingKey(t *testing.T) {

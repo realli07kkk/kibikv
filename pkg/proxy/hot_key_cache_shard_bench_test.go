@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/utils/sync2/atomic2"
+	"github.com/realli07kkk/kibikv/pkg/utils/sync2/atomic2"
 )
 
 // This file keeps a frozen copy of the pre-sharding HotKeyCache (a single

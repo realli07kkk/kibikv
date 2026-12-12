@@ -12,8 +12,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/proxy"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/proxy"
 )
 
 // Dashboard 仅持进程期密钥，密文随 Proxy 的活动规则一起销毁。

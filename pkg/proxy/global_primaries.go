@@ -3,7 +3,7 @@ package proxy
 import (
 	"sync"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
 // 按首个槽的顺序去重，避免同一主库因持有多个槽被重复读取。

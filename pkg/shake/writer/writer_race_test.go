@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/shake/entry"
+	"github.com/realli07kkk/kibikv/pkg/shake/entry"
 )
 
 // ---------------------------------------------------------------------------

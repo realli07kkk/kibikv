@@ -2,8 +2,8 @@ package writer
 
 import (
 	"context"
-	"github.com/CodisLabs/codis/pkg/shake/entry"
-	"github.com/CodisLabs/codis/pkg/shake/status"
+	"github.com/realli07kkk/kibikv/pkg/shake/entry"
+	"github.com/realli07kkk/kibikv/pkg/shake/status"
 )
 
 type Writer interface {

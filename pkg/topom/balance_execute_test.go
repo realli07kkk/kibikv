@@ -12,10 +12,10 @@ import (
 
 	"github.com/hdt3213/rdb/core"
 
-	"github.com/CodisLabs/codis/pkg/balance"
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/proxy"
-	"github.com/CodisLabs/codis/pkg/utils/rpc"
+	"github.com/realli07kkk/kibikv/pkg/balance"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/proxy"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 func slotRDB(t *testing.T, gid, used int, now int64) []byte {

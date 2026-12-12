@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/CodisLabs/codis/pkg/utils/httpx"
+	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
 )
 
 const CommandControlPolicy = "command-control"

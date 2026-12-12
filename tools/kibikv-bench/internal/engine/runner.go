@@ -10,10 +10,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/CodisLabs/codis/tools/codis-bench/internal/keyspace"
-	"github.com/CodisLabs/codis/tools/codis-bench/internal/resp"
-	"github.com/CodisLabs/codis/tools/codis-bench/internal/stats"
-	"github.com/CodisLabs/codis/tools/codis-bench/internal/sysinfo"
+	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/keyspace"
+	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/resp"
+	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/stats"
+	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/sysinfo"
 )
 
 // WorkloadKind specifies the Redis command mix executed during a benchmark.
@@ -434,7 +434,7 @@ func Prepopulate(ctx context.Context, cfg Config, directByShard bool) (*Prepopul
 	rep.SlotsInfoAvailable = slotsInfoOK
 	if !slotsInfoOK {
 		// Fall back to computing deterministic slot counts for the written keys
-		// (for plain Redis servers without Codis SLOTSINFO).
+		// (for plain Redis servers without KibiKV SLOTSINFO).
 		var kbuf [64]byte
 		for id := uint64(0); id < cfg.Keyspace; id++ {
 			sl := keyspace.Slot(keyspace.FormatKey(kbuf[:0], cfg.KeyPrefix, id))

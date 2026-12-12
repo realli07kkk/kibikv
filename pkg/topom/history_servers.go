@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
 func infoNumber(m map[string]string, key string) (float64, bool) {

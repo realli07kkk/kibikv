@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/shake/client"
-	"github.com/CodisLabs/codis/pkg/shake/config"
+	"github.com/realli07kkk/kibikv/pkg/shake/client"
+	"github.com/realli07kkk/kibikv/pkg/shake/config"
 )
 
 type scanMeasure struct {

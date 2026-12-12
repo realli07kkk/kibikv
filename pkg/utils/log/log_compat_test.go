@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	codiserrors "github.com/CodisLabs/codis/pkg/utils/errors"
+	codiserrors "github.com/realli07kkk/kibikv/pkg/utils/errors"
 )
 
 func TestLegacyOutputFormatAndLevelFiltering(t *testing.T) {

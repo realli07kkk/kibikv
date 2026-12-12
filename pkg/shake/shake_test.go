@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/shake/commands"
-	"github.com/CodisLabs/codis/pkg/shake/config"
-	"github.com/CodisLabs/codis/pkg/shake/entry"
-	"github.com/CodisLabs/codis/pkg/shake/filter"
-	"github.com/CodisLabs/codis/pkg/shake/status"
-	"github.com/CodisLabs/codis/pkg/shake/utils"
+	"github.com/realli07kkk/kibikv/pkg/shake/commands"
+	"github.com/realli07kkk/kibikv/pkg/shake/config"
+	"github.com/realli07kkk/kibikv/pkg/shake/entry"
+	"github.com/realli07kkk/kibikv/pkg/shake/filter"
+	"github.com/realli07kkk/kibikv/pkg/shake/status"
+	"github.com/realli07kkk/kibikv/pkg/shake/utils"
 )
 
 const clusterSlotCount = 16384

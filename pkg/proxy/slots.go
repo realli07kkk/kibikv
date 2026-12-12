@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
 // slotStripeCount is a power of two so the session-stripe mapping is one AND.

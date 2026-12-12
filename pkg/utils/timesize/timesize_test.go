@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/utils/assert"
+	"github.com/realli07kkk/kibikv/pkg/utils/assert"
 )
 
 func TestTimeSize(t *testing.T) {

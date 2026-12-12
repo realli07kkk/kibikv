@@ -16,10 +16,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/utils/errors"
-	"github.com/CodisLabs/codis/pkg/utils/log"
-	"github.com/CodisLabs/codis/pkg/utils/sync2/atomic2"
-	"github.com/CodisLabs/codis/pkg/utils/trace"
+	"github.com/realli07kkk/kibikv/pkg/utils/errors"
+	"github.com/realli07kkk/kibikv/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/pkg/utils/sync2/atomic2"
+	"github.com/realli07kkk/kibikv/pkg/utils/trace"
 )
 
 const (

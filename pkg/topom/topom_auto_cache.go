@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/proxy"
+	"github.com/realli07kkk/kibikv/pkg/proxy"
 )
 
 // 只有全体注册代理都能处理写后失效，才为自动读缓存续租。

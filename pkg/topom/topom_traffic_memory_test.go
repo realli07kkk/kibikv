@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/proxy"
-	rt "github.com/CodisLabs/codis/pkg/proxy/redis/redistest"
-	"github.com/CodisLabs/codis/pkg/utils/rpc"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/proxy"
+	rt "github.com/realli07kkk/kibikv/pkg/proxy/redis/redistest"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 func TestTrafficCandidateMemory(t *testing.T) {

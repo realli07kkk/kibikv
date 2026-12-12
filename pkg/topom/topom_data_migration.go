@@ -22,10 +22,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/CodisLabs/codis/pkg/migration"
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/utils/errors"
-	"github.com/CodisLabs/codis/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/pkg/migration"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/utils/errors"
+	"github.com/realli07kkk/kibikv/pkg/utils/log"
 )
 
 // Data migration job states. pending/starting/running are non-terminal.

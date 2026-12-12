@@ -42,10 +42,10 @@ func Panicf(format string, args ...interface{}) {
 	errMsg := fmt.Sprintf(format, args...)
 	for _, frame := range frames {
 		frameStr := fmt.Sprintf("%+v", frame)
-		if strings.HasPrefix(frameStr, "github.com/CodisLabs/codis/cmd/shake/main.go") {
-			frameStr = "codis/cmd/" + frameStr
+		if strings.HasPrefix(frameStr, "github.com/realli07kkk/kibikv/cmd/shake/main.go") {
+			frameStr = "kibikv/cmd/" + strings.TrimPrefix(frameStr, "github.com/realli07kkk/kibikv/cmd/")
 		}
-		if strings.HasPrefix(frameStr, "github.com/CodisLabs/codis/pkg/shake/log/func") {
+		if strings.HasPrefix(frameStr, "github.com/realli07kkk/kibikv/pkg/shake/log/func") {
 			continue
 		}
 		errMsg += fmt.Sprintf("\n\t\t\t%v -> %n()", frameStr, frame)

@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
 // 时间从 Proxy 收全请求帧开始，到包含该回复的缓冲区写回结束。阶段互斥。

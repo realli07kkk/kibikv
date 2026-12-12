@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/shake/entry"
+	"github.com/realli07kkk/kibikv/pkg/shake/entry"
 )
 
 // collectUntilAOF drains ch until the incremental SET of testAOF arrives, which

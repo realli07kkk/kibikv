@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/CodisLabs/codis/cmd/internal/cli"
-	coordarg "github.com/CodisLabs/codis/cmd/internal/coordinator"
-	"github.com/CodisLabs/codis/pkg/proxy"
+	"github.com/realli07kkk/kibikv/cmd/internal/cli"
+	coordarg "github.com/realli07kkk/kibikv/cmd/internal/coordinator"
+	"github.com/realli07kkk/kibikv/pkg/proxy"
 )
 
 // parseProxyUsage drives the typed parser, mirroring main() except that argv

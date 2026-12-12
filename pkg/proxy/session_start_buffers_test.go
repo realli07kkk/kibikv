@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/utils/unsafe2"
+	"github.com/realli07kkk/kibikv/pkg/utils/unsafe2"
 )
 
 // withProxyOffheapBudget forces unsafe2 to hand out off-heap connection

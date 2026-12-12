@@ -17,8 +17,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/CodisLabs/codis/pkg/utils"
-	"github.com/CodisLabs/codis/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/pkg/utils"
+	"github.com/realli07kkk/kibikv/pkg/utils/log"
 )
 
 // gzipWriters pools compressor state (~800KB per writer at the default level)

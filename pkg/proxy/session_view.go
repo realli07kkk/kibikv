@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/utils/rpc"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 // 启动标识与 Proxy token 分开。即使重用地址和 ID，旧页面也不能选中新进程的连接。

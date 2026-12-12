@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/proxy/redis/redistest"
-	"github.com/CodisLabs/codis/pkg/utils/assert"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis/redistest"
+	"github.com/realli07kkk/kibikv/pkg/utils/assert"
 )
 
 // aclBoundDB reports the bound db that the proxy's snapshot currently

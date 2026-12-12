@@ -3,8 +3,8 @@ package types
 import (
 	"io"
 
-	"github.com/CodisLabs/codis/pkg/shake/log"
-	"github.com/CodisLabs/codis/pkg/shake/rdb/structure"
+	"github.com/realli07kkk/kibikv/pkg/shake/log"
+	"github.com/realli07kkk/kibikv/pkg/shake/rdb/structure"
 )
 
 // quicklist node container formats

@@ -4,8 +4,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
-	"github.com/CodisLabs/codis/pkg/utils"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/utils"
 )
 
 // HELLO 在当前业务会话协商。后端连接自行握手，绝不转发客户端的 HELLO AUTH。

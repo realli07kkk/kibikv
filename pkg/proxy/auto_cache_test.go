@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
-	"github.com/CodisLabs/codis/pkg/proxy/redis/redistest"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis/redistest"
 )
 
 const autoTestRule = `{"id":"demo","mode":"enforce","targets":["p"],"db":0,"prefix":"hot:","window_seconds":5,"min_reads":4,"max_writes":0,"min_hit_percent":25,"ttl_ms":3000,"max_value_bytes":64,"max_keys":2,"accept_stale":true}`

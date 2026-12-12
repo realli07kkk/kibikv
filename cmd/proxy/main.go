@@ -17,15 +17,15 @@ import (
 	"syscall"
 	"time"
 
-	coordarg "github.com/CodisLabs/codis/cmd/internal/coordinator"
-	"github.com/CodisLabs/codis/pkg/consoleauth"
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/proxy"
-	"github.com/CodisLabs/codis/pkg/proxy/etcdonline"
-	"github.com/CodisLabs/codis/pkg/topom"
-	"github.com/CodisLabs/codis/pkg/utils"
-	"github.com/CodisLabs/codis/pkg/utils/log"
-	"github.com/CodisLabs/codis/pkg/utils/rpc"
+	coordarg "github.com/realli07kkk/kibikv/cmd/internal/coordinator"
+	"github.com/realli07kkk/kibikv/pkg/consoleauth"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/proxy"
+	"github.com/realli07kkk/kibikv/pkg/proxy/etcdonline"
+	"github.com/realli07kkk/kibikv/pkg/topom"
+	"github.com/realli07kkk/kibikv/pkg/utils"
+	"github.com/realli07kkk/kibikv/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 // proxyUsage documents the codis-proxy command-line contract. It is kept as

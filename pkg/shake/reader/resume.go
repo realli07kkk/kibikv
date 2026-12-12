@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/shake/client"
-	"github.com/CodisLabs/codis/pkg/shake/log"
+	"github.com/realli07kkk/kibikv/pkg/shake/client"
+	"github.com/realli07kkk/kibikv/pkg/shake/log"
 )
 
 // ACK 和读取只共享本次连接。故障后必须先退出旧的 ACK 协程，不能把旧偏移写进新连接。

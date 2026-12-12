@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/CodisLabs/codis/cmd/internal/cli"
-	coordarg "github.com/CodisLabs/codis/cmd/internal/coordinator"
+	"github.com/realli07kkk/kibikv/cmd/internal/cli"
+	coordarg "github.com/realli07kkk/kibikv/cmd/internal/coordinator"
 )
 
 // int64Option is a typed flag value for a signed 64-bit option. The value is

@@ -5,8 +5,8 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/CodisLabs/codis/pkg/shake/client/proto"
-	"github.com/CodisLabs/codis/pkg/shake/log"
+	"github.com/realli07kkk/kibikv/pkg/shake/client/proto"
+	"github.com/realli07kkk/kibikv/pkg/shake/log"
 )
 
 func EncodeArgv(argv []string, buf *bytes.Buffer) {

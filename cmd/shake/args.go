@@ -7,7 +7,7 @@ import (
 	"flag"
 	"fmt"
 
-	"github.com/CodisLabs/codis/cmd/internal/cli"
+	"github.com/realli07kkk/kibikv/cmd/internal/cli"
 )
 
 type shakeConfig struct {

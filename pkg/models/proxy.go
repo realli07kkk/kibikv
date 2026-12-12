@@ -3,7 +3,7 @@
 
 package models
 
-import "github.com/CodisLabs/codis/pkg/utils/tlsconfig"
+import "github.com/realli07kkk/kibikv/pkg/utils/tlsconfig"
 
 type Proxy struct {
 	TLS            *tlsconfig.Status `json:"tls,omitempty"`

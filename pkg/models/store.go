@@ -11,8 +11,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/CodisLabs/codis/pkg/utils/errors"
-	"github.com/CodisLabs/codis/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/pkg/utils/errors"
+	"github.com/realli07kkk/kibikv/pkg/utils/log"
 )
 
 func init() {

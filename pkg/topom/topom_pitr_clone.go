@@ -7,8 +7,8 @@ import (
 	"io"
 	"os"
 
-	"github.com/CodisLabs/codis/pkg/utils/errors"
-	"github.com/CodisLabs/codis/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/pkg/utils/errors"
+	"github.com/realli07kkk/kibikv/pkg/utils/log"
 )
 
 // pitrCopyBufferSize is the fallback copy buffer. 4MB keeps a large AOF segment

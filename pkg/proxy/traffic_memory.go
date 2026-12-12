@@ -8,10 +8,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
-	"github.com/CodisLabs/codis/pkg/utils/httpx"
-	client "github.com/CodisLabs/codis/pkg/utils/redis"
-	"github.com/CodisLabs/codis/pkg/utils/rpc"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
+	client "github.com/realli07kkk/kibikv/pkg/utils/redis"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 type MemoryCandidate struct {

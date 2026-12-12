@@ -7,7 +7,7 @@ import (
 	"net"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
 // topoSnapshot is an immutable, fully materialized copy of the topology cache

@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/shake/client"
-	"github.com/CodisLabs/codis/pkg/shake/client/proto"
+	"github.com/realli07kkk/kibikv/pkg/shake/client"
+	"github.com/realli07kkk/kibikv/pkg/shake/client/proto"
 )
 
 // fakeRedis is a minimal RESP server used to drive the real RedisShake scan

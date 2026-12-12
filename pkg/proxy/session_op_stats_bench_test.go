@@ -6,7 +6,7 @@ package proxy
 import (
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
 // legacySessionOpStats is a frozen copy of the pre-fix per-session op-stats

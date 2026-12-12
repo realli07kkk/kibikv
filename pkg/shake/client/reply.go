@@ -1,6 +1,6 @@
 package client
 
-import "github.com/CodisLabs/codis/pkg/shake/log"
+import "github.com/realli07kkk/kibikv/pkg/shake/log"
 
 func ArrayString(replyInterface interface{}, err error) []string {
 	if err != nil {

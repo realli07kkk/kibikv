@@ -26,10 +26,10 @@ import (
 	rdbmodel "github.com/hdt3213/rdb/model"
 	"github.com/hdt3213/rdb/parser"
 
-	"github.com/CodisLabs/codis/pkg/rdbdiff"
-	"github.com/CodisLabs/codis/pkg/utils/bytesize"
-	"github.com/CodisLabs/codis/pkg/utils/errors"
-	"github.com/CodisLabs/codis/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/pkg/rdbdiff"
+	"github.com/realli07kkk/kibikv/pkg/utils/bytesize"
+	"github.com/realli07kkk/kibikv/pkg/utils/errors"
+	"github.com/realli07kkk/kibikv/pkg/utils/log"
 )
 
 const (

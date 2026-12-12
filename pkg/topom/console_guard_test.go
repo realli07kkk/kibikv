@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/utils/rpc"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 func TestConsoleACLRevision(t *testing.T) {

@@ -6,8 +6,8 @@ package topom
 import (
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/utils/errors"
-	"github.com/CodisLabs/codis/pkg/utils/redis"
+	"github.com/realli07kkk/kibikv/pkg/utils/errors"
+	"github.com/realli07kkk/kibikv/pkg/utils/redis"
 )
 
 // valkeyServerName is the INFO server "server_name" reported by the codis-server

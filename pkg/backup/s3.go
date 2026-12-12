@@ -24,7 +24,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 
-	"github.com/CodisLabs/codis/pkg/utils/httpx"
+	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
 )
 
 // 密钥只从 Dashboard 主机上的独立文件读取。配置、SDK 原始错误和上游响应均不传给管理接口。

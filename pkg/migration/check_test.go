@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/rdbdiff"
 	"github.com/hdt3213/rdb/model"
+	"github.com/realli07kkk/kibikv/pkg/rdbdiff"
 )
 
 func TestCheckLogicalContent(t *testing.T) {

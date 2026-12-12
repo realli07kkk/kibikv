@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/CodisLabs/codis/pkg/rdbdiff"
 	rdbmodel "github.com/hdt3213/rdb/model"
+	"github.com/realli07kkk/kibikv/pkg/rdbdiff"
 )
 
 type rdbIndexBuilder struct {

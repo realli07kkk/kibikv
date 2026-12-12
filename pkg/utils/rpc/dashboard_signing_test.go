@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/consoleauth"
+	"github.com/realli07kkk/kibikv/pkg/consoleauth"
 )
 
 func TestDashboardSigningOptIn(t *testing.T) {

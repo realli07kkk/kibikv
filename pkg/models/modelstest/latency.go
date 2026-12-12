@@ -6,7 +6,7 @@ package modelstest
 import (
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
 // defaultBatchOpsPerTransaction mirrors the etcd client's op cap, so the number

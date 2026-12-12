@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/shake/entry"
+	"github.com/realli07kkk/kibikv/pkg/shake/entry"
 )
 
 // TestSyncStandaloneReaderStatConcurrent updates the reader stat from the

@@ -11,7 +11,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/utils/errors"
+	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 )
 
 type Usage struct {

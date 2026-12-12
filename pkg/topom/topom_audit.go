@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/audit"
-	"github.com/CodisLabs/codis/pkg/proxy"
-	"github.com/CodisLabs/codis/pkg/utils/httpx"
+	"github.com/realli07kkk/kibikv/pkg/audit"
+	"github.com/realli07kkk/kibikv/pkg/proxy"
+	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
 )
 
 func (s *Topom) auditState() string {

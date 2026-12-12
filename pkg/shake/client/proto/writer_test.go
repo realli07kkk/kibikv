@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/shake/client/proto"
+	"github.com/realli07kkk/kibikv/pkg/shake/client/proto"
 )
 
 // legacyWriteArgs is the pre-K4 serialization path (bytes.Buffer + proto.Writer

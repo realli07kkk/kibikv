@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/proxy"
+	"github.com/realli07kkk/kibikv/pkg/proxy"
 )
 
 type AuthGuardNode struct {

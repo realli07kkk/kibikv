@@ -6,10 +6,10 @@ import (
 	"io"
 	"sync"
 
-	"github.com/CodisLabs/codis/pkg/shake/config"
-	"github.com/CodisLabs/codis/pkg/shake/log"
-	"github.com/CodisLabs/codis/pkg/shake/rdb/structure"
-	"github.com/CodisLabs/codis/pkg/shake/utils"
+	"github.com/realli07kkk/kibikv/pkg/shake/config"
+	"github.com/realli07kkk/kibikv/pkg/shake/log"
+	"github.com/realli07kkk/kibikv/pkg/shake/rdb/structure"
+	"github.com/realli07kkk/kibikv/pkg/shake/utils"
 )
 
 type ModuleObject interface {

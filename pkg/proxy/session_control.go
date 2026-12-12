@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
-	"github.com/CodisLabs/codis/pkg/utils/httpx"
-	"github.com/CodisLabs/codis/pkg/utils/log"
-	"github.com/CodisLabs/codis/pkg/utils/rpc"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
+	"github.com/realli07kkk/kibikv/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 type clientNames struct {

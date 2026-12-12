@@ -4,7 +4,7 @@ import (
 	"io"
 	"strconv"
 
-	"github.com/CodisLabs/codis/pkg/shake/rdb/structure"
+	"github.com/realli07kkk/kibikv/pkg/shake/rdb/structure"
 )
 
 // PathHashObject rewrites a Valkey 9.2 path hash (RDB_TYPE_PATH_HASH, code 23).

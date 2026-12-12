@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/CodisLabs/codis/cmd/internal/cli"
+	"github.com/realli07kkk/kibikv/cmd/internal/cli"
 )
 
 // parseShakeUsage drives the typed parser, mirroring main() except that argv is

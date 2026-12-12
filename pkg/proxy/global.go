@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
 // 允许提前部署动态拦截规则，但策略不能自行打开命令。

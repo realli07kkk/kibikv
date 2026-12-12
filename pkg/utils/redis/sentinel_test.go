@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	proxyredis "github.com/CodisLabs/codis/pkg/proxy/redis"
-	"github.com/CodisLabs/codis/pkg/proxy/redis/redistest"
-	codiserrors "github.com/CodisLabs/codis/pkg/utils/errors"
+	proxyredis "github.com/realli07kkk/kibikv/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis/redistest"
+	codiserrors "github.com/realli07kkk/kibikv/pkg/utils/errors"
 )
 
 func TestSentinelSubscribeCommandWaitsForAckAndSwitchMaster(t *testing.T) {

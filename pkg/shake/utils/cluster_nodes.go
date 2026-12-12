@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/CodisLabs/codis/pkg/shake/client"
-	"github.com/CodisLabs/codis/pkg/shake/log"
+	"github.com/realli07kkk/kibikv/pkg/shake/client"
+	"github.com/realli07kkk/kibikv/pkg/shake/log"
 )
 
 // 单节点 Cluster 尚未被其他节点发现时，myself 可能只通告 :port。

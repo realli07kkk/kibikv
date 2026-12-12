@@ -5,8 +5,8 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"github.com/CodisLabs/codis/pkg/shake/entry"
-	"github.com/CodisLabs/codis/pkg/shake/log"
+	"github.com/realli07kkk/kibikv/pkg/shake/entry"
+	"github.com/realli07kkk/kibikv/pkg/shake/log"
 )
 
 // Frozen copies of the pre-K3 hot-path logging statements. They are kept here

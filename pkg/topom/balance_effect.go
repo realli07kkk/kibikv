@@ -5,8 +5,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/balance"
-	"github.com/CodisLabs/codis/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/balance"
+	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
 // 只保留最近一次确认并写入队列的计算依据。重启、其他动作和拓扑变化不可混作同一次效果。

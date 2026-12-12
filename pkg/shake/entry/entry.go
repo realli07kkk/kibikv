@@ -3,8 +3,8 @@ package entry
 import (
 	"strings"
 
-	"github.com/CodisLabs/codis/pkg/shake/client/proto"
-	"github.com/CodisLabs/codis/pkg/shake/commands"
+	"github.com/realli07kkk/kibikv/pkg/shake/client/proto"
+	"github.com/realli07kkk/kibikv/pkg/shake/commands"
 )
 
 type Entry struct {

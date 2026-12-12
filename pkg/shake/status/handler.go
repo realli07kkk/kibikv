@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/CodisLabs/codis/pkg/shake/config"
-	"github.com/CodisLabs/codis/pkg/shake/log"
+	"github.com/realli07kkk/kibikv/pkg/shake/config"
+	"github.com/realli07kkk/kibikv/pkg/shake/log"
 )
 
 func Handler(w http.ResponseWriter, _ *http.Request) {

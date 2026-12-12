@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/shake/config"
+	"github.com/realli07kkk/kibikv/pkg/shake/config"
 )
 
 type fakeReader struct{}

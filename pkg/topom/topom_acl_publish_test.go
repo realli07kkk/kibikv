@@ -17,12 +17,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/models/modelstest"
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
-	"github.com/CodisLabs/codis/pkg/proxy/redis/redistest"
-	"github.com/CodisLabs/codis/pkg/utils/assert"
-	redisclient "github.com/CodisLabs/codis/pkg/utils/redis"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/models/modelstest"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis/redistest"
+	"github.com/realli07kkk/kibikv/pkg/utils/assert"
+	redisclient "github.com/realli07kkk/kibikv/pkg/utils/redis"
 )
 
 // --- fake RESP server that records per-read batches -------------------------

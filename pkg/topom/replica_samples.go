@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/proxy"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/proxy"
 )
 
 // 只读已有周期采样。缺少同一复制历史、上游、加载状态或偏移量时均拒绝副本。

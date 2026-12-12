@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/CodisLabs/codis/internal/testtls"
+	"github.com/realli07kkk/kibikv/internal/testtls"
 )
 
 func TestTLSFiles(t *testing.T) {

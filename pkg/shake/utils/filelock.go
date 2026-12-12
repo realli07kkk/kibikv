@@ -4,8 +4,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/CodisLabs/codis/pkg/shake/config"
-	"github.com/CodisLabs/codis/pkg/shake/log"
+	"github.com/realli07kkk/kibikv/pkg/shake/config"
+	"github.com/realli07kkk/kibikv/pkg/shake/log"
 
 	"github.com/gofrs/flock"
 )

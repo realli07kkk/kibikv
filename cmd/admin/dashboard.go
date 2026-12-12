@@ -11,10 +11,10 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/topom"
-	"github.com/CodisLabs/codis/pkg/utils/httpx"
-	"github.com/CodisLabs/codis/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/topom"
+	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
+	"github.com/realli07kkk/kibikv/pkg/utils/log"
 )
 
 type cmdDashboard struct {

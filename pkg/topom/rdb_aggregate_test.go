@@ -14,8 +14,8 @@ import (
 
 	rdbmodel "github.com/hdt3213/rdb/model"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/utils/rpc"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 func TestRDBProfile(t *testing.T) {

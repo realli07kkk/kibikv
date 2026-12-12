@@ -5,7 +5,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
 // 预算约束当前在表中的有效载荷和条目结构。临时编码、连接持有的回复、

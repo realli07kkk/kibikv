@@ -3,7 +3,7 @@ package proxy
 import (
 	"slices"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
 // 本地合成的文本报告与主库的 verbatim txt 一致。用户值继续是二进制 bulk。

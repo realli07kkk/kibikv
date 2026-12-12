@@ -18,11 +18,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	proxyredis "github.com/CodisLabs/codis/pkg/proxy/redis"
-	"github.com/CodisLabs/codis/pkg/proxy/redis/redistest"
-	redisutils "github.com/CodisLabs/codis/pkg/utils/redis"
-	"github.com/CodisLabs/codis/pkg/utils/timesize"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	proxyredis "github.com/realli07kkk/kibikv/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis/redistest"
+	redisutils "github.com/realli07kkk/kibikv/pkg/utils/redis"
+	"github.com/realli07kkk/kibikv/pkg/utils/timesize"
 )
 
 // statsTestInfoText is the INFO reply every fake server in this file returns.

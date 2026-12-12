@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/proxy"
+	"github.com/realli07kkk/kibikv/pkg/proxy"
 )
 
 func (f *frameBuilder) proxyMetrics(snap *topoSnapshot, st *statsSnapshot, samples map[string]*proxy.MonitorSnapshot, fresh time.Duration) {

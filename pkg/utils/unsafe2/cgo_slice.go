@@ -6,7 +6,7 @@ package unsafe2
 import (
 	"unsafe"
 
-	"github.com/CodisLabs/codis/pkg/utils/sync2/atomic2"
+	"github.com/realli07kkk/kibikv/pkg/utils/sync2/atomic2"
 )
 
 var allocOffheapBytes atomic2.Int64

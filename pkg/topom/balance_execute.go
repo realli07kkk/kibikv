@@ -8,9 +8,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/audit"
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/utils/httpx"
+	"github.com/realli07kkk/kibikv/pkg/audit"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
 )
 
 // 预览凭据由当前 Dashboard 持有。请求只提交一次性标识，不能传入自选的槽映射。

@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/utils/errors"
+	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 )
 
 func LookupIP(host string) []net.IP {

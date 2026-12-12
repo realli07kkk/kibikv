@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/CodisLabs/codis/tools/codis-bench/internal/sysinfo"
+	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/sysinfo"
 )
 
 // Status values match scripts/validation/vlib.py.
@@ -205,7 +205,7 @@ func (d *Document) Write(path string) error {
 func (d *Document) SummaryText() string {
 	d.Status = d.ComputeStatus()
 	var b strings.Builder
-	fmt.Fprintf(&b, "=== Codis Benchmark Summary (status=%s, exit=%d) ===\n", d.Status, d.ExitCode())
+	fmt.Fprintf(&b, "=== KibiKV Benchmark Summary (status=%s, exit=%d) ===\n", d.Status, d.ExitCode())
 	fmt.Fprintf(&b, "Generated: %s | Host: %s (%s, %d logical CPUs, affinity=%s)\n",
 		d.GeneratedAt, d.Host.Hostname, d.Host.Platform, d.Host.LogicalCPUs, d.Host.Affinity.EffectiveList)
 	if d.Head != nil && d.Head.Commit != "" {

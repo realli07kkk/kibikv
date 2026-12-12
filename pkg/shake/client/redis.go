@@ -12,8 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/shake/client/proto"
-	"github.com/CodisLabs/codis/pkg/shake/log"
+	"github.com/realli07kkk/kibikv/pkg/shake/client/proto"
+	"github.com/realli07kkk/kibikv/pkg/shake/log"
 )
 
 // Connection buffer sizes. K4 raises the defaults from the legacy 4KiB reader /

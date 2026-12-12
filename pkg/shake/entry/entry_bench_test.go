@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/shake/client/proto"
-	"github.com/CodisLabs/codis/pkg/shake/entry"
+	"github.com/realli07kkk/kibikv/pkg/shake/client/proto"
+	"github.com/realli07kkk/kibikv/pkg/shake/entry"
 )
 
 // legacySerializeEntryBench is a frozen copy of the pre-K4 Entry.Serialize

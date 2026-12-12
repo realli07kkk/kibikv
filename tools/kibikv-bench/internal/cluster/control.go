@@ -17,11 +17,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/CodisLabs/codis/tools/codis-bench/internal/keyspace"
-	"github.com/CodisLabs/codis/tools/codis-bench/internal/resp"
+	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/keyspace"
+	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/resp"
+	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/sysinfo"
 )
 
-// Control provides HTTP / process control operations against a Codis cluster
+// Control provides HTTP / process control operations against a KibiKV cluster
 // (Dashboard topom API, Proxy admin API, proxy restart, disposable mirror target).
 type Control struct {
 	Spec        *Spec
@@ -319,7 +320,7 @@ func formatTOMLValue(v any) string {
 	}
 }
 
-// RestartProxy stops proxy index, launches a fresh codis-proxy using its conf,
+// RestartProxy stops proxy index, launches a fresh kibikv-proxy using its conf,
 // updates cluster.json PID, and waits for online=true on /proxy/stats.
 func (c *Control) RestartProxy(index int, note string, timeout time.Duration) (int, error) {
 	if c.Spec == nil || index < 0 || index >= len(c.Spec.Proxies) {
@@ -339,7 +340,7 @@ func (c *Control) RestartProxy(index int, note string, timeout time.Duration) (i
 	if binDir == "" && c.RepoDir != "" {
 		binDir = filepath.Join(c.RepoDir, "bin")
 	}
-	proxyBin := filepath.Join(binDir, "codis-proxy")
+	proxyBin := sysinfo.BinaryPath(binDir, "proxy")
 	dashAddr := ""
 	if c.Spec.Dashboard != nil {
 		dashAddr = ConnectAddr(c.Spec.Dashboard.Addr)
@@ -357,14 +358,14 @@ func (c *Control) RestartProxy(index int, note string, timeout time.Duration) (i
 
 	logPath := proxy.Log
 	if logPath == "" {
-		logPath = filepath.Join(os.TempDir(), fmt.Sprintf("codis-proxy-%d.log", index))
+		logPath = filepath.Join(os.TempDir(), fmt.Sprintf("kibikv-proxy-%d.log", index))
 	}
 	_ = os.MkdirAll(filepath.Dir(logPath), 0o755)
 	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		return 0, fmt.Errorf("open proxy log %s: %w", logPath, err)
 	}
-	fmt.Fprintf(logFile, "# %s restart by codis-bench (%s)\n", time.Now().UTC().Format(time.RFC3339), note)
+	fmt.Fprintf(logFile, "# %s restart by kibikv-bench (%s)\n", time.Now().UTC().Format(time.RFC3339), note)
 
 	cmd := exec.Command(proxyBin, args...)
 	if c.RepoDir != "" {
@@ -375,7 +376,7 @@ func (c *Control) RestartProxy(index int, note string, timeout time.Duration) (i
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		_ = logFile.Close()
-		return 0, fmt.Errorf("start codis-proxy: %w", err)
+		return 0, fmt.Errorf("start kibikv-proxy: %w", err)
 	}
 	newPID := cmd.Process.Pid
 	_ = logFile.Close()
@@ -404,7 +405,7 @@ func (c *Control) RestartProxy(index int, note string, timeout time.Duration) (i
 	return newPID, fmt.Errorf("proxy %s did not come online within %s", adminAddr, timeout)
 }
 
-// MirrorTarget manages a disposable standalone codis-server (codis-enabled no)
+// MirrorTarget manages a disposable standalone kibikv-server (codis-enabled no)
 // for scenario-mirror.
 type MirrorTarget struct {
 	Addr    string
@@ -415,9 +416,9 @@ type MirrorTarget struct {
 	logFile *os.File
 }
 
-// StartMirrorTarget starts a disposable codis-server on a free loopback port.
+// StartMirrorTarget starts a disposable kibikv-server on a free loopback port.
 func StartMirrorTarget(binDir, workdir string) (*MirrorTarget, error) {
-	serverBin, err := filepath.Abs(filepath.Join(binDir, "codis-server"))
+	serverBin, err := filepath.Abs(sysinfo.BinaryPath(binDir, "server"))
 	if err != nil {
 		return nil, err
 	}
@@ -426,7 +427,7 @@ func StartMirrorTarget(binDir, workdir string) (*MirrorTarget, error) {
 	defer cancel()
 	version, err := exec.CommandContext(ctx, serverBin, "--version").Output()
 	if err != nil {
-		return nil, fmt.Errorf("check codis-server at %s: %w", serverBin, err)
+		return nil, fmt.Errorf("check kibikv-server at %s: %w", serverBin, err)
 	}
 	if fields := strings.Fields(string(version)); len(fields) < 3 || fields[0] != "Valkey" || fields[1] != "server" || fields[2] != "v=9.2.2" {
 		return nil, fmt.Errorf("expected Valkey 9.2.2 at %s", serverBin)

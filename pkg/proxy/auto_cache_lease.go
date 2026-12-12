@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/utils/httpx"
-	"github.com/CodisLabs/codis/pkg/utils/rpc"
+	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 // 受管理链路保护，短租约只对同一版本、同一进程生效。0 表示暂停。

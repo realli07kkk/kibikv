@@ -6,7 +6,7 @@ package proxy
 import (
 	"context"
 
-	"github.com/CodisLabs/codis/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
 // OnlineLister reads the online proxy records of the product with one

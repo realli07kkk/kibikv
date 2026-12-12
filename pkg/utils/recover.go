@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"runtime/debug"
 
-	"github.com/CodisLabs/codis/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/pkg/utils/log"
 )
 
 // Recover logs a recovered panic with the goroutine stack. It is meant to be

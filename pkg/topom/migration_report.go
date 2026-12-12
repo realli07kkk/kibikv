@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/migration"
+	"github.com/realli07kkk/kibikv/pkg/migration"
 )
 
 // 导出的摘要使用白名单，不包含凭据、日志、原始 reader、路径或键样例。

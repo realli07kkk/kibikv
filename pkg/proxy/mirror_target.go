@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/CodisLabs/codis/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
 // 只登记与镜像同端口的源端点。拓扑更新不做 DNS 查询；拨号协程在发送任何

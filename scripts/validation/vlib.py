@@ -73,7 +73,7 @@ def find_repo(explicit=None):
     """Locate the repository root.
 
     ``explicit`` wins; otherwise walk up from this file looking for a ``go.mod``
-    declaring ``module github.com/CodisLabs/codis``.
+    declaring the KibiKV module or its predecessor.
     """
     if explicit:
         root = Path(explicit).expanduser().resolve()
@@ -90,11 +90,12 @@ def find_repo(explicit=None):
             head = go_mod.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        if "module github.com/CodisLabs/codis" in head:
+        if any(line.split() in (["module", "github.com/realli07kkk/kibikv"],
+                                ["module", "github.com/CodisLabs/codis"]) for line in head.splitlines()):
             return candidate
     raise ValidationError(
-        "cannot locate the Codis repository root (no go.mod with "
-        "'module github.com/CodisLabs/codis' above {})".format(here)
+        "cannot locate the KibiKV repository root (no go.mod with "
+        "'module github.com/realli07kkk/kibikv' above {})".format(here)
     )
 
 

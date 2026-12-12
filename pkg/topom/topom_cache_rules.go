@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/proxy"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/proxy"
 )
 
 // 规则为临时变更，Dashboard 只转发键字节，不在 coordinator 中保存或在重启时重放。

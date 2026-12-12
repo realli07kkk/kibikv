@@ -15,7 +15,7 @@ import (
 	"github.com/hdt3213/rdb/model"
 	"github.com/hdt3213/rdb/parser"
 
-	"github.com/CodisLabs/codis/pkg/shake/rdb"
+	"github.com/realli07kkk/kibikv/pkg/shake/rdb"
 )
 
 type valueDigest struct{ hash.Hash }

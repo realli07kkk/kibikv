@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
-	"github.com/CodisLabs/codis/pkg/proxy/redis/redistest"
-	"github.com/CodisLabs/codis/pkg/utils/assert"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis/redistest"
+	"github.com/realli07kkk/kibikv/pkg/utils/assert"
 )
 
 func newConnPair(t *testing.T, config *Config) (*redis.Conn, *BackendConn) {

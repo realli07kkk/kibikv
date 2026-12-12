@@ -9,11 +9,11 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/proxy"
-	"github.com/CodisLabs/codis/pkg/shake/entry"
-	"github.com/CodisLabs/codis/pkg/shake/reader"
-	"github.com/CodisLabs/codis/pkg/shake/writer"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/proxy"
+	"github.com/realli07kkk/kibikv/pkg/shake/entry"
+	"github.com/realli07kkk/kibikv/pkg/shake/reader"
+	"github.com/realli07kkk/kibikv/pkg/shake/writer"
 )
 
 // recorderWriter is a writer.Writer that records what it was asked to write.

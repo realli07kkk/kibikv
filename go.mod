@@ -1,4 +1,4 @@
-module github.com/CodisLabs/codis
+module github.com/realli07kkk/kibikv
 
 go 1.26.1
 

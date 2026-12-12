@@ -7,8 +7,8 @@ import (
 	"context"
 	"sync"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/utils/errors"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 )
 
 // Faults injects coordinator failures into a LockClient so tests can cover

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/audit"
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/audit"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
 func TestAuditEngines(t *testing.T) {

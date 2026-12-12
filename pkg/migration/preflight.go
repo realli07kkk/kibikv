@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/shake/client"
-	"github.com/CodisLabs/codis/pkg/shake/commands"
-	"github.com/CodisLabs/codis/pkg/shake/filter"
-	"github.com/CodisLabs/codis/pkg/shake/utils"
+	"github.com/realli07kkk/kibikv/pkg/shake/client"
+	"github.com/realli07kkk/kibikv/pkg/shake/commands"
+	"github.com/realli07kkk/kibikv/pkg/shake/filter"
+	"github.com/realli07kkk/kibikv/pkg/shake/utils"
 )
 
 func canonicalAddress(a string) string {

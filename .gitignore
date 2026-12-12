@@ -12,6 +12,8 @@
 .htaccess
 
 /bin
+# 更名前独立压测工具的本地构建产物
+/tools/codis-bench/bin/
 /tmp
 
 makefile

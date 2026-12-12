@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"strings"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
 // 绝不把脚本自定义错误、凭据、键、重定向地址或完整回复当作标签保存。

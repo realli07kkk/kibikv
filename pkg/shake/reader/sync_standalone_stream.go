@@ -24,9 +24,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/shake/config"
-	"github.com/CodisLabs/codis/pkg/shake/log"
-	"github.com/CodisLabs/codis/pkg/shake/rdb"
+	"github.com/realli07kkk/kibikv/pkg/shake/config"
+	"github.com/realli07kkk/kibikv/pkg/shake/log"
+	"github.com/realli07kkk/kibikv/pkg/shake/rdb"
 )
 
 const (

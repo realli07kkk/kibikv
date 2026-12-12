@@ -14,10 +14,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/topom"
-	"github.com/CodisLabs/codis/pkg/utils"
-	"github.com/CodisLabs/codis/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/topom"
+	"github.com/realli07kkk/kibikv/pkg/utils"
+	"github.com/realli07kkk/kibikv/pkg/utils/log"
 )
 
 // dashboardUsage documents the codis-dashboard command-line contract. It is

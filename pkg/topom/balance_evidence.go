@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/balance"
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/proxy"
+	"github.com/realli07kkk/kibikv/pkg/balance"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/proxy"
 )
 
 // 记录原始键在对应槽的估算内存。不要对展示用的截短名称计算哈希。

@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/internal/testvalkey"
-	"github.com/CodisLabs/codis/pkg/models"
-	redisc "github.com/CodisLabs/codis/pkg/utils/redis"
+	"github.com/realli07kkk/kibikv/pkg/internal/testvalkey"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	redisc "github.com/realli07kkk/kibikv/pkg/utils/redis"
 )
 
 type testValkeyServer struct {

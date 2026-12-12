@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
 type Resp = redis.Resp

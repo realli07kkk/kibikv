@@ -7,8 +7,8 @@ import (
 	"bytes"
 	"math"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
-	"github.com/CodisLabs/codis/pkg/utils/errors"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 )
 
 // The reactor owns raw, non-blocking socket buffers, so it cannot reuse the

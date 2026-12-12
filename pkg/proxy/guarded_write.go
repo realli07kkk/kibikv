@@ -3,7 +3,7 @@ package proxy
 import (
 	"math"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
 func sameTagWritesEnabled(c *Config) bool { return c.SameTagWritesEnabled }

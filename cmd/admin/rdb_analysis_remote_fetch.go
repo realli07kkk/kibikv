@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/CodisLabs/codis/pkg/topom"
-	"github.com/CodisLabs/codis/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/pkg/topom"
+	"github.com/realli07kkk/kibikv/pkg/utils/log"
 )
 
 func (t *cmdDashboard) handleRDBAnalysisRemoteFetch(cfg *adminConfig) {

@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/internal/testtls"
-	"github.com/CodisLabs/codis/pkg/models/modelstest"
-	"github.com/CodisLabs/codis/pkg/topom"
-	"github.com/CodisLabs/codis/pkg/utils/tlsconfig"
+	"github.com/realli07kkk/kibikv/internal/testtls"
+	"github.com/realli07kkk/kibikv/pkg/models/modelstest"
+	"github.com/realli07kkk/kibikv/pkg/topom"
+	"github.com/realli07kkk/kibikv/pkg/utils/tlsconfig"
 )
 
 func TestDashboardMutualTLS(t *testing.T) {

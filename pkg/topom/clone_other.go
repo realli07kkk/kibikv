@@ -6,7 +6,7 @@
 package topom
 
 import (
-	"github.com/CodisLabs/codis/pkg/utils/errors"
+	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 )
 
 // cloneFile is unsupported on this platform; callers fall back to a copy.

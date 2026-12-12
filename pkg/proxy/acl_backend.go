@@ -6,8 +6,8 @@ package proxy
 import (
 	"math/bits"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
-	redisutils "github.com/CodisLabs/codis/pkg/utils/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
+	redisutils "github.com/realli07kkk/kibikv/pkg/utils/redis"
 )
 
 type RedisAuthIdentity = redisutils.RedisAuthIdentity

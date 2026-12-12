@@ -3,8 +3,8 @@ package topom
 import (
 	"strings"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/utils/errors"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 )
 
 // 只比较同一复制历史的偏移量。仍有副本连着旧主时禁止自动切换。

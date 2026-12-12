@@ -1,6 +1,6 @@
-# codis-bench — Codis 自研 Go 性能压测组件
+# kibikv-bench — KibiKV 自研 Go 性能压测组件
 
-`codis-bench` 是仓库内独立的 Go 语言性能压测模块（`tools/codis-bench`，零外部依赖，纯标准库实现），按 [`doc/validation/perf_harness_requirements_zh.md`](../../doc/validation/perf_harness_requirements_zh.md) 的全部验收口径设计，用于替代对 `valkey-benchmark` / `memtier_benchmark` 的依赖，并可直接交叉编译为静态单二进制传输到 Linux 真机运行。
+`kibikv-bench` 是仓库内独立的 Go 语言性能压测模块（`tools/kibikv-bench`，零外部依赖，纯标准库实现），按 [`doc/validation/perf_harness_requirements_zh.md`](../../doc/validation/perf_harness_requirements_zh.md) 的全部验收口径设计，用于替代对 `valkey-benchmark` / `memtier_benchmark` 的依赖，并可直接交叉编译为静态单二进制传输到 Linux 真机运行。
 
 核心设计原则：**每一个输出的数字都能自证其有效**——真实键空间、1024 slot 与分片分布校验、0 错误判据、预热与多次采样离散度（CV）门限、持久化干扰检测、压测端自身 CPU 饱和度自证、A/B 交替统计显著性判定。
 
@@ -12,35 +12,37 @@
 
 ```bash
 # 本地编译（宿主机架构）
-make -C tools/codis-bench build
-# -> tools/codis-bench/bin/codis-bench
+make -C tools/kibikv-bench build
+# -> tools/kibikv-bench/bin/kibikv-bench
 
 # 在 macOS / 任意开发机上直接交叉编译 Linux 真机二进制
-make -C tools/codis-bench build-linux-amd64
-# -> tools/codis-bench/bin/linux-amd64/codis-bench
+make -C tools/kibikv-bench build-linux-amd64
+# -> tools/kibikv-bench/bin/linux-amd64/kibikv-bench
 
-make -C tools/codis-bench build-linux-arm64
-# -> tools/codis-bench/bin/linux-arm64/codis-bench
+make -C tools/kibikv-bench build-linux-arm64
+# -> tools/kibikv-bench/bin/linux-arm64/kibikv-bench
 
 # 传输到目标机器即可直接运行（无需 Go/Python/valkey-benchmark 环境）
-scp tools/codis-bench/bin/linux-amd64/codis-bench root@<ecs-ip>:/root/bin/codis-bench
+scp tools/kibikv-bench/bin/linux-amd64/kibikv-bench root@<ecs-ip>:/root/bin/kibikv-bench
 ```
 
 运行自检与竞态测试：
 
 ```bash
-make -C tools/codis-bench test
-make -C tools/codis-bench race
-make -C tools/codis-bench vet
+make -C tools/kibikv-bench test
+make -C tools/kibikv-bench race
+make -C tools/kibikv-bench vet
 ```
 
 ---
+
+构建时会在同一目录创建旧命令 `codis-bench` 的相对符号链接。运行 A/B 时，每个目录独立选择 `kibikv-*` 二进制，只有新文件不存在才尝试旧文件名。证据保留旧的摘要键，实际路径见各条目的 `path`。
 
 ## 2. 解决的已知缺陷（P-02 ~ P-05）
 
 | 缺陷 | 根治机制 |
 | --- | --- |
-| **P-02** 占位符退化（`key:__rand_int__` 单键坍缩） | 确定性键名 `cb:000000000`..`cb:000999999`；预填充后核对各 master `DBSIZE` + `SLOTSINFO 0 1024` + `SCAN` 样本占位符校验；样本中统计全部 1024 个 Codis slot（CRC32 IEEE + `{tag}`）与分片占比，任一分片占比 < 期望值 50% 则样本自动作废。 |
+| **P-02** 占位符退化（`key:__rand_int__` 单键坍缩） | 确定性键名 `cb:000000000`..`cb:000999999`；预填充后核对各 master `DBSIZE` + `SLOTSINFO 0 1024` + `SCAN` 样本占位符校验；样本中统计全部 1024 个 KibiKV slot（CRC32 IEEE + `{tag}`）与分片占比，任一分片占比 < 期望值 50% 则样本自动作废。 |
 | **P-03** 高噪声（20–40% 离散度） | 独立预热窗口（不计入统计）+ 默认 5 次重复采样 + 计算中位数/均值/min/max/stddev/相对离散/CV；`CV > --max-cv`（默认 5%）标记 `noisy` 并自动追加采样（`--max-extra-samples`），不产出误导结论。 |
 | **P-04** 持久化状态发散与后台干扰 | 测量窗口前/中/后持续轮询所有 master 的 `INFO persistence`，检测到 `aof_rewrite_in_progress` / `rdb_bgsave_in_progress` / `aof_last_bgrewrite_status != ok` 即作废当前样本并重跑；另支持 `--persistence=disable` 窗口内临时关闭 AOF/RDB 并在 `defer` 还原。 |
 | **P-05** 证据缺 `command` 与实际参数 | 每个 case 的 `data` 完整记录 `command`、全部 N/M/P/keyspace/value/rw-ratio/warmup/samples 配置、目标地址、二进制 `sha256`、`bin_dir`、git `HEAD`、机器指纹与绑核结果。 |
@@ -52,18 +54,18 @@ make -C tools/codis-bench vet
 ### 3.1 查看帮助与测量项列表
 
 ```bash
-codis-bench --help
-codis-bench --list            # 默认 5 项核心测量
-codis-bench --list --all      # 全部 11 项测量
+kibikv-bench --help
+kibikv-bench --list            # 默认 5 项核心测量
+kibikv-bench --list --all      # 全部 11 项测量
 ```
 
-### 3.2 对 Codis 集群运行（`cluster.json` 模式）
+### 3.2 对 KibiKV 集群运行（`cluster.json` 模式）
 
 配合 `scripts/validation/env/setup_cluster.py` 产出的 `cluster.json`：
 
 ```bash
 # 核心 5 项（direct-master / direct-shards / proxy-single / proxy-multi / multikey）
-codis-bench \
+kibikv-bench \
   --cluster /root/.runtime/realmachine/cluster.json \
   --cpu-affinity 24-29 \
   --workers 8 --conns 8 --pipeline 16 \
@@ -73,7 +75,7 @@ codis-bench \
   --output /root/perf/head-32B-p16.json
 
 # 指定单项（例如只跑 proxy-single + multikey + pprof）
-codis-bench \
+kibikv-bench \
   --cluster /root/.runtime/realmachine/cluster.json \
   --only proxy-single,multikey,pprof \
   --pprof-seconds 30 --pprof-delay 3s \
@@ -81,7 +83,7 @@ codis-bench \
   --output /root/perf/proxy-pprof.json
 
 # 先做压测端自校准，再执行测量（目标 RPS > 校准上限 70% 时自动标记 generator_limited）
-codis-bench \
+kibikv-bench \
   --cluster /root/.runtime/realmachine/cluster.json \
   --calibrate --only proxy-single,proxy-multi \
   --cpu-affinity 24-29 --target-rps 500000
@@ -91,7 +93,7 @@ codis-bench \
 
 ```bash
 # 直接压测任意单个或多个 host:port（如单个 Valkey 实例或独立 Proxy）
-codis-bench \
+kibikv-bench \
   --target 127.0.0.1:19000 \
   --only proxy-single,multikey \
   --ops mixed --rw-ratio 9:1 \
@@ -102,12 +104,12 @@ codis-bench \
 
 ### 3.4 A/B 交替对比模式（ABAB）
 
-同一二进制、同一参数、自动交替编排，内置两侧 `codis-proxy` / `codis-server` `sha256` 校验与基于离散度的显著性判定：
+同一二进制、同一参数、自动交替编排，内置两侧 `kibikv-proxy` / `kibikv-server` `sha256` 校验与基于离散度的显著性判定：
 
 ```bash
-codis-bench \
-  --cluster-a /root/p3/cluster-base.json --label-a base --repo-a /root/codis-baseline \
-  --cluster-b /root/p3/cluster-head.json --label-b head --repo-b /root/codis \
+kibikv-bench \
+  --cluster-a /root/p3/cluster-base.json --label-a base --repo-a /root/kibikv-baseline \
+  --cluster-b /root/p3/cluster-head.json --label-b head --repo-b /root/kibikv \
   --ab-order ABAB \
   --only direct-master,proxy-single,proxy-multi,multikey \
   --cpu-affinity 24-29 \
@@ -129,9 +131,9 @@ codis-bench \
 | `proxy-multi` | 全部 Proxy 并发（集群端到端容量），记录 `capacity_mode="all-proxies-concurrent"` 与总连接数 | 集群 `< 2` 个 proxy 时记 `blocked` |
 | `multikey` | N 键 `MGET`/`MSET`（默认 `--multikey-batch 100`），通过槽位交错表保证每批跨 slot / 跨分片 | 记录 `avg_unique_slots_per_batch`、cmd/s 与 keys/s |
 | `scenario-qps` | 通过 Dashboard API 动态开启 QPS 限流（`--scenario-qps-limit`），对比 off/on 并记录 `rejected_delta` | `defer` 自动复位为 `0` |
-| `scenario-acl` | 通过 Dashboard API 开启 Codis ACL，校验未认证被拒，再以 `perfbench` 认证压测对比 off/on | `defer` 自动关闭 ACL |
+| `scenario-acl` | 通过 Dashboard API 开启 KibiKV ACL，校验未认证被拒，再以 `perfbench` 认证压测对比 off/on | `defer` 自动关闭 ACL |
 | `scenario-hotkey` | 改写 proxy 0 TOML 开启 HotKeyCache 并重启，Zipf 热键 GET 对比 off/on，校验 `hot_key_cache.hits > 0` | `defer` 还原原 TOML 并重启 proxy |
-| `scenario-mirror` | 启动一次性 `codis-server` 目标，改写 proxy 0 TOML 开启 Mirror 并重启，SET 对比 off/on，校验 `mirror.commands > 0` | `defer` 还原原 TOML、重启 proxy 并停止目标进程 |
+| `scenario-mirror` | 启动一次性 `kibikv-server` 目标，改写 proxy 0 TOML 开启 Mirror 并重启，SET 对比 off/on，校验 `mirror.commands > 0` | `defer` 还原原 TOML、重启 proxy 并停止目标进程 |
 | `soak` | 长稳浸泡（默认 `--soak-duration 30m`，采样间隔 `--soak-interval 30s`），记录吞吐稳定性、错误率、proxy RSS/FD/goroutine 增长及后端内存/连接数 | 任意错误判失败 |
 | `pprof` | 负载窗口与 `/debug/pprof/profile?seconds=W` 对齐采集（相对延迟 `--pprof-delay`），同步抓 `allocs.pprof` 并落盘记录路径/字节数/pid/admin_addr 与 `go tool pprof -top` | 仅 loopback 可访问（非 200 记 `blocked`） |
 

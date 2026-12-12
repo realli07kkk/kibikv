@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/utils/errors"
+	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 )
 
 // reactorEvent is one readiness notification. fd identifies the reactorConn the

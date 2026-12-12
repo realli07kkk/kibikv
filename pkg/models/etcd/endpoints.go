@@ -8,7 +8,7 @@ import (
 
 	clientv3 "go.etcd.io/etcd/client/v3"
 
-	"github.com/CodisLabs/codis/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/pkg/utils/log"
 )
 
 // 复用 SDK 的认证和 TLS 配置，独立检查每个地址，不读取业务键。

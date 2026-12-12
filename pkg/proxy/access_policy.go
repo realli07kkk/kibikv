@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/CodisLabs/codis/pkg/utils/httpx"
+	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
 )
 
 const AccessPolicy = "access-control"

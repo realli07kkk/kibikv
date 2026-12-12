@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/utils/errors"
+	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 )
 
 const qpsLimitExceededMessage = "ERR proxy qps limit exceeded"

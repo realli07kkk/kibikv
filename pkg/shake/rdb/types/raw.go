@@ -3,7 +3,7 @@ package types
 import (
 	"io"
 
-	"github.com/CodisLabs/codis/pkg/shake/rdb/structure"
+	"github.com/realli07kkk/kibikv/pkg/shake/rdb/structure"
 )
 
 // Consume 读取单个对象的原始编码边界。正常 RESTORE 不必同时构造每个成员的写命令。

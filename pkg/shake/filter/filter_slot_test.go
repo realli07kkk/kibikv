@@ -5,9 +5,9 @@ import (
 	"os"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/shake/commands"
-	"github.com/CodisLabs/codis/pkg/shake/config"
-	"github.com/CodisLabs/codis/pkg/shake/entry"
+	"github.com/realli07kkk/kibikv/pkg/shake/commands"
+	"github.com/realli07kkk/kibikv/pkg/shake/config"
+	"github.com/realli07kkk/kibikv/pkg/shake/entry"
 )
 
 // TestMain fixes the process-wide slot filter configuration before the first

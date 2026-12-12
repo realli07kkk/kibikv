@@ -6,7 +6,7 @@ package topom
 import (
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/migration"
+	"github.com/realli07kkk/kibikv/pkg/migration"
 )
 
 // TestDataMigrationAdvancedFieldsRoundTrip pins DEFECT 7: the console create

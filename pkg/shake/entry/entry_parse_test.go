@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/shake/commands"
-	"github.com/CodisLabs/codis/pkg/shake/entry"
+	"github.com/realli07kkk/kibikv/pkg/shake/commands"
+	"github.com/realli07kkk/kibikv/pkg/shake/entry"
 )
 
 // parseCorpus covers the command shapes the worker sees: single key, multi

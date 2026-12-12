@@ -6,8 +6,8 @@ package main
 import (
 	"testing"
 
-	"github.com/CodisLabs/codis/cmd/internal/cli"
-	"github.com/CodisLabs/codis/pkg/utils/assert"
+	"github.com/realli07kkk/kibikv/cmd/internal/cli"
+	"github.com/realli07kkk/kibikv/pkg/utils/assert"
 )
 
 func TestRDBAnalysisRemoteFetchOptions(t *testing.T) {

@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/shake/client"
-	"github.com/CodisLabs/codis/pkg/shake/client/proto"
+	"github.com/realli07kkk/kibikv/pkg/shake/client"
+	"github.com/realli07kkk/kibikv/pkg/shake/client/proto"
 )
 
 // 每次重连使用新的会话核实端点身份。服务端拒绝时不将回复（可能含凭证）写入诊断。

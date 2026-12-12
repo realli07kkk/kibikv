@@ -7,7 +7,7 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/CodisLabs/codis/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
 // 空字段表示不限。键、槽和分组必须由同一个键满足，不能在多键请求中拼凑匹配。

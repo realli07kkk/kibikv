@@ -15,10 +15,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/shake/config"
-	"github.com/CodisLabs/codis/pkg/shake/reader"
-	"github.com/CodisLabs/codis/pkg/shake/writer"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/shake/config"
+	"github.com/realli07kkk/kibikv/pkg/shake/reader"
+	"github.com/realli07kkk/kibikv/pkg/shake/writer"
 )
 
 // Endpoint kinds accepted by Spec.Source / Spec.Target.

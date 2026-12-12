@@ -9,7 +9,7 @@ import (
 	"io"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/utils/errors"
+	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 )
 
 // truncatedReplyErrors scans p as one reply with both the raw frame scanner

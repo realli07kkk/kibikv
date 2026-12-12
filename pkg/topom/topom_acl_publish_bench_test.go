@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/models/modelstest"
-	proxyredis "github.com/CodisLabs/codis/pkg/proxy/redis"
-	"github.com/CodisLabs/codis/pkg/proxy/redis/redistest"
-	redisclient "github.com/CodisLabs/codis/pkg/utils/redis"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/models/modelstest"
+	proxyredis "github.com/realli07kkk/kibikv/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis/redistest"
+	redisclient "github.com/realli07kkk/kibikv/pkg/utils/redis"
 )
 
 const (

@@ -10,12 +10,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/CodisLabs/codis/tools/codis-bench/internal/cluster"
-	"github.com/CodisLabs/codis/tools/codis-bench/internal/engine"
-	"github.com/CodisLabs/codis/tools/codis-bench/internal/evidence"
-	"github.com/CodisLabs/codis/tools/codis-bench/internal/keyspace"
-	"github.com/CodisLabs/codis/tools/codis-bench/internal/resp"
-	"github.com/CodisLabs/codis/tools/codis-bench/internal/sysinfo"
+	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/cluster"
+	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/engine"
+	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/evidence"
+	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/keyspace"
+	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/resp"
+	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/sysinfo"
 )
 
 // AllCaseIDs defines the canonical execution order of all 11 measurement cases (§7).
@@ -50,7 +50,7 @@ var CaseDescriptions = map[string]string{
 	"proxy-multi":     "All Proxies concurrently (cluster end-to-end capacity)",
 	"multikey":        "Cross-slot N-key MGET/MSET (default 100 keys/op)",
 	"scenario-qps":    "Product QPS limiter enabled via Dashboard API (restored in defer)",
-	"scenario-acl":    "Codis ACL enabled via Dashboard API with AUTH per conn (restored in defer)",
+	"scenario-acl":    "KibiKV ACL enabled via Dashboard API with AUTH per conn (restored in defer)",
 	"scenario-hotkey": "HotKeyCache enabled via static proxy TOML + restart (restored in defer)",
 	"scenario-mirror": "Mirror enabled via static proxy TOML + disposable target (restored in defer)",
 	"soak":            "Long-running soak test (throughput stability, errors, memory/FD/goroutine growth)",
@@ -504,7 +504,7 @@ func runDirectMaster(ctx context.Context, doc *evidence.Document, bctx *Context)
 		return
 	}
 	target := masters[0]
-	c.Set("component", "codis-server-master-1")
+	c.Set("component", "kibikv-server-master-1")
 	c.Set("target", target)
 	c.Set("capacity_mode", "direct-single-master")
 
@@ -525,7 +525,7 @@ func runDirectShards(ctx context.Context, doc *evidence.Document, bctx *Context)
 		c.Blocked("no group masters configured")
 		return
 	}
-	c.Set("component", "codis-server-all-masters")
+	c.Set("component", "kibikv-server-all-masters")
 	c.Set("targets", masters)
 	c.Set("shard_count", len(masters))
 	c.Set("shards_mode", bctx.Opts.ShardsMode)
@@ -639,7 +639,7 @@ func runProxySingle(ctx context.Context, doc *evidence.Document, bctx *Context) 
 	if len(proxies) > 1 {
 		idle = proxies[1:]
 	}
-	c.Set("component", "codis-proxy-0")
+	c.Set("component", "kibikv-proxy-0")
 	c.Set("capacity_mode", "single-proxy")
 	c.Set("active_proxies", []string{active})
 	c.Set("idle_proxies", idle)
@@ -663,7 +663,7 @@ func runProxyMulti(ctx context.Context, doc *evidence.Document, bctx *Context) {
 		return
 	}
 	cfg := bctx.Opts.BaseConfig.WithDefaults()
-	c.Set("component", "codis-proxy-all")
+	c.Set("component", "kibikv-proxy-all")
 	c.Set("capacity_mode", "all-proxies-concurrent")
 	c.Set("targets", proxies)
 	c.Set("proxy_count", len(proxies))
@@ -692,7 +692,7 @@ func runMultikey(ctx context.Context, doc *evidence.Document, bctx *Context) {
 	cfg.ShardMap = bctx.ShardMap
 	cfg.CalibratedCeilingRPS = bctx.Calibrated
 
-	c.Set("component", "codis-proxy-0")
+	c.Set("component", "kibikv-proxy-0")
 	c.Set("target", target)
 	c.Set("multikey_batch", cfg.MultikeyBatch)
 
@@ -857,7 +857,7 @@ func runScenarioQPS(ctx context.Context, doc *evidence.Document, bctx *Context) 
 }
 
 func runScenarioACL(ctx context.Context, doc *evidence.Document, bctx *Context) {
-	c := doc.StartCase("scenario-acl", "Codis ACL enabled via Dashboard API (restored in defer)")
+	c := doc.StartCase("scenario-acl", "KibiKV ACL enabled via Dashboard API (restored in defer)")
 	defer c.Finish()
 	attachCommonMeta(c, bctx)
 
@@ -1362,7 +1362,7 @@ func runPprofCase(ctx context.Context, doc *evidence.Document, bctx *Context) {
 	})
 	c.Step("allocs.pprof written", map[string]any{"path": allocPath, "bytes": len(allocBody)})
 
-	proxyBin := filepath.Join(bctx.BinDir, "codis-proxy")
+	proxyBin := sysinfo.BinaryPath(bctx.BinDir, "proxy")
 	if _, err := os.Stat(proxyBin); err == nil {
 		pctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		defer cancel()

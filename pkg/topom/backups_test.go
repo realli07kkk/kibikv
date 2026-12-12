@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/backup"
-	"github.com/CodisLabs/codis/pkg/consoleauth"
-	"github.com/CodisLabs/codis/pkg/utils/rpc"
+	"github.com/realli07kkk/kibikv/pkg/backup"
+	"github.com/realli07kkk/kibikv/pkg/consoleauth"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 func TestBackupsAPI(t *testing.T) {

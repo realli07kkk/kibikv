@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/alert"
-	"github.com/CodisLabs/codis/pkg/utils/rpc"
+	"github.com/realli07kkk/kibikv/pkg/alert"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 func TestAlertsAPI(t *testing.T) {

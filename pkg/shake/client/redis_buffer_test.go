@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/shake/client/proto"
+	"github.com/realli07kkk/kibikv/pkg/shake/client/proto"
 )
 
 // legacyEncodeArgv is the pre-K4 serialization path (bytes.Buffer +

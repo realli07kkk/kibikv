@@ -9,9 +9,9 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/utils/httpx"
-	"github.com/CodisLabs/codis/pkg/utils/rpc"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 const RateLimitPolicy = "rate-limit"

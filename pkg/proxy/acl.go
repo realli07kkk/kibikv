@@ -3,7 +3,7 @@
 
 package proxy
 
-import "github.com/CodisLabs/codis/pkg/models"
+import "github.com/realli07kkk/kibikv/pkg/models"
 
 type ACLSnapshot struct {
 	Revision  int64

@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
 // 只汇总可相加的指标，排除地址、进程、复制 ID、两端口令以及含义不同的百分比和峰值。

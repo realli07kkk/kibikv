@@ -10,9 +10,9 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/CodisLabs/codis/pkg/shake/client"
-	"github.com/CodisLabs/codis/pkg/shake/entry"
-	"github.com/CodisLabs/codis/pkg/shake/log"
+	"github.com/realli07kkk/kibikv/pkg/shake/client"
+	"github.com/realli07kkk/kibikv/pkg/shake/entry"
+	"github.com/realli07kkk/kibikv/pkg/shake/log"
 )
 
 // 清库任务先落一份已过滤和转码的全量数据。每个源分片只读取到全量结束，

@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/CodisLabs/codis/tools/codis-bench/internal/keyspace"
+	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/keyspace"
 )
 
 // Spec represents the cluster.json written by scripts/validation/env/setup_cluster.py.

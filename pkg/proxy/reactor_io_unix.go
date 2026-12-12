@@ -10,7 +10,7 @@ import (
 	"net"
 	"syscall"
 
-	"github.com/CodisLabs/codis/pkg/utils/errors"
+	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 )
 
 // connFD returns the raw descriptor behind nc. The connection must expose one

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/CodisLabs/codis/cmd/internal/cli"
-	coordarg "github.com/CodisLabs/codis/cmd/internal/coordinator"
+	"github.com/realli07kkk/kibikv/cmd/internal/cli"
+	coordarg "github.com/realli07kkk/kibikv/cmd/internal/coordinator"
 )
 
 // parseAdminUsage drives the typed parser against the package-level

@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/utils/httpx"
+	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
 )
 
 // 发布程序和制品许可只来自管理员控制的本地目录。任务请求不能指定路径、命令或下载地址。

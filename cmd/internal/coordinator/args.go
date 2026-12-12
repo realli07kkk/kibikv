@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/CodisLabs/codis/cmd/internal/cli"
-	"github.com/CodisLabs/codis/pkg/models/etcd"
+	"github.com/realli07kkk/kibikv/cmd/internal/cli"
+	"github.com/realli07kkk/kibikv/pkg/models/etcd"
 )
 
 // DeprecatedCoordinatorSHA is the last commit that shipped the zookeeper,

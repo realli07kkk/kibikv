@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/internal/testvalkey"
-	"github.com/CodisLabs/codis/pkg/migration"
-	"github.com/CodisLabs/codis/pkg/utils/redis"
+	"github.com/realli07kkk/kibikv/pkg/internal/testvalkey"
+	"github.com/realli07kkk/kibikv/pkg/migration"
+	"github.com/realli07kkk/kibikv/pkg/utils/redis"
 )
 
 // 每个实例只绑定回环地址，校验进程号后才允许写入。

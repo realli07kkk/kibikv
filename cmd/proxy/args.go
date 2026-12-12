@@ -7,8 +7,8 @@ import (
 	"flag"
 	"fmt"
 
-	"github.com/CodisLabs/codis/cmd/internal/cli"
-	coordarg "github.com/CodisLabs/codis/cmd/internal/coordinator"
+	"github.com/realli07kkk/kibikv/cmd/internal/cli"
+	coordarg "github.com/realli07kkk/kibikv/cmd/internal/coordinator"
 )
 
 type proxyConfig struct {

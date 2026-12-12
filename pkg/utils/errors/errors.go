@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/CodisLabs/codis/pkg/utils/trace"
+	"github.com/realli07kkk/kibikv/pkg/utils/trace"
 )
 
 var TraceEnabled = true

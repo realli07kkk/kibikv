@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/utils/localstate"
+	"github.com/realli07kkk/kibikv/pkg/utils/localstate"
 )
 
 const (

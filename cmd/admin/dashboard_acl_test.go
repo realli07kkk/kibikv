@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/topom"
+	"github.com/realli07kkk/kibikv/pkg/topom"
 )
 
 func TestRedactACLUpdateRequestHidesNewPassword(t *testing.T) {

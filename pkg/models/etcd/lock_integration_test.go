@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
 func newIntegrationLockTopom(product, adminAddr string) *models.Topom {

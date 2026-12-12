@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
 // 限时运算用短连接。超过预算可以直接断开，避免破坏共享连接上的其他请求。

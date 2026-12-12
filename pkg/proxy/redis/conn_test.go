@@ -10,8 +10,8 @@ import (
 	"os"
 	"testing"
 
-	codiserrors "github.com/CodisLabs/codis/pkg/utils/errors"
-	"github.com/CodisLabs/codis/pkg/utils/unsafe2"
+	codiserrors "github.com/realli07kkk/kibikv/pkg/utils/errors"
+	"github.com/realli07kkk/kibikv/pkg/utils/unsafe2"
 )
 
 func benchmarkConn(b *testing.B, n int) {

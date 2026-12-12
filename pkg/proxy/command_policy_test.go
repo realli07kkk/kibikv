@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/shake/commands"
+	"github.com/realli07kkk/kibikv/pkg/shake/commands"
 )
 
 // 在升级时将内核参数、key_specs、读写标志和实际路由一起纳入评审。

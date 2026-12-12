@@ -18,9 +18,9 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/CodisLabs/codis/pkg/migration"
-	"github.com/CodisLabs/codis/pkg/shake/log"
-	"github.com/CodisLabs/codis/pkg/utils"
+	"github.com/realli07kkk/kibikv/pkg/migration"
+	"github.com/realli07kkk/kibikv/pkg/shake/log"
+	"github.com/realli07kkk/kibikv/pkg/utils"
 )
 
 const shakeUsage = `

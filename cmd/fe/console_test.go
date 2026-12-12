@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/consoleauth"
-	"github.com/CodisLabs/codis/pkg/models/modelstest"
-	"github.com/CodisLabs/codis/pkg/topom"
+	"github.com/realli07kkk/kibikv/pkg/consoleauth"
+	"github.com/realli07kkk/kibikv/pkg/models/modelstest"
+	"github.com/realli07kkk/kibikv/pkg/topom"
 )
 
 func testConsoleUsers(t *testing.T) (string, *consoleUsers) {

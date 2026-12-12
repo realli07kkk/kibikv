@@ -5,7 +5,7 @@ import (
 	"net"
 	"strconv"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
 // Redis 逻辑槽只用于客户端发现。与内部 CRC32 不同，空标签必须回退到完整键。

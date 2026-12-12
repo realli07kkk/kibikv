@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/internal/testtls"
-	"github.com/CodisLabs/codis/pkg/utils/tlsconfig"
+	"github.com/realli07kkk/kibikv/internal/testtls"
+	"github.com/realli07kkk/kibikv/pkg/utils/tlsconfig"
 )
 
 const tlsCommands = "*2\r\n$4\r\nAUTH\r\n$6\r\nsecret\r\n*2\r\n$6\r\nSELECT\r\n$1\r\n0\r\n*1\r\n$4\r\nQUIT\r\n"

@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/CodisLabs/codis/pkg/shake/entry"
-	"github.com/CodisLabs/codis/pkg/shake/utils"
+	"github.com/realli07kkk/kibikv/pkg/shake/entry"
+	"github.com/realli07kkk/kibikv/pkg/shake/utils"
 )
 
 type scanClusterReader struct {

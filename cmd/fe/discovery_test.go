@@ -11,8 +11,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/models/modelstest"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/models/modelstest"
 )
 
 // feCountingProductClient is a models.Client + models.BatchReader that models

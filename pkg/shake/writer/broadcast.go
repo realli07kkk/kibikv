@@ -3,7 +3,7 @@ package writer
 import (
 	"sync/atomic"
 
-	"github.com/CodisLabs/codis/pkg/shake/entry"
+	"github.com/realli07kkk/kibikv/pkg/shake/entry"
 )
 
 // Broadcast 等所有目标分片都经过同一屏障才推进源分片的确认位置。

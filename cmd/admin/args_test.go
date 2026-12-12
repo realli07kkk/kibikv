@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	coordarg "github.com/CodisLabs/codis/cmd/internal/coordinator"
+	coordarg "github.com/realli07kkk/kibikv/cmd/internal/coordinator"
 )
 
 // TestAdminShowLockRequiresProductAndBackend pins the two options --show-lock

@@ -11,10 +11,10 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/utils"
-	"github.com/CodisLabs/codis/pkg/utils/httpx"
-	"github.com/CodisLabs/codis/pkg/utils/rpc"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/utils"
+	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 var errProxyDraining = errors.New("proxy draining")

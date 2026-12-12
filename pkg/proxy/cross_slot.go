@@ -6,7 +6,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
 func (c *Config) crossSlotAllowed(op string) bool {

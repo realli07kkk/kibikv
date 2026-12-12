@@ -7,7 +7,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
 func TestForwardCommandLiteralsAreShared(t *testing.T) {

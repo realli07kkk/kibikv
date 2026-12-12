@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
-	"github.com/CodisLabs/codis/pkg/utils/assert"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/utils/assert"
 )
 
 func TestGetOpStr(t *testing.T) {

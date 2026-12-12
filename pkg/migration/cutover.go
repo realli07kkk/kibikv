@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/shake/reader"
+	"github.com/realli07kkk/kibikv/pkg/shake/reader"
 )
 
 type replicationProgress interface {

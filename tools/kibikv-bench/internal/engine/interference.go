@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/CodisLabs/codis/tools/codis-bench/internal/resp"
+	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/resp"
 )
 
 // PersistenceMode controls server AOF/RDB handling during measurement (§5.5).

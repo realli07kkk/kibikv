@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/models"
 	"github.com/google/uuid"
+	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
 const maxSets = 512

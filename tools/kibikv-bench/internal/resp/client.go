@@ -489,7 +489,7 @@ func (c *Client) ConfigSet(param, val string) error {
 	return err
 }
 
-// SlotsInfo queries Codis Server's SLOTSINFO <start> <count> command.
+// SlotsInfo queries KibiKV Server's SLOTSINFO <start> <count> command.
 // Returns map[slotID]keyCount for all non-empty slots.
 func (c *Client) SlotsInfo(start, count int) (map[int]int64, error) {
 	rep, err := c.Do("SLOTSINFO", strconv.Itoa(start), strconv.Itoa(count))

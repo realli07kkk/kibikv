@@ -14,12 +14,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/internal/testvalkey"
-	"github.com/CodisLabs/codis/pkg/shake/config"
-	"github.com/CodisLabs/codis/pkg/shake/entry"
-	"github.com/CodisLabs/codis/pkg/shake/rdb"
-	"github.com/CodisLabs/codis/pkg/shake/reader"
-	redisc "github.com/CodisLabs/codis/pkg/utils/redis"
+	"github.com/realli07kkk/kibikv/pkg/internal/testvalkey"
+	"github.com/realli07kkk/kibikv/pkg/shake/config"
+	"github.com/realli07kkk/kibikv/pkg/shake/entry"
+	"github.com/realli07kkk/kibikv/pkg/shake/rdb"
+	"github.com/realli07kkk/kibikv/pkg/shake/reader"
+	redisc "github.com/realli07kkk/kibikv/pkg/utils/redis"
 )
 
 type testValkey struct {

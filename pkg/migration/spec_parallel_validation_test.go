@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/shake/reader"
-	"github.com/CodisLabs/codis/pkg/shake/writer"
+	"github.com/realli07kkk/kibikv/pkg/shake/reader"
+	"github.com/realli07kkk/kibikv/pkg/shake/writer"
 )
 
 // TestParallelLimitsShareOnePolicy pins the unified validation policy of the two

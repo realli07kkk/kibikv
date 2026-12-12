@@ -12,7 +12,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
 func seedTopologyTestProduct(t *testing.T, s *Topom) {

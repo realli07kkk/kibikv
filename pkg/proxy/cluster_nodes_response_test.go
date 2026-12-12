@@ -12,8 +12,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
 // The functions below are a frozen copy of the pre-P9a per-request formatting

@@ -6,7 +6,7 @@ package proxy
 import (
 	"net"
 
-	"github.com/CodisLabs/codis/pkg/utils/errors"
+	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 )
 
 // errWouldBlock is the reactor's "nothing to do right now" signal. It is

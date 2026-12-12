@@ -11,9 +11,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	coordarg "github.com/CodisLabs/codis/cmd/internal/coordinator"
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/utils/log"
+	coordarg "github.com/realli07kkk/kibikv/cmd/internal/coordinator"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/utils/log"
 )
 
 type cmdAdmin struct {

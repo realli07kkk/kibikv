@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/utils/bytesize"
+	"github.com/realli07kkk/kibikv/pkg/utils/bytesize"
 )
 
 type Settings struct {

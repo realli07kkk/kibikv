@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/CodisLabs/codis/pkg/shake/log"
+	"github.com/realli07kkk/kibikv/pkg/shake/log"
 )
 
 const MaxFileSize = 1024 * 1024 * 1024 // 1G

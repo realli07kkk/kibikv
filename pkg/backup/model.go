@@ -10,9 +10,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/utils/bytesize"
-	"github.com/CodisLabs/codis/pkg/utils/timesize"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/utils/bytesize"
+	"github.com/realli07kkk/kibikv/pkg/utils/timesize"
 )
 
 type Options struct {

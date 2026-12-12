@@ -14,8 +14,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/utils/log"
 )
 
 // These tests pin the externally visible HTTP contract of the martini based

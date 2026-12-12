@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/CodisLabs/codis/pkg/shake/log"
-	"github.com/CodisLabs/codis/pkg/shake/utils"
+	"github.com/realli07kkk/kibikv/pkg/shake/log"
+	"github.com/realli07kkk/kibikv/pkg/shake/utils"
 )
 
 // CalcKeys https://redis.io/docs/reference/key-specs/

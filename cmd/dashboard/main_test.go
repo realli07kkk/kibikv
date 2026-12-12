@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/CodisLabs/codis/cmd/internal/cli"
-	coordarg "github.com/CodisLabs/codis/cmd/internal/coordinator"
-	"github.com/CodisLabs/codis/pkg/topom"
+	"github.com/realli07kkk/kibikv/cmd/internal/cli"
+	coordarg "github.com/realli07kkk/kibikv/cmd/internal/coordinator"
+	"github.com/realli07kkk/kibikv/pkg/topom"
 )
 
 // parseDashboardUsage drives the typed parser, mirroring main() except that

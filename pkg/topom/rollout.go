@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/ops"
-	"github.com/CodisLabs/codis/pkg/proxy"
+	"github.com/realli07kkk/kibikv/pkg/ops"
+	"github.com/realli07kkk/kibikv/pkg/proxy"
 )
 
 func sameProcess(a, b rolloutNode) bool {

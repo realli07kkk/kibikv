@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/audit"
-	"github.com/CodisLabs/codis/pkg/balance"
-	"github.com/CodisLabs/codis/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/audit"
+	"github.com/realli07kkk/kibikv/pkg/balance"
+	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
 type balancePreview struct {

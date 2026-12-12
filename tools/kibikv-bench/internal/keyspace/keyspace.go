@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// MaxSlotNum matches Codis's fixed 1024-slot architecture (pkg/models.MaxSlotNum).
+// MaxSlotNum matches KibiKV's fixed 1024-slot architecture (pkg/models.MaxSlotNum).
 const MaxSlotNum = 1024
 
 // DistMode controls key selection distribution during benchmarks.
@@ -38,13 +38,13 @@ var forbiddenPlaceholders = []string{
 	"rand_int",
 }
 
-// Hash computes Codis's exact CRC32-IEEE hash with {tag} support, matching
+// Hash computes KibiKV's exact CRC32-IEEE hash with {tag} support, matching
 // pkg/proxy/mapper.go:Hash.
 func Hash(key []byte) uint32 {
 	return crc32.ChecksumIEEE(hashTagOrKey(key))
 }
 
-// Slot returns the Codis slot ID in [0, 1024) for key.
+// Slot returns the KibiKV slot ID in [0, 1024) for key.
 func Slot(key []byte) int {
 	return int(Hash(key) % MaxSlotNum)
 }
@@ -195,7 +195,7 @@ func (s *Selector) Next() uint64 {
 	return uint64(s.rng.Int63n(int64(s.keyspace)))
 }
 
-// CrossSlotTable groups key IDs by their Codis slot so multikey commands
+// CrossSlotTable groups key IDs by their KibiKV slot so multikey commands
 // (MGET/MSET) are guaranteed to span distinct slots across all shards.
 type CrossSlotTable struct {
 	Prefix   string
@@ -205,7 +205,7 @@ type CrossSlotTable struct {
 }
 
 // BuildCrossSlotTable indexes up to maxIndexed keys (or all of keyspace if
-// smaller) into their Codis slots so multikey batches pick keys from distinct slots.
+// smaller) into their KibiKV slots so multikey batches pick keys from distinct slots.
 func BuildCrossSlotTable(prefix string, keyspace uint64) *CrossSlotTable {
 	t := &CrossSlotTable{
 		Prefix:   prefix,
@@ -232,7 +232,7 @@ func BuildCrossSlotTable(prefix string, keyspace uint64) *CrossSlotTable {
 }
 
 // FillBatch populates dst (len == batchSize) with distinct key IDs spanning
-// across Codis slots, starting at slotOffset. Returns the number of distinct
+// across KibiKV slots, starting at slotOffset. Returns the number of distinct
 // slots touched by this batch.
 func (t *CrossSlotTable) FillBatch(dst []uint64, slotOffset int, pick uint64) int {
 	nSlots := len(t.nonEmpty)
@@ -262,14 +262,14 @@ func (t *CrossSlotTable) FillBatch(dst []uint64, slotOffset int, pick uint64) in
 	return usedSlots
 }
 
-// ShardInfo describes one shard's ownership of Codis slots.
+// ShardInfo describes one shard's ownership of KibiKV slots.
 type ShardInfo struct {
 	ID     int
 	Label  string
 	Target string
 }
 
-// ShardMap maps each of the 1024 Codis slots to a shard index in [0, len(Shards)).
+// ShardMap maps each of the 1024 KibiKV slots to a shard index in [0, len(Shards)).
 type ShardMap struct {
 	Shards      []ShardInfo
 	SlotToShard [MaxSlotNum]int

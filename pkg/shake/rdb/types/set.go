@@ -1,10 +1,10 @@
 package types
 
 import (
-	"github.com/CodisLabs/codis/pkg/shake/log"
+	"github.com/realli07kkk/kibikv/pkg/shake/log"
 	"io"
 
-	"github.com/CodisLabs/codis/pkg/shake/rdb/structure"
+	"github.com/realli07kkk/kibikv/pkg/shake/rdb/structure"
 )
 
 type SetObject struct {

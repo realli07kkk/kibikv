@@ -7,7 +7,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/utils/assert"
+	"github.com/realli07kkk/kibikv/pkg/utils/assert"
 )
 
 func TestBtoi64(t *testing.T) {

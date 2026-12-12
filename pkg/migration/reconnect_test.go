@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/shake/client"
+	"github.com/realli07kkk/kibikv/pkg/shake/client"
 	"testing"
 )
 

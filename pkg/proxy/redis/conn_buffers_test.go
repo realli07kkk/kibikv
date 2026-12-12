@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/utils/unsafe2"
+	"github.com/realli07kkk/kibikv/pkg/utils/unsafe2"
 )
 
 // withOffheapBudget makes sure unsafe2 really hands out off-heap slices, so the

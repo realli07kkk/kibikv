@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/internal/testvalkey"
-	"github.com/CodisLabs/codis/pkg/shake/config"
+	"github.com/realli07kkk/kibikv/pkg/internal/testvalkey"
+	"github.com/realli07kkk/kibikv/pkg/shake/config"
 )
 
 // 吞吐测试同样使用本地构建的 Valkey，在回环端口启动独立实例。

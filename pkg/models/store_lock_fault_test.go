@@ -11,8 +11,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/models"
-	"github.com/CodisLabs/codis/pkg/models/modelstest"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/models/modelstest"
 )
 
 // newFaultyLockStore opens a store whose lock calls go through a fault

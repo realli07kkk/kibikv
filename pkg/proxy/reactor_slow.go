@@ -6,8 +6,8 @@ package proxy
 import (
 	"sync"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
-	"github.com/CodisLabs/codis/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/utils/log"
 )
 
 // The slow path is where the reactor runs the operations it must not run on its

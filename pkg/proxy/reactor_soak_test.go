@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
 // openFDs counts the process descriptors (darwin and linux both expose /dev/fd).

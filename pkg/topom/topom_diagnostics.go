@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/proxy"
-	"github.com/CodisLabs/codis/pkg/utils/redis"
+	"github.com/realli07kkk/kibikv/pkg/proxy"
+	"github.com/realli07kkk/kibikv/pkg/utils/redis"
 )
 
 // 单轮扇出有并行度和时间预算，返回值始终保留全部预期成员（含超时）。

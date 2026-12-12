@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/migration"
-	"github.com/CodisLabs/codis/pkg/shake/commands"
-	"github.com/CodisLabs/codis/pkg/utils/rpc"
+	"github.com/realli07kkk/kibikv/pkg/migration"
+	"github.com/realli07kkk/kibikv/pkg/shake/commands"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 func TestMigrationInspectionAPI(t *testing.T) {

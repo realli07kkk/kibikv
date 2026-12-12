@@ -75,7 +75,7 @@ Codis 是基于代理的高性能 Redis 集群方案。本目录是项目的全�
 - [validation/functional_regression_zh.md](validation/functional_regression_zh.md)：真机整体功能回归手册：模块↔脚本总表、一键套件、验证记录（长期维护）。
 - [validation/realmachine_checklist_zh.md](validation/realmachine_checklist_zh.md)：2026-12-04 轮次真机脚本验证清单与执行顺序（已于 ENV-03 执行完毕，结果见 6.7 节；不含性能测试），保留为可重复执行的参考。
 - [validation/performance_10x_zh.md](validation/performance_10x_zh.md)：10x 性能优化（M1–M4，基线 `21f0b174` → 待测 `284f016e`）的 Linux 真机验证方案与**第 1 轮执行记录**（P0–P8 阶段、V0-Pre–V8 判据、A/B 对照设计、第 1 轮「只记录不修改」纪律、行为变化观察清单、门禁）。**第 1 轮已部分执行**（2026-12-06，ENV-04 候选）：P0/P1/P2 通过、P3 产出可信结论、P4 判据 4/5 MET、P6 V4/V5 中止、V6–V8 未开始；20 条问题记录见其 §13。
-- [validation/perf_harness_requirements_zh.md](validation/perf_harness_requirements_zh.md)：自研性能压测工具的需求文档（「每个数字都必须能自证有效」的硬要求、负载真实性/样本有效性/状态确定性/压测端性能四类需求）；最终以 Go 实现交付为 `tools/codis-bench`。
+- [validation/perf_harness_requirements_zh.md](validation/perf_harness_requirements_zh.md)：自研性能压测工具的需求文档（「每个数字都必须能自证有效」的硬要求、负载真实性/样本有效性/状态确定性/压测端性能四类需求）；最终以 Go 实现交付为 `tools/kibikv-bench`。
 - [validation/valkey9_codis_server_zh.md](validation/valkey9_codis_server_zh.md)：Valkey 9.2.1 Codis Server A0–A8 的 Linux 真机验证记录（ENV-03，含两处真机发现并修复的产品缺陷与遗留边界）。
 - [validation/proxy_mirror_zh.md](validation/proxy_mirror_zh.md)：Proxy 命令镜像（Mirror）一期的 Linux 真机验证记录（ENV-03，含零丢失基线、故障隔离与 ACL 联动）。
 - [validation/etcd_3_7_coordinator_a6_zh.md](validation/etcd_3_7_coordinator_a6_zh.md)：etcd 3.7 coordinator A6 三成员 Linux 真机故障注入验收记录（ENV-02）。
@@ -94,4 +94,4 @@ Codis 是基于代理的高性能 Redis 集群方案。本目录是项目的全�
 - [../third_party/rdb/README.md](../third_party/rdb/README.md) 说明 RDB 解析器对 Valkey v81 与 Redis v13 文件的支持。
 - [../cmd/fe/assets/README.md](../cmd/fe/assets/README.md)：codis-fe 前端的结构、部署到真实集群、内置 Mock 预览、状态与监控数据
 - [../scripts/validation/README.md](../scripts/validation/README.md)：真机验证脚本总索引（环境搭建 / 采集 / 清理、各能力场景脚本、Playwright 浏览器用例、证据约定）
-- [../tools/codis-bench/README.md](../tools/codis-bench/README.md)：独立 Go 性能压测组件（`codis-bench`）：零依赖跨平台编译、1024-slot 覆盖自证、噪声与持久化干扰检测、11 个测量项与 ABAB 交替对比
+- [../tools/kibikv-bench/README.md](../tools/kibikv-bench/README.md)：独立 Go 性能压测组件（`kibikv-bench`）：零依赖跨平台编译、1024-slot 覆盖自证、噪声与持久化干扰检测、11 个测量项与 ABAB 交替对比

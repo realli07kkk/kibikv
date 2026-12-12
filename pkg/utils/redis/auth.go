@@ -3,7 +3,7 @@
 
 package redis
 
-import "github.com/CodisLabs/codis/pkg/utils/errors"
+import "github.com/realli07kkk/kibikv/pkg/utils/errors"
 
 type RedisAuthIdentity struct {
 	Username string `json:"username"`

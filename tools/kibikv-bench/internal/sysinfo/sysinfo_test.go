@@ -45,15 +45,41 @@ func TestCPUUsageComputation(t *testing.T) {
 func TestFingerprintFile(t *testing.T) {
 	dir := t.TempDir()
 	f := filepath.Join(dir, "sample.bin")
-	if err := os.WriteFile(f, []byte("codis-bench-test"), 0o644); err != nil {
+	if err := os.WriteFile(f, []byte("kibikv-bench-test"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	d := FingerprintFile(f)
-	if !d.Exists || d.Size != 16 || len(d.SHA256) != 64 {
+	if !d.Exists || d.Size != 17 || len(d.SHA256) != 64 {
 		t.Fatalf("unexpected digest: %+v", d)
 	}
 	missing := FingerprintFile(filepath.Join(dir, "missing"))
 	if missing.Exists {
 		t.Fatalf("missing file should report Exists=false")
+	}
+}
+
+func TestBinaryPathAndFingerprintCompatibility(t *testing.T) {
+	dir := t.TempDir()
+	old, current := filepath.Join(dir, "codis-proxy"), filepath.Join(dir, "kibikv-proxy")
+	for _, path := range []string{old, current} {
+		if err := os.WriteFile(path, []byte(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if got := BinaryPath(dir, "proxy"); got != path {
+			t.Fatalf("resolved %s, want %s", got, path)
+		}
+		digest := FingerprintBinDir(dir)
+		if !digest["kibikv-proxy"].Exists || digest["kibikv-proxy"].Path != path || digest["kibikv-proxy"] != digest["codis-proxy"] {
+			t.Fatalf("fingerprints: %+v", digest)
+		}
+	}
+	if err := os.Symlink("absent", filepath.Join(dir, "kibikv-dashboard")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "codis-dashboard"), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := BinaryPath(dir, "dashboard"); got != filepath.Join(dir, "kibikv-dashboard") {
+		t.Fatalf("invalid primary silently shadowed by fallback: %q", got)
 	}
 }

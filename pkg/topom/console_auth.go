@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/CodisLabs/codis/pkg/audit"
-	"github.com/CodisLabs/codis/pkg/consoleauth"
+	"github.com/realli07kkk/kibikv/pkg/audit"
+	"github.com/realli07kkk/kibikv/pkg/consoleauth"
 )
 
 func (t *Topom) consoleAuth(next http.Handler) http.Handler {

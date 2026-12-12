@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"testing"
 
-	codiserrors "github.com/CodisLabs/codis/pkg/utils/errors"
+	codiserrors "github.com/realli07kkk/kibikv/pkg/utils/errors"
 )
 
 func TestNewRemoteErrorPreservesCauseAndStack(t *testing.T) {

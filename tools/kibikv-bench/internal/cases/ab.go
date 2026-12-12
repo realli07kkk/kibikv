@@ -7,9 +7,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/CodisLabs/codis/tools/codis-bench/internal/evidence"
-	"github.com/CodisLabs/codis/tools/codis-bench/internal/stats"
-	"github.com/CodisLabs/codis/tools/codis-bench/internal/sysinfo"
+	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/evidence"
+	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/stats"
+	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/sysinfo"
 )
 
 // ABOptions configures an alternating A/B comparison run (§9).
@@ -66,10 +66,10 @@ func RunAB(ctx context.Context, doc *evidence.Document, ab ABOptions, host sysin
 	}
 
 	// Verify and record binary digests on both sides (§9.4).
-	shaA := ctxA.Binaries["codis-proxy"].SHA256
-	shaB := ctxB.Binaries["codis-proxy"].SHA256
+	shaA := ctxA.Binaries["kibikv-proxy"].SHA256
+	shaB := ctxB.Binaries["kibikv-proxy"].SHA256
 	if shaA != "" && shaB != "" && shaA == shaB {
-		doc.Note(fmt.Sprintf("WARNING: both sides (%s and %s) have identical codis-proxy sha256=%s", ab.LabelA, ab.LabelB, shaA))
+		doc.Note(fmt.Sprintf("WARNING: both sides (%s and %s) have identical kibikv-proxy sha256=%s", ab.LabelA, ab.LabelB, shaA))
 	}
 	doc.Note(fmt.Sprintf("A/B sequence: %s (A=%s bin_dir=%s, B=%s bin_dir=%s)",
 		strings.Join(seq, "->"), ab.LabelA, ctxA.BinDir, ab.LabelB, ctxB.BinDir))
@@ -103,7 +103,7 @@ func RunAB(ctx context.Context, doc *evidence.Document, ab ABOptions, host sysin
 		roundCtx.Opts.Workdir = filepath.Join(ab.BaseOpts.Workdir, fmt.Sprintf("ab-r%d-%s", rIdx+1, sideLabel))
 		roundCtx.Measured = map[string]CaseMetrics{}
 
-		roundDoc := evidence.NewDocument("codis-bench", "ab-round", "single A/B round", roundCtx.Opts.ClusterPath, host, nil)
+		roundDoc := evidence.NewDocument("kibikv-bench", "ab-round", "single A/B round", roundCtx.Opts.ClusterPath, host, nil)
 		RunSelected(ctx, roundDoc, &roundCtx, ab.Selected)
 
 		roundLogs = append(roundLogs, map[string]any{

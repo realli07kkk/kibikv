@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CodisLabs/codis/tools/codis-bench/internal/keyspace"
-	"github.com/CodisLabs/codis/tools/codis-bench/internal/resp"
+	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/keyspace"
+	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/resp"
 )
 
 // fakeRedis is a fast, concurrent in-memory RESP2 server for self-check tests.

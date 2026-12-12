@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	redisc "github.com/CodisLabs/codis/pkg/utils/redis"
+	redisc "github.com/realli07kkk/kibikv/pkg/utils/redis"
 )
 
 // scanKeysForTest enumerates every key of one database through SCAN.

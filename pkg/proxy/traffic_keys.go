@@ -1,6 +1,6 @@
 package proxy
 
-import "github.com/CodisLabs/codis/pkg/proxy/redis"
+import "github.com/realli07kkk/kibikv/pkg/proxy/redis"
 
 // requestKeys 借用当前命令帧，供流量统计和准入策略复用相同口径。
 // 只枚举已知语法声明的键，不把未知命令、AUTH、脚本正文、值或管理员参数当成键。

@@ -15,9 +15,9 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/CodisLabs/codis/pkg/shake/aof"
-	"github.com/CodisLabs/codis/pkg/shake/entry"
-	"github.com/CodisLabs/codis/pkg/shake/log"
+	"github.com/realli07kkk/kibikv/pkg/shake/aof"
+	"github.com/realli07kkk/kibikv/pkg/shake/entry"
+	"github.com/realli07kkk/kibikv/pkg/shake/log"
 )
 
 const (

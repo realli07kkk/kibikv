@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/CodisLabs/codis/pkg/utils/assert"
+	"github.com/realli07kkk/kibikv/pkg/utils/assert"
 )
 
 var tmap = make(map[int64][]byte)

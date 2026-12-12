@@ -7,14 +7,14 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/CodisLabs/codis/tools/codis-bench/internal/sysinfo"
+	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/sysinfo"
 )
 
 func TestEvidenceSchemaAndExitCodes(t *testing.T) {
 	var buf bytes.Buffer
 	host := sysinfo.CollectHost(sysinfo.CurrentAffinity())
 
-	doc := NewDocument("codis-bench", "perf", "test scope", "/tmp/cluster.json", host, &buf)
+	doc := NewDocument("kibikv-bench", "perf", "test scope", "/tmp/cluster.json", host, &buf)
 	c1 := doc.StartCase("case-ok", "passing case")
 	c1.Step("did work", map[string]any{"n": 10})
 	c1.Set("summary_line", "100k rps")
