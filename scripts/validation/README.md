@@ -34,6 +34,7 @@ scripts/validation/
 ├── cluster/
 │   └── run_cluster_functions.py # 拓扑 / 路由 / slot 迁移（含负载）/ rebalance / 在线注册，8 个 case
 ├── proxy/
+│   ├── check_commands.py       # 离线检查命令名或 INFO commandstats，无需连接集群
 │   └── run_proxy_functions.py   # CLUSTER NODES / CLIENT LIST / Stream / 热 key / AUTH 防暴破，7 个 case
 ├── acl/
 │   └── run_acl.py               # Codis ACL，18 个 case

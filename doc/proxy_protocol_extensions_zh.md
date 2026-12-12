@@ -129,22 +129,26 @@ Stream 支持是 proxy 的**受控路由子集**：命令属性写进 `pkg/proxy
 - 被拒绝的请求由 proxy 直接返回 Redis error，不转发到任何后端 slot，也不关闭连接。
 - `XGROUP HELP`、`XINFO HELP` 和未知 Stream 子命令返回 `ERR unsupported Stream subcommand for '<cmd>'`，不为静态 help 文本随机挑一个后端。
 - Stream 支持不改变 `MULTI` / `EXEC`、`EVAL` / `EVALSHA`、`SCRIPT`、pub/sub、Redis Cluster 和 Codis 迁移命令的既有 allow/deny 策略，不扩大危险命令面。
-- 后端需使用基于 Valkey 9.2.1 的 Codis Server。
+- 后端需使用基于 Valkey 9.2.2 的 Codis Server。
 
-## 已知路由缺口
+## 命令预检与键定位
 
-`opTable` 是手写命令表，没有使用 Valkey 的命令元数据。未命中时 `getOpInfo` 返回大写命令名和 `FlagMayWrite`，`getHashKey` 默认把第 1 参数当 key。这个 fallback 决定了剩余缺口：key 恰好在第 1 参数的命令“看起来能用”，但读写语义、缓存失效和运维统计失真；key 不在第 1 参数或带 keynum 的命令会错路由。
+`pkg/proxy/key_routes.go` 显式登记了 Hash 字段 TTL、`GETEX`、`GETDEL`、`DELEX`、`LPOS`、`SMISMEMBER`、`ZMSCORE`、`BITFIELD_RO` 等单键命令。读写分类同时决定读副本、写镜像与缓存失效。`HGETEX` 即使本次不带过期参数，仍按写命令走主库。`UNLINK` 沿用 `DEL` 的拆分聚合路径，跨分片不提供原子性。
 
-| 能力 | 现状 | 影响 |
-| --- | --- | --- |
-| Vector Set（`VADD`、`VSIM`、`VCARD`、`VDIM` 等） | 中风险：未进入 `opTable` | key 基本在第 1 参数，slot 通常正确；但 `VSIM` / `VCARD` / `VDIM` 等只读命令被当成 `FlagMayWrite`，不能走 replica 读，启用热 key 缓存时会触发 DB 级保守清理 |
-| Redis Stack 模块（RedisJSON / RedisBloom / RedisTimeSeries / RediSearch） | 当前构建不包含这些模块，proxy 也没有模块 key-spec 支持 | 启用后模块命令按未知命令处理，只有 key 恰好在第 1 参数时才碰巧正确；模块命令自带的 key spec 不会被消费 |
-| Hash field expiration 及 Hash 新命令（`HEXPIRE`、`HPEXPIRE`、`HTTL`、`HGETEX`、`HSETEX`） | 属“现有数据结构的新命令未同步” | key 在第 1 参数，路由大体可用，但读写 flag 不准：写命令被当成 `FlagMayWrite`，缓存失效退化为 DB 级保守清理 |
-| 其他多 key / keynum 新命令（`LMPOP`、`ZMPOP`、`SINTERCARD`、`ZINTER`、`ZDIFF`、`ZRANGESTORE` 等） | 未进入 `opTable` | 第 1 参数常是 key 数量或目标 key，可能错路由；多 key 形态既不做同 slot 校验，也不拆分或合并 |
+`SINTERCARD`、`ZINTER[STORE]`、`ZINTERCARD`、`ZDIFF[STORE]`、`ZUNION[STORE]`、`LMPOP`、`ZMPOP` 等先验证键数量和实际参数，再按首个输入键转发。集合运算、列表移动、带目标的 STORE 和脚本的所有声明键（含目标）都要属于同一迁移单元。不同键必须使用同一 hash tag，未打标签时只能重复同一原始键。不同 tag 即使恰巧同槽也返回 `CROSSSLOT`。原始帧和 Reactor 路径都要经过检查。无键脚本保留原路由，脚本内访问未声明的键仍由调用方负责。`MEMORY` 只提供 `USAGE`，`COPY` 只允许当前 DB。
 
-Stream 缺口已修复：Stream 命令不再走未知命令 fallback，而由上文“Stream 命令”的受控子集覆盖——`XGROUP` / `XINFO` 按子命令后的 stream key 路由、`XREAD` / `XREADGROUP` 解析 `STREAMS`、阻塞与跨 hash tag 请求被拒绝。仍未覆盖的是 Vector Set、Stack 模块以及 Hash/多 key 新命令。
+**升级影响**　历史上某些多键调用将数量当作键，或依赖不同键暂时在同一个后端。请给同一业务单元的键增加一致的标签并迁移原数据，或将独立操作在客户端显式拆开。以前可能透传的阻塞、管理和未完整支持的函数命令改为拒绝，见 [命令清单](unsupported_cmds.md)。自定义扩展命令仍使用 `FlagMayWrite` 和第一个参数，不保证模块语义。动态引用键的 `SORT` 和带 STORE 的 `GEORADIUS` 等仍需业务自行保证同一迁移单元。
 
-这些命令需要补齐命令元数据或等价的受控 key spec 后才能正式支持。当前没有逐个打开这些命令的配置开关，也没有模块 key-spec 的动态加载机制。
+上线前可拿脱敏后的 `INFO commandstats` 文本或每行一个命令名做离线检查。不要输入真实请求参数。
+
+```sh
+python3 scripts/validation/proxy/check_commands.py commandstats.txt
+python3 scripts/validation/proxy/check_commands.py --strict commandstats.txt
+```
+
+默认遇到 `unknown` 或 `denied` 退出 1。受限子命令、拆分、同标签、脚本及会话命令需要人工核对，严格模式也退出 1。格式无效或空输入退出 2。统计只能证明出现过哪些命令，不能证明参数、权限或数据兼容。
+
+`make gotest` 包含 `TestValkeyCommandContract`，用内核顶层命令的 arity、flags 和 key_specs 检查 [路由清单](../pkg/proxy/testdata/valkey_commands.tsv)。升级时先检查变更，再显式运行 `CODIS_UPDATE_COMMAND_MATRIX=1 go test ./pkg/proxy -run '^TestValkeyCommandContract$' -count=1` 并评审 diff。清单只用于检查，运行时不会自动放开新命令。
 
 ## 真机验证脚本
 

@@ -760,7 +760,7 @@ func (s *Session) handleRequestRoute(r *Request, d *Router) error {
 		return d.handleRequestWithHotKeyCacheInvalidation(r, func() error {
 			return s.handleRequestMSet(r, d)
 		})
-	case "DEL":
+	case "DEL", "UNLINK":
 		return d.handleRequestWithHotKeyCacheInvalidation(r, func() error {
 			return s.handleRequestDel(r, d)
 		})
@@ -776,6 +776,9 @@ func (s *Session) handleRequestRoute(r *Request, d *Router) error {
 		}
 		return s.handleRequestSlotsMapping(r, d)
 	default:
+		if spec, ok := checkedCommands[opstr]; ok {
+			return d.handleChecked(r, spec)
+		}
 		if isStreamCommand(opstr) {
 			return d.handleRequestStream(r)
 		}
@@ -796,9 +799,8 @@ func (s *Session) handleRequestRoute(r *Request, d *Router) error {
 var rawExcludedOps = map[string]struct{}{
 	"SELECT": {}, "PING": {}, "INFO": {}, "CLIENT": {}, "CLUSTER": {},
 	"QUIT": {}, "AUTH": {}, "ACL": {},
-	"MGET": {}, "MSET": {}, "DEL": {}, "EXISTS": {},
+	"MGET": {}, "MSET": {}, "DEL": {}, "UNLINK": {}, "EXISTS": {},
 	"SLOTSINFO": {}, "SLOTSSCAN": {}, "SLOTSMAPPING": {},
-	"EVAL": {}, "EVALSHA": {}, "ZINTERSTORE": {}, "ZUNIONSTORE": {},
 }
 
 // rawFrameInfo decides whether the scanned frame may skip the AST. It returns
@@ -1289,7 +1291,7 @@ func (s *Session) handleRequestDel(r *Request, d *Router) error {
 	var nkeys = len(r.Multi) - 1
 	switch {
 	case nkeys == 0:
-		r.Resp = redis.NewErrorf("ERR wrong number of arguments for 'DEL' command")
+		r.Resp = redis.NewErrorf("ERR wrong number of arguments for '%s' command", r.OpStr)
 		return nil
 	case nkeys == 1:
 		return d.dispatch(r)
@@ -1298,7 +1300,7 @@ func (s *Session) handleRequestDel(r *Request, d *Router) error {
 		if plan := s.resolveMultiKey(r, d, nkeys, func(i int) []byte {
 			return r.Multi[i+1].Value
 		}); plan != nil {
-			return s.dispatchSumPlan(r, plan, "del")
+			return s.dispatchSumPlan(r, plan, r.OpStr)
 		}
 	}
 	sub := r.MakeSubRequest(nkeys)

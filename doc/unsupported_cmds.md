@@ -18,7 +18,7 @@ Codis Proxy returns a Redis error for rejected commands. With the default
 |                  | SCAN             |
 |                  |                  |
 |   Strings        | BITOP            |
-|                  | MSETEX (argv[1] is numkeys, not a key) |
+|                  | MSETEX (multi-key atomic write not enabled) |
 |                  | MSETNX           |
 |                  |                  |
 |   Lists          | BLPOP            |
@@ -147,48 +147,28 @@ and `PHPATHSCAN` stay on the primary like `HSCAN` / `SSCAN` / `ZSCAN`; the other
 read commands may go to a replica. Path Hash payloads use the Valkey syntax
 `PHSET key path FIELDS n field value ...`.
 
-`MSETEX` is rejected on purpose: its `argv[1]` is `numkeys`, so the generic
-unknown-command routing would hash that number and send a multi-key write to a
-single shard. Same-slot validation or splitting is a P4 item. General rule: when
-a Valkey command's `argv[1]` is not a key it must be handled explicitly and
-never left to the unknown-command pass-through.
+Proxy also rejects `BLMOVE`, `BLMPOP`, `BZPOPMIN`, `BZPOPMAX`, `BZMPOP`,
+`WAITAOF`, `FCALL`, `FCALL_RO`, `SPUBLISH`, `REPLICAOF`, `FAILOVER`, `SWAPDB`,
+`FUNCTION`, `MODULE`, `SENTINEL`, `COMMANDLOG`, `HOTKEYS` and internal async
+migration DUMP, AUTH2 and SELECT operations. Shared backend connections cannot
+safely block or carry per-client replication barriers. `MSETEX` stays disabled.
 
-## Not routed yet
-
-|   Command Type   |   Command Name   |
-|:----------------:|:---------------- |
-|   Hashes         | HGETDEL (P4)     |
-|                  |                  |
-|   Strings        | DELEX (P4)       |
-|                  |                  |
-
-Neither command has an entry in the proxy command table, so it currently takes
-the generic unknown-command path (single key at `argv[1]`) without explicit
-routing or migration-path assertions. Treat both as unsupported until P4 adds
-the routing entry and tests.
+Hash field TTL commands, `HGETEX`, `HSETEX`, `HGETDEL`, `GETEX`, `GETDEL` and
+`DELEX` are explicitly routed. `MEMORY USAGE` is the only supported MEMORY form.
+`UNLINK` is split like DEL. Use the [offline compatibility check](proxy_protocol_extensions_zh.md#命令预检与键定位)
+to review command names and restrictions before switching clients.
 
 ## Commands that require colocated keys
 
-For the following commands, use the same Codis hash tag for all keys in a
-request so they route to the same slot. The proxy forwards the command to
-one backend and leaves key colocation to the caller. For additional limits
-on newer commands, see [Proxy protocol extensions](proxy_protocol_extensions_zh.md#已知路由缺口).
+The proxy checks all declared keys, including destinations. Distinct keys
+must have the same hash tag. Requests with mismatched tags return CROSSSLOT
+before dispatch, even when both tags happen to hash to the same slot.
+Use the same key for untagged inputs or migrate related keys to a shared tag.
 
-|   Command Type   |   Command Name   |
-|:----------------:|:---------------- |
-|   Lists          | RPOPLPUSH        |
-|                  |                  |
-|   Sets           | SDIFF            |
-|                  | SINTER           |
-|                  | SINTERSTORE      |
-|                  | SMOVE            |
-|                  | SUNION           |
-|                  | SUNIONSTORE      |
-|                  |                  |
-|   Sorted Sets    | ZINTERSTORE      |
-|                  | ZUNIONSTORE      |
-|                  |                  |
-|   HyperLogLog    | PFMERGE          |
-|                  |                  |
-|   Scripting      | EVAL             |
-|                  | EVALSHA          |
+- Lists include RPOPLPUSH, LMOVE and LMPOP.
+- Sets include SDIFF, SINTER, SUNION, their STORE forms, SINTERCARD and SMOVE.
+- Sorted sets include ZINTER, ZDIFF, ZUNION, their STORE forms, ZINTERCARD,
+  ZRANGESTORE and ZMPOP.
+- Other commands include GEOSEARCHSTORE, PFMERGE, PFCOUNT, TOUCH, COPY
+  (current DB only), LCS, EVAL, EVALSHA, EVAL_RO and EVALSHA_RO.
+- Scripts remain responsible for declaring the keys they access.

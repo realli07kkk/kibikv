@@ -1475,9 +1475,28 @@ def case_a7_proxy_valkey_commands(evidence, ctx):
         str_key = "{{{}}}:str".format(tag)
         ph_key = "{{{}}}:ph".format(tag)
         slot_id = codis_hash_slot(str_key)
-        created_keys = [str_key, ph_key]
+        hash_key, set_a, set_b = (ph_key + suffix for suffix in (":h", ":a", ":b"))
+        created_keys = [str_key, ph_key, hash_key, set_a, set_b]
+
+        def check_modern_reads():
+            require(pcli.execute_command("SINTERCARD", 2, set_a, set_b) == 1, "SINTERCARD routed incorrectly")
+            require(pcli.execute_command("HTTL", hash_key, "FIELDS", 1, "f")[0] > 0, "lost field TTL")
+            require(pcli.hget(hash_key, "f") == "value", "lost hash field")
 
         try:
+            pcli.set(str_key, "v")
+            require(int(pcli.execute_command("DELEX", str_key, "IFEQ", "v")) == 1, "DELEX failed")
+            pcli.execute_command("HSETEX", hash_key, "EX", 600, "FIELDS", 1, "f", "value")
+            pcli.sadd(set_a, "shared", "a")
+            pcli.sadd(set_b, "shared", "b")
+            check_modern_reads()
+            # redis-py 将 CROSSSLOT 前缀解码为异常类型，消息只保留原因。
+            try:
+                pcli.execute_command("SINTERCARD", 2, set_a, "{other}:b")
+            except redis.exceptions.ClusterCrossSlotError:
+                pass
+            else:
+                raise vlib.ValidationError("SINTERCARD accepted cross-tag keys")
             # 1) INCREX + DELIFEQ
             inc1 = normalize_list(pcli.execute_command("INCREX", str_key, "BYINT", "5"))
             inc2 = normalize_list(pcli.execute_command("INCREX", str_key, "BYINT", "3"))
@@ -1551,6 +1570,7 @@ def case_a7_proxy_valkey_commands(evidence, ctx):
                     ctx["repo"], admin_port, timeout=60, expect=lambda slots: _slot_owner(slots, slot_id) == target_gid
                 )
                 migrated_to = target_gid
+                check_modern_reads()
                 require(
                     normalize_list(pcli.execute_command("PHGET", ph_key, "/svc/a", "f1", "f2")) == ["v1", "v2"],
                     "PHGET after slot migration failed",
@@ -1565,6 +1585,12 @@ def case_a7_proxy_valkey_commands(evidence, ctx):
                 vlib.admin_cmd(ctx["repo"], admin_port, "--resync-group", "--all")
                 vlib.wait_groups_synced(cluster, timeout=60)
 
+            check_modern_reads()
+            require(pcli.execute_command("HGETEX", hash_key, "PERSIST", "FIELDS", 1, "f") == ["value"],
+                    "HGETEX after slot migration failed")
+            require(pcli.execute_command("HGETDEL", hash_key, "FIELDS", 1, "f") == ["value"],
+                    "HGETDEL after slot migration failed")
+            require(pcli.unlink(set_a, set_b) == 2, "UNLINK count mismatch")
             # 5) PHDEL / PHPATHDEL
             pcli.execute_command("PHDEL", ph_key, "/svc/a", "f2")
             require(
@@ -1587,6 +1613,7 @@ def case_a7_proxy_valkey_commands(evidence, ctx):
                 owner_gid=owner_gid,
                 migrated_to=migrated_to,
                 commands_verified=14,
+                modern_commands=["DELEX", "HSETEX", "HTTL", "HGETEX", "HGETDEL", "SINTERCARD", "UNLINK"],
                 msetex_error=msetex_err,
             )
         finally:

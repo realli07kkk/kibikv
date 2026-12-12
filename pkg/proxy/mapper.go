@@ -22,8 +22,8 @@ func init() {
 			charmap[i] = c
 		case c >= 'a' && c <= 'z':
 			charmap[i] = c - 'a' + 'A'
-		case c == ':':
-			charmap[i] = ':'
+		case c == ':' || c == '_' || c == '-' || (c >= '0' && c <= '9'):
+			charmap[i] = c
 		}
 	}
 }
@@ -88,8 +88,6 @@ func init() {
 		{"DISCARD", FlagNotAllow},
 		{"DUMP", 0},
 		{"ECHO", 0},
-		{"EVAL", FlagWrite},
-		{"EVALSHA", FlagWrite},
 		{"EXEC", FlagNotAllow},
 		{"EXISTS", 0},
 		{"EXPIRE", FlagWrite},
@@ -152,9 +150,7 @@ func init() {
 		{"PEXPIRE", FlagWrite},
 		{"PEXPIREAT", FlagWrite},
 		{"PFADD", FlagWrite},
-		{"PFCOUNT", 0},
 		{"PFDEBUG", FlagWrite},
-		{"PFMERGE", FlagWrite},
 		{"PFSELFTEST", 0},
 		{"PING", 0},
 		{"POST", FlagNotAllow},
@@ -177,7 +173,6 @@ func init() {
 		{"RESTORE-ASKING", FlagWrite | FlagNotAllow},
 		{"ROLE", 0},
 		{"RPOP", FlagWrite},
-		{"RPOPLPUSH", FlagWrite},
 		{"RPUSH", FlagWrite},
 		{"RPUSHX", FlagWrite},
 		{"SADD", FlagWrite},
@@ -185,8 +180,6 @@ func init() {
 		{"SCAN", FlagMasterOnly | FlagNotAllow},
 		{"SCARD", 0},
 		{"SCRIPT", FlagNotAllow},
-		{"SDIFF", 0},
-		{"SDIFFSTORE", FlagWrite},
 		{"SELECT", 0},
 		{"SET", FlagWrite},
 		{"SETBIT", FlagWrite},
@@ -194,8 +187,6 @@ func init() {
 		{"SETNX", FlagWrite},
 		{"SETRANGE", FlagWrite},
 		{"SHUTDOWN", FlagNotAllow},
-		{"SINTER", 0},
-		{"SINTERSTORE", FlagWrite},
 		{"SISMEMBER", 0},
 		{"SLAVEOF", FlagNotAllow},
 		{"SLOTSCHECK", FlagNotAllow},
@@ -222,7 +213,6 @@ func init() {
 		{"SLOTSSCAN", FlagMasterOnly},
 		{"SLOWLOG", FlagNotAllow},
 		{"SMEMBERS", 0},
-		{"SMOVE", FlagWrite},
 		{"SORT", FlagWrite},
 		{"SPOP", FlagWrite},
 		{"SRANDMEMBER", 0},
@@ -233,11 +223,8 @@ func init() {
 		{"STRLEN", 0},
 		{"SUBSCRIBE", FlagNotAllow},
 		{"SUBSTR", 0},
-		{"SUNION", 0},
-		{"SUNIONSTORE", FlagWrite},
 		{"SYNC", FlagNotAllow},
 		{"TIME", FlagNotAllow},
-		{"TOUCH", FlagWrite},
 		{"TTL", 0},
 		{"TYPE", 0},
 		{"UNSUBSCRIBE", FlagNotAllow},
@@ -248,7 +235,6 @@ func init() {
 		{"ZCARD", 0},
 		{"ZCOUNT", 0},
 		{"ZINCRBY", FlagWrite},
-		{"ZINTERSTORE", FlagWrite},
 		{"ZLEXCOUNT", 0},
 		{"ZRANGE", 0},
 		{"ZRANGEBYLEX", 0},
@@ -264,12 +250,12 @@ func init() {
 		{"ZREVRANK", 0},
 		{"ZSCAN", FlagMasterOnly},
 		{"ZSCORE", 0},
-		{"ZUNIONSTORE", FlagWrite},
 	} {
 		opTable[i.Name] = i
 	}
 	registerStreamCommandOps(opTable)
 	registerValkeyCommandOps(opTable)
+	registerKeyRoutes(opTable)
 	// Freeze the mirror's per-command tables once opTable is complete: the
 	// FlagMirrorDeny bits and the fixed stats-counter slots.
 	initMirrorOpTables()
@@ -332,7 +318,9 @@ func hashTagOrKeyWithTag(key []byte) ([]byte, bool) {
 func getHashKey(multi []*redis.Resp, opstr string) []byte {
 	var index = 1
 	switch opstr {
-	case "ZINTERSTORE", "ZUNIONSTORE", "EVAL", "EVALSHA":
+	case "SINTERCARD", "ZINTER", "ZINTERCARD", "ZDIFF", "ZUNION", "LMPOP", "ZMPOP", "MEMORY":
+		index = 2
+	case "ZINTERSTORE", "ZUNIONSTORE", "ZDIFFSTORE", "EVAL", "EVALSHA", "EVAL_RO", "EVALSHA_RO":
 		index = 3
 	}
 	if index < len(multi) {

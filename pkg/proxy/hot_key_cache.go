@@ -976,7 +976,7 @@ func (s *Router) hotKeyCacheInvalidationPlanForRequest(r *Request) hotKeyCacheIn
 			plan.keys = append(plan.keys, append([]byte(nil), r.Multi[i].Value...))
 		}
 		return plan
-	case "DEL":
+	case "DEL", "UNLINK":
 		for i := 1; i < len(r.Multi); i++ {
 			plan.keys = append(plan.keys, append([]byte(nil), r.Multi[i].Value...))
 		}

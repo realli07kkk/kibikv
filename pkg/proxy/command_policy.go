@@ -1,0 +1,33 @@
+package proxy
+
+import "strings"
+
+// CommandRouting 返回顶层命令的路由范围。迁移预检只能据此筛选，仍需检查参数和权限。
+func CommandRouting(command string) string {
+	name, _, _ := strings.Cut(strings.ToUpper(command), "|")
+	switch name {
+	case "ACL", "CLIENT", "CLUSTER", "MEMORY", "INFO", "PING", "SLOTSINFO", "SLOTSSCAN", "SLOTSRESTORE", "SLOTSHASHKEY", "SLOTSMAPPING", "SORT", "GEORADIUS", "GEORADIUSBYMEMBER", "COMMAND", "ROLE", "PUBSUB", "PFDEBUG", "PFSELFTEST":
+		return "restricted"
+	case "SELECT", "AUTH", "QUIT", "ECHO":
+		return "session"
+	case "MGET", "MSET", "DEL", "EXISTS", "UNLINK":
+		return "split"
+	}
+	info, ok := opTable[name]
+	if !ok {
+		return "unknown"
+	}
+	if info.Flag.IsNotAllowed() {
+		return "denied"
+	}
+	if spec, ok := checkedCommands[name]; ok {
+		if spec.layout == keysFromScript {
+			return "script"
+		}
+		return "same_tag"
+	}
+	if s, ok := streamCommandSpecs[name]; ok && s.kind != streamRouteSingleKey {
+		return "restricted"
+	}
+	return "key"
+}
