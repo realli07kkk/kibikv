@@ -82,9 +82,17 @@ test('ACL: creates browser-test user from the FE and verifies it through the das
 
   await page.getByRole('button', { name: '新增用户' }).first().click();
   const editor = await waitForDrawer(page, '新增 ACL 用户');
-  await editor.locator('#acl-user-name').fill(USER);
-  await editor.locator('#acl-user-password').fill(PASSWORD);
-  await editor.locator('#acl-user-rules').fill(RULES);
+  // 抽屉可见后才会异步聚焦用户名。等初始焦点就位，避免快速填充把测试密码写进用户名。
+  const name = editor.locator('#acl-user-name');
+  const password = editor.locator('#acl-user-password');
+  const rules = editor.locator('#acl-user-rules');
+  await expect(name).toBeFocused();
+  await name.fill(USER);
+  await password.fill(PASSWORD);
+  await rules.fill(RULES);
+  await expect(name).toHaveValue(USER);
+  await expect(password).toHaveValue(PASSWORD);
+  await expect(rules).toHaveValue(RULES);
 
   // Verify the optional DB binding section is reachable, then leave it empty.
   await editor.getByRole('button', { name: /更多配置/ }).click();
