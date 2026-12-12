@@ -32,6 +32,10 @@ dashboard.component('securityPage', {
                     ng-class="{active: $ctrl.activeTab === 'auth-guard'}"
                     ng-click="$ctrl.setTab('auth-guard')" aria-controls="security-panel-auth-guard"
                     ng-attr-aria-selected="{{$ctrl.activeTab === 'auth-guard'}}">AUTH 防暴破</button>
+                <button ng-if="$ctrl.can('tls')" id="security-tab-tls" class="tab-button" type="button" role="tab"
+                    ng-class="{active: $ctrl.activeTab === 'tls'}"
+                    ng-click="$ctrl.setTab('tls')" aria-controls="security-panel-tls"
+                    ng-attr-aria-selected="{{$ctrl.activeTab === 'tls'}}">TLS 证书</button>
                 <button ng-if="$ctrl.can('audit')" id="security-tab-audit" class="tab-button" type="button" role="tab"
                     ng-class="{active: $ctrl.activeTab === 'audit'}"
                     ng-click="$ctrl.setTab('audit')" aria-controls="security-panel-audit"
@@ -39,6 +43,9 @@ dashboard.component('securityPage', {
             </div>
             <section id="security-panel-auth-guard" role="tabpanel" aria-labelledby="security-tab-auth-guard" ng-if="$ctrl.activeTab === 'auth-guard'">
                 <auth-guard-panel product="$ctrl.product"></auth-guard-panel>
+            </section>
+            <section id="security-panel-tls" role="tabpanel" aria-labelledby="security-tab-tls" ng-if="$ctrl.activeTab === 'tls'">
+                <tls-panel product="$ctrl.product"></tls-panel>
             </section>
             <section id="security-panel-audit" role="tabpanel" aria-labelledby="security-tab-audit" ng-if="$ctrl.activeTab === 'audit'">
                 <audit-panel product="$ctrl.product"></audit-panel>
@@ -252,7 +259,7 @@ dashboard.component('securityPage', {
 
             ctrl.can = tab => {
                 const role=Api.role(ctrl.product);
-                return role==='admin' || (role==='auditor' && tab==='audit') || (role==='operator' && ['qps','policies','auth-guard'].includes(tab));
+                return role==='admin' || (role==='auditor' && tab==='audit') || (role==='operator' && ['qps','policies','tls','auth-guard'].includes(tab));
             };
             ctrl.defaultTab = () => { ctrl.activeTab=ctrl.can('acl')?'acl':ctrl.can('qps')?'qps':'audit'; };
             ctrl.activeTab = 'acl';
@@ -978,7 +985,7 @@ dashboard.component('securityPage', {
             }
 
             ctrl.setTab = function (tab) {
-                if (tab === 'acl' || tab === 'qps' || tab === 'policies' || tab === 'auth-guard' || tab === 'audit') { ctrl.activeTab = tab; }
+                if (tab === 'acl' || tab === 'qps' || tab === 'policies' || tab === 'auth-guard' || tab === 'tls' || tab === 'audit') { ctrl.activeTab = tab; }
             };
 
             ctrl.$onInit = function () {

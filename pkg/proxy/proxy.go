@@ -26,6 +26,7 @@ import (
 	"github.com/CodisLabs/codis/pkg/utils/log"
 	"github.com/CodisLabs/codis/pkg/utils/redis"
 	"github.com/CodisLabs/codis/pkg/utils/rpc"
+	"github.com/CodisLabs/codis/pkg/utils/tlsconfig"
 	"github.com/CodisLabs/codis/pkg/utils/unsafe2"
 )
 
@@ -180,11 +181,19 @@ func (s *Proxy) setup(config *Config) error {
 		return errors.New("etcd_register_online requires an injected online registry or registry factory")
 	}
 
+	secure, status, err := config.Files.Server()
+	if err != nil {
+		return err
+	}
+	s.model.TLS = status
+	if secure != nil {
+		s.router.handshakes = &handshakeGate{ctx: s.ctx, pending: make(chan struct{}, 128)}
+	}
 	proto := config.ProtoType
 	if l, err := listenProxy(proto, config.ProxyAddr); err != nil {
 		return errors.Trace(err)
 	} else {
-		s.lproxy = l
+		s.lproxy = tlsconfig.Listener(l, secure)
 
 		x, err := utils.ReplaceUnspecifiedIP(proto, l.Addr().String(), config.HostProxy)
 		if err != nil {
@@ -246,6 +255,11 @@ func (s *Proxy) setup(config *Config) error {
 // proxy that is never brought online opens no extra socket.
 func (s *Proxy) setupEngine() {
 	if s.config.ProxyEngine != EngineReactor {
+		return
+	}
+	// reactor 直接读写文件描述符，还会打开额外端口。TLS 全程使用 net.Conn。
+	if s.model.TLS != nil {
+		log.Warnf("[%p] proxy TLS uses %q, raw epoll engine disabled", s, EngineLegacy)
 		return
 	}
 	if !reactorEngineSupported() {

@@ -891,3 +891,17 @@ test('管理模式审计员只看到审计页签和查询入口',async ({page})=
   await expect(page.getByRole('menuitem',{name:'管理账号与授权'})).toHaveCount(0);
   await expect(page.getByRole('menuitem',{name:'退出登录'})).toBeVisible();
 });
+
+test('TLS 证书按管理和业务入口展示指纹与近期过期提醒',async ({page})=>{
+  await page.goto(mock+'security');
+  await page.getByRole('tab',{name:'TLS 证书'}).click();
+  const p=page.locator('tls-panel');
+  await expect(p).toContainText('使用 HTTPS');
+  const table=p.getByRole('table',{name:'入口证书状态'});
+  await expect(table).toContainText('双向 TLS');
+  await expect(table).toContainText('即将到期 · 17 天');
+  await expect(table).toContainText('Proxy ·');
+  await expect(table).toContainText('未启用或未上报');
+  await table.locator('summary').first().click();
+  await expect(table.getByText('ac52'.repeat(16))).toBeVisible();
+});

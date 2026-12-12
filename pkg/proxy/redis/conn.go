@@ -4,6 +4,7 @@
 package redis
 
 import (
+	"crypto/tls"
 	stderrors "errors"
 	"net"
 	"sync"
@@ -217,18 +218,28 @@ func (c *Conn) Close() error {
 	return c.closeErr
 }
 
+// 仅控制 TCP 选项和半关闭，应用数据始终走原有的加密连接。
+func (c *Conn) tcpSocket() *net.TCPConn {
+	sock := c.Sock
+	if tc, ok := sock.(*tls.Conn); ok {
+		sock = tc.NetConn()
+	}
+	t, _ := sock.(*net.TCPConn)
+	return t
+}
+
 // CloseReader stops the read side. For a TCP socket it half-closes the read
 // direction so already queued responses can still be written; other sockets are
 // closed entirely. The reader goroutine releases its own buffer separately.
 func (c *Conn) CloseReader() error {
-	if t, ok := c.Sock.(*net.TCPConn); ok {
+	if t := c.tcpSocket(); t != nil {
 		return t.CloseRead()
 	}
 	return c.Close()
 }
 
 func (c *Conn) SetKeepAlivePeriod(d time.Duration) error {
-	if t, ok := c.Sock.(*net.TCPConn); ok {
+	if t := c.tcpSocket(); t != nil {
 		if err := t.SetKeepAlive(d != 0); err != nil {
 			return errors.Trace(err)
 		}

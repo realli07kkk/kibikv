@@ -1,0 +1,38 @@
+# Codis 入口 TLS
+
+Proxy 的客户端 TCP 端口、Dashboard 管理端口、FE 浏览器端口可分别启用 TLS，均默认关闭。支持 TLS 1.2 及以上版本。客户端验证服务端证书链、有效期和主机名。配置客户端 CA 的入口还要求客户端提供可信证书。证书校验与业务 AUTH、ACL、[控制台账号](console_roles_zh.md) 及 xauth 独立。协议选择参考 [OWASP TLS 指南](https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html)。
+
+## 监听配置
+
+在对应的 proxy.toml 或 dashboard.toml 中设置下列项。每个组件应有独立的私钥。示例表示要求双向认证，单向 TLS 将客户端 CA 留空。
+
+```toml
+tls_cert_file = "/etc/codis/tls/server-chain.pem"
+tls_key_file = "/etc/codis/tls/server.key"
+tls_client_ca_file = "/etc/codis/tls/clients.pem"
+```
+
+FE 使用 `--tls-cert-file=FILE --tls-key-file=FILE` 和可选的 `--tls-client-ca-file=FILE`。所有文件采用 PEM，证书链中叶证书在前。使用进程用户可读且组和其他人均无权限的普通私钥文件，例如 0600。不要将密钥放进 FE 静态资源目录。部分配置、无效或过期的叶证书、私钥不匹配、无法加载的 CA 会阻止启动。
+
+- 启用后原端口只接受加密连接。Proxy 先进行 IP 和连接准入，最多 128 个并发握手，每次最多 5 秒。握手前的拒绝直接关闭连接。会话收发字节按应用层统计。
+- TLS 使用 Go 的加密连接和 legacy 读写循环，支持原始帧透传。若同时选用实验性 reactor，启动时记录切换提示并使用 legacy，避免 epoll 和额外的监听端口绕过加密。Unix socket 不接受这组配置。
+- Proxy 管理端口和通往后端、镜像或 Sentinel 的连接保持原有设置，应独立限制管理网络。etcd 的 TLS 单独配置。启用 Proxy TLS 后要同步切换业务客户端和探活方式，集群发现返回的地址仍为 host:port。
+
+## Dashboard 调用方
+
+Dashboard 启用 TLS 后，在调用它的 **FE、codis-admin、codis-ha、codis-proxy** 进程上设置环境变量。地址仍使用 host:port。FE 同一进程下的 Dashboard 采用相同协议和信任配置，需要不同信任域时分开部署。
+
+| 变量 | 作用 |
+| --- | --- |
+| `CODIS_DASHBOARD_TLS_CA_FILE` | 指定信任的 CA 文件，或填 `system` 使用系统根证书，同时启用 HTTPS。未配置这组变量时保持 HTTP |
+| `CODIS_DASHBOARD_TLS_CERT_FILE` | 双向 TLS 所需的客户端证书链 |
+| `CODIS_DASHBOARD_TLS_KEY_FILE` | 与客户端证书成对配置的私钥 |
+
+例如公告地址为 IP 时证书需含相应的 IP SAN。管理请求通过独立连接池发送，TLS 失败不会重试明文，服务调用方拒绝跟随重定向。管理角色的 `CODIS_DASHBOARD_KEY_FILE` 仍然是单独的签名凭据。Proxy 指标上报和 Dashboard 对 Proxy 管理端的调用继续使用各自原有的传输方式。
+
+## 核对和轮换
+
+1. 在维护窗口按调用关系同步配置。可以先以单个独立 Proxy 地址验证客户端、AUTH、流水线和流量治理，再切换业务。混合明文、TLS 节点时应分离发现和接入地址。管理链路检查 FE 转发、HA、Proxy 上线和缓存失效回调。
+2. 在「安全与限流 → TLS 证书」核对 FE 直接监听、Dashboard 及各 Proxy 客户端入口的 SHA-256 指纹和到期时间。FE 状态来自 `GET /console/tls`，Dashboard 和 Proxy 状态来自模型中的 `tls` 字段。旧版本未上报和未开启时均无指纹。Proxy 是登记快照，重新上线后再核对。30 天内到期时页面提示，时间按浏览器计算。
+3. 证书在进程启动时读取。轮换 CA 时先部署同时信任新旧签发者的证书包，再分批替换叶证书并重启。确认所有新连接和指纹后移除旧根。回退应一起恢复调用方的信任设置和监听配置。无需调整 Valkey。
+4. 可运行 `go test ./pkg/proxy -run '^$' -bench '^BenchmarkProxyTLSSelect$' -benchmem` 测量复用加密连接执行本地 SELECT 的耗时。该基准不包含连接建立、后端访问及跨机网络，生产容量需另行压测。

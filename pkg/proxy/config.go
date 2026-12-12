@@ -18,6 +18,7 @@ import (
 	"github.com/CodisLabs/codis/pkg/utils/log"
 	redisutils "github.com/CodisLabs/codis/pkg/utils/redis"
 	"github.com/CodisLabs/codis/pkg/utils/timesize"
+	"github.com/CodisLabs/codis/pkg/utils/tlsconfig"
 )
 
 // deprecatedJodisSHA is the last commit that supported the jodis_* options of
@@ -71,6 +72,11 @@ codis_acl_enabled = false
 # Set backend service auth. Empty values keep using product_auth.
 backend_auth_username = ""
 backend_auth_password = ""
+
+# Proxy 客户端入口。证书和私钥必须成对设置，额外配置客户端 CA 即要求双向认证。
+tls_cert_file = ""
+tls_key_file = ""
+tls_client_ca_file = ""
 
 # Set bind address for admin(rpc), tcp only.
 admin_addr = "0.0.0.0:11080"
@@ -260,6 +266,7 @@ metrics_report_statsd_prefix = ""
 
 type Config struct {
 	audit.Settings
+	tlsconfig.Files
 	AuditWrites      bool   `toml:"audit_writes" json:"audit_writes"`
 	AuditWriteUser   string `toml:"audit_write_user" json:"-"`
 	AuditWritePrefix string `toml:"audit_write_prefix" json:"-"`
@@ -483,6 +490,12 @@ func (c *Config) BackendAuthIdentity() redisutils.RedisAuthIdentity {
 }
 
 func (c *Config) Validate() error {
+	if err := c.Files.Validate(); err != nil {
+		return err
+	}
+	if c.Files.Enabled() && c.ProtoType != "tcp" && c.ProtoType != "tcp4" && c.ProtoType != "tcp6" {
+		return errors.New("proxy TLS requires TCP")
+	}
 	if err := c.ValidateAudit(); err != nil {
 		return err
 	}

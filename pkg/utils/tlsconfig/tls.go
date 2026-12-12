@@ -1,0 +1,124 @@
+// Package tlsconfig 只为 Codis 自有监听和 Dashboard 管理请求提供 TLS。
+package tlsconfig
+
+import (
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/hex"
+	"fmt"
+	"net"
+	"os"
+	"time"
+)
+
+// Files 是进程启动时读取的一套证书。禁止在配置 API 返回私钥位置。
+type Files struct {
+	CertFile     string `toml:"tls_cert_file" json:"-"`
+	KeyFile      string `toml:"tls_key_file" json:"-"`
+	ClientCAFile string `toml:"tls_client_ca_file" json:"-"`
+}
+
+type Status struct {
+	Mutual      bool   `json:"mutual"`
+	ExpiresAt   int64  `json:"expires_at_ms"`
+	Fingerprint string `json:"sha256"`
+}
+
+func (f Files) Enabled() bool { return f != (Files{}) }
+func (f Files) Validate() error {
+	if f.Enabled() && (f.CertFile == "" || f.KeyFile == "") {
+		return fmt.Errorf("TLS requires both certificate and private key")
+	}
+	return nil
+}
+
+func loadPair(cert, key string) (tls.Certificate, error) {
+	fi, err := os.Stat(key)
+	if err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0077 != 0 {
+		return tls.Certificate{}, fmt.Errorf("TLS private key requires a private regular file")
+	}
+	pair, err := tls.LoadX509KeyPair(cert, key)
+	if err != nil {
+		return tls.Certificate{}, fmt.Errorf("invalid TLS key pair: %w", err)
+	}
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	now := time.Now()
+	if err != nil || now.Before(leaf.NotBefore) || !now.Before(leaf.NotAfter) {
+		return tls.Certificate{}, fmt.Errorf("TLS leaf certificate not valid at current time")
+	}
+	pair.Leaf = leaf
+	return pair, nil
+}
+func pool(file string) (*x509.CertPool, error) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read TLS CA bundle: %w", err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(data) {
+		return nil, fmt.Errorf("invalid TLS CA bundle")
+	}
+	return roots, nil
+}
+
+func (f Files) Server() (*tls.Config, *Status, error) {
+	if !f.Enabled() {
+		return nil, nil, nil
+	}
+	if err := f.Validate(); err != nil {
+		return nil, nil, err
+	}
+	pair, err := loadPair(f.CertFile, f.KeyFile)
+	if err != nil {
+		return nil, nil, err
+	}
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{pair}}
+	if f.ClientCAFile != "" {
+		cfg.ClientCAs, err = pool(f.ClientCAFile)
+		if err != nil {
+			return nil, nil, err
+		}
+		cfg.ClientAuth = tls.RequireAndVerifyClientCert
+	}
+	sum := sha256.Sum256(pair.Leaf.Raw)
+	return cfg, &Status{Mutual: f.ClientCAFile != "", ExpiresAt: pair.Leaf.NotAfter.UnixMilli(), Fingerprint: hex.EncodeToString(sum[:])}, nil
+}
+
+func Listener(l net.Listener, cfg *tls.Config) net.Listener {
+	if cfg == nil {
+		return l
+	}
+	return tls.NewListener(l, cfg)
+}
+
+const DashboardKeyEnv = "CODIS_DASHBOARD_TLS_KEY_FILE"
+
+// DashboardClient 仅作用于到 Dashboard 的链路。保留正常主机名校验。
+// CA 指定 system 时使用系统信任根，其他情况只信任指定 PEM。
+func DashboardClient() (*tls.Config, error) {
+	root := os.Getenv("CODIS_DASHBOARD_TLS_CA_FILE")
+	cert, key := os.Getenv("CODIS_DASHBOARD_TLS_CERT_FILE"), os.Getenv(DashboardKeyEnv)
+	if root == "" && cert == "" && key == "" {
+		return nil, nil
+	}
+	if root == "" || (cert == "") != (key == "") {
+		return nil, fmt.Errorf("Dashboard TLS requires a CA or system and an optional complete client key pair")
+	}
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	if root != "system" {
+		p, err := pool(root)
+		if err != nil {
+			return nil, err
+		}
+		cfg.RootCAs = p
+	}
+	if cert != "" {
+		pair, err := loadPair(cert, key)
+		if err != nil {
+			return nil, err
+		}
+		cfg.Certificates = []tls.Certificate{pair}
+	}
+	return cfg, nil
+}

@@ -20,8 +20,9 @@ import (
 const MaxSlotNum = models.MaxSlotNum
 
 type Router struct {
-	sessions sessionMonitor
-	mu       sync.RWMutex
+	sessions   sessionMonitor
+	handshakes *handshakeGate
+	mu         sync.RWMutex
 
 	pool struct {
 		primary *sharedBackendConnPool

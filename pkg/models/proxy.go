@@ -3,12 +3,15 @@
 
 package models
 
+import "github.com/CodisLabs/codis/pkg/utils/tlsconfig"
+
 type Proxy struct {
-	ReinitRequired bool   `json:"reinit_required,omitempty"`
-	Id             int    `json:"id,omitempty"`
-	Token          string `json:"token"`
-	StartTime      string `json:"start_time"`
-	AdminAddr      string `json:"admin_addr"`
+	TLS            *tlsconfig.Status `json:"tls,omitempty"`
+	ReinitRequired bool              `json:"reinit_required,omitempty"`
+	Id             int               `json:"id,omitempty"`
+	Token          string            `json:"token"`
+	StartTime      string            `json:"start_time"`
+	AdminAddr      string            `json:"admin_addr"`
 
 	ProtoType string `json:"proto_type"`
 	ProxyAddr string `json:"proxy_addr"`

@@ -122,7 +122,7 @@ func main() {
 	case cfg.Proxy.Provided:
 		new(cmdProxy).Main(cfg)
 	case cfg.Dashboard.Provided:
-		if err := rpc.ConfigureDashboardSigning(consoleauth.CLI); err != nil {
+		if err := rpc.ConfigureDashboardClient(consoleauth.CLI); err != nil {
 			log.PanicError(err, "configure dashboard identity")
 		}
 		new(cmdDashboard).Main(cfg)

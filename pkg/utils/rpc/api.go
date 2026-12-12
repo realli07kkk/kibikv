@@ -70,6 +70,9 @@ func init() {
 // outlive the process work.
 func CloseDefaultClient() error {
 	client.CloseIdleConnections()
+	if s := dashboardSigner.Load(); s != nil {
+		s.transport.CloseIdleConnections()
+	}
 	return nil
 }
 
@@ -180,7 +183,8 @@ func apiRequestJsonContext(ctx context.Context, c *http.Client, method string, u
 
 	var start = time.Now()
 
-	if err := signDashboardRequest(req); err != nil {
+	c, err = dashboardRequest(c, req)
+	if err != nil {
 		return errors.Trace(err)
 	}
 	rsp, err := c.Do(req)
@@ -215,7 +219,7 @@ func apiRequestJsonContext(ctx context.Context, c *http.Client, method string, u
 			return e
 		}
 	default:
-		return errors.Errorf("[%d] %s - %s", rsp.StatusCode, http.StatusText(rsp.StatusCode), url)
+		return errors.Errorf("[%d] %s - %s", rsp.StatusCode, http.StatusText(rsp.StatusCode), redactRPCURL(url))
 	}
 }
 

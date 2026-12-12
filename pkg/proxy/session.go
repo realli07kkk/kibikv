@@ -4,6 +4,8 @@
 package proxy
 
 import (
+	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
@@ -191,6 +193,28 @@ var (
 
 var RespOK = redis.NewString([]byte("OK"))
 
+// 在 IP / 连接准入后、解析 RESP 前限时握手，不允许阻塞 accept。
+type handshakeGate struct {
+	ctx     context.Context
+	pending chan struct{}
+}
+
+func (g *handshakeGate) handshake(conn net.Conn) error {
+	tc, ok := conn.(*tls.Conn)
+	if !ok {
+		return errors.New("expected encrypted connection")
+	}
+	select {
+	case g.pending <- struct{}{}:
+		defer func() { <-g.pending }()
+	default:
+		return errors.New("TLS handshake capacity reached")
+	}
+	ctx, cancel := context.WithTimeout(g.ctx, 5*time.Second)
+	defer cancel()
+	return tc.HandshakeContext(ctx)
+}
+
 func (s *Session) Start(d *Router) {
 	s.start.Do(func() {
 		s.owner = d
@@ -198,7 +222,9 @@ func (s *Session) Start(d *Router) {
 
 		if err := clientSessions.register(s, s.config.ProxyMaxClients); err != nil {
 			go func() {
-				s.Conn.Encode(redis.NewErrorf("%s", clientRejectMessage(err)), true)
+				if d.handshakes == nil {
+					s.Conn.Encode(redis.NewErrorf("%s", clientRejectMessage(err)), true)
+				}
 				s.CloseWithError(err)
 				s.incrOpFails(nil, nil)
 				s.flushOpStats(true)
@@ -209,7 +235,9 @@ func (s *Session) Start(d *Router) {
 		if !d.isOnline() {
 			clientSessions.unregister(s)
 			go func() {
-				s.Conn.Encode(redis.NewErrorf("ERR router is not online"), true)
+				if d.handshakes == nil {
+					s.Conn.Encode(redis.NewErrorf("ERR router is not online"), true)
+				}
 				s.CloseWithError(ErrRouterNotOnline)
 				s.incrOpFails(nil, nil)
 				s.flushOpStats(true)
@@ -267,7 +295,11 @@ func (s *Session) loopReader(tasks *RequestChan, d *Router) (err error) {
 		// This goroutine is the only reader: its buffer can go back now.
 		s.Conn.ReleaseReader()
 	}()
-
+	if d != nil && d.handshakes != nil {
+		if err := d.handshakes.handshake(s.Conn.Sock); err != nil {
+			return err
+		}
+	}
 	var (
 		breakOnFailure = s.config.SessionBreakOnFailure
 		maxPipelineLen = s.config.SessionMaxPipeline

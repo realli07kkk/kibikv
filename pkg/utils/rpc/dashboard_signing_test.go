@@ -19,7 +19,7 @@ func TestDashboardSigningOptIn(t *testing.T) {
 	t.Setenv("CODIS_DASHBOARD_KEY_FILE", k)
 	old := dashboardSigner.Load()
 	defer dashboardSigner.Store(old)
-	if e := ConfigureDashboardSigning(consoleauth.HA); e != nil {
+	if e := ConfigureDashboardClient(consoleauth.HA); e != nil {
 		t.Fatal(e)
 	}
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

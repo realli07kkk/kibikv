@@ -85,7 +85,7 @@ func main() {
 
 	}
 
-	if err := rpc.ConfigureDashboardSigning(consoleauth.Proxy); err != nil {
+	if err := rpc.ConfigureDashboardClient(consoleauth.Proxy); err != nil {
 		log.PanicError(err, "configure dashboard identity")
 	}
 	if cfg.Log.Provided {

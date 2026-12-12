@@ -29,6 +29,7 @@ import (
 	"github.com/CodisLabs/codis/pkg/utils/redis"
 	"github.com/CodisLabs/codis/pkg/utils/rpc"
 	"github.com/CodisLabs/codis/pkg/utils/sync2/atomic2"
+	"github.com/CodisLabs/codis/pkg/utils/tlsconfig"
 )
 
 // Lock ordering (single, acyclic):
@@ -275,10 +276,15 @@ func New(client models.Client, config *Config) (*Topom, error) {
 }
 
 func (s *Topom) setup(config *Config) error {
+	secure, status, err := config.Files.Server()
+	if err != nil {
+		return err
+	}
+	s.model.TLS = status
 	if l, err := net.Listen("tcp", config.AdminAddr); err != nil {
 		return errors.Trace(err)
 	} else {
-		s.ladmin = l
+		s.ladmin = tlsconfig.Listener(l, secure)
 
 		x, err := utils.ReplaceUnspecifiedIP("tcp", l.Addr().String(), s.config.HostAdmin)
 		if err != nil {

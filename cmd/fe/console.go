@@ -229,6 +229,13 @@ func (m *managedFE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeConsole(w, user)
 		return
+	case "/console/tls":
+		if !read {
+			http.Error(w, "method not allowed", 405)
+			return
+		}
+		m.router.transportStatus(w)
+		return
 	case "/console/accounts":
 		m.accounts(w, r, user)
 		return

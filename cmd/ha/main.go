@@ -85,7 +85,7 @@ func main() {
 		maintains = false
 	}
 
-	if err := rpc.ConfigureDashboardSigning(consoleauth.HA); err != nil {
+	if err := rpc.ConfigureDashboardClient(consoleauth.HA); err != nil {
 		log.PanicError(err, "configure dashboard identity")
 	}
 	client := topom.NewApiClient(dashboard)

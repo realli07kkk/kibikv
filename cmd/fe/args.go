@@ -23,6 +23,9 @@ type feConfig struct {
 	Listen        cli.String
 	ConsoleDir    cli.String
 	InitConsole   cli.String
+	TLSCert       cli.String
+	TLSKey        cli.String
+	TLSClientCA   cli.String
 
 	// Coordinator holds the shared --etcd/--etcd-config options. Etcd is the
 	// parsed selection: it is filled exactly when the dynamic source was
@@ -48,6 +51,9 @@ func newFEFlagSet(cfg *feConfig) *flag.FlagSet {
 	fs.Var(&cfg.Listen, "listen", "set the listen address")
 	fs.Var(&cfg.ConsoleDir, "console-auth-dir", "load management accounts and signing keys")
 	fs.Var(&cfg.InitConsole, "init-console", "initialize a new private console directory from standard input")
+	fs.Var(&cfg.TLSCert, "tls-cert-file", "serve HTTPS using this PEM certificate chain")
+	fs.Var(&cfg.TLSKey, "tls-key-file", "private key for the FE listener")
+	fs.Var(&cfg.TLSClientCA, "tls-client-ca-file", "require client certificates signed by this CA")
 	cfg.Coordinator.Bind(fs)
 	return fs
 }
@@ -82,6 +88,11 @@ func parseFEArgs(args []string) (*feConfig, bool, error) {
 		return nil, false, fmt.Errorf("empty --console-auth-dir")
 	}
 
+	if cfg.TLSCert.Provided || cfg.TLSKey.Provided || cfg.TLSClientCA.Provided {
+		if cfg.TLSCert.Value == "" || cfg.TLSKey.Value == "" || cfg.TLSClientCA.Provided && cfg.TLSClientCA.Value == "" {
+			return nil, false, fmt.Errorf("invalid FE TLS configuration")
+		}
+	}
 	etcd, etcdSet, err := cfg.Coordinator.Parse()
 	if err != nil {
 		return nil, false, err

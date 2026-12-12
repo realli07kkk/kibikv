@@ -21,6 +21,7 @@ import (
 	"github.com/CodisLabs/codis/pkg/utils/log"
 	redisutils "github.com/CodisLabs/codis/pkg/utils/redis"
 	"github.com/CodisLabs/codis/pkg/utils/timesize"
+	"github.com/CodisLabs/codis/pkg/utils/tlsconfig"
 )
 
 // CoordinatorNameEtcd is the only accepted coordinator_name.
@@ -51,6 +52,11 @@ product_auth = ""
 # Set backend service auth. Empty values keep using product_auth.
 backend_auth_username = ""
 backend_auth_password = ""
+
+# Dashboard 管理入口。证书和私钥必须成对设置，额外配置客户端 CA 即要求双向认证。
+tls_cert_file = ""
+tls_key_file = ""
+tls_client_ca_file = ""
 
 # Set bind address for admin(rpc), tcp only.
 admin_addr = "0.0.0.0:18080"
@@ -140,6 +146,7 @@ sentinel_client_reconfig_script = ""
 
 type Config struct {
 	audit.Settings
+	tlsconfig.Files
 	ConsoleGatewayKeyFile string            `toml:"console_gateway_key_file" json:"-"`
 	AlertsEnabled         bool              `toml:"alerts_enabled" json:"alerts_enabled"`
 	AlertDirectory        string            `toml:"alert_directory" json:"alert_directory"`
@@ -297,6 +304,9 @@ func (c *Config) BackendAuthIdentity() redisutils.RedisAuthIdentity {
 }
 
 func (c *Config) Validate() error {
+	if err := c.Files.Validate(); err != nil {
+		return err
+	}
 	if err := c.ValidateAudit(); err != nil {
 		return err
 	}

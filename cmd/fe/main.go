@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -28,6 +29,7 @@ import (
 	"github.com/CodisLabs/codis/pkg/utils/log"
 	"github.com/CodisLabs/codis/pkg/utils/rpc"
 	"github.com/CodisLabs/codis/pkg/utils/sync2/atomic2"
+	"github.com/CodisLabs/codis/pkg/utils/tlsconfig"
 )
 
 // Reverse-proxy connection-pool tuning (O1). The previous zero-value
@@ -67,11 +69,14 @@ func init() {
 // the parser tests.
 const feUsage = `
 Usage:
-	codis-fe [--console-auth-dir=DIR] [--ncpu=N] [--log=FILE] [--log-level=LEVEL] [--assets-dir=PATH] [--pidfile=FILE] (--dashboard-list=FILE|--etcd=URL[,URL...] [--etcd-config=FILE]) --listen=ADDR
+	codis-fe [--tls-cert-file=FILE --tls-key-file=FILE [--tls-client-ca-file=FILE]] [--console-auth-dir=DIR] [--ncpu=N] [--log=FILE] [--log-level=LEVEL] [--assets-dir=PATH] [--pidfile=FILE] (--dashboard-list=FILE|--etcd=URL[,URL...] [--etcd-config=FILE]) --listen=ADDR
 	codis-fe --init-console=DIR
 	codis-fe  --version
 
 Options:
+	--tls-cert-file=FILE           enable HTTPS with a PEM certificate chain.
+	--tls-key-file=FILE            use this private key for HTTPS.
+	--tls-client-ca-file=FILE      require client certificates issued by this CA.
 	--console-auth-dir=DIR          require console login and use the private account directory.
 	--init-console=DIR              initialize a new directory, reading one admin password from stdin.
 	--ncpu=N                        set runtime.GOMAXPROCS to N, default is runtime.NumCPU().
@@ -162,6 +167,21 @@ func main() {
 
 	// The assets are loaded into the read-only in-memory cache once, here, so
 	// no request (static or /list / ?forward=) ever probes the disk again.
+	inbound, certStatus, err := (tlsconfig.Files{CertFile: cfg.TLSCert.Value, KeyFile: cfg.TLSKey.Value, ClientCAFile: cfg.TLSClientCA.Value}).Server()
+	if err != nil {
+		log.PanicError(err, "load FE TLS configuration")
+	}
+	outbound, err := tlsconfig.DashboardClient()
+	if err != nil {
+		log.PanicError(err, "load dashboard TLS configuration")
+	}
+	for _, key := range []string{cfg.TLSKey.Value, os.Getenv(tlsconfig.DashboardKeyEnv)} {
+		if key != "" {
+			if err := checkPrivateAssets(assets, key); err != nil {
+				log.PanicError(err, "check private key path")
+			}
+		}
+	}
 	var users *consoleUsers
 	if cfg.ConsoleDir.Provided {
 		if err := checkPrivateAssets(assets, cfg.ConsoleDir.Value); err != nil {
@@ -209,7 +229,7 @@ func main() {
 		defer dynamic.client.Close()
 	}
 
-	router := NewReverseProxy(loader)
+	router := newDashboardRouter(loader, certStatus, outbound)
 	defer router.Close()
 	m := newFEServer(cache, router)
 	if users != nil {
@@ -240,7 +260,7 @@ func main() {
 	h := http.NewServeMux()
 	h.Handle("/", m)
 	hs := utils.NewAdminHTTPServer(h)
-	if err := hs.Serve(l); err != nil {
+	if err := hs.Serve(tlsconfig.Listener(l, inbound)); err != nil {
 		log.PanicErrorf(err, "serve %s failed", listen)
 	}
 }
@@ -277,6 +297,10 @@ func (s *feServer) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			httpx.WriteResponse(w, status, body)
 			return
 		}
+	}
+	if req.URL.Path == "/console/tls" && req.Method == http.MethodGet {
+		s.router.transportStatus(w)
+		return
 	}
 	if p := s.router.GetProxy(req.URL.Query().Get("forward")); p != nil {
 		p.ServeHTTP(w, req)
@@ -540,8 +564,10 @@ type routeSnapshot struct {
 // new immutable routeSnapshot and publishes it atomically; the previous
 // snapshot stays live while the refresh runs, and a failed refresh keeps it.
 type ReverseProxy struct {
-	loader ConfigLoader
-	table  atomic.Pointer[routeSnapshot]
+	inbound  *tlsconfig.Status
+	outbound *http.Transport
+	loader   ConfigLoader
+	table    atomic.Pointer[routeSnapshot]
 
 	// refreshMu serialises the startup/background passes against a manual one.
 	// It is never taken by GetProxy or GetNames.
@@ -553,7 +579,16 @@ type ReverseProxy struct {
 
 // 动态源复用启动预检得到的快照，避免监听后出现短暂空表。
 func NewReverseProxy(loader ConfigLoader) *ReverseProxy {
-	r := &ReverseProxy{loader: loader, done: make(chan struct{})}
+	return newDashboardRouter(loader, nil, nil)
+}
+
+func newDashboardRouter(loader ConfigLoader, status *tlsconfig.Status, cfg *tls.Config) *ReverseProxy {
+	r := &ReverseProxy{loader: loader, done: make(chan struct{}), inbound: status}
+	if cfg != nil {
+		r.outbound = roundTripper.Clone()
+		r.outbound.TLSClientConfig = cfg
+		r.outbound.TLSHandshakeTimeout = 5 * time.Second
+	}
 	var first map[string]string
 	if l, ok := loader.(*DynamicLoader); ok {
 		l.mu.Lock()
@@ -568,7 +603,12 @@ func NewReverseProxy(loader ConfigLoader) *ReverseProxy {
 // Close stops the background refresher. A pass already running is allowed to
 // finish and publish, so Close never blocks on the coordinator.
 func (r *ReverseProxy) Close() error {
-	r.closeOnce.Do(func() { close(r.done) })
+	r.closeOnce.Do(func() {
+		close(r.done)
+		if r.outbound != nil {
+			r.outbound.CloseIdleConnections()
+		}
+	})
 	return nil
 }
 
@@ -603,6 +643,11 @@ func (r *ReverseProxy) refresh() {
 	r.publish(m)
 }
 
+func (r *ReverseProxy) transportStatus(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	writeConsole(w, map[string]any{"listener": r.inbound, "dashboard_https": r.outbound != nil})
+}
+
 func (r *ReverseProxy) publish(m map[string]string) {
 	routes := make(map[string]*httputil.ReverseProxy, len(m))
 	names := make([]string, 0, len(m))
@@ -611,8 +656,13 @@ func (r *ReverseProxy) publish(m map[string]string) {
 			continue
 		}
 		u := &url.URL{Scheme: "http", Host: host}
+		tr := roundTripper
+		if r.outbound != nil {
+			tr = r.outbound
+			u.Scheme = "https"
+		}
 		p := httputil.NewSingleHostReverseProxy(u)
-		p.Transport = roundTripper
+		p.Transport = tr
 		routes[name] = p
 		names = append(names, name)
 	}

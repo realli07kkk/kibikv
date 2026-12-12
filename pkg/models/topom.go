@@ -3,10 +3,13 @@
 
 package models
 
+import "github.com/CodisLabs/codis/pkg/utils/tlsconfig"
+
 type Topom struct {
-	Token     string `json:"token"`
-	StartTime string `json:"start_time"`
-	AdminAddr string `json:"admin_addr"`
+	TLS       *tlsconfig.Status `json:"tls,omitempty"`
+	Token     string            `json:"token"`
+	StartTime string            `json:"start_time"`
+	AdminAddr string            `json:"admin_addr"`
 
 	// OwnerID identifies the process that created the persistent topom lock.
 	// It is generated once per process start, so retries of the same process

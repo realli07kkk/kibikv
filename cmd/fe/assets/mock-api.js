@@ -339,6 +339,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             model: {
                 product_name: state.product,
                 admin_addr: '10.' + (20 + state.productIndex) + '.0.2:18080',
+                tls: {mutual:true,expires_at_ms:Date.now()+17*86400000,sha256:'5eca'.repeat(16)},
                 start_time: new Date(Date.now() - 86400000).toISOString()
             },
             config: {
@@ -2068,6 +2069,9 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
     }
 
     function dispatch(method, product, path, data, query) {
+        if (method === 'GET' && path === '/console/tls') {
+            return {listener:{mutual:false,expires_at_ms:Date.now()+90*86400000,sha256:'ac52'.repeat(16)},dashboard_https:true};
+        }
         if (method === 'GET' && path === '/list') {
             return products.slice();
         }
