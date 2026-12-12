@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := build-all
 
 # 仅发布入口实际引用的依赖及其许可信息。kibikv-fe 启动时会缓存整个 assets 目录。
-FE_RUNTIME_ASSETS := index.html favicon.ico css/main.css *.js \
+FE_RUNTIME_ASSETS := index.html favicon.ico brand/icon.svg brand/wordmark.svg brand/logo-light.svg css/main.css *.js \
 	node_modules/angular/angular.min.js node_modules/angular/LICENSE.md \
 	node_modules/highcharts/highcharts.js node_modules/highcharts/highcharts-more.js node_modules/highcharts/license.txt \
 	node_modules/convert-string/convert-string.js node_modules/convert-string/README.md node_modules/convert-string/package.json \

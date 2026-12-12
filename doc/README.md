@@ -89,6 +89,7 @@ Codis 是基于代理的高性能 Redis 集群方案。本目录是项目的全�
 
 不在 `doc/` 下但承载专项知识的文档：
 
+- [../assets/brand/README.md](../assets/brand/README.md) KibiKV 图标和字标的适用场景、SVG 源文件与导出命令。
 - [../extern/README.md](../extern/README.md) 说明内嵌引擎目录和构建入口。
 - [../pkg/shake/README.md](../pkg/shake/README.md)：内嵌 RedisShake 内核的来源版本、与上游的差异、为什么每个迁移任务一个进程、升级上游的流程
 - [../third_party/rdb/README.md](../third_party/rdb/README.md) 说明 RDB 解析器对 Valkey v81 与 Redis v13 文件的支持。
