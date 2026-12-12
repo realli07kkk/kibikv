@@ -2087,6 +2087,15 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         var state = cluster(product);
         var routes = [
             ['GET', '/topom', function () { return overview(state); }],
+            ['GET','/api/topom/diagnostics/report/{xauth}',()=>({
+                product:state.product,at:Math.floor(Date.now()/1000),topology:'d234acb789a6',level:'warning',omitted:0,
+                totals:{critical:0,warning:1,unknown:1,notice:0},
+                coverage:{proxies:2,proxy_samples:1,servers:4,server_samples:4,groups:2,primary_samples:2,latency:1,assigned:1024,pending:0,fresh_seconds:10,snapshot_state:'ready'},
+                findings:[
+                    {level:'warning',area:'容量',code:'memory_pressure',resource:'Group 2 · 10.0.0.1:6379',evidence:'主节点内存 88.5%',advice:'核对增长趋势与淘汰量，评估扩容空间。'},
+                    {level:'unknown',area:'采集',code:'missing_sample',resource:'Proxy 10.0.0.2:19000',evidence:'样本距今 27 秒，新鲜度上限 10 秒',advice:'检查 Dashboard 周期采集与主机时钟。'}
+                ]
+            })],
             ['GET', '/api/topom/stats/{xauth}', function () { return buildStats(state); }],
             ['GET', '/api/topom/slots/{xauth}', function () { return state.slots; }],
             ['GET', '/api/topom/auth-guard/{xauth}', () => mockAuthGuard(state,query)],

@@ -91,6 +91,7 @@ func newApiServer(t *Topom) http.Handler {
 	r.Get("/api/topom/proxy/cache-entries/{xauth}", api.CacheEntries)
 	r.Get("/api/topom/proxy/cache-rules/{xauth}", api.CacheRules)
 	r.Put("/api/topom/proxy/cache-rules/{xauth}", api.CacheRules)
+	r.Get("/api/topom/diagnostics/report/{xauth}", api.HealthReport)
 	r.Get("/api/topom/diagnostics/sessions/{xauth}", api.Sessions)
 	r.Put("/api/topom/diagnostics/sessions/close/{xauth}", api.Disconnect)
 	r.Get("/api/topom/diagnostics/trace/{xauth}", api.Trace)

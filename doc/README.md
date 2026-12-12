@@ -48,7 +48,7 @@ Codis 是基于代理的高性能 Redis 集群方案。本目录是项目的全�
 - [alerts_zh.md](alerts_zh.md) 告警规则、抑制与恢复、通知渠道配置、本地存储和处理历史。
 - [history_monitoring_zh.md](history_monitoring_zh.md) 历史趋势、资源对比、诊断快照、事件、CSV 导出和 Prometheus 抓取。
 
-- [online_diagnostics_zh.md](online_diagnostics_zh.md) 在线延迟分布、慢请求、槽热力图、热键、业务流量、客户端会话及节点采样边界。
+- [online_diagnostics_zh.md](online_diagnostics_zh.md) 实例健康报告、在线延迟分布、慢请求、槽热力图、热键、业务流量、客户端会话及节点采样边界。
 
 - [codis_acl_zh.md](codis_acl_zh.md)：Codis 统一 ACL 管理（配置、revision 同步、用户绑定 db、运维恢复手顺）
 - [pitr_flashback_zh.md](pitr_flashback_zh.md)：PITR 数据闪回（AOF 时间点恢复、9 步状态机、切换手顺与运维须知）

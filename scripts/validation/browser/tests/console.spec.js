@@ -963,3 +963,23 @@ test('自动热点缓存先验证范围与旧读确认再发布和回滚',async 
   await dialog.getByText('确认发布').click();
   await expect(p).toContainText('尚无规则');
 });
+
+test('实例报告区分缺测和容量风险，筛选后仍导出同一份完整报告',async ({page})=>{
+  await page.goto(mock+'diagnostics');
+  await page.getByRole('button',{name:'健康诊断报告'}).click();
+  const p=page.locator('health-report');
+  await expect(p).toContainText('主节点内存 88.5%');
+  await expect(p).toContainText('1 项无法判断');
+  await p.getByLabel('风险等级').selectOption({label:'证据不足'});
+  await expect(p).not.toContainText('主节点内存');
+  await expect(p).toContainText('样本距今 27 秒');
+  const download=page.waitForEvent('download');
+  await p.getByText('导出报告 JSON').click();
+  const file=await download;
+  const payload=JSON.parse(require('fs').readFileSync(await file.path(),'utf8'));
+  expect(payload.findings.map(v=>v.code)).toEqual(['memory_pressure','missing_sample']);
+  await p.getByLabel('资源筛选').fill('Group 2');
+  await expect(p).toContainText('没有匹配的记录');
+  await p.getByLabel('风险等级').selectOption('');
+  await expect(p).toContainText('评估扩容空间');
+});
