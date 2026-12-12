@@ -138,3 +138,21 @@ PUT /api/proxy/qps-limit/:xauth
 QPS 与输入字节使用独立令牌桶。默认桶容量为一秒额度，可用 `burst` 覆盖 QPS 桶容量。输入按原始帧或重编码 RESP 长度计算。超出 `max_request`、QPS 或输入额度，整条请求在转发前返回 `ERR proxy rate limit exceeded`。下行字节按有序回复计费，容量为一秒，软限速每条最多延迟 250 ms，封顶计入 `capped`。大回复或并发高时可超过目标带宽，已执行的写入仍返回原结果。Reactor 只暂停相关连接。节点计数随进程重启或规则变更清零。
 
 实现见 [匹配](../pkg/proxy/policy_match.go)、[准入和输出](../pkg/proxy/rate_policy.go)、[版本下发](../pkg/topom/topom_policy.go) 及 [控制台](../cmd/fe/assets/policies.js)。以上功能与原 QPS 真机记录分开验收。
+
+## IP 连接保护
+
+「安全与限流 → 治理策略 → IP 连接保护」管理 `connection-limit`，支持上文相同的灰度、定时、补发和回滚机制。与多维限流独立计版本。向 `/api/topom/policies/{xauth}/connection-limit` PUT 以下内容，可在首次发布时观察某个网段中每个 IP 的建连情况。
+
+```json
+{
+  "expected_revision": 0,
+  "rules": [
+    {"id":"example","mode":"observe","source":"192.0.2.0/24","max_online":80,"new_per_second":20,"burst":40}
+  ]
+}
+```
+
+- `source` 可设 IP 或规范 CIDR，留空时匹配所有 TCP 来源。每个代理按对端 IP 独立计数，IPv4 映射地址自动归一。NAT、上游代理和负载均衡器可能把多个客户端合并成同一个来源。Unix socket 不适用。
+- 原全局 `proxy_max_clients` 先检查。在注册锁内对每个来源判断 `max_online`（并发连接数）和 `new_per_second`（建连速率）。两者至少设置一项。突发额度 `burst` 默认等于每秒速率。关闭连接只归还在线名额。启用前已有的连接计入在线数，调低额度不会断开已有连接。
+- 每种模式按优先级选择第一条匹配规则。执行模式超限时立即返回 `ERR proxy connection limit exceeded` 并断开，观察模式只记录 `would_reject`。每种模式最多记录 16384 个未恢复速率额度的规则与 IP 组合。满载时新来源按超限处理，计入 `saturated`。过期记录按建连请求回收。在线 IP 表的大小受实际在线连接数约束。
+- 本规则在 AUTH 前生效，不限制 Dashboard 的管理连接。先用单节点观察验证 NAT 影响，再启用执行模式。见 [连接策略](../pkg/proxy/connection_policy.go) 与 [注册表](../pkg/proxy/client_list.go)。

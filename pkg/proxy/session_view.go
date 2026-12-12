@@ -18,6 +18,8 @@ import (
 
 // 启动标识与 Proxy token 分开。即使重用地址和 ID，旧页面也不能选中新进程的连接。
 type sessionMonitor struct {
+	limits     *connectionPolicy
+	online     map[netip.Addr]int
 	boot       string
 	admissions admissionWindow
 }

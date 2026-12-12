@@ -103,9 +103,9 @@ type requestFacts struct {
 
 func (f *requestFacts) sourceIP() netip.Addr {
 	if !f.ip.IsValid() && f.session != nil {
-		ip, err := netip.ParseAddrPort(f.session.remoteAddr())
-		if err == nil {
-			f.ip = ip.Addr().Unmap()
+		f.ip = f.session.peerIP
+		if !f.ip.IsValid() {
+			f.ip = clientIP(f.session)
 		}
 	}
 	return f.ip

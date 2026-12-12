@@ -45,6 +45,7 @@ Codis 的目标是让业务像用单机 Redis 一样使用可扩缩容的 Redis 
 | --- | --- | --- |
 | proxy QPS limit | 默认关闭；dashboard/FE 读写 `proxy_qps_limit`，topom 写 coordinator 并下发 online proxy，proxy reinit 时重放；超限返回 `ERR proxy qps limit exceeded` 且不访问后端 Redis | 只表示单个 proxy 进程内所有 session 共享的普通请求上限，不是全局分布式限流 |
 | 粒度 | 进程内 token bucket，默认 0 表示不限制 | 无 per-client、per-IP、per-user、per-command、per-DB、per-slot、per-key 或 per-backend group 粒度；token 状态不写 coordinator |
+| IP 连接保护 | 每 Proxy 的单 IP 在线数和建连速率，支持 CIDR 筛选、观察和灰度 | 只取 TCP 对端，NAT 后来源共享额度，不踢已有连接 |
 | 多维限流 | 在安全与限流的治理策略中按节点灰度，支持来源、用户、DB、读写、命令、Key、Slot、Group、输入、输出和请求大小，支持观察、定时、补发及回滚 | 每代理独立。输出采用最大 250 ms 的软限速，无法识别键时不匹配键条件 |
 | 例外 | `AUTH` 与 `QUIT` 不被限流阻断 | 普通客户端不能通过 Redis 协议 `CONFIG` 管理该能力 |
 

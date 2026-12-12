@@ -579,3 +579,27 @@ test('多维限流按节点观察、停用和版本回滚', async ({ page }) => 
   await expect(center).toContainText('版本 #3');
   await expect(center).toContainText('尚无规则');
 });
+
+test('IP 连接保护与多维限流独立管理', async ({ page }) => {
+  await page.goto(mock + 'security');
+  await page.getByRole('tab', {name: '治理策略'}).click();
+  const center = page.locator('policy-center');
+  const kind = center.getByLabel('策略类型');
+  await kind.selectOption({label: 'IP 连接保护'});
+  await center.getByText('新增规则').click();
+  await center.getByLabel('规则 ID').fill('peer-1');
+  await center.getByLabel('来源 IP / CIDR').fill('192.0.2.0/24');
+  await center.getByLabel('单 IP 连接上限').fill('80');
+  await center.getByLabel('每秒新建连接').fill('20');
+  await center.getByLabel('运行模式').selectOption('enforce');
+  await center.getByText('预览变更').click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText('max_online');
+  await dialog.getByText('确认发布').click();
+  await expect(center.getByRole('table', {name:'当前策略'})).toContainText('peer-1');
+  await kind.selectOption({label: '多维限流'});
+  await expect(center).toContainText('尚无规则');
+  await kind.selectOption({label: 'IP 连接保护'});
+  await expect(center).toContainText('版本 #1');
+  await expect(center.getByRole('table', {name:'当前策略'})).toContainText('192.0.2.0/24');
+});

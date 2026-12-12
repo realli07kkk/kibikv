@@ -5,6 +5,7 @@ package proxy
 
 import (
 	"cmp"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,20 +31,43 @@ func (r *clientSessionRegistry) nextID() int64 {
 	return r.next.Incr()
 }
 
-func (r *clientSessionRegistry) register(s *Session, maxClients int) bool {
+func (r *clientSessionRegistry) register(s *Session, maxClients int) error {
+	ip := clientIP(s)
 	r.Lock()
 	defer r.Unlock()
 	if len(r.sessions) >= maxClients {
-		return false
+		return ErrTooManySessions
+	}
+	if s.owner != nil && ip.IsValid() {
+		m := &s.owner.sessions
+		if m.limits != nil && !m.limits.allow(ip, m.online[ip], time.Now()) {
+			return errConnectionLimit
+		}
+		if m.online == nil {
+			m.online = make(map[netip.Addr]int)
+		}
+		m.online[ip]++
+		s.peerIP = ip
 	}
 	r.sessions[s.Id] = s
-	return true
+	return nil
 }
 
 func (r *clientSessionRegistry) unregister(s *Session) {
 	r.Lock()
+	defer r.Unlock()
+	if r.sessions[s.Id] != s {
+		return
+	}
 	delete(r.sessions, s.Id)
-	r.Unlock()
+	if s.owner != nil && s.peerIP.IsValid() {
+		m := s.owner.sessions.online
+		if m[s.peerIP] <= 1 {
+			delete(m, s.peerIP)
+		} else {
+			m[s.peerIP]--
+		}
+	}
 }
 
 func (r *clientSessionRegistry) count() int64 {

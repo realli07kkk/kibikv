@@ -1,6 +1,13 @@
 'use strict';
 
 dashboard.constant('PolicySchemas', {
+    'connection-limit': {
+        title: 'IP 连接保护',
+        hint: '每个 Proxy 按 TCP 对端 IP 独立计数，同一 NAT 后的客户端共享额度。已有连接计入上限，调低后只限制新连接。条件为空时对每个 IP 分别生效。',
+        fields: [['source', '来源 IP / CIDR', 'text'], ['max_online', '单 IP 连接上限'], ['new_per_second', '每秒新建连接'], ['burst', '突发连接数']],
+        validate: r => !r.max_online && !r.new_per_second ? '请填写连接上限或建连速率。' :
+            r.burst && !r.new_per_second ? '请为突发额度设置建连速率。' : ''
+    },
     'rate-limit': {
         title: '多维限流',
         hint: '额度按每个 Proxy 独立计算。按优先级从高到低，观察和执行各取首条命中规则。同级按列表顺序。输出采用软上限，单次最多延迟 250 毫秒。',
@@ -100,12 +107,14 @@ dashboard.component('policyCenter', {
                 </header>
                 <p ng-if="$ctrl.ready!==$ctrl.view.proxies.length" class="inline-alert inline-alert--warning" role="alert">目标版本已保存，部分节点未确认。请检查版本与管理端口后补发。</p>
                 <div class="diag-scroll"><table class="diag-table" aria-label="策略节点回执">
-                    <thead><tr><th>节点</th><th>版本</th><th>状态</th><th>规则</th><th>命中</th><th>观察超限</th><th>拒绝</th><th>观察延迟 / 实际延迟 / 封顶</th></tr></thead>
+                    <thead><tr><th>节点</th><th>版本</th><th>状态</th><th>规则</th><th>命中</th><th>观察超限</th><th>拒绝</th><th ng-if="$ctrl.kind==='rate-limit'">观察延迟 / 实际延迟 / 封顶</th>
+                        <th ng-if="$ctrl.kind==='connection-limit'">来源记录已满</th></tr></thead>
                     <tbody ng-repeat="p in $ctrl.view.proxies track by p.token">
                         <tr ng-repeat="c in p.counters.length ? p.counters : [null]">
                             <td>{{p.address}}</td><td>{{p.revision == null ? '—' : '#' + p.revision}}</td><td>{{$ctrl.states[p.status] || '未确认'}}</td>
                             <td>{{c.id || '—'}}</td><td>{{c.matched}}</td><td>{{c.would_reject}}</td><td>{{c.rejected}}</td>
-                            <td>{{c.would_delay || 0}} / {{c.delayed || 0}} / {{c.capped || 0}}</td>
+                            <td ng-if="$ctrl.kind==='rate-limit'">{{c.would_delay || 0}} / {{c.delayed || 0}} / {{c.capped || 0}}</td>
+                            <td ng-if="$ctrl.kind==='connection-limit'">{{c.saturated || 0}}</td>
                         </tr>
                     </tbody>
                 </table></div>
@@ -122,7 +131,7 @@ dashboard.component('policyCenter', {
         let epoch = 0;
         c.schemas = schemas;
         c.kinds = Object.keys(schemas);
-        c.kind = c.kinds[0];
+        c.kind = 'rate-limit';
         c.states = {ready: '已同步', behind: '版本落后', conflict: '版本冲突', unsupported: '旧版不支持'};
         c.date = v => v ? new Date(v * 1000).toLocaleString() : '';
         c.describe = r => c.schema.fields.filter(f => r[f[0]]).map(f => f[1] + ' ' + r[f[0]]).join(' · ') || '查看详情';

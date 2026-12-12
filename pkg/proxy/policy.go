@@ -17,7 +17,7 @@ import (
 const RateLimitPolicy = "rate-limit"
 
 // 类型白名单同时用于校验路径和识别混合版本 Proxy 的能力。
-func PolicyKinds() []string { return []string{RateLimitPolicy} }
+func PolicyKinds() []string { return []string{RateLimitPolicy, ConnectionPolicy} }
 
 type RuleScope struct {
 	ID        string   `json:"id"`
@@ -67,6 +67,7 @@ type PolicyVersion struct {
 }
 
 type RuleCounters struct {
+	Saturated   uint64 `json:"saturated,omitempty"`
 	ID          string `json:"id"`
 	Matched     uint64 `json:"matched"`
 	Rejected    uint64 `json:"rejected"`
@@ -105,6 +106,8 @@ func compilePolicy(kind string, rules json.RawMessage) (runtimePolicy, error) {
 	switch kind {
 	case RateLimitPolicy:
 		return compileRatePolicy(rules)
+	case ConnectionPolicy:
+		return compileConnectionPolicy(rules)
 	default:
 		return nil, fmt.Errorf("unknown policy kind")
 	}

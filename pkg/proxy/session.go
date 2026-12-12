@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net"
+	"net/netip"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -34,6 +35,7 @@ const sessionWriteBatchSize = 128
 // a plain field would need a mutex again, and a plain read of one of these
 // fields would race with loopReader.
 type Session struct {
+	peerIP        netip.Addr
 	clientNames   atomic.Pointer[clientNames]
 	disconnecting atomic.Bool
 	reactorClose  func()
@@ -194,10 +196,10 @@ func (s *Session) Start(d *Router) {
 		s.owner = d
 		incrSessions()
 
-		if !clientSessions.register(s, s.config.ProxyMaxClients) {
+		if err := clientSessions.register(s, s.config.ProxyMaxClients); err != nil {
 			go func() {
-				s.Conn.Encode(redis.NewErrorf("ERR max number of clients reached"), true)
-				s.CloseWithError(ErrTooManySessions)
+				s.Conn.Encode(redis.NewErrorf("%s", clientRejectMessage(err)), true)
+				s.CloseWithError(err)
 				s.incrOpFails(nil, nil)
 				s.flushOpStats(true)
 			}()
