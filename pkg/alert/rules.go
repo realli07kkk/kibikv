@@ -18,7 +18,7 @@ const (
 var nameRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$`)
 var metricRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,95}$`)
 var scopes = []string{"cluster", "proxy", "server", "group", "slot", "command", "rule", "error", "migration"}
-var events = []string{"offline", "recovered", "primary", "restart", "replication", "acl", "qps_limit", "policy", "slot_queue", "migration", "cache", "disconnect", "diagnostics", "auth_unlock", "task_result", "task_failed", "smart_balance"}
+var events = []string{"offline", "recovered", "primary", "restart", "replication", "acl", "qps_limit", "policy", "slot_queue", "migration", "cache", "disconnect", "diagnostics", "auth_unlock", "task_result", "task_failed", "smart_balance", "migration_pace"}
 
 type Rule struct {
 	ID        string   `json:"id"`

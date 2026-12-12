@@ -133,6 +133,7 @@ func (s *Topom) queueBalance(v *balancePreview, expires int64) error {
 		s.slotBatchUncertain = true
 		return fmt.Errorf("balance write unconfirmed: check slot actions before replanning: %w", e)
 	}
+	s.trackBalance(v, snap)
 	return nil
 }
 

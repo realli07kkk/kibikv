@@ -43,7 +43,7 @@ Codis 是基于代理的高性能 Redis 集群方案。本目录是项目的全�
 
 ## 管理与运维
 
-- [smart_balance_zh.md](smart_balance_zh.md) 按访问、流量、权重、容量或综合成本规划，校验 RDB 依据和一次性提交。
+- [smart_balance_zh.md](smart_balance_zh.md) 按访问、流量、权重、容量或综合成本规划，校验 RDB 依据和一次性提交，按延迟调速并对比执行效果。
 - [capacity_zh.md](capacity_zh.md) Group 容量排行、连续窗口增长预测、缩容模拟与热点槽。
 - [tasks_zh.md](tasks_zh.md) 运维队列、定时调度、结果通知、状态汇总与重启核对。
 - [parameters_zh.md](parameters_zh.md) 参数目录、跨节点对比、动态参数组、模板、版本差异与回滚。

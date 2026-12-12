@@ -239,12 +239,12 @@ func (s *Topom) SlotActionPrepareFilter(accept, update func(m *models.SlotMappin
 	}
 	var m = func() *models.SlotMapping {
 		var picked = minActionIndex(ctx, func(m *models.SlotMapping) bool {
-			return m.Action.State != models.ActionPending
+			return m.Action.State != models.ActionPending && (m.Action.State != models.ActionMigrating || !s.autoPaused())
 		})
 		if picked != nil {
 			return picked
 		}
-		if s.action.disabled.IsTrue() {
+		if s.action.disabled.IsTrue() || s.autoPaused() {
 			return nil
 		}
 		return minActionIndex(ctx, func(m *models.SlotMapping) bool {
@@ -297,6 +297,9 @@ func (s *Topom) SlotActionPrepareFilter(accept, update func(m *models.SlotMappin
 	m, err = ctx.getSlotMapping(sid)
 	if err != nil {
 		return 0, false, err
+	}
+	if state == models.ActionPending && (s.GetSlotActionDisabled() || s.autoPaused()) {
+		return 0, false, nil
 	}
 	if m.Action.State != state || m.Action.TargetId != target {
 		return 0, false, nil

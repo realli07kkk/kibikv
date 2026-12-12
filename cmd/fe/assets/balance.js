@@ -22,6 +22,22 @@ dashboard.component('balancePanel',{
             <p class="form-hint">权重按 Group 编号和相对规格填写，用英文逗号分隔。键访问按每个键计数，流量只含可归属的协议字节。优先减少加权偏差，不拆分单槽。</p>
         </form>
         <p ng-if="$ctrl.queued" class="inline-alert inline-alert--info" role="status">已提交 {{$ctrl.queued}} 个槽。请在下方迁移任务列表核对实际进展。</p>
+        <div class="diag-controls">
+            <button class="button button-secondary" ng-disabled="$ctrl.busy||$ctrl.checking" ng-click="$ctrl.checkEffect()">核对上次均衡效果</button>
+            <span role="status" ng-if="$ctrl.effect">{{$ctrl.effects[$ctrl.effect.status]}} <b ng-if="$ctrl.effect.total">{{$ctrl.effect.completed}} / {{$ctrl.effect.total}} 个槽</b></span>
+        </div>
+        <div class="diag-scroll" ng-if="$ctrl.effect.groups.length">
+            <p class="form-hint">按迁移前 → 预期 → 当前的顺序展示。只保留本次 Dashboard 进程内最近的智能均衡计划。</p>
+            <table class="diag-table" aria-label="迁槽前后效果">
+                <thead><tr><th>Group</th><th>槽数</th><th>内存占用</th><th ng-if="$ctrl.effect.traffic">键访问 / 秒</th><th ng-if="$ctrl.effect.traffic">流量 / 秒</th></tr></thead>
+                <tbody><tr ng-repeat="g in $ctrl.effect.groups"><td>{{g.id}}</td>
+                    <td>{{g.before.slots}} → {{g.expected.slots}} → {{g.current.slots}}</td>
+                    <td>{{$ctrl.size(g.before.memory_bytes)}} → {{$ctrl.size(g.expected.memory_bytes)}} → {{g.memory_ready?$ctrl.size(g.current.memory_bytes):'—'}}</td>
+                    <td ng-if="$ctrl.effect.traffic">{{g.before.qps|number:1}} → {{g.expected.qps|number:1}} → {{g.current.qps|number:1}}</td>
+                    <td ng-if="$ctrl.effect.traffic">{{$ctrl.size(g.before.bytes_per_second)}} → {{$ctrl.size(g.expected.bytes_per_second)}} → {{$ctrl.size(g.current.bytes_per_second)}}</td>
+                </tr></tbody>
+            </table>
+        </div>
         <loading-skeleton ng-if="$ctrl.busy"></loading-skeleton>
         <p ng-if="$ctrl.error" role="alert" class="inline-alert inline-alert--error">{{$ctrl.error}}</p>
         <div class="diag-stack" ng-if="$ctrl.view && !$ctrl.busy">
@@ -89,7 +105,7 @@ dashboard.component('balancePanel',{
         c.evidence={stats:'缺少可信主节点采样',ready:'通过',age:'快照过旧或时间未知',restart:'主节点已重启',missing:'缺少当前主节点完整远端分析',
             keys_drift:'键数变化过大',memory_drift:'内存变化过大',ownership:'存在跨组槽',dataset:'数据集大小未知',inconsistent:'统计不一致'};
         c.status={sizes_required:'需要补齐下列容量依据。请在 RDB 数据分析中拉取主节点已有快照。',incomplete:'缺少完整流量样本。请到在线诊断开启全部 Proxy 的同批流量采集，并核对采样覆盖与拓扑。',warming:'采集窗口不足 10 秒，稍后重新计算。',empty:'该窗口没有相应负载。',topology:'请核对全部槽已分配、至少两个有效 Group、成员同步及维护状态。'};
-        c.clear=()=>{epoch++;c.queued=0;c.view=c.plan=null;c.busy=false;c.error='';};
+        c.clear=()=>{epoch++;c.checking=false;c.effect=null;c.queued=0;c.view=c.plan=null;c.busy=false;c.error='';};
         c.preview=()=>{
             c.clear();
             const id=epoch;
@@ -106,6 +122,14 @@ dashboard.component('balancePanel',{
                 if(id===epoch){c.view=v;c.plan=v.plan;}
             }).catch(e=>{if(id===epoch)c.error=Api.errorMessage(e);}).finally(()=>{if(id===epoch)c.busy=false;});
         };
+        c.effects={missing:'当前进程没有已提交的智能计划。',moving:'正在迁移',changed:'拓扑或动作不匹配，需人工核对。',ready:'已完成',stats:'等待最新主节点样本。',sampling:'请重新开启同批流量诊断并采集至少 10 秒。'};
+        c.checkEffect=()=>{
+            c.checking=true;c.error='';
+            const id=epoch;
+            return Api.request('GET',c.product,'/api/topom/monitor/balance-effect/{xauth}').then(v=>{
+                if(id===epoch)c.effect=v;
+            }).catch(e=>{if(id===epoch)c.error=Api.errorMessage(e);}).finally(()=>{if(id===epoch)c.checking=false;});
+        };
         c.submit=()=>{
             if(c.busy||!c.canSubmit||!c.view?.ticket)return;
             const {plan,ticket}=c.view,id=epoch;
@@ -117,7 +141,7 @@ dashboard.component('balancePanel',{
                     c.view.ticket=null;
                     return Api.request('PUT',c.product,'/api/topom/slots/smart-balance/{xauth}',{ticket}).then(v=>{
                         if(id!==epoch)return;
-                        c.queued=v.plan.moves.length;c.view=c.plan=null;c.onQueued();
+                        c.queued=v.plan.moves.length;c.effect=c.view=c.plan=null;c.onQueued();
                     }).catch(e=>{if(id===epoch)c.error=Api.errorMessage(e)+'。请先检查原有槽任务，再重新计算建议。';});
                 },angular.noop).finally(()=>{if(id===epoch)c.busy=false;});
         };

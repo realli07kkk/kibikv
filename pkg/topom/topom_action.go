@@ -31,7 +31,9 @@ func (s *Topom) ProcessSlotAction() error {
 			}
 			return true
 		}
+		reserved := -1
 		var update = func(m *models.SlotMapping) bool {
+			reserved = m.Id
 			if m.GroupId != 0 {
 				marks[m.GroupId] = true
 			}
@@ -39,12 +41,14 @@ func (s *Topom) ProcessSlotAction() error {
 			plans[m.Id] = true
 			return true
 		}
-		var parallel = max(1, s.migrationParameters().parallel)
+		_, parallel, _, _ := s.paceDecision(s.pace.Load(), time.Now())
 		for parallel > len(plans) {
+			reserved = -1
 			_, ok, err := s.SlotActionPrepareFilter(accept, update)
 			if err != nil {
 				return err
 			} else if !ok {
+				delete(plans, reserved)
 				break
 			}
 		}
@@ -170,7 +174,7 @@ func (s *Topom) newSlotActionMigration(sid int) (*slotActionMigration, error) {
 			s.mu.Unlock()
 			return nil, errors.New(m.Action.Blocked)
 		}
-		if s.action.disabled.IsTrue() || s.checkGroupAvailable(m.GroupId) != nil || s.checkGroupAvailable(m.Action.TargetId) != nil {
+		if s.action.disabled.IsTrue() || s.autoPaused() || s.checkGroupAvailable(m.GroupId) != nil || s.checkGroupAvailable(m.Action.TargetId) != nil {
 			s.mu.Unlock()
 			return nil, nil
 		}
@@ -253,7 +257,7 @@ func (m *slotActionMigration) close() {
 // atomics: the user's cancel switch, and the topology version, which changes on
 // every committed topology write.
 func (m *slotActionMigration) cancelled() bool {
-	if m.s.action.disabled.IsTrue() {
+	if m.s.action.disabled.IsTrue() || m.s.autoPaused() {
 		return true
 	}
 	return m.s.topo.Load() != m.topo
@@ -296,7 +300,7 @@ func (m *slotActionMigration) run(db *int) (bool, error) {
 		status := fmt.Sprintf("[OK] Slot[%04d]@DB[%d]=%d", m.sid, *db, n)
 		m.s.action.progress.status.Store(status)
 
-		if us := m.s.GetSlotActionInterval(); us != 0 {
+		if us := m.s.paceInterval(); us != 0 {
 			time.Sleep(time.Microsecond * time.Duration(us))
 		}
 		*db = nextdb

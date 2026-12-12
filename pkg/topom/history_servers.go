@@ -164,6 +164,18 @@ func (f *frameBuilder) topologyMetrics(s *Topom, snap *topoSnapshot) {
 	}
 	f.Set(clusterResource, "migration_executors", float64(s.action.executor.Int64()))
 	f.Set(clusterResource, "migration_interval_us", float64(s.action.interval.Int64()))
+	if s.config != nil {
+		pace := s.currentPace()
+		f.Set(clusterResource, "migration_effective_us", float64(pace.EffectiveDelay))
+		f.Set(clusterResource, "migration_parallel", float64(pace.EffectiveParallel))
+		f.Set(clusterResource, "migration_paused", 0)
+		if pace.EffectivePause {
+			f.Set(clusterResource, "migration_paused", 1)
+		}
+		if pace.Sample.Coverage > 0 {
+			f.Set(clusterResource, "migration_proxy_p99_us", float64(pace.Sample.P99))
+		}
+	}
 	f.transition(clusterResource, "slot_queue", fmt.Sprintf("%.0f", f.Values[clusterResource]["slots_pending"]))
 	if snap.acl != nil {
 		f.transition(clusterResource, "acl", strconv.FormatInt(snap.acl.Revision, 10))

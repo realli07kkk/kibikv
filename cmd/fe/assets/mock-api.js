@@ -828,6 +828,22 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         return angular.copy(v);
     }
 
+    function mockPace(s,body){
+        const off={mode:'off',parallel:2,min_us:1000,max_us:100000,utc_offset_minutes:480,start_minute:0,end_minute:0,slow_p99_us:5000,pause_p99_us:20000,pause_error_percent:3,min_samples:50};
+        const v=s.pace||={revision:0,history:[],config:off};
+        if(body){
+            if(body.expected_revision!==v.revision)fail(409,'stale revision');
+            const config=body.config||v.history.find(h=>h.revision===body.rollback)?.rules;
+            if(!config)fail(409,'no revision');
+            v.history.unshift({rules:v.config,revision:v.revision});
+            v.config=config;v.revision++;
+        }
+        const mode=v.config.mode;
+        return {...v,sample:{coverage:2,proxies:2,p99_us:9000,error_percent:0,at:Math.floor(Date.now()/1000)},reason:'slow',
+            effective_reason:mode==='adaptive'?'slow':mode,effective_delay_us:mode==='adaptive'?2000:mode==='fixed'?v.config.min_us:0,
+            effective_parallel:mode==='adaptive'?1:2,parallel:1,delay_us:2000};
+    }
+
     function mockBalance(query,state){
         const mode=query.get('mode'), weighted=mode==='weighted';
         const load=(slots,qps)=>({slots,qps,bytes_per_second:qps*300});
@@ -2183,10 +2199,15 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             ['PUT', '/api/topom/audit/{xauth}', (p,body) => mockAudit(state,query,body)],
             ['GET', '/api/topom/alerts/{xauth}', () => mockAlerts(state)],
             ['PUT', '/api/topom/alerts/{xauth}', (p, body) => mockAlerts(state,body)],
+            ['GET','/api/topom/monitor/migration-pace/{xauth}',()=>mockPace(state)],
+            ['PUT','/api/topom/slots/migration-pace/{xauth}',(p,body)=>mockPace(state,body)],
+            ['GET','/api/topom/monitor/balance-effect/{xauth}',()=>state.effect||{status:'missing'}],
             ['GET', '/api/topom/monitor/balance/{xauth}', () => mockBalance(query,state)],
             ['PUT', '/api/topom/slots/smart-balance/{xauth}', (p,body)=>{
                 if(!body.ticket||body.ticket!==state.balance?.ticket)fail(409,'invalid ticket');
-                const v=state.balance;state.balance=null;return v;
+                const v=state.balance;state.balance=null;
+                state.effect={status:'ready',completed:1,total:1,traffic:false,groups:v.plan.groups.map(g=>({id:g.id,before:g.before,expected:g.after,current:g.after,memory_ready:true}))};
+                return v;
             }],
             ['GET', '/api/topom/monitor/capacity/{xauth}', () => mockCapacity(query)],
             ['GET', '/api/topom/monitor/history/{xauth}', () => mockHistory(query)],

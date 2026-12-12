@@ -275,6 +275,9 @@ dashboard.component('slotsPage', {
                         <span class="slots-runtime__progress">Action 记录：{{$ctrl.actionRows.length}} 项</span>
                     </div>
                     <div class="card-actions">
+                        <button type="button" class="button button-secondary" ng-click="$ctrl.paceOpen=!$ctrl.paceOpen" aria-expanded="{{$ctrl.paceOpen===true}}">
+                            {{$ctrl.paceOpen?'收起调速':'迁槽调速'}}
+                        </button>
                         <button type="button" class="button button-secondary" ng-click="$ctrl.openInterval()"
                             ng-disabled="$ctrl.submitting || $ctrl.confirming || $ctrl.refreshing">
                             <ui-icon name="clock" size="15"></ui-icon>编辑执行间隔
@@ -287,6 +290,7 @@ dashboard.component('slotsPage', {
                     </div>
                 </section>
 
+                <migration-pace ng-if="$ctrl.paceOpen" product="$ctrl.product"></migration-pace>
                 <section class="panel slots-panel" aria-labelledby="slots-filter-title">
                     <div class="slots-filter-heading">
                         <h2 id="slots-filter-title" class="card-title">筛选 Slot</h2>

@@ -73,6 +73,8 @@ type Topom struct {
 	broadcast      broadcastQueue
 	trace          traceControl
 	traffic        trafficControl
+	pace           atomic.Pointer[paceState]
+	lastBalance    atomic.Pointer[balanceBaseline]
 	balanceMu      sync.Mutex
 	balanceTickets map[string]*balanceTicket
 	serverLogMu    sync.Mutex
@@ -430,6 +432,9 @@ func (s *Topom) Start(routines bool) error {
 	if err == nil {
 		err = s.loadPendingACL()
 	}
+	if err == nil {
+		err = s.loadPace()
+	}
 	var ctx *context
 	if err == nil && routines {
 		ctx, err = s.newContext()
@@ -470,6 +475,7 @@ func (s *Topom) Start(routines bool) error {
 	}
 	s.rewatchSentinels(ctx.sentinel.Servers)
 	s.startPeriodic("resume promotions", 5*time.Second, s.resumePromotions)
+	s.startPeriodic("migration pacing", 5*time.Second, s.refreshPace)
 	s.startPeriodic("replica routing samples", 3*time.Second, s.sendReplicaSamples)
 	s.startPeriodic("automatic cache leases", 3*time.Second, s.renewAutoCache)
 	s.startPeriodic("reconcile slot assignments", time.Second, s.retryPendingSlots)

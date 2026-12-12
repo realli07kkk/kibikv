@@ -1140,4 +1140,30 @@ test('容量均衡有可靠依据才出现提交按钮，逐槽确认后入队',
   await d.getByText('确认提交迁槽').click();
   await expect(p).toContainText('已提交 1 个槽');
   await expect(p.getByText('核对并提交迁槽')).toHaveCount(0);
+  await p.getByText('核对上次均衡效果').click();
+  await expect(p.getByRole('table',{name:'迁槽前后效果'})).toContainText('513 → 512 → 512');
+});
+
+test('迁槽自适应调速校验阈值、执行窗口和版本回滚',async({page})=>{
+  await page.goto(mock+'slots');
+  await page.getByText('迁槽调速',{exact:true}).click();
+  const p=page.locator('migration-pace');
+  await p.getByText('编辑策略').click();
+  await p.getByLabel('调速模式').selectOption({label:'自适应'});
+  await p.getByLabel('开始时间').fill('23:00');
+  await p.getByLabel('结束时间').fill('02:00');
+  await p.getByLabel('暂停 P99').fill('4000');
+  await p.getByText('预览策略').click();
+  await expect(p.getByRole('alert')).toContainText('暂停阈值');
+  await p.getByLabel('暂停 P99').fill('30000');
+  await p.getByText('预览策略').click();
+  const d=page.getByRole('alertdialog');
+  await expect(d).toContainText('不会解除手工暂停');
+  await d.getByText('确认更新').click();
+  await expect(p).toContainText('延迟偏高');
+  await p.getByText('历史版本与回滚').click();
+  await p.getByText('回滚到 #0').click();
+  await d.getByText('确认更新').click();
+  await expect(p).toContainText('迁槽调速 · #2');
+  await expect(p).toContainText('可执行 · 关闭');
 });
