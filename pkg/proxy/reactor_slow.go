@@ -166,6 +166,9 @@ func (j *slowJob) execute() {
 
 	res := &slowResult{client: c, idx: j.idx, req: r}
 	if err != nil {
+		// 拆分请求的前几个分片可能已入队。其余分片路由失败时也要等它们
+		// 归还共享的 Batch，防止请求被提前送回池中。
+		r.Batch.Wait()
 		// Same frame the legacy loopReader writes when handleRequest fails.
 		r.Resp = requestErrorResponse(err)
 		r.releaseRawReq()

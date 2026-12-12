@@ -1,6 +1,17 @@
 'use strict';
 
 dashboard.constant('PolicySchemas', {
+    'read-routing': {
+        title:'智能读写分离',routing:true,filter:true,
+        hint:'作用于已登记的读命令。观察仅统计命中，执行时跳过本地缓存。多键请求按任一键命中并统一应用规则。只读副本模式在没有合格副本时返回错误，其他模式可回主。',
+        defaults:{route:'prefer_replica',primary_weight:1,replica_weight:3,max_lag_bytes:1048576,primary_after_write_ms:0},
+        fields:[['route','读路由',[['primary_only','强制读主'],['prefer_replica','优先副本'],['replica_only','只读副本'],['weighted','按权重'],['local_dc_first','同机房副本优先']]],
+            ['max_lag_bytes','最大复制差距 (B)'],['primary_after_write_ms','写后读主窗口 (ms)'],['primary_weight','主库权重'],['replica_weight','副本总权重']],
+        describe:r=>({primary_only:'强制读主',prefer_replica:'优先副本',replica_only:'只读副本',weighted:'主副本权重 '+r.primary_weight+' / '+r.replica_weight,local_dc_first:'同机房副本优先'}[r.route])+' · '+(r.match?.user||'全部账号')+' · '+(r.match?.command||'读命令'),
+        validate:r=>r.route==='replica_only'&&r.primary_after_write_ms?'只读副本与写后读主窗口冲突。':
+            r.route==='weighted'&&(!r.primary_weight||!r.replica_weight)?'请设置正权重。':
+            r.max_lag_bytes==null||r.max_lag_bytes>1099511627776||r.primary_after_write_ms>60000||r.primary_weight>10000||r.replica_weight>10000?'请核对复制差距、读主窗口及权重范围。':''
+    },
     'auto-cache': {
         title:'自动热点缓存', automatic:true,
         hint:'每个 Proxy 独立评估 GET / MGET。按 DB 和非空前缀限定范围，默认观察。执行时全部已注册节点都须同步策略并开启失效广播，灰度范围外的节点也发送匹配的写入失效。',
@@ -91,7 +102,7 @@ dashboard.component('policyCenter', {
                         <label class="form-label">账号<input class="form-control" ng-model="$ctrl.draft.match.user"></label>
                         <label class="form-label">DB<input class="form-control" type="number" min="0" ng-model="$ctrl.draft.match.db"></label>
                         <label class="form-label" ng-if="!$ctrl.schema.commands">命令<input class="form-control" ng-model="$ctrl.draft.match.command" placeholder="GET"></label>
-                        <label class="form-label">读写类型<select class="form-control" ng-model="$ctrl.draft.match.access">
+                        <label class="form-label" ng-if="!$ctrl.schema.routing">读写类型<select class="form-control" ng-model="$ctrl.draft.match.access">
                             <option value="">不限</option><option value="read">读</option><option value="write">写</option>
                         </select></label>
                         <label class="form-label">Key 匹配<select class="form-control" ng-model="$ctrl.draft.match.key_type">
@@ -110,6 +121,10 @@ dashboard.component('policyCenter', {
                             <select ng-if="field[2] && field[2]!=='text' && field[2]!=='list'" class="form-control" ng-model="$ctrl.draft[field[0]]"
                                 ng-options="v[0] as v[1] for v in field[2]"></select>
                         </label>
+                    </div>
+                    <div ng-if="$ctrl.schema.routing">
+                        <label><input type="checkbox" ng-model="$ctrl.draft.read_only_lua"> 允许有键 EVAL_RO 和 EVALSHA_RO 按规则选副本</label>
+                        <p class="form-hint">权重仅在按权重模式生效，范围 1 至 10000。写后读主窗口仅限本连接，最长 60000 ms。账号仍需通过后端 ACL，读路由不授予或撤销写权限。</p>
                     </div>
                     <div ng-if="$ctrl.schema.automatic">
                         <p class="form-hint">窗口 5 至 60 秒。只统计 512 字节内的键。读取次数低于准入门槛的一半、写入超限、值不合格或命中率不足时退出。TTL 10 至 5000 ms，单值最多 64 KiB。前缀随策略版本保存，请避免填写敏感信息。</p>
@@ -191,7 +206,25 @@ dashboard.component('policyCenter', {
                         </tbody>
                     </table>
                 </div>
-                <div class="diag-scroll" ng-if="!$ctrl.schema.automatic"><table class="diag-table" aria-label="策略节点回执">
+                <div ng-if="$ctrl.schema.routing" class="diag-scroll">
+                    <p class="form-hint">命中按客户端请求统计。主副本分布按实际转发命令统计，分片拆分会增加次数。策略更新后重新计数。</p>
+                    <table class="diag-table" aria-label="读流量分布">
+                        <thead><tr><th>Proxy / 版本</th><th>规则</th><th>命中</th><th>主库</th><th>副本</th><th>同机房副本</th><th>回主</th><th>拒绝</th></tr></thead>
+                        <tbody ng-repeat="p in $ctrl.view.proxies track by p.token">
+                            <tr ng-repeat="c in p.counters.length ? p.counters : [null]"><td>{{p.address}} · #{{p.revision}} {{$ctrl.states[p.status]}}</td><td>{{c.id||'—'}}</td>
+                                <td>{{c.matched}}</td><td>{{c.reads.primary}}</td><td>{{c.reads.replica}}</td><td>{{c.reads.local}}</td><td>{{c.reads.fallback}}</td><td>{{c.rejected}}</td></tr>
+                        </tbody>
+                    </table>
+                    <table class="diag-table" aria-label="副本采样">
+                        <thead><tr><th>Proxy</th><th>Group</th><th>副本</th><th>采样状态</th><th>复制差距 (B)</th><th>同机房</th><th>读请求</th></tr></thead>
+                        <tbody ng-repeat="p in $ctrl.view.proxies track by p.token">
+                            <tr ng-if="!p.replicas.length"><td>{{p.address}}</td><td colspan="6">暂无副本样本</td></tr>
+                            <tr ng-repeat="n in p.replicas"><td>{{p.address}}</td><td>{{n.group}}</td><td>{{n.address}}</td>
+                                <td>{{$ctrl.nodeStates[n.state]||n.state}}</td><td>{{n.state==='ready'?n.lag_bytes:'—'}}</td><td>{{n.local?'是':'否'}}</td><td>{{n.reads}}</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="diag-scroll" ng-if="!$ctrl.schema.automatic && !$ctrl.schema.routing"><table class="diag-table" aria-label="策略节点回执">
                     <thead><tr><th>节点</th><th>版本</th><th>状态</th><th>规则</th><th>命中</th><th>观察超限</th><th>拒绝</th><th ng-if="$ctrl.kind==='rate-limit'">观察延迟 / 实际延迟 / 封顶</th>
                         <th ng-if="$ctrl.kind==='connection-limit'">来源记录已满</th></tr></thead>
                     <tbody ng-repeat="p in $ctrl.view.proxies track by p.token">
@@ -216,6 +249,7 @@ dashboard.component('policyCenter', {
         let epoch = 0;
         c.schemas = schemas;
         c.kinds = Object.keys(schemas);
+        c.nodeStates={ready:'样本有效',unavailable:'探测不可用',identity:'复制历史不符',sync:'加载或同步中',offset:'偏移不可比',topology:'拓扑变化',upstream:'上游不符',stale:'样本过期',disconnected:'复制中断'};
         c.autoStates={active:'执行中',observe:'仅观察',waiting:'等待授权',inactive:'有效期外',outside:'灰度外',unavailable:'容量或 DB 不可用'};
         c.autoReasons={cold:'降温',writes:'写入超限',hit_rate:'命中率低',slot:'槽变化',value:'值不合格'};
         c.kind = 'rate-limit';
@@ -268,7 +302,7 @@ dashboard.component('policyCenter', {
             const body = angular.copy({...data, expected_revision: c.view.revision});
             c.busy = true;
             return Confirm.open({
-                title: action + '？', message: c.schema.title + ' · 当前版本 #' + c.view.revision + '。请核对适用范围与运行模式。' + (c.schema.automatic ? '执行模式将自动缓存符合前缀的热点，可能在 TTL 内返回旧值。' : '') + (c.schema.network ? '启用执行白名单会拒绝未命中的新连接，修改模板将同时影响所有引用规则。' : ''),
+                title: action + '？', message: c.schema.title + ' · 当前版本 #' + c.view.revision + '。请核对适用范围与运行模式。' + (c.schema.routing?'副本可能返回旧数据，严格副本模式可能拒绝读取。':'') + (c.schema.automatic ? '执行模式将自动缓存符合前缀的热点，可能在 TTL 内返回旧值。' : '') + (c.schema.network ? '启用执行白名单会拒绝未命中的新连接，修改模板将同时影响所有引用规则。' : ''),
                 details: preview || body.rules || '向所有节点重发已保存的版本，不更新额度。',
                 danger: true, confirmText: '确认发布'
             }).then(() => { if (id === epoch) return c.load(body); }, () => { if (id === epoch) c.busy = false; });

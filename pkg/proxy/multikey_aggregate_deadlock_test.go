@@ -197,7 +197,7 @@ func TestAggregateTargetNeverWaitsOnLockedSlot(t *testing.T) {
 	second.SessionID = 1
 	verdict := make(chan bool, 1)
 	go func() {
-		_, _, ok := router.aggregateTarget(second, second.Seed16(), []byte(key))
+		_, _, _, ok := router.aggregateTarget(second, second.Seed16(), []byte(key))
 		verdict <- ok
 	}()
 	select {

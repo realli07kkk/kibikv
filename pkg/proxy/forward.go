@@ -65,6 +65,10 @@ func (d *forwardSync) process(s *Slot, st *slotState, r *Request, hkey []byte) (
 			s.id, hkey)
 		return nil, ErrSlotIsNotReady
 	}
+	if st.migrateBC != nil && r.requiresReplica() {
+		r.readRule.rejected.Add(1)
+		return nil, errNoReplica
+	}
 	if st.migrateBC != nil && hkey != nil {
 		if err := d.slotsmgrt(s, st, hkey, r.Database, r.Seed16()); err != nil {
 			log.Debugf("slot-%04d migrate from = %s to %s failed: hash key = '%s', database = %d, error = %s",
@@ -72,11 +76,7 @@ func (d *forwardSync) process(s *Slot, st *slotState, r *Request, hkey []byte) (
 			return nil, err
 		}
 	}
-	bc := d.forward2(s, st, r)
-	if bc == nil {
-		return nil, ErrSlotIsNotReady
-	}
-	return bc, nil
+	return d.forward2(s, st, r)
 }
 
 type forwardSemiAsync struct {
@@ -130,6 +130,10 @@ func (d *forwardSemiAsync) process(s *Slot, st *slotState, r *Request, hkey []by
 			s.id, hkey)
 		return nil, false, ErrSlotIsNotReady
 	}
+	if st.migrateBC != nil && r.requiresReplica() {
+		r.readRule.rejected.Add(1)
+		return nil, false, errNoReplica
+	}
 	if st.migrateBC != nil && hkey != nil {
 		resp, moved, err := d.slotsmgrtExecWrapperTrace(s, st, hkey, r.Database, r.Seed16(), r.Multi, r.ACLIdentity, r.latency)
 		switch {
@@ -146,11 +150,8 @@ func (d *forwardSemiAsync) process(s *Slot, st *slotState, r *Request, hkey []by
 			return nil, true, nil
 		}
 	}
-	bc := d.forward2(s, st, r)
-	if bc == nil {
-		return nil, false, ErrSlotIsNotReady
-	}
-	return bc, false, nil
+	bc, e := d.forward2(s, st, r)
+	return bc, false, e
 }
 
 type forwardHelper struct {
@@ -244,14 +245,20 @@ func (d *forwardHelper) slotsmgrtExecWrapperTrace(s *Slot, st *slotState, hkey [
 	}
 }
 
-func (d *forwardHelper) forward2(s *Slot, st *slotState, r *Request) *BackendConn {
-	return d.pickBackend(s, st, r.Database, r.Seed16(), r.ACLIdentity, r.IsMasterOnly())
+func (d *forwardHelper) forward2(s *Slot, st *slotState, r *Request) (*BackendConn, error) {
+	bc, x := d.resolve(s, st, r, r.Seed16())
+	if bc == nil {
+		if r.requiresReplica() {
+			r.readRule.rejected.Add(1)
+			return nil, errNoReplica
+		}
+		return nil, ErrSlotIsNotReady
+	}
+	x.commit()
+	return bc, nil
 }
 
-// pickBackend is forward2 with the request fields passed explicitly. It is the
-// single connection-selection routine of the routing layer: the aggregation
-// planner resolves a key with this same code, so a merged command lands on the
-// connection the split path would have used for its keys (see aggregateTarget).
+// pickBackend 保留未命中读策略时的连接选择，也用于强制回主。
 func (d *forwardHelper) pickBackend(s *Slot, st *slotState, database int32, seed uint, identity *SessionACLIdentity, masterOnly bool) *BackendConn {
 	if st.migrateBC == nil && !masterOnly && len(st.replicaGroups) != 0 {
 		for _, group := range st.replicaGroups {
@@ -328,33 +335,32 @@ func (s *Slot) tryAcquireRoutingSnapshot(r *Request) (*slotState, *slotStripe, b
 // incremented before the snapshot is read and released by setResponse exactly
 // once, so a concurrent blockAndWait sees the merged command in flight and
 // cannot release the backend connections it is using.
-func (s *Router) aggregateTarget(r *Request, seed uint, hkey []byte) (*BackendConn, *slotStripe, bool) {
+func (s *Router) aggregateTarget(r *Request, seed uint, hkey []byte) (*BackendConn, *slotStripe, readDecision, bool) {
 	if len(hkey) == 0 {
-		return nil, nil, false
+		return nil, nil, readDecision{}, false
 	}
 	slot := &s.slots[int(Hash(hkey)%MaxSlotNum)]
 	st, stripe, ok := slot.tryAcquireRoutingSnapshot(r)
 	if !ok {
-		return nil, nil, false
+		return nil, nil, readDecision{}, false
 	}
 	if st.backendBC == nil || st.migrateBC != nil {
 		stripe.inflight.Add(-1)
-		return nil, nil, false
+		return nil, nil, readDecision{}, false
 	}
-	// pickBackend is the exact selection the synchronous and the semi-async
-	// forwarder make for a non-migrating slot, so an aggregated key lands on
-	// the same *BackendConn the per-key path would have used.
-	bc := (&forwardHelper{}).pickBackend(slot, st, r.Database, seed, r.ACLIdentity, r.IsMasterOnly())
+	// 与普通分片共用选址逻辑，仅在实际投递时更新分布计数。
+	bc, decision := (&forwardHelper{}).resolve(slot, st, r, seed)
 	if bc == nil {
 		stripe.inflight.Add(-1)
-		return nil, nil, false
+		return nil, nil, readDecision{}, false
 	}
-	return bc, stripe, true
+	return bc, stripe, decision, true
 }
 
 // multiKeyGroup is one backend target of a multi-key command together with the
 // original positions (idx) of the keys that resolved to it, in argv order.
 type multiKeyGroup struct {
+	read   readDecision
 	bc     *BackendConn
 	idx    []int
 	fences []*slotStripe
@@ -386,14 +392,14 @@ func newMultiKeyPlan(d *Router, seed uint) *multiKeyPlan {
 // the routing identity of the whole command (database, ACL identity, master
 // only); it is not the request that is dispatched for the unit.
 func (p *multiKeyPlan) add(i int, parent *Request, hkey []byte) {
-	bc, fence, ok := p.d.aggregateTarget(parent, p.seed, hkey)
+	bc, fence, decision, ok := p.d.aggregateTarget(parent, p.seed, hkey)
 	if !ok {
 		p.failed = append(p.failed, i)
 		return
 	}
 	g := p.byBC[bc]
 	if g == nil {
-		g = &multiKeyGroup{bc: bc}
+		g = &multiKeyGroup{bc: bc, read: decision}
 		p.byBC[bc] = g
 		p.groups = append(p.groups, g)
 	}
@@ -446,6 +452,7 @@ func (p *multiKeyPlan) dispatch(sub []Request, build func(dst *Request, idx []in
 		build(dst, g.idx)
 		dst.aggFences = g.fences
 		g.fences = nil
+		g.read.commit()
 		g.bc.PushBack(dst)
 	}
 	// No account is left in the plan: every merged group transferred its

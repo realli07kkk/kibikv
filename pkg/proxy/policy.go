@@ -18,7 +18,7 @@ const RateLimitPolicy = "rate-limit"
 
 // 类型白名单同时用于校验路径和识别混合版本 Proxy 的能力。
 func PolicyKinds() []string {
-	return []string{RateLimitPolicy, ConnectionPolicy, AccessPolicy, CommandControlPolicy, AutoCachePolicy, ParameterPolicy}
+	return []string{RateLimitPolicy, ConnectionPolicy, AccessPolicy, CommandControlPolicy, AutoCachePolicy, ParameterPolicy, ReadRoutingPolicy}
 }
 
 type RuleScope struct {
@@ -69,6 +69,7 @@ type PolicyVersion struct {
 }
 
 type RuleCounters struct {
+	Reads       *ReadCounts     `json:"reads,omitempty"`
 	Automatic   *AutoCacheStats `json:"automatic,omitempty"`
 	Remaining   *float64        `json:"remaining,omitempty"`
 	Saturated   uint64          `json:"saturated,omitempty"`
@@ -84,6 +85,7 @@ type RuleCounters struct {
 }
 
 type PolicyStatus struct {
+	Replicas   []ReplicaView      `json:"replicas,omitempty"`
 	Parameters *ParameterSnapshot `json:"parameters,omitempty"`
 	PolicyVersion
 	Counters []RuleCounters `json:"counters"`
@@ -109,6 +111,8 @@ func compilePolicy(kind string, rules json.RawMessage) (runtimePolicy, error) {
 		return nil, fmt.Errorf("policy exceeds size limit")
 	}
 	switch kind {
+	case ReadRoutingPolicy:
+		return compileReadPolicy(rules)
 	case ParameterPolicy:
 		return compileParameters(rules)
 	case AutoCachePolicy:
@@ -180,6 +184,9 @@ func (d *Router) policyStatus(kind string) *PolicyStatus {
 	d.policies.mu.Lock()
 	p := d.policies.values[kind]
 	result := &PolicyStatus{PolicyVersion: p.PolicyVersion, Counters: []RuleCounters{}}
+	if kind == ReadRoutingPolicy {
+		result.Replicas = d.replicaView()
+	}
 	if kind == ParameterPolicy {
 		result.Parameters = d.parameterSnapshot()
 	}

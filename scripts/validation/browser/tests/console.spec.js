@@ -1053,3 +1053,27 @@ test('任务中心定时批量探测、取消与待核对归档',async({page})=>
   await expect(jobs).toContainText('已归档');
   await expect(jobs).not.toContainText('重试');
 });
+
+test('读写分离校验只读副本与写后窗口，展示按节点读分布',async({page})=>{
+  await page.goto(mock+'security');
+  await page.getByRole('tab',{name:'治理策略'}).click();
+  const p=page.locator('policy-center');
+  await p.getByLabel('策略类型').selectOption({label:'智能读写分离'});
+  await p.getByText('新增规则').click();
+  await p.getByLabel('规则 ID').fill('read-rule');
+  await p.getByLabel('账号',{exact:true}).fill('readonly');
+  await p.getByLabel('运行模式').selectOption('enforce');
+  await p.getByLabel('读路由').selectOption({label:'只读副本'});
+  await p.getByLabel('写后读主窗口').fill('250');
+  await p.getByText('预览变更').click();
+  await expect(p.getByRole('alert')).toContainText('冲突');
+  await p.getByLabel('读路由').selectOption({label:'同机房副本优先'});
+  await p.getByLabel('允许有键').check();
+  await p.getByText('预览变更').click();
+  const dialog=page.getByRole('alertdialog');
+  await expect(dialog).toContainText('副本可能返回旧数据');
+  await dialog.getByText('确认发布').click();
+  await expect(p.getByRole('table',{name:'读流量分布'})).toContainText('read-rule');
+  await expect(p.getByRole('table',{name:'副本采样'})).toContainText('样本有效');
+  await expect(p.getByRole('table',{name:'当前策略'})).toContainText('readonly');
+});

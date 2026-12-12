@@ -263,7 +263,7 @@ func (rt *reactor) execNative(c *reactorClient, r *Request, idx int, opstr strin
 	d.startTraffic(r)
 	// An ACL identity can only appear through the AUTH slow path, but re-check
 	// it here so a race with that path can never bypass a user backend pool.
-	if r.ACLIdentity != nil {
+	if r.ACLIdentity != nil || r.readRule != nil {
 		return false, errReactorSlowPath
 	}
 	queued, err := rt.reactorForward(c, r, idx, hkey)

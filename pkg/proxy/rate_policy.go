@@ -213,6 +213,9 @@ func (d *Router) allowRequest(s *Session, r *Request) bool {
 	} else if p := d.ratePolicy.Load(); p != nil && !p.admit(&f, time.Now()) {
 		r.Resp = redis.NewErrorf("ERR proxy rate limit exceeded")
 	} else {
+		if p := d.readPolicy.Load(); p != nil {
+			p.selectRule(&f)
+		}
 		return true
 	}
 	r.SkipRedisErrorStats = true

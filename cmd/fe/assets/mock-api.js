@@ -903,8 +903,9 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         }
         return {...v, proxies: state.proxies.map(p => ({
             token: p.token, address: p.proxy_addr, status: 'ready', revision: v.revision,
+            replicas:kind==='read-routing'?[{group:1,address:'127.0.0.1:6381',state:'ready',local:true,lag_bytes:15,reads:2}]:undefined,
             counters: v.rules.filter(r => !r.disabled && (!r.targets?.length || r.targets.includes(p.token)))
-                .map(r => ({id:r.id,matched:3,rejected:0,would_reject:0,automatic:kind==='auto-cache'?{
+                .map(r => ({id:r.id,matched:3,rejected:0,would_reject:0,reads:kind==='read-routing'?{primary:1,replica:2,local:2,fallback:1}:undefined,automatic:kind==='auto-cache'?{
                     state:r.mode==='observe'?'observe':'active',eligible:0,admitted:0,would_admit:0,retired:0,writes:0,hits:0,too_large:0
                 }:undefined}))
         }))};

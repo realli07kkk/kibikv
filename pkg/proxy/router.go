@@ -65,6 +65,7 @@ type Router struct {
 	policies             policyStore
 	ratePolicy           atomic.Pointer[ratePolicy]
 	commands             atomic.Pointer[commandPolicy]
+	readPolicy           atomic.Pointer[readPolicy]
 	mirror               *mirrorSink
 	acl                  struct {
 		mu        sync.Mutex

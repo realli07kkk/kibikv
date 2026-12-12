@@ -834,7 +834,7 @@ func (s *Router) hotKeyCacheStore(token hotKeyCacheToken, resp *redis.Resp) {
 }
 
 func (s *Router) handleRequestGet(r *Request) error {
-	if len(r.Multi) != 2 || !s.hotKeyCacheEnabled() {
+	if r.readRule != nil || len(r.Multi) != 2 || !s.hotKeyCacheEnabled() {
 		return s.dispatch(r)
 	}
 	if e, token, ok := s.hotKeyCacheLookupEntry(r.Database, r.Multi[1].Value); ok {
@@ -887,7 +887,7 @@ func (s *Session) handleRequestMGetWithHotKeyCache(r *Request, d *Router) error 
 	case nkeys == 0:
 		r.Resp = redis.NewErrorf("ERR wrong number of arguments for 'MGET' command")
 		return nil
-	case !d.hotKeyCacheEnabled():
+	case r.readRule != nil || !d.hotKeyCacheEnabled():
 		return s.handleRequestMGet(r, d)
 	}
 

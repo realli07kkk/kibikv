@@ -37,6 +37,7 @@ const sessionWriteBatchSize = 128
 // a plain field would need a mutex again, and a plain read of one of these
 // fields would race with loopReader.
 type Session struct {
+	lastWriteMS   atomic.Int64
 	params        *runtimeParameters
 	peerIP        netip.Addr
 	clientNames   atomic.Pointer[clientNames]
@@ -798,6 +799,17 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 // that used to live in handleRequest; handleRequest wraps it to hook the
 // mirror on the forwarded path only.
 func (s *Session) handleRequestRoute(r *Request, d *Router) error {
+	err := s.dispatchAuthorized(r, d)
+	if err == errNoReplica {
+		// 这是可重试的路由拒绝。走普通响应路径等待已发出的读子请求，不中断会话。
+		r.Coalesce = nil
+		r.Resp = redis.NewErrorf("TRYAGAIN %s", err)
+		return nil
+	}
+	return err
+}
+
+func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 	switch opstr := r.OpStr; opstr {
 	case "SELECT":
 		// DB-bound session: SELECT must return OK but never change the
@@ -1097,6 +1109,7 @@ func (s *Session) forwardParentAsOneShard(r *Request, g *multiKeyGroup) {
 	r.aggFences = g.fences[1:]
 	r.SlotStripe = g.fences[0]
 	g.fences = nil
+	g.read.commit()
 	g.bc.PushBack(r)
 	r.mirrorRouted = true
 }

@@ -53,6 +53,8 @@ type Request struct {
 	ACLIdentity                *SessionACLIdentity
 	SkipRedisErrorStats        bool
 	commandBlocked             bool
+	readRule                   *readRule
+	stickPrimary               bool
 
 	// mirrorRouted is set by the router once the request was really handed to
 	// a backend connection. It is written and read only by the session
@@ -229,6 +231,7 @@ func (r *Request) MakeSubRequest(n int) []Request {
 		// backend connections, as the old per-address seeds did.
 		x.seed = r.seed + uint32(i)
 		x.ACLIdentity = r.ACLIdentity
+		x.readRule, x.stickPrimary = r.readRule, r.stickPrimary
 		x.SkipRedisErrorStats = r.SkipRedisErrorStats
 	}
 	return sub
