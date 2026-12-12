@@ -742,6 +742,8 @@ func (rt *reactor) closeClient(c *reactorClient, err error) {
 	if c.closed {
 		return
 	}
+	c.session.broken.Set(true)
+	c.session.releaseDedicated()
 	if c.slowInFlight {
 		// A slow-path worker owns this session right now; tearing it down here
 		// would race with it. Stop reading and finish once it completes.
@@ -782,7 +784,6 @@ func (rt *reactor) closeClient(c *reactorClient, err error) {
 	c.dirty = false
 
 	sess := c.session
-	sess.broken.Set(true)
 	sess.clearACLIdentity()
 	for i := range c.deferred {
 		rt.applyStat(c, c.deferred[i])

@@ -21,6 +21,12 @@ client_extensions_enabled = false
 client_kill_enabled = false
 session_admin_kill_enabled = false
 
+# 独享后端连接配额。只在显式启用的功能实际使用时建连。
+dedicated_max_connections = 256
+dedicated_max_per_user = 64
+dedicated_max_per_node = 128
+dedicated_idle_timeout = "2m"
+
 # 仅不同迁移单元使用下列开关和限制。同 tag 命令继续由后端直接执行。
 cross_slot_sets_enabled = false
 cross_slot_zsets_enabled = false

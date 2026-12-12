@@ -26,7 +26,7 @@ func (c *Config) crossSlotAllowed(op string) bool {
 type crossNode struct {
 	addr string
 	keys []*redis.Resp
-	wire *queryWire
+	wire *dedicatedConn
 }
 type crossQuery struct {
 	d         *Router
@@ -146,12 +146,12 @@ func (x *crossQuery) prepare(keys []*redis.Resp) *redis.Resp {
 		if e := x.check(); e != nil {
 			return e
 		}
-		if v := x.d.authorizeQuery(n.addr, x.r, x.deadline); v != nil {
+		if v := x.d.authorizeQuery(n.addr, x.r, x.version, x.deadline); v != nil {
 			return v
 		}
-		w, e := x.d.openQuery(n.addr, x.r.Database, x.r.ACLIdentity, x.deadline)
+		w, e := x.d.openDedicated(x.r, n.addr, dedicatedPinned, x.version, dedicatedCross, x.deadline)
 		if e != nil {
-			return redis.NewErrorf("ERR cross-slot primary connection failed")
+			return e
 		}
 		n.wire = w
 	}

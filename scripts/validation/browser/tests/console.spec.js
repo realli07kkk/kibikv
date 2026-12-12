@@ -1406,3 +1406,18 @@ test('任务中心滚动升级按勾选顺序绑定清单且不提供重试',asy
   await expect(p.getByRole('table',{name:'调度任务'})).toContainText('Proxy 滚动升级');
   await expect(p).toContainText('共 2 台');
 });
+
+test('客户端会话展示独享连接配额和逐页明细', async ({page}) => {
+  await page.goto(mock + 'diagnostics');
+  await page.getByRole('button', {name: '客户端会话'}).click();
+  const panel = page.locator('details').filter({hasText:'独享后端连接'}).first();
+  await panel.locator('summary').click();
+  await expect(panel).toContainText('单账号上限 64');
+  await expect(panel).toContainText('单后端上限 128');
+  const table = panel.getByRole('table', {name: '独享连接明细'});
+  await expect(table).toContainText('跨槽查询');
+  await expect(table).toContainText('10.20.1.1:6379');
+  await page.getByRole('button', {name:'下一页',exact:true}).click();
+  await expect(panel).toContainText('本页匹配 0');
+  await expect(table).toHaveCount(0);
+});

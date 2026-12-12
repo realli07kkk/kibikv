@@ -20,6 +20,7 @@ import (
 const MaxSlotNum = models.MaxSlotNum
 
 type Router struct {
+	dedicated     dedicatedPool
 	scans         scanCursors
 	globalActive  atomic.Int32
 	crossActive   atomic.Int32
@@ -128,6 +129,7 @@ func (s *Router) Close() {
 		return
 	}
 	s.closed = true
+	s.dedicated.shutdown()
 	s.trace.clear()
 	s.hotKeyCache.closeRules()
 	if s.clusterNodes != nil {
@@ -272,6 +274,7 @@ func (s *Router) SetACL(acl *models.ACL) error {
 	s.acl.snapshot.Store(next)
 
 	if old == nil || old.Revision != next.Revision || old.Enabled != next.Enabled {
+		s.dedicated.invalidateACL()
 		if next.Enabled {
 			clientSessions.markACLStale(s.config, next.Revision)
 		} else {
@@ -770,6 +773,7 @@ func (s *Router) fillSlot(m *models.Slot, switched bool, method forwardMethod) {
 	// already applied before a mid-batch FillSlots failure), so bump the
 	// version and drop the cached reply while still holding the write lock.
 	s.bumpTopoVersion()
+	s.dedicated.invalidateSlot(m.Id)
 
 	slot := &s.slots[m.Id]
 	// The fence: publish a locked snapshot and wait for every request that

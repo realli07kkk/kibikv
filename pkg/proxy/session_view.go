@@ -48,6 +48,7 @@ type SessionGroup struct {
 	Count int    `json:"count"`
 }
 type SessionPage struct {
+	Dedicated      *DedicatedStats `json:"dedicated,omitempty"`
 	CanClose       bool            `json:"can_close"`
 	NewConnections int             `json:"new_connections"`
 	Sources        []SessionSource `json:"sources"`
@@ -185,6 +186,7 @@ func (d *Router) sessionPage(q SessionQuery) SessionPage {
 		return cmp.Or(cmp.Compare(b.by(q.Sort), a.by(q.Sort)), cmp.Compare(b.Count, a.Count), cmp.Compare(a.Label, b.Label))
 	})
 	v.Groups = v.Groups[:min(20, len(v.Groups))]
+	v.Dedicated = d.dedicated.snapshot(d.config, v.Rows, now)
 	return v
 }
 func (s *apiServer) Sessions(w http.ResponseWriter, req *http.Request) {

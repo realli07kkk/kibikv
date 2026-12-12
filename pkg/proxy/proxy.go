@@ -435,6 +435,9 @@ func (s *Proxy) Close() error {
 	if s.lproxy != nil {
 		s.lproxy.Close()
 	}
+	if s.router != nil {
+		s.router.dedicated.shutdown()
+	}
 	if s.reactor != nil {
 		// Stops the acceptor goroutines and every reactor, releasing all
 		// client and backend descriptors and the slow-path pool. It runs

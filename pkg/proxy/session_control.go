@@ -126,10 +126,11 @@ func (s *Session) requestDisconnect() bool {
 	if s.Conn == nil || s.broken.IsTrue() || !s.disconnecting.CompareAndSwap(false, true) {
 		return false
 	}
+	s.broken.Set(true)
+	s.releaseDedicated()
 	if s.reactorClose != nil {
 		s.reactorClose()
 	} else {
-		s.broken.Set(true)
 		s.localReplies.Lock()
 		if s.localReplies.drained != nil {
 			s.localReplies.drained.Broadcast()

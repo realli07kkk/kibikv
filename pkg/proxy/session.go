@@ -161,6 +161,7 @@ func (s *Session) CloseReaderWithError(err error) error {
 			log.Infof("session [%p] closed: %s, quit", s, s)
 		}
 	})
+	s.releaseDedicated()
 	return s.Conn.CloseReader()
 }
 
@@ -174,6 +175,7 @@ func (s *Session) CloseWithError(err error) error {
 	})
 	s.clearACLIdentity()
 	s.broken.Set(true)
+	s.releaseDedicated()
 	// writer 退出时会等待 reader 关闭队列，先唤醒因大回复暂停的 reader。
 	s.localReplies.Lock()
 	if s.localReplies.drained != nil {
@@ -770,6 +772,7 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 	case "QUIT":
 		return s.handleQuit(r)
 	case "AUTH":
+		s.releaseDedicated()
 		return s.handleAuth(r, d)
 	}
 
@@ -1705,7 +1708,9 @@ func (s *Session) getDatabase() int32 {
 }
 
 func (s *Session) setDatabase(database int32) {
-	s.database.Store(database)
+	if s.database.Swap(database) != database {
+		s.releaseDedicated()
+	}
 }
 
 func (s *Session) isAuthorized() bool {

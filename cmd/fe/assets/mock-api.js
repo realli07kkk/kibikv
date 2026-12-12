@@ -1080,9 +1080,17 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             const score = r => order === 'bytes' ? r.input + r.output : r[order] || 0;
             rows.sort((a, b) => score(b) - score(a));
             const n = Number(query.get('size')), start = (Number(query.get('page')) - 1) * n;
+            const current = rows.slice(start, start + n);
+            const active = sessions.some(r => r.id === 1) ? 1 : 0;
+            const leases = current.filter(r => r.id === 1).map(r => ({
+                session: r.id, purpose: 'cross_slot', address: '10.20.1.1:6379', user: r.user, db: r.db,
+                state: 'ready', age: 1, idle: 0, user_count: 1, node_count: 1
+            }));
             return {token: p.token, address: p.proxy_addr, boot: p.token, can_close: true, status: 'ready', total: sessions.length, matched: rows.length,
+                dedicated: {limit: 256, per_user: 64, per_node: 128, idle_seconds: 120, active, created: 32, rejected: 0,
+                    expired: 3, failed: 0, invalidated: 1, matched: leases.length, rows: leases},
                 new_connections: 23, sources: [{ip: '10.3.0.1', count: 23}],
-                rows: rows.slice(start, start + n), groups: [...counts.values()]};
+                rows: current, groups: [...counts.values()]};
         });
     }
 

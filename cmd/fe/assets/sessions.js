@@ -69,6 +69,24 @@ dashboard.component('sessionsPanel', {
                         </span>
                         <span ng-repeat="s in p.sources | limitTo:5">{{s.ip}} 新建 {{s.count}}</span>
                     </div>
+                    <details ng-if="p.dedicated" class="diag-details">
+                        <summary>独享后端连接 · {{p.dedicated.active}} / {{p.dedicated.limit}} · 本页匹配 {{p.dedicated.matched}}</summary>
+                        <div class="diag-outcomes">
+                            <span>单账号上限 {{p.dedicated.per_user}}</span><span>单后端上限 {{p.dedicated.per_node}}</span>
+                            <span>空闲回收 {{p.dedicated.idle_seconds}} 秒</span><span>累计建立 {{p.dedicated.created | number}}</span>
+                            <span>超额拒绝 {{p.dedicated.rejected | number}}</span><span>空闲回收次数 {{p.dedicated.expired | number}}</span>
+                            <span>主动中断 {{p.dedicated.invalidated | number}}</span><span>异常关闭 {{p.dedicated.failed | number}}</span>
+                        </div>
+                        <p class="form-hint">配额和累计次数按当前 Proxy 进程统计。明细只展示当前页会话占用的前 128 条，账号和后端用量包含其他会话。</p>
+                        <div class="diag-scroll" ng-if="p.dedicated.rows.length"><table class="diag-table" aria-label="独享连接明细">
+                            <thead><tr><th>会话 ID</th><th>用途</th><th>状态</th><th>账号</th><th>账号占用</th><th>DB</th><th>后端</th><th>后端占用</th><th>连接时长（秒）</th><th>距上次活动（秒）</th></tr></thead>
+                            <tbody><tr ng-repeat="d in p.dedicated.rows">
+                                <td>{{d.session}}</td><td>{{$ctrl.purposes[d.purpose] || d.purpose}}</td>
+                                <td>{{$ctrl.states[d.state] || d.state}}</td><td>{{d.user}}</td><td>{{d.user_count}}</td><td>{{d.db}}</td>
+                                <td>{{d.address}}</td><td>{{d.node_count}}</td><td>{{d.age}}</td><td>{{d.idle}}</td>
+                            </tr></tbody>
+                        </table></div>
+                    </details>
                     <details class="diag-details"><summary>匹配连接分组 · 前 20 项</summary>
                         <div class="diag-scroll"><table class="diag-table" aria-label="连接分组">
                             <thead><tr><th>分组</th><th>连接数</th><th>QPS</th><th>累计输入</th><th>累计输出</th><th>积压</th></tr></thead>
@@ -94,6 +112,8 @@ dashboard.component('sessionsPanel', {
         const ctrl = this;
         let epoch = 0;
         let timer;
+        ctrl.purposes = {authorization: '权限校验', cross_slot: '跨槽查询'};
+        ctrl.states = {connecting: '建立中', ready: '已连接', waiting: '阻塞等待'};
         ctrl.size = 40;
         ctrl.bytes = Format.bytes;
         ctrl.schedule = () => {

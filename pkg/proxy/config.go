@@ -60,6 +60,12 @@ client_extensions_enabled = false
 client_kill_enabled = false
 session_admin_kill_enabled = false
 
+# 独享后端连接配额。只在显式启用的功能实际使用时建连。
+dedicated_max_connections = 256
+dedicated_max_per_user = 64
+dedicated_max_per_node = 128
+dedicated_idle_timeout = "2m"
+
 # 仅不同迁移单元使用下列开关和限制。同 tag 命令继续由后端直接执行。
 cross_slot_sets_enabled = false
 cross_slot_zsets_enabled = false
@@ -385,6 +391,11 @@ type Config struct {
 
 	SameTagWritesEnabled bool `toml:"same_tag_writes_enabled" json:"same_tag_writes_enabled"`
 
+	DedicatedMaxConnections int               `toml:"dedicated_max_connections" json:"dedicated_max_connections"`
+	DedicatedMaxPerUser     int               `toml:"dedicated_max_per_user" json:"dedicated_max_per_user"`
+	DedicatedMaxPerNode     int               `toml:"dedicated_max_per_node" json:"dedicated_max_per_node"`
+	DedicatedIdleTimeout    timesize.Duration `toml:"dedicated_idle_timeout" json:"dedicated_idle_timeout"`
+
 	CrossSlotZSetsEnabled bool              `toml:"cross_slot_zsets_enabled" json:"cross_slot_zsets_enabled"`
 	CrossSlotLCSEnabled   bool              `toml:"cross_slot_lcs_enabled" json:"cross_slot_lcs_enabled"`
 	CrossSlotSetsEnabled  bool              `toml:"cross_slot_sets_enabled" json:"cross_slot_sets_enabled"`
@@ -632,6 +643,14 @@ func (c *Config) Validate() error {
 	default:
 		return errors.New("invalid cluster_nodes_compat")
 	case ClusterNodesCompatDisabled, ClusterNodesCompatSelf, ClusterNodesCompatAll:
+	}
+	// 旧文件也可能直接解码到零值 Config。
+	if c.DedicatedMaxConnections == 0 && c.DedicatedMaxPerUser == 0 && c.DedicatedMaxPerNode == 0 && c.DedicatedIdleTimeout == 0 {
+		c.DedicatedMaxConnections, c.DedicatedMaxPerUser, c.DedicatedMaxPerNode = 256, 64, 128
+		c.DedicatedIdleTimeout.Set(2 * time.Minute)
+	}
+	if c.DedicatedMaxConnections < 1 || c.DedicatedMaxConnections > 16384 || c.DedicatedMaxPerUser < 1 || c.DedicatedMaxPerUser > 16384 || c.DedicatedMaxPerNode < 1 || c.DedicatedMaxPerNode > 16384 || c.DedicatedIdleTimeout.Duration() < time.Second || c.DedicatedIdleTimeout.Duration() > 24*time.Hour {
+		return errors.New("invalid dedicated connection limits")
 	}
 	if c.CrossSlotTouchEnabled || c.CrossSlotSetsEnabled || c.CrossSlotZSetsEnabled || c.CrossSlotLCSEnabled {
 		if c.CrossSlotMaxKeys < 2 || c.CrossSlotMaxKeys > 64 || c.CrossSlotMaxPrimaries < 1 || c.CrossSlotMaxPrimaries > 16 ||
