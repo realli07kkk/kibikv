@@ -5,30 +5,30 @@ os:
     - osx
 
 go:
-    - 1.11.x
-    - 1.10.x
-    - 1.9.x
-    - 1.8.x
+    - 1.27.4
 
 script:
     - make
     - make gotest
+    - go vet ./...
+    - make -C tools/kibikv-bench test vet
 
 before_deploy:
-    - export   DEPLOY_TARGET=codis${TRAVIS_TAG}-go${TRAVIS_GO_VERSION}-${TRAVIS_OS_NAME}
-    - mv bin ${DEPLOY_TARGET}
-    - zip -r ${DEPLOY_TARGET}.zip ${DEPLOY_TARGET} && tar -czvf ${DEPLOY_TARGET}.tar.gz ${DEPLOY_TARGET}
+    - export DEPLOY_TARGET="kibikv-${TRAVIS_TAG}-$(go env GOHOSTOS)-$(go env GOHOSTARCH)"
+    - cp config/dashboard.toml config/proxy.toml config/valkey.conf config/sentinel.conf bin/
+    - mv bin "${DEPLOY_TARGET}"
+    - zip -yr "${DEPLOY_TARGET}.zip" "${DEPLOY_TARGET}"
+    - tar -czf "${DEPLOY_TARGET}.tar.gz" "${DEPLOY_TARGET}"
 
+# 发布凭据由本仓库的 CI 环境单独设置。发布前核对第三方再分发许可。
 deploy:
     provider: releases
-    overwrite: true
-    api_key:
-        secure: RKVkoCwNJej19d6KbgpxkwJ9H3bu0icS895G9BkaytUjRVO129S93L4xpHRfeIyySZNVrd4P/le01JIJ6/Fl89wKCc/5oX07aFo6l0w/+JKxSn33FsGh8pGTg5wt9Vm5aqccB6lbkylwKrvDUOwuJCbzMva8f1YrWv0a+3I6JKU=
+    api_key: "$KIBIKV_RELEASE_TOKEN"
     file:
         - ${DEPLOY_TARGET}.zip
         - ${DEPLOY_TARGET}.tar.gz
     skip_cleanup: true
     on:
-        repo: CodisLabs/codis
+        repo: realli07kkk/kibikv
         tags: true
-        condition: $TRAVIS_GO_VERSION =~ ^1\.(1[0-9]|[8-9])\.[0-9]+$
+        condition: -n "$KIBIKV_RELEASE_TOKEN"

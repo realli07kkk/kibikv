@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and CLI contract validation for the Codis tree.
+"""Build and CLI contract validation for the KibiKV tree.
 
 Cases: build-all, binaries-version, default-config-dashboard,
 default-config-proxy, help-no-legacy-coordinator, legacy-option-rejected,
@@ -40,30 +40,48 @@ PLATFORM_TIMEOUT = 20 * 60
 GOTEST_TIMEOUT = 30 * 60
 CLI_TIMEOUT = 60
 
-VERSION_BINARIES = (
-    "codis-admin",
-    "codis-dashboard",
-    "codis-proxy",
-    "codis-fe",
-    "codis-ha",
-    "codis-shake",
-    "codis-server",
+GO_BINARIES = (
+    "kibikv-admin",
+    "kibikv-dashboard",
+    "kibikv-proxy",
+    "kibikv-fe",
+    "kibikv-ha",
+    "kibikv-shake",
+    "kibikv-bench",
+)
+VERSION_BINARIES = GO_BINARIES + (
+    "kibikv-server",
     "valkey-cli",
+    "valkey-benchmark",
+    "valkey-sentinel",
     "valkey-check-aof",
 )
+HELP_BINARIES = GO_BINARIES
+LICENSE_FILES = ("LICENSE", "MIT-LICENSE.txt", "wandoujia_license.txt", "AUTHORS.md",
+                 "THIRD_PARTY_NOTICES.md", "licenses/go/modules.tsv", "licenses/go/runtime/LICENSE",
+                 "licenses/pkg/shake/license.txt", "licenses/third_party/rdb/LICENSE",
+                 "assets/node_modules/highcharts/license.txt", "assets/node_modules/angular/LICENSE.md")
 
-HELP_BINARIES = (
-    "codis-admin",
-    "codis-dashboard",
-    "codis-proxy",
-    "codis-fe",
-    "codis-ha",
-)
+
+def check_package(directory, server):
+    names = GO_BINARIES + (("kibikv-server",) if server else ())
+    notices = LICENSE_FILES + (("licenses/extern/valkey-9.2.1/COPYING",) if server else ())
+    problems = []
+    for name in names:
+        old = directory / name.replace("kibikv-", "codis-", 1)
+        if not old.is_symlink() or old.readlink() != Path(name) or not old.is_file():
+            problems.append("invalid compatibility link: {}".format(old))
+    for name in notices:
+        f = directory / name
+        if not f.is_file() or f.stat().st_size == 0:
+            problems.append("missing notice: {}".format(f))
+    return problems
+
 
 # ``--default-config`` must print the tracked config verbatim.
 DEFAULT_CONFIG_CASES = (
-    ("default-config-dashboard", "codis-dashboard", "config/dashboard.toml"),
-    ("default-config-proxy", "codis-proxy", "config/proxy.toml"),
+    ("default-config-dashboard", "kibikv-dashboard", "config/dashboard.toml"),
+    ("default-config-proxy", "kibikv-proxy", "config/proxy.toml"),
 )
 
 # Only the bare option forms are forbidden; the help texts still mention
@@ -71,21 +89,14 @@ DEFAULT_CONFIG_CASES = (
 LEGACY_COORDINATOR_TOKENS = ("--zookeeper", "--filesystem", "--consul", "--jodis")
 
 LEGACY_OPTION_ENTRIES = (
-    ("codis-admin", ["--filesystem=/tmp/x", "--dashboard-list"]),
-    ("codis-dashboard", ["--filesystem=/tmp/x"]),
-    ("codis-proxy", ["--zookeeper=127.0.0.1:2181", "-c", "/dev/null"]),
+    ("kibikv-admin", ["--filesystem=/tmp/x", "--dashboard-list"]),
+    ("kibikv-dashboard", ["--filesystem=/tmp/x"]),
+    ("kibikv-proxy", ["--zookeeper=127.0.0.1:2181", "-c", "/dev/null"]),
 )
 
 LEGACY_OPTION_TEXT = "no longer supported"
 
-PLATFORM_BINARIES = (
-    "codis-dashboard",
-    "codis-proxy",
-    "codis-admin",
-    "codis-ha",
-    "codis-fe",
-    "codis-shake",
-)
+PLATFORM_BINARIES = GO_BINARIES
 PLATFORM_FILES = ("dashboard.toml", "proxy.toml", "valkey.conf", "sentinel.conf")
 PLATFORM_DIRS = ("assets",)
 
@@ -94,9 +105,11 @@ VALKEY_VERSION = vlib.VALKEY_VERSION
 # Every server-side artifact must report the Valkey engine version; the tool
 # names are asserted too so a leftover redis-* copy cannot pass silently.
 VERSION_MARKERS = (
-    ("codis-server", ("Valkey", "v={}".format(VALKEY_VERSION))),
+    ("kibikv-server", ("Valkey", "v={}".format(VALKEY_VERSION))),
     ("valkey-check-aof", ("valkey-check-aof", "v={}".format(VALKEY_VERSION))),
     ("valkey-cli", ("valkey-cli", VALKEY_VERSION)),
+    ("valkey-benchmark", ("valkey-benchmark", VALKEY_VERSION)),
+    ("valkey-sentinel", ("Valkey", "v={}".format(VALKEY_VERSION))),
 )
 
 CASES = (
@@ -113,7 +126,7 @@ CASES = (
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        description="Check the Codis build products and CLI contract; write Evidence JSON."
+        description="Check the KibiKV build products and CLI contract; write Evidence JSON."
     )
     parser.add_argument("--repo", help="repository root (default: auto-detected)")
     parser.add_argument(
@@ -267,6 +280,7 @@ def case_binaries_version(evidence, repo, workdir):
             return
         first_lines = {}
         unsupported = []
+        problems = check_package(repo / "bin", True)
         for name in VERSION_BINARIES:
             result = vlib.run(
                 [repo / "bin" / name, "--version"],
@@ -277,6 +291,8 @@ def case_binaries_version(evidence, repo, workdir):
             )
             stdout = result["stdout"].strip()
             if result["returncode"] == 0 and stdout:
+                if name in GO_BINARIES and (name not in stdout or "unknown" in stdout):
+                    problems.append("missing component or build metadata for {}".format(name))
                 first_lines[name] = stdout.splitlines()[0].strip()
                 case.step("{} --version".format(name), first_line=first_lines[name])
                 continue
@@ -298,7 +314,13 @@ def case_binaries_version(evidence, repo, workdir):
         if not first_lines:
             case.fail("no binary supports --version")
             return
-        problems = []
+        problems.extend("{} --version failed".format(item["binary"]) for item in unsupported)
+        check = vlib.run(
+            [repo / "bin" / "valkey-check-rdb", repo / "scripts/validation/browser/fixtures/sample.rdb"],
+            cwd=repo, timeout=CLI_TIMEOUT, check=False, log_path=log_path,
+        )
+        if check["returncode"] != 0 or "Checksum OK" not in check["stdout"] + check["stderr"]:
+            problems.append("valkey-check-rdb failed to verify sample.rdb")
         for name, markers in VERSION_MARKERS:
             line = first_lines.get(name)
             if line is None:
@@ -394,6 +416,9 @@ def case_help_no_legacy(evidence, repo, workdir):
                 "stdout_bytes": len(result["stdout"]),
                 "stderr_bytes": len(result["stderr"]),
             }
+            if result["returncode"] != 0 or name not in combined:
+                case.fail("{} --help did not identify the component".format(name))
+                return
             if not combined.strip():
                 case.fail("{} --help produced no output".format(name))
                 return
@@ -538,20 +563,24 @@ def case_platform_no_redis(evidence, repo, workdir, skip):
                 )
             )
             return
+        problems = check_package(target_dir, False)
+        if problems:
+            case.fail("; ".join(problems))
+            return
         case.step("no-redis platform bundle is complete", files=len(listing))
         file_result = vlib.run(
-            ["file", target_dir / "codis-dashboard"],
+            ["file", target_dir / "kibikv-dashboard"],
             cwd=repo,
             timeout=CLI_TIMEOUT,
             check=False,
             log_path=log_path,
         )
         case.set(
-            file_command="file {}".format(target_dir / "codis-dashboard"),
+            file_command="file {}".format(target_dir / "kibikv-dashboard"),
             file_returncode=file_result["returncode"],
             file_type=file_result["stdout"].strip()[:500],
         )
-        case.step("codis-dashboard artifact type", type=first_line(file_result["stdout"]))
+        case.step("kibikv-dashboard artifact type", type=first_line(file_result["stdout"]))
 
 
 def case_gotest(evidence, repo, workdir, with_gotest):

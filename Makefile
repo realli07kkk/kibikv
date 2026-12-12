@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := build-all
 
-# 仅发布入口实际引用的依赖及其许可信息。codis-fe 启动时会缓存整个 assets 目录。
+# 仅发布入口实际引用的依赖及其许可信息。kibikv-fe 启动时会缓存整个 assets 目录。
 FE_RUNTIME_ASSETS := index.html favicon.ico css/main.css *.js \
 	node_modules/angular/angular.min.js node_modules/angular/LICENSE.md \
 	node_modules/highcharts/highcharts.js node_modules/highcharts/highcharts-more.js node_modules/highcharts/license.txt \
@@ -18,8 +18,21 @@ define copy-fe-assets
 	done
 endef
 
+# 旧目标和命令只指向同一份新产物。相对链接允许移动整个目录。
+COMPONENTS := dashboard proxy admin ha fe shake bench server
+LEGACY_TARGETS := $(addprefix codis-,$(COMPONENTS) deps)
+.PHONY: $(LEGACY_TARGETS)
+$(LEGACY_TARGETS): codis-%: kibikv-%
+
+define legacy-links
+	@set -e; cd "$(1)"; for component in $(2); do \
+		test -x "kibikv-$$component"; \
+		ln -sfn "kibikv-$$component" "codis-$$component"; \
+	done
+endef
+
 VERSION_LDFLAGS = -ldflags "$$(cat bin/version.ldflags)"
-# Valkey 9.2.2 is the only engine built into codis-server (doc/valkey9_codis_server_contract_zh.md).
+# Valkey 9.2.2 is the only engine built into kibikv-server (see doc/README.md).
 VALKEY9_DIR ?= extern/valkey-9.2.1
 TARGET_PLATFORMS ?= darwin/arm64 linux/amd64 linux/arm64
 HOST_OS := $(shell go env GOHOSTOS)
@@ -50,11 +63,11 @@ TARGET_CXX := $($(TARGET_CXX_VAR))
 TARGET_CGO_ENABLED := $(or $($(TARGET_CGO_ENABLED_VAR)),$(CGO_ENABLED),1)
 TARGET_VALKEY_MAKE_ARGS := $($(TARGET_VALKEY_MAKE_ARGS_VAR))
 GO_BUILD_ENV = GOOS=$(TARGET_OS) GOARCH=$(TARGET_ARCH) CGO_ENABLED=$(TARGET_CGO_ENABLED) $(if $(TARGET_CC),CC="$(TARGET_CC)")
-# Optional PGO profile passed to the two hot-path binaries (codis-proxy,
-# codis-shake). `go build` defaults to -pgo=auto, which already picks up
+# Optional PGO profile passed to the two hot-path binaries (kibikv-proxy,
+# kibikv-shake). `go build` defaults to -pgo=auto, which already picks up
 # cmd/proxy/default.pgo and cmd/shake/default.pgo when those files exist; set
 # PGO_PROFILE=/path/to/cpu.pprof to pass an explicit Linux profile instead:
-#   make codis-proxy PGO_PROFILE=/tmp/proxy.cpu.pprof
+#   make kibikv-proxy PGO_PROFILE=/tmp/proxy.cpu.pprof
 # A real profile comes from a Linux load test, e.g.
 #   go test -run XXX -bench BenchmarkHotKeyCache -cpuprofile /tmp/proxy.cpu.pprof ./pkg/proxy
 # Generated profiles are build inputs, not sources: do not commit one unless it
@@ -65,15 +78,16 @@ PGO_FLAG = $(if $(strip $(PGO_PROFILE)),-pgo=$(strip $(PGO_PROFILE)))
 # it cannot find an interpreter, which would silently build against a stale commands.def.
 VALKEY_BUILD_ENV = $(if $(TARGET_CC),CC="$(TARGET_CC)") $(if $(TARGET_CXX),CXX="$(TARGET_CXX)") PYTHON=python3 $(TARGET_VALKEY_MAKE_ARGS)
 
-.PHONY: build-all host-build-all build-host codis-deps jemalloc-config jemalloc-source-restore validate-target-platform check-target-platforms check-target-platform default-configs build-platforms release-platforms build-platform build-platform-artifact build-no-redis-platform codis-dashboard codis-proxy codis-admin codis-ha codis-fe codis-shake codis-server server-configs check-server-toolchain check-pgo pgo-info clean-gotest clean distclean gotest gobench lint demo
+.PHONY: build-all host-build-all build-host kibikv-deps jemalloc-config jemalloc-source-restore validate-target-platform check-target-platforms check-target-platform default-configs build-platforms release-platforms build-platform build-platform-artifact build-no-redis-platform kibikv-dashboard kibikv-proxy kibikv-admin kibikv-ha kibikv-fe kibikv-shake kibikv-server kibikv-bench server-configs check-server-toolchain check-pgo pgo-info clean-gotest clean distclean gotest gobench lint demo
 
 build-all: host-build-all
 
-host-build-all: codis-server codis-dashboard codis-proxy codis-admin codis-ha codis-fe codis-shake clean-gotest
+host-build-all: kibikv-server kibikv-dashboard kibikv-proxy kibikv-admin kibikv-ha kibikv-fe kibikv-shake kibikv-bench clean-gotest
+	@python3 scripts/package_licenses.py bin
 
 build-host: host-build-all
 
-build-platforms: codis-deps
+build-platforms: kibikv-deps
 	@$(MAKE) --no-print-directory check-target-platforms
 	@set -e; \
 	for platform in $(TARGET_PLATFORMS); do \
@@ -85,7 +99,7 @@ build-platforms: codis-deps
 
 release-platforms: build-platforms
 
-codis-deps:
+kibikv-deps:
 	@mkdir -p bin config scripts/tmp && bash version
 
 jemalloc-config:
@@ -150,45 +164,48 @@ check-target-platform: validate-target-platform
 		fi; \
 	fi
 
-default-configs: codis-deps $(JEMALLOC_CONFIG_DEP)
+default-configs: kibikv-deps $(JEMALLOC_CONFIG_DEP)
 	@mkdir -p $(HOST_CONFIG_BIN) config
-	go build $(VERSION_LDFLAGS) -o $(HOST_CONFIG_BIN)/codis-dashboard ./cmd/dashboard
-	@$(HOST_CONFIG_BIN)/codis-dashboard --default-config > config/dashboard.toml
-	go build -tags "cgo_jemalloc" $(VERSION_LDFLAGS) -o $(HOST_CONFIG_BIN)/codis-proxy ./cmd/proxy
-	@$(HOST_CONFIG_BIN)/codis-proxy --default-config > config/proxy.toml
+	go build $(VERSION_LDFLAGS) -o $(HOST_CONFIG_BIN)/kibikv-dashboard ./cmd/dashboard
+	@$(HOST_CONFIG_BIN)/kibikv-dashboard --default-config > config/dashboard.toml
+	go build -tags "cgo_jemalloc" $(VERSION_LDFLAGS) -o $(HOST_CONFIG_BIN)/kibikv-proxy ./cmd/proxy
+	@$(HOST_CONFIG_BIN)/kibikv-proxy --default-config > config/proxy.toml
 	@$(MAKE) --no-print-directory server-configs
 
 build-platform: build-platform-artifact
 
-build-platform-artifact: codis-deps check-server-toolchain check-pgo
+build-platform-artifact: kibikv-deps check-server-toolchain check-pgo
 	@$(MAKE) --no-print-directory check-target-platform TARGET_OS=$(TARGET_OS) TARGET_ARCH=$(TARGET_ARCH)
 	@$(MAKE) --no-print-directory default-configs
 	@echo "building $(TARGET_LABEL) into $(TARGET_DIR)"
 	@rm -rf $(TARGET_DIR)
 	@mkdir -p $(TARGET_DIR)
-	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(TARGET_DIR)/codis-dashboard ./cmd/dashboard
-	$(GO_BUILD_ENV) go build $(PGO_FLAG) -tags "cgo_jemalloc" $(VERSION_LDFLAGS) -o $(TARGET_DIR)/codis-proxy ./cmd/proxy
-	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(TARGET_DIR)/codis-admin ./cmd/admin
-	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(TARGET_DIR)/codis-ha ./cmd/ha
-	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(TARGET_DIR)/codis-fe ./cmd/fe
-	$(GO_BUILD_ENV) go build $(PGO_FLAG) $(VERSION_LDFLAGS) -o $(TARGET_DIR)/codis-shake ./cmd/shake
+	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(TARGET_DIR)/kibikv-dashboard ./cmd/dashboard
+	$(GO_BUILD_ENV) go build $(PGO_FLAG) -tags "cgo_jemalloc" $(VERSION_LDFLAGS) -o $(TARGET_DIR)/kibikv-proxy ./cmd/proxy
+	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(TARGET_DIR)/kibikv-admin ./cmd/admin
+	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(TARGET_DIR)/kibikv-ha ./cmd/ha
+	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(TARGET_DIR)/kibikv-fe ./cmd/fe
+	$(GO_BUILD_ENV) go build $(PGO_FLAG) $(VERSION_LDFLAGS) -o $(TARGET_DIR)/kibikv-shake ./cmd/shake
+	$(MAKE) --no-print-directory -C tools/kibikv-bench build GOOS=$(TARGET_OS) GOARCH=$(TARGET_ARCH) OUT_DIR="$(abspath $(TARGET_DIR))"
 	$(call copy-fe-assets,$(TARGET_DIR))
 	@$(MAKE) --no-print-directory --quiet -C $(VALKEY9_DIR) TARGET_OS= TARGET_ARCH= clean
 	$(VALKEY_BUILD_ENV) $(MAKE) -j4 -C $(VALKEY9_DIR)/ TARGET_OS= TARGET_ARCH=
-	@cp -f $(VALKEY9_DIR)/src/valkey-server $(TARGET_DIR)/codis-server
+	@cp -f $(VALKEY9_DIR)/src/valkey-server $(TARGET_DIR)/kibikv-server
 	@cp -f $(VALKEY9_DIR)/src/valkey-benchmark $(TARGET_DIR)/
 	@cp -f $(VALKEY9_DIR)/src/valkey-cli $(TARGET_DIR)/
 	@cp -f $(VALKEY9_DIR)/src/valkey-sentinel $(TARGET_DIR)/
 	@cp -f $(VALKEY9_DIR)/src/valkey-check-aof $(TARGET_DIR)/
 	@cp -f $(VALKEY9_DIR)/src/valkey-check-rdb $(TARGET_DIR)/
 	@cp -f config/dashboard.toml config/proxy.toml config/valkey.conf config/sentinel.conf $(TARGET_DIR)/
-	@test -x $(TARGET_DIR)/codis-dashboard
-	@test -x $(TARGET_DIR)/codis-proxy
-	@test -x $(TARGET_DIR)/codis-admin
-	@test -x $(TARGET_DIR)/codis-ha
-	@test -x $(TARGET_DIR)/codis-fe
-	@test -x $(TARGET_DIR)/codis-shake
-	@test -x $(TARGET_DIR)/codis-server
+	$(call legacy-links,$(TARGET_DIR),$(COMPONENTS))
+	@python3 scripts/package_licenses.py $(TARGET_DIR)
+	@test -x $(TARGET_DIR)/kibikv-dashboard
+	@test -x $(TARGET_DIR)/kibikv-proxy
+	@test -x $(TARGET_DIR)/kibikv-admin
+	@test -x $(TARGET_DIR)/kibikv-ha
+	@test -x $(TARGET_DIR)/kibikv-fe
+	@test -x $(TARGET_DIR)/kibikv-shake
+	@test -x $(TARGET_DIR)/kibikv-server
 	@set -e; \
 	case "$(TARGET_OS)/$(TARGET_ARCH)" in \
 		darwin/amd64) artifact_pattern='Mach-O .*x86_64' ;; \
@@ -197,7 +214,7 @@ build-platform-artifact: codis-deps check-server-toolchain check-pgo
 		linux/arm64) artifact_pattern='ELF .*(aarch64|ARM64|ARM aarch64)' ;; \
 		*) echo "missing artifact file check for $(TARGET_OS)/$(TARGET_ARCH)"; exit 2 ;; \
 	esac; \
-	for artifact in $(TARGET_DIR)/codis-dashboard $(TARGET_DIR)/codis-proxy $(TARGET_DIR)/codis-server; do \
+	for artifact in $(addprefix $(TARGET_DIR)/kibikv-,$(COMPONENTS)); do \
 		artifact_info=$$(file $$artifact); \
 		echo "$$artifact_info"; \
 		echo "$$artifact_info" | grep -Eq "$$artifact_pattern" || { \
@@ -207,49 +224,61 @@ build-platform-artifact: codis-deps check-server-toolchain check-pgo
 	done
 	@$(MAKE) --no-print-directory jemalloc-source-restore
 
-build-no-redis-platform: codis-deps check-pgo
+build-no-redis-platform: kibikv-deps check-pgo
 	@$(MAKE) --no-print-directory check-target-platform TARGET_OS=$(TARGET_OS) TARGET_ARCH=$(TARGET_ARCH)
 	@$(MAKE) --no-print-directory default-configs
 	@echo "building no-redis $(TARGET_LABEL) into $(NO_REDIS_DIR)"
 	@rm -rf $(NO_REDIS_DIR)
 	@mkdir -p $(NO_REDIS_DIR)
-	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/codis-dashboard ./cmd/dashboard
-	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/codis-admin ./cmd/admin
-	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/codis-ha ./cmd/ha
-	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/codis-fe ./cmd/fe
-	$(GO_BUILD_ENV) go build $(PGO_FLAG) $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/codis-shake ./cmd/shake
+	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/kibikv-dashboard ./cmd/dashboard
+	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/kibikv-admin ./cmd/admin
+	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/kibikv-ha ./cmd/ha
+	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/kibikv-fe ./cmd/fe
+	$(GO_BUILD_ENV) go build $(PGO_FLAG) $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/kibikv-shake ./cmd/shake
+	$(MAKE) --no-print-directory -C tools/kibikv-bench build GOOS=$(TARGET_OS) GOARCH=$(TARGET_ARCH) OUT_DIR="$(abspath $(NO_REDIS_DIR))"
 	@if [ "$(PROXY_JEMALLOC)" = "1" ]; then \
-			$(GO_BUILD_ENV) go build $(PGO_FLAG) -tags "cgo_jemalloc" $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/codis-proxy ./cmd/proxy; \
+			$(GO_BUILD_ENV) go build $(PGO_FLAG) -tags "cgo_jemalloc" $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/kibikv-proxy ./cmd/proxy; \
 		else \
-			$(GO_BUILD_ENV) go build $(PGO_FLAG) $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/codis-proxy ./cmd/proxy; \
+			$(GO_BUILD_ENV) go build $(PGO_FLAG) $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/kibikv-proxy ./cmd/proxy; \
 		fi
 	$(call copy-fe-assets,$(NO_REDIS_DIR))
 	@cp -f config/dashboard.toml config/proxy.toml config/valkey.conf config/sentinel.conf $(NO_REDIS_DIR)/
+	$(call legacy-links,$(NO_REDIS_DIR),$(filter-out server,$(COMPONENTS)))
+	@python3 scripts/package_licenses.py $(NO_REDIS_DIR)
 	@$(MAKE) --no-print-directory jemalloc-source-restore
 
-codis-dashboard: codis-deps
-	go build $(VERSION_LDFLAGS) -o bin/codis-dashboard ./cmd/dashboard
-	@./bin/codis-dashboard --default-config > config/dashboard.toml
+kibikv-dashboard: kibikv-deps
+	go build $(VERSION_LDFLAGS) -o bin/kibikv-dashboard ./cmd/dashboard
+	@./bin/kibikv-dashboard --default-config > config/dashboard.toml
+	$(call legacy-links,bin,dashboard)
 
-codis-proxy: codis-deps check-pgo $(JEMALLOC_CONFIG_DEP)
-	go build $(PGO_FLAG) -tags "cgo_jemalloc" $(VERSION_LDFLAGS) -o bin/codis-proxy ./cmd/proxy
-	@./bin/codis-proxy --default-config > config/proxy.toml
+kibikv-proxy: kibikv-deps check-pgo $(JEMALLOC_CONFIG_DEP)
+	go build $(PGO_FLAG) -tags "cgo_jemalloc" $(VERSION_LDFLAGS) -o bin/kibikv-proxy ./cmd/proxy
+	@./bin/kibikv-proxy --default-config > config/proxy.toml
 	@$(MAKE) --no-print-directory jemalloc-source-restore
+	$(call legacy-links,bin,proxy)
 
-codis-admin: codis-deps
-	go build $(VERSION_LDFLAGS) -o bin/codis-admin ./cmd/admin
+kibikv-admin: kibikv-deps
+	go build $(VERSION_LDFLAGS) -o bin/kibikv-admin ./cmd/admin
+	$(call legacy-links,bin,admin)
 
-codis-ha: codis-deps
-	go build $(VERSION_LDFLAGS) -o bin/codis-ha ./cmd/ha
+kibikv-ha: kibikv-deps
+	go build $(VERSION_LDFLAGS) -o bin/kibikv-ha ./cmd/ha
+	$(call legacy-links,bin,ha)
 
-codis-fe: codis-deps
-	go build $(VERSION_LDFLAGS) -o bin/codis-fe ./cmd/fe
+kibikv-fe: kibikv-deps
+	go build $(VERSION_LDFLAGS) -o bin/kibikv-fe ./cmd/fe
 	$(call copy-fe-assets,bin)
+	$(call legacy-links,bin,fe)
 
-# codis-shake embeds the RedisShake v4.8.0 kernel (pkg/shake) and runs one data
-# migration task per process on behalf of codis-dashboard.
-codis-shake: codis-deps check-pgo
-	go build $(PGO_FLAG) $(VERSION_LDFLAGS) -o bin/codis-shake ./cmd/shake
+# kibikv-shake embeds the RedisShake v4.8.0 kernel (pkg/shake) and runs one data
+# migration task per process on behalf of kibikv-dashboard.
+kibikv-shake: kibikv-deps check-pgo
+	go build $(PGO_FLAG) $(VERSION_LDFLAGS) -o bin/kibikv-shake ./cmd/shake
+	$(call legacy-links,bin,shake)
+
+kibikv-bench: kibikv-deps
+	$(MAKE) --no-print-directory -C tools/kibikv-bench build OUT_DIR="$(abspath bin)"
 
 # check-pgo validates an explicit PGO_PROFILE. Without PGO_PROFILE the build
 # keeps `go build`'s default -pgo=auto, which uses cmd/<binary>/default.pgo when
@@ -268,11 +297,11 @@ pgo-info:
 	@if [ -f cmd/shake/default.pgo ]; then echo "cmd/shake/default.pgo: present"; else echo "cmd/shake/default.pgo: absent (PGO inactive unless PGO_PROFILE is set)"; fi
 
 check-server-toolchain:
-	@which g++ >/dev/null 2>&1 || { echo "ERROR: g++ required to build codis-server (fast_float C++17 dependency)."; echo "Install: dnf install -y gcc-c++ (EL/Rocky) or apt install -y g++"; exit 1; }
-	@which autoconf >/dev/null 2>&1 || { echo "ERROR: autoconf required to build codis-server (jemalloc autogen)."; echo "Install: dnf install -y autoconf automake libtool"; exit 1; }
-	@which python3 >/dev/null 2>&1 || { echo "ERROR: python3 required to build codis-server (commands.def generation)."; echo "Install: dnf install -y python3 or apt install -y python3"; exit 1; }
+	@which g++ >/dev/null 2>&1 || { echo "ERROR: g++ required to build kibikv-server (fast_float C++17 dependency)."; echo "Install: dnf install -y gcc-c++ (EL/Rocky) or apt install -y g++"; exit 1; }
+	@which autoconf >/dev/null 2>&1 || { echo "ERROR: autoconf required to build kibikv-server (jemalloc autogen)."; echo "Install: dnf install -y autoconf automake libtool"; exit 1; }
+	@which python3 >/dev/null 2>&1 || { echo "ERROR: python3 required to build kibikv-server (commands.def generation)."; echo "Install: dnf install -y python3 or apt install -y python3"; exit 1; }
 
-# Packaged server configs: `config/valkey.conf` is upstream valkey.conf with Codis's
+# Packaged server configs: `config/valkey.conf` is upstream valkey.conf with the original Codis
 # 1024-slot mode and migration auth injected after the `databases` line.
 server-configs:
 	@mkdir -p config
@@ -283,18 +312,19 @@ server-configs:
 	@awk '1; /^protected-mode no$$/ { print ""; print "# Codis packaging note: Sentinel protected mode is disabled above. Restrict"; print "# exposure with firewall rules or override this setting."; }' config/sentinel.conf > config/sentinel.conf.tmp
 	@mv config/sentinel.conf.tmp config/sentinel.conf
 
-codis-server: check-server-toolchain
+kibikv-server: check-server-toolchain
 	@mkdir -p bin config
-	@rm -f bin/codis-server
+	@rm -f bin/kibikv-server
 	$(VALKEY_BUILD_ENV) $(MAKE) -j4 -C $(VALKEY9_DIR)/ TARGET_OS= TARGET_ARCH=
-	@cp -f $(VALKEY9_DIR)/src/valkey-server bin/codis-server
+	@cp -f $(VALKEY9_DIR)/src/valkey-server bin/kibikv-server
 	@cp -f $(VALKEY9_DIR)/src/valkey-benchmark bin/
 	@cp -f $(VALKEY9_DIR)/src/valkey-cli bin/
 	@cp -f $(VALKEY9_DIR)/src/valkey-sentinel bin/
 	@cp -f $(VALKEY9_DIR)/src/valkey-check-aof bin/
 	@cp -f $(VALKEY9_DIR)/src/valkey-check-rdb bin/
 	@$(MAKE) --no-print-directory server-configs
-	@bin/codis-server --version | grep -q '^Valkey server v=9\.2\.2 ' || { echo "ERROR: bin/codis-server is not Valkey 9.2.2:"; bin/codis-server --version; exit 1; }
+	@bin/kibikv-server --version | grep -q '^Valkey server v=9\.2\.2 ' || { echo "ERROR: bin/kibikv-server is not Valkey 9.2.2:"; bin/kibikv-server --version; exit 1; }
+	$(call legacy-links,bin,server)
 
 clean-gotest:
 	@rm -rf ./pkg/topom/gotest.tmp
@@ -306,14 +336,14 @@ clean: clean-gotest
 distclean: clean
 	@if [ -d "$(VALKEY9_DIR)" ]; then $(MAKE) --no-print-directory --quiet -C $(VALKEY9_DIR) distclean; fi
 
-gotest: codis-deps
-	go test $(VERSION_LDFLAGS) ./cmd/... ./pkg/...
+gotest: kibikv-deps
+	go test $(VERSION_LDFLAGS) ./cmd/... ./pkg/... ./internal/...
 
-gobench: codis-deps
+gobench: kibikv-deps
 	go test $(VERSION_LDFLAGS) -gcflags -l -bench=. -v ./pkg/...
 
 lint:
-	go vet ./cmd/... ./pkg/...
+	go vet ./cmd/... ./pkg/... ./internal/...
 	golangci-lint run ./cmd/... ./pkg/...
 
 demo:

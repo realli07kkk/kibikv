@@ -15,6 +15,7 @@ if [ $? -eq 0 ]; then
     version="${version} @${describe}"
 fi
 
+commit=$(git rev-parse --verify HEAD 2>/dev/null || printf unknown)
 mkdir -p bin
 
 cat << EOF > bin/version
@@ -32,5 +33,5 @@ version_ldflags=$(escape_ldflags_value "$version")
 compile_ldflags=$(escape_ldflags_value "$compile")
 
 cat << EOF > bin/version.ldflags
--X '${utils_pkg}.Version=${version_ldflags}' -X '${utils_pkg}.Compile=${compile_ldflags}'
+-X '${utils_pkg}.Version=${version_ldflags}' -X '${utils_pkg}.Compile=${compile_ldflags}' -X 'main.GitCommit=${commit}'
 EOF

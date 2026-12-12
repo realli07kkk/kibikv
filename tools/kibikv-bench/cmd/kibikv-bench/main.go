@@ -20,7 +20,8 @@ import (
 )
 
 var (
-	version = "0.1.0"
+	version   = "0.1.0"
+	GitCommit = "unknown"
 )
 
 func main() {
@@ -131,7 +132,7 @@ func run(args []string) int {
 		return 2
 	}
 	if *showVersion {
-		fmt.Printf("kibikv-bench %s (%s/%s, %s)\n", version, runtime.GOOS, runtime.GOARCH, runtime.Version())
+		fmt.Printf("kibikv-bench %s (%s/%s, %s, Git SHA: %s)\n", version, runtime.GOOS, runtime.GOARCH, runtime.Version(), GitCommit)
 		return 0
 	}
 
