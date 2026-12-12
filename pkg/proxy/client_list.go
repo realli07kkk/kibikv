@@ -149,17 +149,18 @@ func (r *clientSessionRegistry) snapshotByIDs(ids []int64) []*Session {
 
 type clientListEntry struct {
 	clientNames
-	ID     int64
-	Addr   string
-	LAddr  string
-	Age    int64
-	Idle   int64
-	Counts subscriptionCounts
-	Flags  string
-	DB     int32
-	Events string
-	Cmd    string
-	User   string
+	ID         int64
+	Addr       string
+	LAddr      string
+	Age        int64
+	Idle       int64
+	MultiCount int32
+	Counts     subscriptionCounts
+	Flags      string
+	DB         int32
+	Events     string
+	Cmd        string
+	User       string
 }
 
 func (s *Session) clientListEntry(now time.Time) clientListEntry {
@@ -200,6 +201,7 @@ func (s *Session) clientListEntry(now time.Time) clientListEntry {
 		ID:          s.Id,
 		Age:         age,
 		Idle:        idle,
+		MultiCount:  s.multiCount.Load(),
 		Flags:       "N",
 		DB:          database,
 		Events:      "r",
@@ -348,7 +350,9 @@ func appendClientListEntry(b []byte, e clientListEntry) []byte {
 		b = append(b, label...)
 		b = strconv.AppendInt(b, int64(e.Counts[i]), 10)
 	}
-	b = append(b, " multi=-1 qbuf=0 qbuf-free=0 obl=0 oll=0 omem=0 events="...)
+	b = append(b, " multi="...)
+	b = strconv.AppendInt(b, int64(e.MultiCount)-1, 10)
+	b = append(b, " qbuf=0 qbuf-free=0 obl=0 oll=0 omem=0 events="...)
 	b = append(b, e.Events...)
 	b = append(b, " cmd="...)
 	b = append(b, e.Cmd...)

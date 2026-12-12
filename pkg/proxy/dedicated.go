@@ -301,7 +301,9 @@ func (p *dedicatedPool) revoke(match func(*dedicatedConn) bool, shutdown bool) {
 func (p *dedicatedPool) shutdown()      { p.revoke(nil, true) }
 func (p *dedicatedPool) invalidateACL() { p.revoke(nil, false) }
 func (p *dedicatedPool) invalidateSlot(slot int) {
-	p.revoke(func(l *dedicatedConn) bool { return l.slot == dedicatedAllSlots || l.slot == slot }, false)
+	p.revoke(func(l *dedicatedConn) bool {
+		return l.slot == dedicatedAllSlots || l.slot == slot && l.purpose != dedicatedTransaction
+	}, false)
 }
 func (s *Session) releaseDedicated() {
 	if s.owner != nil {

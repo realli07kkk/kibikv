@@ -21,6 +21,9 @@ client_extensions_enabled = false
 client_kill_enabled = false
 session_admin_kill_enabled = false
 
+# 在同一迁移单元、身份和 DB 内启用原生 WATCH / MULTI 事务。
+transactions_enabled = false
+
 # 开启频道发布、跨分片订阅与全局 PUBSUB 查询。普通和分片频道独立。
 pubsub_enabled = false
 

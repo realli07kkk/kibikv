@@ -46,6 +46,7 @@ type Request struct {
 	seed uint32
 	done uint32
 
+	dedicatedReply             bool
 	cacheGeneration            uint64
 	limitOutput, observeOutput *rateRule
 	traffic                    *trafficProbe

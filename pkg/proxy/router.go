@@ -780,6 +780,8 @@ func (s *Router) fillSlot(m *models.Slot, switched bool, method forwardMethod) {
 	// could still be running under the previous snapshot. Only after this
 	// returns may the backend connections below be released.
 	slot.blockAndWait()
+	// EXEC 可能已经送达，等已持有槽的短命令退出后再关事务连接。空闲事务从不占用槽屏障。
+	s.dedicated.revoke(func(l *dedicatedConn) bool { return l.slot == m.Id && l.purpose == dedicatedTransaction }, false)
 	s.mirror.protectSlot(m)
 	// Bump the slot version here, while the slot is still locked and before
 	// the unblock below publishes the new backend. Every cached hot key entry

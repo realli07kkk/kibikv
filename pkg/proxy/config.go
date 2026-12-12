@@ -60,6 +60,9 @@ client_extensions_enabled = false
 client_kill_enabled = false
 session_admin_kill_enabled = false
 
+# 在同一迁移单元、身份和 DB 内启用原生 WATCH / MULTI 事务。
+transactions_enabled = false
+
 # 开启频道发布、跨分片订阅与全局 PUBSUB 查询。普通和分片频道独立。
 pubsub_enabled = false
 
@@ -416,6 +419,8 @@ type Config struct {
 	BlockingCommandsEnabled bool `toml:"blocking_commands_enabled" json:"blocking_commands_enabled"`
 
 	PubSubEnabled bool `toml:"pubsub_enabled" json:"pubsub_enabled"`
+
+	TransactionsEnabled bool `toml:"transactions_enabled" json:"transactions_enabled"`
 
 	SessionAuthBruteforceAdmin        bool              `toml:"session_auth_bruteforce_admin" json:"session_auth_bruteforce_admin"`
 	SessionAuthBruteforceEnabled      bool              `toml:"session_auth_bruteforce_enabled" json:"session_auth_bruteforce_enabled"`

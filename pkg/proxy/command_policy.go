@@ -14,6 +14,8 @@ func CommandRouting(command string) string {
 		return "restricted"
 	case "SCRIPT", "SENTINEL", "READONLY", "READWRITE", "OBJECT", "TIME", "RANDOMKEY", "DBSIZE", "SCAN", "ACL", "CLIENT", "CLUSTER", "MEMORY", "INFO", "PING", "SLOTSINFO", "SLOTSSCAN", "SLOTSRESTORE", "SLOTSHASHKEY", "SLOTSMAPPING", "SORT", "GEORADIUS", "GEORADIUSBYMEMBER", "COMMAND", "ROLE", "PUBSUB", "PFDEBUG", "PFSELFTEST":
 		return "restricted"
+	case "MULTI", "EXEC", "DISCARD", "WATCH", "UNWATCH":
+		return "restricted"
 	case "SELECT", "AUTH", "QUIT", "ECHO":
 		return "session"
 	case "MGET", "MSET", "DEL", "EXISTS", "UNLINK":

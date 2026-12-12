@@ -163,6 +163,7 @@ func (rt *reactor) dispatchCommand(c *reactorClient, sess *Session, d *Router, c
 	}
 	opstr, flag, err := getOpInfo(multi)
 	if err != nil {
+		sess.rejectTransaction("")
 		idx := c.reserveSlot(r)
 		rt.finishLocalError(c, r, idx, err)
 		return
@@ -185,7 +186,7 @@ func (rt *reactor) execute(c *reactorClient, r *Request, idx int, opstr string, 
 		rt.completeLocal(c, r, idx)
 		return
 	}
-	if c.session.subscriptions == nil && rt.nativeEligible(r, opstr, hkey) {
+	if c.session.tx == nil && c.session.subscriptions == nil && rt.nativeEligible(r, opstr, hkey) {
 		queued, err := rt.execNative(c, r, idx, opstr, flag, hkey)
 		switch {
 		case err == errReactorSlowPath:
@@ -535,7 +536,7 @@ func (rt *reactor) execSlow(c *reactorClient, r *Request, idx int, opstr string,
 	// Close already closed. When it cannot accept the job, the request never
 	// touched the session's routing state, so it is safe to answer it here
 	// and close the client instead of leaking it.
-	if rt.config.BlockingCommandsEnabled && mayWait(opstr, r.Multi) {
+	if c.session.tx == nil && c.session.subscriptions == nil && rt.config.BlockingCommandsEnabled && mayWait(opstr, r.Multi) {
 		c.waiting = rt.engine.slow.submitWaiting(job, rt.config.DedicatedMaxConnections)
 		if !c.waiting {
 			c.slowInFlight = false

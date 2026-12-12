@@ -41,6 +41,8 @@ type Session struct {
 	params          *runtimeParameters
 	peerIP          netip.Addr
 	clientNames     atomic.Pointer[clientNames]
+	tx              *transaction
+	multiCount      atomic.Int32   // MULTI 期间为排队命令数加一，零值表示未进入事务。
 	subscriptions   *subscriptions // 只由有序读循环持有
 	subCounts       atomic.Pointer[subscriptionCounts]
 	feed            *pushFeed
@@ -440,6 +442,9 @@ func (r *Request) localReplyBytes() int {
 		}
 		return len(r.push.data)
 	}
+	if r.dedicatedReply {
+		return int(mirrorRespSize(r.Resp))
+	}
 	if r.slotsMapping != nil {
 		return len(r.slotsMapping.rawBytes)
 	}
@@ -769,6 +774,7 @@ func requestErrorResponse(err error) *redis.Resp {
 func (s *Session) handleRequest(r *Request, d *Router) error {
 	opstr, flag, err := getOpInfo(r.Multi)
 	if err != nil {
+		s.rejectTransaction("")
 		return err
 	}
 	return s.handleRequestOp(r, d, opstr, flag)
@@ -791,10 +797,12 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 		return nil
 	}
 	if opstr == "CLUSTER" && d.clusterNodesDisabled() {
+		s.rejectTransaction(opstr)
 		return fmt.Errorf("command '%s' is not allowed", opstr)
 	}
 	if flag.IsNotAllowed() {
 		if !d.optionalCommand(opstr) {
+			s.rejectTransaction(opstr)
 			return fmt.Errorf("command '%s' is not allowed", opstr)
 		}
 		r.OpFlag &^= FlagNotAllow
@@ -807,12 +815,18 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 	case "QUIT":
 		return s.handleQuit(r)
 	case "AUTH":
+		if s.tx != nil {
+			s.rejectTransaction(opstr)
+			r.Resp = redis.NewErrorf("ERR cannot change identity during WATCH or MULTI")
+			return nil
+		}
 		s.releaseDedicated()
 		return s.handleAuth(r, d)
 	}
 
 	if d.aclAuthEnabled() {
 		if !s.isACLAuthorized(d) {
+			s.rejectTransaction(opstr)
 			r.Resp = redis.NewErrorf("NOAUTH Authentication required")
 			return nil
 		}
@@ -826,9 +840,21 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 	}
 
 	if !d.allowRequest(s, r) {
+		if opstr == "MULTI" && s.tx == nil {
+			s.failedMulti()
+		} else if opstr == "WATCH" && s.tx == nil {
+			s.tx = &transaction{failed: true}
+		}
+		s.rejectTransaction(opstr)
 		return nil
 	}
-
+	if s.tx != nil || transactionControl(opstr) {
+		d.beginCacheWrite(r)
+		d.startTraffic(r)
+		r.dedicatedReply = true
+		r.Resp = s.transactionCommand(d, r)
+		return nil
+	}
 	if opstr == "ACL" {
 		return s.handleRequestACL(r, d)
 	}
@@ -1006,7 +1032,7 @@ var rawExcludedOps = map[string]struct{}{
 // (lookup, backfill and invalidation) and the command mirror. Both keep the
 // exact old behavior instead of being partially reimplemented here.
 func (s *Session) rawFrameInfo(d *Router, frame redis.ScannedFrame) (string, OpFlag, bool) {
-	if d == nil || s.config == nil || !s.useRaw() || s.subscriptions != nil {
+	if d == nil || s.config == nil || !s.useRaw() || s.tx != nil || s.subscriptions != nil {
 		return "", 0, false
 	}
 	if !frame.Canonical || len(frame.Op) == 0 {

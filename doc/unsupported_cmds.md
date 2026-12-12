@@ -26,12 +26,7 @@ Codis Proxy returns a Redis error for rejected commands. With the default
 |                  |                  |
 |   Pub/Sub        | PUBLISH, SPUBLISH, (P/S)SUBSCRIBE and (P/S)UNSUBSCRIBE unless [pubsub_enabled](proxy_stateful_zh.md#发布订阅) |
 |                  |                  |
-|   Transactions   | DISCARD          |
-|                  | EXEC             |
-|                  | EXEC IFEQ/IFNE/NX/XX (conditional EXEC) |
-|                  | MULTI            |
-|                  | UNWATCH          |
-|                  | WATCH            |
+|   Transactions   | MULTI, EXEC (including IFEQ/IFNE/NX/XX), DISCARD, WATCH and UNWATCH unless [transactions_enabled](proxy_stateful_zh.md#同一迁移单元内的事务) |
 |                  |                  |
 |   Scripting      | SCRIPT (except optional LOAD and EXISTS) |
 |                  |                  |

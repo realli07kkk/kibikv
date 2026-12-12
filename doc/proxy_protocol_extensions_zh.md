@@ -41,7 +41,8 @@ Codis Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查�
 | `events` | 恒为 `r` | 不根据客户端瞬时写缓冲修改 |
 | `resp` | 恒为 `2` | proxy 只有 RESP2 encoder |
 | `sub` `psub` `ssub` | 普通、模式和分片频道订阅数 | 同一模式在多个主库注册仅计一次 |
-| `multi` `qbuf` `qbuf-free` `obl` `oll` `omem` `redir` | 固定占位值 `0` 或 `-1` | 没有真实状态来源 |
+| `multi` | [事务](proxy_stateful_zh.md#同一迁移单元内的事务)已排队命令数 | 未进入 MULTI 时为 -1 |
+| `qbuf` `qbuf-free` `obl` `oll` `omem` `redir` | 固定占位值 `0` 或 `-1` | 没有真实状态来源 |
 
 不输出 `tot-net-in` / `tot-net-out`、`io-thread` 等 Redis 8.x 字段：proxy 没有对应真实数据，宁缺不伪造。
 

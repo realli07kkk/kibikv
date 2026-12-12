@@ -82,10 +82,8 @@ func init() {
 		{"DECR", FlagWrite},
 		{"DECRBY", FlagWrite},
 		{"DEL", FlagWrite},
-		{"DISCARD", FlagNotAllow},
 		{"DUMP", 0},
 		{"ECHO", 0},
-		{"EXEC", FlagNotAllow},
 		{"EXISTS", 0},
 		{"EXPIRE", FlagWrite},
 		{"EXPIREAT", FlagWrite},
@@ -141,7 +139,6 @@ func init() {
 		{"MOVE", FlagWrite | FlagNotAllow},
 		{"MSET", FlagWrite},
 		{"MSETNX", FlagWrite | FlagNotAllow},
-		{"MULTI", FlagNotAllow},
 		{"PERSIST", FlagWrite},
 		{"PEXPIRE", FlagWrite},
 		{"PEXPIREAT", FlagWrite},
@@ -217,9 +214,7 @@ func init() {
 		{"TIME", FlagNotAllow},
 		{"TTL", 0},
 		{"TYPE", 0},
-		{"UNWATCH", FlagNotAllow},
 		{"WAIT", FlagNotAllow},
-		{"WATCH", FlagNotAllow},
 		{"ZADD", FlagWrite},
 		{"ZCARD", 0},
 		{"ZCOUNT", 0},
@@ -246,6 +241,7 @@ func init() {
 	registerValkeyCommandOps(opTable)
 	registerKeyRoutes(opTable)
 	registerPubSub(opTable)
+	registerTransactions(opTable)
 	// Freeze the mirror's per-command tables once opTable is complete: the
 	// FlagMirrorDeny bits and the fixed stats-counter slots.
 	initMirrorOpTables()

@@ -31,6 +31,11 @@ func (r *Request) keysForPolicy() requestKeys {
 		return requestKeys{}
 	}
 	switch r.OpStr {
+	case "MULTI", "DISCARD", "UNWATCH":
+		return requestKeys{}
+	case "EXEC":
+		keys, _ := execConditions(r.Multi)
+		return keys
 	case "PUBLISH", "SPUBLISH", "SUBSCRIBE", "UNSUBSCRIBE", "PSUBSCRIBE", "PUNSUBSCRIBE", "SSUBSCRIBE", "SUNSUBSCRIBE":
 		return requestKeys{}
 	case "AUTH", "QUIT", "SELECT", "PING", "INFO", "ECHO", "CLIENT", "CLUSTER", "READONLY", "READWRITE", "SENTINEL", "ACL", "COMMAND", "PUBSUB", "ROLE",
@@ -58,7 +63,7 @@ func (r *Request) keysForPolicy() requestKeys {
 			return requestKeys{}
 		}
 		return requestKeys{args: r.Multi[1:], stride: 2, n: len(r.Multi) / 2}
-	case "MGET", "UNLINK", "DEL", "EXISTS":
+	case "WATCH", "MGET", "UNLINK", "DEL", "EXISTS":
 		return requestKeys{args: r.Multi[1:], stride: 1, n: len(r.Multi) - 1}
 	}
 	if spec, ok := checkedCommands[r.OpStr]; ok {
