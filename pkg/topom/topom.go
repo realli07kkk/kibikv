@@ -21,6 +21,7 @@ import (
 
 	"github.com/CodisLabs/codis/pkg/alert"
 	"github.com/CodisLabs/codis/pkg/audit"
+	"github.com/CodisLabs/codis/pkg/consoleauth"
 	"github.com/CodisLabs/codis/pkg/models"
 	"github.com/CodisLabs/codis/pkg/utils"
 	"github.com/CodisLabs/codis/pkg/utils/errors"
@@ -53,9 +54,10 @@ import (
 // hotKeyCacheFanoutTargets, codisTopologySnapshot) take no mutex at all: they
 // load the immutable snapshot published in topo/statsView with one atomic load.
 type Topom struct {
-	audit   *audit.Log
-	alerts  atomic.Pointer[alert.Engine]
-	history historyCollector
+	verifier *consoleauth.Verifier
+	audit    *audit.Log
+	alerts   atomic.Pointer[alert.Engine]
+	history  historyCollector
 	// topoWriteMu serializes topology writes; see the lock ordering above.
 	topoWriteMu sync.Mutex
 	// 登记与检查均持有 mu，迁移批次退出时可无锁归还计数。
@@ -212,6 +214,13 @@ func New(client models.Client, config *Config) (*Topom, error) {
 		return nil, errors.Trace(err)
 	}
 	s := &Topom{}
+	if config.ConsoleGatewayKeyFile != "" {
+		key, e := consoleauth.LoadKey(config.ConsoleGatewayKeyFile)
+		if e != nil {
+			return nil, e
+		}
+		s.verifier = &consoleauth.Verifier{Root: key, Product: config.ProductName}
+	}
 	s.config = config
 	s.exit.C = make(chan struct{})
 	s.closeDone = make(chan struct{})

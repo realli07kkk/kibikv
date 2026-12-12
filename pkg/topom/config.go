@@ -55,6 +55,9 @@ backend_auth_password = ""
 # Set bind address for admin(rpc), tcp only.
 admin_addr = "0.0.0.0:18080"
 
+# 开启控制台角色授权时填写 gateway.key 的路径。留空兼容原有管理接口。
+console_gateway_key_file = ""
+
 # Set how often the dashboard refreshes redis/proxy stats. Lower it together
 # with codis-ha's --interval for sub-second failover; 250ms-500ms is the
 # practical range. One collection never times out sooner than 1s.
@@ -137,14 +140,15 @@ sentinel_client_reconfig_script = ""
 
 type Config struct {
 	audit.Settings
-	AlertsEnabled        bool              `toml:"alerts_enabled" json:"alerts_enabled"`
-	AlertDirectory       string            `toml:"alert_directory" json:"alert_directory"`
-	AlertChannels        []alert.Channel   `toml:"alert_channels" json:"-"`
-	HistoryEnabled       bool              `toml:"history_enabled" json:"history_enabled"`
-	HistoryDirectory     string            `toml:"history_directory" json:"history_directory"`
-	HistoryPeriod        timesize.Duration `toml:"history_period" json:"history_period"`
-	HistoryRetentionDays int               `toml:"history_retention_days" json:"history_retention_days"`
-	HistoryMaxBytes      bytesize.Int64    `toml:"history_max_bytes" json:"history_max_bytes"`
+	ConsoleGatewayKeyFile string            `toml:"console_gateway_key_file" json:"-"`
+	AlertsEnabled         bool              `toml:"alerts_enabled" json:"alerts_enabled"`
+	AlertDirectory        string            `toml:"alert_directory" json:"alert_directory"`
+	AlertChannels         []alert.Channel   `toml:"alert_channels" json:"-"`
+	HistoryEnabled        bool              `toml:"history_enabled" json:"history_enabled"`
+	HistoryDirectory      string            `toml:"history_directory" json:"history_directory"`
+	HistoryPeriod         timesize.Duration `toml:"history_period" json:"history_period"`
+	HistoryRetentionDays  int               `toml:"history_retention_days" json:"history_retention_days"`
+	HistoryMaxBytes       bytesize.Int64    `toml:"history_max_bytes" json:"history_max_bytes"`
 
 	CoordinatorName string `toml:"coordinator_name" json:"coordinator_name"`
 	CoordinatorAddr string `toml:"coordinator_addr" json:"coordinator_addr"`

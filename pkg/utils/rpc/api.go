@@ -180,6 +180,9 @@ func apiRequestJsonContext(ctx context.Context, c *http.Client, method string, u
 
 	var start = time.Now()
 
+	if err := signDashboardRequest(req); err != nil {
+		return errors.Trace(err)
+	}
 	rsp, err := c.Do(req)
 	if err != nil {
 		return errors.Trace(err)

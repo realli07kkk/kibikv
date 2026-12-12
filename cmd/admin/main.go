@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/CodisLabs/codis/pkg/consoleauth"
 	"github.com/CodisLabs/codis/pkg/utils/log"
+	"github.com/CodisLabs/codis/pkg/utils/rpc"
 )
 
 // adminUsage documents the codis-admin command-line contract. It is kept as
@@ -120,6 +122,9 @@ func main() {
 	case cfg.Proxy.Provided:
 		new(cmdProxy).Main(cfg)
 	case cfg.Dashboard.Provided:
+		if err := rpc.ConfigureDashboardSigning(consoleauth.CLI); err != nil {
+			log.PanicError(err, "configure dashboard identity")
+		}
 		new(cmdDashboard).Main(cfg)
 	default:
 		new(cmdAdmin).Main(cfg)

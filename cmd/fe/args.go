@@ -21,6 +21,8 @@ type feConfig struct {
 	Pidfile       cli.String
 	DashboardList cli.String
 	Listen        cli.String
+	ConsoleDir    cli.String
+	InitConsole   cli.String
 
 	// Coordinator holds the shared --etcd/--etcd-config options. Etcd is the
 	// parsed selection: it is filled exactly when the dynamic source was
@@ -44,6 +46,8 @@ func newFEFlagSet(cfg *feConfig) *flag.FlagSet {
 	fs.Var(&cfg.Pidfile, "pidfile", "write process id to file")
 	fs.Var(&cfg.DashboardList, "dashboard-list", "set list of dashboards")
 	fs.Var(&cfg.Listen, "listen", "set the listen address")
+	fs.Var(&cfg.ConsoleDir, "console-auth-dir", "load management accounts and signing keys")
+	fs.Var(&cfg.InitConsole, "init-console", "initialize a new private console directory from standard input")
 	cfg.Coordinator.Bind(fs)
 	return fs
 }
@@ -63,6 +67,19 @@ func parseFEArgs(args []string) (*feConfig, bool, error) {
 			return nil, false, err
 		}
 		return cfg, false, nil
+	}
+
+	if cfg.InitConsole.Provided {
+		if err := parsed.Only("init-console"); err != nil {
+			return nil, false, err
+		}
+		if cfg.InitConsole.Value == "" {
+			return nil, false, fmt.Errorf("expected a new console directory")
+		}
+		return cfg, false, nil
+	}
+	if cfg.ConsoleDir.Provided && cfg.ConsoleDir.Value == "" {
+		return nil, false, fmt.Errorf("empty --console-auth-dir")
 	}
 
 	etcd, etcdSet, err := cfg.Coordinator.Parse()

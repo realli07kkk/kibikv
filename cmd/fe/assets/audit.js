@@ -44,7 +44,7 @@ dashboard.component('auditPanel', {
                 </tr></tbody>
             </table></div>
         </section>
-        <section class="card">
+        <section class="card" ng-if="$ctrl.manage">
             <details class="diag-details"><summary>临时追加业务审计</summary>
                 <p class="form-hint">空条件会记录所有已认证的业务命令。先在单节点短时试用，注意磁盘和写入开销。停止仅撤销临时规则。</p>
                 <form name="extra" ng-submit="extra.$valid && $ctrl.change(true)">
@@ -111,6 +111,7 @@ dashboard.component('auditPanel', {
         };
         c.byKey=key=>{ c.filter.key_id=key; c.load(); };
         c.reset=c.$onChanges=()=>{
+            c.manage=Api.role(c.product)==='admin';
             c.filter={limit:100,kind:'',outcome:''};
             c.view=c.target=null;
             c.targets=[];

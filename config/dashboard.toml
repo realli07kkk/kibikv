@@ -23,6 +23,9 @@ backend_auth_password = ""
 # Set bind address for admin(rpc), tcp only.
 admin_addr = "0.0.0.0:18080"
 
+# 开启控制台角色授权时填写 gateway.key 的路径。留空兼容原有管理接口。
+console_gateway_key_file = ""
+
 # Set how often the dashboard refreshes redis/proxy stats. Lower it together
 # with codis-ha's --interval for sub-second failover; 250ms-500ms is the
 # practical range. One collection never times out sooner than 1s.

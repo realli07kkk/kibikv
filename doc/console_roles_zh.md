@@ -1,0 +1,41 @@
+# 控制台账号与按产品分权
+
+默认不开启。管理账号属于 FE，和业务客户端 ACL 独立。开启后 FE 按登录身份筛选集群、校验路由，Dashboard 复核调用者、产品、角色和签名。原有 xauth 继续生效。直接访问 etcd、Proxy 管理端和后端的凭据及网络权限应由部署方单独隔离。
+
+## 部署和回退
+
+1. 先升级同一信任域内的 FE、Dashboard、Proxy、HA 和 admin 工具，准备独立于静态资源目录的私有目录。每个目录只允许一个 FE 实例读写。通过安全的标准输入提供一行初始口令，长度为 12 至 256 字节。目录必须尚不存在，初始化不会覆盖旧数据。
+
+   ```sh
+   ./bin/codis-fe --init-console=/etc/codis/console < /protected/initial-password
+   ```
+
+2. 初始账号是 `admin`，在所有产品上有管理员权限。目录权限为 0700，密钥文件为 0600。将 `gateway.key` 安全分发到每个受管 Dashboard，设置 `console_gateway_key_file` 为其文件路径。根密钥只给 FE 和 Dashboard。账号文件和 FE 审计保留在 FE。备份时保护整个目录。
+3. 内部调用方分别设置进程环境变量 `CODIS_DASHBOARD_KEY_FILE`。每个进程只接收对应子密钥。共用根密钥的产品接受相同的服务身份，隔离不同运维域时独立部署 FE 和密钥。
+   - `codis-admin.key` 允许管理工具调用 Dashboard API。
+   - `codis-ha.key` 允许读取模型、健康检查和发起主从提升。
+   - `codis-proxy.key` 允许读取模型、上线和转发缓存失效。
+4. 在维护窗口协调重启。FE 保留原有发现和监听参数，追加 `--console-auth-dir=/etc/codis/console`。浏览器入口必须使用 HTTPS，使用受信反向代理终止 TLS 时限制 FE 明文端口的访问。保护各组件之间的链路。确保主机时间同步。
+5. 先验证未登录访问 `/list` 返回 401、直接访问 Dashboard 的 `/topom` 返回 403，再登录检查授权产品、HA、Proxy 上线和缓存失效。配置不匹配会拒绝调用，旧版 Dashboard 无签名校验，不能混用。管理模式下 Dashboard 的 debug 入口也不对外开放。
+6. 轮换时备份目录，离线更换同一套根密钥和子密钥，保持账号文件，重启相关进程。回退需先恢复外层网络准入，再同时撤下各进程的上述配置。撤下后恢复原共享入口，原有账号限制随之失效。
+
+## 操作约定
+
+从右上角用户菜单进入「管理账号与授权」。一个产品指定一个角色，明确指定优先于 `*`。没有匹配授权的产品不可访问。只有 `*` 上的管理员可以新增、停用、重置密码和删除账号。编辑密码留空沿用原密码。更新携带 `expected_revision`，版本冲突需重新读入。系统保留至少一名有效的全局管理员。最多 256 个账号、每人 128 项授权、全部 4096 项授权。
+
+| 角色 | 可以执行的操作 |
+| --- | --- |
+| reader 只读 | 查看集群、槽和拓扑、历史、健康、告警和诊断 |
+| operator 运维 | 只读能力及会话处理、诊断采集、治理策略、限流、缓存、告警与 AUTH 解锁 |
+| dba 数据管理 | 只读能力及拓扑变更、迁移、RDB、PITR，可查治理状态 |
+| auditor 审计 | 基础拓扑和状态、查询审计，无变更权限 |
+| admin 管理员 | 产品管理、ACL、系统配置及审计管理，服务内部回调另行授权 |
+
+FE 账号接口有 `POST /console/login`、`POST /console/logout`、`GET /console/me`、`GET|PUT /console/accounts`，另有全局管理员和全局审计员可查询的 `GET /console/audit`。FE 登录和账号操作自动启用本地异步审计。按 4 MiB 文件轮转，保留上限 8 个文件、30 天。产品的管理操作记录需要按 [审计说明](audit_zh.md) 在 Dashboard 另行开启。队列或存储故障会导致日志缺口。
+
+## 身份与失效
+
+- 口令以独立 24 字节随机盐和 600000 次 PBKDF2-HMAC-SHA256 派生结果保存，参考 [OWASP 口令存储指南](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)。FE 同时验证最多 4 个登录请求，每个直连 IP 一分钟内最多尝试 10 次，成功后清空该 IP 计数。经过网关时限流按网关地址统计。
+- 最多 4096 个本地会话，有效期 8 小时。重启、退出或账号变更后原会话失效。Cookie 使用 Secure、HttpOnly 和 SameSite=Strict。写接口检查来源及 `X-Codis-Console: 1` 请求头。参见 [会话管理](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) 和 [CSRF 防护](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)。
+- FE 转发时去除外来身份头，依角色用 HMAC 绑定身份、产品、方法、Host、URI、Content-Type 及 JSON 摘要。允许时钟偏差 30 秒。单个 Dashboard 进程在有效期内拒绝重放，最多保留 65536 个随机数，满时拒绝新请求。JSON 管理请求体最多 8 MiB。RDB 上传仍为流式传输，签名只覆盖请求元数据，文件内容完整性依赖受保护的传输链路。
+- 新增 API 应同步更新 [服务端路由权限](../pkg/consoleauth/roles.go) 和 FE 入口。管理账号和会话逻辑在 [console_users.go](../cmd/fe/console_users.go)，签名校验在 [proof.go](../pkg/consoleauth/proof.go)。

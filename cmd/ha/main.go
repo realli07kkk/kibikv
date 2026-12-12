@@ -13,9 +13,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/CodisLabs/codis/pkg/consoleauth"
 	"github.com/CodisLabs/codis/pkg/topom"
 	"github.com/CodisLabs/codis/pkg/utils"
 	"github.com/CodisLabs/codis/pkg/utils/log"
+	"github.com/CodisLabs/codis/pkg/utils/rpc"
 )
 
 // haUsage documents the codis-ha command-line contract. It is kept as the
@@ -83,6 +85,9 @@ func main() {
 		maintains = false
 	}
 
+	if err := rpc.ConfigureDashboardSigning(consoleauth.HA); err != nil {
+		log.PanicError(err, "configure dashboard identity")
+	}
 	client := topom.NewApiClient(dashboard)
 
 	var backoff time.Duration

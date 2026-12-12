@@ -18,12 +18,14 @@ import (
 	"time"
 
 	coordarg "github.com/CodisLabs/codis/cmd/internal/coordinator"
+	"github.com/CodisLabs/codis/pkg/consoleauth"
 	"github.com/CodisLabs/codis/pkg/models"
 	"github.com/CodisLabs/codis/pkg/proxy"
 	"github.com/CodisLabs/codis/pkg/proxy/etcdonline"
 	"github.com/CodisLabs/codis/pkg/topom"
 	"github.com/CodisLabs/codis/pkg/utils"
 	"github.com/CodisLabs/codis/pkg/utils/log"
+	"github.com/CodisLabs/codis/pkg/utils/rpc"
 )
 
 // proxyUsage documents the codis-proxy command-line contract. It is kept as
@@ -83,6 +85,9 @@ func main() {
 
 	}
 
+	if err := rpc.ConfigureDashboardSigning(consoleauth.Proxy); err != nil {
+		log.PanicError(err, "configure dashboard identity")
+	}
 	if cfg.Log.Provided {
 		w, err := log.NewRollingFile(cfg.Log.Value, log.DailyRolling)
 		if err != nil {

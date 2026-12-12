@@ -839,3 +839,55 @@ test('AUTH 防暴破按节点查看并确认解除单个锁定',async ({page})=>
   await expect(p).toContainText('已解锁 10.0.0.1:19000 上的 192.0.2.23');
   await expect(p.getByRole('button',{name:'手动解锁'})).toHaveCount(0);
 });
+
+async function managedConsole(page,account) {
+  const html=require('fs').readFileSync(path.join(assets,'index.html'),'utf8')
+    .replace('<!--CONSOLE_ACCOUNT-->','<script id="console-user" type="application/json">'+JSON.stringify(account)+'</script>');
+  await page.route(origin+'/',route=>route.fulfill({contentType:'text/html',body:html}));
+}
+test('管理账号按产品编辑权限且确认框不显示密码',async ({page})=>{
+  const admin={name:'supervisor',grants:{'*':'admin'}};
+  await managedConsole(page,admin);
+  await page.route('**/api/topom/stats/**',route=>route.fulfill({json:{}}));
+  await page.route('**/console/audit?*',route=>route.fulfill({json:{records:[]}}));
+  let request;
+  await page.route('**/console/accounts',route=>{
+    if(route.request().method()==='PUT'){
+      request=route.request();
+      return route.fulfill({json:{revision:2,accounts:[admin,request.postDataJSON().account]}});
+    }
+    return route.fulfill({json:{revision:1,accounts:[admin]}});
+  });
+  await page.goto(real+'overview');
+  await page.getByRole('button',{name:'用户菜单'}).click();
+  await page.getByRole('menuitem',{name:'管理账号与授权'}).click();
+  const p=page.locator('console-accounts');
+  await p.getByText('新增账号').click();
+  await p.getByLabel('账号名').fill('test-user');
+  await p.getByLabel('新密码').fill('mock-only-private-password');
+  await p.getByLabel('产品名称').fill('demo');
+  await p.getByRole('combobox',{name:'角色',exact:true}).selectOption({label:'运维人员'});
+  await p.getByText('增加授权').click();
+  await p.getByLabel('产品名称').last().fill('demo2');
+  await p.getByText('保存授权').click();
+  const dialog=page.getByRole('alertdialog');
+  await expect(dialog).not.toContainText('mock-only-private-password');
+  await expect(dialog).toContainText('operator');
+  await dialog.getByText('确认变更').click();
+  await expect(p.getByRole('table',{name:'管理账号列表'})).toContainText('test-user');
+  expect(request.headers()['x-codis-console']).toEqual('1');
+  expect(request.postDataJSON().account.grants).toEqual({demo:'operator',demo2:'reader'});
+  expect(request.postDataJSON().expected_revision).toEqual(1);
+});
+test('管理模式审计员只看到审计页签和查询入口',async ({page})=>{
+  await managedConsole(page,{name:'logs',grants:{demo:'auditor'}});
+  await page.route('**/api/topom/audit/*',route=>route.fulfill({json:{sources:[],records:[]}}));
+  await page.goto(real+'security');
+  await expect(page.getByRole('tab',{name:'审计日志'})).toBeVisible();
+  await expect(page.getByRole('tab',{name:'访问控制'})).toHaveCount(0);
+  await expect(page.locator('audit-panel')).toContainText('查询审计');
+  await expect(page.getByText('临时追加业务审计')).toHaveCount(0);
+  await page.getByRole('button',{name:'用户菜单'}).click();
+  await expect(page.getByRole('menuitem',{name:'管理账号与授权'})).toHaveCount(0);
+  await expect(page.getByRole('menuitem',{name:'退出登录'})).toBeVisible();
+});

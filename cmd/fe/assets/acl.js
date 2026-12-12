@@ -12,27 +12,27 @@ dashboard.component('securityPage', {
             </page-header>
 
             <div class="tabs" role="tablist" aria-label="安全与限流功能">
-                <button id="security-tab-acl" class="tab-button" type="button" role="tab"
+                <button ng-if="$ctrl.can('acl')" id="security-tab-acl" class="tab-button" type="button" role="tab"
                     ng-class="{active: $ctrl.activeTab === 'acl'}"
                     ng-click="$ctrl.setTab('acl')" aria-controls="security-panel-acl"
                     ng-attr-aria-selected="{{$ctrl.activeTab === 'acl'}}">
                     <ui-icon name="lock" size="16"></ui-icon>访问控制
                 </button>
-                <button id="security-tab-qps" class="tab-button" type="button" role="tab"
+                <button ng-if="$ctrl.can('qps')" id="security-tab-qps" class="tab-button" type="button" role="tab"
                     ng-class="{active: $ctrl.activeTab === 'qps'}"
                     ng-click="$ctrl.setTab('qps')" aria-controls="security-panel-qps"
                     ng-attr-aria-selected="{{$ctrl.activeTab === 'qps'}}">
                     <ui-icon name="activity" size="16"></ui-icon>Proxy 限流
                 </button>
-                <button id="security-tab-policies" class="tab-button" type="button" role="tab"
+                <button ng-if="$ctrl.can('policies')" id="security-tab-policies" class="tab-button" type="button" role="tab"
                     ng-class="{active: $ctrl.activeTab === 'policies'}"
                     ng-click="$ctrl.setTab('policies')" aria-controls="security-panel-policies"
                     ng-attr-aria-selected="{{$ctrl.activeTab === 'policies'}}">治理策略</button>
-                <button id="security-tab-auth-guard" class="tab-button" type="button" role="tab"
+                <button ng-if="$ctrl.can('auth-guard')" id="security-tab-auth-guard" class="tab-button" type="button" role="tab"
                     ng-class="{active: $ctrl.activeTab === 'auth-guard'}"
                     ng-click="$ctrl.setTab('auth-guard')" aria-controls="security-panel-auth-guard"
                     ng-attr-aria-selected="{{$ctrl.activeTab === 'auth-guard'}}">AUTH 防暴破</button>
-                <button id="security-tab-audit" class="tab-button" type="button" role="tab"
+                <button ng-if="$ctrl.can('audit')" id="security-tab-audit" class="tab-button" type="button" role="tab"
                     ng-class="{active: $ctrl.activeTab === 'audit'}"
                     ng-click="$ctrl.setTab('audit')" aria-controls="security-panel-audit"
                     ng-attr-aria-selected="{{$ctrl.activeTab === 'audit'}}">审计日志</button>
@@ -236,7 +236,7 @@ dashboard.component('securityPage', {
             </section>
 
             <section id="security-panel-qps" role="tabpanel" aria-labelledby="security-tab-qps"
-                ng-show="$ctrl.activeTab === 'qps'">
+                ng-if="$ctrl.can('qps')" ng-show="$ctrl.activeTab === 'qps'">
                 <qps-limit-panel product="$ctrl.product"></qps-limit-panel>
             </section>
         </div>
@@ -250,6 +250,11 @@ dashboard.component('securityPage', {
             var destroyed = false;
             var acl = ctrl.acl = {};
 
+            ctrl.can = tab => {
+                const role=Api.role(ctrl.product);
+                return role==='admin' || (role==='auditor' && tab==='audit') || (role==='operator' && ['qps','policies','auth-guard'].includes(tab));
+            };
+            ctrl.defaultTab = () => { ctrl.activeTab=ctrl.can('acl')?'acl':ctrl.can('qps')?'qps':'audit'; };
             ctrl.activeTab = 'acl';
 
             acl.model = emptyModel();
@@ -527,6 +532,7 @@ dashboard.component('securityPage', {
             }
 
             function loadACL(options) {
+                if (!ctrl.can('acl')) return;
                 options = options || {};
                 var product = ctrl.product;
                 if (!product) {
@@ -976,6 +982,7 @@ dashboard.component('securityPage', {
             };
 
             ctrl.$onInit = function () {
+                ctrl.defaultTab();
                 loadState();
                 updateMetrics();
                 loadACL();
@@ -985,6 +992,7 @@ dashboard.component('securityPage', {
                 if (changes.product && !changes.product.isFirstChange() &&
                     changes.product.currentValue !== changes.product.previousValue) {
                     resetForProduct();
+                    ctrl.defaultTab();
                     loadACL();
                 }
             };

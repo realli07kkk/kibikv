@@ -1,6 +1,11 @@
 'use strict';
 
 var dashboard = angular.module('dashboard-fe', []);
+var consoleUser = (function () {
+    if (typeof document === 'undefined' || !document.getElementById) return null;
+    const node = document.getElementById('console-user');
+    return node ? JSON.parse(node.textContent) : null;
+})();
 
 dashboard.config(['$httpProvider', function ($httpProvider) {
     $httpProvider.defaults.useXDomain = true;
@@ -126,7 +131,7 @@ dashboard.factory('Format', [function () {
 
 dashboard.factory('Preferences', ['$window', function ($window) {
     var prefix = new URLSearchParams($window.location.search).get('mock') === '1' ?
-        'codis.mock.console.' : 'codis.console.';
+        'codis.mock.console.' : consoleUser ? 'codis.console.account.'+consoleUser.name+'.' : 'codis.console.';
     function read(key, fallback) {
         try {
             var raw = $window.localStorage.getItem(prefix + key);
@@ -291,9 +296,11 @@ dashboard.factory('Api', ['$http', '$window', '$injector', '$q', '$rootScope', f
             url: url,
             data: data
         });
+        if (consoleUser) options.headers = angular.extend({},options.headers,{'X-Codis-Console':'1','X-Codis-Account':consoleUser.name});
         return $http(options).then(function (response) {
             return response.data;
         }, function (response) {
+            if (consoleUser && response.status===401) { $window.location.reload(); return $q.reject(response); }
             if (!product || response.status !== 403) { return $q.reject(response); }
             // FE 找不到转发目标时也返回 403，先核对最新发现列表。
             return list().then(function (products) {
@@ -315,7 +322,7 @@ dashboard.factory('Api', ['$http', '$window', '$injector', '$q', '$rootScope', f
         if (response.missingProduct) { return '集群已移除或尚未注册，请刷新集群列表'; }
         if (response.discoveryFailed) { return '无法确认集群路由或访问权限，请刷新集群列表'; }
         if (response.status === 403) {
-            return '当前账号没有访问此集群的权限';
+            return '当前账号没有此集群或这项操作的权限';
         }
         var data = response.data;
         if (data) {
@@ -332,6 +339,11 @@ dashboard.factory('Api', ['$http', '$window', '$injector', '$q', '$rootScope', f
 
     return {
         request: request,
+        account: consoleUser,
+        role: function(product) {
+            if (!consoleUser) return 'admin';
+            return Object.hasOwn(consoleUser.grants,product) ? consoleUser.grants[product] : consoleUser.grants['*'];
+        },
         list: list,
         overview: function (product) {
             return request('GET', product, '/topom');

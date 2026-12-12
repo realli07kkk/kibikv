@@ -9,9 +9,9 @@ dashboard.component('appShell', {
                     <span class="brand-copy"><strong>Codis</strong><small>CONSOLE</small></span>
                 </button>
                 <nav class="top-navigation" aria-label="主要业务模块">
-                    <button type="button" ng-repeat="item in $ctrl.topNavigation" aria-label="{{item.label}}"
+                    <button type="button" ng-repeat="item in $ctrl.topNavigation" ng-if="$ctrl.topVisible(item)" aria-label="{{item.label}}"
                         ng-class="{active: $ctrl.isTopActive(item)}"
-                        ng-click="$ctrl.go(item.page)" ng-disabled="!$ctrl.route.product">
+                        ng-click="$ctrl.openTop(item)" ng-disabled="!$ctrl.route.product">
                         <ui-icon name="{{item.icon}}" size="17"></ui-icon>
                         <span>{{item.label}}</span>
                     </button>
@@ -29,12 +29,14 @@ dashboard.component('appShell', {
                         <button class="user-menu-trigger" type="button" ng-click="$ctrl.userMenuOpen = !$ctrl.userMenuOpen"
                             aria-label="用户菜单" aria-haspopup="menu" ng-attr-aria-expanded="{{$ctrl.userMenuOpen}}">
                             <span class="avatar" aria-hidden="true">CO</span>
-                            <span class="user-name">Codis Operator</span>
+                            <span class="user-name">{{$ctrl.account.name || 'Codis Operator'}}</span>
                             <ui-icon name="chevron-down" size="14"></ui-icon>
                         </button>
                         <div class="user-popover" ng-if="$ctrl.userMenuOpen" role="menu">
-                            <div class="user-popover-heading"><strong>Codis Operator</strong><span>集群运维管理员</span></div>
+                            <div class="user-popover-heading"><strong>{{$ctrl.account.name || 'Codis Operator'}}</strong><span>{{$ctrl.account ? $ctrl.roles[$ctrl.role()] : '集群运维管理员'}}</span></div>
                             <div class="user-popover-row"><span>运行模式</span><b>{{$ctrl.mock ? '本地 Mock' : 'Dashboard API'}}</b></div>
+                            <button type="button" role="menuitem" ng-if="$ctrl.globalAdmin" ng-click="$ctrl.usersOpen=true; $ctrl.userMenuOpen=false">管理账号与授权</button>
+                            <button type="button" role="menuitem" ng-if="$ctrl.account" ng-click="$ctrl.logout()">退出登录</button>
                             <button type="button" role="menuitem" ng-click="$ctrl.toggleSidebar(); $ctrl.userMenuOpen = false">
                                 <ui-icon name="panel" size="16"></ui-icon>{{$ctrl.collapsed ? '展开' : '折叠'}}侧栏
                             </button>
@@ -58,7 +60,7 @@ dashboard.component('appShell', {
                 <nav class="sidebar-navigation">
                     <section ng-repeat="section in $ctrl.menu" class="menu-section">
                         <h2>{{section.label}}</h2>
-                        <button type="button" ng-repeat="item in section.items" ng-click="$ctrl.go(item.page)"
+                        <button type="button" ng-repeat="item in section.items" ng-if="$ctrl.permits(item.page)" ng-click="$ctrl.go(item.page)"
                             ng-class="{active: $ctrl.isActive(item)}" ng-disabled="!$ctrl.route.product"
                             aria-label="{{item.label}}" title="{{item.label}}" ng-attr-aria-current="{{$ctrl.isActive(item) ? 'page' : undefined}}">
                             <ui-icon name="{{item.icon}}" size="18"></ui-icon>
@@ -92,7 +94,8 @@ dashboard.component('appShell', {
                 <empty-state ng-if="!$ctrl.loadingProducts && $ctrl.products.length && $ctrl.invalidProduct" icon="alert" title="集群不存在或已移除"
                     description="当前链接中的集群不在可用列表中，请重新选择集群。" action-label="刷新集群列表" on-action="$ctrl.loadProducts()"></empty-state>
 
-                <div class="page-container" ng-if="$ctrl.products.length && $ctrl.route.product && !$ctrl.productsError && !$ctrl.invalidProduct && !$ctrl.loadingProducts" ng-switch="$ctrl.route.page">
+                <empty-state ng-if="$ctrl.account && $ctrl.route.product && !$ctrl.invalidProduct && !$ctrl.permits($ctrl.route.page)" icon="lock" title="当前账号无页面权限" description="请切换产品或联系管理员核对授权。" action-label="回到总览" on-action="$ctrl.goHome()"></empty-state>
+                <div class="page-container" ng-if="$ctrl.permits($ctrl.route.page) && $ctrl.products.length && $ctrl.route.product && !$ctrl.productsError && !$ctrl.invalidProduct && !$ctrl.loadingProducts" ng-switch="$ctrl.route.page">
                     <overview-page ng-switch-when="overview" product="$ctrl.route.product"></overview-page>
                     <proxies-page ng-switch-when="proxies" product="$ctrl.route.product"></proxies-page>
                     <groups-page ng-switch-when="groups" product="$ctrl.route.product"></groups-page>
@@ -109,6 +112,10 @@ dashboard.component('appShell', {
                 </div>
             </main>
 
+            <resource-drawer ng-if="$ctrl.globalAdmin" open="$ctrl.usersOpen" title="'管理账号与授权'" subtitle="'Codis Console · 全局管理'"
+                show-submit="false" width="800" on-close="$ctrl.usersOpen=false">
+                <console-accounts ng-if="$ctrl.usersOpen" products="$ctrl.products"></console-accounts>
+            </resource-drawer>
             <resource-drawer open="$ctrl.helpOpen" title="'控制台使用指南'" subtitle="'Codis Console · 运维工作台'"
                 show-submit="false" width="640" on-close="$ctrl.helpOpen = false">
                 <div class="help-content">
@@ -125,6 +132,23 @@ dashboard.component('appShell', {
         function (Api, Router, ClusterStore, Preferences, $rootScope, $scope, visibleTimeout) {
             var ctrl = this;
             ctrl.mock = Api.isMock();
+            ctrl.account = Api.account;
+            ctrl.globalAdmin = !!Api.account && Api.role('*')==='admin';
+            ctrl.roles = {admin:'管理员',operator:'运维人员',reader:'只读人员',auditor:'审计人员',dba:'DBA'};
+            ctrl.role = () => Api.role(ctrl.route.product);
+            ctrl.permits = page => {
+                if (!ctrl.account || !ctrl.route?.product) return true;
+                const role=ctrl.role();
+                const name=Router.basePage(page);
+                if (role==='admin') return true;
+                if (role==='auditor') return ['overview','security'].includes(name);
+                if (name==='security') return role==='operator';
+                if (['analysis','migration','recovery'].includes(name)) return role==='dba';
+                return !!role;
+            };
+            ctrl.topVisible = item => item.match.some(ctrl.permits);
+            ctrl.openTop = item => ctrl.go(item.match.find(ctrl.permits));
+            ctrl.logout = () => Api.request('POST','','/console/logout',{}).then(()=>location.replace('/'),()=>location.reload());
             ctrl.collapsed = Preferences.get('sidebar.collapsed', false);
             ctrl.products = [];
             ctrl.route = Router.parse();

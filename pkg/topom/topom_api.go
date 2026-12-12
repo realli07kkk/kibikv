@@ -144,6 +144,7 @@ func newApiServer(t *Topom) http.Handler {
 
 	return httpx.Chain(r,
 		httpx.Recovery(),
+		t.consoleAuth,
 		httpx.AuditLog(t, t.XAuth),
 		t.audit.Middleware(t.auditState),
 		httpx.Gzip(),
