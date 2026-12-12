@@ -320,7 +320,10 @@ func TestQPSLimiterSessionStress(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for !stop.Load() {
+			// 调额可能在 worker 第一次获得调度前就结束。每个会话至少执行
+			// 一轮等量请求，并在收到停止信号后再验证一次最终启用的限额。
+			for n := 0; ; n++ {
+				last := n >= 499 && stop.Load()
 				r := &Request{
 					Multi:    redisMultiBulk("SELECT", "0"),
 					Batch:    &sync.WaitGroup{},
@@ -332,6 +335,9 @@ func TestQPSLimiterSessionStress(t *testing.T) {
 				}
 				if r.Resp == nil {
 					t.Error("session produced no response")
+					return
+				}
+				if last {
 					return
 				}
 			}
@@ -346,8 +352,8 @@ func TestQPSLimiterSessionStress(t *testing.T) {
 	stop.Store(true)
 	wg.Wait()
 
-	if stats := router.qpsLimiter.Stats(); stats.Accepted == 0 {
-		t.Fatalf("no request was accepted: %+v", stats)
+	if stats := router.qpsLimiter.Stats(); stats.Accepted < 8 {
+		t.Fatalf("fewer than eight requests accepted: %+v", stats)
 	}
 }
 
