@@ -12,8 +12,9 @@ Codis Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查�
 | --- | --- |
 | `CLIENT INFO` | 返回当前 session 的一行信息，包括实际的 `db`。镜像握手用它验证目标 DB |
 | `CLIENT LIST` | 返回全部活动 session，按 `id` 升序 |
-| `CLIENT LIST TYPE normal` | 等价于 `CLIENT LIST` |
-| `CLIENT LIST TYPE master` / `replica` / `pubsub` | 没有匹配的 session，沿用 RESP2 null bulk（`$-1`） |
+| `CLIENT LIST TYPE normal` | 仅列出没有活动订阅的会话 |
+| `CLIENT LIST TYPE pubsub` | 仅列出[活动订阅会话](proxy_stateful_zh.md#发布订阅) |
+| `CLIENT LIST TYPE master` / `replica` | 没有匹配的 session，沿用 RESP2 null bulk（`$-1`） |
 | `CLIENT LIST TYPE <unknown>` | `ERR Unknown client type '<type>'` |
 | `CLIENT LIST ID <id> [id ...]` | 只返回 id 命中的 session，不存在的 id 被忽略；非数字返回 `ERR Invalid client ID` |
 | 其他参数组合 | `ERR syntax error` |
@@ -33,13 +34,14 @@ Codis Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查�
 | `name` | 当前客户端设置的名称 | 初始为空 |
 | `lib-name` / `lib-ver` | 客户端上报信息 | 仅设置后输出，不可作为可信身份 |
 | `age` / `idle` | session 创建时间、最近一次命令时间 | 单位为秒 |
-| `flags` | 恒为 `N` | 不区分 `P` / `S` / `M` 等角色 |
+| `flags` | 普通会话 `N`，有活动订阅时 `P` | 不标记后端主从角色 |
 | `db` | session 当前 db | 受 ACL DB 绑定影响 |
 | `cmd` | 最近一次命令名 | 尚未执行过命令时为 `NULL` |
 | `user` | ACL 用户名；无 ACL 身份且已授权时为 `default` | 尚未通过认证的 session 输出空字符串 |
-| `events` | 恒为 `r` | 不支持 pub/sub，不存在 `rw` 组合 |
+| `events` | 恒为 `r` | 不根据客户端瞬时写缓冲修改 |
 | `resp` | 恒为 `2` | proxy 只有 RESP2 encoder |
-| `sub` `psub` `ssub` `multi` `qbuf` `qbuf-free` `obl` `oll` `omem` `redir` | 固定占位值 `0` 或 `-1` | 没有真实状态来源 |
+| `sub` `psub` `ssub` | 普通、模式和分片频道订阅数 | 同一模式在多个主库注册仅计一次 |
+| `multi` `qbuf` `qbuf-free` `obl` `oll` `omem` `redir` | 固定占位值 `0` 或 `-1` | 没有真实状态来源 |
 
 不输出 `tot-net-in` / `tot-net-out`、`io-thread` 等 Redis 8.x 字段：proxy 没有对应真实数据，宁缺不伪造。
 

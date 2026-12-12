@@ -112,7 +112,7 @@ dashboard.component('sessionsPanel', {
         const ctrl = this;
         let epoch = 0;
         let timer;
-        ctrl.purposes = {authorization: '权限校验', cross_slot: '跨槽查询', blocking: '阻塞命令'};
+        ctrl.purposes = {authorization: '权限校验', cross_slot: '跨槽查询', blocking: '阻塞命令', pubsub: '频道订阅', pubsub_query: '频道查询'};
         ctrl.states = {connecting: '建立中', ready: '已连接', waiting: '阻塞等待'};
         ctrl.size = 40;
         ctrl.bytes = Format.bytes;

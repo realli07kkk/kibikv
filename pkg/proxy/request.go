@@ -74,6 +74,7 @@ type Request struct {
 
 	// 无参 SLOTSMAPPING 持有选定的不可变快照，直到该次回复写完。
 	slotsMapping *slotsMappingCacheEntry
+	push         *pushFrame
 
 	Coalesce func() error
 
@@ -112,6 +113,13 @@ type Request struct {
 	// Requests that are not pooled (MGET/MSET/DEL subrequests, tests,
 	// internal backend requests).
 	alloc *requestAlloc
+}
+
+func (r *Request) encodedReply(resp *redis.Resp) []byte {
+	if r.push != nil && r.Resp == resp {
+		return r.push.data
+	}
+	return r.slotsMappingCachedRaw(resp)
 }
 
 func (r *Request) slotsMappingCachedRaw(resp *redis.Resp) []byte {

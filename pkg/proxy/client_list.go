@@ -154,6 +154,7 @@ type clientListEntry struct {
 	LAddr  string
 	Age    int64
 	Idle   int64
+	Counts subscriptionCounts
 	Flags  string
 	DB     int32
 	Events string
@@ -204,6 +205,10 @@ func (s *Session) clientListEntry(now time.Time) clientListEntry {
 		Events:      "r",
 		Cmd:         cmd,
 		User:        user,
+	}
+	if counts := s.subCounts.Load(); counts != nil {
+		entry.Flags = "P"
+		entry.Counts = *counts
 	}
 	if s.Conn != nil {
 		s.clientAddr.once.Do(func() {
@@ -265,9 +270,16 @@ func (r *clientSessionRegistry) parseClientListEntries(req *Request) ([]*Session
 		return r.snapshot(), true
 	case len(req.Multi) == 4 && strings.EqualFold(string(req.Multi[2].Value), "TYPE"):
 		switch typ := strings.ToLower(string(req.Multi[3].Value)); typ {
-		case "normal":
-			return r.snapshot(), true
-		case "master", "replica", "pubsub":
+		case "normal", "pubsub":
+			all := r.snapshot()
+			matched := all[:0]
+			for _, s := range all {
+				if (s.subCounts.Load() != nil) == (typ == "pubsub") {
+					matched = append(matched, s)
+				}
+			}
+			return matched, true
+		case "master", "replica":
 			return nil, true
 		default:
 			req.Resp = redis.NewErrorf("ERR Unknown client type '%s'", string(req.Multi[3].Value))
@@ -332,7 +344,11 @@ func appendClientListEntry(b []byte, e clientListEntry) []byte {
 	b = append(b, e.Flags...)
 	b = append(b, " db="...)
 	b = strconv.AppendInt(b, int64(e.DB), 10)
-	b = append(b, " sub=0 psub=0 ssub=0 multi=-1 qbuf=0 qbuf-free=0 obl=0 oll=0 omem=0 events="...)
+	for i, label := range [...]string{" sub=", " psub=", " ssub="} {
+		b = append(b, label...)
+		b = strconv.AppendInt(b, int64(e.Counts[i]), 10)
+	}
+	b = append(b, " multi=-1 qbuf=0 qbuf-free=0 obl=0 oll=0 omem=0 events="...)
 	b = append(b, e.Events...)
 	b = append(b, " cmd="...)
 	b = append(b, e.Cmd...)

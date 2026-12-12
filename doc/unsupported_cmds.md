@@ -24,13 +24,7 @@ Codis Proxy returns a Redis error for rejected commands. With the default
 |   Lists          | BLPOP, BRPOP, BRPOPLPUSH, BLMOVE, BLMPOP (unless blocking_commands_enabled) |
 |   Sorted sets    | BZPOPMIN, BZPOPMAX, BZMPOP (unless blocking_commands_enabled) |
 |                  |                  |
-|   Pub/Sub        | PSUBSCRIBE       |
-|                  | PUBLISH          |
-|                  | PUNSUBSCRIBE     |
-|                  | SUBSCRIBE        |
-|                  | SSUBSCRIBE       |
-|                  | SUNSUBSCRIBE     |
-|                  | UNSUBSCRIBE      |
+|   Pub/Sub        | PUBLISH, SPUBLISH, (P/S)SUBSCRIBE and (P/S)UNSUBSCRIBE unless [pubsub_enabled](proxy_stateful_zh.md#发布订阅) |
 |                  |                  |
 |   Transactions   | DISCARD          |
 |                  | EXEC             |
@@ -170,7 +164,7 @@ and `PHPATHSCAN` stay on the primary like `HSCAN` / `SSCAN` / `ZSCAN`; the other
 read commands may go to a replica. Path Hash payloads use the Valkey syntax
 `PHSET key path FIELDS n field value ...`.
 
-Proxy also rejects `WAITAOF`, `FCALL`, `FCALL_RO`, `SPUBLISH`, `REPLICAOF`, `FAILOVER`, `SWAPDB`,
+Proxy also rejects `WAITAOF`, `FCALL`, `FCALL_RO`, `REPLICAOF`, `FAILOVER`, `SWAPDB`,
 `FUNCTION`, `MODULE`, other `SENTINEL` operations, `COMMANDLOG`, `HOTKEYS` and internal async
 migration DUMP, AUTH2 and SELECT operations. Shared backend connections cannot
 safely block or carry per-client replication barriers. `MSETEX` stays disabled.

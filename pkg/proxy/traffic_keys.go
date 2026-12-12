@@ -31,6 +31,8 @@ func (r *Request) keysForPolicy() requestKeys {
 		return requestKeys{}
 	}
 	switch r.OpStr {
+	case "PUBLISH", "SPUBLISH", "SUBSCRIBE", "UNSUBSCRIBE", "PSUBSCRIBE", "PUNSUBSCRIBE", "SSUBSCRIBE", "SUNSUBSCRIBE":
+		return requestKeys{}
 	case "AUTH", "QUIT", "SELECT", "PING", "INFO", "ECHO", "CLIENT", "CLUSTER", "READONLY", "READWRITE", "SENTINEL", "ACL", "COMMAND", "PUBSUB", "ROLE",
 		"SCRIPT", "TIME", "RANDOMKEY", "DBSIZE", "SCAN", "SLOTSINFO", "SLOTSSCAN", "SLOTSMAPPING", "SLOTSHASHKEY", "SLOTSRESTORE", "PFSELFTEST", "PFDEBUG":
 		return requestKeys{}

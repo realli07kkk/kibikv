@@ -10,6 +10,8 @@ func CommandRouting(command string) string {
 		return "same_tag"
 	case "RENAME", "RENAMENX", "MSETNX", "BITOP", "RESTORE":
 		return "restricted"
+	case "PUBLISH", "SPUBLISH", "SUBSCRIBE", "UNSUBSCRIBE", "PSUBSCRIBE", "PUNSUBSCRIBE", "SSUBSCRIBE", "SUNSUBSCRIBE":
+		return "restricted"
 	case "SCRIPT", "SENTINEL", "READONLY", "READWRITE", "OBJECT", "TIME", "RANDOMKEY", "DBSIZE", "SCAN", "ACL", "CLIENT", "CLUSTER", "MEMORY", "INFO", "PING", "SLOTSINFO", "SLOTSSCAN", "SLOTSRESTORE", "SLOTSHASHKEY", "SLOTSMAPPING", "SORT", "GEORADIUS", "GEORADIUSBYMEMBER", "COMMAND", "ROLE", "PUBSUB", "PFDEBUG", "PFSELFTEST":
 		return "restricted"
 	case "SELECT", "AUTH", "QUIT", "ECHO":

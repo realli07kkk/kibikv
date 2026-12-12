@@ -60,6 +60,9 @@ client_extensions_enabled = false
 client_kill_enabled = false
 session_admin_kill_enabled = false
 
+# 开启频道发布、跨分片订阅与全局 PUBSUB 查询。普通和分片频道独立。
+pubsub_enabled = false
+
 # 仅允许同一迁移单元的 List、ZSet 和 Stream 阻塞命令，独占一条主库连接。
 blocking_commands_enabled = false
 
@@ -411,6 +414,8 @@ type Config struct {
 	CrossSlotConcurrency  int               `toml:"cross_slot_concurrency" json:"cross_slot_concurrency"`
 
 	BlockingCommandsEnabled bool `toml:"blocking_commands_enabled" json:"blocking_commands_enabled"`
+
+	PubSubEnabled bool `toml:"pubsub_enabled" json:"pubsub_enabled"`
 
 	SessionAuthBruteforceAdmin        bool              `toml:"session_auth_bruteforce_admin" json:"session_auth_bruteforce_admin"`
 	SessionAuthBruteforceEnabled      bool              `toml:"session_auth_bruteforce_enabled" json:"session_auth_bruteforce_enabled"`

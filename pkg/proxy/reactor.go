@@ -693,6 +693,9 @@ func (rt *reactor) addClient(nc net.Conn) {
 	sess.replyDecoder = redis.NewFrameDecoder(8192)
 	incrSessions()
 	c := newReactorClient(rt, sess, rc)
+	if rt.config.PubSubEnabled {
+		sess.feed = rt.reactorFeed(c)
+	}
 	sess.reactorClose = func() { rt.postCall(func() { rt.closeClient(c, errSessionClosed) }) }
 	if err := clientSessions.register(sess, sess.maxClients()); err != nil {
 		rt.rejectClient(c, redis.NewErrorf("%s", clientRejectMessage(err)), err)
@@ -747,6 +750,9 @@ func (rt *reactor) closeClient(c *reactorClient, err error) {
 		return
 	}
 	c.session.broken.Set(true)
+	if c.session.feed != nil {
+		c.session.feed.close()
+	}
 	c.session.releaseDedicated()
 	if c.slowInFlight {
 		// A slow-path worker owns this session right now; tearing it down here
@@ -839,7 +845,7 @@ func (rt *reactor) sweep() {
 			rt.closeClient(c, errReactorSlowClient)
 			continue
 		}
-		if recvTimeout > 0 && rt.now.Sub(c.lastRead) >= recvTimeout && !c.waiting {
+		if recvTimeout > 0 && rt.now.Sub(c.lastRead) >= recvTimeout && !c.waiting && c.session.subCounts.Load() == nil {
 			rt.closeClient(c, errReactorIdleClient)
 			continue
 		}

@@ -41,6 +41,9 @@ type Session struct {
 	params          *runtimeParameters
 	peerIP          netip.Addr
 	clientNames     atomic.Pointer[clientNames]
+	subscriptions   *subscriptions // 只由有序读循环持有
+	subCounts       atomic.Pointer[subscriptionCounts]
+	feed            *pushFeed
 	disconnecting   atomic.Bool
 	reactorStopping *atomic.Bool
 	reactorClose    func()
@@ -162,6 +165,9 @@ func (s *Session) CloseReaderWithError(err error) error {
 			log.Infof("session [%p] closed: %s, quit", s, s)
 		}
 	})
+	if s.feed != nil {
+		s.feed.close()
+	}
 	s.releaseDedicated()
 	return s.Conn.CloseReader()
 }
@@ -257,6 +263,9 @@ func (s *Session) Start(d *Router) {
 
 		d.sessions.admissions.accepted(s.Conn.RemoteAddr(), s.CreateUnix)
 		tasks := NewRequestChanBuffer(1024)
+		if s.config.PubSubEnabled {
+			s.feed = &pushFeed{tasks: tasks}
+		}
 
 		// Both halves are about to start. Mark them before the goroutines exist
 		// so a side that exits early and closes the connection never frees a
@@ -400,7 +409,7 @@ func (s *Session) loopReader(tasks *RequestChan, d *Router) (err error) {
 			// A local reply: the scanned frame was never handed to a backend.
 			r.releaseRawReq()
 			r.rawRequest = false
-			if !tasks.PushBackTracked(r) {
+			if !s.enqueueTask(tasks, r) {
 				s.abandonRequest(r)
 				return err
 			}
@@ -425,13 +434,19 @@ func (r *Request) localReplyBytes() int {
 	if r.mirrorRouted {
 		return 0
 	}
+	if r.push != nil {
+		if r.push.unsolicited {
+			return 0
+		}
+		return len(r.push.data)
+	}
 	if r.slotsMapping != nil {
 		return len(r.slotsMapping.rawBytes)
 	}
 	switch r.OpStr {
 	case "BLMOVE", "BLMPOP", "BLPOP", "BRPOP", "BRPOPLPUSH", "BZMPOP", "BZPOPMAX", "BZPOPMIN", "XREAD", "XREADGROUP":
 		return int(mirrorRespSize(r.Resp))
-	case "ZINTER", "ZUNION", "ZDIFF", "ZINTERCARD", "LCS", "TOUCH", "SINTER", "SUNION", "SDIFF", "SINTERCARD", "SCRIPT", "SCAN", "INFO", "OBJECT", "TIME", "MEMORY", "RANDOMKEY":
+	case "PUBSUB", "ZINTER", "ZUNION", "ZDIFF", "ZINTERCARD", "LCS", "TOUCH", "SINTER", "SUNION", "SDIFF", "SINTERCARD", "SCRIPT", "SCAN", "INFO", "OBJECT", "TIME", "MEMORY", "RANDOMKEY":
 		return int(mirrorRespSize(r.Resp))
 	case "CLUSTER", "SENTINEL":
 		if r.Resp != nil && r.Resp.IsArray() {
@@ -449,12 +464,12 @@ func (r *Request) localReplyBytes() int {
 func (s *Session) enqueueResponse(tasks *RequestChan, r *Request) bool {
 	n := r.localReplyBytes()
 	if n == 0 {
-		return tasks.PushBackTracked(r)
+		return s.enqueueTask(tasks, r)
 	}
 	b := &s.localReplies
 	b.Lock()
 	defer b.Unlock()
-	if s.broken.IsTrue() || !tasks.PushBackTracked(r) {
+	if s.broken.IsTrue() || !s.enqueueTask(tasks, r) {
 		return false
 	}
 	// 先入队再暂停，保证超过高水位的单条回复也能由 writer 消费。
@@ -504,8 +519,20 @@ func (s *Session) loopWriter(tasks *RequestChan, d *Router) (err error) {
 		for i := 0; i < n; i++ {
 			r := buf[i]
 			buf[i] = nil
-			e := s.writeResponse(r, d, p, tasks, i == n-1, breakOnFailure)
-			s.flow.finished.Add(1)
+			var e error
+			if r.push != nil && r.push.unsolicited {
+				e = p.WriteRaw(r.push.data)
+				if e == nil {
+					e = p.Flush(i == n-1 && tasks.IsEmpty())
+				}
+				s.feed.sent(len(r.push.data))
+			} else {
+				e = s.writeResponse(r, d, p, tasks, i == n-1, breakOnFailure)
+				if e == nil && r.push != nil && r.push.resume {
+					s.feed.resume()
+				}
+				s.flow.finished.Add(1)
+			}
 			if r.latency != nil || len(pending.traces) > 0 {
 				pending.push(r.latency, 0)
 				if e != nil || !p.Buffered() {
@@ -591,17 +618,18 @@ func (s *Session) writeResponse(r *Request, d *Router, p *redis.FlushEncoder, ta
 	}
 	r.latency.readyResponse(r, resp.Type, resp, nil)
 	r.traffic.finish(r, resp.Type, resp, nil)
-	r.paceOutput(resp, 0)
+	if r.push != nil {
+		r.paceOutput(nil, int64(len(r.push.data)))
+	} else {
+		r.paceOutput(resp, 0)
+	}
 	// 主端结果已完成合并。镜像提交不依赖客户端 socket 可写或本批次 flush。
 	if d != nil {
 		d.mirrorResponded(r, resp)
 	}
 	fflush := isLast && tasks.IsEmpty()
-	if raw := r.slotsMappingCachedRaw(resp); raw != nil {
-		// The no-argument SLOTSMAPPING reply already has its complete
-		// pre-encoded RESP2 bytes. Flush anything buffered for this client
-		// first so wire order is preserved, then write the bytes without
-		// walking the 4000+ node RESP tree.
+	if raw := r.encodedReply(resp); raw != nil {
+		// SLOTSMAPPING 快照和多条订阅确认已经编码。先刷出前序回复，保持顺序。
 		if err := p.Flush(true); err != nil {
 			return s.incrOpFails(r, err)
 		}
@@ -758,6 +786,10 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 	r.SessionID = s.Id
 	s.setLastOpStr(opstr)
 
+	if s.subscriptions != nil && !subscriptionControl(opstr) && opstr != "PING" && opstr != "QUIT" {
+		r.Resp = redis.NewErrorf("ERR only subscription commands, PING and QUIT are allowed in subscribed mode")
+		return nil
+	}
 	if opstr == "CLUSTER" && d.clusterNodesDisabled() {
 		return fmt.Errorf("command '%s' is not allowed", opstr)
 	}
@@ -843,7 +875,24 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 		}
 		return s.handleSelect(r)
 	case "PING":
+		if s.subscriptions != nil {
+			if err := d.aclDryRunLocal(r); err != nil || r.Resp != nil {
+				return err
+			}
+			r.Resp = subscriberPong(r.Multi)
+			return nil
+		}
 		return s.handleRequestPing(r, d)
+	case "SUBSCRIBE", "UNSUBSCRIBE", "PSUBSCRIBE", "PUNSUBSCRIBE", "SSUBSCRIBE", "SUNSUBSCRIBE":
+		return s.subscribe(d, r)
+	case "PUBLISH", "SPUBLISH":
+		return d.publish(r)
+	case "PUBSUB":
+		if !d.config.PubSubEnabled {
+			return d.dispatch(r)
+		}
+		r.Resp = d.queryPubSub(r)
+		return nil
 	case "INFO":
 		return s.handleRequestInfo(r, d)
 	case "CLIENT":
@@ -957,7 +1006,7 @@ var rawExcludedOps = map[string]struct{}{
 // (lookup, backfill and invalidation) and the command mirror. Both keep the
 // exact old behavior instead of being partially reimplemented here.
 func (s *Session) rawFrameInfo(d *Router, frame redis.ScannedFrame) (string, OpFlag, bool) {
-	if d == nil || s.config == nil || !s.useRaw() {
+	if d == nil || s.config == nil || !s.useRaw() || s.subscriptions != nil {
 		return "", 0, false
 	}
 	if !frame.Canonical || len(frame.Op) == 0 {

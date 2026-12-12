@@ -151,12 +151,9 @@ func init() {
 		{"PING", 0},
 		{"POST", FlagNotAllow},
 		{"PSETEX", FlagWrite},
-		{"PSUBSCRIBE", FlagNotAllow},
 		{"PSYNC", FlagNotAllow},
 		{"PTTL", 0},
-		{"PUBLISH", FlagNotAllow},
 		{"PUBSUB", 0},
-		{"PUNSUBSCRIBE", FlagNotAllow},
 		{"QUIT", 0},
 		{"RANDOMKEY", FlagNotAllow | FlagMasterOnly},
 		{"READONLY", FlagNotAllow},
@@ -213,17 +210,13 @@ func init() {
 		{"SPOP", FlagWrite},
 		{"SRANDMEMBER", 0},
 		{"SREM", FlagWrite},
-		{"SSUBSCRIBE", FlagNotAllow},
-		{"SUNSUBSCRIBE", FlagNotAllow},
 		{"SSCAN", FlagMasterOnly},
 		{"STRLEN", 0},
-		{"SUBSCRIBE", FlagNotAllow},
 		{"SUBSTR", 0},
 		{"SYNC", FlagNotAllow},
 		{"TIME", FlagNotAllow},
 		{"TTL", 0},
 		{"TYPE", 0},
-		{"UNSUBSCRIBE", FlagNotAllow},
 		{"UNWATCH", FlagNotAllow},
 		{"WAIT", FlagNotAllow},
 		{"WATCH", FlagNotAllow},
@@ -252,6 +245,7 @@ func init() {
 	registerStreamCommandOps(opTable)
 	registerValkeyCommandOps(opTable)
 	registerKeyRoutes(opTable)
+	registerPubSub(opTable)
 	// Freeze the mirror's per-command tables once opTable is complete: the
 	// FlagMirrorDeny bits and the fixed stats-counter slots.
 	initMirrorOpTables()

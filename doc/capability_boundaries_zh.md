@@ -82,6 +82,7 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | --- | --- | --- |
 | 普通 Redis 命令 | 常用命令按 key 所在 slot 路由，普通客户端无需改造 | 不保证支持所有 Redis 命令，边界以 [unsupported_cmds.md](unsupported_cmds.md) 和 proxy 命令处理逻辑为准 |
 | 现代命令 | Hash 字段 TTL、GETDEL、DELEX、UNLINK、同 tag 集合与有序集合运算等，支持[离线预检](proxy_protocol_extensions_zh.md#命令预检与键定位) | 默认数量型多键及 STORE 的所有键含目标必须属于同一迁移单元。MSETEX 仍拒绝 |
+| [发布订阅](proxy_stateful_zh.md#发布订阅) | 可选普通、模式与分片频道订阅、发布、各主库 PUBSUB 查询 | 不按 DB 隔离，不持久化或补发。拓扑变化后需重订，频道权限由后端实际账号决定 |
 | [阻塞命令](proxy_stateful_zh.md#阻塞命令) | 可选同迁移单元的 List、ZSet、Stream 阻塞操作，独占主库连接 | 默认关闭。迁槽或切主会撤销等待，结果不确定时不重放 |
 | [独享连接](proxy_stateful_zh.md) | 进程、账号及后端三级配额，空闲回收、会话诊断及路由和 ACL 变化撤销 | 不复用带状态的套接字，不提供跨进程全局配额，断连后不重放已发操作 |
 | 跨槽运算 | 可独立开启分组 TOUCH、集合及有序集合交并差和交集基数、短字符串 LCS。均设有[资源限制](proxy_protocol_extensions_zh.md#跨槽只读运算与-touch) | 只用稳定主库，无跨槽快照。拒绝跨槽 STORE 和 SMOVE，TOUCH 失败可能已部分影响访问时间 |

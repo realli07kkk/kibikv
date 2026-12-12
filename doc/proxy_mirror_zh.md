@@ -44,7 +44,7 @@ mirror_ping_period = "5s"           # 空闲 PING 保活，0 关闭
 
 - `write`（默认）：只镜像 `!OpFlag.IsReadOnly()`，覆盖已知写命令与未知命令（`FlagMayWrite`）。
 - `all`：镜像全部已路由命令。
-- 两种模式都叠加显式 denylist：`QUIT` `AUTH` `ACL` `SELECT` `RESET` `SSUBSCRIBE` `SUNSUBSCRIBE` `CLIENT` `CLUSTER` `PING` `INFO` `ECHO` `COMMAND` `ROLE` `PUBSUB` `SLOTSMAPPING` `SLOTSINFO` `SLOTSSCAN` `SLOTSHASHKEY` `SLOTSRESTORE` `PFDEBUG` `PFSELFTEST` `BLPOP` `BRPOP` `BRPOPLPUSH` `BLMOVE` `BLMPOP` `BZPOPMIN` `BZPOPMAX` `BZMPOP` `WAIT` `WAITAOF`。
+- 两种模式都叠加显式 denylist：`QUIT` `AUTH` `ACL` `SELECT` `RESET` `PUBLISH` `SPUBLISH` `SUBSCRIBE` `UNSUBSCRIBE` `PSUBSCRIBE` `PUNSUBSCRIBE` `SSUBSCRIBE` `SUNSUBSCRIBE` `CLIENT` `CLUSTER` `PING` `INFO` `ECHO` `COMMAND` `ROLE` `PUBSUB` `SLOTSMAPPING` `SLOTSINFO` `SLOTSSCAN` `SLOTSHASHKEY` `SLOTSRESTORE` `PFDEBUG` `PFSELFTEST` `BLPOP` `BRPOP` `BRPOPLPUSH` `BLMOVE` `BLMPOP` `BZPOPMIN` `BZPOPMAX` `BZMPOP` `WAIT` `WAITAOF`。
 - **本地拒绝或本地应答的命令绝不镜像**：错参（`MSET k1`、0 参 `DEL`）、未就绪 slot、`SELECT`、`SLOTSMAPPING`、hot key cache 命中的 `GET`/`MGET`。
 - 即使启用[独享阻塞命令](proxy_stateful_zh.md#阻塞命令)，也不镜像带 `BLOCK` 的 Stream 读。
 - 多 key 命令（`MSET`/`DEL`/`MGET`/`EXISTS`）按**原始 argv 镜像一次**，不按 slot 拆片。

@@ -185,7 +185,7 @@ func (rt *reactor) execute(c *reactorClient, r *Request, idx int, opstr string, 
 		rt.completeLocal(c, r, idx)
 		return
 	}
-	if rt.nativeEligible(r, opstr, hkey) {
+	if c.session.subscriptions == nil && rt.nativeEligible(r, opstr, hkey) {
 		queued, err := rt.execNative(c, r, idx, opstr, flag, hkey)
 		switch {
 		case err == errReactorSlowPath:
@@ -392,6 +392,9 @@ func (rt *reactor) flushReady(c *reactorClient) {
 		*s = pendingSlot{}
 		c.head++
 		c.count--
+		if r != nil && r.push != nil && r.push.resume {
+			c.session.feed.resume()
+		}
 		c.session.flow.finished.Add(1)
 		if r != nil {
 			if r.latency != nil {
