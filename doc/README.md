@@ -1,11 +1,12 @@
-# Codis 文档索引
+# KibiKV 文档索引
 
-Codis 是基于代理的高性能 Redis 集群方案。本目录是项目的全部文档，按主题分组如下。
+KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文首页](../README_zh.md)和 [English README](../README.md)。
 
 用法：按任务在下面找主题，打开对应文档，再沿文档内的链接到达相关文档或代码锚点。不要在仓库里模糊搜索关键字来定位文档。新增或移动文档时，同步更新本索引或对应子索引。
 
 ## 入门与使用
 
+- [kibikv_rename_migration_zh.md](kibikv_rename_migration_zh.md) Codis 与 KibiKV 的关系、组件和变量对照、兼容契约、同代升级检查和回滚流程。
 - [tutorial_zh.md](tutorial_zh.md) / [tutorial_en.md](tutorial_en.md)：主线构建、etcd 3.7 前置准备与连接文件、四条启动命令、两 group 建群、拓扑锁与人工恢复、Proxy 在线注册与 CLUSTER NODES、HA；中文教程附 Codis 2.x 元数据迁移历史说明（仅旧线）
 - [FAQ_zh.md](FAQ_zh.md) / [FAQ_en.md](FAQ_en.md)：常见问题
 - [unsupported_cmds.md](unsupported_cmds.md)：Proxy 不支持与半支持的命令清单
@@ -28,6 +29,8 @@ Codis 是基于代理的高性能 Redis 集群方案。本目录是项目的全�
 - [rdb_analysis_zh.md](rdb_analysis_zh.md)：Dashboard RDB 分析（本地/远程拉取、跨组报告与历史对比、RDB 解析器 fork）
 
 ## 历史背景
+
+- 旧 Codis 控制台的[添加 Group](pictures/history/addgroup.jpg)和[槽均衡](pictures/history/rebalance_slots.jpg)截图仅作历史归档。当前界面见[控制台实拍](../cmd/fe/assets/README.md#控制台截图)。
 
 - [redis_change_zh.md](redis_change_zh.md)：项目早期曾基于 Redis 3.2 内核，当前版本已移除 Redis 3 支持
 

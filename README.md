@@ -1,95 +1,113 @@
-<img src="doc/pictures/logo-3.png" height=80></img>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/brand/logo-light.svg">
+    <img alt="KibiKV" src="assets/brand/logo.png" width="350">
+  </picture>
+</p>
 
-[![Gitter](https://badges.gitter.im/Join%20Chat.svg)](https://gitter.im/CodisLabs/codis?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge&utm_content=badge)
-[![Build Status](https://travis-ci.org/CodisLabs/codis.svg)](https://travis-ci.org/CodisLabs/codis)
+<p align="center"><strong>1024 Slots. One Logical Database.</strong></p>
+<p align="center">English · <a href="README_zh.md">简体中文</a> · <a href="doc/README.md">Documentation</a></p>
 
-Codis is a proxy based high performance Redis cluster solution written in Go. It is production-ready and widely used at [wandoujia.com](http://wandoujia.com) and many companies. You can see [Codis Releases](https://github.com/CodisLabs/codis/releases) for latest and most stable realeases.
+# KibiKV
 
-## Donation
-Donate if you want to help us maintaining this project. Thank you!
-[See this issue for details](https://github.com/CodisLabs/codis/issues/976)
+A distributed in-memory data platform powered by Valkey, featuring transparent sharding, online scaling, high availability, traffic management, observability, and data management.
 
-## Compared with Twemproxy and Redis Cluster
-<table>
-<tr><th></th><th>Codis</th><th>Twemproxy</th><th>Redis Cluster</th></tr>
-<tr><td>resharding without restarting cluster</td><td>Yes</td><td>No</td><td>Yes</td></tr>
-<tr><td>pipeline</td><td>Yes</td><td>Yes</td><td>No</td></tr>
-<tr><td>hash tags for multi-key operations</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
-<tr><td>multi-key operations while resharding</td><td>Yes</td><td>-</td><td>No(<a href="http://redis.io/topics/cluster-spec#multiple-keys-operations">details</a>)</td></tr>
-<tr><td>Redis clients supporting</td><td>Any clients</td><td>Any clients</td><td>Clients have to support cluster protocol</td></tr>
-</table>
-"Resharding" means migrating the data in one slot from one redis server to another, usually happens while increasing/decreasing the number of redis servers.
+KibiKV is an independently maintained fork of [Codis](https://github.com/CodisLabs/codis), originally developed by Wandoujia and CodisLabs. We thank the original authors and all Codis contributors for building the foundation of this project. KibiKV follows its own roadmap and release cycle. This is not an official CodisLabs release.
 
-## Other Features
-* GUI website dashboard & admin tools
-* Supports most of Redis commands, Fully compatible with Twemproxy(https://github.com/twitter/twemproxy)
-* Proxies register their online records in etcd 3.7, so clients and cluster-mode SDKs can avoid dead proxies, see "High Availability" section.
+## Why KibiKV?
 
-## Version boundary
+Connect a Redis client to a proxy and use ordinary keys. The proxy looks up each key's slot locally. When you add capacity, the Dashboard can move slots to new server groups while clients keep using the same endpoints. Operators can inspect routing, set limits and investigate a slow request from one console.
 
-The current mainline supports only an externally deployed etcd 3.7.x as the coordinator (`go.etcd.io/etcd/client/v3 v3.7.4`): the control plane lives in etcd, business keys stay in codis-server. The new binaries carry no legacy drivers, no fallback switch, no dual write and no legacy proxy registration protocol; removed CLI/TOML options are rejected with the commit that last supported them.
+The name combines **Kibi**, the binary prefix for 2¹⁰ or 1024, and **KV**, short for Key-Value. The 1024 slots are a tribute to the transparent sharding design inherited from Codis.
 
-The ZooKeeper, Consul and filesystem coordinators and the Jodis discovery mechanism were last supported at commit `c635ade0424a1448fb251f32b88d64ca7cf9a555`; check that out and run `make` as described in that commit. See the [etcd 3.7 release notes](doc/etcd_3_7_release_notes_zh.md) for the incompatible changes and upgrade notes.
+## How a request reaches its data
 
-## Tutorial
+![A tagged key maps to slot 136. The proxy looks up Group 1 without contacting etcd.](doc/pictures/architecture.png)
 
-[简体中文](doc/tutorial_zh.md)
-[English (WIP) ](doc/tutorial_en.md)
+For `GET cart:{42}`, the proxy computes `CRC32("42") % 1024` and looks up slot 136. A second key such as `orders:{42}` travels with it during tag-aware migration. The group boundaries in the diagram are an example. The Dashboard publishes the actual map. External etcd 3.7.x stores topology, configuration and the product lock. The server groups hold the keys.
 
-Quick start: prepare etcd 3.7.x, then follow [step 1 of the Chinese tutorial](doc/tutorial_zh.md#1-快速启动) (etcd connection file, the four startup commands, two groups and slot assignment, proxy online registration). The Chinese tutorial also documents the persistent topom lock and its manual recovery.
+| Component | Role |
+| --- | --- |
+| `kibikv-server` | Customized Valkey 9.2.2 with slot migration, replication and persistence |
+| `kibikv-proxy` | Redis protocol endpoint, slot routing and traffic policies |
+| `kibikv-dashboard` | Topology, online scaling, configuration and operational jobs |
+| `kibikv-admin` | Management CLI, metadata inspection and lock recovery |
+| `kibikv-ha` | Health checks and requests for guarded replica promotion |
+| `kibikv-fe` | KibiKV Console and management API gateway |
+| `kibikv-shake` | A separate RedisShake-based worker for each data transfer |
+| `kibikv-bench` | [Standalone load generator](tools/kibikv-bench/README.md) with slot coverage checks |
 
-[All documents](doc/README.md)
+## What operators can do
 
-## FAQ
+- **Scale and recover** by reviewing a [balance plan](doc/smart_balance_zh.md), migrating slots and tracking replication health. Configure replicas and a failover strategy before relying on high availability.
+- **Control access and traffic** with [ACLs](doc/codis_acl_zh.md), product roles and TLS. Apply [rate limits](doc/proxy_qps_rate_limit_zh.md) by source, account, command, key, slot or group. Tune [read routing](doc/read_routing_zh.md), [hot-key caching](doc/proxy_hot_key_cache_zh.md) and [command mirroring](doc/proxy_mirror_zh.md) independently.
+- **Investigate incidents** with [live diagnostics](doc/online_diagnostics_zh.md) to inspect latency, hot keys and sessions. Compare [historical metrics](doc/history_monitoring_zh.md), review [alerts](doc/alerts_zh.md) and track [tasks](doc/tasks_zh.md) and audit events.
+- **Manage data** across clusters. [Migrate and verify keys](doc/data_migration_zh.md), [analyze RDB files](doc/rdb_analysis_zh.md) and [archive existing snapshots](doc/backup_zh.md) locally or to compatible S3 storage with read-back verification. [Point-in-time recovery](doc/pitr_flashback_zh.md) uses timestamped AOF files on one server. Group archives do not constitute a synchronized cluster snapshot.
 
-[简体中文](doc/FAQ_zh.md)
-[English (WIP) ](doc/FAQ_en.md)
+## Try the console
 
-## High Availability
+![KibiKV Console comparing two proxies in the built-in Mock environment](doc/pictures/console-overview.png)
 
-[简体中文](doc/tutorial_zh.md#3-proxy-高可用与在线发现)
-[English (WIP) ](doc/tutorial_en.md#proxy-availability-and-discovery)
+This is the built-in **Mock** dataset. The chart illustrates the interface and carries no benchmark claim. See [login](doc/pictures/console-login.png), [slot assignment](doc/pictures/console-slots.png), [proxy instances](doc/pictures/console-proxies.png) and [mobile navigation](doc/pictures/console-mobile.png).
 
-## Architecture
+From the repository root, run a local preview with an empty Dashboard list. You only need the Go build environment and Make for this step.
 
-![architecture](doc/pictures/architecture.png)
+```sh
+make kibikv-fe
+demo_dir=$(mktemp -d)
+printf '[]\n' > "$demo_dir/dashboards.json"
+./bin/kibikv-fe --listen=127.0.0.1:18080 --dashboard-list="$demo_dir/dashboards.json"
+```
 
-The drawing predates the etcd 3.7 line: the coordinator box in it stands for the control-plane store, which is now an externally deployed etcd 3.7.x. The current component interaction, namespaces and code map are in [architecture_zh.md](doc/architecture_zh.md).
+Open [the local preview](http://127.0.0.1:18080/?mock=1#/kibikv-demo/overview). Refreshing resets changes to the Mock data. Press Ctrl+C to stop the preview.
 
-## Snapshots
+## Build and run
 
-Proxy
-![proxy](doc/pictures/snapshots1.png)
+Use a clean checkout. The [Go module](go.mod) declares Go 1.26.1 and selects toolchain 1.27.4. A full build requires Make, C/C++17, autotools and Python 3. See [build and release](doc/build_and_release_zh.md) for platform details. The build refreshes the sample files under `config/`. Keep deployed settings separately.
 
-Slots
-![slots](doc/pictures/snapshots2.png)
+```sh
+go version
+make
+./bin/kibikv-server --version
+./bin/kibikv-proxy --version
+./bin/kibikv-dashboard --help
+```
 
-Group
-![group](doc/pictures/snapshots3.png)
+The eight components, Valkey tools, console assets and notices are under `bin/`. Install etcd 3.7.x separately. With `etcd` on your PATH, the following smoke test starts disposable local processes, exercises synchronous and semi-async migration and stops them.
 
-Sentinel
-![sentinel](doc/pictures/snapshots4.png)
+```sh
+python3 scripts/valkey9_local_validation.py --etcd-bin "$(command -v etcd)"
+```
 
-## Benchmarks
-[See benchmark results](doc/benchmark.md)
+For a running cluster, follow the [two-group tutorial](doc/tutorial_en.md#start-the-demo-cluster). It covers the etcd connection file, both servers, Dashboard and Proxy startup, console access, slot assignment and read/write checks. Use isolated management endpoints and configure [authentication](doc/console_roles_zh.md) and [TLS](doc/tls_zh.md) before exposing any service.
 
-## Authors
+## Client compatibility
 
-Active authors:
-* [@spinlock9](https://github.com/spinlock) [微博@斯宾洛克](http://weibo.com/spinlock9)
-* [@yangzhe1991](https://github.com/yangzhe1991) [微博@\_杨肉\_](http://weibo.com/yangzhe1991)
+The default client protocol is RESP2. Check the [command matrix](doc/unsupported_cmds.md) for restrictions on multi-key operations, scripts and administrative commands. [RESP3 negotiation, blocking operations, Pub/Sub and transactions](doc/proxy_stateful_zh.md) require explicit settings and have routing limits. Selected Cluster discovery replies can help compatible clients find proxies. KibiKV does not implement the full Redis Cluster protocol, cluster bus or `MOVED`/`ASK` routing.
 
-Emeritus authors:
-* [@goroutine](https://github.com/ngaut) [微博@goroutine](http://weibo.com/u/1923497393)
-* [@c4pt0r](https://github.com/c4pt0r) [微博@Dongxu\_Huang](http://weibo.com/c4pt0r)
+## Moving from Codis
 
-Thanks:
-* [@ivanzhaowy](https://github.com/ivanzhaowy)
-* [@Apache9](https://github.com/apache9) [微博@Apache9](http://weibo.com/u/1876829375)
+For a same-generation upgrade, keep your `product_name`, etcd endpoints, `/codis3/{product}/` metadata, credentials, data files and work directories. Old `codis-*` commands are available as compatibility links. New sample configs specify `kibikv-demo`. Omitting the product in an existing config still selects `codis-demo`.
+
+The Go import path is now `github.com/realli07kkk/kibikv`. See the [upgrade and rollback checklist](doc/kibikv_rename_migration_zh.md) before switching. Legacy ZooKeeper, Consul, filesystem and Jodis deployments need a separate [coordinator migration assessment](doc/etcd_3_7_release_notes_zh.md).
+
+## Documentation and history
+
+[Documentation index](doc/README.md) · [English tutorial](doc/tutorial_en.md) · [FAQ](doc/FAQ_en.md) · [Architecture](doc/architecture_zh.md) · [Capability boundaries](doc/capability_boundaries_zh.md) · [Linux validation records](doc/validation/README.md)
+
+Codis introduced the proxy and 1024-slot model. This fork has moved from earlier Redis-based servers to customized Valkey and consolidated coordination on etcd 3.7. Its proxy now includes policy-based routing and diagnostics. The management console brings together cluster operations, monitoring, data transfer, backup and recovery. [Historical credits](AUTHORS.md) and Git history preserve the work of the original authors and later contributors. Historical measurements apply to their recorded builds.
+
+## Contributing
+
+Open an issue in this fork with the version, deployment topology and a minimal reproduction. Remove credentials and customer data. For a change, include focused regression tests, document compatibility effects and update the [documentation index](doc/README.md) when adding a guide.
+
+```sh
+make gotest
+go vet ./...
+make -C tools/kibikv-bench test vet
+```
 
 ## License
 
-Codis is licensed under MIT， see MIT-LICENSE.txt
-
--------------
-*You are welcome to use Codis in your product, and feel free to let us know~ :)*
+KibiKV contributions use the [MIT License](LICENSE). We retain the original notices from [CodisLabs](MIT-LICENSE.txt) and [Wandoujia](wandoujia_license.txt). Bundled components have their own terms. Review [third-party notices](THIRD_PARTY_NOTICES.md), especially Highcharts and the Go jemalloc wrapper, before redistributing a build.
