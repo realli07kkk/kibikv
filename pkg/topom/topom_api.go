@@ -85,6 +85,7 @@ func newApiServer(t *Topom) http.Handler {
 	r.Put("/api/topom/diagnostics/sessions/close/{xauth}", api.Disconnect)
 	r.Get("/api/topom/diagnostics/traffic/{xauth}", api.Traffic)
 	r.Put("/api/topom/diagnostics/traffic/{xauth}", api.Traffic)
+	r.Get("/api/topom/diagnostics/server-logs/{xauth}", api.ServerLogs)
 	r.Get("/api/topom/diagnostics/latency/{xauth}", api.Latency)
 	r.Put("/api/topom/diagnostics/latency/{xauth}", api.Latency)
 	r.Get("/api/topom/policies/{xauth}/{kind}", api.Policies)

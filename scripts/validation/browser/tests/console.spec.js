@@ -603,3 +603,20 @@ test('IP 连接保护与多维限流独立管理', async ({ page }) => {
   await expect(center).toContainText('版本 #1');
   await expect(center.getByRole('table', {name:'当前策略'})).toContainText('192.0.2.0/24');
 });
+
+test('Server 日志部分节点无权限与类型筛选', async ({ page }) => {
+  await page.goto(mock + 'diagnostics');
+  await page.getByRole('button', {name:'Server 日志'}).click();
+  const panel = page.locator('server-logs-panel');
+  await expect(panel.getByText('读取成功 1 / 2 个节点')).toBeVisible();
+  await expect(panel.getByText('无权限')).toBeVisible();
+  await expect(panel.getByText('执行时间（微秒）')).toBeVisible();
+  await panel.getByLabel('记录类型').selectOption('large-reply');
+  await panel.getByLabel('节点角色').selectOption('primary');
+  await panel.getByText('查询日志').click();
+  await expect(panel.getByText('大小（字节）')).toBeVisible();
+  await expect(panel.getByText('读取成功 1 / 1 个节点')).toBeVisible();
+  await panel.getByLabel('命令', {exact:true}).fill('SET');
+  await panel.getByText('查询日志').click();
+  await expect(panel.getByText(/当前查询范围内没有/)).toBeVisible();
+});

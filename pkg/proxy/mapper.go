@@ -328,3 +328,13 @@ func getHashKey(multi []*redis.Resp, opstr string) []byte {
 	}
 	return nil
 }
+
+// DiagnosticCommand 只返回注册表中的固定名称，不回显未知命令文本或脚本内容。
+func DiagnosticCommand(name string) string {
+	if len(name) <= 64 {
+		if op, ok := opTable[strings.ToUpper(name)]; ok {
+			return op.Name
+		}
+	}
+	return "(unknown)"
+}

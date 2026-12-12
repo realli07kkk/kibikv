@@ -2059,6 +2059,19 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                     return {token, id, status: stale ? 'stale' : 'requested'};
                 });
             }],
+            ['GET', '/api/topom/diagnostics/server-logs/{xauth}', () => {
+                const kind = query.get('kind');
+                const at = Math.floor(Date.now()/1000);
+                const source = kind === 'slow' ? 'SLOWLOG' : 'COMMANDLOG';
+                const nodes = ['primary', 'replica'].map((role, i) => ({role, source, address: '10.20.0.1:' + (6379+i), group: 1,
+                    status: i ? 'denied' : 'ok', scanned: i ? 0 : 1, matched: 0, invalid: 0})).filter(n =>
+                    (!query.has('role') || n.role === query.get('role')) && (!query.has('group') || n.group === +query.get('group')));
+                let rows = nodes.filter(n => n.status === 'ok').map(n => ({...n, at: at - 8, id: '33', command: 'MGET', argc: 3,
+                    value: kind === 'slow' ? 50000 : 1048576})).filter(r => (!query.has('command') || query.get('command').toUpperCase() === r.command)
+                        && r.at >= +query.get('since') && r.value >= +query.get('minimum'));
+                if (rows.length) nodes[0].matched = rows.length;
+                return {kind, at, nodes, rows, matched:rows.length, responded:nodes.filter(n => n.status==='ok').length};
+            }],
             ['GET', '/api/topom/diagnostics/sessions/{xauth}', function () { return mockSessions(state, query); }],
             ['GET', '/api/topom/diagnostics/traffic/{xauth}', function () { return mockTraffic(state, query); }],
             ['PUT', '/api/topom/diagnostics/traffic/{xauth}', function (p, body) {

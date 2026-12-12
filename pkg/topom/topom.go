@@ -61,6 +61,7 @@ type Topom struct {
 	}
 	broadcast     broadcastQueue
 	traffic       trafficControl
+	serverLogMu   sync.Mutex
 	cacheRulesMu  sync.Mutex
 	latencyMu     sync.Mutex
 	qpsWriteMu    sync.Mutex

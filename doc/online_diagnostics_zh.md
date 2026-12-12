@@ -80,3 +80,21 @@ Valkey 默认 `hotkeys-top-k=0`。Dashboard 通过 `CONFIG GET` 读取 top-k、�
 在允许操作的 Proxy 开启 `session_admin_kill_enabled`（默认关闭）。勾选当前页面的连接，核对节点、连接 ID、地址、账号与 DB 后确认。选择后自动暂停刷新。已转发的写入仍可能执行，客户端也可能立刻重连。
 
 `PUT /api/topom/diagnostics/sessions/close/{xauth}` 接收 `{"confirm":true,"targets":[{"token":"节点 token","boot":"进程标识","id":123,"address":"127.0.0.1:12345","user":"default","db":0}]}`。每次最多 128 个不同目标，禁止按模糊条件直接断开。Proxy 按查询时的字段复核，逐条返回 `requested`（已请求中断）、`stale`（快照失效）、`disabled`（未启用）或 `unconfirmed`（节点未确认）。结果未知时重新查询，避免盲目重试。此接口不依赖 RESP 侧的 CLIENT KILL。
+
+## Server 命令日志
+
+在「在线诊断 → Server 日志」按需读取各组主节点和副本。慢命令以微秒表示后端执行时间，不包含 Proxy 排队和网络等待。大请求与大回复以字节计，一次命令可能涉及多个键，不能用它推断单键内存占用。
+
+`GET /api/topom/diagnostics/server-logs/{xauth}` 使用以下查询参数。
+
+| 参数 | 含义 |
+| --- | --- |
+| `kind` | 默认 `slow`，使用 `SLOWLOG GET N`。仅当该命令不受支持才尝试 `COMMANDLOG GET N slow`。另可选 `large-request` 或 `large-reply`，使用对应 COMMANDLOG 类型 |
+| `group`、`role`、`node` | 可按 Group ID、primary 或 replica 角色、已登记的节点地址限制范围 |
+| `limit` | 单节点最近记录数及最终返回上限，1–100，默认 50 |
+| `command`、`since`、`minimum` | 在取回的记录中按命令、起始 Unix 秒、最小微秒或字节数过滤 |
+| `order` | `time` 默认最新优先，`value` 按耗时或大小降序 |
+
+聚合按节点返回状态和读取、匹配、格式异常数量。每轮并发至多 8，超时或拒绝访问会保留其他节点的结果。节点时间有偏差时跨节点顺序仅供参考。空日志可能是未采集、日志已轮换或未达到记录阈值。只读取现有配置下的记录，不设置阈值、不执行 RESET。ID 只在单节点、单类型内有意义。
+
+原始命令参数、客户端地址与名称、后端错误原文不会进入返回数据，未知命令统一显示 `(unknown)`。项数含命令名，后端可能已经截断参数。见 [Dashboard 聚合](../pkg/topom/topom_server_logs.go) 和 [控制台](../cmd/fe/assets/server-logs.js)。
