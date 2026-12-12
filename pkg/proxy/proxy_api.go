@@ -59,6 +59,7 @@ func newApiServer(p *Proxy) http.Handler {
 	r.Put("/api/proxy/qps-limit/{xauth}", api.SetQPSLimit)
 	r.Get("/api/proxy/cache-rules/{xauth}", api.CacheRules)
 	r.Put("/api/proxy/cache-rules/{xauth}", api.CacheRules)
+	r.Get("/api/proxy/sessions/{xauth}", api.Sessions)
 	r.Get("/api/proxy/traffic/{xauth}", api.Traffic)
 	r.Put("/api/proxy/traffic/{xauth}", api.Traffic)
 	r.Get("/api/proxy/latency/{xauth}", api.Latency)

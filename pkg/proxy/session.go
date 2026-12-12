@@ -34,8 +34,9 @@ const sessionWriteBatchSize = 128
 // a plain field would need a mutex again, and a plain read of one of these
 // fields would race with loopReader.
 type Session struct {
-	Id   int64
-	Conn *redis.Conn
+	owner *Router
+	Id    int64
+	Conn  *redis.Conn
 
 	Ops atomic.Int64
 
@@ -185,6 +186,7 @@ var RespOK = redis.NewString([]byte("OK"))
 
 func (s *Session) Start(d *Router) {
 	s.start.Do(func() {
+		s.owner = d
 		incrSessions()
 
 		if !clientSessions.register(s, s.config.ProxyMaxClients) {

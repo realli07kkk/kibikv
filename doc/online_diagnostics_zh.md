@@ -63,3 +63,11 @@ Valkey 默认 `hotkeys-top-k=0`。Dashboard 通过 `CONFIG GET` 读取 top-k、�
 高频小字符串读提示评估短缓存，重复空值先检查回源，超过 64 KiB 的回复优先检查带宽与并发，集中写入建议拆分业务键。建议基于当前样本，均不自动改变数据或路由。窗口有效时可从候选进入[限时缓存规则](proxy_hot_key_cache_zh.md)，核对键名、DB 和目标节点后手动启用。
 
 实现见 [键识别](../pkg/proxy/traffic_keys.go)、[流量采集](../pkg/proxy/traffic.go)、[Dashboard](../pkg/topom/topom_traffic.go)、[Valkey 解析](../pkg/utils/redis/hotkeys.go) 和 [热力图](../cmd/fe/assets/traffic.js)。
+
+## 客户端会话
+
+在「在线诊断 → 客户端会话」查询当前注册代理。支持精确 IP、账号、DB、最后命令、最短空闲秒数筛选。每个节点各自按 Session ID 升序分页，页面排名为该节点所有匹配连接的前 20 个分组。节点失联或旧版不支持时显示不可用，汇总只包含响应节点。两次查询间连接可能增减。
+
+`GET /api/topom/diagnostics/sessions/{xauth}` 可用 `target` 指定 Proxy token。省略时查询全部。查询参数为 `ip`、`user`、`db`、`command`、`idle`、`group=ip|user|db|command`、`page`（从 1 开始）和 `size`（每节点 1–200，默认 40）。`boot` 标识 Proxy 进程的一次启动。流量汇总中的“调用方”只表示账号，会话中的 IP 是 TCP 对端。只对可信管理网开放。
+
+实现见 [会话快照](../pkg/proxy/session_view.go)、[多节点查询](../pkg/topom/topom_sessions.go) 和 [会话控制台](../cmd/fe/assets/sessions.js)。

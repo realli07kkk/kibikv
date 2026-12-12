@@ -20,7 +20,8 @@ import (
 const MaxSlotNum = models.MaxSlotNum
 
 type Router struct {
-	mu sync.RWMutex
+	sessions sessionMonitor
+	mu       sync.RWMutex
 
 	pool struct {
 		primary *sharedBackendConnPool
@@ -69,7 +70,7 @@ type Router struct {
 }
 
 func NewRouter(config *Config) *Router {
-	s := &Router{config: config}
+	s := &Router{config: config, sessions: newSessionMonitor()}
 	s.pool.primary = newSharedBackendConnPool(config, config.BackendPrimaryParallel, config.BackendAuthIdentity())
 	s.pool.replica = newSharedBackendConnPool(config, config.BackendReplicaParallel, config.BackendAuthIdentity())
 	s.userPools.snapshot.Store(newUserPoolSnapshot(nil, nil))

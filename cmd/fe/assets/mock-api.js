@@ -830,6 +830,26 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         };
     }
 
+    function mockSessions(state, query) {
+        return state.proxies.filter(p => !query.get('target') || query.get('target') === p.token).map(p => {
+            const sessions = Array.from({length: 47}, (_, i) => ({
+                id: i + 1, address: '10.3.0.' + (i % 3 + 1) + ':' + (36000 + i), ip: '10.3.0.' + (i % 3 + 1),
+                user: i % 2 ? 'reader' : 'writer', command: i % 2 ? 'GET' : 'SET', db: i % 3,
+                requests: 100000 + i, age: 1000, idle: i * 2
+            }));
+            const rows = sessions.filter(r => ['ip', 'user', 'db', 'command'].every(k =>
+                !query.has(k) || String(r[k]) === (k === 'command' ? query.get(k).toUpperCase() : query.get(k))) && r.idle >= Number(query.get('idle')));
+            const counts = new Map();
+            rows.forEach(r => {
+                const label = r[query.get('group') || 'ip'];
+                counts.set(label, (counts.get(label) || 0) + 1);
+            });
+            const n = Number(query.get('size')), start = (Number(query.get('page')) - 1) * n;
+            return {token: p.token, address: p.proxy_addr, boot: p.token, status: 'ready', total: sessions.length, matched: rows.length,
+                rows: rows.slice(start, start + n), groups: Array.from(counts, ([label, count]) => ({label, count}))};
+        });
+    }
+
     function mockLatency(state) {
         const now = Math.floor(Date.now() / 1000);
         const p = state.latency || {sample_every: 100, slow_us: 5000, seconds: 300, start: now - 60};
@@ -2002,6 +2022,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             ['PUT', '/api/topom/acl/sync/{xauth}', function () { state.acl.sync_status = 'ready'; return aclView(state); }],
             ['GET', '/api/topom/proxy/cache-rules/{xauth}', function () { return mockCacheRules(state); }],
             ['PUT', '/api/topom/proxy/cache-rules/{xauth}', function (p, body) { return mockCacheRules(state, body); }],
+            ['GET', '/api/topom/diagnostics/sessions/{xauth}', function () { return mockSessions(state, query); }],
             ['GET', '/api/topom/diagnostics/traffic/{xauth}', function () { return mockTraffic(state, query); }],
             ['PUT', '/api/topom/diagnostics/traffic/{xauth}', function (p, body) {
                 state.traffic = {...body, start: Date.now()};

@@ -675,6 +675,7 @@ func (rt *reactor) addClient(nc net.Conn) {
 	// (the reactor owns the descriptor) but it must still carry the scratch
 	// state the offloaded legacy handlers use, exactly like NewSession does.
 	sess := &Session{
+		owner:          rt.router,
 		Id:             clientSessions.nextID(),
 		Conn:           &redis.Conn{Sock: nc},
 		config:         rt.config,

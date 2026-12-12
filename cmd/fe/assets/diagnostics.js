@@ -13,7 +13,9 @@ dashboard.component('diagnosticsPage', {
                 <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'latency'}" ng-click="$ctrl.tab = 'latency'">请求延迟</button>
                 <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'traffic'}" ng-click="$ctrl.tab = 'traffic'">热点与流量</button>
                 <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'cache'}" ng-click="$ctrl.openCache(null)">限时热键缓存</button>
+                <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'sessions'}" ng-click="$ctrl.tab = 'sessions'">客户端会话</button>
             </div>
+            <sessions-panel ng-if="$ctrl.tab === 'sessions'" product="$ctrl.product"></sessions-panel>
             <latency-panel ng-if="$ctrl.tab === 'latency'" product="$ctrl.product"></latency-panel>
             <traffic-panel ng-if="$ctrl.tab === 'traffic'" product="$ctrl.product" on-cache="$ctrl.openCache(key)"></traffic-panel>
             <cache-rules-panel ng-if="$ctrl.tab === 'cache'" product="$ctrl.product" candidate="$ctrl.candidate"></cache-rules-panel>
