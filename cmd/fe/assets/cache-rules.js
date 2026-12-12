@@ -1,0 +1,172 @@
+'use strict';
+
+dashboard.component('cacheRulesPanel', {
+    bindings: {product: '<', candidate: '<'},
+    template: `
+        <div class="diag-stack cache-rules" aria-label="限时热键缓存">
+            <section class="card">
+                <header class="card-header">
+                    <div><h2 class="card-title">限时热键缓存</h2>
+                        <p>仅缓存指定 DB 中一个字符串键的 GET 和 MGET 结果。规则到期或 Proxy 重启后自动退出。</p></div>
+                    <button type="button" class="button button-secondary" ng-disabled="$ctrl.busy" ng-click="$ctrl.load()">
+                        <ui-icon name="refresh" size="15"></ui-icon>刷新规则
+                    </button>
+                </header>
+                <div class="inline-alert inline-alert--info" ng-if="$ctrl.source">
+                    <div>来自热点候选　DB {{$ctrl.source.db}} · 槽 {{$ctrl.source.slot}} · 指纹 {{$ctrl.source.id | limitTo:12}}
+                        <p>请填写对应键。Dashboard 会校验本轮指纹。</p>
+                    </div>
+                    <button type="button" class="button button-secondary" ng-click="$ctrl.reset()" ng-disabled="$ctrl.busy">改为手动填写</button>
+                </div>
+                <form name="rule" ng-submit="rule.$valid && $ctrl.add()" autocomplete="off">
+                    <fieldset ng-disabled="$ctrl.busy" class="cache-rule-fields">
+                        <div class="diag-controls">
+                            <label class="form-label">目标 Proxy
+                                <select class="form-control" required id="cache-target" ng-model="$ctrl.draft.target">
+                                    <option value="">选择试用节点</option>
+                                    <option ng-repeat="p in $ctrl.view.proxies" ng-value="p.token" ng-disabled="!p.revision">{{p.address}}</option>
+                                    <option value="all">全部已注册代理</option>
+                                </select>
+                            </label>
+                            <label class="form-label">DB
+                                <input id="cache-db" class="form-control" type="number" required min="0" ng-readonly="$ctrl.source" ng-model="$ctrl.draft.db">
+                            </label>
+                            <label class="form-label">值 TTL（毫秒）
+                                <input id="cache-ttl" class="form-control" type="number" required min="10" max="5000" ng-model="$ctrl.draft.ttl_ms">
+                            </label>
+                            <label class="form-label">规则时长（秒）
+                                <input id="cache-seconds" class="form-control" type="number" required min="10" max="3600" ng-model="$ctrl.draft.seconds">
+                            </label>
+                        </div>
+                        <div class="diag-controls">
+                            <label class="form-label">键编码
+                                <select class="form-control" id="cache-encoding" ng-model="$ctrl.encoding">
+                                    <option value="text">UTF-8</option><option value="base64">Base64</option>
+                                </select>
+                            </label>
+                            <label class="form-label cache-key-label">精确键名（1 至 512 字节）
+                                <input id="cache-key" class="form-control" type="password" autocomplete="new-password" required spellcheck="false"
+                                    ng-trim="false" ng-model="$ctrl.key" maxlength="684" placeholder="不支持通配符">
+                            </label>
+                        </div>
+                        <div class="inline-alert inline-alert--warning">
+                            <ui-icon name="alert" size="17"></ui-icon>
+                            <div><strong>在值 TTL 内可能读到旧值</strong>
+                                <p>直接写后端、其他代理写入、广播延迟或故障都可能留下旧值。灰度时未配置该键的节点不会广播该键的写入。</p>
+                                <p ng-if="$ctrl.unavailable">部分节点未启用失效广播或未连接 Dashboard。</p>
+                            </div>
+                        </div>
+                        <div class="cache-rule-submit">
+                            <label><input id="cache-accept" type="checkbox" required ng-model="$ctrl.draft.accept_stale"> 业务允许短暂旧值，已确认目标节点和时间范围</label>
+                            <button type="submit" class="button button-primary" ng-disabled="rule.$invalid || $ctrl.busy || !$ctrl.view.revision || !$ctrl.view.proxies.length">启用限时缓存</button>
+                        </div>
+                    </fieldset>
+                </form>
+                <div ng-if="$ctrl.error" class="inline-alert inline-alert--error" role="alert">{{$ctrl.error}}</div>
+                <div ng-if="$ctrl.feedback" class="inline-alert" ng-class="$ctrl.partial ? 'inline-alert--warning' : 'inline-alert--info'" role="status">{{$ctrl.feedback}}</div>
+            </section>
+
+            <section class="card" ng-if="$ctrl.view">
+                <header class="card-header">
+                    <div><h2 class="card-title">节点与生效范围</h2><p>只展示临时规则。每台 Proxy 共享原有缓存容量，单值最多 64 KiB。</p></div>
+                </header>
+                <div class="diag-scroll"><table class="diag-table" aria-label="缓存节点">
+                    <thead><tr><th>Proxy</th><th>状态</th><th>生效规则</th><th>可用 DB 数</th><th>单值上限</th><th>失效广播</th></tr></thead>
+                    <tbody><tr ng-repeat="p in $ctrl.view.proxies"><td>{{p.address}}</td><td>{{$ctrl.status[p.status] || p.status}}</td>
+                        <td>{{p.revision ? (p.rules.length || 0) : '—'}}</td><td>{{p.databases || '—'}}</td><td>{{p.max_bytes ? $ctrl.size(p.max_bytes) : '—'}}</td>
+                        <td>{{p.revision ? (p.broadcast ? '已连接' : '未连接') : '—'}}</td></tr></tbody>
+                </table></div>
+                <p class="form-hint" ng-if="!$ctrl.view.proxies.length">没有注册的 Proxy。</p>
+            </section>
+            <section class="card" ng-if="$ctrl.view">
+                <header class="card-header">
+                    <div><h2 class="card-title">命中效果</h2><p>按节点显示命中次数和返回值的字节数。启用 ACL 时，缓存命中仍需后端校验权限。</p></div>
+                    <label><input type="checkbox" ng-model="$ctrl.history"> 包含已结束的规则</label>
+                </header>
+                <p class="form-hint" ng-if="!$ctrl.active.length && !$ctrl.history">当前没有生效中的临时规则。</p>
+                <div class="diag-scroll" ng-if="$ctrl.active.length || $ctrl.history">
+                    <table class="diag-table" aria-label="规则命中效果">
+                        <thead><tr><th>规则 / 指纹</th><th>Proxy</th><th>DB / 槽</th><th>状态</th><th>值 TTL</th><th>到期时间</th><th>命中 / 未命中</th><th>命中字节</th><th>填充 / 失效 / 跳过</th><th>操作</th></tr></thead>
+                        <tbody><tr ng-repeat="r in ($ctrl.history ? $ctrl.all : $ctrl.active)">
+                            <td title="{{r.id}}">{{r.id | limitTo:8}}<br>{{(r.fingerprint | limitTo:12) || '手动'}}</td>
+                            <td>{{r.address}}</td><td>{{r.db}} / {{r.slot}}</td><td>{{$ctrl.status[r.status]}}</td><td>{{r.ttl_ms}} ms</td>
+                            <td>{{r.expires_ms | date:'MM-dd HH:mm:ss'}}</td><td>{{r.hits}} / {{r.misses}}</td><td>{{$ctrl.size(r.hit_bytes)}}</td>
+                            <td>{{r.stores}} / {{r.invalidations}} / {{r.skipped}}</td>
+                            <td><button type="button" class="button button-secondary" ng-if="r.status === 'active'"
+                                ng-click="$ctrl.revoke(r)" ng-disabled="$ctrl.busy">撤销此节点</button></td>
+                        </tr></tbody>
+                    </table>
+                </div>
+            </section>
+        </div>`,
+    controller: ['Api', 'Format', '$scope', function (Api, Format, $scope) {
+        const ctrl = this;
+        const path = '/api/topom/proxy/cache-rules/{xauth}';
+        let epoch = 0;
+        ctrl.size = Format.bytes;
+        ctrl.status = {
+            ready: '已连接', confirmed: '已确认', unavailable: '失联', unconfirmed: '未确认，需回读',
+            'already configured': '已有规则', 'slot is unstable': '槽不稳定', 'too many': '已满',
+            'rules changed': '规则已变更', deadline: '检查时钟', active: '生效中', expired: '已到期', revoked: '已撤销'
+        };
+        ctrl.reset = source => {
+            ctrl.source = source;
+            ctrl.key = '';
+            ctrl.encoding = 'text';
+            ctrl.draft = {db: source ? source.db : 0, ttl_ms: 250, seconds: 300, accept_stale: false, target: ''};
+        };
+        ctrl.load = change => {
+            if (ctrl.busy || !ctrl.product) { return; }
+            const current = ++epoch;
+            ctrl.busy = true;
+            ctrl.feedback = ctrl.error = '';
+            return Api.request(change ? 'PUT' : 'GET', ctrl.product, path, change).then(view => {
+                if (current !== epoch) { return; }
+                ctrl.view = view;
+                const proxies = view.proxies || [];
+                ctrl.unavailable = proxies.some(p => !p.broadcast);
+                ctrl.all = proxies.flatMap(p => [...(p.rules || []), ...(p.history || [])].map(r => ({...r, address: p.address, token: p.token})));
+                ctrl.active = ctrl.all.filter(r => r.status === 'active');
+                if (change) {
+                    ctrl.partial = view.confirmed !== view.targeted;
+                    ctrl.feedback = '已确认 ' + view.confirmed + ' / ' + view.targeted + ' 个目标节点。' +
+                        (ctrl.partial ? '部分未确认，请刷新后逐节点核对。' : '');
+                    if (change.operation === 'add') { ctrl.reset(); }
+                }
+            }).catch(error => {
+                if (current !== epoch) { return; }
+                ctrl.error = Api.errorMessage(error) + '。请刷新后核对节点状态。';
+            }).finally(() => {
+                if (current === epoch) { ctrl.busy = false; }
+            });
+        };
+        ctrl.add = () => {
+            if (!ctrl.draft.accept_stale || ctrl.busy || !ctrl.key) { return; }
+            let encoded;
+            try {
+                const raw = ctrl.encoding === 'base64' ? atob(ctrl.key) : String.fromCharCode(...new TextEncoder().encode(ctrl.key));
+                if (!raw.length || raw.length > 512) { throw new Error('key length'); }
+                encoded = btoa(raw);
+            } catch (err) {
+                ctrl.error = '请检查键的编码和字节长度。';
+                return;
+            }
+            ctrl.key = '';
+            ctrl.load({...ctrl.draft, operation: 'add', expected_revision: ctrl.view.revision,
+                key_base64: encoded, fingerprint: ctrl.source?.id || ''});
+            ctrl.draft.accept_stale = false;
+        };
+        ctrl.revoke = row => ctrl.load({operation: 'revoke', id: row.id, target: row.token, db: row.db,
+            accept_stale: false, expected_revision: ctrl.view.revision});
+        ctrl.$onChanges = () => {
+            epoch++;
+            ctrl.busy = false;
+            ctrl.view = null;
+            ctrl.history = false;
+            ctrl.reset(ctrl.candidate);
+            ctrl.load();
+        };
+        ctrl.$onDestroy = () => { epoch++; ctrl.key = ''; };
+        $scope.$on('cluster:refreshRequested', (e, p) => { if (p?.product === ctrl.product) { ctrl.load(); } });
+    }]
+});

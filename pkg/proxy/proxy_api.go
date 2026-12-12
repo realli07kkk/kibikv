@@ -57,6 +57,8 @@ func newApiServer(p *Proxy) http.Handler {
 	r.Put("/api/proxy/sentinels/{xauth}/rewatch", api.RewatchSentinels)
 	r.Put("/api/proxy/acl/{xauth}", api.SetACL)
 	r.Put("/api/proxy/qps-limit/{xauth}", api.SetQPSLimit)
+	r.Get("/api/proxy/cache-rules/{xauth}", api.CacheRules)
+	r.Put("/api/proxy/cache-rules/{xauth}", api.CacheRules)
 	r.Get("/api/proxy/traffic/{xauth}", api.Traffic)
 	r.Put("/api/proxy/traffic/{xauth}", api.Traffic)
 	r.Get("/api/proxy/latency/{xauth}", api.Latency)
@@ -267,6 +269,27 @@ func (s *apiServer) SetACL(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	s.writeJSON(w, "OK")
+}
+
+func (s *apiServer) CacheRules(w http.ResponseWriter, req *http.Request) {
+	if err := s.verifyXAuth(req); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	var u *CacheRuleChange
+	if req.Method == http.MethodPut {
+		u = new(CacheRuleChange)
+		if err := httpx.DecodeConfigJSON(http.MaxBytesReader(w, req.Body, 8192), u, "operation", "expected_revision", "id", "db", "accept_stale"); err != nil {
+			s.writeError(w, err)
+			return
+		}
+	}
+	v, err := s.proxy.router.cacheRules(u)
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	s.writeJSON(w, v)
 }
 
 func (s *apiServer) Traffic(w http.ResponseWriter, req *http.Request) {
@@ -480,6 +503,15 @@ func (c *ApiClient) SetACL(acl *models.ACL) error {
 	}
 	url := c.encodeURL("/api/proxy/acl/%s", c.xauth)
 	return rpc.ApiPutJsonWithTimeout(url, acl, nil, c.timeout)
+}
+
+func (c *ApiClient) CacheRules(change *CacheRuleChange) (*CacheRulesView, error) {
+	path := c.encodeURL("/api/proxy/cache-rules/%s", c.xauth)
+	v := new(CacheRulesView)
+	if change != nil {
+		return v, rpc.ApiPutJsonWithTimeout(path, change, v, c.timeout)
+	}
+	return v, rpc.ApiGetJsonWithTimeout(path, v, c.timeout)
 }
 
 func (c *ApiClient) Traffic(policy *TrafficCapture, window int) (*TrafficSnapshot, error) {

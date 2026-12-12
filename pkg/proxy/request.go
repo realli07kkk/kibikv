@@ -46,6 +46,7 @@ type Request struct {
 	seed uint32
 	done uint32
 
+	cacheGeneration     uint64
 	traffic             *trafficProbe
 	latency             *latencyProbe
 	ACLIdentity         *SessionACLIdentity

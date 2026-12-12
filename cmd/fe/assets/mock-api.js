@@ -766,6 +766,34 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         return aclView(state);
     }
 
+    function mockCacheRules(state, body) {
+        if (!state.cacheRules) {
+            state.cacheRules = {revision: '0', proxies: [{token: 'demo', address: '127.0.0.1:19000', revision: '0',
+                status: 'ready', max_bytes: 65536, broadcast: true, databases: 16, rules: [], history: []}]};
+        }
+        const view = state.cacheRules;
+        const p = view.proxies[0];
+        const now = Date.now();
+        const finish = (r, status) => {
+            p.rules = p.rules.filter(x => x.id !== r.id);
+            p.history.unshift({...r, status});
+            p.revision = view.revision = String(Number(view.revision) + 1);
+        };
+        p.rules.filter(r => r.expires_ms <= now).forEach(r => finish(r, 'expired'));
+        if (body) {
+            if (body.expected_revision !== view.revision) { fail(800, '规则已变更，请刷新'); }
+            if (body.operation === 'add') {
+                if (!body.accept_stale || !body.key_base64 || body.db >= 16) { fail(800, '请检查规则'); }
+                p.rules.push({id: String(now), status: 'active', fingerprint: body.fingerprint, slot: 34, db: body.db,
+                    expires_ms: now + body.seconds * 1000, ttl_ms: body.ttl_ms, hits: 0, misses: 0, hit_bytes: 0, stores: 0, invalidations: 0, skipped: 0});
+                p.revision = view.revision = String(Number(view.revision) + 1);
+            } else {
+                p.rules.filter(r => r.id === body.id).forEach(r => finish(r, 'revoked'));
+            }
+        }
+        return {...view, targeted: body ? 1 : 0, confirmed: body ? 1 : 0};
+    }
+
     function mockTraffic(state, query) {
         const now = Date.now();
         const policy = state.traffic || {start: now - 60000, sample_every: 1, seconds: 300};
@@ -1972,6 +2000,8 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             ['GET', '/api/topom/acl/{xauth}', function () { return aclView(state); }],
             ['PUT', '/api/topom/acl/{xauth}', function (p, body) { return replaceACL(state, body); }],
             ['PUT', '/api/topom/acl/sync/{xauth}', function () { state.acl.sync_status = 'ready'; return aclView(state); }],
+            ['GET', '/api/topom/proxy/cache-rules/{xauth}', function () { return mockCacheRules(state); }],
+            ['PUT', '/api/topom/proxy/cache-rules/{xauth}', function (p, body) { return mockCacheRules(state, body); }],
             ['GET', '/api/topom/diagnostics/traffic/{xauth}', function () { return mockTraffic(state, query); }],
             ['PUT', '/api/topom/diagnostics/traffic/{xauth}', function (p, body) {
                 state.traffic = {...body, start: Date.now()};

@@ -1,7 +1,7 @@
 'use strict';
 
 dashboard.component('trafficPanel', {
-    bindings: {product: '<'},
+    bindings: {product: '<', onCache: '&'},
     template: `
         <div class="diag-stack traffic-panel" aria-label="热点与流量">
             <section class="card">
@@ -97,7 +97,9 @@ dashboard.component('trafficPanel', {
                         <td><code title="{{k.id}}">{{k.id | limitTo:12}}</code></td>
                         <td>{{k.db}}</td><td>{{k.slot}}</td><td>{{k.group}}</td><td>{{k.reads}} / {{k.writes}}</td>
                         <td>{{k.cache_hits}} / {{k.nil_reads}}</td><td>{{$ctrl.size(k.input+k.output)}}</td><td>{{$ctrl.size(k.max_reply)}}</td>
-                        <td>{{k.max_us}}</td><td>{{k.owner.user}}</td><td>{{k.owner.command}}</td><td>{{$ctrl.advice[k.suggestion]}}</td>
+                        <td>{{k.max_us}}</td><td>{{k.owner.user}}</td><td>{{k.owner.command}}</td><td><button type="button" class="button button-text" ng-if="k.suggestion === 'cache_candidate'"
+                            ng-click="$ctrl.onCache({key:k})" ng-disabled="$ctrl.stale || !$ctrl.v.comparable">可评估短缓存</button>
+                            <span ng-if="k.suggestion !== 'cache_candidate'">{{$ctrl.advice[k.suggestion]}}</span></td>
                     </tr></tbody></table>
                 </div>
                 <p class="form-hint" ng-if="!$ctrl.keys.length">当前窗口或筛选范围内暂无候选。确认采样比例和请求量后刷新。</p>

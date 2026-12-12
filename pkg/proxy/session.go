@@ -514,11 +514,12 @@ func (s *Session) writeResponse(r *Request, d *Router, p *redis.FlushEncoder, ta
 	if r.rawReplyPending.Load() {
 		// A raw request was handed to a backend: its reply arrives as frame
 		// bytes that can go straight to the client.
-		return s.writeRawResponse(r, p, tasks, isLast, breakOnFailure)
+		return s.writeRawResponse(r, d, p, tasks, isLast, breakOnFailure)
 	}
 	// A locally answered request never handed its scanned frame to a backend.
 	r.releaseRawReq()
 	resp, err := s.handleResponse(r)
+	d.finishCacheWrite(r)
 	if err != nil {
 		resp = redis.NewErrorf("ERR handle response, %s", err)
 		if breakOnFailure {
@@ -563,8 +564,9 @@ func (s *Session) writeResponse(r *Request, d *Router, p *redis.FlushEncoder, ta
 // writeRawResponse writes one backend reply frame to the client verbatim. Any
 // reply the connection framed non-canonically is decoded and re-encoded so the
 // client-visible bytes match the AST path exactly.
-func (s *Session) writeRawResponse(r *Request, p *redis.FlushEncoder, tasks *RequestChan, isLast, breakOnFailure bool) error {
+func (s *Session) writeRawResponse(r *Request, d *Router, p *redis.FlushEncoder, tasks *RequestChan, isLast, breakOnFailure bool) error {
 	r.Batch.Wait()
+	d.finishCacheWrite(r)
 	if err := r.Err; err != nil {
 		r.latency.ready(r, redis.TypeError)
 		r.traffic.finish(r, redis.TypeError, nil, nil)
@@ -730,6 +732,7 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 		return s.handleRequestACL(r, d)
 	}
 
+	d.beginCacheWrite(r)
 	d.startTraffic(r)
 	err := s.handleRequestRoute(r, d)
 	if err == nil && r.mirrorRouted {
@@ -849,7 +852,7 @@ func (s *Session) rawFrameInfo(d *Router, frame redis.ScannedFrame) (string, OpF
 	if _, excluded := rawExcludedOps[opstr]; excluded || isStreamCommand(opstr) {
 		return "", 0, false
 	}
-	if d.hotKeyCacheEnabled() {
+	if d.cacheNeedsDecode(s.getDatabase(), opstr, flag, frame.HashKey) {
 		return "", 0, false
 	}
 	if d.mirror.Enabled() && d.mirror.acceptsKnown(flag) {

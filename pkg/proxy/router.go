@@ -115,6 +115,7 @@ func (s *Router) Close() {
 		return
 	}
 	s.closed = true
+	s.hotKeyCache.closeRules()
 	if s.clusterNodes != nil {
 		s.clusterNodes.Close()
 	}

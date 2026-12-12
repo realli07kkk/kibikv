@@ -79,6 +79,8 @@ func newApiServer(t *Topom) http.Handler {
 	r.Get("/api/topom/acl/{xauth}", api.GetACL)
 	r.Put("/api/topom/acl/{xauth}", api.SetACL)
 	r.Put("/api/topom/acl/sync/{xauth}", api.SyncACL)
+	r.Get("/api/topom/proxy/cache-rules/{xauth}", api.CacheRules)
+	r.Put("/api/topom/proxy/cache-rules/{xauth}", api.CacheRules)
 	r.Get("/api/topom/diagnostics/traffic/{xauth}", api.Traffic)
 	r.Put("/api/topom/diagnostics/traffic/{xauth}", api.Traffic)
 	r.Get("/api/topom/diagnostics/latency/{xauth}", api.Latency)
@@ -251,6 +253,27 @@ func (s *apiServer) SyncACL(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	s.writeJSON(w, view)
+}
+
+func (s *apiServer) CacheRules(w http.ResponseWriter, req *http.Request) {
+	if err := s.verifyXAuth(req); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	var action *CacheRuleUpdate
+	if req.Method == http.MethodPut {
+		action = new(CacheRuleUpdate)
+		if err := httpx.DecodeConfigJSON(http.MaxBytesReader(w, req.Body, 8192), action, "operation", "expected_revision", "target", "db", "accept_stale"); err != nil {
+			s.writeError(w, err)
+			return
+		}
+	}
+	v, err := s.topom.CacheRules(action)
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	s.writeJSON(w, v)
 }
 
 func (s *apiServer) Traffic(w http.ResponseWriter, req *http.Request) {

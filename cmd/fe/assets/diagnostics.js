@@ -2,15 +2,21 @@
 
 dashboard.component('diagnosticsPage', {
     bindings: {product: '<'},
+    controller: function () {
+        this.$onChanges = () => { this.tab = 'latency'; this.candidate = null; };
+        this.openCache = key => { this.candidate = key; this.tab = 'cache'; };
+    },
     template: `
         <div class="diagnostics-page">
             <page-header title="在线诊断" description="对照请求延迟、槽负载和节点采样，定位影响集群的流量。"></page-header>
             <div class="tabs" aria-label="诊断视图">
-                <button type="button" class="tab-button" ng-class="{active: !$ctrl.hot}" ng-click="$ctrl.hot = false">请求延迟</button>
-                <button type="button" class="tab-button" ng-class="{active: $ctrl.hot}" ng-click="$ctrl.hot = true">热点与流量</button>
+                <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'latency'}" ng-click="$ctrl.tab = 'latency'">请求延迟</button>
+                <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'traffic'}" ng-click="$ctrl.tab = 'traffic'">热点与流量</button>
+                <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'cache'}" ng-click="$ctrl.openCache(null)">限时热键缓存</button>
             </div>
-            <latency-panel ng-if="!$ctrl.hot" product="$ctrl.product"></latency-panel>
-            <traffic-panel ng-if="$ctrl.hot" product="$ctrl.product"></traffic-panel>
+            <latency-panel ng-if="$ctrl.tab === 'latency'" product="$ctrl.product"></latency-panel>
+            <traffic-panel ng-if="$ctrl.tab === 'traffic'" product="$ctrl.product" on-cache="$ctrl.openCache(key)"></traffic-panel>
+            <cache-rules-panel ng-if="$ctrl.tab === 'cache'" product="$ctrl.product" candidate="$ctrl.candidate"></cache-rules-panel>
         </div>`
 });
 

@@ -1,0 +1,345 @@
+package proxy
+
+import (
+	"cmp"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"maps"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/CodisLabs/codis/pkg/proxy/redis"
+)
+
+const MaxTemporaryCacheRules = 128
+
+// 管理请求中的原始键只在目标 Proxy 存活的临时规则内留存，不进入配置、Stats 或历史记录。
+type CacheRuleChange struct {
+	Operation        string `json:"operation"`
+	ID               string `json:"id"`
+	ExpectedRevision string `json:"expected_revision"`
+	DB               int32  `json:"db"`
+	Key              []byte `json:"key_base64,omitempty"`
+	Fingerprint      string `json:"fingerprint,omitempty"`
+	TTLMS            int64  `json:"ttl_ms,omitempty"`
+	ExpiresMS        int64  `json:"expires_ms,omitempty"`
+	AcceptStale      bool   `json:"accept_stale"`
+}
+
+func (u CacheRuleChange) Validate(now time.Time) error {
+	if id, e := hex.DecodeString(u.ID); e != nil || len(id) != 16 {
+		return fmt.Errorf("invalid rule id")
+	}
+	if u.ExpectedRevision == "" {
+		return fmt.Errorf("expected_revision required")
+	}
+	switch u.Operation {
+	case "revoke":
+		return nil
+	case "add":
+		if !u.AcceptStale {
+			return fmt.Errorf("explicit stale read acceptance required")
+		}
+		if len(u.Key) == 0 || len(u.Key) > 512 || u.DB < 0 {
+			return fmt.Errorf("invalid database or key length")
+		}
+		if u.TTLMS < 10 || u.TTLMS > 5000 || u.ExpiresMS <= now.UnixMilli() || u.ExpiresMS > now.Add(time.Hour).UnixMilli() {
+			return fmt.Errorf("invalid cache TTL or rule deadline")
+		}
+		if u.Fingerprint != "" {
+			if b, e := hex.DecodeString(u.Fingerprint); e != nil || len(b) != 16 {
+				return fmt.Errorf("invalid fingerprint")
+			}
+		}
+		return nil
+	default:
+		return fmt.Errorf("operation must be add or revoke")
+	}
+}
+
+type CacheRuleStatus struct {
+	ID            string `json:"id"`
+	DB            int32  `json:"db"`
+	Slot          int    `json:"slot"`
+	Fingerprint   string `json:"fingerprint,omitempty"`
+	TTLMS         int64  `json:"ttl_ms"`
+	StartedMS     int64  `json:"started_ms"`
+	ExpiresMS     int64  `json:"expires_ms"`
+	Status        string `json:"status"`
+	Hits          uint64 `json:"hits"`
+	Misses        uint64 `json:"misses"`
+	Stores        uint64 `json:"stores"`
+	Invalidations uint64 `json:"invalidations"`
+	HitBytes      uint64 `json:"hit_bytes"`
+	Skipped       uint64 `json:"skipped"`
+}
+
+type CacheRulesView struct {
+	Revision  string            `json:"revision"`
+	Broadcast bool              `json:"broadcast"`
+	MaxBytes  int               `json:"max_bytes"`
+	Databases int               `json:"databases"`
+	Rules     []CacheRuleStatus `json:"rules"`
+	History   []CacheRuleStatus `json:"history"`
+}
+
+type cacheRule struct {
+	meta                                                CacheRuleStatus
+	end                                                 time.Time
+	hits, misses, stores, invalidations, bytes, skipped atomic.Uint64
+}
+
+func (r *cacheRule) snapshot(state string) CacheRuleStatus {
+	s := r.meta
+	s.Status = state
+	s.Hits = r.hits.Load()
+	s.Misses = r.misses.Load()
+	s.Stores = r.stores.Load()
+	s.Invalidations = r.invalidations.Load()
+	s.HitBytes = r.bytes.Load()
+	s.Skipped = r.skipped.Load()
+	return s
+}
+
+func (r *cacheRule) countHit(resp *redis.Resp) {
+	if r != nil {
+		r.hits.Add(1)
+		r.bytes.Add(uint64(len(resp.Value)))
+	}
+}
+
+type cacheRuleIndex map[hotKeyCacheKey]*cacheRule
+
+type cacheRuleBook struct {
+	mu         sync.Mutex
+	active     atomic.Pointer[cacheRuleIndex]
+	generation atomic.Uint64
+	revision   string
+	timer      *time.Timer
+	closed     bool
+	history    []CacheRuleStatus
+}
+
+// 读路径只查不可变索引。过期时钟检查独立于清理定时器，延迟调度不能延长规则寿命。
+func (c *HotKeyCache) dynamic(k hotKeyCacheKey) *cacheRule {
+	if table := c.rules.active.Load(); table != nil {
+		if rule := (*table)[k]; rule != nil && time.Now().Before(rule.end) {
+			return rule
+		}
+	}
+	return nil
+}
+
+func (c *HotKeyCache) configured(db int32, key []byte) bool {
+	return c.isConfigured(key) || c.dynamic(hotKeyCacheKey{db, string(key)}) != nil
+}
+
+func (c *HotKeyCache) ruleIndex() cacheRuleIndex {
+	if table := c.rules.active.Load(); table != nil {
+		return *table
+	}
+	return nil
+}
+
+func (c *HotKeyCache) recordRetired(rule *cacheRule, state string) {
+	h := append(c.rules.history, rule.snapshot(state))
+	if len(h) > 64 {
+		h = h[len(h)-64:]
+	}
+	c.rules.history = h
+}
+
+// 持有 rules.mu。先撤下索引再清缓存。旧回填令牌还会在分片写锁内复核身份。
+func (c *HotKeyCache) publishRulesLocked(next cacheRuleIndex) {
+	old := c.ruleIndex()
+	if c.rules.timer != nil {
+		c.rules.timer.Stop()
+		c.rules.timer = nil
+	}
+	if len(next) == 0 {
+		c.rules.active.Store(nil)
+	} else {
+		c.rules.active.Store(&next)
+	}
+	c.rules.revision = rand.Text()
+	c.rules.generation.Add(1)
+	c.version.Incr()
+	for key, r := range old {
+		if next[key] == r {
+			continue
+		}
+		sh := c.shard(key)
+		sh.mu.Lock()
+		e := sh.entries[key]
+		if e != nil && e.rule == r {
+			delete(sh.entries, key)
+			c.size.Decr()
+		} else {
+			e = nil
+		}
+		// 时钟环上的陈旧引用也不应使已撤销的键或值继续留存。
+		clear(sh.clock[:cap(sh.clock)])
+		sh.rebuildClockLocked()
+		sh.mu.Unlock()
+		e.release()
+	}
+	var earliest time.Time
+	for _, r := range next {
+		if earliest.IsZero() || r.end.Before(earliest) {
+			earliest = r.end
+		}
+	}
+	if !earliest.IsZero() {
+		c.rules.timer = time.AfterFunc(time.Until(earliest), func() {
+			c.rules.mu.Lock()
+			defer c.rules.mu.Unlock()
+			c.expireRulesLocked(time.Now())
+		})
+	}
+}
+
+func (c *HotKeyCache) expireRulesLocked(now time.Time) {
+	var next cacheRuleIndex
+	for k, r := range c.ruleIndex() {
+		if now.Before(r.end) {
+			continue
+		}
+		if next == nil {
+			next = maps.Clone(c.ruleIndex())
+		}
+		delete(next, k)
+		c.recordRetired(r, "expired")
+	}
+	if next != nil {
+		c.publishRulesLocked(next)
+	}
+}
+
+func (c *HotKeyCache) closeRules() {
+	if c == nil {
+		return
+	}
+	c.rules.mu.Lock()
+	defer c.rules.mu.Unlock()
+	c.rules.closed = true
+	if len(c.ruleIndex()) > 0 {
+		c.publishRulesLocked(nil)
+	}
+}
+
+func (d *Router) cacheRules(change *CacheRuleChange) (CacheRulesView, error) {
+	c := d.hotKeyCache
+	c.rules.mu.Lock()
+	defer c.rules.mu.Unlock()
+	var v CacheRulesView
+	if c.rules.closed {
+		return v, fmt.Errorf("cache closed")
+	}
+	now := time.Now()
+	c.expireRulesLocked(now)
+	if c.rules.revision == "" {
+		c.rules.revision = rand.Text()
+	}
+	v.MaxBytes = min(c.maxValueSize, 64<<10)
+	v.Databases = int(d.config.BackendNumberDatabases)
+	if change != nil {
+		u := *change
+		if err := u.Validate(now); err != nil {
+			return v, err
+		}
+		if u.ExpectedRevision != c.rules.revision {
+			return v, fmt.Errorf("cache rules changed, refresh before retrying")
+		}
+		next := maps.Clone(c.ruleIndex())
+		if next == nil {
+			next = make(cacheRuleIndex)
+		}
+		switch u.Operation {
+		case "add":
+			if int(u.DB) >= v.Databases || v.MaxBytes <= 0 || c.maxEntries <= 0 {
+				return v, fmt.Errorf("database or cache capacity unavailable")
+			}
+			if len(next) >= min(MaxTemporaryCacheRules, c.maxEntries) {
+				return v, fmt.Errorf("too many temporary cache rules")
+			}
+			k := hotKeyCacheKey{u.DB, string(u.Key)}
+			if c.isConfigured(u.Key) || next[k] != nil {
+				return v, fmt.Errorf("key already configured")
+			}
+			for _, r := range next {
+				if r.meta.ID == u.ID {
+					return v, fmt.Errorf("duplicate rule id")
+				}
+			}
+			for _, r := range c.rules.history {
+				if r.ID == u.ID {
+					return v, fmt.Errorf("retired rule id")
+				}
+			}
+			slot := int(Hash(u.Key) % MaxSlotNum)
+			if !d.hotKeyCacheSlotStable(slot) {
+				return v, fmt.Errorf("slot is unstable")
+			}
+			// 同时限制本进程的单调时钟截止点和收到的绝对截止时间。
+			end := now.Add(time.UnixMilli(u.ExpiresMS).Sub(now))
+			next[k] = &cacheRule{meta: CacheRuleStatus{ID: u.ID, DB: u.DB, Slot: slot, Fingerprint: u.Fingerprint, TTLMS: u.TTLMS, StartedMS: now.UnixMilli(), ExpiresMS: u.ExpiresMS}, end: end}
+		case "revoke":
+			for k, r := range next {
+				if r.meta.ID == u.ID {
+					c.recordRetired(r, "revoked")
+					delete(next, k)
+				}
+			}
+		}
+		c.publishRulesLocked(next)
+	}
+	v.Revision = c.rules.revision
+	v.Broadcast = d.hotKeyCacheBroadcast.Enabled()
+	v.History = slices.Clone(c.rules.history)
+	for _, r := range c.ruleIndex() {
+		v.Rules = append(v.Rules, r.snapshot("active"))
+	}
+	slices.SortFunc(v.Rules, func(a, b CacheRuleStatus) int { return cmp.Compare(a.ID, b.ID) })
+	return v, nil
+}
+
+// 处理在原始帧通过检查之后或写请求执行期间才启用的规则。
+// 普通稳定态写由现有逐键失效路径处理；这里仅覆盖跨规则切换的写。
+func (d *Router) beginCacheWrite(r *Request) {
+	if !r.IsReadOnly() && d != nil && d.hotKeyCache != nil {
+		r.cacheGeneration = d.hotKeyCache.rules.generation.Load()
+	}
+}
+
+func (d *Router) finishCacheWrite(r *Request) {
+	if r.IsReadOnly() || !r.mirrorRouted || d == nil || d.hotKeyCache == nil {
+		return
+	}
+	c := d.hotKeyCache
+	if !r.rawRequest && r.cacheGeneration == c.rules.generation.Load() {
+		return
+	}
+	for k := range c.ruleIndex() {
+		if k.database == r.Database {
+			c.invalidateKey(k.database, []byte(k.key))
+		}
+	}
+}
+
+func (d *Router) validCachedHit(t hotKeyCacheToken, expires int64) bool {
+	c := d.hotKeyCache
+	return time.Now().UnixNano() < expires && c.dynamic(hotKeyCacheKey{t.database, t.key}) == t.rule &&
+		d.slotVersions[t.slot].Int64() == t.slotVersion && d.hotKeyCacheSlotStable(t.slot) && c.version.Int64() == t.cacheVersion
+}
+
+// 静态缓存沿用原始直通限制。仅临时规则生效时，不相干的单键读仍可直通。
+func (d *Router) cacheNeedsDecode(db int32, op string, flag OpFlag, key []byte) bool {
+	if !d.hotKeyCacheEnabled() {
+		return false
+	}
+	c := d.hotKeyCache
+	return c.staticEnabled() || !flag.IsReadOnly() || op == "GET" && c.configured(db, key)
+}

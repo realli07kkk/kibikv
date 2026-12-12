@@ -69,6 +69,7 @@ Codis 的目标是让业务像用单机 Redis 一样使用可扩缩容的 Redis 
 
 | 能力 | 支持 | 明确不支持或限制 |
 | --- | --- | --- |
+| 限时规则 | [按 DB 和键灰度](proxy_hot_key_cache_zh.md)，10 毫秒至 5 秒值 TTL，10 秒至 1 小时规则期限，支持单 Proxy 或当前全部节点 | 需要明确允许短暂旧值。各节点独立确认，重启不重放。无规则的节点不为该键广播失效 |
 | Hot key cache | 默认关闭；按 `hot_key_cache_keys` allowlist 缓存 exact string key 的 `GET`/`MGET` bulk value，TTL、条目数与单 value 大小可配 | 只支持 exact key，不支持通配符、prefix 或正则；只缓存 string bulk value，其他类型与命令直通后端 |
 | 一致性 | 同一 proxy 写入后本地失效；开启广播后 source proxy 经 dashboard/topom best-effort 通知其他 online proxy 删除 DB+key | 进程内短 TTL 弱一致缓存：广播队列满、管理面不可达、目标 proxy 超时或客户端直连后端写入都只能靠 TTL 收敛；不适合要求跨 proxy 强一致的 key |
 

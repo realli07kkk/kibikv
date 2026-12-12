@@ -50,6 +50,7 @@ type hotKeyCacheKey struct {
 // the version before it unblocks the slot, while the cache scan that removes
 // the entry only runs at the end of the batch).
 type hotKeyCacheEntry struct {
+	rule        *cacheRule
 	key         hotKeyCacheKey
 	resp        *redis.Resp
 	raw         *redis.RawBuffer
@@ -201,6 +202,7 @@ func (s HotKeyCacheStats) Visible() bool {
 }
 
 type HotKeyCache struct {
+	rules        cacheRuleBook
 	enabled      bool
 	ttl          time.Duration
 	maxEntries   int
@@ -234,6 +236,8 @@ type HotKeyCache struct {
 }
 
 type hotKeyCacheToken struct {
+	rule         *cacheRule
+	capturedAt   int64
 	ok           bool
 	database     int32
 	key          string
@@ -267,11 +271,15 @@ func newHotKeyCache(config *Config) *HotKeyCache {
 }
 
 func (c *HotKeyCache) Enabled() bool {
+	return c != nil && (c.staticEnabled() || c.rules.active.Load() != nil)
+}
+
+func (c *HotKeyCache) staticEnabled() bool {
 	return c != nil && c.enabled && c.ttl > 0 && c.maxEntries > 0 && len(c.keys) != 0
 }
 
 func (c *HotKeyCache) isConfigured(key []byte) bool {
-	if !c.Enabled() {
+	if !c.staticEnabled() {
 		return false
 	}
 	_, ok := c.keys[string(key)]
@@ -384,6 +392,18 @@ func (c *HotKeyCache) lookupEntry(k hotKeyCacheKey, now int64, slotVersion int64
 // captured from the slot's previous backend can never be served once the slot
 // has been re-routed (see hotKeyCacheLookupEntry).
 func (c *HotKeyCache) storeClaimed(k hotKeyCacheKey, slot int, slotVersion int64, value []byte, now int64) {
+	c.storeWithRule(k, slot, slotVersion, value, now, hotKeyCacheToken{})
+}
+
+func (c *HotKeyCache) storeWithRule(k hotKeyCacheKey, slot int, slotVersion int64, value []byte, now int64, token hotKeyCacheToken) {
+	expires := now + int64(c.ttl)
+	if rule := token.rule; rule != nil {
+		expires = min(token.capturedAt+rule.meta.TTLMS*int64(time.Millisecond), rule.meta.ExpiresMS*int64(time.Millisecond))
+		if len(value) > min(64<<10, c.maxValueSize) || value == nil || now >= expires {
+			rule.skipped.Add(1)
+			return
+		}
+	}
 	if !c.Enabled() || value == nil || len(value) > c.maxValueSize {
 		return
 	}
@@ -393,6 +413,10 @@ func (c *HotKeyCache) storeClaimed(k hotKeyCacheKey, slot int, slotVersion int64
 	// behavior (the copy of an empty slice is nil, so the cached frame is
 	// $-1\r\n, exactly what the old cached *redis.Resp encoded).
 	immutable := append([]byte(nil), value...)
+	// 静态规则保留原有帧约定，动态规则严格区分空字符串与缺失值。
+	if token.rule != nil && len(value) == 0 {
+		immutable = []byte{}
+	}
 	resp := redis.NewBulkBytes(immutable)
 
 	// Pre-encode the reply once, with the same encoder that serves a cache
@@ -415,12 +439,22 @@ func (c *HotKeyCache) storeClaimed(k hotKeyCacheKey, slot int, slotVersion int64
 		raw:         raw,
 		slot:        int32(slot),
 		slotVersion: slotVersion,
-		expireAt:    now + int64(c.ttl),
+		expireAt:    expires,
+		rule:        token.rule,
 	}
 	entry.accessed.Store(true)
 
 	sh := c.shard(k)
 	sh.mu.Lock()
+	if rule := token.rule; rule != nil {
+		if c.dynamic(k) != rule || c.version.Int64() != token.cacheVersion || time.Now().UnixNano() >= expires {
+			sh.mu.Unlock()
+			entry.release()
+			rule.skipped.Add(1)
+			return
+		}
+		rule.stores.Add(1)
+	}
 	replaced := sh.entries[k]
 	sh.entries[k] = entry
 	sh.clock = append(sh.clock, entry)
@@ -489,6 +523,9 @@ func (c *HotKeyCache) invalidateKey(database int32, key []byte) {
 	e := sh.entries[k]
 	if e != nil {
 		delete(sh.entries, k)
+		if e.rule != nil {
+			e.rule.invalidations.Add(1)
+		}
 		c.size.Decr()
 		c.invalidations.Incr()
 	}
@@ -502,7 +539,7 @@ func (c *HotKeyCache) invalidateRemote(database int32, keys [][]byte) int64 {
 	}
 	var configured bool
 	for _, key := range keys {
-		if c.isConfigured(key) {
+		if c.configured(database, key) {
 			configured = true
 			break
 		}
@@ -515,7 +552,7 @@ func (c *HotKeyCache) invalidateRemote(database int32, keys [][]byte) int64 {
 	var n int64
 	for _, key := range keys {
 		ktext := string(key)
-		if _, ok := c.keys[ktext]; !ok {
+		if !c.configured(database, key) {
 			continue
 		}
 		k := hotKeyCacheKey{database: database, key: ktext}
@@ -524,6 +561,9 @@ func (c *HotKeyCache) invalidateRemote(database int32, keys [][]byte) int64 {
 		e := sh.entries[k]
 		if e != nil {
 			delete(sh.entries, k)
+			if e.rule != nil {
+				e.rule.invalidations.Add(1)
+			}
 			c.size.Decr()
 			n++
 		}
@@ -551,6 +591,9 @@ func (c *HotKeyCache) invalidateDatabase(database int32) {
 		for k, e := range sh.entries {
 			if e.key.database == database {
 				delete(sh.entries, k)
+				if e.rule != nil {
+					e.rule.invalidations.Add(1)
+				}
 				c.size.Decr()
 				dropped = append(dropped, e)
 				n++
@@ -643,6 +686,9 @@ func (c *HotKeyCache) invalidateSlotsBitmap(bitmap *hotKeyCacheSlotsBitmap) {
 		for k, e := range sh.entries {
 			if bitmap.has(int(e.slot)) {
 				delete(sh.entries, k)
+				if e.rule != nil {
+					e.rule.invalidations.Add(1)
+				}
 				c.size.Decr()
 				dropped = append(dropped, e)
 				n++
@@ -690,8 +736,17 @@ func (s *Router) hotKeyCacheInvalidateRemote(database int32, keys [][]byte) int6
 }
 
 func (s *Router) hotKeyCacheToken(database int32, key []byte) hotKeyCacheToken {
-	if !s.hotKeyCacheEnabled() || !s.hotKeyCache.isConfigured(key) {
+	if !s.hotKeyCacheEnabled() {
 		return hotKeyCacheToken{}
+	}
+	var rule *cacheRule
+	var captured int64
+	if !s.hotKeyCache.isConfigured(key) {
+		rule = s.hotKeyCache.dynamic(hotKeyCacheKey{database, string(key)})
+		if rule == nil {
+			return hotKeyCacheToken{}
+		}
+		captured = time.Now().UnixNano()
 	}
 	slot := int(Hash(key) % MaxSlotNum)
 	// The slot state is read BEFORE the slot version on purpose. A re-route
@@ -713,6 +768,7 @@ func (s *Router) hotKeyCacheToken(database int32, key []byte) hotKeyCacheToken {
 		slot:         slot,
 		slotVersion:  slotVersion,
 		cacheVersion: cacheVersion,
+		rule:         rule, capturedAt: captured,
 	}
 }
 
@@ -762,7 +818,16 @@ func (s *Router) hotKeyCacheLookupCached(database int32, key []byte, retain bool
 	} else {
 		e, ok = s.hotKeyCache.getEntry(k, redis.NowUnixNano(), token.slotVersion)
 	}
+	if ok && token.rule != nil && (e.rule != token.rule || s.hotKeyCache.dynamic(k) != token.rule || time.Now().UnixNano() >= e.expireAt) {
+		if retain {
+			e.release()
+		}
+		ok = false
+	}
 	if !ok {
+		if token.rule != nil {
+			token.rule.misses.Add(1)
+		}
 		return nil, token, false
 	}
 	return e, token, true
@@ -777,22 +842,30 @@ func (s *Router) hotKeyCacheStore(token hotKeyCacheToken, resp *redis.Resp) {
 		!s.hotKeyCacheSlotStable(token.slot) {
 		return
 	}
-	s.hotKeyCache.storeClaimed(
-		hotKeyCacheKey{database: token.database, key: token.key},
-		token.slot, token.slotVersion, resp.Value, redis.NowUnixNano(),
-	)
+	now := redis.NowUnixNano()
+	if token.rule != nil {
+		now = time.Now().UnixNano()
+	}
+	s.hotKeyCache.storeWithRule(hotKeyCacheKey{database: token.database, key: token.key}, token.slot, token.slotVersion, resp.Value, now, token)
 }
 
 func (s *Router) handleRequestGet(r *Request) error {
 	if len(r.Multi) != 2 || !s.hotKeyCacheEnabled() {
 		return s.dispatch(r)
 	}
-	if e, _, ok := s.hotKeyCacheLookupEntry(r.Database, r.Multi[1].Value); ok {
+	if e, token, ok := s.hotKeyCacheLookupEntry(r.Database, r.Multi[1].Value); ok {
 		// The lookup owns one reference to the entry's frame. Either this
 		// branch drops it or the request takes it over below.
 		if err := s.aclDryRunKey(r, r.Multi[1].Value); err != nil || r.Resp != nil {
 			e.release()
 			return err
+		}
+		if token.rule != nil {
+			if !s.validCachedHit(token, e.expireAt) {
+				e.release()
+				return s.dispatch(r)
+			}
+			token.rule.countHit(e.resp)
 		}
 		// Publish the entry's frame to the writer so the hit is written
 		// without walking (or re-encoding) the RESP tree. The reference taken
@@ -838,6 +911,11 @@ func (s *Session) handleRequestMGetWithHotKeyCache(r *Request, d *Router) error 
 	values := make([]*redis.Resp, nkeys)
 	missed := make([]int, 0, nkeys)
 	var tokens []hotKeyCacheToken
+	type hitClaim struct {
+		token   hotKeyCacheToken
+		expires int64
+	}
+	var hits []hitClaim
 	sub := r.MakeSubRequest(nkeys)
 	hasHit := false
 	// Only a miss whose key is eligible for caching needs a backfill token;
@@ -847,9 +925,14 @@ func (s *Session) handleRequestMGetWithHotKeyCache(r *Request, d *Router) error 
 
 	for i := 0; i < nkeys; i++ {
 		key := r.Multi[i+1].Value
-		if resp, _, ok := d.hotKeyCacheLookup(r.Database, key); ok {
-			values[i] = resp
-			r.traffic.hit(i)
+		if e, token, ok := d.hotKeyCacheLookupCached(r.Database, key, false); ok {
+			values[i] = e.resp
+			if token.rule != nil {
+				if hits == nil {
+					hits = make([]hitClaim, nkeys)
+				}
+				hits[i] = hitClaim{token, e.expireAt}
+			}
 			hasHit = true
 			continue
 		}
@@ -866,6 +949,20 @@ func (s *Session) handleRequestMGetWithHotKeyCache(r *Request, d *Router) error 
 	if hasHit {
 		if err := d.aclDryRunKey(r, r.Multi[1].Value); err != nil || r.Resp != nil {
 			return err
+		}
+		for _, hit := range hits {
+			if hit.token.rule != nil && !d.validCachedHit(hit.token, hit.expires) {
+				return s.handleRequestMGet(r, d)
+			}
+		}
+		for i, resp := range values {
+			if resp == nil {
+				continue
+			}
+			r.traffic.hit(i)
+			if hits != nil {
+				hits[i].token.rule.countHit(resp)
+			}
 		}
 	}
 	if len(missed) == 0 {
@@ -951,7 +1048,7 @@ func (p hotKeyCacheInvalidationPlan) broadcastKeys() [][]byte {
 		if _, ok := seen[ktext]; ok {
 			continue
 		}
-		if !p.router.hotKeyCache.isConfigured(key) {
+		if !p.router.hotKeyCache.configured(p.database, key) {
 			continue
 		}
 		seen[ktext] = struct{}{}

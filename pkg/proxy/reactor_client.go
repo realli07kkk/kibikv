@@ -214,7 +214,7 @@ func (rt *reactor) nativeEligible(r *Request, opstr string, hkey []byte) bool {
 		return false
 	}
 	d := rt.router
-	if d.hotKeyCacheEnabled() {
+	if d.cacheNeedsDecode(r.Database, opstr, opTable[opstr].Flag, hkey) {
 		return false
 	}
 	if st := d.slots[int(Hash(hkey)%MaxSlotNum)].state.Load(); st.locked ||
@@ -261,6 +261,7 @@ func (rt *reactor) execNative(c *reactorClient, r *Request, idx int, opstr strin
 		sess.incrOpFails(r, nil)
 		return false, nil
 	}
+	d.beginCacheWrite(r)
 	d.startTraffic(r)
 	// An ACL identity can only appear through the AUTH slow path, but re-check
 	// it here so a race with that path can never bypass a user backend pool.
@@ -386,6 +387,7 @@ func (rt *reactor) flushReady(c *reactorClient) {
 		}
 		r, typ, resp := s.req, s.typ, s.resp
 		if r != nil {
+			rt.router.finishCacheWrite(r)
 			r.traffic.finish(r, typ, resp, s.out)
 		}
 		*s = pendingSlot{}

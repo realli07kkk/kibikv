@@ -2,7 +2,38 @@
 
 Codis Proxy 支持对显式配置的 string 热 key 做进程内短 TTL 读缓存。该能力默认关闭，用于缓解少量高频 `GET` / `MGET` 请求对后端 Redis 的读放大。
 
-## 配置
+## 控制台限时规则
+
+在 Codis Console 的「在线诊断 → 热点与流量」选择「可评估短缓存」，或从「限时热键缓存」手动添加。建议先选择一个 Proxy，观察目标键的命中、后端命令量、客户端 P99 与非热点开销，确认业务接受短暂旧值后再扩大范围。实际收益取决于读写比例、值大小和 ACL 校验成本。
+
+1. 填写精确键名，支持 UTF-8 或 Base64，长度为 1 至 512 字节。从候选进入时 DB 已固定，并用本轮盐校验键指纹。重新采集后旧指纹作废。
+2. 选择单个 Proxy 或全部已注册节点，指定值 TTL（10 至 5000 毫秒）和规则时长（10 至 3600 秒）。确认允许短暂旧值后才会下发。已在静态白名单中的键不能重复添加，未分配槽、锁定或迁移中的槽不接收新规则。
+3. 核对每台 Proxy 的实际状态。跨节点更新可能部分成功。网络超时后先刷新核对。执行「撤销此节点」可独立停止某节点的规则。到期和撤销会清除对应缓存，并拒绝旧令牌回填。每台节点保留最近 64 项结束记录，仅含规则元数据和统计。
+4. 规则按 DB 与原始键精确匹配，适用于该代理上有权限的全部业务账号。每台 Proxy 最多 128 条，且受 `hot_key_cache_max_entries` 上限约束。动态与静态条目共享容量。动态规则的单值上限取配置值与 64 KiB 的较小值。动态规则按开始读取时刻计算 TTL，空字符串保持为空字符串，nil 不缓存。旧静态路径仍保留其原有空值编码约定。
+
+运行期规则可在静态开关关闭时单独启用，不改 TOML 或 etcd。原始键仅下发到指定 Proxy，API 视图不返回原始键或值。Dashboard 重新启动后可以通过回读查看仍在运行的规则，Proxy 重启后该节点的临时规则消失。新加入节点不会自动接收旧规则。
+
+**一致性边界**　直接写主库、失效广播关闭或失败、其他代理没有同样的缓存配置，均可能使读取返回 TTL 内的旧值。灰度时未配置该键的节点不会主动广播该键的失效。缓存不能解决副本落后，也无法保证读己之写。ACL 启用时仍对命令执行 `ACL DRYRUN`，一次命中可能仍有授权往返。只有动态规则启用时，无关的常规单键只读命令仍可走原始帧直通。写请求保留失效检查。
+
+### 管理 API
+
+`GET /api/topom/proxy/cache-rules/{xauth}` 返回当前组合修订号、逐节点配置和统计，`PUT` 必须携带读到的 `expected_revision`。目标为代理 token 或 `all`。下面以 DB 1、键 `hot` 为例，使用时替换修订号和目标标识。
+
+```json
+{"operation":"add","expected_revision":"<revision>","target":"<proxy-token>","db":1,"key_base64":"aG90","ttl_ms":250,"seconds":300,"accept_stale":true}
+```
+
+可额外指定本轮完整的 `fingerprint`。下发后核对 `rule_id`、`targeted`、`confirmed` 和各节点状态。撤销前再读取当前修订号。
+
+```json
+{"operation":"revoke","expected_revision":"<revision>","target":"<proxy-token>","db":1,"id":"<rule_id>","accept_stale":false}
+```
+
+Dashboard 通过 `/api/proxy/cache-rules/{xauth}` 与各目标 Proxy 独立校验修订号。广播状态为已连接仅说明回调地址与本地参数齐备，仍需关注实际广播失败和丢弃计数。命中字节为值的载荷，命中次数按已通过本地授权的键计，MGET 一次可包含多次命中。跳过数包含超出单值大小和过期等回填失败，不能用它推算全部回源量。
+
+代码见 [Proxy 规则](../pkg/proxy/cache_rules.go)、[Dashboard 下发](../pkg/topom/topom_cache_rules.go)、[控制台](../cmd/fe/assets/cache-rules.js)。本地浏览器验证见 [限时规则用例](../scripts/validation/browser/tests/cache-rules.spec.js)，Linux 旧版静态缓存的结果不覆盖新增路径。
+
+## 静态配置
 
 在 proxy 配置中开启：
 
@@ -19,7 +50,7 @@ hot_key_cache_broadcast_queue_size = 1024
 
 配置含义：
 
-- `hot_key_cache_enabled`：是否开启本 proxy 进程内缓存，默认 `false`。
+- `hot_key_cache_enabled` 控制静态白名单缓存，默认 `false`。临时规则由鉴权管理接口独立开启。
 - `hot_key_cache_ttl`：缓存值可被返回的最长时间，也是跨 proxy 或直连后端写入后的最大收敛窗口。
 - `hot_key_cache_max_entries`：单个 proxy 进程最多保留的缓存条目数。
 - `hot_key_cache_max_value_size`：单个 string value 的最大缓存大小，超过后直通返回但不缓存。
@@ -68,7 +99,7 @@ slot 处于迁移或锁定状态时，proxy 不从热 key 缓存返回结果；s
 
 ## 真机验证脚本
 
-本能力没有独立脚本，由 [`../scripts/validation/proxy/run_proxy_functions.py`](../scripts/validation/proxy/run_proxy_functions.py) 的 `proxy-hot-key-cache` case 覆盖（该脚本共 7 个 case，其余属 `CLUSTER NODES` / `CLIENT LIST` / Stream 与 AUTH 防暴破）：allowlist 上的 key 在 proxy 1 命中缓存并记入 `hits`，随后经 proxy 0 写入，proxy 1 在 `hot_key_cache_ttl` 内读到新值（广播失效生效），同时核对 stats 的 `hot_key_cache` 字段。配置由 case 自己写入（`hot_key_cache_enabled` / `hot_key_cache_ttl` / `hot_key_cache_keys` / `hot_key_cache_broadcast_enabled`），结束时把 proxy TOML 原文件全文写回并重启 proxy。不覆盖客户端直连后端 Redis 的写入（那条路径只靠 TTL 收敛）。
+静态配置的验证由 [`../scripts/validation/proxy/run_proxy_functions.py`](../scripts/validation/proxy/run_proxy_functions.py) 的 `proxy-hot-key-cache` case 覆盖（该脚本共 7 个 case，其余属 `CLUSTER NODES` / `CLIENT LIST` / Stream 与 AUTH 防暴破）：allowlist 上的 key 在 proxy 1 命中缓存并记入 `hits`，随后经 proxy 0 写入，proxy 1 在 `hot_key_cache_ttl` 内读到新值（广播失效生效），同时核对 stats 的 `hot_key_cache` 字段。配置由 case 自己写入（`hot_key_cache_enabled` / `hot_key_cache_ttl` / `hot_key_cache_keys` / `hot_key_cache_broadcast_enabled`），结束时把 proxy TOML 原文件全文写回并重启 proxy。不覆盖客户端直连后端 Redis 的写入（那条路径只靠 TTL 收敛）。
 
 ```bash
 python3 scripts/validation/env/setup_cluster.py --product codis-validation --groups 2 --replicas 1 --proxies 2

@@ -60,6 +60,6 @@ PUT 需给出三个整数。`{"sample_every":100,"slow_us":5000,"seconds":300}` 
 
 Valkey 默认 `hotkeys-top-k=0`。Dashboard 通过 `CONFIG GET` 读取 top-k、采样率和窗口，仅启用时读取 `HOTKEYS GET`，不下发 `CONFIG SET` 或 `HOTKEYS RESET`。配置 K 大于 2048 时跳过采集，节点列表最多显示 256 条。空窗口、未开启、权限或版本不支持、超时和已过期分别显示。后端只提供上一完整窗口的估算 QPS，可能包含空查询。`collected_ms` 为实际读取时间，`stale_ms` 是前端建议刷新界限，取 5 秒与配置窗口两倍的较大值，不能反推内核窗口结束时间。
 
-高频小字符串读提示评估短缓存，重复空值先检查回源，超过 64 KiB 的回复优先检查带宽与并发，集中写入建议拆分业务键。建议基于当前样本，均不自动改变数据或路由。
+高频小字符串读提示评估短缓存，重复空值先检查回源，超过 64 KiB 的回复优先检查带宽与并发，集中写入建议拆分业务键。建议基于当前样本，均不自动改变数据或路由。窗口有效时可从候选进入[限时缓存规则](proxy_hot_key_cache_zh.md)，核对键名、DB 和目标节点后手动启用。
 
 实现见 [键识别](../pkg/proxy/traffic_keys.go)、[流量采集](../pkg/proxy/traffic.go)、[Dashboard](../pkg/topom/topom_traffic.go)、[Valkey 解析](../pkg/utils/redis/hotkeys.go) 和 [热力图](../cmd/fe/assets/traffic.js)。
