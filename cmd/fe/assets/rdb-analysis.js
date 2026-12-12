@@ -22,16 +22,22 @@ dashboard.component('analysisPage', {
         <div class="analysis-page">
             <page-header title="RDB 数据分析"
                 description="分析真实 RDB 快照中的 Key 数量、内存占用、前缀分布与大 Key / 热 Key。">
-                <button class="button button-secondary" type="button" ng-if="$ctrl.job"
+                <button class="button button-secondary" type="button" ng-if="$ctrl.job && !$ctrl.combined"
                     ng-click="$ctrl.refresh()" ng-disabled="$ctrl.refreshing || $ctrl.busy()">
                     <ui-icon name="refresh" size="16" ng-class="{'is-spinning': $ctrl.refreshing}"></ui-icon>
                     {{$ctrl.refreshing ? '刷新中' : '刷新任务'}}
                 </button>
                 <button class="button button-primary" type="button"
-                    ng-click="$ctrl.openDrawer()" ng-disabled="$ctrl.busy()">
+                    ng-click="$ctrl.openDrawer()" ng-disabled="$ctrl.busy()" ng-if="!$ctrl.combined">
                     <ui-icon name="plus" size="16"></ui-icon>新建分析
                 </button>
             </page-header>
+            <div class="tabs" role="group" aria-label="RDB 分析范围">
+                <button class="tab-button" ng-class="{active:!$ctrl.combined}" ng-click="$ctrl.combined=false">单文件分析</button>
+                <button class="tab-button" ng-class="{active:$ctrl.combined}" ng-click="$ctrl.combined=true">多 Group 联合分析</button>
+            </div>
+            <rdb-report ng-if="$ctrl.combined" product="$ctrl.product"></rdb-report>
+            <div ng-show="!$ctrl.combined">
 
             <div class="inline-alert inline-alert--error" ng-if="$ctrl.operationError" role="alert">
                 <ui-icon name="alert" size="18"></ui-icon>
@@ -440,6 +446,7 @@ dashboard.component('analysisPage', {
                     </div>
                 </div>
             </resource-drawer>
+            </div>
         </div>
     `,
     controller: ['Api', 'Activity', 'ClusterStore', 'Confirm', 'Format', 'Preferences', 'Toast', '$scope', 'VisibleTimeout',

@@ -72,6 +72,7 @@ type RDBAnalysisSummary struct {
 }
 
 type RDBAnalysisKeyEntry struct {
+	Group        int    `json:"group,omitempty"`
 	DB           int    `json:"db"`
 	Key          string `json:"key"`
 	Type         string `json:"type"`
@@ -90,6 +91,7 @@ type RDBAnalysisFlameNode struct {
 }
 
 type RDBAnalysisJob struct {
+	profile     *rdbProfile
 	SnapshotAt  int64 `json:"snapshot_at,omitempty"`
 	SourceGroup int   `json:"source_group,omitempty"`
 	origin      rdbAnalysisRemoteFetchTarget
@@ -146,6 +148,8 @@ func (j *RDBAnalysisJob) Snapshot() *RDBAnalysisJob {
 	x.cleanup = false
 	x.reader = nil
 	x.footprint = nil
+	x.profile = nil
+	x.Options.PrefixSeparators = slices.Clone(j.Options.PrefixSeparators)
 	x.maxBytes = 0
 	return &x
 }
@@ -183,6 +187,7 @@ func (j *RDBAnalysisJob) updateSnapshot(snapshot *rdbAnalysisSnapshot) {
 	j.TopBigKeys = snapshot.topBigKeys.export()
 	j.TopHotKeys = snapshot.topHotKeys.export()
 	j.PrefixSummary = snapshot.prefixSummary()
+	j.profile = snapshot.profile
 	j.FlameGraph = snapshot.flameRoot.export()
 	if j.FileSize <= 0 {
 		// Streamed payloads have no known length up front (chunked remote
@@ -201,6 +206,7 @@ func (j *RDBAnalysisJob) applyProgressLocked(snapshot *rdbAnalysisSnapshot) {
 }
 
 type RDBAnalysisManager struct {
+	reporting     sync.Mutex
 	mu            sync.Mutex
 	jobs          map[string]*RDBAnalysisJob
 	workspace     string
@@ -672,7 +678,7 @@ func (m *RDBAnalysisManager) parseJob(ctx stdcontext.Context, job *RDBAnalysisJo
 	if err != nil {
 		return err
 	}
-	now := time.Now()
+	now := snapshot.profile.at
 	err = decoder.Parse(func(object rdbmodel.RedisObject) bool {
 		if ctx.Err() != nil {
 			return false
@@ -736,6 +742,7 @@ func (l *rdbAnalysisLimitReader) Read(p []byte) (int, error) {
 }
 
 type rdbAnalysisSnapshot struct {
+	profile     *rdbProfile
 	footprint   rdbFootprint
 	truncated   bool
 	prefixBytes int
@@ -767,6 +774,7 @@ func newRDBAnalysisSnapshot(options RDBAnalysisOptions) (*rdbAnalysisSnapshot, e
 	}
 	return &rdbAnalysisSnapshot{
 		options:     options,
+		profile:     newRDBProfile(time.Now()),
 		regex:       reg,
 		dbSet:       make(map[int]bool),
 		typeStats:   make(map[string]*RDBAnalysisSummary),
@@ -823,6 +831,7 @@ func (s *rdbAnalysisSnapshot) add(object rdbmodel.RedisObject, bytesRead int64) 
 		entry.Key = entry.Key[:rdbAnalysisMaxKeyBytes-len("…")] + "…"
 		s.truncated = true
 	}
+	s.profile.add(object, entry)
 	s.topBigKeys.add(entry, s.seq)
 	if evict, ok := object.(rdbmodel.EvictionInfo); ok {
 		if freq := evict.GetFreq(); freq >= 0 {
@@ -890,6 +899,7 @@ func (s *rdbAnalysisSnapshot) prefixSummary() []RDBAnalysisSummary {
 		}
 		return cmp.Compare(b.Size, a.Size)
 	})
+	s.profile.prefixes = list
 	if len(list) > s.options.TopN {
 		list = slices.Clone(list[:s.options.TopN])
 	}

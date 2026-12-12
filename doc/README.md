@@ -25,7 +25,7 @@ Codis 是基于代理的高性能 Redis 集群方案。本目录是项目的全�
 - [valkey9_implementation_record_zh.md](valkey9_implementation_record_zh.md)：Valkey 9.2 引擎替换实施记录（进度总览与闭环状态、各阶段提交、验证命令与结果、偏差、验收表状态；Linux 真机功能与集成 A0–A8 已于 ENV-03 登记）
 - [valkey9_release_notes_zh.md](valkey9_release_notes_zh.md) 说明内嵌 Redis 8 停用后的构建、部署、数据边界与验证入口。
 - [redis8_codis_server_zh.md](redis8_codis_server_zh.md) 记录已停用的 Redis 8 内嵌引擎及 Codis 扩展，仅供历史查阅。
-- [rdb_analysis_zh.md](rdb_analysis_zh.md)：Dashboard RDB 分析（本地/远程拉取、RDB 解析器 fork）
+- [rdb_analysis_zh.md](rdb_analysis_zh.md)：Dashboard RDB 分析（本地/远程拉取、跨组报告、RDB 解析器 fork）
 
 ## 历史背景
 

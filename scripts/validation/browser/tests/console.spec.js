@@ -1167,3 +1167,59 @@ test('迁槽自适应调速校验阈值、执行窗口和版本回滚',async({pa
   await expect(p).toContainText('迁槽调速 · #2');
   await expect(p).toContainText('可执行 · 关闭');
 });
+
+test('RDB 多组联合报告、时间差、缺组提示和导出',async({page})=>{
+  await page.goto(mock+'analysis');
+  await page.getByText('多 Group 联合分析').click();
+  const p=page.locator('rdb-report');
+  await expect(p).toContainText('已选 3 组');
+  await p.getByText('生成联合报告').click();
+  await expect(p).toContainText('120 秒');
+  await expect(p).toContainText('覆盖全部当前主节点');
+  await expect(p.getByRole('table',{name:'大 Key 排名'})).toContainText('order:items');
+  await p.getByText('最长子元素',{exact:true}).click();
+  await expect(p).toContainText('user:summary');
+  await p.getByText('TTL 分布',{exact:true}).click();
+  await expect(p.getByRole('table',{name:'TTL 分布'})).toContainText('2,034');
+  await p.getByLabel('Group 2 快照').selectOption({label:'不计入本次分析'});
+  await expect(p.getByText('120 秒')).toHaveCount(0);
+  await p.getByText('生成联合报告').click();
+  await expect(p).toContainText('缺少 Group 2');
+  const saved=page.waitForEvent('download');
+  await p.getByText('导出报告 JSON').click();
+  const report=JSON.parse(await require('fs').promises.readFile(await (await saved).path(),'utf8'));
+  expect(report.missing).toEqual([2]);
+  expect(report.groups.map(g=>g.group)).toEqual([1,3]);
+  await page.getByText('单文件分析').click();
+  await expect(page.getByText('还没有 RDB 分析任务')).toBeVisible();
+});
+
+test('RDB 联合逐组读取只拉取已有文件且不混入上次结果',async({page})=>{
+  const active=[],done=[];
+  await page.route('**/api/topom/rdb-analysis/**',async route=>{
+    const req=route.request(), path=new URL(req.url()).pathname;
+    const groups=[{id:1,primary:'a'},{id:2,primary:'b'}];
+    const jobs=[{job:'old',group:2,status:'done',origin:'primary'},...done];
+    if(path.includes('/catalog/')) return route.fulfill({json:{groups,jobs,remote:true,retained:5}});
+    if(path.includes('/remote-fetch/')){
+      const addr=req.postDataJSON().server_addr;
+      active.push(addr);
+      if(addr==='b')return route.fulfill({status:500,json:{Cause:'missing file'}});
+      return route.fulfill({json:{id:'new'}});
+    }
+    if(path.endsWith('/new')){
+      done.push({job:'new',group:1,status:'done',origin:'primary'});
+      return route.fulfill({json:{status:'done'}});
+    }
+    return route.abort();
+  });
+  await page.goto(real+'analysis');
+  await page.getByText('多 Group 联合分析').click();
+  const p=page.locator('rdb-report');
+  await p.getByText('逐组拉取主库快照').click();
+  await page.getByRole('alertdialog').getByText('开始拉取').click();
+  await expect(p.getByRole('alert')).toContainText('missing file');
+  expect(active).toEqual(['a','b']);
+  await expect(p.getByLabel('Group 2 快照')).toHaveValue('');
+  await expect(p).toContainText('已选 1 组');
+});

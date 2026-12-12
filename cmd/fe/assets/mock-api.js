@@ -1995,6 +1995,18 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         };
     }
 
+    function rdbCatalog(state) {
+        const groups=state.groups.map(g=>({id:g.id,primary:g.servers[0]?.server}));
+        const now=Math.floor(Date.now()/1000);
+        const jobs=groups.filter(g=>g.primary).map(g=>({job:'snapshot-'+g.id,group:g.id,status:'done',source:'remote-http:'+g.primary+'/dump.rdb',origin:'primary',
+            snapshot_at:now-g.id*60,created_at:now-15,analyzed_at:now-13,keys:1000,size:1048576,persistent:678}));
+        for(const j of Object.values(state.rdbJobs)){
+            const g=groups.find(x=>j.source==='remote:'+x.primary);
+            jobs.unshift({job:j.id,group:g?.id||0,status:j.status,source:j.source,origin:g?'primary':'manual',snapshot_at:now-90,created_at:now-10,analyzed_at:now-9,keys:j.objects_read,size:j.total_size,persistent:811});
+        }
+        return {groups,jobs,remote:true,retained:16};
+    }
+
     function startRDB(state, source, options, fileSize) {
         var active = Object.keys(state.rdbJobs).some(function (id) {
             var status = state.rdbJobs[id].status;
@@ -2384,6 +2396,19 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             }],
             ['GET', '/api/topom/data-migration/topology/codis/{xauth}', function () { return migrationTopology(state); }],
 
+            ['GET', '/api/topom/rdb-analysis/catalog/{xauth}', ()=>rdbCatalog(state)],
+            ['POST', '/api/topom/rdb-analysis/aggregate/{xauth}', (p,body)=>{
+                const cat=rdbCatalog(state);
+                const groups=body.jobs.map(o=>({...cat.jobs.find(j=>j.job===o.job),group:o.group}));
+                const missing=cat.groups.map(g=>g.id).filter(id=>!groups.some(g=>g.group===id));
+                const sum=field=>groups.reduce((n,g)=>n+g[field],0);
+                const times=groups.map(g=>g.snapshot_at);
+                const k=groups[0];
+                return {groups,missing,all_primaries:!missing.length&&groups.every(g=>g.origin==='primary'),size:sum('size'),keys:sum('keys'),options:{top_n:20},
+                    skew_seconds:Math.max(...times)-Math.min(...times),big_keys:[{group:k.group,db:0,key:'order:items',size:8192,type:'hash'}],
+                    longest:[{group:k.group,db:0,key:'user:summary',length:192,type:'string'}],prefixes:[{name:'db0:order:*',size:8192,key_count:12}],
+                    types:[{name:'hash',size:8192,key_count:12}],ttl:[{name:'persistent',key_count:sum('persistent'),size:8192}]};
+            }],
             ['PUT', '/api/topom/rdb-analysis/start/{xauth}', function (p, body) {
                 if (!body || !body.path) { fail(800, 'missing RDB analysis path'); }
                 return startRDB(state, 'workspace:' + body.path, body.options, 268435456);
