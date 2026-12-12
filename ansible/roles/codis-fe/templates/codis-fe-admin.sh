@@ -1,1 +1,0 @@
-kibikv-fe-admin.sh

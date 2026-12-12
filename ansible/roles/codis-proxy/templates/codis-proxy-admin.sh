@@ -1,1 +1,0 @@
-kibikv-proxy-admin.sh
