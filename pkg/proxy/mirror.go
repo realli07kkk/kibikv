@@ -66,7 +66,7 @@ var errMirrorUnsafePeer = stderrors.New("mirror peer overlaps the source")
 // commands kept out of opTable (blocking commands such as BLMOVE), whose
 // blocking semantics would stall a mirror connection until the read timeout.
 var mirrorDeniedOps = []string{
-	"QUIT", "AUTH", "ACL", "SELECT", "RESET", "SSUBSCRIBE", "SUNSUBSCRIBE", "CLIENT", "CLUSTER", "PING", "INFO",
+	"QUIT", "AUTH", "ACL", "SELECT", "RESET", "SSUBSCRIBE", "SUNSUBSCRIBE", "CLIENT", "CLUSTER", "PING", "INFO", "SCRIPT",
 	"ECHO", "COMMAND", "ROLE", "PUBSUB",
 	"SLOTSMAPPING", "SLOTSINFO", "SLOTSSCAN", "SLOTSHASHKEY", "SLOTSRESTORE",
 	"PFDEBUG", "PFSELFTEST",

@@ -10,6 +10,7 @@ import (
 
 // 允许提前部署动态拦截规则，但策略不能自行打开命令。
 var conditionalCommands = map[string]func(*Config) bool{
+	"SCRIPT":    func(c *Config) bool { return c.ScriptLoadEnabled || c.ScriptExistsEnabled },
 	"READONLY":  func(c *Config) bool { return c.ClusterDiscoveryEnabled },
 	"READWRITE": func(c *Config) bool { return c.ClusterDiscoveryEnabled },
 	"SENTINEL":  func(c *Config) bool { return c.SentinelDiscoveryEnabled },
@@ -123,6 +124,11 @@ func (q *primaryQuery) authorize(multi []*redis.Resp) *redis.Resp {
 
 // 内部读操作使用原会话的用户连接和 DB，拒绝把任一后端错误合成为部分成功。
 func (q *primaryQuery) batch(commands [][]*redis.Resp) ([]*redis.Resp, *redis.Resp) {
+	return q.execute(commands, FlagMasterOnly)
+}
+
+// 调用者明确选择读写标识。连接重置时不会在这里重放请求。
+func (q *primaryQuery) execute(commands [][]*redis.Resp, flag OpFlag) ([]*redis.Resp, *redis.Resp) {
 	var wg sync.WaitGroup
 	sub := make([]Request, len(commands))
 	for i, cmd := range commands {
@@ -132,7 +138,7 @@ func (q *primaryQuery) batch(commands [][]*redis.Resp) ([]*redis.Resp, *redis.Re
 		m.SessionID = q.r.SessionID
 		m.ACLIdentity = q.r.ACLIdentity
 		m.OpStr = string(cmd[0].Value)
-		m.OpFlag = FlagMasterOnly
+		m.OpFlag = flag
 		m.Multi = cmd
 		m.latency = q.r.latency.child()
 		q.backend.PushBack(m)

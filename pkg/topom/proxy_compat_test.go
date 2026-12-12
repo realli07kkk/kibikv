@@ -1,6 +1,7 @@
 package topom
 
 import (
+	"crypto/sha1"
 	"fmt"
 	"net"
 	"slices"
@@ -310,4 +311,49 @@ func TestClusterDiscoveryValkey(t *testing.T) {
 			t.Fatal("one shard unused")
 		}
 	}
+}
+
+func TestScriptCacheValkey(t *testing.T) {
+	p, nodes := compatibilityProxy(t, func(c *proxy.Config) { c.ScriptLoadEnabled = true })
+	c := dialCompatibility(t, p)
+	body := "return redis.call('GET',KEYS[1])"
+	sha := fmt.Sprintf("%x", sha1.Sum([]byte(body)))
+	missing := strings.Repeat("0", 40)
+	check := func(want string) {
+		t.Helper()
+		v := c.do("script", "exists", sha, missing, sha)
+		if len(v.Array) != 3 || string(v.Array[0].Value) != want || string(v.Array[1].Value) != "0" || string(v.Array[2].Value) != want {
+			t.Fatal(v)
+		}
+	}
+	check("0")
+	if got := nodes[0].do("SCRIPT", "LOAD", body); fmt.Sprint(got) != sha {
+		t.Fatal(got)
+	}
+	check("0")
+	if got := string(c.do("SCRIPT", "LOAD", body).Value); got != sha {
+		t.Fatal(got)
+	}
+	check("1")
+	// 不清理服务端脚本缓存，验证重复加载幂等。
+	if got := string(c.do("SCRIPT", "load", body).Value); got != sha {
+		t.Fatal(got)
+	}
+	var covered [2]bool
+	for i := range 10 {
+		k := fmt.Sprintf("lua:%d", i)
+		c.do("SET", k, k)
+		if got := string(c.do("EVALSHA", sha, "1", k).Value); got != k {
+			t.Fatal(k, got)
+		}
+		covered[proxy.Hash([]byte(k))%2] = true
+	}
+	if !covered[0] || !covered[1] {
+		t.Fatal("missing shard")
+	}
+	c.send("SCRIPT", "FLUSH")
+	if v := c.recv(); !v.IsError() {
+		t.Fatal(v)
+	}
+	check("1")
 }

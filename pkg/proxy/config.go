@@ -59,6 +59,12 @@ client_extensions_enabled = false
 client_kill_enabled = false
 session_admin_kill_enabled = false
 
+# 允许 SCRIPT EXISTS 查询脚本在所有主库的覆盖情况。
+script_exists_enabled = false
+
+# 允许客户端显式向所有稳定主库执行 SCRIPT LOAD，也开放 SCRIPT EXISTS。
+script_load_enabled = false
+
 # 允许按键查询 OBJECT ENCODING、REFCOUNT、IDLETIME、FREQ 和命令帮助。
 object_enabled = false
 
@@ -346,6 +352,10 @@ type Config struct {
 	ProxyTimeEnabled bool `toml:"proxy_time_enabled" json:"proxy_time_enabled"`
 
 	ObjectEnabled bool `toml:"object_enabled" json:"object_enabled"`
+
+	ScriptLoadEnabled bool `toml:"script_load_enabled" json:"script_load_enabled"`
+
+	ScriptExistsEnabled bool `toml:"script_exists_enabled" json:"script_exists_enabled"`
 
 	SessionAuthBruteforceAdmin        bool              `toml:"session_auth_bruteforce_admin" json:"session_auth_bruteforce_admin"`
 	SessionAuthBruteforceEnabled      bool              `toml:"session_auth_bruteforce_enabled" json:"session_auth_bruteforce_enabled"`

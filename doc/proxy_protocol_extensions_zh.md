@@ -156,6 +156,15 @@ sentinel_discovery_enabled = false
 - `sentinel_discovery_enabled` 可单独开启。仅响应 `SENTINEL get-master-addr-by-name <product_name>`，精确匹配返回当前 Proxy 主机和端口，未知产品返回空数组（null）。没有 Sentinel 订阅、选主或故障转移。统一 ACL 下该命令与 SLOTSMAPPING 一样校验 CLUSTER SLOTS 权限，其他发现命令逐条检查原命令。
 - 两个开关默认关闭。回退时请先让客户端停止依赖新增的发现方式，清空客户端缓存的代理清单，再关闭对应开关。
 
+## 脚本缓存
+
+客户端需要预加载脚本时，在 Proxy 上设置 `script_load_enabled = true`。仅需检查覆盖情况时使用 `script_exists_enabled = true`。两个开关默认关闭，重启 Proxy 生效。Dashboard 不下发脚本，Proxy 不保存脚本正文、不自动加载、不转发到镜像端。
+
+- `SCRIPT EXISTS <sha1> [sha1 ...]` 保留输入顺序和重复项。仅当当前所有持槽主库都返回 1 才返回 1。任意主库返回 0 则该项为 0。网络、权限、拓扑和格式错误会让整次查询失败。每次最多 256 个摘要，每个最多 64 字节。
+- 开启 `script_load_enabled` 后同时允许 `SCRIPT LOAD <script>` 和 EXISTS。LOAD 只向当前持槽的去重主库各发一次，脚本最多 1 MiB，正文大小乘主库数最多 32 MiB。启用统一 ACL 时，先在每台主库预检当前用户对原命令的权限，再使用业务身份执行。所有主库回复与本地计算的 SHA1 一致且拓扑未变才返回摘要。命令管控可用 `SCRIPT|LOAD`、`SCRIPT|EXISTS` 或 `@script`，写审计将 LOAD 视为写操作。
+- 需要稳定的完整槽表。与 SCAN 共用全局请求上限，每个请求最多并发访问 8 个主库。脚本缓存属于进程，跨 DB 共享，不提供分布式回滚。失败后可能部分加载，等路由稳定后重新执行 EXISTS 并按需显式加载。FLUSH、DEBUG、SHOW 和 KILL 不开放。
+- 更换主库、重启、扩容或从副本执行 EVALSHA_RO 时，原来存在的脚本可能收到 NOSCRIPT。应用应具备重新检查与加载的能力。回退时关闭开关，已加载的脚本仍留在后端。EVAL 系列命令的既有规则不变。
+
 ## Stream 命令
 
 Stream 支持是 proxy 的**受控路由子集**：命令属性写进 `pkg/proxy/mapper.go` 的 `opTable`（由 `registerStreamCommandOps` 注入 `streamCommandSpecs`），key 位置由 `pkg/proxy/stream_commands.go` 的 `resolveStreamRoute` 解析，`Router.handleRequestStream` 完成转发。它保证请求落到正确 slot，不承诺完整 Stream 语义，也不做 Stream emulation。

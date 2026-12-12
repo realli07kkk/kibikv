@@ -178,7 +178,7 @@ func init() {
 		{"SAVE", FlagNotAllow},
 		{"SCAN", FlagMasterOnly | FlagNotAllow},
 		{"SCARD", 0},
-		{"SCRIPT", FlagNotAllow},
+		{"SCRIPT", FlagWrite | FlagNotAllow},
 		{"SELECT", 0},
 		{"SET", FlagWrite},
 		{"SETBIT", FlagWrite},

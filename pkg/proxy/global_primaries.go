@@ -51,7 +51,7 @@ func (d *Router) planPrimaries() (*primaryPlan, *redis.Resp) {
 	return p, nil
 }
 
-// 每次全局查询最多八个并行读。所有已下发的读都结束后再决定是否可以返回结果。
+// 每次全局操作最多并发访问八个主库，等待已发请求全部结束后再决定是否返回结果。
 // fn 只能写入自己的索引或并发安全的累加器。
 func (p *primaryPlan) each(d *Router, r *Request, fn func(int, *primaryQuery) *redis.Resp) *redis.Resp {
 	var wg sync.WaitGroup

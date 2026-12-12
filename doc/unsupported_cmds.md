@@ -40,7 +40,7 @@ Codis Proxy returns a Redis error for rejected commands. With the default
 |                  | UNWATCH          |
 |                  | WATCH            |
 |                  |                  |
-|   Scripting      | SCRIPT           |
+|   Scripting      | SCRIPT (except optional LOAD and EXISTS) |
 |                  |                  |
 |   Server         | BGREWRITEAOF     |
 |                  | BGSAVE           |
@@ -97,6 +97,13 @@ Codis Proxy returns a Redis error for rejected commands. With the default
 |                  | SLOTSRESTORE-ASYNC-ACK |
 
 ## Supported extensions
+
+`script_exists_enabled` queries up to 256 digests with SCRIPT EXISTS. Each
+result is 1 only when all slot-owning primaries have the script.
+`script_load_enabled` adds SCRIPT LOAD and also allows EXISTS. LOAD validates
+the SHA1 from every primary. Partial loads are possible on failure. Check
+coverage again after a restart or failover. Neither replicas nor mirrors are
+preloaded. Other SCRIPT subcommands remain blocked.
 
 `object_enabled` permits OBJECT ENCODING, FREQ, IDLETIME, REFCOUNT and HELP. `proxy_time_enabled` reports the local proxy clock via TIME. `global_randomkey_enabled` samples a primary weighted by the current DB's owned keys, then checks the returned key's ownership and ACL. All three options default to false.
 

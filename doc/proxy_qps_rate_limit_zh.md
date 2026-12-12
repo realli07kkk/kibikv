@@ -193,7 +193,7 @@ QPS 与输入字节使用独立令牌桶。默认桶容量为一秒额度，可�
 }
 ```
 
-- commands 指定 1–64 个不重复的命令，忽略大小写。可用单个 match.command 代替列表。支持已注册且未被静态禁止的命令、指定子命令（如 CLIENT|KILL、XGROUP|DESTROY、MEMORY|USAGE）及类别。类别为 @all（所有经此入口鉴权的命令）、@read、@write（含可能写入）、@script（EVAL、EVALSHA 及其只读形式）、@unknown（未注册的命令）。AUTH、QUIT 不参与。静态禁用的命令不能通过动态例外开启。
+- commands 指定 1–64 个不重复的命令，忽略大小写。可用单个 match.command 代替列表。支持已注册的开放命令、具有显式配置开关的命令、指定子命令（如 CLIENT|KILL、XGROUP|DESTROY、MEMORY|USAGE、SCRIPT|LOAD、SCRIPT|EXISTS）及类别。类别为 @all（所有经此入口鉴权的命令）、@read、@write（含可能写入）、@script（EVAL、EVALSHA 及其只读形式，以及 SCRIPT）、@unknown（未注册的命令）。AUTH、QUIT 不参与。静态禁用的命令不能通过动态例外开启。
 - 认证后先判断命令规则，再检查 QPS 和字节额度，随后才进入缓存、镜像和路由。观察和执行各自按优先级取首条命中。deny 命中执行模式返回 `NOPERM command denied by proxy policy`，计入 rejected。仅观察计入 would_reject。allow 仅跳过本类别下更低优先级的规则，不能代替 ACL 授权或绕过限流。
 - match 与多维限流共用匹配语法。拒绝条件按任一声明键命中整条请求处理，多键不会部分执行。放行例外仅允许账号、来源、DB、命令和读写类别限制。未识别的键语法、脚本内部动态访问的键不能按键判断，需要禁止整类命令时不要附加键条件。
 - 临时禁用可设置 expires_at。已有连接下一条命令即应用新版本，已送达后端的请求不撤回。审计和条件追踪使用 policy_denied / COMMAND_DENIED 区分这类拒绝。
