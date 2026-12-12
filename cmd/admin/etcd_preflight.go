@@ -18,7 +18,7 @@ type preflightReport struct {
 
 // 建群预检禁止隐式默认地址。连接文件和命令行同时提供地址时必须一致。
 // 只返回已验证的地址、版本和键数量，不回显连接凭据或业务内容。
-func (t *cmdAdmin) preflightEtcd(user string) (*preflightReport, error) {
+func (t *cmdAdmin) preflightEtcd(userEnv, user string) (*preflightReport, error) {
 	if t.product != "" {
 		if err := models.ValidateProduct(t.product); err != nil {
 			return nil, err
@@ -32,7 +32,7 @@ func (t *cmdAdmin) preflightEtcd(user string) (*preflightReport, error) {
 	if user != "" {
 		name, password, ok := strings.Cut(user, ":")
 		if !ok || name == "" || password == "" {
-			return nil, fmt.Errorf("invalid CODIS_ETCDCTL_USER")
+			return nil, fmt.Errorf("invalid %s", userEnv)
 		}
 		cfg.Username = name
 		cfg.Password = etcd.Secret(password)

@@ -31,7 +31,7 @@ func (t *cmdAdmin) Main(cfg *adminConfig) {
 
 	switch cfg.Command {
 	case "etcd-preflight":
-		report, err := t.preflightEtcd(compat.Env("KIBIKV_ETCDCTL_USER", "CODIS_ETCDCTL_USER"))
+		report, err := t.preflightEtcd(compat.NamedEnv("KIBIKV_ETCDCTL_USER", "CODIS_ETCDCTL_USER"))
 		if err != nil {
 			log.PanicErrorf(err, "etcd preflight failed")
 		}

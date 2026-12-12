@@ -11,10 +11,16 @@ const ImplicitProduct = "codis-demo"
 
 // Env 优先读取非空的新变量。空值不能覆盖已有的认证和 TLS 设置。
 func Env(name, legacy string) string {
+	_, value := NamedEnv(name, legacy)
+	return value
+}
+
+// NamedEnv 同时返回选中的变量名，错误提示只用名称，不包含凭据。
+func NamedEnv(name, legacy string) (key, value string) {
 	if v := os.Getenv(name); v != "" {
-		return v
+		return name, v
 	}
-	return os.Getenv(legacy)
+	return legacy, os.Getenv(legacy)
 }
 
 // Binary 仅当指定文件缺失时，才尝试同目录的另一名称。不搜索 PATH，

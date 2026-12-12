@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	coordarg "github.com/realli07kkk/kibikv/cmd/internal/coordinator"
+	"github.com/realli07kkk/kibikv/internal/compat"
 )
 
 // TestAdminShowLockRequiresProductAndBackend pins the two options --show-lock
@@ -152,6 +153,20 @@ func TestAdminUsageDocumentsTheRecoveryFlow(t *testing.T) {
 	for _, secret := range []string{"USR:PWD", "password", "PASSWORD"} {
 		if strings.Contains(adminUsage, secret) {
 			t.Fatalf("usage contains a credential placeholder %q", secret)
+		}
+	}
+}
+
+func TestPreflightCredentialDiagnostic(t *testing.T) {
+	cfg := parseAdminUsage(t, "--etcd-preflight", "--etcd=http://127.0.0.1:1")
+	admin := &cmdAdmin{coordinator: cfg.CoordinatorArg}
+	const current, legacy = "KIBIKV_ETCDCTL_USER", "CODIS_ETCDCTL_USER"
+	t.Setenv(legacy, "invalid-legacy")
+	for _, tc := range []struct{ value, want string }{{"", legacy}, {"invalid-current", current}} {
+		t.Setenv(current, tc.value)
+		_, err := admin.preflightEtcd(compat.NamedEnv(current, legacy))
+		if err == nil || err.Error() != "invalid "+tc.want {
+			t.Fatalf("unexpected diagnostic for %s", tc.want)
 		}
 	}
 }
