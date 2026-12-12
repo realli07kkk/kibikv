@@ -538,6 +538,7 @@ func (s *Session) writeResponse(r *Request, d *Router, p *redis.FlushEncoder, ta
 	}
 	r.latency.ready(r, resp.Type)
 	r.traffic.finish(r, resp.Type, resp, nil)
+	r.paceOutput(resp, 0)
 	// 主端结果已完成合并。镜像提交不依赖客户端 socket 可写或本批次 flush。
 	if d != nil {
 		d.mirrorResponded(r, resp)
@@ -580,6 +581,7 @@ func (s *Session) writeRawResponse(r *Request, d *Router, p *redis.FlushEncoder,
 		r.latency.ready(r, redis.TypeError)
 		r.traffic.finish(r, redis.TypeError, nil, nil)
 		resp := redis.NewErrorf("ERR handle response, %s", err)
+		r.paceOutput(resp, 0)
 		if breakOnFailure {
 			s.Conn.Encode(resp, true)
 			return s.incrOpFails(r, err)
@@ -604,6 +606,7 @@ func (s *Session) writeRawResponse(r *Request, d *Router, p *redis.FlushEncoder,
 	}
 	r.latency.ready(r, rb.Type)
 	r.traffic.finish(r, rb.Type, nil, rb.Bytes())
+	r.paceOutput(nil, int64(len(rb.Bytes())))
 	fflush := isLast && tasks.IsEmpty()
 	if !rb.Canonical {
 		if s.replyDecoder == nil {
@@ -730,10 +733,7 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 		s.setAuthorized(true)
 	}
 
-	if !d.qpsLimiter.Allow(redis.Now()) {
-		r.Resp = redis.NewErrorf(qpsLimitExceededMessage)
-		r.SkipRedisErrorStats = true
-		s.incrOpFails(r, nil)
+	if !d.allowRequest(s, r) {
 		return nil
 	}
 

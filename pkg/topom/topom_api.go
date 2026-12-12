@@ -87,6 +87,8 @@ func newApiServer(t *Topom) http.Handler {
 	r.Put("/api/topom/diagnostics/traffic/{xauth}", api.Traffic)
 	r.Get("/api/topom/diagnostics/latency/{xauth}", api.Latency)
 	r.Put("/api/topom/diagnostics/latency/{xauth}", api.Latency)
+	r.Get("/api/topom/policies/{xauth}/{kind}", api.Policies)
+	r.Put("/api/topom/policies/{xauth}/{kind}", api.Policies)
 	r.Get("/api/topom/proxy/qps-limit/{xauth}", api.GetProxyQPSLimit)
 	r.Put("/api/topom/proxy/qps-limit/{xauth}", api.SetProxyQPSLimit)
 	r.Put("/api/topom/hot-key-cache/invalidate/{xauth}", api.HotKeyCacheInvalidate)

@@ -214,6 +214,9 @@ func (s *Topom) reinitProxy(ctx *context, p *models.Proxy, c *proxy.ApiClient) e
 			return errors.Errorf("proxy-[%s] set qps limit failed", p.Token)
 		}
 	}
+	if err := s.restorePolicies(c, p.Token); err != nil {
+		return err
+	}
 	if err := c.StartWithDashboard(s.model.AdminAddr); err != nil {
 		log.ErrorErrorf(err, "proxy-[%s] start failed", p.Token)
 		return errors.Errorf("proxy-[%s] start failed", p.Token)
@@ -294,6 +297,7 @@ func (s *Topom) reconcileProxyConfig(p *models.Proxy, st *proxy.Stats) {
 			log.WarnErrorf(err, "repair QPS limit on %s", p.Token)
 		}
 	}
+	repairPolicies(c, p.Token, snap.policies, st)
 	if addr := st.BroadcastDashboard; addr != nil && *addr != s.model.AdminAddr {
 		if err := c.StartWithDashboard(s.model.AdminAddr); err != nil {
 			log.WarnErrorf(err, "repair broadcast dashboard on %s", p.Token)

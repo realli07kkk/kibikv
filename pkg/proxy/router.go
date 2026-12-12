@@ -57,6 +57,8 @@ type Router struct {
 	traffic              trafficRecorder
 	latency              latencyRecorder
 	qpsLimiter           *QPSLimiter
+	policies             policyStore
+	ratePolicy           atomic.Pointer[ratePolicy]
 	mirror               *mirrorSink
 	acl                  struct {
 		mu        sync.Mutex

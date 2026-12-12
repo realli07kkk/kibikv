@@ -753,6 +753,10 @@ func (rt *reactor) closeClient(c *reactorClient, err error) {
 		return
 	}
 	c.closed = true
+	if c.rateTimer != nil {
+		c.rateTimer.Stop()
+		c.rateTimer = nil
+	}
 	c.latency.flush(0, true)
 	if err != nil {
 		log.Infof("session [%p] closed: %s, error: %s", c.session, c.session, err)
@@ -946,6 +950,7 @@ type pendingSlot struct {
 }
 
 type reactorClient struct {
+	rateTimer  *time.Timer
 	latency    latencyPending
 	rt         *reactor
 	session    *Session

@@ -60,7 +60,7 @@ func (rt *reactor) processClientInput(c *reactorClient) {
 	d := rt.router
 	dispatched := 0
 	// 慢路径完成后也会直接处理已缓存的命令，不能只依赖 EPOLLIN 暂停。
-	for !c.closed && !c.closing && !c.slowInFlight && !c.writePaused {
+	for !c.closed && !c.closing && !c.slowInFlight && !c.writePaused && c.rateTimer == nil {
 		if c.count >= c.ringMax {
 			break
 		}
@@ -256,10 +256,7 @@ func (rt *reactor) execNative(c *reactorClient, r *Request, idx int, opstr strin
 		}
 		sess.setAuthorized(true)
 	}
-	if !d.qpsLimiter.Allow(redis.Now()) {
-		r.Resp = redis.NewErrorf(qpsLimitExceededMessage)
-		r.SkipRedisErrorStats = true
-		sess.incrOpFails(r, nil)
+	if !d.allowRequest(sess, r) {
 		return false, nil
 	}
 	d.beginCacheWrite(r)
@@ -378,7 +375,7 @@ func (rt *reactor) deliverSlot(c *reactorClient, idx int, out []byte, typ redis.
 func (rt *reactor) flushReady(c *reactorClient) {
 	for c.count > 0 {
 		s := &c.slots[c.head&c.ringMask()]
-		if s.state != slotReady {
+		if s.state != slotReady || rt.paceOutput(c, s) {
 			break
 		}
 		c.appendOutput(s.out)
@@ -452,7 +449,7 @@ func (rt *reactor) updateInterest(c *reactorClient) {
 	} else if c.ringPaused && c.count <= c.ringMax/2 {
 		c.ringPaused = false
 	}
-	wantRead := !c.slowInFlight && !c.closing && !c.writePaused && !c.ringPaused
+	wantRead := c.rateTimer == nil && !c.slowInFlight && !c.closing && !c.writePaused && !c.ringPaused
 	wantWrite := c.pendingOutput() > 0
 	if wantRead == c.interest.read && wantWrite == c.interest.write {
 		return

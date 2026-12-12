@@ -32,6 +32,7 @@ type topoSnapshot struct {
 	acl           *models.ACL
 
 	proxyQPSLimit *models.ProxyQPSLimit
+	policies      policyBook
 
 	// forwardMethod is the parsed config.MigrationMethod the slot views render.
 	forwardMethod int
@@ -161,6 +162,7 @@ func (s *Topom) publishTopoSnapshot() {
 		sentinel:      cloneSentinel(s.cache.sentinel),
 		acl:           cloneACL(s.cache.acl),
 		proxyQPSLimit: cloneProxyQPSLimit(s.cache.proxyQPSLimit),
+		policies:      s.cache.policies,
 		forwardMethod: method,
 		aclPending:    len(s.aclSync.pending) > 0,
 		aclApply:      s.aclSync.lastApply,

@@ -24,7 +24,14 @@ dashboard.component('securityPage', {
                     ng-attr-aria-selected="{{$ctrl.activeTab === 'qps'}}">
                     <ui-icon name="activity" size="16"></ui-icon>Proxy 限流
                 </button>
+                <button id="security-tab-policies" class="tab-button" type="button" role="tab"
+                    ng-class="{active: $ctrl.activeTab === 'policies'}"
+                    ng-click="$ctrl.setTab('policies')" aria-controls="security-panel-policies"
+                    ng-attr-aria-selected="{{$ctrl.activeTab === 'policies'}}">治理策略</button>
             </div>
+            <section id="security-panel-policies" role="tabpanel" aria-labelledby="security-tab-policies" ng-if="$ctrl.activeTab === 'policies'">
+                <policy-center product="$ctrl.product"></policy-center>
+            </section>
 
             <section id="security-panel-acl" role="tabpanel" aria-labelledby="security-tab-acl"
                 ng-show="$ctrl.activeTab === 'acl'">
@@ -951,7 +958,7 @@ dashboard.component('securityPage', {
             }
 
             ctrl.setTab = function (tab) {
-                if (tab === 'acl' || tab === 'qps') { ctrl.activeTab = tab; }
+                if (tab === 'acl' || tab === 'qps' || tab === 'policies') { ctrl.activeTab = tab; }
             };
 
             ctrl.$onInit = function () {

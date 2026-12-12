@@ -766,6 +766,25 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         return aclView(state);
     }
 
+    function mockPolicy(state, kind, body) {
+        state.policies = state.policies || {};
+        let v = state.policies[kind] || {kind, revision: 0, rules: [], history: []};
+        if (body) {
+            if (body.expected_revision !== v.revision) fail(409, 'policy changed');
+            if (!body.retry) {
+                const {history, ...prev} = v;
+                const rules = body.rules || history.find(h => h.revision === body.rollback).rules;
+                v = state.policies[kind] = {kind, revision: v.revision + 1, updated_at: Math.floor(Date.now()/1000),
+                    rules, history: [prev, ...history].slice(0, 8)};
+            }
+        }
+        return {...v, proxies: state.proxies.map(p => ({
+            token: p.token, address: p.proxy_addr, status: 'ready', revision: v.revision,
+            counters: v.rules.filter(r => !r.disabled && (!r.targets?.length || r.targets.includes(p.token)))
+                .map(r => ({id: r.id, matched: 3, rejected: 0, would_reject: 0}))
+        }))};
+    }
+
     function mockCacheRules(state, body) {
         if (!state.cacheRules) {
             state.cacheRules = {revision: '0', proxies: [{token: 'demo', address: '127.0.0.1:19000', revision: '0',
@@ -2051,6 +2070,8 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                 state.latency = Object.assign({start: Math.floor(Date.now() / 1000)}, body);
                 return mockLatency(state);
             }],
+            ['GET', '/api/topom/policies/{xauth}/:kind', p => mockPolicy(state, p.kind)],
+            ['PUT', '/api/topom/policies/{xauth}/:kind', (p, body) => mockPolicy(state, p.kind, body)],
             ['GET', '/api/topom/proxy/qps-limit/{xauth}', function () { return state.qps; }],
             ['PUT', '/api/topom/proxy/qps-limit/{xauth}', function (p, body) { return saveQPSLimit(state, body); }],
 

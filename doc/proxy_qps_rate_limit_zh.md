@@ -104,3 +104,37 @@ PUT /api/proxy/qps-limit/:xauth
 - 实测差异：`AUTH` / `QUIT` 不限流，但 `PING`、`ACL WHOAMI`、`INFO`、`SELECT`、`CLIENT LIST` 等本地命令会被限流（上文只提了前者）。
 - 当前状态：2026-12-04 ENV-03 Linux 真机通过（`qps/run_qps_limit.py` 11/11，Valkey 9.2.1）；2026-11-28 macOS 冒烟只作预检。记录见 [validation/functional_regression_zh.md](validation/functional_regression_zh.md) §6.7。
 - 脚本总索引见 [`../scripts/validation/README.md`](../scripts/validation/README.md)。
+
+## 多维限流
+
+在「安全与限流 → 治理策略 → 多维限流」增加规则。原有进程总 QPS 上限先判断，接着执行新规则，再进入缓存和路由。两者默认均不限制。额度按单 Proxy 独立计算。认证失败的请求不进入新规则，AUTH 和 QUIT 始终豁免。命令的后端权限仍由原 ACL 路径校验。
+
+### 接口与版本
+
+`GET /api/topom/policies/{xauth}/rate-limit` 返回目标 `revision`、`rules`、最近 8 个 `history` 版本和各节点的 `proxies` 回执。管理面包含明文匹配条件，应限制访问权限。以当前版本作为 `expected_revision`，向同路径 PUT 全量规则。例如首次启用以下观察策略。
+
+```json
+{
+  "expected_revision": 0,
+  "rules": [
+    {
+      "id": "orders", "priority": 10, "mode": "observe",
+      "match": {"source": "192.0.2.0/24", "user": "order", "db": 0, "access": "read", "key": "order:", "key_type": "prefix"},
+      "qps": 5000, "burst": 1000, "max_request": 65536, "input_bps": 1048576, "output_bps": 4194304
+    }
+  ]
+}
+```
+
+- `targets` 是 Proxy token 数组，留空表示当前及后续纳管的全部节点。单条规则可设 `disabled`，定时用 Unix 秒 `starts_at`（含）和 `expires_at`（不含），0 表示不限。无需 Dashboard 在线即可到期。确保节点时钟同步。
+- 规则 ID 唯一。按 `priority` 从高到低，同级按提交顺序，`observe` 和 `enforce` 各取首条匹配规则。仅观察统计模拟拒绝与模拟延迟。每类最多 128 条，规则 JSON 压缩空白后最多 64 KiB。
+- 以 `{"expected_revision":1,"retry":true}` 补发当前版本。重复下发不重置额度。以 `{"expected_revision":1,"rollback":0}` 回滚，生成新版本并保留原始时间和节点范围。显式提交 `rules: []` 清空。空请求、null、冲突版本、重复或未知字段均拒绝。
+- 目标和历史一起保存在 `/codis3/{product}/policies/rate-limit`。部分下发失败后目标仍然有效。节点状态为 `ready`、`behind`、`unconfirmed`、`unsupported` 或 `conflict`。定期采样向支持该策略的落后节点补发。已有进程在管理面故障时保持当前策略，新进程在纳管时重放。混合版本应先向已支持的节点灰度，旧节点不会执行限流。运行态接口 `/api/proxy/policies/{xauth}/rate-limit` 仅用于管理面同步与查询。
+
+### 语义与限制
+
+各条件取交集。`source` 支持 IP 或规范 CIDR。`user` 是 ACL 账号，未使用 ACL 时为 `default`。`command` 是已注册命令，`access` 可取 read 或 write，可能写入按写处理。键支持 exact、prefix 和仅含一个星号的 glob。二进制键可传 `key_base64: true`。按 [键提取规则](../pkg/proxy/traffic_keys.go) 识别，未知键语法不匹配键、Slot 或 Group 条件。多键请求任一键同时满足键、`slot`、`group` 即命中整条命令，只扣一次额度。Group 取准入时的路由快照。迁槽期请优先按 Slot 保护。
+
+QPS 与输入字节使用独立令牌桶。默认桶容量为一秒额度，可用 `burst` 覆盖 QPS 桶容量。输入按原始帧或重编码 RESP 长度计算。超出 `max_request`、QPS 或输入额度，整条请求在转发前返回 `ERR proxy rate limit exceeded`。下行字节按有序回复计费，容量为一秒，软限速每条最多延迟 250 ms，封顶计入 `capped`。大回复或并发高时可超过目标带宽，已执行的写入仍返回原结果。Reactor 只暂停相关连接。节点计数随进程重启或规则变更清零。
+
+实现见 [匹配](../pkg/proxy/policy_match.go)、[准入和输出](../pkg/proxy/rate_policy.go)、[版本下发](../pkg/topom/topom_policy.go) 及 [控制台](../cmd/fe/assets/policies.js)。以上功能与原 QPS 真机记录分开验收。

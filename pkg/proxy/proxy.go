@@ -925,13 +925,14 @@ type Stats struct {
 		PrimaryOnly bool `json:"primary_only"`
 	} `json:"backend"`
 
-	HotKeyCache           *HotKeyCacheStats    `json:"hot_key_cache,omitempty"`
-	SessionAuthBruteforce *AuthBruteforceStats `json:"session_auth_bruteforce,omitempty"`
-	ACLAuthEnabled        *bool                `json:"acl_auth_enabled,omitempty"`
-	ACLRevision           *int64               `json:"acl_revision,omitempty"`
-	BroadcastDashboard    *string              `json:"broadcast_dashboard,omitempty"`
-	QPSLimit              *QPSLimitStats       `json:"qps_limit,omitempty"`
-	Mirror                *MirrorStats         `json:"mirror,omitempty"`
+	HotKeyCache           *HotKeyCacheStats        `json:"hot_key_cache,omitempty"`
+	SessionAuthBruteforce *AuthBruteforceStats     `json:"session_auth_bruteforce,omitempty"`
+	ACLAuthEnabled        *bool                    `json:"acl_auth_enabled,omitempty"`
+	ACLRevision           *int64                   `json:"acl_revision,omitempty"`
+	BroadcastDashboard    *string                  `json:"broadcast_dashboard,omitempty"`
+	Policies              map[string]PolicyVersion `json:"policies,omitempty"`
+	QPSLimit              *QPSLimitStats           `json:"qps_limit,omitempty"`
+	Mirror                *MirrorStats             `json:"mirror,omitempty"`
 
 	Runtime *RuntimeStats `json:"runtime,omitempty"`
 }
@@ -1056,6 +1057,7 @@ func (s *Proxy) Stats(flags StatsFlags) *Stats {
 		r.mu.RUnlock()
 		stats.BroadcastDashboard = &addr
 	}
+	stats.Policies = s.router.policyVersions()
 	if qpsLimit := s.router.qpsLimiter.Stats(); qpsLimit.Visible() {
 		stats.QPSLimit = &qpsLimit
 	}

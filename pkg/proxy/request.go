@@ -46,11 +46,12 @@ type Request struct {
 	seed uint32
 	done uint32
 
-	cacheGeneration     uint64
-	traffic             *trafficProbe
-	latency             *latencyProbe
-	ACLIdentity         *SessionACLIdentity
-	SkipRedisErrorStats bool
+	cacheGeneration            uint64
+	limitOutput, observeOutput *rateRule
+	traffic                    *trafficProbe
+	latency                    *latencyProbe
+	ACLIdentity                *SessionACLIdentity
+	SkipRedisErrorStats        bool
 
 	// mirrorRouted is set by the router once the request was really handed to
 	// a backend connection. It is written and read only by the session

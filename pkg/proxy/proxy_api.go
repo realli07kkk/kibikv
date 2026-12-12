@@ -57,6 +57,8 @@ func newApiServer(p *Proxy) http.Handler {
 	r.Put("/api/proxy/sentinels/{xauth}/rewatch", api.RewatchSentinels)
 	r.Put("/api/proxy/acl/{xauth}", api.SetACL)
 	r.Put("/api/proxy/qps-limit/{xauth}", api.SetQPSLimit)
+	r.Get("/api/proxy/policies/{xauth}/{kind}", api.Policy)
+	r.Put("/api/proxy/policies/{xauth}/{kind}", api.Policy)
 	r.Get("/api/proxy/cache-rules/{xauth}", api.CacheRules)
 	r.Put("/api/proxy/cache-rules/{xauth}", api.CacheRules)
 	r.Get("/api/proxy/sessions/{xauth}", api.Sessions)

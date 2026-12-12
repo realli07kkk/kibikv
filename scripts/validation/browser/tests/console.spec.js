@@ -549,3 +549,33 @@ test('客户端会话跨节点选择、取消和确认终止', async ({ page }) 
   await expect(box('选择 10.20.0.10:11000 连接 1')).toHaveCount(0);
   await expect(box('选择 10.20.0.10:11000 连接 2')).toBeVisible();
 });
+
+test('多维限流按节点观察、停用和版本回滚', async ({ page }) => {
+  await page.goto(mock + 'security');
+  await page.getByRole('tab', {name: '治理策略'}).click();
+  const center = page.locator('policy-center');
+  const action = name => center.getByRole('button', {name, exact: true}).click();
+  const accept = () => page.getByRole('alertdialog').getByText('确认发布').click();
+  await action('新增规则');
+  await center.getByLabel('规则 ID').fill('order');
+  await center.getByLabel('每秒请求数').fill('50');
+  await center.getByLabel('来源 IP / CIDR').fill('10.0.0.0/8');
+  await center.getByLabel('下发范围').selectOption('selected');
+  await action('限时 30 分钟');
+  await action('预览变更');
+  await expect(center.getByRole('alert')).toContainText('至少选择一个节点');
+  await center.getByRole('checkbox', {name:'10.20.0.10:11000'}).check();
+  await action('预览变更');
+  await expect(page.getByRole('alertdialog')).toContainText('10.0.0.0/8');
+  await accept();
+  await expect(center.getByRole('table', {name:'当前策略'})).toContainText('仅观察');
+  await expect(center.getByRole('table', {name:'策略节点回执'}).getByText('order')).toHaveCount(1);
+  await action('停用');
+  await accept();
+  await expect(center).toContainText('已停用');
+  await center.getByText('版本记录与回滚').click();
+  await action('回滚到 #0');
+  await accept();
+  await expect(center).toContainText('版本 #3');
+  await expect(center).toContainText('尚无规则');
+});

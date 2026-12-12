@@ -63,6 +63,7 @@ func (s *Topom) dirtyCacheAll() {
 		s.cache.sentinel = nil
 		s.cache.acl = nil
 		s.cache.proxyQPSLimit = nil
+		s.cache.policies = nil
 	})
 }
 
@@ -111,6 +112,13 @@ func (s *Topom) refillCache() (bool, error) {
 	} else {
 		s.cache.proxyQPSLimit = config
 	}
+	if s.cache.policies == nil {
+		book, e := s.loadPolicies()
+		if e != nil {
+			return changed, e
+		}
+		s.cache.policies = book
+	}
 	return changed, nil
 }
 
@@ -121,7 +129,7 @@ func (s *Topom) cacheNeedsRefill() bool {
 		return true
 	}
 	if s.cache.slots == nil || s.cache.group == nil || s.cache.proxy == nil ||
-		s.cache.sentinel == nil || s.cache.acl == nil || s.cache.proxyQPSLimit == nil {
+		s.cache.sentinel == nil || s.cache.acl == nil || s.cache.proxyQPSLimit == nil || s.cache.policies == nil {
 		return true
 	}
 	for _, m := range s.cache.slots {
