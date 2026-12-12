@@ -14,7 +14,7 @@ Codis 是 Redis 的代理式分片集群：客户端只连接 Codis Proxy，prox
 | Session auth brute-force guard | 默认关闭的 proxy 客户端认证保护，覆盖单密码和 Codis ACL 模式。各 proxy 按来源 IP 记录失败次数和临时锁定截止时间 | `pkg/proxy/auth_bruteforce.go` |
 | Codis-managed Redis ACL | 默认关闭的后端 Valkey 9.2.2 ACL 管理与 proxy 多账号认证：dashboard 是管理面，coordinator 存 `/codis3/{product}/acl` 目标 revision，topom 先同步后端 server 再下发 proxy snapshot；ACL 用户可绑定固定 db（DB-bound ACL user），认证后 proxy 以 Forced DB 强制该 session 路由到绑定 db，优先级高于客户端 `SELECT` | `pkg/topom/topom_acl.go`、`pkg/models/acl.go` |
 | Proxy QPS limit | 默认关闭的单 proxy 进程级普通请求 QPS 限流；目标 limit 由 dashboard 写入 coordinator 再经 proxy admin API 下发 | `pkg/proxy/qps_limiter.go`、`pkg/topom/topom_qps_limit.go` |
-| Cluster nodes compat | proxy 进程内、默认关闭的 `CLUSTER NODES` 兼容输出，仅为 cluster-mode SDK bootstrap 生成伪 Redis Cluster 节点清单，不改变 1024 slot 真实路由 | `pkg/proxy/cluster_nodes.go` |
+| Cluster 客户端发现 | 默认关闭。NODES、可选的 SLOTS、SHARDS、INFO 复用等价 Proxy 快照，KEYSLOT 使用 CRC16，内部仍按 1024 slot 和 CRC32 路由 | `pkg/proxy/cluster_nodes.go`、`cluster_discovery.go` |
 | Stream command support | proxy 对 Redis Stream 命令的受控路由子集：单 stream 命令、`XGROUP`/`XINFO` 容器命令、非阻塞同 hash tag `XREAD`/`XREADGROUP`；不是完整 Stream 语义承诺 | `pkg/proxy/stream_commands.go` |
 | RDB Analysis / Remote RDB fetch | dashboard 进程内的离线 RDB 文件分析，输出 DB/type/prefix 聚合、big keys、hot keys 与 flamegraph；输入来自上传、受控 workspace 路径，或 dashboard 从当前 product 内 codis-server 的 RDB HTTP export 受控拉取。不在 proxy 请求路径中执行 | `pkg/topom/topom_rdb_analysis.go`、`pkg/topom/topom_rdb_analysis_remote_fetch.go` |
 | RDB HTTP export | codis-server（Valkey 9.2.2）上默认关闭的本机 RDB 导出入口：复用监听端口，只接受 `GET /codis/rdb/latest` 与 `X-Codis-RDB-Auth` header，只导出 `VALKEY081` 文件头的最新 RDB，不调用 `SAVE`/`BGSAVE` | `extern/valkey-9.2.1/src/codis_rdb_export.c` |

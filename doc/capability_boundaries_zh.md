@@ -86,7 +86,8 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | `INFO AGGREGATE` | 可选 `global_info_enabled`，汇总主库连接、内存、运行计数与当前 DB 物理键空间 | 指标按白名单输出，不提供跨节点快照。旧的无参及按地址查询保持原样 |
 | `DBSIZE` | 可选 `global_dbsize_enabled`，按主库和槽归属汇总当前 DB 的键数 | 全部槽须稳定，依赖 SLOTSINFO。无跨分片快照，部分失败不返回总数 |
 | `SCAN` | 可选 `global_scan_enabled`，按稳定主库逐槽读取，支持 MATCH、COUNT、TYPE | 游标仅在同一进程、账号和 DB 中有效，拓扑变化需重扫。无快照隔离或去重保证。详见[协议扩展](proxy_protocol_extensions_zh.md) |
-| `CLUSTER NODES` | 默认关闭；`cluster_nodes_compat = "self"` 只返回当前 proxy，`"all"` 从 etcd 的 `/codis3/{product}/online-proxies` 轮询已注册在线 proxy（需 `etcd_register_online = true`）并均分逻辑 slot `0-16383` | 只服务 cluster-mode SDK bootstrap；不实现真实 Redis Cluster 路由、重定向、failover 或 bus；不是 Jodis 协议，也不做 proxy 间探活；`CLUSTER SLOTS`、`CLUSTER INFO`、`CLUSTER KEYSLOT`、`CLUSTER SHARDS` 仍不支持；`0-16383` 不改变 1024 slot 的真实路由 |
+| `CLUSTER NODES` | 默认关闭；`cluster_nodes_compat = "self"` 只返回当前 proxy，`"all"` 从 etcd 的 `/codis3/{product}/online-proxies` 轮询已注册在线 proxy（需 `etcd_register_online = true`）并均分逻辑 slot `0-16383` | 只服务 cluster-mode SDK bootstrap；不实现真实 Redis Cluster 路由、重定向、failover 或 bus；不是 Jodis 协议，也不做 proxy 间探活；`0-16383` 不改变 1024 slot 的真实路由 |
+| 客户端发现 | `cluster_discovery_enabled` 在 self 或 all 下提供 SLOTS、INFO、KEYSLOT、SHARDS 及 READONLY/READWRITE 握手。`sentinel_discovery_enabled` 可单独提供产品名到当前 Proxy 地址的查询 | 均默认关闭。仅发布逻辑视图，不反映后端健康、主从复制或选主状态，不更改实际读路由 |
 | `CLIENT` 命令族 | `CLIENT LIST` 返回当前 Proxy 实例的活动连接，`CLIENT INFO` 返回当前 session 的单行信息及实际 DB，选配 ID、SETNAME、GETNAME、SETINFO 和精确 KILL | KILL 跳过自身。控制台终止独立授权，全部扩展默认关闭 |
 | Stream | 单 key Stream 命令、`XGROUP`/`XINFO` 容器命令、非阻塞 `XREAD`/`XREADGROUP`（所有 stream key 共享同一 hash tag 或同一个 key） | 不是完整 Stream 支持：`XGROUP HELP`/`XINFO HELP`、带 `BLOCK` 的读、跨 hash tag multi-stream、未知 subcommand 由 proxy 拒绝；不含 Vector Set 与 RedisJSON/RedisBloom/RedisTimeSeries/RediSearch 等模块能力 |
 

@@ -11,6 +11,8 @@ import (
 	"github.com/CodisLabs/codis/pkg/models"
 	"github.com/CodisLabs/codis/pkg/proxy"
 	"github.com/CodisLabs/codis/pkg/proxy/redis"
+
+	goredis "github.com/redis/go-redis/v9"
 )
 
 // 使用两个回环实例和真实 Proxy。仅使用本测试创建的实例和临时空目录。
@@ -262,4 +264,50 @@ func TestObjectMemoryValkey(t *testing.T) {
 		t.Fatal("purge allowed")
 	}
 	c.do("PING")
+}
+
+func TestClusterDiscoveryValkey(t *testing.T) {
+	p, nodes := compatibilityProxy(t, func(c *proxy.Config) {
+		c.ClusterNodesCompat = proxy.ClusterNodesCompatSelf
+		c.ClusterDiscoveryEnabled = true
+		c.SentinelDiscoveryEnabled = true
+	})
+	addr := p.Model().ProxyAddr
+	ctx := t.Context()
+	direct := goredis.NewClient(&goredis.Options{Addr: addr, Protocol: 2, DisableIdentity: true, MaxRetries: -1})
+	defer direct.Close()
+	slots, e := direct.ClusterSlots(ctx).Result()
+	if e != nil || len(slots) != 1 || slots[0].Start != 0 || slots[0].End != 16383 || len(slots[0].Nodes) != 1 || slots[0].Nodes[0].Addr != addr {
+		t.Fatal(slots, e)
+	}
+	shards, e := direct.ClusterShards(ctx).Result()
+	if e != nil || len(shards) != 1 || len(shards[0].Slots) != 1 || shards[0].Slots[0].End != 16383 || len(shards[0].Nodes) != 1 || shards[0].Nodes[0].ID != slots[0].Nodes[0].ID || shards[0].Nodes[0].Role != "master" {
+		t.Fatal(shards, e)
+	}
+	if info, e := direct.ClusterInfo(ctx).Result(); e != nil || !strings.Contains(info, "cluster_slots_assigned:16384\r\n") {
+		t.Fatal(info, e)
+	}
+	if slot, e := direct.ClusterKeySlot(ctx, "foo").Result(); e != nil || slot != 12182 {
+		t.Fatal(slot, e)
+	}
+	cluster := goredis.NewClusterClient(&goredis.ClusterOptions{Addrs: []string{addr}, DisableIdentity: true, Protocol: 2, MaxRedirects: -1, ReadOnly: true})
+	defer cluster.Close()
+	for i := range 12 {
+		k := fmt.Sprint("sdk:", i)
+		v := fmt.Sprint("value-", i)
+		if err := cluster.Set(ctx, k, v, 0).Err(); err != nil {
+			t.Fatal(err)
+		}
+		if got, e := cluster.Get(ctx, k).Result(); e != nil || got != v {
+			t.Fatal(k, got, e)
+		}
+		if got := nodes[proxy.Hash([]byte(k))%2].get(k); got != v {
+			t.Fatal("wrong physical route", k, got)
+		}
+	}
+	for _, node := range nodes {
+		if node.do("DBSIZE").(int64) == 0 {
+			t.Fatal("one shard unused")
+		}
+	}
 }

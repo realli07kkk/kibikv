@@ -1,6 +1,6 @@
 # Codis Proxy 协议扩展
 
-Codis Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查询、可选的 `CLUSTER NODES` 兼容输出以及 Stream 命令。启用 Codis ACL 后，本地查询仍需通过[权限检查](codis_acl_zh.md#架构与数据流)。
+Codis Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查询、可选的 Cluster 客户端发现以及 Stream 命令。启用 Codis ACL 后，本地查询仍需通过[权限检查](codis_acl_zh.md#架构与数据流)。
 
 ## CLIENT LIST
 
@@ -137,8 +137,24 @@ SCAN 0 MATCH order:* COUNT 200 TYPE string
 - 不实现 `MOVED` / `ASK`、cluster bus、gossip、failover 和 Redis Cluster 配置文件。
 - 不做 proxy 之间的 RPC、探活或广播；`all` 模式只读取 etcd 在线前缀里已注册的 proxy，并按 token、addr 去重（当前 proxy 优先保留）。
 - 该在线记录是 Codis 内部的发现数据，不是 Jodis 协议，也不读取 etcd 的 service registry 或健康检查；只使用 etcd 的 KV、事务、lease 与前缀读。
-- `CLUSTER SLOTS`、`CLUSTER INFO`、`CLUSTER KEYSLOT`、`CLUSTER SHARDS` 等其他子命令返回 `ERR unsupported CLUSTER subcommand '<subcommand>'`，不转发后端。
-- 不承诺所有 cluster-mode SDK 可用：SDK 若强制调用 `CLUSTER SLOTS` 或依赖重定向，本能力无法补足。
+- 仅配置 `cluster_nodes_compat` 时仍只支持 NODES。要求真实重定向、分片独占连接或自动发现副本关系的 SDK 可能无法工作。
+
+## Cluster 与 Sentinel 客户端发现
+
+需要额外的客户端发现能力时，可在提供 TCP 服务的 Proxy 使用以下配置。改动后重启对应进程。多台代理请统一协议、TLS 设置和功能开关，并确保对客户端公布的地址可达。
+
+```toml
+cluster_nodes_compat = "self"
+cluster_discovery_enabled = true
+sentinel_discovery_enabled = false
+```
+
+- `cluster_discovery_enabled` 依赖 `self` 或 `all`。拓扑更新时一次发布 NODES、SLOTS、SHARDS 和 INFO，共用同一节点 ID 及逻辑槽区间。SLOTS 为每段返回一个入口的主机、端口和 ID。SHARDS 以一段一节点的形式公布端点，TLS 入口使用 tls-port。master 表示可写入口，偏移为 0。不会列出后端地址和副本。
+- INFO 的 `cluster_state:ok` 只说明发现视图覆盖完整，`online` 来自在线列表或自身回退，无法证明存储健康。epoch 和 bus 消息数均为 0。后端健康请用 Dashboard 诊断。在线记录没有区分 TLS 模式，禁止在同一 all 列表混用明文和 TLS 入口。
+- `CLUSTER KEYSLOT key` 使用 CRC16 低 14 位。仅在第一对花括号内有内容时使用标签，空标签使用完整键。真实路由仍使用 CRC32 及 1024 个槽，真实迁移单元按原有 tag 规则判断，SDK 逻辑同槽不能代替该判断。
+- `READONLY`、`READWRITE` 完成连接握手并返回 OK。逻辑拓扑没有副本，握手不切换后端会话状态，业务读路径仍由 Proxy 的路由策略决定。其余 CLUSTER 管理操作继续拒绝。
+- `sentinel_discovery_enabled` 可单独开启。仅响应 `SENTINEL get-master-addr-by-name <product_name>`，精确匹配返回当前 Proxy 主机和端口，未知产品返回空数组（null）。没有 Sentinel 订阅、选主或故障转移。统一 ACL 下该命令与 SLOTSMAPPING 一样校验 CLUSTER SLOTS 权限，其他发现命令逐条检查原命令。
+- 两个开关默认关闭。回退时请先让客户端停止依赖新增的发现方式，清空客户端缓存的代理清单，再关闭对应开关。
 
 ## Stream 命令
 

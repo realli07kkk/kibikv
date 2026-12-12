@@ -99,7 +99,8 @@ func aclDryRunAcquired(r *Request, backend *sharedBackendConn, stripe *slotStrip
 	defer stripe.inflight.Add(-1)
 
 	multi := r.Multi
-	if r.OpStr == "SLOTSMAPPING" {
+	// SENTINEL 仅代理地址发现，普通主库没有 Sentinel 子命令，沿用拓扑发现权限。
+	if r.OpStr == "SLOTSMAPPING" || r.OpStr == "SENTINEL" {
 		multi = slotsMappingACLCommand
 	}
 	resp, err := aclDryRunOnBackend(backend, r.Database, r.Seed16(), r.ACLIdentity.Username, multi)

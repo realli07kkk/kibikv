@@ -124,6 +124,11 @@ proxy_rollout_enabled = false
 cluster_nodes_compat = "disabled"
 cluster_nodes_refresh_period = "30s"
 
+# 需 self 或 all。允许 CLUSTER SLOTS、SHARDS、INFO、KEYSLOT 及 READONLY、READWRITE 握手。
+cluster_discovery_enabled = false
+# 允许 SENTINEL get-master-addr-by-name <product_name> 发现当前 Proxy。
+sentinel_discovery_enabled = false
+
 # Enable online proxy registration/discovery through the coordinator.
 #   1. Once the proxy is online it publishes an online record for its token.
 #      The lease TTL is fixed at 30s and maintained by the registration
@@ -315,6 +320,8 @@ type Config struct {
 	HostProxy string `toml:"-" json:"-"`
 	HostAdmin string `toml:"-" json:"-"`
 
+	ClusterDiscoveryEnabled   bool              `toml:"cluster_discovery_enabled" json:"cluster_discovery_enabled"`
+	SentinelDiscoveryEnabled  bool              `toml:"sentinel_discovery_enabled" json:"sentinel_discovery_enabled"`
 	ClusterNodesCompat        string            `toml:"cluster_nodes_compat" json:"cluster_nodes_compat"`
 	ClusterNodesRefreshPeriod timesize.Duration `toml:"cluster_nodes_refresh_period" json:"cluster_nodes_refresh_period"`
 	EtcdRegisterOnline        bool              `toml:"etcd_register_online" json:"etcd_register_online"`
@@ -576,6 +583,12 @@ func (c *Config) Validate() error {
 	default:
 		return errors.New("invalid cluster_nodes_compat")
 	case ClusterNodesCompatDisabled, ClusterNodesCompatSelf, ClusterNodesCompatAll:
+	}
+	if c.ClusterDiscoveryEnabled && c.ClusterNodesCompat == ClusterNodesCompatDisabled {
+		return errors.New("cluster_discovery_enabled requires cluster_nodes_compat=self or all")
+	}
+	if (c.ClusterDiscoveryEnabled || c.SentinelDiscoveryEnabled) && c.ProtoType != "tcp" && c.ProtoType != "tcp4" && c.ProtoType != "tcp6" {
+		return errors.New("proxy discovery requires TCP")
 	}
 	if c.ClusterNodesRefreshPeriod < 0 {
 		return errors.New("invalid cluster_nodes_refresh_period")

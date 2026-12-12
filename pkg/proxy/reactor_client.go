@@ -19,7 +19,7 @@ import (
 // check; all of them are handed to the slow-path pool, where the unmodified
 // Session logic runs (doc §4.2 P8 item 5).
 var reactorSlowOps = map[string]struct{}{
-	"SELECT": {}, "PING": {}, "INFO": {}, "CLIENT": {}, "CLUSTER": {},
+	"SELECT": {}, "PING": {}, "INFO": {}, "CLIENT": {}, "CLUSTER": {}, "READONLY": {}, "READWRITE": {}, "SENTINEL": {},
 	"QUIT": {}, "AUTH": {}, "ACL": {},
 	"MGET": {}, "MSET": {}, "DEL": {}, "UNLINK": {}, "EXISTS": {},
 	"TIME": {}, "RANDOMKEY": {}, "DBSIZE": {}, "SCAN": {}, "SLOTSINFO": {}, "SLOTSSCAN": {}, "SLOTSMAPPING": {},

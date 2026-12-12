@@ -86,6 +86,11 @@ proxy_rollout_enabled = false
 cluster_nodes_compat = "disabled"
 cluster_nodes_refresh_period = "30s"
 
+# 需 self 或 all。允许 CLUSTER SLOTS、SHARDS、INFO、KEYSLOT 及 READONLY、READWRITE 握手。
+cluster_discovery_enabled = false
+# 允许 SENTINEL get-master-addr-by-name <product_name> 发现当前 Proxy。
+sentinel_discovery_enabled = false
+
 # Enable online proxy registration/discovery through the coordinator.
 #   1. Once the proxy is online it publishes an online record for its token.
 #      The lease TTL is fixed at 30s and maintained by the registration

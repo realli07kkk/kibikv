@@ -33,14 +33,15 @@ type commandPolicy struct{ rules []*commandRule }
 
 // 只有下列命令会解析子命令。不要将普通键或值当作命令名。
 var controlledSubs = map[string][]string{
-	"CLIENT":  {"KILL", "LIST", "ID", "INFO", "GETNAME", "SETNAME", "SETINFO"},
-	"ACL":     {"WHOAMI"},
-	"CLUSTER": {"NODES", "SLOTS", "INFO", "KEYSLOT", "SHARDS"},
-	"XGROUP":  {"CREATE", "CREATECONSUMER", "DELCONSUMER", "DESTROY", "SETID"},
-	"XINFO":   {"STREAM", "GROUPS", "CONSUMERS"},
-	"MEMORY":  {"USAGE", "STATS", "DOCTOR", "HELP"},
-	"OBJECT":  {"ENCODING", "REFCOUNT", "IDLETIME", "FREQ", "HELP"},
-	"INFO":    {"AGGREGATE"},
+	"CLIENT":   {"KILL", "LIST", "ID", "INFO", "GETNAME", "SETNAME", "SETINFO"},
+	"ACL":      {"WHOAMI"},
+	"CLUSTER":  {"NODES", "SLOTS", "INFO", "KEYSLOT", "SHARDS"},
+	"SENTINEL": {"GET-MASTER-ADDR-BY-NAME"},
+	"XGROUP":   {"CREATE", "CREATECONSUMER", "DELCONSUMER", "DESTROY", "SETID"},
+	"XINFO":    {"STREAM", "GROUPS", "CONSUMERS"},
+	"MEMORY":   {"USAGE", "STATS", "DOCTOR", "HELP"},
+	"OBJECT":   {"ENCODING", "REFCOUNT", "IDLETIME", "FREQ", "HELP"},
+	"INFO":     {"AGGREGATE"},
 }
 
 func (r *commandRule) add(selector string) error {

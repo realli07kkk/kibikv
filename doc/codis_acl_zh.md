@@ -70,10 +70,10 @@ proxy 不实现 Redis ACL 规则解释器，授权判断分两路：
 | 路径 | 连接身份 | 授权方式 |
 | --- | --- | --- |
 | 稳定 slot 普通客户端命令 | user pool，key 为 `addr + db + username + credential hash + revision` | Redis 后端按该用户 ACL 执行期判断。 |
-| 未绑定 db 的 `SELECT`、`CLIENT LIST`、`CLIENT INFO`、`CLUSTER NODES` 与迁移包装 | service pool | 对原始命令执行 `ACL DRYRUN <username> <command> <args...>`，通过后本地返回或用服务身份执行包装命令。 |
+| 未绑定 db 的 `SELECT`、`CLIENT LIST`、`CLIENT INFO`、`CLUSTER` 发现、`READONLY`、`READWRITE` 与迁移包装 | service pool | 对原始命令执行 `ACL DRYRUN <username> <command> <args...>`，通过后本地返回或用服务身份执行包装命令。 |
 | `SLOTSMAPPING [slot]` | service pool | Valkey 未注册此 Proxy 专属命令。两种形式均用 `ACL DRYRUN <username> CLUSTER SLOTS` 检查拓扑读取权限，通过后由 Proxy 返回真实的 Codis 路由。 |
 
-**升级时请核对拓扑权限。** 已拥有 `CLUSTER SLOTS` 权限的用户可以通过 `SLOTSMAPPING` 看到后端和迁移源地址。最小授权为 `+cluster|slots`。若用户通过 `+@all` 等规则获得该权限，可在授权规则后追加 `-cluster|slots` 撤销。此检查独立于 `cluster_nodes_compat`，客户端仍不能通过 Proxy 执行 `CLUSTER SLOTS`。
+**升级时请核对拓扑权限。** 已拥有 `CLUSTER SLOTS` 权限的用户可以通过 `SLOTSMAPPING` 看到后端和迁移源地址。最小授权为 `+cluster|slots`。若用户通过 `+@all` 等规则获得该权限，可在授权规则后追加 `-cluster|slots` 撤销。此检查独立于 `cluster_nodes_compat`。开启 `cluster_discovery_enabled` 后，`CLUSTER SLOTS` 会返回等价 Proxy 的逻辑拓扑。可选的 `SENTINEL get-master-addr-by-name` 也借用该拓扑权限，只返回匹配产品的当前 Proxy 入口。
 
 无 key 的本地权限检查轮转选择主库，跳过锁定的 slot，优先选择稳定且队列未满的后端。收到拒绝后直接返回，不会换节点重试。Valkey 9.2.1 的 `ACL DRYRUN` 拒绝原因以 bulk string 返回，Proxy 将其转为单行 `NOPERM` 错误。只有 `+OK` 放行。
 

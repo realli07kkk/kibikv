@@ -47,7 +47,7 @@ Codis Proxy returns a Redis error for rejected commands. With the default
 |                  | ACL (except ACL WHOAMI when Codis ACL is active) |
 |                  | RESET            |
 |                  | CLIENT (except LIST, INFO and opt-in extensions below) |
-|                  | CLUSTER (except CLUSTER NODES when explicitly enabled) |
+|                  | CLUSTER (except explicitly enabled discovery operations) |
 |                  | CONFIG           |
 |                  | DBSIZE (unless global_dbsize_enabled) |
 |                  | DEBUG            |
@@ -69,8 +69,8 @@ Codis Proxy returns a Redis error for rejected commands. With the default
 |                  | WAIT             |
 |                  |                  |
 |   Redis Cluster  | ASKING           |
-|                  | READONLY         |
-|                  | READWRITE        |
+|                  | READONLY (unless cluster_discovery_enabled) |
+|                  | READWRITE (unless cluster_discovery_enabled) |
 |                  | RESTORE-ASKING   |
 |                  | CLUSTER MIGRATESLOTS |
 |                  | CLUSTER GETSLOTMIGRATIONS |
@@ -130,12 +130,17 @@ and only accepts an exact ID or address. Other subcommands remain disallowed.
 
 `CLUSTER NODES` is supported only when `cluster_nodes_compat` is set to `self`
 or `all` in codis proxy config. It returns a limited fake Redis Cluster node
-list for cluster-mode client bootstrap. Other `CLUSTER` subcommands are still
-disallowed, and codis proxy does not implement Redis Cluster routing, MOVED/ASK,
+list for cluster-mode client bootstrap. With `cluster_discovery_enabled`,
+SLOTS, SHARDS, INFO and KEYSLOT are available. READONLY and READWRITE handshakes
+leave proxy read routing unchanged. The logical discovery view uses 16384 slots.
+The physical router keeps its 1024 slots. There is no Redis Cluster routing, MOVED/ASK,
 cluster bus, or failover semantics. Old configs keep the default `disabled`
 behavior; `all` mode requires `etcd_register_online = true` and reads the etcd
 online records (`/codis3/{product}/online-proxies`), filtering duplicate or
-invalid records before building the fake node list.
+invalid records before building the logical node list.
+
+`sentinel_discovery_enabled` enables only `SENTINEL get-master-addr-by-name <product_name>`.
+It returns this proxy's client endpoint. No election or Sentinel event stream is provided.
 
 Redis Stream commands are supported as a constrained proxy-routing
 subset. Single-key commands such as `XADD`, `XDEL`, `XTRIM`, `XACK`, `XLEN`,
@@ -160,7 +165,7 @@ read commands may go to a replica. Path Hash payloads use the Valkey syntax
 
 Proxy also rejects `BLMOVE`, `BLMPOP`, `BZPOPMIN`, `BZPOPMAX`, `BZMPOP`,
 `WAITAOF`, `FCALL`, `FCALL_RO`, `SPUBLISH`, `REPLICAOF`, `FAILOVER`, `SWAPDB`,
-`FUNCTION`, `MODULE`, `SENTINEL`, `COMMANDLOG`, `HOTKEYS` and internal async
+`FUNCTION`, `MODULE`, other `SENTINEL` operations, `COMMANDLOG`, `HOTKEYS` and internal async
 migration DUMP, AUTH2 and SELECT operations. Shared backend connections cannot
 safely block or carry per-client replication barriers. `MSETEX` stays disabled.
 

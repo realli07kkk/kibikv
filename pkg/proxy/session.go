@@ -428,7 +428,12 @@ func (r *Request) localReplyBytes() int {
 	switch r.OpStr {
 	case "SCAN", "INFO", "OBJECT", "TIME", "MEMORY", "RANDOMKEY":
 		return int(mirrorRespSize(r.Resp))
-	case "CLIENT", "CLUSTER", "ACL":
+	case "CLUSTER", "SENTINEL":
+		if r.Resp != nil && r.Resp.IsArray() {
+			return int(mirrorRespSize(r.Resp))
+		}
+		fallthrough
+	case "CLIENT", "ACL":
 		if r.Resp != nil && r.Resp.IsBulkBytes() {
 			return cap(r.Resp.Value)
 		}
@@ -837,6 +842,19 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 			return err
 		}
 		return clientSessions.handleRequestClient(s, r)
+	case "READONLY", "READWRITE", "SENTINEL":
+		if err := d.aclDryRunLocal(r); err != nil || r.Resp != nil {
+			return err
+		}
+		if opstr == "SENTINEL" {
+			r.Resp = d.clusterNodes.sentinelEndpoint(r.Multi)
+		} else if len(r.Multi) != 1 {
+			r.Resp = redis.NewErrorf("ERR wrong number of arguments for '%s' command", opstr)
+		} else {
+			// 逻辑槽只发布等价的 Proxy 主入口，读模式握手无需切换共享连接状态。
+			r.Resp = RespOK
+		}
+		return nil
 	case "CLUSTER":
 		if err := d.aclDryRunLocal(r); err != nil || r.Resp != nil {
 			return err
@@ -907,7 +925,7 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 // index than argv[1] (see getHashKey), so the scanned HashKey would route it to
 // the wrong slot.
 var rawExcludedOps = map[string]struct{}{
-	"SELECT": {}, "PING": {}, "INFO": {}, "CLIENT": {}, "CLUSTER": {},
+	"SELECT": {}, "PING": {}, "INFO": {}, "CLIENT": {}, "CLUSTER": {}, "READONLY": {}, "READWRITE": {}, "SENTINEL": {},
 	"QUIT": {}, "AUTH": {}, "ACL": {},
 	"MGET": {}, "MSET": {}, "DEL": {}, "UNLINK": {}, "EXISTS": {},
 	"TIME": {}, "RANDOMKEY": {}, "DBSIZE": {}, "SCAN": {}, "SLOTSINFO": {}, "SLOTSSCAN": {}, "SLOTSMAPPING": {},

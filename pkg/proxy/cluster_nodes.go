@@ -52,8 +52,9 @@ type clusterNodesProvider struct {
 
 // clusterNodesState is an immutable snapshot published by setNodes.
 type clusterNodesState struct {
-	nodes []clusterNode
-	resp  *redis.Resp
+	nodes               []clusterNode
+	resp                *redis.Resp
+	slots, shards, info *redis.Resp
 }
 
 type clusterNode struct {
@@ -141,7 +142,15 @@ func (p *clusterNodesProvider) handleRequestCluster(r *Request) error {
 		r.Resp = redis.NewErrorf("ERR wrong number of arguments for 'CLUSTER' command")
 		return nil
 	}
+	if len(r.Multi[1].Value) > 64 || strings.ContainsAny(string(r.Multi[1].Value), "\r\n") {
+		r.Resp = redis.NewErrorf("ERR unsupported CLUSTER subcommand")
+		return nil
+	}
 	subcmd := strings.ToUpper(string(r.Multi[1].Value))
+	if p.config.ClusterDiscoveryEnabled && subcmd != "NODES" {
+		r.Resp = p.discoveryReply(subcmd, r.Multi)
+		return nil
+	}
 	switch subcmd {
 	case "NODES":
 		if len(r.Multi) != 2 {
@@ -177,7 +186,7 @@ func (p *clusterNodesProvider) loadOnlineNodes(ctx context.Context) ([]clusterNo
 	}
 	nodes := make([]clusterNode, 0, len(records)+1)
 	for _, record := range records {
-		if record.Token == "" || record.Addr == "" {
+		if _, _, ok := discoveryAddress(record.Addr); record.Token == "" || !ok {
 			log.Warnf("ignore invalid online proxy record token=%q addr=%q", record.Token, record.Addr)
 			continue
 		}
@@ -191,6 +200,9 @@ func (p *clusterNodesProvider) loadOnlineNodes(ctx context.Context) ([]clusterNo
 	}
 	nodes = p.normalizeClusterNodes(nodes)
 	nodes = p.ensureSelfNode(nodes)
+	if len(nodes) > redisClusterSlotCount {
+		return nil, fmt.Errorf("more online proxies than logical slots")
+	}
 	return assignClusterSlots(p.fillClusterNodeIDs(nodes)), nil
 }
 
@@ -362,10 +374,14 @@ func (p *clusterNodesProvider) setNodes(nodes []clusterNode) {
 	// Copy so the published state owns its slice, and build the bulk reply once
 	// per topology refresh instead of per request.
 	nodes = append([]clusterNode(nil), nodes...)
-	p.state.Store(&clusterNodesState{
+	state := &clusterNodesState{
 		nodes: nodes,
 		resp:  redis.NewBulkBytes(formatClusterNodes(nodes)),
-	})
+	}
+	if p.config.ClusterDiscoveryEnabled {
+		state.buildDiscovery(p.config.Files.Enabled())
+	}
+	p.state.Store(state)
 }
 
 // snapshot returns the currently published node slice. The slice is immutable

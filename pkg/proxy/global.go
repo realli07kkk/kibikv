@@ -10,6 +10,9 @@ import (
 
 // 允许提前部署动态拦截规则，但策略不能自行打开命令。
 var conditionalCommands = map[string]func(*Config) bool{
+	"READONLY":  func(c *Config) bool { return c.ClusterDiscoveryEnabled },
+	"READWRITE": func(c *Config) bool { return c.ClusterDiscoveryEnabled },
+	"SENTINEL":  func(c *Config) bool { return c.SentinelDiscoveryEnabled },
 	"DBSIZE":    func(c *Config) bool { return c.GlobalDBSizeEnabled },
 	"SCAN":      func(c *Config) bool { return c.GlobalScanEnabled },
 	"OBJECT":    func(c *Config) bool { return c.ObjectEnabled },
