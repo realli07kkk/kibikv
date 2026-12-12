@@ -82,6 +82,7 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | --- | --- | --- |
 | 普通 Redis 命令 | 常用命令按 key 所在 slot 路由，普通客户端无需改造 | 不保证支持所有 Redis 命令，边界以 [unsupported_cmds.md](unsupported_cmds.md) 和 proxy 命令处理逻辑为准 |
 | 现代命令 | Hash 字段 TTL、GETDEL、DELEX、UNLINK、同 tag 集合与有序集合运算等，支持[离线预检](proxy_protocol_extensions_zh.md#命令预检与键定位) | 数量型多键及 STORE 的所有键含目标必须属于同一迁移单元。阻塞命令与 MSETEX 仍拒绝 |
+| `DBSIZE` | 可选 `global_dbsize_enabled`，按主库和槽归属汇总当前 DB 的键数 | 全部槽须稳定，依赖 SLOTSINFO。无跨分片快照，部分失败不返回总数 |
 | `SCAN` | 可选 `global_scan_enabled`，按稳定主库逐槽读取，支持 MATCH、COUNT、TYPE | 游标仅在同一进程、账号和 DB 中有效，拓扑变化需重扫。无快照隔离或去重保证。详见[协议扩展](proxy_protocol_extensions_zh.md) |
 | `CLUSTER NODES` | 默认关闭；`cluster_nodes_compat = "self"` 只返回当前 proxy，`"all"` 从 etcd 的 `/codis3/{product}/online-proxies` 轮询已注册在线 proxy（需 `etcd_register_online = true`）并均分逻辑 slot `0-16383` | 只服务 cluster-mode SDK bootstrap；不实现真实 Redis Cluster 路由、重定向、failover 或 bus；不是 Jodis 协议，也不做 proxy 间探活；`CLUSTER SLOTS`、`CLUSTER INFO`、`CLUSTER KEYSLOT`、`CLUSTER SHARDS` 仍不支持；`0-16383` 不改变 1024 slot 的真实路由 |
 | `CLIENT` 命令族 | `CLIENT LIST` 返回当前 Proxy 实例的活动连接，`CLIENT INFO` 返回当前 session 的单行信息及实际 DB，选配 ID、SETNAME、GETNAME、SETINFO 和精确 KILL | KILL 跳过自身。控制台终止独立授权，全部扩展默认关闭 |

@@ -145,3 +145,29 @@ func TestGlobalScanValkey(t *testing.T) {
 		}
 	}
 }
+
+func TestGlobalDBSizeValkey(t *testing.T) {
+	p, nodes := compatibilityProxy(t, func(c *proxy.Config) { c.GlobalDBSizeEnabled = true })
+	c := dialCompatibility(t, p)
+	size := func(n int) {
+		t.Helper()
+		if v := c.do("DBSIZE"); !v.IsInt() || string(v.Value) != fmt.Sprint(n) {
+			t.Fatal(n, v)
+		}
+	}
+	size(0)
+	for i := range 40 {
+		c.do("SET", fmt.Sprint(i), "v")
+	}
+	size(40)
+	// 旧分片上残留的同名键不属于该节点，不能重复计数。
+	wrong := 1 - int(proxy.Hash([]byte("1"))%2)
+	nodes[wrong].do("SET", "1", "orphan")
+	size(40)
+	c.do("SELECT", "1")
+	size(0)
+	c.do("SET", "second", "db")
+	size(1)
+	c.do("SELECT", "0")
+	size(40)
+}

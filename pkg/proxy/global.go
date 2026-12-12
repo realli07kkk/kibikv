@@ -14,6 +14,8 @@ func (d *Router) optionalCommand(op string) bool {
 		return false
 	}
 	switch op {
+	case "DBSIZE":
+		return d.config.GlobalDBSizeEnabled
 	case "SCAN":
 		return d.config.GlobalScanEnabled
 	default:
@@ -46,7 +48,7 @@ func (d *Router) beginGlobal() bool {
 }
 
 func topologyRetry() *redis.Resp {
-	return redis.NewErrorf("TRYAGAIN topology unstable or changed, restart from cursor 0")
+	return redis.NewErrorf("TRYAGAIN topology unstable or changed")
 }
 
 // 逐槽原子读取，不跨网络等待持有 Router.mu。路由变化的并发窗口由版本复核覆盖。

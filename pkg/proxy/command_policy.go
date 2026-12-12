@@ -6,7 +6,7 @@ import "strings"
 func CommandRouting(command string) string {
 	name, _, _ := strings.Cut(strings.ToUpper(command), "|")
 	switch name {
-	case "SCAN", "ACL", "CLIENT", "CLUSTER", "MEMORY", "INFO", "PING", "SLOTSINFO", "SLOTSSCAN", "SLOTSRESTORE", "SLOTSHASHKEY", "SLOTSMAPPING", "SORT", "GEORADIUS", "GEORADIUSBYMEMBER", "COMMAND", "ROLE", "PUBSUB", "PFDEBUG", "PFSELFTEST":
+	case "DBSIZE", "SCAN", "ACL", "CLIENT", "CLUSTER", "MEMORY", "INFO", "PING", "SLOTSINFO", "SLOTSSCAN", "SLOTSRESTORE", "SLOTSHASHKEY", "SLOTSMAPPING", "SORT", "GEORADIUS", "GEORADIUSBYMEMBER", "COMMAND", "ROLE", "PUBSUB", "PFDEBUG", "PFSELFTEST":
 		return "restricted"
 	case "SELECT", "AUTH", "QUIT", "ECHO":
 		return "session"

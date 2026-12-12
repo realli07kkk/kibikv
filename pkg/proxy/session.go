@@ -861,6 +861,9 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 		return s.handleRequestExists(r, d)
 	case "SLOTSINFO":
 		return s.handleRequestSlotsInfo(r, d)
+	case "DBSIZE":
+		r.Resp = d.globalDBSize(r)
+		return nil
 	case "SCAN":
 		r.Resp = d.globalScan(r)
 		return nil
@@ -896,7 +899,7 @@ var rawExcludedOps = map[string]struct{}{
 	"SELECT": {}, "PING": {}, "INFO": {}, "CLIENT": {}, "CLUSTER": {},
 	"QUIT": {}, "AUTH": {}, "ACL": {},
 	"MGET": {}, "MSET": {}, "DEL": {}, "UNLINK": {}, "EXISTS": {},
-	"SCAN": {}, "SLOTSINFO": {}, "SLOTSSCAN": {}, "SLOTSMAPPING": {},
+	"DBSIZE": {}, "SCAN": {}, "SLOTSINFO": {}, "SLOTSSCAN": {}, "SLOTSMAPPING": {},
 }
 
 // rawFrameInfo decides whether the scanned frame may skip the AST. It returns

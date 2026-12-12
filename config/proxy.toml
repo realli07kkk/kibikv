@@ -21,6 +21,9 @@ client_extensions_enabled = false
 client_kill_enabled = false
 session_admin_kill_enabled = false
 
+# 开启当前逻辑 DB 的 DBSIZE，按主库和实际槽归属统计。
+global_dbsize_enabled = false
+
 # 使用稳定主库的 SLOTSSCAN 逐槽遍历当前 DB，游标在本进程内有效。
 global_scan_enabled = false
 

@@ -80,7 +80,7 @@ func init() {
 		{"CLUSTER", 0},
 		{"COMMAND", 0},
 		{"CONFIG", FlagNotAllow},
-		{"DBSIZE", FlagNotAllow},
+		{"DBSIZE", FlagMasterOnly | FlagNotAllow},
 		{"DEBUG", FlagNotAllow},
 		{"DECR", FlagWrite},
 		{"DECRBY", FlagWrite},

@@ -59,6 +59,14 @@ Codis Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查�
 - `SLOTSMAPPING` 返回全部 1,024 个 slot，`SLOTSMAPPING <slot>` 只返回指定 slot。并发全量查询共享同一拓扑版本的重建结果。已受理的查询保留自己的快照，后续拓扑更新不会改变该次回复。启用 ACL 时两种形式都需要 `CLUSTER SLOTS` 权限。
 - `PING <backend-addr> [message]`、`INFO <backend-addr> [section ...]` 和 `SLOTSINFO <backend-addr>` 只接受路由表中已知的地址。Proxy 移除地址参数后，将命令排入指定后端及当前 DB 的连接队列。首次请求会等待建连。队列满时不占用全局路由锁，期间若后端连接关闭，请求可收到连接重置错误。
 
+## 逻辑库 DBSIZE
+
+`global_dbsize_enabled = true` 时，`DBSIZE` 返回当前 DB 在所有已分配槽上的键数量之和，默认关闭。
+
+- 以一次稳定的路由为准，按主库地址去重，最多并发查询 8 台。每台只发一次 `SLOTSINFO`，只计算由该主库负责的槽，排除其他分片的残留数据。不会统计副本。
+- 统一 ACL 下逐主库核对 `DBSIZE` 权限，`SLOTSINFO` 在当前用户连接和 DB 上执行。没有键前缀过滤，授权时考虑数量信息的可见性。需要支持该扩展的全部后端。
+- 拒绝参数、多主归属冲突、未分配槽和迁移中的拓扑。路由变化、某个主库报错、回复格式不符、重复槽或总数超过有符号 64 位范围时不返回部分结果。没有跨主库的原子快照，并发写入和过期清理会影响数量。
+
 ## 全局 SCAN
 
 在需要遍历整个逻辑 DB 的入口上开启 `global_scan_enabled = true`，默认关闭。要求全部 1024 个槽已分配且非迁移状态，后端支持 Codis 模式的 `SLOTSSCAN`。保持使用同一 Proxy。回退时关掉配置、重启该 Proxy 并丢弃旧游标。
