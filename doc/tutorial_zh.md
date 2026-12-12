@@ -1,16 +1,16 @@
-# Codis 使用文档
+# KibiKV 使用文档
 
-Codis 是基于 Proxy 的 Redis 分片集群。客户端连接 Codis Proxy，Proxy 按 slot 将命令路由到 Redis 后端。上线前请核对[命令兼容范围](unsupported_cmds.md)。
+KibiKV 基于 Valkey 提供透明分片。应用使用 Redis 协议连接 Proxy。请先核对[命令兼容清单](unsupported_cmds.md)。准备升级时，先阅读[同代升级与回滚](kibikv_rename_migration_zh.md)。
 
 ## 版本分界
 
-当前主线只支持外部部署的 etcd 3.7.x 作为 coordinator：控制面的拓扑与目标配置写入 etcd，业务键仍由 codis-server 保存。Go 依赖固定为 `go.etcd.io/etcd/client/v3 v3.7.4`，新二进制不包含旧驱动、回退开关、双写和旧的 proxy 注册协议。显式使用旧 CLI/TOML 参数会在建立连接前报错，并提示旧线 SHA（错误文本不带参数值）。
+当前主线只支持外部部署的 etcd 3.7.x 作为 coordinator：控制面的拓扑与目标配置写入 etcd，业务键仍由 kibikv-server 保存。Go 依赖固定为 `go.etcd.io/etcd/client/v3 v3.7.4`，新二进制不包含旧驱动、回退开关、双写和旧的 proxy 注册协议。显式使用旧 CLI/TOML 参数会在建立连接前报错，并提示旧线 SHA（错误文本不带参数值）。
 
 ZooKeeper、Consul、filesystem coordinator 与 Jodis 发现机制的最后支持基线是提交 `c635ade0424a1448fb251f32b88d64ca7cf9a555`。需要这些能力的部署检出该 SHA，按该提交的构建指南执行 `make`。不兼容变更与升级须知见 [etcd 3.7 发布说明](etcd_3_7_release_notes_zh.md)。
 
-## Codis 版本简介
+## Codis 历史版本
 
-以下是项目历史版本和主线沿用的主要能力。
+以下保留上游 Codis 版本的历史名称与当时的命令。当前版本组件另见下节。
 ### codis 1.9
 > * codis-server 基于 redis-2.8.13
 > * codis-proxy 对 pipeline 支持不友好
@@ -22,14 +22,14 @@ ZooKeeper、Consul、filesystem coordinator 与 Jodis 发现机制的最后支�
 > * codis-proxy 对 zk 强依赖
 > * 同步迁移性能差，不支持大key迁移
 ### codis 3.x
-> * codis-3.2 是历史 release，早期 codis-server 曾基于 redis-3.2.8；当前主线已移除 Redis 3 支持，改用内嵌 Valkey 9.2.1
-> * 支持 slot 同步迁移、异步迁移和并发迁移，迁移支持范围见 [Valkey 9.2 Codis Server 扩展](valkey_kibikv_server_zh.md)
+> * codis-3.2 是历史 release，早期 codis-server 曾基于 redis-3.2.8。
+> * 支持 slot 同步迁移、异步迁移和并发迁移。
 > * 相比 2.0：重构了整个集群组件通信方式，codis-proxy 与 zookeeper 实现了解耦，废弃了codis-config 等
-> * 元数据存储当前只使用外部 etcd 3.7.x；历史版本曾支持 zookeeper/filesystem/consul 等（仅旧线 ≤ `c635ade0…`）
-> * 对 codis-proxy 进行了大量性能优化,通过控制GC频率、减少对象创建、内存预分配、引入 `cgo`、`jemalloc` 等，使其吞吐还是延迟，都已达到 codis 项目中最佳
+> * 元数据曾支持 zookeeper、filesystem 和 consul 等后端。
+> * 通过控制 GC 频率、减少对象创建、预分配和引入 `cgo`、`jemalloc` 等优化 proxy。
 > * proxy 实现 select 命令，支持多 DB
 > * proxy 支持读写分离、优先读同 IP/同 DC 下副本功能
-> * 基于 valkey-sentinel 实现主备自动切换
+> * 支持 Sentinel 故障切换。
 > * 实现动态 pipeline 缓存区（减少内存分配以及所引起的 GC 问题）
 > * proxy 支持通过 HTTP 请求实时获取 runtime metrics，便于监控、运维
 > * 支持通过 influxdb 和 statsd 采集 proxy metrics
@@ -37,46 +37,31 @@ ZooKeeper、Consul、filesystem coordinator 与 Jodis 发现机制的最后支�
 > * 提供了更加友好的 dashboard 和 fe 界面，新增了很多按钮、跳转链接、错误状态等，有利于快速发现、处理集群故障
 > * 新增 `SLOTSSCAN` 指令，便于获取集群各个 slot 下的所有 key
 
-Codis 3.x 由以下组件组成：
+## KibiKV 组件
 
-* **Codis Server**：基于内嵌 Valkey 9.2.1（`extern/valkey-9.2.1`）开发。增加了额外的数据结构，以支持 slot 有关的操作以及数据迁移指令。具体的修改可以参考文档 [Valkey 9.2 Codis Server 扩展](valkey_kibikv_server_zh.md)。
+| 组件 | 作用 |
+| --- | --- |
+| [KibiKV Server](valkey_kibikv_server_zh.md) | 定制 Valkey 9.2.2，提供 1024 槽、数据持久化、复制和迁移协议 |
+| KibiKV Proxy | 接受 Redis 协议请求并路由到分片。一个产品可以有多个 Proxy |
+| KibiKV Dashboard | 持有产品锁，维护拓扑、配置、迁槽和运维任务。每个产品只能有一个活动实例 |
+| KibiKV Admin | 通过命令行访问管理接口、检查和恢复元数据 |
+| KibiKV HA | 健康巡检和受保护的副本提升。启用 Sentinel 时由 Sentinel 负责选举 |
+| [KibiKV Console](../cmd/fe/assets/README.md) | 由 `kibikv-fe` 提供，按静态清单或 etcd 动态发现 Dashboard |
+| KibiKV Shake | 由 Dashboard 启动的[数据迁移](data_migration_zh.md)进程 |
+| [KibiKV Bench](../tools/kibikv-bench/README.md) | 独立压测工具 |
 
-* **Codis Proxy**：客户端连接的 Redis 代理服务, 实现了 Redis 协议。 除部分命令不支持以外([不支持的命令列表](unsupported_cmds.md))，表现的和原生的 Redis 没有区别（就像 Twemproxy）。
-
-    + 对于同一个业务集群而言，可以同时部署多个 codis-proxy 实例；
-    + 不同 codis-proxy 之间由 codis-dashboard 保证状态同步。
-
-* **Codis Dashboard**：集群管理工具，支持 codis-proxy、codis-server 的添加、删除，以及据迁移等操作。在集群状态发生改变时，codis-dashboard 维护集群下所有 codis-proxy 的状态的一致性。
-
-    + 对于同一个业务集群而言，同一个时刻 codis-dashboard 只能有 0个或者1个；
-    + 常规拓扑变更由 codis-dashboard 处理。
-
-* **Codis Admin**：集群管理的命令行工具。
-
-    + 可用于控制 codis-proxy、codis-dashboard 状态以及访问外部存储。
-
-* **Codis FE**：集群管理界面。
-
-    + 多个集群实例共享可以共享同一个前端展示页面；
-    + 支持从配置文件加载 dashboard 列表，也支持通过 etcd 动态发现。
-
-* **Codis Shake**：由 Dashboard 拉起的迁移 worker，执行 [跨集群数据迁移](data_migration_zh.md)。
-
-* **Storage**：为集群状态提供外部存储。
-
-    + 提供 Namespace 概念，不同集群的会按照不同 product name 进行组织；
-    + 只支持外部部署的 etcd 3.7.x，连接方式见下文“etcd 连接配置”。
+外部 etcd 3.7.x 按产品名隔离元数据。业务键只存放在 Valkey 组中。
 
 ## 0. 下载与编译
 
-在当前仓库的检出目录构建。当前主线使用 Go modules，`go.mod` 声明 `go 1.26.1` 和 `toolchain go1.27.4`。构建内嵌 Valkey 9.2.1 还需要 C/C++、autotools 与 `python3`，安装命令见 [构建与发布指南](build_and_release_zh.md#依赖工具链)。
+在当前仓库的检出目录构建。当前主线使用 Go modules，`go.mod` 声明 `go 1.26.1` 和 `toolchain go1.27.4`。构建内嵌 Valkey 9.2.2 还需要 C/C++、autotools 与 `python3`，安装命令见 [构建与发布指南](build_and_release_zh.md#依赖工具链)。
 
 ```bash
 go version
 make
 ```
 
-`make` 将 `codis-dashboard`、`codis-proxy`、`codis-admin`、`codis-ha`、`codis-fe`、`codis-shake`、`codis-server`、Redis 工具和 FE 资源放在 `bin/`，并刷新 `config/` 中的默认配置。上游 [GitHub Releases](https://github.com/CodisLabs/codis/releases) 中的旧版本请使用对应版本的文档；依赖旧 coordinator 或旧注册机制的版本以提交 `c635ade0424a1448fb251f32b88d64ca7cf9a555` 为最后基线。
+`make` 将八个组件、Valkey 工具、FE 资源、兼容入口和许可文件放入 `bin/`，刷新 `config/` 中的示例配置。保留原有环境配置，避免使用新示例覆盖正在运行的集群。
 
 ## 1. 快速启动
 
@@ -89,20 +74,20 @@ etcd --version
 # 预期：etcd Version: 3.7.x
 ```
 
-首次建群前，对所选 product 的命名空间做一次前缀查询，确认它为空。该查询是线性一致读，输出为空才继续：
+本例仅用于隔离的本机环境。先确认地址指向专用的测试 etcd，再用新产品名检查命名空间。只有输出中的 `namespace_keys` 为 0 时才继续。
 
 ```bash
-etcdctl get --prefix --keys-only /codis3/codis-demo/
+./bin/kibikv-admin --etcd=http://127.0.0.1:2379 --etcd-preflight --product=kibikv-demo
 ```
 
 前缀非空时换一个 product 名，不要复用已有命名空间。这个检查只供部署人员确认所选 product，并发 Dashboard 之间始终由拓扑锁排他（见 2.2 与 2.6 节）。
 
 ### 1.2 连接文件与组件启动
 
-下面的示例在本机 `http://127.0.0.1:2379` 启动一个演示集群：两个 group 各一台 codis-server，proxy 开启在线注册并由 Dashboard 上线。要求本机的 2379（etcd）、6379、6479（codis-server）、9090（FE）、11080（proxy 管理端口）、18080（Dashboard）、19000（proxy 业务端口）空闲。保留这个终端，后续停止时会用到进程 ID。
+下面的示例在本机 `http://127.0.0.1:2379` 启动一个演示集群：两个 group 各一台 kibikv-server，proxy 开启在线注册并由 Dashboard 上线。要求本机的 2379（etcd）、6379、6479（kibikv-server）、9090（FE）、11080（proxy 管理端口）、18080（Dashboard）、19000（proxy 业务端口）空闲。保留这个终端，后续停止时会用到进程 ID。
 
 ```bash
-demo_dir=$(mktemp -d "${TMPDIR:-/tmp}/codis-demo.XXXXXX")
+demo_dir=$(mktemp -d "${TMPDIR:-/tmp}/kibikv-demo.XXXXXX")
 mkdir -p "$demo_dir/redis-a" "$demo_dir/redis-b"
 
 cat > "$demo_dir/etcd.toml" <<EOF
@@ -112,6 +97,7 @@ request_timeout = "5s"
 EOF
 
 cat > "$demo_dir/dashboard.toml" <<EOF
+product_name = "kibikv-demo"
 coordinator_name = "etcd"
 coordinator_addr = "http://127.0.0.1:2379"
 admin_addr = "127.0.0.1:18080"
@@ -120,70 +106,73 @@ rdb_analysis_workspace = "$demo_dir/rdb"
 EOF
 
 cat > "$demo_dir/proxy.toml" <<EOF
+product_name = "kibikv-demo"
 admin_addr = "127.0.0.1:11080"
 proxy_addr = "127.0.0.1:19000"
 etcd_register_online = true
 EOF
 
-./bin/codis-dashboard --config="$demo_dir/dashboard.toml" --etcd-config="$demo_dir/etcd.toml" \
+./bin/kibikv-dashboard --config="$demo_dir/dashboard.toml" --etcd-config="$demo_dir/etcd.toml" \
   > "$demo_dir/dashboard.log" 2>&1 &
 dashboard_pid=$!
 
-./bin/codis-server config/valkey.conf --dir "$demo_dir/redis-a" \
+./bin/kibikv-server config/valkey.conf --bind 127.0.0.1 --dir "$demo_dir/redis-a" --port 6379 \
   --pidfile "$demo_dir/redis-a.pid" > "$demo_dir/redis-a.log" 2>&1 &
 server_a_pid=$!
 
-./bin/codis-server config/valkey.conf --dir "$demo_dir/redis-b" --port 6479 \
+./bin/kibikv-server config/valkey.conf --bind 127.0.0.1 --dir "$demo_dir/redis-b" --port 6479 \
   --pidfile "$demo_dir/redis-b.pid" > "$demo_dir/redis-b.log" 2>&1 &
 server_b_pid=$!
 
-./bin/codis-proxy --config="$demo_dir/proxy.toml" --dashboard=127.0.0.1:18080 \
+./bin/kibikv-proxy --config="$demo_dir/proxy.toml" --dashboard=127.0.0.1:18080 \
   --etcd-config="$demo_dir/etcd.toml" > "$demo_dir/proxy.log" 2>&1 &
 proxy_pid=$!
 
-./bin/codis-fe --listen=127.0.0.1:9090 --etcd-config="$demo_dir/etcd.toml" \
+./bin/kibikv-fe --listen=127.0.0.1:9090 --etcd-config="$demo_dir/etcd.toml" \
   > "$demo_dir/fe.log" 2>&1 &
 fe_pid=$!
 ```
 
-`--dashboard` 让 proxy 通过 Dashboard 上线，`--etcd-config` 只提供 etcd 连接选项，两者可以同用：proxy 上线拿到 token 后在后台做在线注册，etcd 不可达不会阻塞上线。`codis-fe` 走动态来源，扫描 `/codis3` 下的 product 并读取其中的 `topom` 得到 Dashboard 地址。
+`--dashboard` 让 proxy 通过 Dashboard 上线，`--etcd-config` 只提供 etcd 连接选项，两者可以同用：proxy 上线拿到 token 后在后台做在线注册，etcd 不可达不会阻塞上线。`kibikv-fe` 走动态来源，扫描 `/codis3` 下的 product 并读取其中的 `topom` 得到 Dashboard 地址。
 
-`config/valkey.conf` 由 `make` 生成，包含 `codis-enabled yes`。codis-server 的标准输出写入示例中的 `$demo_dir/redis-*.log`。使用 `admin/codis-server-admin.sh start` 时，当前默认配置的标准输出写到 `log/codis-server.out`，脚本的 stop 路径仍依赖 `/tmp/valkey_6379.pid`，要使用该路径需显式配置服务端的 `pidfile`。
+`config/valkey.conf` 由 `make` 生成，包含 `codis-enabled yes`。kibikv-server 的标准输出写入示例中的 `$demo_dir/redis-*.log`。使用 `admin/kibikv-server-admin.sh start` 时，当前默认配置的标准输出写到 `log/kibikv-server.out`，脚本的 stop 路径仍依赖 `/tmp/valkey_6379.pid`，要使用该路径需显式配置服务端的 `pidfile`。
 
-等 Dashboard 与两台 codis-server 就绪后再执行后续命令（示例最多等待约 30 秒）：
+等 Dashboard 与两台 kibikv-server 就绪后再执行后续命令（示例最多等待约 30 秒）：
 
 ```bash
 for i in $(seq 1 60); do
-  ./bin/codis-admin --dashboard=127.0.0.1:18080 --slots-status >/dev/null 2>&1 \
-    && ./bin/valkey-cli -h 127.0.0.1 -p 6379 PING >/dev/null 2>&1 \
-    && ./bin/valkey-cli -h 127.0.0.1 -p 6479 PING >/dev/null 2>&1 && break
+  ./bin/kibikv-admin --dashboard=127.0.0.1:18080 --slots-status >/dev/null 2>&1 \
+    && [ "$(./bin/valkey-cli -h 127.0.0.1 -p 6379 PING)" = PONG ] \
+    && [ "$(./bin/valkey-cli -h 127.0.0.1 -p 6479 PING)" = PONG ] && { echo READY; break; }
   sleep 0.5
 done
 ```
 
+未看到 `READY` 时先检查 `$demo_dir` 下的日志和端口占用，确认就绪再建群。
+
 ### 1.3 建群：两个 group、分配 slot、纳管 proxy
 
-打开 `http://127.0.0.1:9090/`，选择 `codis-demo`，确认 `Proxy 实例`页的 proxy 已上线。在 `Group 与 Server`页创建 Group 1 并添加 `127.0.0.1:6379`，创建 Group 2 并添加 `127.0.0.1:6479`，再到 `Slots 分片`页点击`自动 Rebalance`，检查预览并确认。也可以在 dashboard 和 Redis 就绪后用命令行完成相同步骤。
+打开 `http://127.0.0.1:9090/`，选择 `kibikv-demo`，确认 `Proxy 实例`页的 proxy 已上线。在 `Group 与 Server`页创建 Group 1 并添加 `127.0.0.1:6379`，创建 Group 2 并添加 `127.0.0.1:6479`，再到 `Slots 分片`页点击`自动 Rebalance`，检查预览并确认。也可以在 dashboard 和 Redis 就绪后用命令行完成相同步骤。
 
 ```bash
-./bin/codis-admin --dashboard=127.0.0.1:18080 --create-group --gid=1
-./bin/codis-admin --dashboard=127.0.0.1:18080 --group-add --gid=1 --addr=127.0.0.1:6379
-./bin/codis-admin --dashboard=127.0.0.1:18080 --create-group --gid=2
-./bin/codis-admin --dashboard=127.0.0.1:18080 --group-add --gid=2 --addr=127.0.0.1:6479
-./bin/codis-admin --dashboard=127.0.0.1:18080 --rebalance
-./bin/codis-admin --dashboard=127.0.0.1:18080 --rebalance --confirm
+./bin/kibikv-admin --dashboard=127.0.0.1:18080 --create-group --gid=1
+./bin/kibikv-admin --dashboard=127.0.0.1:18080 --group-add --gid=1 --addr=127.0.0.1:6379
+./bin/kibikv-admin --dashboard=127.0.0.1:18080 --create-group --gid=2
+./bin/kibikv-admin --dashboard=127.0.0.1:18080 --group-add --gid=2 --addr=127.0.0.1:6479
+./bin/kibikv-admin --dashboard=127.0.0.1:18080 --rebalance
+./bin/kibikv-admin --dashboard=127.0.0.1:18080 --rebalance --confirm
 ```
 
-确认 Rebalance 后，Dashboard 在后台处理 slot action。在 FE 的 `Slots 分片`页等待 1024 个 slot 都分配到两个 group（各 512 个）、迁移动作结束。使用命令行时，可运行 `./bin/codis-admin --dashboard=127.0.0.1:18080 --slots-status`，确认每个 slot 的 `backend_addr_group_id` 为 1 或 2，且没有 `locked: true`。proxy 需要短暂时间应用新的 slot 映射，立即读写报错时等一两秒重试。
+确认 Rebalance 后，Dashboard 在后台处理 slot action。在 FE 的 `Slots 分片`页等待 1024 个 slot 都分配到两个 group（各 512 个）、迁移动作结束。使用命令行时，可运行 `./bin/kibikv-admin --dashboard=127.0.0.1:18080 --slots-status`，未分配槽的 `backend_addr_group_id` 可能省略。请确认每个 slot 的 `backend_addr_group_id` 为 1 或 2，且没有 `locked: true`。proxy 需要短暂时间应用新的 slot 映射，立即读写报错时等一两秒重试。
 
-再用业务端口验证两个 group 都承载数据。先用 `SLOTSHASHKEY` 找两个落在不同 group 的 key（slot 归属可从 `--slots-status` 查到），预期两次 `SET` 返回 `OK`、两次 `GET` 读回 `ok`；`GET` 之后再从该 key 所属 group 的 server 端口直连读取，确认数据落在预期后端，另一台返回空。
+在业务端口检查 `cart:{42}` 和 `cart:{0}`。它们分别落到第 136 和 801 号槽。干净的双组示例分配后，两个槽分属不同组。预期两次 SET 都返回 OK，两次 GET 都返回 ok。可从各组主节点直连读取，确认只有归属组保存对应的键。
 
 ```bash
-./bin/valkey-cli -h 127.0.0.1 -p 19000 SLOTSHASHKEY codis-demo:key-a codis-demo:key-b
-./bin/valkey-cli -h 127.0.0.1 -p 19000 SET codis-demo:key-a ok
-./bin/valkey-cli -h 127.0.0.1 -p 19000 SET codis-demo:key-b ok
-./bin/valkey-cli -h 127.0.0.1 -p 19000 GET codis-demo:key-a
-./bin/valkey-cli -h 127.0.0.1 -p 19000 GET codis-demo:key-b
+./bin/valkey-cli -h 127.0.0.1 -p 19000 SLOTSHASHKEY 'cart:{42}' 'cart:{0}'
+./bin/valkey-cli -h 127.0.0.1 -p 19000 SET 'cart:{42}' ok
+./bin/valkey-cli -h 127.0.0.1 -p 19000 SET 'cart:{0}' ok
+./bin/valkey-cli -h 127.0.0.1 -p 19000 GET 'cart:{42}'
+./bin/valkey-cli -h 127.0.0.1 -p 19000 GET 'cart:{0}'
 ```
 
 ### 1.4 停止本地集群
@@ -193,19 +182,19 @@ kill "$fe_pid" "$proxy_pid" "$dashboard_pid" "$server_b_pid" "$server_a_pid"
 wait "$fe_pid" "$proxy_pid" "$dashboard_pid" "$server_b_pid" "$server_a_pid"
 ```
 
-进程退出后可清理 `$demo_dir` 中的临时配置、日志和数据。演示用的 product 命名空间可一并删除（只在演示环境执行）：
+进程退出后，检查 Dashboard 锁已释放。以下命令应返回 `null`。配置、数据与日志留在 `$demo_dir`，etcd 中仍有本次的集群记录。重复演练请更换空的测试命名空间或使用新的临时 etcd。
 
 ```bash
-etcdctl del --prefix /codis3/codis-demo/
+./bin/kibikv-admin --etcd-config="$demo_dir/etcd.toml" --product=kibikv-demo --show-lock
 ```
 
 ## 通过 Ansible 部署集群
 
-`ansible/` 中的 playbook 示例已按 etcd 新线调整：`ansible/group_vars/all` 的 `etcd_endpoints` 为连接地址，凭据/mTLS 通过 `--etcd-config` 连接文件提供（见 playbook 模板注释）。用当前主线部署前，先按 `config/valkey.conf` 更新 Server 模板，确保 `codis-enabled yes`，并按本次部署的实例地址与 etcd 连接参数调整 `ansible/group_vars/all` 与 `ansible/hosts`。从 playbook 所在目录执行。
+先核对 `ansible/hosts` 中的主机组和 `ansible/group_vars/all`，设置可达的 `etcd_endpoints`。下列命令只检查语法。部署会改写配置并重启服务，执行前确认用户、路径、权限和认证方式。旧清单和服务切换见[部署兼容说明](kibikv_rename_migration_zh.md)。
 
 ```bash
 cd ansible
-ansible-playbook -i hosts site.yml
+ansible-playbook -i hosts site.yml --syntax-check
 ```
 
 ## 2. 启动及参数
@@ -243,58 +232,58 @@ key_file = "tls/client-key.pem"
 HTTP 和 HTTPS 都会在 `dial_timeout` 内并行调用各端点的 `Status`。已响应端点的 cluster ID 冲突时启动失败。暂时不可用的端点先隔离，后台确认属于同一集群后再加入。连接成功后由真实的抢锁、发现或查询操作验证角色权限。仅注册的 Proxy 在后台执行连接和重试。
 
 ```bash
-codis-dashboard --config=dashboard.toml --etcd-config=etcd.toml
-codis-fe --listen=127.0.0.1:9090 --etcd-config=etcd.toml
-codis-admin --dashboard-list --etcd-config=etcd.toml
-codis-proxy --config=proxy.toml --dashboard=127.0.0.1:18080 --etcd-config=etcd.toml
+kibikv-dashboard --config=dashboard.toml --etcd-config=etcd.toml
+kibikv-fe --listen=127.0.0.1:9090 --etcd-config=etcd.toml
+kibikv-admin --dashboard-list --etcd-config=etcd.toml
+kibikv-proxy --config=proxy.toml --dashboard=127.0.0.1:18080 --etcd-config=etcd.toml
 ```
 
-### 2.2 Codis Dashboard
+### 2.2 KibiKV Dashboard
 
-用各二进制的 `--help` 查看参数。`codis-dashboard` 和 `codis-proxy` 均支持 `--default-config`，完整默认配置见 [dashboard.toml](../config/dashboard.toml) 和 [proxy.toml](../config/proxy.toml)，需要时用 `./bin/codis-dashboard --default-config` 再生。
+用各二进制的 `--help` 查看参数。`kibikv-dashboard` 和 `kibikv-proxy` 均支持 `--default-config`，完整默认配置见 [dashboard.toml](../config/dashboard.toml) 和 [proxy.toml](../config/proxy.toml)，需要时用 `./bin/kibikv-dashboard --default-config` 再生。
 
 Dashboard 始终使用 etcd：`coordinator_name` 默认且只接受 `"etcd"`，`coordinator_addr` 仅作为地址回退项，凭据与 TLS 统一放在连接文件；旧的 `coordinator_auth` 已移除，写入即报错。
 
 ```bash
-./bin/codis-dashboard --config=config/dashboard.toml
+./bin/kibikv-dashboard --config=config/dashboard.toml
 ```
 
 Dashboard 启动时抢占本 product 的持久锁 `/codis3/{product}/topom`（不附 lease，值含每进程随机的 `owner_id`），取得锁并完成拓扑加载后才开放管理写入和后台任务。初始化失败会尝试按本次 revision 释放锁并退出。冲突时记录持有者的 `admin_addr`/`owner_id`/`create_revision` 并每 2 秒退避重试（约 16 次后放弃）；权限或鉴权被拒绝时立即退出；结果未知时重试回读锁，不会把读不到解释成锁空闲。正常停止时按本次持有的 revision 释放锁，异常退出则保留锁，需要人工恢复（见 2.6 与 [FAQ](FAQ_zh.md)）。Dashboard 不再提供 `--remove-lock`。
 
-`product_name` 和 `product_auth` 要在 dashboard 与 proxy 上匹配。客户端单密码使用 proxy 的 `session_auth`。后端 Redis 服务身份由 `backend_auth_username` / `backend_auth_password` 配置，两者都为空时回退到 `product_auth`。多账号认证见 [Codis ACL 管理](kibikv_acl_zh.md)。
+`product_name` 和 `product_auth` 要在 dashboard 与 proxy 上匹配。客户端单密码使用 proxy 的 `session_auth`。后端 Valkey 服务身份由 `backend_auth_username` / `backend_auth_password` 配置，两者都为空时回退到 `product_auth`。多账号认证见 [KibiKV ACL 管理](kibikv_acl_zh.md)。
 
-### 2.3 Codis Proxy
+### 2.3 KibiKV Proxy
 
 `admin_addr` 是管理 HTTP 地址，默认端口 11080。`proxy_addr` 是业务 Redis 协议地址，默认端口 19000。启动时可用 `--dashboard=ADDR` 通过 Dashboard 自动上线，也可用 `--etcd`（经 etcd 中发布的 Dashboard 地址）、`--fillslots=FILE`，三者至多一个；全部省略时等待 Dashboard 在 FE 的 `Proxy 实例`页手动纳管。完成 slot 同步和上线后，proxy 才开始正常路由业务请求。
 
 ```bash
-./bin/codis-admin --dashboard=127.0.0.1:18080 --create-proxy --addr=127.0.0.1:11080
+./bin/kibikv-admin --dashboard=127.0.0.1:18080 --create-proxy --addr=127.0.0.1:11080
 ```
 
 客户端读缓冲和超时使用 `session_recv_bufsize`（`128kb`）与 `session_recv_timeout`（`30m`），写缓冲和超时使用 `session_send_bufsize`（`64kb`）与 `session_send_timeout`（`30s`）。`session_max_pipeline` 默认 `10000`，`session_keepalive_period` 默认 `75s`。
 
 TOML 新增 `etcd_register_online`（默认 `false`）：proxy 被 Dashboard 纳管、拿到 token 后在后台惰性建连并注册在线记录，失败只退避重试，不影响业务上线。`cluster_nodes_compat` 仍为 `disabled`/`self`/`all`，`all` 需要开启注册；`cluster_nodes_refresh_period` 保留（默认 `30s`）。在线记录与 `CLUSTER NODES` 语义见第 3 节。
 
-### 2.4 Codis Server
+### 2.4 KibiKV Server
 
 ```bash
-./bin/codis-server config/valkey.conf
+./bin/kibikv-server config/valkey.conf
 ```
 
-自备配置也需要包含 `codis-enabled yes`。配置、slot 模型和迁移命令见 [Valkey 9.2 Codis Server 扩展](valkey_kibikv_server_zh.md)。codis-server 不依赖 etcd。
+自备配置也需要包含 `codis-enabled yes`。配置、slot 模型和迁移命令见 [Valkey 9.2 KibiKV Server 扩展](valkey_kibikv_server_zh.md)。kibikv-server 不依赖 etcd。
 
-### 2.5 Codis FE（可选组件）
+### 2.5 KibiKV FE（可选组件）
 
 `--listen` 必填。Dashboard 列表来源二选一：静态文件 `--dashboard-list=FILE`，或动态 etcd 来源（给出 `--etcd` 或 `--etcd-config` 任一即选中，二者同用算同一种来源）。动态来源扫描 `/codis3` 下的 product 并读取各自的 `topom` 得到 Dashboard 地址，因此 FE 账号需要这些读权限。
 
 ```bash
-./bin/codis-admin --dashboard-list --etcd-config=etcd.toml > codis.json
-./bin/codis-fe --dashboard-list=codis.json --listen=127.0.0.1:9090
+./bin/kibikv-admin --dashboard-list --etcd-config=etcd.toml > kibikv.json
+./bin/kibikv-fe --dashboard-list=kibikv.json --listen=127.0.0.1:9090
 ```
 
 首次发现遇到权限拒绝立即退出，临时读取错误最多尝试 3 次，间隔 2 秒。首张路由表直接使用预检结果。后续仅传输游标之后变更过的键名，同时批读上次已发布和新发现的 Dashboard 锁。失败时保留旧地址，成功确认锁被删除后移除地址。
 
-### 2.6 Codis Admin（命令行工具）
+### 2.6 KibiKV Admin（命令行工具）
 
 正常的拓扑操作通过 dashboard API 完成，用法不变。直接访问元数据的命令要求至少给出一个共享参数（`--etcd` 或 `--etcd-config`），`--config-convert` 除外：
 
@@ -309,14 +298,14 @@ TOML 新增 `etcd_register_online`（默认 `false`）：proxy 被 Dashboard 纳
 异常退出后的拓扑锁需要人工恢复。先隔离原进程与自动拉起机制（确认它不会再启动），再查锁，最后按观察到的 revision 解锁：
 
 ```bash
-./bin/codis-admin --etcd-config=etcd.toml --product=codis-demo --show-lock
-./bin/codis-admin --etcd-config=etcd.toml --product=codis-demo --remove-lock --expected-revision=417 --confirm
+./bin/kibikv-admin --etcd-config=etcd.toml --product=kibikv-demo --show-lock
+./bin/kibikv-admin --etcd-config=etcd.toml --product=kibikv-demo --remove-lock --expected-revision=417 --confirm
 ```
 
 如果 Proxy 已异常退出，先从进程管理器确认它已退出并隔离旧连接，再执行强制移除。关停命令失败时，`--force` 还要求管理端口和业务端口都明确拒绝连接。无法确认时 Dashboard 保留该实例并标记 `reinit_required`，暂停冲突的路由变更。管理接口恢复后，Dashboard 重新下发完整路由和配置，成功后清除标记。
 
 ```bash
-./bin/codis-admin --dashboard=127.0.0.1:18080 --remove-proxy --addr=127.0.0.1:11080 --force
+./bin/kibikv-admin --dashboard=127.0.0.1:18080 --remove-proxy --addr=127.0.0.1:11080 --force
 ```
 
 ## 3. Proxy 高可用与在线发现
@@ -337,7 +326,7 @@ TOML 新增 `etcd_register_online`（默认 `false`）：proxy 被 Dashboard 纳
 
 ### 3.2 CLUSTER NODES
 
-`cluster_nodes_compat` 的三种取值与注册开关的组合如下。它不是 Jodis 协议：内部在线记录只供 Codis 自身发现，普通 Redis 请求仍读本地路由。
+`cluster_nodes_compat` 的三种取值与注册开关的组合如下。它不是 Jodis 协议：内部在线记录只供 KibiKV 自身发现，普通 Redis 请求仍读本地路由。
 
 | 模式 | 注册关闭 | 注册开启 |
 |---|---|---|
@@ -349,15 +338,15 @@ TOML 新增 `etcd_register_online`（默认 `false`）：proxy 被 Dashboard 纳
 
 Jodis 是旧线的 proxy 发现机制：客户端通过 ZooKeeper（或在 Consul 上模拟临时节点）读取 `/jodis/{product}/proxy-{token}` 注册信息发现 proxy，proxy 侧使用 `jodis_name`、`jodis_addr`、`jodis_auth`、`jodis_timeout`、`jodis_compatible` 等配置，`models.Proxy` 模型还带 `jodis_path` 字段。新线移除了这套注册协议、`jodis_*` 配置项与该模型字段，替换为上面的 etcd 在线注册；使用 Jodis 的既有客户端与部署请检出上述 SHA 构建。同理，旧线的 `--zookeeper` / `--filesystem` / `--consul` 及 `coordinator_auth` 已被 etcd 连接参数取代，显式使用会报错并提示该 SHA。
 
-### 3.4 Redis 后端高可用
+### 3.4 Valkey 后端高可用
 
-配置 Sentinel 时，由 Sentinel 负责选举。Dashboard 使用后端认证配置向 Sentinel 设置 `auth-user` 和 `auth-pass`。请确认监控账号能读取复制信息并执行故障转移。`codis-ha` 不会同时选主，也不需要从 Dashboard 获取后端密码。
+配置 Sentinel 时，由 Sentinel 负责选举。Dashboard 使用后端认证配置向 Sentinel 设置 `auth-user` 和 `auth-pass`。请确认监控账号能读取复制信息并执行故障转移。`kibikv-ha` 不会同时选主，也不需要从 Dashboard 获取后端密码。
 
-使用 `codis-ha` 时，缺样只触发复探。自动升主要求目标为旧主的副本，断链时长不超过 10 个巡检周期（最少 1 秒），并且未在加载或全量同步。其他副本仍与旧主连通、复制历史无法比较、复探失败或组处于维护状态时，停止本轮切换。旧主和暂时不可达的实例仍留在拓扑中，需要人工确认隔离、修复或下线。
+使用 `kibikv-ha` 时，缺样只触发复探。自动升主要求目标为旧主的副本，断链时长不超过 10 个巡检周期（最少 1 秒），并且未在加载或全量同步。其他副本仍与旧主连通、复制历史无法比较、复探失败或组处于维护状态时，停止本轮切换。旧主和暂时不可达的实例仍留在拓扑中，需要人工确认隔离、修复或下线。
 
 自动切主后，Dashboard 为其余副本安排同步任务。下发前再次核实新主身份、旧上游和复制历史。旧主保留给人工核对，不自动挂到新主。请检查同步结果及偏移量，确认追平后再开启副本读。手动切主时仍需检查其它实例并按需创建 sync action。
 
-升级前先暂停迁槽、自动升主和 PITR，确认没有待确认的批次。更新所有 codis-server 和 Proxy，再更新 Dashboard、FE 和 codis-ha 后恢复操作。旧 HA 仍会发起删除，新 HA 不会使用旧 Dashboard 缺少复探标记的样本。存在维护或受阻迁移标记时不要降级到不识别它们的版本。
+从旧 HA 行为升级时，先暂停迁槽、自动升主和 PITR，确认没有待确认的批次。更新所有 kibikv-server 和 Proxy，再更新 Dashboard、FE 和 kibikv-ha 后恢复操作。旧 HA 仍会发起删除，新 HA 不会使用旧 Dashboard 缺少复探标记的样本。存在维护或受阻迁移标记时不要降级到不识别它们的版本。同代改名请单独按照[升级清单](kibikv_rename_migration_zh.md)操作。
 
 ## 4. 从Codis 2.x 升级（仅旧线）
 

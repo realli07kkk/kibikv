@@ -1,60 +1,60 @@
-# Codis Tutorial
+# KibiKV Tutorial
 
-Codis shards Redis data across backend groups. Applications connect to a Codis Proxy, which routes commands to the backend. Review the [proxy command compatibility list](unsupported_cmds.md) before moving a workload.
+KibiKV routes Redis protocol requests to sharded Valkey groups. Check the [command matrix](unsupported_cmds.md) before moving a workload. For a same-generation upgrade, see the [migration and rollback guide](kibikv_rename_migration_zh.md).
 
 ## Version boundary
 
-The current mainline supports only an externally deployed etcd 3.7.x as the coordinator: the control-plane topology and target configuration live in etcd, while business keys stay in codis-server. The Go dependency is pinned to `go.etcd.io/etcd/client/v3 v3.7.4`. The new binaries contain no legacy drivers, no fallback switch, no dual write, and no legacy proxy registration protocol. Explicitly using a removed CLI/TOML option fails before any connection is attempted and names the last supporting commit, without echoing the supplied value.
+The current mainline supports only an externally deployed etcd 3.7.x as the coordinator: the control-plane topology and target configuration live in etcd, while business keys stay in kibikv-server. The Go dependency is pinned to `go.etcd.io/etcd/client/v3 v3.7.4`. The new binaries contain no legacy drivers, no fallback switch, no dual write, and no legacy proxy registration protocol. Explicitly using a removed CLI/TOML option fails before any connection is attempted and names the last supporting commit, without echoing the supplied value.
 
 The ZooKeeper, Consul and filesystem coordinators and the Jodis discovery mechanism were last supported at commit `c635ade0424a1448fb251f32b88d64ca7cf9a555`. Check out that SHA and follow its build guide (`make`) if you need them. See the [etcd 3.7 release notes](etcd_3_7_release_notes_zh.md) for the incompatible changes and upgrade notes.
 
 ## Components
 
-- **Codis Server** embeds Valkey 9.2.1. Codis mode enables 1024 slots and the slot migration commands.
-- **Codis Proxy** serves the Redis protocol and applies routing updates from the Dashboard.
-- **Codis Dashboard** manages topology, slot migrations, and configuration. It stores its metadata in etcd 3.7.x.
-- **Codis Admin** runs management commands and supports coordinator operations such as reading and removing a stale Dashboard lock.
-- **Codis FE** manages clusters through Dashboard APIs. It loads a static Dashboard list or discovers Dashboards through etcd.
-- **Codis Shake** is the worker the Dashboard launches for [cross-cluster data migration](data_migration_zh.md).
+- **KibiKV Server** embeds a customized Valkey 9.2.2 with 1024 slots and slot migration commands.
+- **KibiKV Proxy** serves the Redis protocol and applies routing updates from the Dashboard.
+- **KibiKV Dashboard** manages topology, slot migrations, and configuration. It stores its metadata in etcd 3.7.x.
+- **KibiKV Admin** runs management commands and supports coordinator operations such as reading and removing a stale Dashboard lock.
+- **KibiKV FE** manages clusters through Dashboard APIs. It loads a static Dashboard list or discovers Dashboards through etcd.
+- **KibiKV Shake** is the worker the Dashboard launches for [cross-cluster data migration](data_migration_zh.md).
+- **KibiKV HA** checks health and requests protected replica promotion.
+- **[KibiKV Bench](../tools/kibikv-bench/README.md)** generates test workloads and reports slot coverage.
 
-## Getting Codis
+## Building KibiKV
 
-### Compile source code
-
-Build from your checkout of this repository. The mainline uses Go modules with `go 1.26.1` and `toolchain go1.27.4` in [go.mod](../go.mod). See the [build guide](build_and_release_zh.md#依赖工具链) for the C/C++ and autotools required by embedded Redis.
+Build from your checkout of this repository. The mainline uses Go modules with `go 1.26.1` and `toolchain go1.27.4` in [go.mod](../go.mod). See the [build guide](build_and_release_zh.md#依赖工具链) for the C/C++ and autotools required by the embedded Valkey engine.
 
 ```bash
 go version
 make
 ```
 
-`make` builds the binaries, including `codis-shake`, copies the FE assets to `bin/` and refreshes the default settings in `config/`. For older binaries from [GitHub Releases](https://github.com/CodisLabs/codis/releases), use the documentation from that release.
+`make` builds the eight components, Valkey tools, FE assets, compatibility links and license notices in `bin/`. It refreshes the defaults in `config/`. Keep installed settings separate from the samples.
 
-## Running Codis Cluster
+## Running a KibiKV cluster
 
 ### Prerequisites: etcd 3.7.x
 
-Codis does not ship or start a coordinator. Deploy etcd 3.7.x outside the cluster first (a single member is enough for a local trial) and make sure its client port is reachable.
+KibiKV does not ship or start a coordinator. Deploy etcd 3.7.x outside the cluster first (a single member is enough for a local trial) and make sure its client port is reachable.
 
 ```bash
 etcd --version
 # expected: etcd Version: 3.7.x
 ```
 
-Before the first cluster is created, run one prefix query on the chosen product namespace. It is a linearizable read; the empty output is the green light:
+Use an isolated local test environment. Check that the endpoint points to a dedicated development etcd and that the new product has `namespace_keys` equal to zero before continuing.
 
 ```bash
-etcdctl get --prefix --keys-only /codis3/codis-demo/
+./bin/kibikv-admin --etcd=http://127.0.0.1:2379 --etcd-preflight --product=kibikv-demo
 ```
 
-Choose another product name when the prefix is not empty. This check only confirms the namespace for the deployer; concurrent Dashboards are always serialized by the persistent topom lock (see "Codis Admin").
+Choose another product name when the prefix is not empty. This check only confirms the namespace for the deployer; concurrent Dashboards are always serialized by the persistent topom lock (see "KibiKV Admin").
 
 ### Start the demo cluster
 
-Run these commands from the repository root. The demo uses `http://127.0.0.1:2379`, two codis-server instances, and a proxy that registers itself online and is brought online by the Dashboard. It requires ports 2379 (etcd), 6379 and 6479 (codis-server), 9090 (FE), 11080 (proxy admin), 18080 (Dashboard), and 19000 (proxy client) to be available. Keep the shell open so you can use the saved PIDs to stop the demo.
+Run these commands from the repository root. The demo uses `http://127.0.0.1:2379`, two kibikv-server instances, and a proxy that registers itself online and is brought online by the Dashboard. It requires ports 2379 (etcd), 6379 and 6479 (kibikv-server), 9090 (FE), 11080 (proxy admin), 18080 (Dashboard), and 19000 (proxy client) to be available. Keep the shell open so you can use the saved PIDs to stop the demo.
 
 ```bash
-demo_dir=$(mktemp -d "${TMPDIR:-/tmp}/codis-demo.XXXXXX")
+demo_dir=$(mktemp -d "${TMPDIR:-/tmp}/kibikv-demo.XXXXXX")
 mkdir -p "$demo_dir/redis-a" "$demo_dir/redis-b"
 
 cat > "$demo_dir/etcd.toml" <<EOF
@@ -64,6 +64,7 @@ request_timeout = "5s"
 EOF
 
 cat > "$demo_dir/dashboard.toml" <<EOF
+product_name = "kibikv-demo"
 coordinator_name = "etcd"
 coordinator_addr = "http://127.0.0.1:2379"
 admin_addr = "127.0.0.1:18080"
@@ -72,70 +73,73 @@ rdb_analysis_workspace = "$demo_dir/rdb"
 EOF
 
 cat > "$demo_dir/proxy.toml" <<EOF
+product_name = "kibikv-demo"
 admin_addr = "127.0.0.1:11080"
 proxy_addr = "127.0.0.1:19000"
 etcd_register_online = true
 EOF
 
-./bin/codis-dashboard --config="$demo_dir/dashboard.toml" --etcd-config="$demo_dir/etcd.toml" \
+./bin/kibikv-dashboard --config="$demo_dir/dashboard.toml" --etcd-config="$demo_dir/etcd.toml" \
   > "$demo_dir/dashboard.log" 2>&1 &
 dashboard_pid=$!
 
-./bin/codis-server config/valkey.conf --dir "$demo_dir/redis-a" \
+./bin/kibikv-server config/valkey.conf --bind 127.0.0.1 --dir "$demo_dir/redis-a" --port 6379 \
   --pidfile "$demo_dir/redis-a.pid" > "$demo_dir/redis-a.log" 2>&1 &
 server_a_pid=$!
 
-./bin/codis-server config/valkey.conf --dir "$demo_dir/redis-b" --port 6479 \
+./bin/kibikv-server config/valkey.conf --bind 127.0.0.1 --dir "$demo_dir/redis-b" --port 6479 \
   --pidfile "$demo_dir/redis-b.pid" > "$demo_dir/redis-b.log" 2>&1 &
 server_b_pid=$!
 
-./bin/codis-proxy --config="$demo_dir/proxy.toml" --dashboard=127.0.0.1:18080 \
+./bin/kibikv-proxy --config="$demo_dir/proxy.toml" --dashboard=127.0.0.1:18080 \
   --etcd-config="$demo_dir/etcd.toml" > "$demo_dir/proxy.log" 2>&1 &
 proxy_pid=$!
 
-./bin/codis-fe --listen=127.0.0.1:9090 --etcd-config="$demo_dir/etcd.toml" \
+./bin/kibikv-fe --listen=127.0.0.1:9090 --etcd-config="$demo_dir/etcd.toml" \
   > "$demo_dir/fe.log" 2>&1 &
 fe_pid=$!
 ```
 
-`--dashboard` brings the proxy online through the Dashboard, while `--etcd-config` only supplies the etcd connection options; both can be combined. Once the proxy is online and knows its token it registers in the background, so an unreachable etcd never blocks going online. `codis-fe` uses the dynamic source: it enumerates the products under `/codis3` and reads each `topom` for the Dashboard address.
+`--dashboard` brings the proxy online through the Dashboard, while `--etcd-config` only supplies the etcd connection options; both can be combined. Once the proxy is online and knows its token it registers in the background, so an unreachable etcd never blocks going online. `kibikv-fe` uses the dynamic source: it enumerates the products under `/codis3` and reads each `topom` for the Dashboard address.
 
-The generated `config/valkey.conf` includes `codis-enabled yes`. The example writes the server logs to `$demo_dir/redis-*.log`. If you use `admin/codis-server-admin.sh start` with the default config, the server's standard output is captured in `log/codis-server.out`. The script's stop command expects `/tmp/valkey_6379.pid`, which requires an explicit `pidfile` setting.
+The generated `config/valkey.conf` includes `codis-enabled yes`. The example writes the server logs to `$demo_dir/redis-*.log`. If you use `admin/kibikv-server-admin.sh start` with the default config, the server's standard output is captured in `log/kibikv-server.out`. The script's stop command expects `/tmp/valkey_6379.pid`, which requires an explicit `pidfile` setting.
 
-Wait for the Dashboard and both codis-server instances to become ready before running the next commands (the loop gives up after about 30 seconds):
+Wait for the Dashboard and both kibikv-server instances to become ready before running the next commands (the loop gives up after about 30 seconds):
 
 ```bash
 for i in $(seq 1 60); do
-  ./bin/codis-admin --dashboard=127.0.0.1:18080 --slots-status >/dev/null 2>&1 \
-    && ./bin/valkey-cli -h 127.0.0.1 -p 6379 PING >/dev/null 2>&1 \
-    && ./bin/valkey-cli -h 127.0.0.1 -p 6479 PING >/dev/null 2>&1 && break
+  ./bin/kibikv-admin --dashboard=127.0.0.1:18080 --slots-status >/dev/null 2>&1 \
+    && [ "$(./bin/valkey-cli -h 127.0.0.1 -p 6379 PING)" = PONG ] \
+    && [ "$(./bin/valkey-cli -h 127.0.0.1 -p 6479 PING)" = PONG ] && { echo READY; break; }
   sleep 0.5
 done
 ```
 
+If you do not see `READY`, inspect the logs under `$demo_dir` and the listening ports before continuing.
+
 ### Create two groups and initialize slots
 
-Open `http://127.0.0.1:9090/` and select `codis-demo`. Check that the proxy is online, create Group 1 with `127.0.0.1:6379` and Group 2 with `127.0.0.1:6479` under `Group 与 Server`, then in `Slots 分片` choose `自动 Rebalance`, review the plan, and confirm it. You can also use the CLI once the Dashboard and Redis are ready.
+Open `http://127.0.0.1:9090/` and select `kibikv-demo`. Check that the proxy is online, create Group 1 with `127.0.0.1:6379` and Group 2 with `127.0.0.1:6479` under `Group 与 Server`, then in `Slots 分片` choose `自动 Rebalance`, review the plan, and confirm it. You can also use the CLI once the Dashboard and Valkey are ready.
 
 ```bash
-./bin/codis-admin --dashboard=127.0.0.1:18080 --create-group --gid=1
-./bin/codis-admin --dashboard=127.0.0.1:18080 --group-add --gid=1 --addr=127.0.0.1:6379
-./bin/codis-admin --dashboard=127.0.0.1:18080 --create-group --gid=2
-./bin/codis-admin --dashboard=127.0.0.1:18080 --group-add --gid=2 --addr=127.0.0.1:6479
-./bin/codis-admin --dashboard=127.0.0.1:18080 --rebalance
-./bin/codis-admin --dashboard=127.0.0.1:18080 --rebalance --confirm
+./bin/kibikv-admin --dashboard=127.0.0.1:18080 --create-group --gid=1
+./bin/kibikv-admin --dashboard=127.0.0.1:18080 --group-add --gid=1 --addr=127.0.0.1:6379
+./bin/kibikv-admin --dashboard=127.0.0.1:18080 --create-group --gid=2
+./bin/kibikv-admin --dashboard=127.0.0.1:18080 --group-add --gid=2 --addr=127.0.0.1:6479
+./bin/kibikv-admin --dashboard=127.0.0.1:18080 --rebalance
+./bin/kibikv-admin --dashboard=127.0.0.1:18080 --rebalance --confirm
 ```
 
-The Dashboard processes slot actions in the background after you confirm Rebalance. Wait for all 1024 slots to be assigned to the two groups (512 each) and for the actions to finish in the Slots page. With the CLI, run `./bin/codis-admin --dashboard=127.0.0.1:18080 --slots-status` and check that each slot has `backend_addr_group_id` set to 1 or 2 and none has `locked: true`. The proxy needs a moment to apply the new slot mapping; retry once if an immediate write or read fails.
+The Dashboard processes slot actions in the background after you confirm Rebalance. Wait for all 1024 slots to be assigned to the two groups (512 each) and for the actions to finish in the Slots page. With the CLI, run `./bin/kibikv-admin --dashboard=127.0.0.1:18080 --slots-status` and check that each slot has `backend_addr_group_id` set to 1 or 2 and none has `locked: true`. Unassigned entries can omit `backend_addr_group_id`. The proxy needs a moment to apply the new slot mapping, so retry once if an immediate write or read fails.
 
-Then verify that both groups serve data. Use `SLOTSHASHKEY` to find two keys that map to different groups (their group can be read from `--slots-status`), then confirm both `SET` calls return `OK` and both `GET` calls return `ok`; finally read the keys directly from the owning group's server port to confirm the placement — the other server returns nothing.
+Check two keys through the client port. `cart:{42}` and `cart:{0}` hash to slots 136 and 801. They belong to different groups in this clean demo. Expect OK for each SET and ok for each GET. Check the owning server directly to verify placement.
 
 ```bash
-./bin/valkey-cli -h 127.0.0.1 -p 19000 SLOTSHASHKEY codis-demo:key-a codis-demo:key-b
-./bin/valkey-cli -h 127.0.0.1 -p 19000 SET codis-demo:key-a ok
-./bin/valkey-cli -h 127.0.0.1 -p 19000 SET codis-demo:key-b ok
-./bin/valkey-cli -h 127.0.0.1 -p 19000 GET codis-demo:key-a
-./bin/valkey-cli -h 127.0.0.1 -p 19000 GET codis-demo:key-b
+./bin/valkey-cli -h 127.0.0.1 -p 19000 SLOTSHASHKEY 'cart:{42}' 'cart:{0}'
+./bin/valkey-cli -h 127.0.0.1 -p 19000 SET 'cart:{42}' ok
+./bin/valkey-cli -h 127.0.0.1 -p 19000 SET 'cart:{0}' ok
+./bin/valkey-cli -h 127.0.0.1 -p 19000 GET 'cart:{42}'
+./bin/valkey-cli -h 127.0.0.1 -p 19000 GET 'cart:{0}'
 ```
 
 ### Stop the demo
@@ -145,10 +149,10 @@ kill "$fe_pid" "$proxy_pid" "$dashboard_pid" "$server_b_pid" "$server_a_pid"
 wait "$fe_pid" "$proxy_pid" "$dashboard_pid" "$server_b_pid" "$server_a_pid"
 ```
 
-After the processes exit, you can remove the temporary configuration, logs, and data in `$demo_dir`. A demo product namespace can be deleted as well (demo environments only):
+After shutdown, the Dashboard lock should be absent. Expect `null` from this read-only check. The demo files remain in `$demo_dir` and etcd keeps the topology. For a new demo use an empty product namespace or a fresh disposable etcd instance.
 
 ```bash
-etcdctl del --prefix /codis3/codis-demo/
+./bin/kibikv-admin --etcd-config="$demo_dir/etcd.toml" --product=kibikv-demo --show-lock
 ```
 
 ## Configuration and deployment
@@ -186,56 +190,56 @@ Grant the Dashboard read and write access to the product's persistent metadata, 
 HTTP and HTTPS clients check endpoint status in parallel within `dial_timeout`. Conflicting cluster IDs fail startup. Unreachable endpoints stay out of the pool until a later check confirms their cluster ID. The first role operation verifies the required permissions. Registration-only proxies connect in the background.
 
 ```bash
-codis-dashboard --config=dashboard.toml --etcd-config=etcd.toml
-codis-fe --listen=127.0.0.1:9090 --etcd-config=etcd.toml
-codis-admin --dashboard-list --etcd-config=etcd.toml
-codis-proxy --config=proxy.toml --dashboard=127.0.0.1:18080 --etcd-config=etcd.toml
+kibikv-dashboard --config=dashboard.toml --etcd-config=etcd.toml
+kibikv-fe --listen=127.0.0.1:9090 --etcd-config=etcd.toml
+kibikv-admin --dashboard-list --etcd-config=etcd.toml
+kibikv-proxy --config=proxy.toml --dashboard=127.0.0.1:18080 --etcd-config=etcd.toml
 ```
 
-### Codis Dashboard
+### KibiKV Dashboard
 
-Run each binary with `--help` for its startup flags. The Dashboard and Proxy support `--default-config`; regenerate the defaults with `./bin/codis-dashboard --default-config`. See [dashboard.toml](../config/dashboard.toml) and [proxy.toml](../config/proxy.toml) for the full defaults.
+Run each binary with `--help` for its startup flags. The Dashboard and Proxy support `--default-config`; regenerate the defaults with `./bin/kibikv-dashboard --default-config`. See [dashboard.toml](../config/dashboard.toml) and [proxy.toml](../config/proxy.toml) for the full defaults.
 
 The Dashboard always uses etcd: `coordinator_name` defaults to and only accepts `"etcd"`, `coordinator_addr` is only an address fallback, and credentials plus TLS material belong in the connection file. The old `coordinator_auth` was removed and is rejected when present.
 
 ```bash
-./bin/codis-dashboard --config=config/dashboard.toml
+./bin/kibikv-dashboard --config=config/dashboard.toml
 ```
 
-On startup the Dashboard acquires the product's persistent lock `/codis3/{product}/topom` (no lease attached, value carries a per-process random `owner_id`); admin writes and background topology work start after the topology has loaded. Initialization failure triggers a conditional lock release and exits the process. On a conflict it logs the holder's `admin_addr`/`owner_id`/`create_revision` and retries every 2 seconds (about 16 attempts); a permission or authentication refusal exits immediately; an unknown result retries and reads the lock back instead of interpreting an unreadable state as a free lock. A normal stop releases the lock with the revision this process acquired; an abnormal exit leaves the lock for the operator to remove (see "Codis Admin" and the [FAQ](FAQ_en.md)). The Dashboard no longer offers `--remove-lock`.
+On startup the Dashboard acquires the product's persistent lock `/codis3/{product}/topom` (no lease attached, value carries a per-process random `owner_id`); admin writes and background topology work start after the topology has loaded. Initialization failure triggers a conditional lock release and exits the process. On a conflict it logs the holder's `admin_addr`/`owner_id`/`create_revision` and retries every 2 seconds (about 16 attempts); a permission or authentication refusal exits immediately; an unknown result retries and reads the lock back instead of interpreting an unreadable state as a free lock. A normal stop releases the lock with the revision this process acquired; an abnormal exit leaves the lock for the operator to remove (see "KibiKV Admin" and the [FAQ](FAQ_en.md)). The Dashboard no longer offers `--remove-lock`.
 
-Set matching `product_name` and `product_auth` on the Dashboard and Proxy. Configure client passwords through `session_auth` or [Codis ACL](kibikv_acl_zh.md), and backend service credentials through `backend_auth_username` and `backend_auth_password`.
+Set matching `product_name` and `product_auth` on the Dashboard and Proxy. Configure client passwords through `session_auth` or [KibiKV ACL](kibikv_acl_zh.md), and backend service credentials through `backend_auth_username` and `backend_auth_password`.
 
-### Codis Proxy
+### KibiKV Proxy
 
 `admin_addr` is the admin HTTP address (default port 11080); `proxy_addr` is the client address (default port 19000). Automatic online entries are `--dashboard=ADDR` (through the Dashboard), `--etcd` (through the Dashboard address published in etcd) and `--fillslots=FILE`; at most one of them may be given. With none of them the proxy waits for the Dashboard to add it manually on the `Proxy 实例` page. The proxy routes client requests only after slot sync and going online.
 
 ```bash
-./bin/codis-admin --dashboard=127.0.0.1:18080 --create-proxy --addr=127.0.0.1:11080
+./bin/kibikv-admin --dashboard=127.0.0.1:18080 --create-proxy --addr=127.0.0.1:11080
 ```
 
 The TOML gains `etcd_register_online` (default `false`): after the Dashboard adds the proxy and it knows its token, it connects lazily in the background and publishes its online record; failures are retried with a bounded backoff and never block going online. `cluster_nodes_compat` stays `disabled`/`self`/`all` (`all` requires registration), and `cluster_nodes_refresh_period` is kept (default `30s`). See "Proxy availability and discovery" for the record and `CLUSTER NODES` semantics.
 
-### Codis Server
+### KibiKV Server
 
 ```bash
-./bin/codis-server config/valkey.conf
+./bin/kibikv-server config/valkey.conf
 ```
 
-Your own configuration must also include `codis-enabled yes`. See the [Valkey 9.2 Codis Server extension](valkey_kibikv_server_zh.md) for the configuration surface, slot model and migration commands. codis-server does not depend on etcd.
+Your own configuration must also include `codis-enabled yes`. See the [Valkey 9.2 KibiKV Server extension](valkey_kibikv_server_zh.md) for the configuration surface, slot model and migration commands. kibikv-server does not depend on etcd.
 
-### Codis FE (optional)
+### KibiKV FE (optional)
 
 `--listen` is required. The Dashboard list has exactly one source: the static `--dashboard-list=FILE` or the dynamic etcd source, selected by giving `--etcd` or `--etcd-config` (giving both counts as one source). The dynamic source enumerates the products under `/codis3` and reads each `topom`, so the FE account needs those read permissions.
 
 ```bash
-./bin/codis-admin --dashboard-list --etcd-config=etcd.toml > codis.json
-./bin/codis-fe --dashboard-list=codis.json --listen=127.0.0.1:9090
+./bin/kibikv-admin --dashboard-list --etcd-config=etcd.toml > kibikv.json
+./bin/kibikv-fe --dashboard-list=kibikv.json --listen=127.0.0.1:9090
 ```
 
 Dynamic discovery stops immediately on permission errors. It makes up to three attempts at the first read, two seconds apart. The first successful snapshot becomes the initial routing table. Subsequent refreshes request changed key names and check existing dashboard keys for deletion. Read errors preserve previously published addresses.
 
-### Codis Admin
+### KibiKV Admin
 
 Normal topology operations go through the Dashboard API and keep their previous usage. Commands that access metadata directly require at least one shared option (`--etcd` or `--etcd-config`):
 
@@ -250,23 +254,23 @@ Normal topology operations go through the Dashboard API and keep their previous 
 An abnormal exit leaves the persistent lock behind. Isolate the old process and its auto-restart first, read the lock, then remove it with the revision you observed:
 
 ```bash
-./bin/codis-admin --etcd-config=etcd.toml --product=codis-demo --show-lock
-./bin/codis-admin --etcd-config=etcd.toml --product=codis-demo --remove-lock --expected-revision=417 --confirm
+./bin/kibikv-admin --etcd-config=etcd.toml --product=kibikv-demo --show-lock
+./bin/kibikv-admin --etcd-config=etcd.toml --product=kibikv-demo --remove-lock --expected-revision=417 --confirm
 ```
 
 If a proxy exited abnormally and cannot be removed normally, confirm the process is gone and force-remove it from the Dashboard.
 
 ```bash
-./bin/codis-admin --dashboard=127.0.0.1:18080 --remove-proxy --addr=127.0.0.1:11080 --force
+./bin/kibikv-admin --dashboard=127.0.0.1:18080 --remove-proxy --addr=127.0.0.1:11080 --force
 ```
 
 ### Deploy with Ansible
 
-The playbook in `ansible/` has been adapted to the etcd-based line: set the etcd endpoints in `ansible/group_vars/all` (`etcd_endpoints`); credentials and mTLS are supplied through an `--etcd-config` connection file (see the playbook templates). For current builds, update the Server template using the generated `config/valkey.conf` and ensure it includes `codis-enabled yes`. Set addresses and the etcd connection options in `ansible/group_vars/all` and inventory in `ansible/hosts` before running the playbook.
+Review `ansible/hosts` and `ansible/group_vars/all`. Set reachable `etcd_endpoints`. The command below checks syntax only. Deployment writes configuration and restarts services. Review identities, permissions, paths and authentication before deploying. See [inventory compatibility](kibikv_rename_migration_zh.md).
 
 ```bash
 cd ansible
-ansible-playbook -i hosts site.yml
+ansible-playbook -i hosts site.yml --syntax-check
 ```
 
 ## Proxy availability and discovery
@@ -287,7 +291,7 @@ In `all` mode each refresh cycle does one consistent range read of the online pr
 
 ### CLUSTER NODES
 
-`cluster_nodes_compat` combines with the registration switch as follows. It is not the Jodis protocol: the internal online records only serve Codis' own discovery, and ordinary Redis requests still read the local routing table.
+`cluster_nodes_compat` combines with the registration switch as follows. It is not the Jodis protocol: the internal online records only serve KibiKV' own discovery, and ordinary Redis requests still read the local routing table.
 
 | Mode | Registration off | Registration on |
 |---|---|---|
@@ -299,12 +303,12 @@ In `all` mode each refresh cycle does one consistent range read of the online pr
 
 Jodis was the discovery mechanism of the old line: clients read `/jodis/{product}/proxy-{token}` registrations from ZooKeeper (or emulated ephemeral nodes on Consul) to find proxies, configured by `jodis_name`, `jodis_addr`, `jodis_auth`, `jodis_timeout` and `jodis_compatible`, while `models.Proxy` carried a `jodis_path` field. The new line removes that registration protocol, the `jodis_*` options and the model field, replacing them with the etcd online registration above; existing Jodis clients and deployments should build that SHA. Likewise the old `--zookeeper` / `--filesystem` / `--consul` and `coordinator_auth` are replaced by the etcd connection options and are rejected with the same SHA.
 
-### Redis backend HA
+### Valkey backend HA
 
-With Sentinel configured, Sentinel owns failover. Otherwise `codis-ha` requests promotion only after a fresh group probe confirms the failure and the candidate's upstream, replication history, sync state and link downtime pass validation. HA leaves failed proxies and replicas registered. Isolate the old master and verify its data manually. Check the remaining replicas and restore replica reads only after they catch up. A failed shutdown requires both listener ports to refuse connections before `--force` can remove a proxy.
+With Sentinel configured, Sentinel owns failover. Otherwise `kibikv-ha` requests promotion only after a fresh group probe confirms the failure and the candidate's upstream, replication history, sync state and link downtime pass validation. HA leaves failed proxies and replicas registered. Isolate the old master and verify its data manually. Check the remaining replicas and restore replica reads only after they catch up. A failed shutdown requires both listener ports to refuse connections before `--force` can remove a proxy.
 
-Pause migrations, PITR and automatic promotions during upgrades. Upgrade servers and proxies first, then Dashboard, FE and HA. The new HA skips automatic promotion when the Dashboard cannot confirm a fresh probe.
+For upgrades from earlier HA implementations, pause migrations, PITR and automatic promotions. Upgrade servers and proxies first, then Dashboard, FE and HA. The new HA skips automatic promotion when the Dashboard cannot confirm a fresh probe. For a same-generation name change, follow the [rename checklist](kibikv_rename_migration_zh.md).
 
 ## Upgrading from Codis 2.x (old line only)
 
-The historical Codis 2.x metadata upgrade reads the Codis 1.x ZooKeeper tree with `--config-dump -1`, which the new line removed, so that flow only applies to tools built from `c635ade0424a1448fb251f32b88d64ca7cf9a555`. The new line does not migrate existing metadata and makes no promise about in-place upgrades or cutover; create a new cluster as described above and move data with the [data migration console](data_migration_zh.md). The historical steps remain in the [Chinese tutorial](tutorial_zh.md#4-从codis-2x-升级仅旧线). For the current Valkey 9.2.1 engine, see the [Valkey 9.2 Codis Server extension](valkey_kibikv_server_zh.md) and the [validation index](validation/README.md).
+The historical Codis 2.x metadata upgrade reads the Codis 1.x ZooKeeper tree with `--config-dump -1`, which the new line removed, so that flow only applies to tools built from `c635ade0424a1448fb251f32b88d64ca7cf9a555`. The new line does not migrate existing metadata and makes no promise about in-place upgrades or cutover; create a new cluster as described above and move data with the [data migration console](data_migration_zh.md). The historical steps remain in the [Chinese tutorial](tutorial_zh.md#4-从codis-2x-升级仅旧线). For Valkey 9.2.2, see [KibiKV Server](valkey_kibikv_server_zh.md) and the [validation index](validation/README.md).
