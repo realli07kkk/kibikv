@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 
@@ -56,6 +57,14 @@ admin_addr = "0.0.0.0:18080"
 # with codis-ha's --interval for sub-second failover; 250ms-500ms is the
 # practical range. One collection never times out sooner than 1s.
 stats_refresh_period = "1s"
+
+# 可选的本地监控历史。关闭时不创建目录，启用时按产品隔离。
+# 最近 6 小时保留原采集粒度，之后每 5 分钟保留一个样本及事件时刻。
+history_enabled = false
+history_directory = "data/history"
+history_period = "15s"
+history_retention_days = 30
+history_max_bytes = "256mb"
 
 # Set configs for RDB analysis jobs.
 rdb_analysis_workspace = "/tmp/codis-rdb-analysis"
@@ -107,6 +116,12 @@ sentinel_client_reconfig_script = ""
 `
 
 type Config struct {
+	HistoryEnabled       bool              `toml:"history_enabled" json:"history_enabled"`
+	HistoryDirectory     string            `toml:"history_directory" json:"history_directory"`
+	HistoryPeriod        timesize.Duration `toml:"history_period" json:"history_period"`
+	HistoryRetentionDays int               `toml:"history_retention_days" json:"history_retention_days"`
+	HistoryMaxBytes      bytesize.Int64    `toml:"history_max_bytes" json:"history_max_bytes"`
+
 	CoordinatorName string `toml:"coordinator_name" json:"coordinator_name"`
 	CoordinatorAddr string `toml:"coordinator_addr" json:"coordinator_addr"`
 
@@ -266,6 +281,10 @@ func (c *Config) Validate() error {
 	}
 	if c.AdminAddr == "" {
 		return errors.New("invalid admin_addr")
+	}
+	if c.HistoryEnabled && (strings.TrimSpace(c.HistoryDirectory) == "" || c.HistoryPeriod.Duration() < 5*time.Second || c.HistoryPeriod.Duration() > 5*time.Minute ||
+		c.HistoryRetentionDays < 1 || c.HistoryRetentionDays > 30 || c.HistoryMaxBytes.Int64() < 1<<20) {
+		return errors.New("history requires a directory, 5s-5m period, 1-30 days and >=1mb")
 	}
 	if c.StatsRefreshPeriod < 0 {
 		return errors.New("invalid stats_refresh_period")

@@ -732,6 +732,12 @@ sparkline {
     transition: background-color 140ms ease, color 140ms ease;
 }
 
+/* 在常见 768–800px 高度下为十个入口留出完整按钮高度。 */
+@media (min-width: 901px) and (max-height: 840px) {
+    .menu-section + .menu-section { margin-top: 6px; }
+    .menu-section h2 { line-height: 19px; margin-bottom: 3px; }
+}
+
 .menu-section button:hover:not(:disabled) {
     background: var(--surface-subtle);
     color: var(--text-primary);
@@ -3500,3 +3506,13 @@ textarea.form-control {
 .cache-rule-submit { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .cache-rules .inline-alert { margin-block: 12px; }
 .cache-rules .cache-rule-fields .inline-alert { margin: 0; }
+
+.overview-sections { margin-bottom: 16px; overflow-x: auto; }
+.diagnostics-page > .tabs, .security-page > .tabs, .overview-sections { flex-wrap: wrap; }
+.history-panel .card { min-width: 0; }
+.history-panel .form-control { min-width: 0; }
+.history-panel .form-label { min-width: 130px; }
+.history-panel .history-targets { display: grid; grid-template-columns: repeat(auto-fit,minmax(168px,1fr)); gap: 10px; max-height: 180px; overflow: auto; padding: 12px 0; }
+.history-panel .history-targets label { overflow-wrap: anywhere; }
+.history-panel .history-event { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.history-panel .history-event time { color: var(--text-tertiary); font-variant-numeric: tabular-nums; }

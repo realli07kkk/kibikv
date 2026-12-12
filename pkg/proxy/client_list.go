@@ -60,6 +60,10 @@ func (r *clientSessionRegistry) unregister(s *Session) {
 		return
 	}
 	delete(r.sessions, s.Id)
+	if s.owner != nil {
+		s.owner.sessions.closedIn += s.flow.io.In.Load()
+		s.owner.sessions.closedOut += s.flow.io.Out.Load()
+	}
 	if s.owner != nil && s.peerIP.IsValid() {
 		m := s.owner.sessions.online
 		if m[s.peerIP] <= 1 {

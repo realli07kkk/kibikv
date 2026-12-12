@@ -28,6 +28,14 @@ admin_addr = "0.0.0.0:18080"
 # practical range. One collection never times out sooner than 1s.
 stats_refresh_period = "1s"
 
+# 可选的本地监控历史。关闭时不创建目录，启用时按产品隔离。
+# 最近 6 小时保留原采集粒度，之后每 5 分钟保留一个样本及事件时刻。
+history_enabled = false
+history_directory = "data/history"
+history_period = "15s"
+history_retention_days = 30
+history_max_bytes = "256mb"
+
 # Set configs for RDB analysis jobs.
 rdb_analysis_workspace = "/tmp/codis-rdb-analysis"
 rdb_analysis_max_upload_size = "1gb"

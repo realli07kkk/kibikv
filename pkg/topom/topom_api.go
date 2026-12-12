@@ -48,6 +48,9 @@ func newApiServer(t *Topom) http.Handler {
 	r.Get("/api/topom/model", api.Model)
 	r.Get("/api/topom/xping/{xauth}", api.XPing)
 	r.Get("/api/topom/stats/{xauth}", api.Stats)
+	r.Get("/api/topom/monitor/history/{xauth}", api.History)
+	r.Get("/api/topom/monitor/snapshot/{xauth}", api.HistorySnapshot)
+	r.Get("/api/topom/monitor/metrics/{xauth}", api.MonitorMetrics)
 	r.Get("/api/topom/topology/{xauth}", api.Topology)
 	r.Get("/api/topom/health/{xauth}", api.Health)
 	r.Get("/api/topom/slots/{xauth}", api.Slots)
@@ -280,6 +283,9 @@ func (s *apiServer) CacheRules(w http.ResponseWriter, req *http.Request) {
 		s.writeError(w, err)
 		return
 	}
+	if action != nil {
+		s.topom.recordEvent("cache", "cache/"+v.RuleID, fmt.Sprintf("%s %d/%d", action.Operation, v.Confirmed, v.Targeted))
+	}
 	s.writeJSON(w, v)
 }
 
@@ -306,6 +312,9 @@ func (s *apiServer) Traffic(w http.ResponseWriter, req *http.Request) {
 		s.writeError(w, err)
 		return
 	}
+	if policy != nil {
+		s.topom.recordEvent("diagnostics", "traffic", fmt.Sprintf("sample_every=%d", policy.SampleEvery))
+	}
 	s.writeJSON(w, v)
 }
 
@@ -326,6 +335,9 @@ func (s *apiServer) Latency(w http.ResponseWriter, req *http.Request) {
 	if err != nil {
 		s.writeError(w, err)
 		return
+	}
+	if policy != nil {
+		s.topom.recordEvent("diagnostics", "latency", fmt.Sprintf("sample_every=%d", policy.SampleEvery))
 	}
 	s.writeJSON(w, view)
 }

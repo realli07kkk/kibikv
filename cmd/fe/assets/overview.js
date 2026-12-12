@@ -27,13 +27,18 @@ dashboard.component('overviewPage', {
                 </button>
             </page-header>
 
-            <loading-skeleton ng-if="$ctrl.initialLoading" variant="page"></loading-skeleton>
+            <div class="tabs overview-sections" aria-label="集群视图">
+                <button class="tab-button" ng-class="{active: !$ctrl.section}" ng-click="$ctrl.section=''">实时概览</button>
+                <button class="tab-button" ng-class="{active: $ctrl.section==='history'}" ng-click="$ctrl.section='history'">历史监控</button>
+            </div>
+            <history-panel ng-if="$ctrl.section==='history'" product="$ctrl.product"></history-panel>
+            <loading-skeleton ng-if="!$ctrl.section && $ctrl.initialLoading" variant="page"></loading-skeleton>
 
-            <empty-state ng-if="!$ctrl.initialLoading && !$ctrl.loaded && $ctrl.loadError"
+            <empty-state ng-if="!$ctrl.section && !$ctrl.initialLoading && !$ctrl.loaded && $ctrl.loadError"
                 icon="alert" title="{{$ctrl.loadErrorTitle()}}" description="{{$ctrl.loadError}}"
                 action-label="重试" on-action="$ctrl.retry()"></empty-state>
 
-            <div class="overview-loaded" ng-if="$ctrl.loaded">
+            <div class="overview-loaded" ng-if="$ctrl.loaded" ng-show="!$ctrl.section">
                 <div class="inline-alert inline-alert--error overview-inline-alert" ng-if="$ctrl.refreshError" role="alert">
                     <ui-icon name="alert" size="18"></ui-icon>
                     <div>

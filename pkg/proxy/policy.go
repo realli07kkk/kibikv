@@ -67,16 +67,17 @@ type PolicyVersion struct {
 }
 
 type RuleCounters struct {
-	Saturated   uint64 `json:"saturated,omitempty"`
-	ID          string `json:"id"`
-	Matched     uint64 `json:"matched"`
-	Rejected    uint64 `json:"rejected"`
-	WouldReject uint64 `json:"would_reject"`
-	Input       uint64 `json:"input,omitempty"`
-	Output      uint64 `json:"output,omitempty"`
-	Delayed     uint64 `json:"delayed,omitempty"`
-	WouldDelay  uint64 `json:"would_delay,omitempty"`
-	Capped      uint64 `json:"capped,omitempty"`
+	Remaining   *float64 `json:"remaining,omitempty"`
+	Saturated   uint64   `json:"saturated,omitempty"`
+	ID          string   `json:"id"`
+	Matched     uint64   `json:"matched"`
+	Rejected    uint64   `json:"rejected"`
+	WouldReject uint64   `json:"would_reject"`
+	Input       uint64   `json:"input,omitempty"`
+	Output      uint64   `json:"output,omitempty"`
+	Delayed     uint64   `json:"delayed,omitempty"`
+	WouldDelay  uint64   `json:"would_delay,omitempty"`
+	Capped      uint64   `json:"capped,omitempty"`
 }
 
 type PolicyStatus struct {

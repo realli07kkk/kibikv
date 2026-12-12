@@ -42,7 +42,7 @@ async function snap(page, name) {
   if (snapshots) await page.screenshot({ path: path.join(snapshots, name + '.png'), animations: 'disabled' });
 }
 
-test('窄屏保留集群切换和九个导航入口，跳过导航不改路由', async ({ page }) => {
+test('窄屏保留集群切换和十个导航入口，跳过导航不改路由', async ({ page }) => {
   await page.goto(mock + 'proxies');
   await expect(page.locator('tbody tr').first()).toBeVisible();
   for (const width of [1366, 820, 390, 320]) {
@@ -50,7 +50,9 @@ test('窄屏保留集群切换和九个导航入口，跳过导航不改路由',
     await page.waitForTimeout(250);
     await snap(page, 'proxies-' + width);
     const menu = page.locator('.sidebar-navigation button');
-    await expect(menu).toHaveCount(9);
+    const entries = ['集群总览','Proxy 实例','Group 与 Server','Slots 分片','Sentinel 高可用','安全与限流','在线诊断','RDB 数据分析','PITR 数据闪回','数据迁移'];
+    await expect(menu).toHaveCount(entries.length);
+    for (const [i, name] of entries.entries()) await expect(menu.nth(i)).toHaveAccessibleName(name);
     await expect(menu.last()).toBeInViewport({ ratio: 1 });
     for (const button of await menu.all()) await expect(button).toHaveAccessibleName(/.+/);
     await expect(page.locator('#product-select')).toHaveCSS('opacity', '1');
@@ -670,4 +672,23 @@ test('缓存批次灰度扩展、统一续期和整批撤销', async ({ page }) 
   await panel.getByRole('button', {name:'整批撤销'}).click();
   await dialog.getByText('确认整批撤销').click();
   await expect(panel.getByText('当前没有生效中的临时规则。')).toBeVisible();
+});
+
+test('历史监控多代理对比、事件快照和导出', async ({ page }) => {
+  await page.goto(mock+'overview');
+  await page.getByRole('button', {name:'历史监控'}).click();
+  const p = page.locator('history-panel');
+  await p.getByLabel('资源类型').selectOption({label:'Proxy'});
+  await p.getByLabel('同期比较').selectOption('week');
+  await p.getByLabel('查询范围').selectOption('7d');
+  await p.getByText('查询趋势').click();
+  await expect(p.getByRole('table',{name:'历史峰值排名'}).locator('tbody tr')).toHaveCount(2);
+  await expect(p.locator('.highcharts-series')).toHaveCount(4);
+  await p.getByText('事件快照').click();
+  await expect(p.getByRole('table',{name:'历史诊断记录'})).toContainText('08db27b3fc0a');
+  const download = page.waitForEvent('download');
+  await p.getByText('导出 CSV').click();
+  expect((await download).suggestedFilename()).toBe('codis-history.csv');
+  await page.getByRole('button', {name:'实时概览'}).click();
+  await expect(p).toHaveCount(0);
 });

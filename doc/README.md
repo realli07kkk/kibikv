@@ -42,6 +42,8 @@ Codis 是基于代理的高性能 Redis 集群方案。本目录是项目的全�
 
 ## 管理与运维
 
+- [history_monitoring_zh.md](history_monitoring_zh.md) 历史趋势、资源对比、诊断快照、事件、CSV 导出和 Prometheus 抓取。
+
 - [online_diagnostics_zh.md](online_diagnostics_zh.md) 在线延迟分布、慢请求、槽热力图、热键、业务流量、客户端会话及节点采样边界。
 
 - [codis_acl_zh.md](codis_acl_zh.md)：Codis 统一 ACL 管理（配置、revision 同步、用户绑定 db、运维恢复手顺）

@@ -115,5 +115,6 @@ func (s *apiServer) Disconnect(w http.ResponseWriter, req *http.Request) {
 			result = append(result, proxy.DisconnectStatus{Token: t, ID: x.ID, Status: "unconfirmed"})
 		}
 	}
+	s.topom.recordEvent("disconnect", clusterResource, fmt.Sprintf("已提交 %d 条连接", len(result)))
 	s.writeJSON(w, result)
 }

@@ -766,6 +766,24 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         return aclView(state);
     }
 
+    function mockHistory(query) {
+        const now = Math.floor(Date.now()/1000);
+        if (query.get('format')==='csv') return 'timestamp,scope,resource,metric,value,period\n' + new Date().toISOString() + ',cluster,total,qps,200,current\n';
+        const scope = query.get('scope'), metric = query.get('metric');
+        const names = scope === 'cluster' ? ['total'] : scope === 'proxy' ? ['10.0.0.1:19000', '10.0.0.2:19000'] : ['1','2'];
+        const to = +query.get('to') || now;
+        const from = +query.get('from') || to - ({'5m':300,'1h':3600,'6h':21600,'1d':86400,'7d':604800,'30d':2592000}[query.get('range')] || 3600);
+        const offset = {day:86400, week:604800, previous:to-from}[query.get('compare')] || 0;
+        const points = (k,shift) => Array.from({length:25},(_, i) => [Math.floor(from+(to-from)*i/24)-shift, Math.round(200 + Math.sin(i/3+k)*38 + k*71 - (shift ? 20 : 0))]);
+        const rows = names.filter(x => !query.has('name') || query.getAll('name').includes(x)).map((name,i) => {
+            const p = points(i,0);
+            return {name, points:p, last:p.at(-1)[1], peak:Math.max(...p.map(x=>x[1])), compare:offset ? points(i,offset) : []};
+        }).sort((a,b)=>b.peak-a.peak);
+        return {scope, metric, enabled:true, status:'ready', from, to, offset, step:(to-from)/24, names, metrics:[metric,'qps','connections','used_bytes'],
+            frames:800, bytes:1393043, budget:268435456, oldest:now-604800, latest:now, rows,
+            events:[{at:Math.floor((from+to)/2),kind:'primary',resource:'group/1',detail:'10.2.0.2:6379'}]};
+    }
+
     function mockPolicy(state, kind, body) {
         state.policies = state.policies || {};
         let v = state.policies[kind] || {kind, revision: 0, rules: [], history: []};
@@ -1997,6 +2015,11 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             ['GET', '/topom', function () { return overview(state); }],
             ['GET', '/api/topom/stats/{xauth}', function () { return buildStats(state); }],
             ['GET', '/api/topom/slots/{xauth}', function () { return state.slots; }],
+            ['GET', '/api/topom/monitor/history/{xauth}', () => mockHistory(query)],
+            ['GET', '/api/topom/monitor/snapshot/{xauth}', () => ({
+                at:+query.get('at'), values:{'cluster/total':{qps:200}}, diagnostics:[{address:'10.0.0.1:19000',
+                    keys:[{id:'08db27b3fc0a',db:0,slot:223,owner:{command:'GET'},reads:160,writes:2}], slow:[]}]
+            })],
             ['GET', '/api/topom/xping/{xauth}', function () { return 'PONG'; }],
             ['PUT', '/api/topom/reload/{xauth}', function () { return overview(state); }],
 

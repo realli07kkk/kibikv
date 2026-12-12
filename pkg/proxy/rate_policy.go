@@ -121,7 +121,13 @@ func (p *ratePolicy) counters() []RuleCounters {
 	out := make([]RuleCounters, 0, len(p.rules))
 	for _, r := range p.rules {
 		r.mu.Lock()
-		out = append(out, r.stats)
+		x := r.stats
+		if r.QPS > 0 {
+			b := r.requests
+			b.refill(time.Now())
+			x.Remaining = &b.available
+		}
+		out = append(out, x)
 		r.mu.Unlock()
 	}
 	return out

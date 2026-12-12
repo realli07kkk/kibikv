@@ -65,6 +65,7 @@ func newApiServer(p *Proxy) http.Handler {
 	r.Put("/api/proxy/cache-rules/{xauth}", api.CacheRules)
 	r.Get("/api/proxy/sessions/{xauth}", api.Sessions)
 	r.Put("/api/proxy/sessions/close/{xauth}", api.Disconnect)
+	r.Get("/api/proxy/monitor/{xauth}", api.Monitor)
 	r.Get("/api/proxy/traffic/{xauth}", api.Traffic)
 	r.Put("/api/proxy/traffic/memory/{xauth}", api.CheckMemory)
 	r.Put("/api/proxy/traffic/{xauth}", api.Traffic)

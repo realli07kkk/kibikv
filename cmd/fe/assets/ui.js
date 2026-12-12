@@ -797,6 +797,7 @@
         bindings: {
             series: '<',
             height: '<',
+            events: '<?',
             unit: '@?'
         },
         template: `
@@ -901,6 +902,9 @@
                     },
                     xAxis: {
                         type: 'datetime',
+                        plotLines: (ctrl.events || []).map(function (e) {
+                            return {value: e.at * 1000, color: '#c86b32', dashStyle: 'ShortDash', width: 1, zIndex: 3};
+                        }),
                         lineColor: '#DDDDE8',
                         tickColor: '#DDDDE8',
                         gridLineColor: '#ECECF3',
