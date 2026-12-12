@@ -835,18 +835,25 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             const sessions = Array.from({length: 47}, (_, i) => ({
                 id: i + 1, address: '10.3.0.' + (i % 3 + 1) + ':' + (36000 + i), ip: '10.3.0.' + (i % 3 + 1),
                 user: i % 2 ? 'reader' : 'writer', command: i % 2 ? 'GET' : 'SET', db: i % 3,
-                requests: 100000 + i, age: 1000, idle: i * 2
+                requests: 100000 + i, age: 1000, idle: i * 2, qps: i === 0 ? 210 : 0, input: 42390, output: 420341, pending: i % 5
             }));
             const rows = sessions.filter(r => ['ip', 'user', 'db', 'command'].every(k =>
                 !query.has(k) || String(r[k]) === (k === 'command' ? query.get(k).toUpperCase() : query.get(k))) && r.idle >= Number(query.get('idle')));
             const counts = new Map();
             rows.forEach(r => {
                 const label = r[query.get('group') || 'ip'];
-                counts.set(label, (counts.get(label) || 0) + 1);
+                const g = counts.get(label) || {label, count: 0, qps: 0, input: 0, output: 0, pending: 0};
+                for (const k of ['qps', 'input', 'output', 'pending']) g[k] += r[k];
+                g.count++;
+                counts.set(label, g);
             });
+            const order = query.get('sort');
+            const score = r => order === 'bytes' ? r.input + r.output : r[order] || 0;
+            rows.sort((a, b) => score(b) - score(a));
             const n = Number(query.get('size')), start = (Number(query.get('page')) - 1) * n;
             return {token: p.token, address: p.proxy_addr, boot: p.token, status: 'ready', total: sessions.length, matched: rows.length,
-                rows: rows.slice(start, start + n), groups: Array.from(counts, ([label, count]) => ({label, count}))};
+                new_connections: 23, sources: [{ip: '10.3.0.1', count: 23}],
+                rows: rows.slice(start, start + n), groups: [...counts.values()]};
         });
     }
 

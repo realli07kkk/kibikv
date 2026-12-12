@@ -71,3 +71,6 @@ Valkey 默认 `hotkeys-top-k=0`。Dashboard 通过 `CONFIG GET` 读取 top-k、�
 `GET /api/topom/diagnostics/sessions/{xauth}` 可用 `target` 指定 Proxy token。省略时查询全部。查询参数为 `ip`、`user`、`db`、`command`、`idle`、`group=ip|user|db|command`、`page`（从 1 开始）和 `size`（每节点 1–200，默认 40）。`boot` 标识 Proxy 进程的一次启动。流量汇总中的“调用方”只表示账号，会话中的 IP 是 TCP 对端。只对可信管理网开放。
 
 实现见 [会话快照](../pkg/proxy/session_view.go)、[多节点查询](../pkg/topom/topom_sessions.go) 和 [会话控制台](../cmd/fe/assets/sessions.js)。
+会话页可用 `sort=qps|bytes|pending` 按上一完整秒的命令数、连接存续期的累计收发字节或等待按序交付的请求数降序排列。分组按当前仍在线的匹配连接求和，连接关闭后其累计值移出。字节数为客户端连接读写计数，可包含尚未解码的数据。积压不包含已经交给输出缓冲区的回复。并发快照只反映采集时的近似状态。
+
+每节点新建连接统计覆盖最近 10 个完整秒，独立于筛选条件，包含已经离开的短连接。每秒前 1024 个不同 IP 独立计数，其余进入 `(other)`。可设置页面建连提醒阈值。IP 备注保存在本机浏览器。

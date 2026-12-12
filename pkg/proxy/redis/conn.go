@@ -75,8 +75,12 @@ func Now() time.Time {
 	return time.Now()
 }
 
+// SocketBytes 在客户端连接上统计实际读写量。后端共享连接不启用。
+type SocketBytes struct{ In, Out atomic.Int64 }
+
 type Conn struct {
-	Sock net.Conn
+	ClientBytes *SocketBytes
+	Sock        net.Conn
 
 	*Decoder
 	*Encoder
@@ -335,6 +339,9 @@ func (c *Conn) WriteRaw(b []byte) error {
 	}
 	for len(b) > 0 {
 		n, err := c.Sock.Write(b)
+		if c.ClientBytes != nil && n > 0 {
+			c.ClientBytes.Out.Add(int64(n))
+		}
 		if err != nil {
 			return errors.Trace(err)
 		}
@@ -360,6 +367,9 @@ func (r *connReader) Read(b []byte) (int, error) {
 		return 0, err
 	}
 	n, err := r.Sock.Read(b)
+	if r.ClientBytes != nil && n > 0 {
+		r.ClientBytes.In.Add(int64(n))
+	}
 	if err != nil {
 		err = errors.Trace(err)
 	}
@@ -382,6 +392,9 @@ func (w *connWriter) Write(b []byte) (int, error) {
 		return 0, err
 	}
 	n, err := w.Sock.Write(b)
+	if w.ClientBytes != nil && n > 0 {
+		w.ClientBytes.Out.Add(int64(n))
+	}
 	if err != nil {
 		err = errors.Trace(err)
 	}

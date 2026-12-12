@@ -33,6 +33,7 @@ func (rt *reactor) readClient(c *reactorClient) {
 	}
 	n, err := c.conn.Read(rt.readBuf)
 	if n > 0 {
+		c.session.flow.io.In.Add(int64(n))
 		c.in = append(c.in, rt.readBuf[:n]...)
 	}
 	switch {
@@ -393,6 +394,7 @@ func (rt *reactor) flushReady(c *reactorClient) {
 		*s = pendingSlot{}
 		c.head++
 		c.count--
+		c.session.flow.finished.Add(1)
 		if r != nil {
 			if r.latency != nil {
 				r.latency.ready(r, typ)
@@ -479,6 +481,7 @@ func (rt *reactor) flushClient(c *reactorClient) bool {
 		}
 		n, err := c.conn.Write(c.out[c.outOff:])
 		if n > 0 {
+			c.session.flow.io.Out.Add(int64(n))
 			c.outOff += n
 			c.latency.flush(n, false)
 			progressed = true

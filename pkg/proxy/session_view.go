@@ -18,12 +18,14 @@ import (
 
 // 启动标识与 Proxy token 分开。即使重用地址和 ID，旧页面也不能选中新进程的连接。
 type sessionMonitor struct {
-	boot string
+	boot       string
+	admissions admissionWindow
 }
 
 func newSessionMonitor() sessionMonitor { return sessionMonitor{boot: rand.Text()} }
 
 type SessionRow struct {
+	SessionMetrics
 	ID       int64  `json:"id"`
 	Address  string `json:"address"`
 	IP       string `json:"ip"`
@@ -35,17 +37,21 @@ type SessionRow struct {
 	Requests int64  `json:"requests"`
 }
 type SessionGroup struct {
+	SessionMetrics
 	Label string `json:"label"`
 	Count int    `json:"count"`
 }
 type SessionPage struct {
-	Boot    string         `json:"boot"`
-	Total   int            `json:"total"`
-	Matched int            `json:"matched"`
-	Rows    []SessionRow   `json:"rows"`
-	Groups  []SessionGroup `json:"groups"`
+	NewConnections int             `json:"new_connections"`
+	Sources        []SessionSource `json:"sources"`
+	Boot           string          `json:"boot"`
+	Total          int             `json:"total"`
+	Matched        int             `json:"matched"`
+	Rows           []SessionRow    `json:"rows"`
+	Groups         []SessionGroup  `json:"groups"`
 }
 type SessionQuery struct {
+	Sort    string
 	IP      string
 	User    string
 	Command string
@@ -58,6 +64,12 @@ type SessionQuery struct {
 
 func ParseSessionQuery(q url.Values) (SessionQuery, error) {
 	v := SessionQuery{IP: q.Get("ip"), User: q.Get("user"), Command: strings.ToUpper(q.Get("command")), DB: -1, Page: 1, Size: 40, Group: q.Get("group")}
+	v.Sort = q.Get("sort")
+	switch v.Sort {
+	case "", "qps", "bytes", "pending":
+	default:
+		return v, fmt.Errorf("invalid sort")
+	}
 	switch v.Group {
 	case "":
 		v.Group = "ip"
@@ -103,9 +115,10 @@ func sessionIP(address string) string {
 
 func (d *Router) sessionPage(q SessionQuery) SessionPage {
 	v := SessionPage{Boot: d.sessions.boot, Rows: []SessionRow{}}
-	groups := make(map[string]int)
+	groups := make(map[string]*SessionGroup)
 	first := (q.Page - 1) * q.Size
 	now := time.Now()
+	v.NewConnections, v.Sources = d.sessions.admissions.snapshot(now.Unix())
 	for _, s := range clientSessions.snapshot() {
 		if s.owner != d {
 			continue
@@ -135,18 +148,30 @@ func (d *Router) sessionPage(q SessionQuery) SessionPage {
 		case "command":
 			label = e.Cmd
 		}
-		groups[label]++
+		requests := s.Ops.Load()
+		metrics := s.metrics(now.Unix(), requests)
+		if groups[label] == nil {
+			groups[label] = &SessionGroup{Label: label}
+		}
+		groups[label].Count++
+		groups[label].add(metrics)
 		v.Matched++
-		if v.Matched <= first || len(v.Rows) >= q.Size {
+		if q.Sort == "" && (v.Matched <= first || len(v.Rows) >= q.Size) {
 			continue
 		}
-		v.Rows = append(v.Rows, SessionRow{ID: s.Id, Address: e.Addr, IP: ip, User: e.User, DB: e.DB, Command: e.Cmd, Age: e.Age, Idle: e.Idle, Requests: s.Ops.Load()})
+		v.Rows = append(v.Rows, SessionRow{ID: s.Id, Address: e.Addr, IP: ip, User: e.User, DB: e.DB, Command: e.Cmd, Age: e.Age, Idle: e.Idle, Requests: requests, SessionMetrics: metrics})
 	}
-	for k, n := range groups {
-		v.Groups = append(v.Groups, SessionGroup{k, n})
+	if q.Sort != "" {
+		slices.SortFunc(v.Rows, func(a, b SessionRow) int {
+			return cmp.Or(cmp.Compare(b.by(q.Sort), a.by(q.Sort)), cmp.Compare(a.ID, b.ID))
+		})
+		v.Rows = v.Rows[min(len(v.Rows), first):min(len(v.Rows), first+q.Size)]
+	}
+	for _, g := range groups {
+		v.Groups = append(v.Groups, *g)
 	}
 	slices.SortFunc(v.Groups, func(a, b SessionGroup) int {
-		return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Label, b.Label))
+		return cmp.Or(cmp.Compare(b.by(q.Sort), a.by(q.Sort)), cmp.Compare(b.Count, a.Count), cmp.Compare(a.Label, b.Label))
 	})
 	v.Groups = v.Groups[:min(20, len(v.Groups))]
 	return v
@@ -166,7 +191,7 @@ func (s *apiServer) Sessions(w http.ResponseWriter, req *http.Request) {
 }
 
 func (c *ApiClient) Sessions(q SessionQuery) (*SessionPage, error) {
-	params := url.Values{"user": {q.User}, "ip": {q.IP}, "command": {q.Command}, "page": {strconv.Itoa(q.Page)}, "size": {strconv.Itoa(q.Size)}, "idle": {strconv.Itoa(q.Idle)}, "group": {q.Group}}
+	params := url.Values{"sort": {q.Sort}, "user": {q.User}, "ip": {q.IP}, "command": {q.Command}, "page": {strconv.Itoa(q.Page)}, "size": {strconv.Itoa(q.Size)}, "idle": {strconv.Itoa(q.Idle)}, "group": {q.Group}}
 	if q.DB >= 0 {
 		params.Set("db", strconv.Itoa(q.DB))
 	}

@@ -38,7 +38,8 @@ type Session struct {
 	Id    int64
 	Conn  *redis.Conn
 
-	Ops atomic.Int64
+	Ops  atomic.Int64
+	flow connectionFlow
 
 	CreateUnix int64
 	LastOpUnix atomic.Int64
@@ -137,6 +138,7 @@ func NewSessionWithAuthBruteforceGuard(sock net.Conn, config *Config, guard *Aut
 		CreateUnix:     time.Now().Unix(),
 		seedBase:       rand.Uint64(),
 	}
+	c.ClientBytes = &s.flow.io
 	s.stats.opmap = make(map[string]*opStats, 16)
 	log.Infof("session [%p] create: %s", s, s)
 	return s
@@ -210,6 +212,7 @@ func (s *Session) Start(d *Router) {
 			return
 		}
 
+		d.sessions.admissions.accepted(s.Conn.RemoteAddr(), s.CreateUnix)
 		tasks := NewRequestChanBuffer(1024)
 
 		// Both halves are about to start. Mark them before the goroutines exist
@@ -446,6 +449,7 @@ func (s *Session) loopWriter(tasks *RequestChan, d *Router) (err error) {
 			r := buf[i]
 			buf[i] = nil
 			e := s.writeResponse(r, d, p, tasks, i == n-1, breakOnFailure)
+			s.flow.finished.Add(1)
 			if r.latency != nil || len(pending.traces) > 0 {
 				pending.push(r.latency, 0)
 				if e != nil || !p.Buffered() {
@@ -1524,7 +1528,9 @@ func (s *Session) incrOpTotal() {
 // second of its last operation. Only loopReader calls it.
 func (s *Session) recordOperationStart(unixNano int64) {
 	s.Ops.Add(1)
-	s.LastOpUnix.Store(unixNano / int64(time.Second))
+	sec := unixNano / int64(time.Second)
+	s.flow.start(sec)
+	s.LastOpUnix.Store(sec)
 }
 
 // nextSeed returns the rotation seed for the next request of this session. The

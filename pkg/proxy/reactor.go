@@ -697,6 +697,7 @@ func (rt *reactor) addClient(nc net.Conn) {
 		rt.rejectClient(c, redis.NewErrorf("ERR %s", err), err)
 		return
 	}
+	rt.router.sessions.admissions.accepted(sess.Conn.RemoteAddr(), sess.CreateUnix)
 	c.interest.read = true
 	c.orderIdx = len(rt.order)
 	rt.order = append(rt.order, c)

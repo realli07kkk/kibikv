@@ -52,7 +52,7 @@ func TestSessionInventory(t *testing.T) {
 			t.Fatal("invalid query", q)
 		}
 	}
-	if err := rpc.ApiGetJson(path+"?ip=127.0.0.1&db=3&command=select&size=1&group=db", &result); err != nil {
+	if err := rpc.ApiGetJson(path+"?ip=127.0.0.1&db=3&command=select&size=1&group=db&sort=bytes", &result); err != nil {
 		t.Fatal(err)
 	}
 	if len(result) != 2 || result[0].Boot == "" || result[0].Boot == result[1].Boot {
@@ -63,7 +63,7 @@ func TestSessionInventory(t *testing.T) {
 		if p.Token == a.Token {
 			count = 3
 		}
-		if p.Status != "ready" || p.Matched != count || p.Total != count || len(p.Rows) != 1 || p.Rows[0].User != "default" || p.Rows[0].Requests != 1 || p.Groups[0].Label != "3" || p.Groups[0].Count != count {
+		if p.Status != "ready" || p.Matched != count || p.Total != count || len(p.Rows) != 1 || p.Rows[0].User != "default" || p.Rows[0].Requests != 1 || p.Groups[0].Label != "3" || p.Groups[0].Count != count || p.Groups[0].Input != int64(count*23) || p.Rows[0].Output != 5 || p.Rows[0].Input != 23 {
 			t.Fatalf("invalid page %+v", p.SessionPage)
 		}
 	}
