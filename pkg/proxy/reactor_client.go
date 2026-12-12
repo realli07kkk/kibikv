@@ -383,7 +383,7 @@ func (rt *reactor) flushReady(c *reactorClient) {
 		if c.readyBytes < 0 {
 			c.readyBytes = 0
 		}
-		r, typ, resp := s.req, s.typ, s.resp
+		r, typ, resp, frame := s.req, s.typ, s.resp, s.out
 		if r != nil {
 			rt.router.finishCacheWrite(r)
 			r.traffic.finish(r, typ, resp, s.out)
@@ -394,7 +394,7 @@ func (rt *reactor) flushReady(c *reactorClient) {
 		c.session.flow.finished.Add(1)
 		if r != nil {
 			if r.latency != nil {
-				r.latency.ready(r, typ)
+				r.latency.readyResponse(r, typ, resp, frame)
 				c.latency.push(r.latency, c.pendingOutput())
 			}
 			// 此处按 session 回复顺序处理，各 socket 的实际写出时机可以不同。

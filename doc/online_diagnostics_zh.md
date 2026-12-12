@@ -108,3 +108,9 @@ Valkey 默认 `hotkeys-top-k=0`。Dashboard 通过 `CONFIG GET` 读取 top-k、�
 代理在 30 秒内且采集未结束时，下一次命中相同 DB、槽及指纹的请求会触发检查。只临时复制最多 4096 字节的键供一次后台查询，完成后清除，不将其加入统计和管理结果。业务请求失败时不会发起探测。ACL 模式沿用命中请求身份及其 DB 约束，其他情况用现有后端身份，在独立连接上选择对应 DB 后查询主节点 `MEMORY USAGE key SAMPLES 5`。不改变权限和后端配置。
 
 在流量接口的 `proxies[].memory` 查看状态。仅 `ok` 时 `bytes` 有效，表示此次抽样的内存估计值，非整批大小或精确历史值。无访问或键过长可能过期，键已删除显示 missing。采集重启、迁槽或主从变化后需重新确认。遇到未支持、权限不足或网络问题时仍可查阅 Proxy 流量。见 [候选确认](../pkg/proxy/traffic_memory.go)、[排行](../pkg/proxy/traffic_large.go) 和 [管理入口](../pkg/topom/topom_traffic_memory.go)。
+
+## 异常命令与错误码
+
+「在线诊断 → 请求延迟」中的异常排行复用延迟采样，默认关闭，与慢请求阈值独立。Dashboard 延迟接口返回 `errors`（命令、错误码、发生次数和该命令样本数）、`error_counts`（各码合计）、`error_sources`（支持且报告的节点数）和各代理的 `error_counts`。慢请求新增可选的 `error_code`。节点未启用、版本不支持或失联时不参与错误样本占比。不同分母、窗口或覆盖率的结果不可直接比较。
+
+统计以客户端收到的顶层回复为准，合并请求只计一次，不展开数组内的错误。命令最多 128 个独立系列，溢出归入 (other)。使用固定错误码，例如 WRONGTYPE、NOAUTH、NOPERM、OOM、NOSCRIPT、TRYAGAIN。自定义码归入 OTHER，不保留原文。RATE_LIMIT、BACKEND_IO、OUTPUT_IO 分别代表代理限流、后端通信异常和写回失败。输出失败时以最终交付状态为准。见 [错误码识别](../pkg/proxy/error_codes.go) 和 [延迟汇总](../pkg/topom/topom_diagnostics.go)。

@@ -97,6 +97,7 @@ func (h LatencyHistogram) Summary() LatencyPercentiles {
 }
 
 type SlowRequest struct {
+	ErrorCode   string `json:"error_code,omitempty"`
 	At          int64  `json:"at_ms"`
 	Command     string `json:"command"`
 	DB          int32  `json:"db"`
@@ -121,6 +122,7 @@ const (
 )
 
 type LatencyData struct {
+	Errors   map[string]map[string]uint64 `json:"errors"`
 	Stages   map[string]*LatencyHistogram `json:"stages"`
 	Commands map[string]*LatencyHistogram `json:"commands"`
 	Backends map[string]*LatencyHistogram `json:"backends"`
@@ -128,7 +130,7 @@ type LatencyData struct {
 }
 
 func NewLatencyData() LatencyData {
-	return LatencyData{make(map[string]*LatencyHistogram), make(map[string]*LatencyHistogram), make(map[string]*LatencyHistogram), make(map[string]uint64)}
+	return LatencyData{Errors: make(map[string]map[string]uint64), Stages: make(map[string]*LatencyHistogram), Commands: make(map[string]*LatencyHistogram), Backends: make(map[string]*LatencyHistogram), Outcomes: make(map[string]uint64)}
 }
 
 func series(m map[string]*LatencyHistogram, key string) *LatencyHistogram {
@@ -149,7 +151,11 @@ func (d LatencyData) Merge(src LatencyData) {
 		series(d.Stages, name).Merge(*h)
 	}
 	for name, h := range src.Commands {
-		series(d.Commands, name).Merge(*h)
+		key := d.commandName(name)
+		series(d.Commands, key).Merge(*h)
+		for code, n := range src.Errors[name] {
+			d.errorCount(key, code, n)
+		}
 	}
 	for name, h := range src.Backends {
 		series(d.Backends, name).Merge(*h)
@@ -169,7 +175,9 @@ func (d LatencyData) observe(r SlowRequest) {
 		series(d.Backends, r.Backend).Observe(r.Total)
 	}
 	series(d.Stages, "write").Observe(r.Write)
-	series(d.Commands, r.Command).Observe(r.Total)
+	name := d.commandName(r.Command)
+	series(d.Commands, name).Observe(r.Total)
+	d.errorCount(name, r.ErrorCode, 1)
 	d.Outcomes[r.Outcome]++
 }
 
@@ -409,6 +417,7 @@ func (t *latencyTrace) finish(now time.Time, failed bool) {
 	event := t.event
 	if failed && !t.backendFailed {
 		event.Outcome = "output_error"
+		event.ErrorCode = "OUTPUT_IO"
 	}
 	event.At = now.UnixMilli()
 	event.Write = now.Sub(t.ready).Microseconds()

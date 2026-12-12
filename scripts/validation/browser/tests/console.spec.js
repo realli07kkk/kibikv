@@ -634,3 +634,14 @@ test('热点候选内存确认和整条请求排行', async ({ page }) => {
   await panel.getByLabel('排行类型').selectOption('large_replies');
   await expect(panel.getByRole('table', {name:'大请求和大回复'})).toContainText('orders');
 });
+
+test('诊断按错误码筛选命令并核对样本占比', async ({ page }) => {
+  await page.goto(mock + 'diagnostics');
+  const table = page.getByRole('table', {name:'异常命令排行'});
+  await expect(table.getByRole('row')).toHaveCount(3);
+  await page.getByLabel('错误码筛选').selectOption({label:'WRONGTYPE'});
+  await expect(table.getByRole('row')).toHaveCount(2);
+  await expect(table).toContainText('GET');
+  await expect(table).toContainText('2.50%');
+  await expect(table).not.toContainText('NOAUTH');
+});

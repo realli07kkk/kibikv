@@ -538,7 +538,7 @@ func (s *Session) writeResponse(r *Request, d *Router, p *redis.FlushEncoder, ta
 			return s.incrOpFails(r, err)
 		}
 	}
-	r.latency.ready(r, resp.Type)
+	r.latency.readyResponse(r, resp.Type, resp, nil)
 	r.traffic.finish(r, resp.Type, resp, nil)
 	r.paceOutput(resp, 0)
 	// 主端结果已完成合并。镜像提交不依赖客户端 socket 可写或本批次 flush。
@@ -580,7 +580,7 @@ func (s *Session) writeRawResponse(r *Request, d *Router, p *redis.FlushEncoder,
 	r.Batch.Wait()
 	d.finishCacheWrite(r)
 	if err := r.Err; err != nil {
-		r.latency.ready(r, redis.TypeError)
+		r.latency.readyResponse(r, redis.TypeError, nil, nil)
 		r.traffic.finish(r, redis.TypeError, nil, nil)
 		resp := redis.NewErrorf("ERR handle response, %s", err)
 		r.paceOutput(resp, 0)
@@ -606,7 +606,7 @@ func (s *Session) writeRawResponse(r *Request, d *Router, p *redis.FlushEncoder,
 	if rb == nil {
 		return s.incrOpFails(r, ErrRespIsRequired)
 	}
-	r.latency.ready(r, rb.Type)
+	r.latency.readyResponse(r, rb.Type, nil, rb.Bytes())
 	r.traffic.finish(r, rb.Type, nil, rb.Bytes())
 	r.paceOutput(nil, int64(len(rb.Bytes())))
 	fflush := isLast && tasks.IsEmpty()

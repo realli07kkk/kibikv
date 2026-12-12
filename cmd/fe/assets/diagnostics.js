@@ -89,16 +89,38 @@ dashboard.component('latencyPanel', {
                 <div class="diag-outcomes"><span ng-repeat="(name,n) in $ctrl.view.outcomes">{{ $ctrl.label[name] || name }} <b>{{n | number}}</b></span></div>
             </section>
             <section class="card" ng-if="$ctrl.view">
+                <header class="card-header"><div><h2 class="card-title">异常命令与错误码</h2>
+                    <p>报告节点 {{$ctrl.view.error_sources || 0}} / {{$ctrl.view.proxies.length}}。按该命令的采样次数计算，未报告节点不计入分母。</p></div>
+                    <label>错误码筛选 <select class="form-control diag-filter" ng-model="$ctrl.code" ng-options="k for k in $ctrl.codes">
+                        <option value="">全部错误码</option>
+                    </select></label>
+                </header>
+                <p ng-if="!$ctrl.view.errors.length" class="form-hint">当前窗口未收到错误样本。请先确认采样及节点覆盖率。</p>
+                <div class="diag-outcomes"><span ng-repeat="(code,n) in $ctrl.view.error_counts">{{code}} <b>{{n | number}}</b></span></div>
+                <div class="diag-scroll" ng-if="$ctrl.view.errors.length"><table class="diag-table" aria-label="异常命令排行">
+                    <thead><tr><th>命令</th><th>错误码</th><th>错误次数</th><th>命令样本</th><th>占比</th></tr></thead>
+                    <tbody><tr ng-repeat="r in $ctrl.view.errors" ng-if="!$ctrl.code || $ctrl.code===r.code">
+                        <td>{{r.command}}</td><td>{{r.code}}</td><td>{{r.count | number}}</td>
+                        <td>{{r.samples | number}}</td><td>{{r.samples ? (100*r.count/r.samples | number:2) + '%' : '—'}}</td>
+                    </tr></tbody>
+                </table></div>
+                <details class="diag-details" ng-if="$ctrl.view.errors.length"><summary>按节点查看错误码</summary>
+                    <div class="diag-outcomes" ng-repeat="p in $ctrl.view.proxies"><strong>{{p.address}}</strong>
+                        <span ng-repeat="(key,n) in p.error_counts" ng-if="!$ctrl.code || $ctrl.code===key">{{key}} {{n}}</span>
+                    </div>
+                </details>
+            </section>
+            <section class="card" ng-if="$ctrl.view">
                 <header class="card-header"><div><h2 class="card-title">慢请求 · 最近 128 条</h2>
                     <p>从收到完整命令到写回客户端。拆分请求按最后完成的分支归因，时间单位为微秒。</p></div></header>
                 <p class="form-hint" ng-if="!$ctrl.view.slow.length">当前窗口没有达到慢请求阈值的样本。</p>
                 <div class="diag-scroll" ng-if="$ctrl.view.slow.length"><table class="diag-table" aria-label="慢请求">
                     <thead><tr><th>时间</th><th>命令</th><th>总耗时</th><th>路由</th><th>排队</th><th>往返</th><th>保序</th><th>写回</th>
-                        <th>结果</th><th>DB</th><th>槽</th><th>分支数</th><th>Group</th><th>后端</th><th>Proxy</th></tr></thead>
+                        <th>结果</th><th>错误码</th><th>DB</th><th>槽</th><th>分支数</th><th>Group</th><th>后端</th><th>Proxy</th></tr></thead>
                     <tbody><tr ng-repeat="r in $ctrl.view.slow">
                         <td>{{r.at_ms | date:'HH:mm:ss.sss'}}</td><td>{{r.command}}</td><td><b>{{r.total_us | number}}</b></td>
                         <td>{{r.route_us}}</td><td>{{r.queue_us}}</td><td>{{r.roundtrip_us}}</td><td>{{r.ordered_wait_us}}</td><td>{{r.write_us}}</td>
-                        <td>{{$ctrl.label[r.outcome] || r.outcome}}</td><td>{{r.db}}</td><td>{{r.slot >= 0 ? r.slot : '—'}}</td>
+                        <td>{{$ctrl.label[r.outcome] || r.outcome}}</td><td>{{r.error_code || "—"}}</td><td>{{r.db}}</td><td>{{r.slot >= 0 ? r.slot : '—'}}</td>
                         <td>{{r.branches}}</td><td>{{r.group || '—'}}</td><td>{{r.backend || '本地'}}</td><td>{{r.proxy}}</td>
                     </tr></tbody>
                 </table></div>
@@ -149,6 +171,8 @@ dashboard.component('latencyPanel', {
                 if (ticket !== generation) { return; }
                 ctrl.view = data;
                 ctrl.at = ctrl.time(data.at);
+                ctrl.codes = Object.keys(data.error_counts || {}).sort();
+                if (!ctrl.codes.includes(ctrl.code)) ctrl.code = null;
                 ctrl.ops = [...new Set((data.engines || []).flatMap(n => Object.keys(n.execution || {})))].sort();
                 if (!ctrl.ops.includes(ctrl.op)) { ctrl.op = ctrl.ops.includes('GET') ? 'GET' : ctrl.ops[0]; }
                 ctrl.group();

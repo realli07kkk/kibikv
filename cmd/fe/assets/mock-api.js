@@ -890,9 +890,11 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         const backend = '127.0.0.1:6379';
         return {
             at: now, responded: 1, active: active ? 1 : 0, comparable: true, stages: on ? stages : {},
-            outcomes: on ? {ok: 2350, local_ok: 21} : {}, commands: on ? {GET: dist(1643), SET: dist(2451)} : {},
+            error_sources: on ? 1 : 0, error_counts: on ? {WRONGTYPE:3, NOAUTH:1} : {},
+            errors: on ? [{command:'GET', code:'WRONGTYPE', count:3, samples:120}, {command:'SET', code:'NOAUTH', count:1, samples:40}] : [],
+            outcomes: on ? {ok: 2350, local_ok: 21, backend_error:3, local_error:1} : {}, commands: on ? {GET: dist(1643), SET: dist(2451)} : {},
             groups: on ? {'Group 1': stages.total} : {}, backends: on ? {[backend]: stages.total} : {},
-            proxies: [{...p, address, expires_at: on ? p.start + p.seconds : 0, summary: on ? stages.total : {samples: 0},
+            proxies: [{...p, address, error_counts: on ? {WRONGTYPE:3, NOAUTH:1} : {}, expires_at: on ? p.start + p.seconds : 0, summary: on ? stages.total : {samples: 0},
                 status: active ? 'active' : on ? 'expired' : 'off', dropped: 0, window_start: on ? p.start : 0, window_end: on ? now : 0}],
             engines: [{address: backend, group: 1, role: 'primary', status: 'ok', ping_us: 225, execution: {GET: 'p50=1.01,p99=5.28,p99.9=10.1'}}],
             slow: on && p.slow_us <= 5320 ? [{at_ms: now * 1000, command: 'GET', group: 1, proxy: address, backend, outcome: 'ok', branches: 1,

@@ -73,3 +73,22 @@ func TestLatencyAPILifecycle(t *testing.T) {
 		t.Fatal(err, snap)
 	}
 }
+
+func TestLatencyErrorMerge(t *testing.T) {
+	snap := &topoSnapshot{proxy: map[string]*models.Proxy{"a": {ProxyAddr: "one"}, "b": {ProxyAddr: "two"}, "old": {ProxyAddr: "legacy"}}}
+	samples := make(map[string]*proxy.LatencySnapshot)
+	for token := range snap.proxy {
+		d := proxy.NewLatencyData()
+		d.Commands["GET"] = &proxy.LatencyHistogram{Samples: 10}
+		d.Errors["GET"] = map[string]uint64{"WRONGTYPE": 3}
+		if token == "old" {
+			d.Errors = nil
+		}
+		samples[token] = &proxy.LatencySnapshot{Active: true, Data: d}
+	}
+	v := clusterLatency(snap, samples, nil)
+	if len(v.Errors) != 1 || v.ErrorSources != 2 || v.ErrorCounts["WRONGTYPE"] != 6 || v.Errors[0].Count != 6 || v.Errors[0].Samples != 20 ||
+		v.Commands["GET"].Samples != 30 || v.Proxies[0].ErrorCounts["WRONGTYPE"] != 3 {
+		t.Fatal(v)
+	}
+}

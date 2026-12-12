@@ -103,6 +103,7 @@ func (s *Topom) engineLatency(nodes map[string]DiagnosticNode) []EngineLatency {
 }
 
 type ProxyLatency struct {
+	ErrorCounts map[string]uint64 `json:"error_counts,omitempty"`
 	proxy.LatencyPolicy
 	Address     string                   `json:"address"`
 	Status      string                   `json:"status"`
@@ -119,19 +120,29 @@ type ClusterSlowRequest struct {
 	Group int    `json:"group"`
 }
 
+type CommandError struct {
+	Command string `json:"command"`
+	Code    string `json:"code"`
+	Count   uint64 `json:"count"`
+	Samples uint64 `json:"samples"`
+}
+
 type LatencyView struct {
-	At         int64                               `json:"at"`
-	Responded  int                                 `json:"responded"`
-	Active     int                                 `json:"active"`
-	Comparable bool                                `json:"comparable"`
-	Proxies    []ProxyLatency                      `json:"proxies"`
-	Engines    []EngineLatency                     `json:"engines"`
-	Stages     map[string]proxy.LatencyPercentiles `json:"stages"`
-	Groups     map[string]proxy.LatencyPercentiles `json:"groups"`
-	Backends   map[string]proxy.LatencyPercentiles `json:"backends"`
-	Commands   map[string]proxy.LatencyPercentiles `json:"commands"`
-	Outcomes   map[string]uint64                   `json:"outcomes"`
-	Slow       []ClusterSlowRequest                `json:"slow"`
+	ErrorSources int                                 `json:"error_sources"`
+	Errors       []CommandError                      `json:"errors"`
+	ErrorCounts  map[string]uint64                   `json:"error_counts"`
+	At           int64                               `json:"at"`
+	Responded    int                                 `json:"responded"`
+	Active       int                                 `json:"active"`
+	Comparable   bool                                `json:"comparable"`
+	Proxies      []ProxyLatency                      `json:"proxies"`
+	Engines      []EngineLatency                     `json:"engines"`
+	Stages       map[string]proxy.LatencyPercentiles `json:"stages"`
+	Groups       map[string]proxy.LatencyPercentiles `json:"groups"`
+	Backends     map[string]proxy.LatencyPercentiles `json:"backends"`
+	Commands     map[string]proxy.LatencyPercentiles `json:"commands"`
+	Outcomes     map[string]uint64                   `json:"outcomes"`
+	Slow         []ClusterSlowRequest                `json:"slow"`
 }
 
 func latencySummaries(m map[string]*proxy.LatencyHistogram) map[string]proxy.LatencyPercentiles {
@@ -145,6 +156,9 @@ func latencySummaries(m map[string]*proxy.LatencyHistogram) map[string]proxy.Lat
 func clusterLatency(snap *topoSnapshot, samples map[string]*proxy.LatencySnapshot, nodes map[string]DiagnosticNode) *LatencyView {
 	v := &LatencyView{At: time.Now().Unix(), Comparable: len(samples) > 0}
 	data := proxy.NewLatencyData()
+	v.ErrorCounts = make(map[string]uint64)
+	v.Errors = []CommandError{}
+	faults := proxy.NewLatencyData()
 	var first *proxy.LatencySnapshot
 	for _, token := range slices.Sorted(maps.Keys(samples)) {
 		p := ProxyLatency{Address: snap.proxy[token].ProxyAddr, Status: "unavailable"}
@@ -172,7 +186,20 @@ func clusterLatency(snap *topoSnapshot, samples map[string]*proxy.LatencySnapsho
 			if total := r.Data.Stages["total"]; total != nil {
 				p.Summary = total.Summary()
 			}
-			data.Merge(r.Data)
+			distribution := r.Data
+			distribution.Errors = nil
+			data.Merge(distribution)
+			if r.Data.Errors != nil {
+				v.ErrorSources++
+				faults.Merge(proxy.LatencyData{Commands: r.Data.Commands, Errors: r.Data.Errors})
+				p.ErrorCounts = make(map[string]uint64)
+				for _, codes := range r.Data.Errors {
+					for code, n := range codes {
+						p.ErrorCounts[code] += n
+						v.ErrorCounts[code] += n
+					}
+				}
+			}
 			for _, row := range r.Slow {
 				v.Slow = append(v.Slow, ClusterSlowRequest{row, p.Address, nodes[row.Backend].Group})
 			}
@@ -185,6 +212,14 @@ func clusterLatency(snap *topoSnapshot, samples map[string]*proxy.LatencySnapsho
 	if len(v.Slow) > 128 {
 		v.Slow = v.Slow[:128]
 	}
+	for cmd, codes := range faults.Errors {
+		for code, n := range codes {
+			v.Errors = append(v.Errors, CommandError{cmd, code, n, faults.Commands[cmd].Samples})
+		}
+	}
+	slices.SortFunc(v.Errors, func(a, b CommandError) int {
+		return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Command, b.Command), cmp.Compare(a.Code, b.Code))
+	})
 	v.Stages = latencySummaries(data.Stages)
 	v.Commands = latencySummaries(data.Commands)
 	groups := make(map[string]*proxy.LatencyHistogram)
