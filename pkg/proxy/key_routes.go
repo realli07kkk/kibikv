@@ -29,6 +29,7 @@ const (
 	keysPair                                 // 两个键，后面是普通参数
 	keysTail                                 // 余下参数全部是键
 	keysMemoryUsage                          // MEMORY USAGE key
+	keysObject                               // OBJECT subcommand key
 )
 
 type checkedCommand struct {
@@ -49,6 +50,7 @@ var checkedCommands = map[string]checkedCommand{
 	"SDIFFSTORE": {keysTail, FlagWrite}, "SINTERSTORE": {keysTail, FlagWrite}, "SUNIONSTORE": {keysTail, FlagWrite},
 	"PFMERGE": {keysTail, FlagWrite}, "PFCOUNT": {keysTail, 0}, "TOUCH": {keysTail, FlagWrite},
 	"MEMORY": {keysMemoryUsage, FlagMasterOnly},
+	"OBJECT": {keysObject, FlagMasterOnly | FlagNotAllow},
 }
 
 func registerKeyRoutes(table map[string]OpInfo) {
@@ -144,6 +146,14 @@ func (spec checkedCommand) resolve(name string, a []*redis.Resp) (checkedKeys, *
 			return wrong()
 		}
 		keys.args = a[1:]
+	case keysObject:
+		if len(a) != 3 {
+			return wrong()
+		}
+		if !streamSubcommandSupported(a[1].Value, []string{"ENCODING", "REFCOUNT", "FREQ", "IDLETIME"}) {
+			return checkedKeys{}, redis.NewErrorf("ERR unsupported OBJECT subcommand")
+		}
+		keys.args = a[2:3]
 	case keysMemoryUsage:
 		if len(a) < 3 || !streamTokenEqual(a[1].Value, "USAGE") {
 			return checkedKeys{}, redis.NewErrorf("ERR only MEMORY USAGE is supported")

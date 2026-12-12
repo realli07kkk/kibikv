@@ -59,6 +59,18 @@ client_extensions_enabled = false
 client_kill_enabled = false
 session_admin_kill_enabled = false
 
+# 允许按键查询 OBJECT ENCODING、REFCOUNT、IDLETIME、FREQ 和命令帮助。
+object_enabled = false
+
+# 允许 TIME，时间取自当前 Proxy 主机。
+proxy_time_enabled = false
+
+# 允许 MEMORY STATS 汇总、按主库查询 STATS / DOCTOR 和 HELP。原有 USAGE 不受影响。
+memory_extensions_enabled = false
+
+# 按当前 DB 的分片键数加权抽取 RANDOMKEY，要求全部主库支持 SLOTSINFO。
+global_randomkey_enabled = false
+
 # 允许 INFO AGGREGATE 按主库汇总白名单指标，原 INFO 与指定地址查询保持不变。
 global_info_enabled = false
 
@@ -319,6 +331,14 @@ type Config struct {
 	GlobalDBSizeEnabled bool `toml:"global_dbsize_enabled" json:"global_dbsize_enabled"`
 
 	GlobalInfoEnabled bool `toml:"global_info_enabled" json:"global_info_enabled"`
+
+	GlobalRandomKeyEnabled bool `toml:"global_randomkey_enabled" json:"global_randomkey_enabled"`
+
+	MemoryExtensionsEnabled bool `toml:"memory_extensions_enabled" json:"memory_extensions_enabled"`
+
+	ProxyTimeEnabled bool `toml:"proxy_time_enabled" json:"proxy_time_enabled"`
+
+	ObjectEnabled bool `toml:"object_enabled" json:"object_enabled"`
 
 	SessionAuthBruteforceAdmin        bool              `toml:"session_auth_bruteforce_admin" json:"session_auth_bruteforce_admin"`
 	SessionAuthBruteforceEnabled      bool              `toml:"session_auth_bruteforce_enabled" json:"session_auth_bruteforce_enabled"`

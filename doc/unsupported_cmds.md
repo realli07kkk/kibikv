@@ -11,8 +11,8 @@ Codis Proxy returns a Redis error for rejected commands. With the default
 |   Keys           | KEYS             |
 |                  | MIGRATE          |
 |                  | MOVE             |
-|                  | OBJECT           |
-|                  | RANDOMKEY        |
+|                  | OBJECT (unless object_enabled) |
+|                  | RANDOMKEY (unless global_randomkey_enabled) |
 |                  | RENAME           |
 |                  | RENAMENX         |
 |                  | SCAN (unless global_scan_enabled) |
@@ -65,7 +65,7 @@ Codis Proxy returns a Redis error for rejected commands. With the default
 |                  | SLAVEOF          |
 |                  | SLOWLOG          |
 |                  | SYNC             |
-|                  | TIME             |
+|                  | TIME (unless proxy_time_enabled) |
 |                  | WAIT             |
 |                  |                  |
 |   Redis Cluster  | ASKING           |
@@ -97,6 +97,10 @@ Codis Proxy returns a Redis error for rejected commands. With the default
 |                  | SLOTSRESTORE-ASYNC-ACK |
 
 ## Supported extensions
+
+`object_enabled` permits OBJECT ENCODING, FREQ, IDLETIME, REFCOUNT and HELP. `proxy_time_enabled` reports the local proxy clock via TIME. `global_randomkey_enabled` samples a primary weighted by the current DB's owned keys, then checks the returned key's ownership and ACL. All three options default to false.
+
+`memory_extensions_enabled` adds MEMORY HELP, STATS and DOCTOR. Pass a known primary address to DOCTOR or to query a single node's STATS. Without an address STATS sums selected counters across primaries for all DBs. PURGE and MALLOC-STATS are unavailable.
 
 `global_info_enabled` adds `INFO AGGREGATE [ALL | CLIENTS MEMORY STATS KEYSPACE]` for selected primary counters. The keyspace section covers physical keys in the current DB. Plain `INFO` and `INFO <backend-addr> [section ...]` retain their existing behavior.
 
@@ -161,7 +165,7 @@ migration DUMP, AUTH2 and SELECT operations. Shared backend connections cannot
 safely block or carry per-client replication barriers. `MSETEX` stays disabled.
 
 Hash field TTL commands, `HGETEX`, `HSETEX`, `HGETDEL`, `GETEX`, `GETDEL` and
-`DELEX` are explicitly routed. `MEMORY USAGE` is the only supported MEMORY form.
+`DELEX` are explicitly routed. `MEMORY USAGE` is available with default settings.
 `UNLINK` is split like DEL. Use the [offline compatibility check](proxy_protocol_extensions_zh.md#命令预检与键定位)
 to review command names and restrictions before switching clients.
 

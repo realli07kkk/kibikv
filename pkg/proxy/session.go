@@ -426,7 +426,7 @@ func (r *Request) localReplyBytes() int {
 		return len(r.slotsMapping.rawBytes)
 	}
 	switch r.OpStr {
-	case "SCAN", "INFO":
+	case "SCAN", "INFO", "OBJECT", "TIME", "MEMORY", "RANDOMKEY":
 		return int(mirrorRespSize(r.Resp))
 	case "CLIENT", "CLUSTER", "ACL":
 		if r.Resp != nil && r.Resp.IsBulkBytes() {
@@ -861,6 +861,17 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 		return s.handleRequestExists(r, d)
 	case "SLOTSINFO":
 		return s.handleRequestSlotsInfo(r, d)
+	case "TIME":
+		if err := d.aclDryRunLocal(r); err != nil || r.Resp != nil {
+			return err
+		}
+		r.Resp = proxyTime(r)
+		return nil
+	case "RANDOMKEY":
+		r.Resp = d.globalRandomKey(r)
+		return nil
+	case "OBJECT", "MEMORY":
+		return d.objectOrMemory(r)
 	case "DBSIZE":
 		r.Resp = d.globalDBSize(r)
 		return nil
@@ -899,7 +910,7 @@ var rawExcludedOps = map[string]struct{}{
 	"SELECT": {}, "PING": {}, "INFO": {}, "CLIENT": {}, "CLUSTER": {},
 	"QUIT": {}, "AUTH": {}, "ACL": {},
 	"MGET": {}, "MSET": {}, "DEL": {}, "UNLINK": {}, "EXISTS": {},
-	"DBSIZE": {}, "SCAN": {}, "SLOTSINFO": {}, "SLOTSSCAN": {}, "SLOTSMAPPING": {},
+	"TIME": {}, "RANDOMKEY": {}, "DBSIZE": {}, "SCAN": {}, "SLOTSINFO": {}, "SLOTSSCAN": {}, "SLOTSMAPPING": {},
 }
 
 // rawFrameInfo decides whether the scanned frame may skip the AST. It returns

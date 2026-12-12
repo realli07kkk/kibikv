@@ -59,6 +59,15 @@ Codis Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查�
 - `SLOTSMAPPING` 返回全部 1,024 个 slot，`SLOTSMAPPING <slot>` 只返回指定 slot。并发全量查询共享同一拓扑版本的重建结果。已受理的查询保留自己的快照，后续拓扑更新不会改变该次回复。启用 ACL 时两种形式都需要 `CLUSTER SLOTS` 权限。
 - `PING <backend-addr> [message]`、`INFO <backend-addr> [section ...]` 和 `SLOTSINFO <backend-addr>` 只接受路由表中已知的地址。Proxy 移除地址参数后，将命令排入指定后端及当前 DB 的连接队列。首次请求会等待建连。队列满时不占用全局路由锁，期间若后端连接关闭，请求可收到连接重置错误。
 
+## 对象、时间和内存查询
+
+下列开关相互独立，均默认关闭。修改后重启 Proxy 生效。可提前用命令策略限制这些请求，如 `OBJECT|REFCOUNT`、`MEMORY|DOCTOR`、`INFO|AGGREGATE`、`SCAN` 或 `DBSIZE`。允许规则无法打开已关闭的命令。启用统一 ACL 时本地回复也检查权限。
+
+- `object_enabled` 允许 `OBJECT ENCODING|REFCOUNT|IDLETIME|FREQ <key>` 和 `OBJECT HELP`。按第三个参数选择主库，保留正常迁槽转发。键不存在时由后端返回空值。IDLETIME 和 FREQ 的可用性取决于后端淘汰策略。
+- `proxy_time_enabled` 允许无参 `TIME`，返回当前 Proxy 主机的 Unix 秒和该秒内的微秒数，均为十进制字符串。多台 Proxy 的时钟可能存在偏差。
+- `memory_extensions_enabled` 允许 `MEMORY HELP`、`MEMORY STATS [primary-addr]` 和 `MEMORY DOCTOR <primary-addr>`。地址须与当前路由表中某一主库完全一致。指定地址时直接在该主库按业务身份查询，未指定地址的 STATS 汇总去重主库的物理内存、开销和全部 DB 的键计数，增加 `primary.count`，根据数据集总字节数和总键数重算 `keys.bytes-per-key`。不汇总峰值或比率。要求完整稳定的槽表，单主库回复经解码后限制在 512 KiB 以内。PURGE 和 MALLOC-STATS 仍被拒绝。原有 `MEMORY USAGE key [SAMPLES n]` 不受开关影响。
+- `global_randomkey_enabled` 允许 `RANDOMKEY`。按当前 DB 的归属键数加权选择一个主库，抽取至多四次并检查归属，空库返回空值。按 DBSIZE 的方式查询 SLOTSINFO，复用全局查询并发限制。统一 ACL 需要各主库的 RANDOMKEY、SLOTSINFO 权限，返回前额外核对抽中键的 TYPE 权限。键名解码后最多 4 MiB。拓扑不稳、权限不足、采样总是命中残留键时返回错误。并发写入和过期可能改变分布。
+
 ## 主库 INFO 汇总
 
 `global_info_enabled = true` 增加 `INFO AGGREGATE [ALL | CLIENTS MEMORY STATS KEYSPACE]`。可指定一个或多个不重复的区段，不传区段与 ALL 相同。默认关闭。无参 `INFO` 仍选一个槽路由，`INFO <backend-addr> [section ...]` 保留原有按地址转发。
@@ -171,7 +180,7 @@ Stream 支持是 proxy 的**受控路由子集**：命令属性写进 `pkg/proxy
 
 `pkg/proxy/key_routes.go` 显式登记了 Hash 字段 TTL、`GETEX`、`GETDEL`、`DELEX`、`LPOS`、`SMISMEMBER`、`ZMSCORE`、`BITFIELD_RO` 等单键命令。读写分类同时决定读副本、写镜像与缓存失效。`HGETEX` 即使本次不带过期参数，仍按写命令走主库。`UNLINK` 沿用 `DEL` 的拆分聚合路径，跨分片不提供原子性。
 
-`SINTERCARD`、`ZINTER[STORE]`、`ZINTERCARD`、`ZDIFF[STORE]`、`ZUNION[STORE]`、`LMPOP`、`ZMPOP` 等先验证键数量和实际参数，再按首个输入键转发。集合运算、列表移动、带目标的 STORE 和脚本的所有声明键（含目标）都要属于同一迁移单元。不同键必须使用同一 hash tag，未打标签时只能重复同一原始键。不同 tag 即使恰巧同槽也返回 `CROSSSLOT`。原始帧和 Reactor 路径都要经过检查。无键脚本保留原路由，脚本内访问未声明的键仍由调用方负责。`MEMORY` 只提供 `USAGE`，`COPY` 只允许当前 DB。
+`SINTERCARD`、`ZINTER[STORE]`、`ZINTERCARD`、`ZDIFF[STORE]`、`ZUNION[STORE]`、`LMPOP`、`ZMPOP` 等先验证键数量和实际参数，再按首个输入键转发。集合运算、列表移动、带目标的 STORE 和脚本的所有声明键（含目标）都要属于同一迁移单元。不同键必须使用同一 hash tag，未打标签时只能重复同一原始键。不同 tag 即使恰巧同槽也返回 `CROSSSLOT`。原始帧和 Reactor 路径都要经过检查。无键脚本保留原路由，脚本内访问未声明的键仍由调用方负责。`MEMORY` 默认只提供 `USAGE`，`COPY` 只允许当前 DB。
 
 **升级影响**　历史上某些多键调用将数量当作键，或依赖不同键暂时在同一个后端。请给同一业务单元的键增加一致的标签并迁移原数据，或将独立操作在客户端显式拆开。以前可能透传的阻塞、管理和未完整支持的函数命令改为拒绝，见 [命令清单](unsupported_cmds.md)。自定义扩展命令仍使用 `FlagMayWrite` 和第一个参数，不保证模块语义。动态引用键的 `SORT` 和带 STORE 的 `GEORADIUS` 等仍需业务自行保证同一迁移单元。
 

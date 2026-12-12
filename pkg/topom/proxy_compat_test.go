@@ -204,3 +204,62 @@ func TestGlobalInfoValkey(t *testing.T) {
 		t.Fatal("legacy INFO changed")
 	}
 }
+
+func TestObjectMemoryValkey(t *testing.T) {
+	p, nodes := compatibilityProxy(t, func(c *proxy.Config) {
+		c.MemoryExtensionsEnabled = true
+		c.GlobalRandomKeyEnabled = true
+		c.ObjectEnabled = true
+		c.ProxyTimeEnabled = true
+	})
+	c := dialCompatibility(t, p)
+	v := c.do("TIME")
+	if !v.IsArray() || len(v.Array) != 2 || len(v.Array[0].Value) != 10 {
+		t.Fatal(v)
+	}
+	if v := c.do("RANDOMKEY"); !v.IsBulkBytes() || v.Value != nil {
+		t.Fatal(v)
+	}
+	for i := range 10 {
+		key := fmt.Sprintf("key:%d", i)
+		c.do("SET", key, "314")
+		if got := string(c.do("oBJECT", "encoding", key).Value); got != "int" {
+			t.Fatal(got)
+		}
+		if v := c.do("MEMORY", "USAGE", key, "samples", "1"); !v.IsInt() {
+			t.Fatal(v)
+		}
+	}
+	c.do("SELECT", "1")
+	c.do("SET", "\x00second", "x")
+	if v := string(c.do("RANDOMKEY").Value); v != "\x00second" {
+		t.Fatal(v)
+	}
+	if v := c.do("OBJECT", "encoding", "key:1"); v.Value != nil {
+		t.Fatal(v)
+	}
+	stats := c.do("memory", "stats")
+	if !stats.IsArray() || len(stats.Array) < 4 || len(stats.Array)%2 != 0 {
+		t.Fatal(stats)
+	}
+	fields := map[string]string{}
+	for i := 0; i < len(stats.Array); i += 2 {
+		fields[string(stats.Array[i].Value)] = string(stats.Array[i+1].Value)
+	}
+	if fields["keys.count"] != "11" || fields["primary.count"] != "2" || fields["keys.bytes-per-key"] == "" {
+		t.Fatal(fields)
+	}
+	for _, n := range nodes {
+		if v := c.do("MEMORY", "DOCTOR", n.addr); !v.IsBulkBytes() || len(v.Value) == 0 {
+			t.Fatal(v)
+		}
+		if v := c.do("MEMORY", "STATS", n.addr); !v.IsArray() || len(v.Array) <= len(stats.Array) {
+			t.Fatal(v)
+		}
+	}
+	c.send("MEMORY", "PURGE")
+	if !c.recv().IsError() {
+		t.Fatal("purge allowed")
+	}
+	c.do("PING")
+}

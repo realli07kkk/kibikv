@@ -38,7 +38,9 @@ var controlledSubs = map[string][]string{
 	"CLUSTER": {"NODES", "SLOTS", "INFO", "KEYSLOT", "SHARDS"},
 	"XGROUP":  {"CREATE", "CREATECONSUMER", "DELCONSUMER", "DESTROY", "SETID"},
 	"XINFO":   {"STREAM", "GROUPS", "CONSUMERS"},
-	"MEMORY":  {"USAGE"},
+	"MEMORY":  {"USAGE", "STATS", "DOCTOR", "HELP"},
+	"OBJECT":  {"ENCODING", "REFCOUNT", "IDLETIME", "FREQ", "HELP"},
+	"INFO":    {"AGGREGATE"},
 }
 
 func (r *commandRule) add(selector string) error {
@@ -54,7 +56,7 @@ func (r *commandRule) add(selector string) error {
 	default:
 		op, sub, has := strings.Cut(name, "|")
 		info, ok := opTable[op]
-		if !ok || op == "AUTH" || op == "QUIT" || info.Flag.IsNotAllowed() {
+		if !ok || op == "AUTH" || op == "QUIT" || info.Flag.IsNotAllowed() && conditionalCommands[op] == nil {
 			return fmt.Errorf("command unavailable for dynamic control")
 		}
 		if has {

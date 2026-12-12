@@ -83,7 +83,7 @@ func TestKeyRoutesMigration(t *testing.T) {
 	key := "{vip}:a"
 	cmds := [][]string{
 		{"SINTERCARD", "2", key, "{vip}:b"}, {"ZDIFFSTORE", "{vip}:out", "2", key, "{vip}:b"},
-		{"MEMORY", "USAGE", key}, {"GETDEL", key}, {"GETEX", key, "PX", "1000"}, {"DELEX", key, "IFEQ", "v"},
+		{"OBJECT", "ENCODING", key}, {"MEMORY", "USAGE", key}, {"GETDEL", key}, {"GETEX", key, "PX", "1000"}, {"DELEX", key, "IFEQ", "v"},
 		{"HSETEX", key, "EX", "10", "FIELDS", "1", "a", "b"}, {"HTTL", key, "FIELDS", "1", "a"},
 		{"HGETEX", key, "PERSIST", "FIELDS", "1", "a"}, {"HGETDEL", key, "FIELDS", "1", "a"},
 	}
@@ -104,6 +104,7 @@ func TestKeyRoutesMigration(t *testing.T) {
 			})
 			dst := redistest.NewServer(t, func([]string) *redistest.Resp { return redistest.OK() })
 			cfg := newProxyConfig()
+			cfg.ObjectEnabled = true
 			cfg.BackendNumberDatabases = 1
 			d := NewRouter(cfg)
 			defer d.Close()

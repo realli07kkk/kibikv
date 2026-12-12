@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"math"
+	"math/rand/v2"
 	"strconv"
 
 	"github.com/CodisLabs/codis/pkg/proxy/redis"
@@ -19,6 +20,14 @@ func (d *Router) globalDBSize(r *Request) *redis.Resp {
 	if e != nil {
 		return e
 	}
+	_, sum, e := plan.ownedSizes(d, r)
+	if e != nil {
+		return e
+	}
+	return redis.NewInt(strconv.AppendInt(nil, sum, 10))
+}
+
+func (plan *primaryPlan) ownedSizes(d *Router, r *Request) ([]int64, int64, *redis.Resp) {
 	totals := make([]int64, len(plan.nodes))
 	args := queryArgs("SLOTSINFO")
 	if err := plan.each(d, r, func(i int, q *primaryQuery) *redis.Resp {
@@ -36,16 +45,16 @@ func (d *Router) globalDBSize(r *Request) *redis.Resp {
 		totals[i] = n
 		return nil
 	}); err != nil {
-		return err
+		return nil, 0, err
 	}
 	var sum int64
 	for _, n := range totals {
 		if math.MaxInt64-sum < n {
-			return redis.NewErrorf("ERR DBSIZE overflow")
+			return nil, 0, redis.NewErrorf("ERR %s overflow", r.OpStr)
 		}
 		sum += n
 	}
-	return redis.NewInt(strconv.AppendInt(nil, sum, 10))
+	return totals, sum, nil
 }
 
 // 只计算本主库所拥有的槽。跳过迁移后尚未清理的异地键，拒绝同一回复中的重复槽。
@@ -74,4 +83,59 @@ func (p *primaryPlan) ownedSize(owner int, v *redis.Resp) (int64, bool) {
 		sum += int64(count)
 	}
 	return sum, true
+}
+
+func (d *Router) globalRandomKey(r *Request) *redis.Resp {
+	if len(r.Multi) != 1 {
+		return redis.NewErrorf("ERR wrong number of arguments for 'randomkey' command")
+	}
+	if !d.beginGlobal() {
+		return redis.NewErrorf("BUSY global query limit reached")
+	}
+	defer d.globalActive.Add(-1)
+	p, e := d.planPrimaries()
+	if e != nil {
+		return e
+	}
+	totals, sum, e := p.ownedSizes(d, r)
+	if e != nil {
+		return e
+	}
+	if sum == 0 {
+		return redis.NewBulkBytes(nil)
+	}
+	// 先按归属槽的键数加权，再由主库采样。不能把非归属的物理残留键返回给客户端。
+	ticket := rand.Int64N(sum)
+	for i, n := range totals {
+		if ticket >= n {
+			ticket -= n
+			continue
+		}
+		q, e := d.primaryQuery(r, p.nodes[i].slot, p.version)
+		if e != nil {
+			return e
+		}
+		defer q.release()
+		for range 4 {
+			v := q.call(r.Multi)
+			if v.IsError() {
+				return v
+			}
+			if !v.IsBulkBytes() || len(v.Value) > 4<<20 {
+				return redis.NewErrorf("ERR invalid or oversized RANDOMKEY reply")
+			}
+			if v.Value == nil || p.owner[Hash(v.Value)%MaxSlotNum] != i {
+				continue
+			}
+			if e := q.authorize([]*redis.Resp{redis.NewBulkBytes([]byte("TYPE")), v}); e != nil {
+				return redis.NewErrorf("NOPERM sampled key not accessible")
+			}
+			if !d.queryCurrent(r, p.version) {
+				return topologyRetry()
+			}
+			return v
+		}
+		break
+	}
+	return redis.NewErrorf("TRYAGAIN no owned key sampled")
 }

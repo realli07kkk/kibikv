@@ -8,19 +8,18 @@ import (
 	"github.com/CodisLabs/codis/pkg/proxy/redis"
 )
 
-// 默认拒绝的命令必须逐项开启，且只走解析后的参数路径。
+// 允许提前部署动态拦截规则，但策略不能自行打开命令。
+var conditionalCommands = map[string]func(*Config) bool{
+	"DBSIZE":    func(c *Config) bool { return c.GlobalDBSizeEnabled },
+	"SCAN":      func(c *Config) bool { return c.GlobalScanEnabled },
+	"OBJECT":    func(c *Config) bool { return c.ObjectEnabled },
+	"TIME":      func(c *Config) bool { return c.ProxyTimeEnabled },
+	"RANDOMKEY": func(c *Config) bool { return c.GlobalRandomKeyEnabled },
+}
+
 func (d *Router) optionalCommand(op string) bool {
-	if d == nil || d.config == nil {
-		return false
-	}
-	switch op {
-	case "DBSIZE":
-		return d.config.GlobalDBSizeEnabled
-	case "SCAN":
-		return d.config.GlobalScanEnabled
-	default:
-		return false
-	}
+	enabled := conditionalCommands[op]
+	return d != nil && d.config != nil && enabled != nil && enabled(d.config)
 }
 
 func queryArgs(args ...string) []*redis.Resp {

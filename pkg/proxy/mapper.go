@@ -145,7 +145,6 @@ func init() {
 		{"MSET", FlagWrite},
 		{"MSETNX", FlagWrite | FlagNotAllow},
 		{"MULTI", FlagNotAllow},
-		{"OBJECT", FlagNotAllow},
 		{"PERSIST", FlagWrite},
 		{"PEXPIRE", FlagWrite},
 		{"PEXPIREAT", FlagWrite},
@@ -162,7 +161,7 @@ func init() {
 		{"PUBSUB", 0},
 		{"PUNSUBSCRIBE", FlagNotAllow},
 		{"QUIT", 0},
-		{"RANDOMKEY", FlagNotAllow},
+		{"RANDOMKEY", FlagNotAllow | FlagMasterOnly},
 		{"READONLY", FlagNotAllow},
 		{"READWRITE", FlagNotAllow},
 		{"RENAME", FlagWrite | FlagNotAllow},
@@ -318,7 +317,7 @@ func hashTagOrKeyWithTag(key []byte) ([]byte, bool) {
 func getHashKey(multi []*redis.Resp, opstr string) []byte {
 	var index = 1
 	switch opstr {
-	case "SINTERCARD", "ZINTER", "ZINTERCARD", "ZDIFF", "ZUNION", "LMPOP", "ZMPOP", "MEMORY":
+	case "SINTERCARD", "ZINTER", "ZINTERCARD", "ZDIFF", "ZUNION", "LMPOP", "ZMPOP", "MEMORY", "OBJECT":
 		index = 2
 	case "ZINTERSTORE", "ZUNIONSTORE", "ZDIFFSTORE", "EVAL", "EVALSHA", "EVAL_RO", "EVALSHA_RO":
 		index = 3

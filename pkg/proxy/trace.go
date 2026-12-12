@@ -46,7 +46,7 @@ func (p TracePolicy) Validate() error {
 	if err != nil {
 		return err
 	}
-	if m.Command == "ACL" || m.Command != "" && opTable[m.Command].Flag.IsNotAllowed() {
+	if m.Command == "ACL" || m.Command != "" && opTable[m.Command].Flag.IsNotAllowed() && conditionalCommands[m.Command] == nil {
 		return fmt.Errorf("unsupported trace command")
 	}
 	if p.Match == (RequestMatch{}) && p.ClientID == 0 && p.MinUS == 0 && p.MinInput == 0 && p.MinOutput == 0 && !p.ErrorsOnly {

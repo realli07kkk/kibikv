@@ -82,6 +82,7 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | --- | --- | --- |
 | 普通 Redis 命令 | 常用命令按 key 所在 slot 路由，普通客户端无需改造 | 不保证支持所有 Redis 命令，边界以 [unsupported_cmds.md](unsupported_cmds.md) 和 proxy 命令处理逻辑为准 |
 | 现代命令 | Hash 字段 TTL、GETDEL、DELEX、UNLINK、同 tag 集合与有序集合运算等，支持[离线预检](proxy_protocol_extensions_zh.md#命令预检与键定位) | 数量型多键及 STORE 的所有键含目标必须属于同一迁移单元。阻塞命令与 MSETEX 仍拒绝 |
+| `OBJECT`、`TIME`、`MEMORY`、`RANDOMKEY` | 可独立开启对象属性、Proxy 本地时间、主库内存汇总与当前 DB 加权抽样 | 内存汇总含所有 DB，DOCTOR 需指定主库，不开放 PURGE。抽样需稳定拓扑和 SLOTSINFO，返回前核验键归属及权限 |
 | `INFO AGGREGATE` | 可选 `global_info_enabled`，汇总主库连接、内存、运行计数与当前 DB 物理键空间 | 指标按白名单输出，不提供跨节点快照。旧的无参及按地址查询保持原样 |
 | `DBSIZE` | 可选 `global_dbsize_enabled`，按主库和槽归属汇总当前 DB 的键数 | 全部槽须稳定，依赖 SLOTSINFO。无跨分片快照，部分失败不返回总数 |
 | `SCAN` | 可选 `global_scan_enabled`，按稳定主库逐槽读取，支持 MATCH、COUNT、TYPE | 游标仅在同一进程、账号和 DB 中有效，拓扑变化需重扫。无快照隔离或去重保证。详见[协议扩展](proxy_protocol_extensions_zh.md) |
