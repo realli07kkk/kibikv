@@ -69,6 +69,10 @@ proxy_max_clients = 1000
 # Set total accepted requests per second for this proxy process. 0 to disable.
 proxy_qps_limit = 0
 
+# Sample one request in N for a rolling latency breakdown. 0 disables it.
+diagnostics_sample_every = 0
+diagnostics_slow_us = 5000
+
 # Write ordinary single-key commands to the backend and back as raw RESP frames
 # instead of decoding and re-encoding the AST. Falls back automatically for
 # multi-key, locally handled, migrating and hot-key-cache/mirror paths.

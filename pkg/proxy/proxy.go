@@ -904,8 +904,9 @@ type Stats struct {
 		Redis struct {
 			Errors int64 `json:"errors"`
 		} `json:"redis"`
-		QPS int64      `json:"qps"`
-		Cmd []*OpStats `json:"cmd,omitempty"`
+		Latency *LatencyPercentiles `json:"latency,omitempty"`
+		QPS     int64               `json:"qps"`
+		Cmd     []*OpStats          `json:"cmd,omitempty"`
 	} `json:"ops"`
 
 	Sessions struct {
@@ -1016,6 +1017,9 @@ func (s *Proxy) Stats(flags StatsFlags) *Stats {
 	stats.Ops.Fails = OpFails()
 	stats.Ops.Redis.Errors = OpRedisErrors()
 	stats.Ops.QPS = OpQPS()
+	if s.router != nil {
+		stats.Ops.Latency = s.router.latency.summary(time.Now())
+	}
 
 	if flags.HasBit(StatsCmds) {
 		stats.Ops.Cmd = GetOpStatsAll()

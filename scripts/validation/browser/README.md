@@ -21,6 +21,7 @@ scripts/validation/browser/
     ├── helpers.js          # context/env resolution, FE navigation, dashboard API, page errors
     ├── fe-smoke.spec.js    # Overview / Security / RDB Analysis / PITR / 数据迁移（5 个页面）
     ├── acl.spec.js         # add + delete an ACL user, API cross-check
+    ├── diagnostics.spec.js # 在线诊断、真实采样、脱敏与清空
     ├── qps-limit.spec.js   # proxy QPS limit 0 -> 3 -> 0
     ├── pitr.spec.js        # invalid ts, successful 9-step job, detail drawer, delete
     ├── migration.spec.js   # scan job from a throwaway standalone Redis, FE list check

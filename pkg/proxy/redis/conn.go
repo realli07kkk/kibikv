@@ -403,6 +403,9 @@ type FlushEncoder struct {
 	nbuffered int
 }
 
+// Buffered 表示仍有回复等待本批 Flush。
+func (p *FlushEncoder) Buffered() bool { return p.nbuffered != 0 }
+
 func (p *FlushEncoder) NeedFlush() bool {
 	if p.nbuffered != 0 {
 		if p.MaxBuffered < p.nbuffered {

@@ -33,6 +33,10 @@ Codis 的目标是让业务像用单机 Redis 一样使用可扩缩容的 Redis 
 | db 绑定 | ACL 用户可绑定固定 db，认证后 proxy 强制该 session 路由到绑定 db，优先级高于 `SELECT` | 只是 proxy 路由属性，不渲染进 `ACL SETUSER`、不放大权限；`default` 用户只能绑一个 db，同一用户无法按密码分流到不同 db |
 | 凭据 | 明文 `new_password` 只作为提交时的短期输入 | 不写 coordinator、stats、API 响应或 FE 视图；backend service 密码与 session 密码仍属运行期凭据，需按配置与进程内存风险管理 |
 
+## 在线诊断
+
+按需开启 [延迟诊断](online_diagnostics_zh.md)。Proxy 从完整命令进入到写回完成取样，Dashboard 按样本合并各阶段与 Group 分位数。保留最近 128 条脱敏慢请求。单次 PING、引擎执行分位数与请求级后端往返具有独立口径，无法从相互独立的 P99 还原单次网络耗时。
+
 ## QPS 限流
 
 | 能力 | 支持 | 明确不支持或限制 |

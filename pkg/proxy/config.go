@@ -105,6 +105,10 @@ proxy_max_clients = 1000
 # Set total accepted requests per second for this proxy process. 0 to disable.
 proxy_qps_limit = 0
 
+# Sample one request in N for a rolling latency breakdown. 0 disables it.
+diagnostics_sample_every = 0
+diagnostics_slow_us = 5000
+
 # Write ordinary single-key commands to the backend and back as raw RESP frames
 # instead of decoding and re-encoding the AST. Falls back automatically for
 # multi-key, locally handled, migrating and hot-key-cache/mirror paths.
@@ -271,6 +275,8 @@ type Config struct {
 
 	ProxyDataCenter        string         `toml:"proxy_datacenter" json:"proxy_datacenter"`
 	ProxyMaxClients        int            `toml:"proxy_max_clients" json:"proxy_max_clients"`
+	DiagnosticsSampleEvery int            `toml:"diagnostics_sample_every" json:"diagnostics_sample_every"`
+	DiagnosticsSlowUS      int64          `toml:"diagnostics_slow_us" json:"diagnostics_slow_us"`
 	ProxyQPSLimit          int64          `toml:"proxy_qps_limit" json:"proxy_qps_limit"`
 	ProxyRawPassthrough    bool           `toml:"proxy_raw_passthrough" json:"proxy_raw_passthrough"`
 	ProxyMultiKeyAggregate bool           `toml:"proxy_multikey_aggregate" json:"proxy_multikey_aggregate"`
@@ -507,6 +513,9 @@ func (c *Config) Validate() error {
 	}
 	if c.ProxyMaxClients < 0 {
 		return errors.New("invalid proxy_max_clients")
+	}
+	if c.DiagnosticsSampleEvery < 0 || c.DiagnosticsSampleEvery > 1000000 || c.DiagnosticsSlowUS < 0 || c.DiagnosticsSlowUS > 60000000 || (c.DiagnosticsSampleEvery > 0 && c.DiagnosticsSlowUS == 0) {
+		return errors.New("invalid diagnostics_sample_every or diagnostics_slow_us")
 	}
 	if c.ProxyQPSLimit < 0 {
 		return errors.New("invalid proxy_qps_limit")

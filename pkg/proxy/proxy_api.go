@@ -57,6 +57,8 @@ func newApiServer(p *Proxy) http.Handler {
 	r.Put("/api/proxy/sentinels/{xauth}/rewatch", api.RewatchSentinels)
 	r.Put("/api/proxy/acl/{xauth}", api.SetACL)
 	r.Put("/api/proxy/qps-limit/{xauth}", api.SetQPSLimit)
+	r.Get("/api/proxy/latency/{xauth}", api.Latency)
+	r.Put("/api/proxy/latency/{xauth}", api.Latency)
 	r.Put("/api/proxy/hot-key-cache/invalidate/{xauth}", api.HotKeyCacheInvalidate)
 
 	return httpx.Chain(r,
@@ -265,6 +267,26 @@ func (s *apiServer) SetACL(w http.ResponseWriter, req *http.Request) {
 	s.writeJSON(w, "OK")
 }
 
+func (s *apiServer) Latency(w http.ResponseWriter, req *http.Request) {
+	if err := s.verifyXAuth(req); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	if req.Method == http.MethodPut {
+		var policy LatencyPolicy
+		if err := httpx.DecodeConfigJSON(req.Body, &policy, "sample_every", "slow_us", "seconds"); err != nil {
+			s.writeError(w, err)
+			return
+		}
+		if err := policy.Validate(); err != nil {
+			s.writeError(w, err)
+			return
+		}
+		s.proxy.router.latency.configure(policy, time.Now())
+	}
+	s.writeJSON(w, s.proxy.router.latency.snapshot(time.Now()))
+}
+
 func (s *apiServer) SetQPSLimit(w http.ResponseWriter, req *http.Request) {
 	if err := s.verifyXAuth(req); err != nil {
 		s.writeError(w, err)
@@ -431,6 +453,15 @@ func (c *ApiClient) SetACL(acl *models.ACL) error {
 	}
 	url := c.encodeURL("/api/proxy/acl/%s", c.xauth)
 	return rpc.ApiPutJsonWithTimeout(url, acl, nil, c.timeout)
+}
+
+func (c *ApiClient) Latency(policy *LatencyPolicy) (*LatencySnapshot, error) {
+	path := c.encodeURL("/api/proxy/latency/%s", c.xauth)
+	v := new(LatencySnapshot)
+	if policy != nil {
+		return v, rpc.ApiPutJsonWithTimeout(path, policy, v, c.timeout)
+	}
+	return v, rpc.ApiGetJsonWithTimeout(path, v, c.timeout)
 }
 
 func (c *ApiClient) SetQPSLimit(revision, limit int64) error {

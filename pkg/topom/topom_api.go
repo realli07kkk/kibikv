@@ -79,6 +79,8 @@ func newApiServer(t *Topom) http.Handler {
 	r.Get("/api/topom/acl/{xauth}", api.GetACL)
 	r.Put("/api/topom/acl/{xauth}", api.SetACL)
 	r.Put("/api/topom/acl/sync/{xauth}", api.SyncACL)
+	r.Get("/api/topom/diagnostics/latency/{xauth}", api.Latency)
+	r.Put("/api/topom/diagnostics/latency/{xauth}", api.Latency)
 	r.Get("/api/topom/proxy/qps-limit/{xauth}", api.GetProxyQPSLimit)
 	r.Put("/api/topom/proxy/qps-limit/{xauth}", api.SetProxyQPSLimit)
 	r.Put("/api/topom/hot-key-cache/invalidate/{xauth}", api.HotKeyCacheInvalidate)
@@ -242,6 +244,27 @@ func (s *apiServer) SyncACL(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	view, err := s.topom.SyncACL()
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	s.writeJSON(w, view)
+}
+
+func (s *apiServer) Latency(w http.ResponseWriter, req *http.Request) {
+	if err := s.verifyXAuth(req); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	var policy *proxy.LatencyPolicy
+	if req.Method == http.MethodPut {
+		policy = new(proxy.LatencyPolicy)
+		if err := httpx.DecodeConfigJSON(req.Body, policy, "sample_every", "slow_us", "seconds"); err != nil {
+			s.writeError(w, err)
+			return
+		}
+	}
+	view, err := s.topom.Latency(policy)
 	if err != nil {
 		s.writeError(w, err)
 		return

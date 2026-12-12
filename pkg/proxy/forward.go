@@ -48,6 +48,9 @@ func (d *forwardSync) GetId() int {
 }
 
 func (d *forwardSync) forward(s *Slot, st *slotState, r *Request, hkey []byte) (bool, error) {
+	if r.latency != nil {
+		r.latency.slot = s.id
+	}
 	bc, err := d.process(s, st, r, hkey)
 	if err != nil {
 		return false, err
@@ -85,6 +88,9 @@ func (d *forwardSemiAsync) GetId() int {
 }
 
 func (d *forwardSemiAsync) forward(s *Slot, st *slotState, r *Request, hkey []byte) (bool, error) {
+	if r.latency != nil {
+		r.latency.slot = s.id
+	}
 	var loop int
 	for {
 		bc, retry, err := d.process(s, st, r, hkey)
@@ -125,7 +131,7 @@ func (d *forwardSemiAsync) process(s *Slot, st *slotState, r *Request, hkey []by
 		return nil, false, ErrSlotIsNotReady
 	}
 	if st.migrateBC != nil && hkey != nil {
-		resp, moved, err := d.slotsmgrtExecWrapper(s, st, hkey, r.Database, r.Seed16(), r.Multi, r.ACLIdentity)
+		resp, moved, err := d.slotsmgrtExecWrapperTrace(s, st, hkey, r.Database, r.Seed16(), r.Multi, r.ACLIdentity, r.latency)
 		switch {
 		case err != nil:
 			log.Debugf("slot-%04d migrate from = %s to %s failed: hash key = '%s', error = %s",
@@ -182,6 +188,10 @@ func (d *forwardHelper) slotsmgrt(s *Slot, st *slotState, hkey []byte, database 
 }
 
 func (d *forwardHelper) slotsmgrtExecWrapper(s *Slot, st *slotState, hkey []byte, database int32, seed uint, multi []*redis.Resp, identity *SessionACLIdentity) (_ *redis.Resp, moved bool, _ error) {
+	return d.slotsmgrtExecWrapperTrace(s, st, hkey, database, seed, multi, identity, nil)
+}
+
+func (d *forwardHelper) slotsmgrtExecWrapperTrace(s *Slot, st *slotState, hkey []byte, database int32, seed uint, multi []*redis.Resp, identity *SessionACLIdentity, p *latencyProbe) (_ *redis.Resp, moved bool, _ error) {
 	if identity != nil {
 		resp, err := aclDryRunOnBackend(st.migrateBC, database, seed, identity.Username, multi)
 		if err != nil || resp != nil {
@@ -189,6 +199,7 @@ func (d *forwardHelper) slotsmgrtExecWrapper(s *Slot, st *slotState, hkey []byte
 		}
 	}
 	m := newRequest()
+	m.latency = p.child()
 	m.Multi = make([]*redis.Resp, 0, 2+len(multi))
 	m.Multi = append(m.Multi,
 		redis.NewBulkBytes(cmdSlotsMgrtExecWrapper),

@@ -140,6 +140,7 @@ func (be *reactorBackend) idle() bool {
 // push queues one request. The caller has already armed the request's routing
 // snapshot account and its batch reference.
 func (be *reactorBackend) push(r *Request, c *reactorClient, slot int) {
+	r.latency.enqueue()
 	be.pending = append(be.pending, backendPending{req: r, client: c, slot: slot})
 	if be.head > 1024 && be.head*2 >= len(be.pending) {
 		n := copy(be.pending, be.pending[be.head:])
@@ -370,6 +371,7 @@ func (rt *reactor) flushBackend(be *reactorBackend) bool {
 		for be.sent < be.outstanding() && encoded < reactorBackendWriteBatch {
 			p := &be.pending[be.head+be.sent]
 			r := p.req
+			r.latency.send()
 			if rb := r.RawReq.Load(); rb != nil {
 				be.enc.EncodeRaw(rb.Bytes())
 			} else {

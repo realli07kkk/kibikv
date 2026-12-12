@@ -60,6 +60,7 @@ type Topom struct {
 		version   uint64
 	}
 	broadcast  broadcastQueue
+	latencyMu  sync.Mutex
 	qpsWriteMu sync.Mutex
 	aclWriteMu sync.Mutex
 	qpsProbe   struct {

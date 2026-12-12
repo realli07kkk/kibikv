@@ -46,6 +46,7 @@ type Request struct {
 	seed uint32
 	done uint32
 
+	latency             *latencyProbe
 	ACLIdentity         *SessionACLIdentity
 	SkipRedisErrorStats bool
 
@@ -219,6 +220,7 @@ func (r *Request) MakeSubRequest(n int) []Request {
 		x.Database = r.Database
 		x.UnixNano = r.UnixNano
 		x.SessionID = r.SessionID
+		x.latency = r.latency.child()
 		// Keep each subrequest idempotent while spreading children over
 		// backend connections, as the old per-address seeds did.
 		x.seed = r.seed + uint32(i)

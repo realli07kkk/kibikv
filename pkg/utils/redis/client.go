@@ -288,6 +288,15 @@ func (c *Client) Shutdown() error {
 	return nil
 }
 
+// InfoSection 只请求指定的统计分区，避免诊断接口反复获取 INFO ALL。
+func (c *Client) InfoSection(section string) (map[string]string, error) {
+	reply, err := c.Do("INFO", section)
+	if err != nil {
+		return nil, errors.Trace(err)
+	}
+	return parseInfoReply(reply)
+}
+
 func (c *Client) Info() (map[string]string, error) {
 	reply, err := c.Do("INFO")
 	if err != nil {

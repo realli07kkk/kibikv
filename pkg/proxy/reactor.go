@@ -750,6 +750,7 @@ func (rt *reactor) closeClient(c *reactorClient, err error) {
 		return
 	}
 	c.closed = true
+	c.latency.flush(0, true)
 	if err != nil {
 		log.Infof("session [%p] closed: %s, error: %s", c.session, c.session, err)
 	} else {
@@ -783,6 +784,9 @@ func (rt *reactor) closeClient(c *reactorClient, err error) {
 	for i := 0; i < c.count; i++ {
 		s := &c.slots[(c.head+i)&mask]
 		if r := s.req; r != nil {
+			if r.latency != nil {
+				r.latency.trace.run.dropped.Add(1)
+			}
 			if s.state == slotReady {
 				sess.incrOpFails(r, nil)
 				releaseRequest(r)
@@ -936,6 +940,7 @@ type pendingSlot struct {
 }
 
 type reactorClient struct {
+	latency    latencyPending
 	rt         *reactor
 	session    *Session
 	conn       *reactorConn

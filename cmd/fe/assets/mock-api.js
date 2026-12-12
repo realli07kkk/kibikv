@@ -766,6 +766,27 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         return aclView(state);
     }
 
+    function mockLatency(state) {
+        const now = Math.floor(Date.now() / 1000);
+        const p = state.latency || {sample_every: 100, slow_us: 5000, seconds: 300, start: now - 60};
+        const on = p.sample_every > 0;
+        const active = on && (p.start + p.seconds > now);
+        const dist = us => ({samples: 2371, p50_us: Math.round(us / 4), p95_us: Math.round(us * 0.7), p99_us: us, p999_us: us * 2, max_us: us * 4});
+        const stages = {total: dist(1820), route: dist(37), queue: dist(186), roundtrip: dist(1460), ordered_wait: dist(239), write: dist(118)};
+        const address = '127.0.0.1:19000';
+        const backend = '127.0.0.1:6379';
+        return {
+            at: now, responded: 1, active: active ? 1 : 0, comparable: true, stages: on ? stages : {},
+            outcomes: on ? {ok: 2350, local_ok: 21} : {}, commands: on ? {GET: dist(1643), SET: dist(2451)} : {},
+            groups: on ? {'Group 1': stages.total} : {}, backends: on ? {[backend]: stages.total} : {},
+            proxies: [{...p, address, expires_at: on ? p.start + p.seconds : 0, summary: on ? stages.total : {samples: 0},
+                status: active ? 'active' : on ? 'expired' : 'off', dropped: 0, window_start: on ? p.start : 0, window_end: on ? now : 0}],
+            engines: [{address: backend, group: 1, role: 'primary', status: 'ok', ping_us: 225, execution: {GET: 'p50=1.01,p99=5.28,p99.9=10.1'}}],
+            slow: on && p.slow_us <= 5320 ? [{at_ms: now * 1000, command: 'GET', group: 1, proxy: address, backend, outcome: 'ok', branches: 1,
+                db: 0, slot: 327, route_us: 35, queue_us: 171, roundtrip_us: 4800, ordered_wait_us: 125, write_us: 189, total_us: 5320}] : []
+        };
+    }
+
     function saveQPSLimit(state, data) {
         if (!data) {
             fail(800, 'missing proxy QPS limit request');
@@ -1915,6 +1936,11 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             ['GET', '/api/topom/acl/{xauth}', function () { return aclView(state); }],
             ['PUT', '/api/topom/acl/{xauth}', function (p, body) { return replaceACL(state, body); }],
             ['PUT', '/api/topom/acl/sync/{xauth}', function () { state.acl.sync_status = 'ready'; return aclView(state); }],
+            ['GET', '/api/topom/diagnostics/latency/{xauth}', function () { return mockLatency(state); }],
+            ['PUT', '/api/topom/diagnostics/latency/{xauth}', function (p, body) {
+                state.latency = Object.assign({start: Math.floor(Date.now() / 1000)}, body);
+                return mockLatency(state);
+            }],
             ['GET', '/api/topom/proxy/qps-limit/{xauth}', function () { return state.qps; }],
             ['PUT', '/api/topom/proxy/qps-limit/{xauth}', function (p, body) { return saveQPSLimit(state, body); }],
 

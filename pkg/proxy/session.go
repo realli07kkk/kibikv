@@ -316,6 +316,9 @@ func (s *Session) loopReader(tasks *RequestChan, d *Router) (err error) {
 		r.seed = s.nextSeed()
 		r.Database = s.getDatabase()
 		r.UnixNano = now
+		if d != nil {
+			r.latency = d.latency.sample()
+		}
 
 		var err error
 		if rawEnabled {
@@ -430,6 +433,7 @@ func (s *Session) loopWriter(tasks *RequestChan, d *Router) (err error) {
 	p.MaxInterval = time.Millisecond
 	p.MaxBuffered = maxPipelineLen / 2
 
+	var pending latencyPending
 	buf := make([]*Request, sessionWriteBatchSize)
 	for {
 		n := tasks.PopBatch(buf)
@@ -439,7 +443,14 @@ func (s *Session) loopWriter(tasks *RequestChan, d *Router) (err error) {
 		for i := 0; i < n; i++ {
 			r := buf[i]
 			buf[i] = nil
-			if e := s.writeResponse(r, d, p, tasks, i == n-1, breakOnFailure); e != nil {
+			e := s.writeResponse(r, d, p, tasks, i == n-1, breakOnFailure)
+			if r.latency != nil || len(pending.traces) > 0 {
+				pending.push(r.latency, 0)
+				if e != nil || !p.Buffered() {
+					pending.flush(0, e != nil)
+				}
+			}
+			if e != nil {
 				// The rest of this batch was already popped from the queue, so
 				// the deferred PopFrontAllVoid drain cannot see it. Release
 				// what they still own and account for them exactly as the
@@ -476,6 +487,9 @@ func (s *Session) localReplyWritten(size int) {
 // reply (if it already arrived) is released, and a later reply releases itself
 // when it sees abandoned. The Request itself is left to the garbage collector.
 func (s *Session) abandonRequest(r *Request) {
+	if r.latency != nil {
+		r.latency.trace.run.dropped.Add(1)
+	}
 	s.incrOpFails(r, nil)
 	s.releaseAbandoned(r)
 }
@@ -509,6 +523,7 @@ func (s *Session) writeResponse(r *Request, d *Router, p *redis.FlushEncoder, ta
 			return s.incrOpFails(r, err)
 		}
 	}
+	r.latency.ready(r, resp.Type)
 	// 主端结果已完成合并。镜像提交不依赖客户端 socket 可写或本批次 flush。
 	if d != nil {
 		d.mirrorResponded(r, resp)
@@ -547,6 +562,7 @@ func (s *Session) writeResponse(r *Request, d *Router, p *redis.FlushEncoder, ta
 func (s *Session) writeRawResponse(r *Request, p *redis.FlushEncoder, tasks *RequestChan, isLast, breakOnFailure bool) error {
 	r.Batch.Wait()
 	if err := r.Err; err != nil {
+		r.latency.ready(r, redis.TypeError)
 		resp := redis.NewErrorf("ERR handle response, %s", err)
 		if breakOnFailure {
 			s.Conn.Encode(resp, true)
@@ -570,6 +586,7 @@ func (s *Session) writeRawResponse(r *Request, p *redis.FlushEncoder, tasks *Req
 	if rb == nil {
 		return s.incrOpFails(r, ErrRespIsRequired)
 	}
+	r.latency.ready(r, rb.Type)
 	fflush := isLast && tasks.IsEmpty()
 	if !rb.Canonical {
 		if s.replyDecoder == nil {

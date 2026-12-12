@@ -3457,3 +3457,23 @@ textarea.form-control {
 @media (max-width: 900px) {
     .resource-summary { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* 诊断视图的数值保持等宽，窄屏仅在表格内横向滚动。 */
+.diag-stack { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.diag-stack .card-header { flex-wrap: wrap; }
+.diag-stack .card-header p { color: var(--text-tertiary); font-size: 12px; margin: 4px 0 0; }
+.diag-stack .diag-filter { width: auto; max-width: 100%; }
+.diag-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.diag-controls .form-label { flex: 1 1 136px; margin: 0; }
+.diag-controls .form-control { margin-top: 5px; }
+.diag-scroll { max-height: 390px; overflow: auto; margin-top: 12px; }
+.diag-table { border-collapse: separate; border-spacing: 0; width: 100%; font: 12px/1.55 Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.diag-table :is(td, th) { white-space: nowrap; padding: 9px 12px; text-align: right; border-bottom: 1px solid var(--border); }
+.diag-table th { position: sticky; top: 0; z-index: 1; background: var(--surface-subtle); color: var(--text-secondary); }
+.diag-table :is(td, th):first-child { text-align: left; }
+.diag-table tr:hover { background: var(--surface-hover); }
+.diag-p99 { position: relative; width: 24%; min-width: 104px; color: var(--success-text); }
+.diag-p99 span { position: absolute; inset: 5px auto 5px 0; background: var(--success-soft); border-left: 2px solid var(--success); }
+.diag-p99 b { position: relative; }
+.diag-outcomes { display: flex; flex-wrap: wrap; gap: 15px; font-size: 12px; margin-top: 16px; color: var(--text-secondary); }
+.diag-outcomes b { color: var(--text-primary); }

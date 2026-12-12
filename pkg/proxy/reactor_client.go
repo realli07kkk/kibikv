@@ -120,6 +120,9 @@ func (rt *reactor) dispatchCommand(c *reactorClient, sess *Session, d *Router, c
 	r.seed = sess.nextSeed()
 	r.Database = sess.getDatabase()
 	r.UnixNano = now
+	if d != nil {
+		r.latency = d.latency.sample()
+	}
 	r.SessionID = sess.Id
 
 	// The raw path is decided exactly like Session.rawFrameInfo decides it, so
@@ -305,6 +308,9 @@ func (rt *reactor) reactorForward(c *reactorClient, r *Request, idx int, hkey []
 	r.SlotStripe = stripe
 	r.Batch.Add(1)
 	r.mirrorRouted = true
+	if r.latency != nil {
+		r.latency.slot = slot.id
+	}
 	be.push(r, c, idx)
 	return true, nil
 }
@@ -382,6 +388,10 @@ func (rt *reactor) flushReady(c *reactorClient) {
 		c.head++
 		c.count--
 		if r != nil {
+			if r.latency != nil {
+				r.latency.ready(r, typ)
+				c.latency.push(r.latency, c.pendingOutput())
+			}
 			// 此处按 session 回复顺序处理，各 socket 的实际写出时机可以不同。
 			if rt.router != nil {
 				rt.router.mirrorResponded(r, resp)
@@ -464,6 +474,7 @@ func (rt *reactor) flushClient(c *reactorClient) bool {
 		n, err := c.conn.Write(c.out[c.outOff:])
 		if n > 0 {
 			c.outOff += n
+			c.latency.flush(n, false)
 			progressed = true
 			c.blockedSince = time.Time{}
 		}

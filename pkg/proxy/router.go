@@ -53,6 +53,7 @@ type Router struct {
 
 	hotKeyCacheBroadcast *hotKeyCacheBroadcastReporter
 	clusterNodes         *clusterNodesProvider
+	latency              latencyRecorder
 	qpsLimiter           *QPSLimiter
 	mirror               *mirrorSink
 	acl                  struct {
@@ -75,6 +76,9 @@ func NewRouter(config *Config) *Router {
 	s.hotKeyCacheBroadcast = newHotKeyCacheBroadcastReporter(config, s.hotKeyCache)
 	s.clusterNodes = newClusterNodesProvider(config, nil, nil)
 	s.qpsLimiter = newQPSLimiter(config.ProxyQPSLimit)
+	if config.DiagnosticsSampleEvery > 0 {
+		s.latency.configure(LatencyPolicy{SampleEvery: config.DiagnosticsSampleEvery, SlowUS: config.DiagnosticsSlowUS}, time.Now())
+	}
 	// The mirror sink is constructed without dialing; Router.Start brings the
 	// db-0 connection up so unit tests and unmanaged proxies never connect.
 	s.mirror = newMirrorSink(config)

@@ -178,6 +178,7 @@ dashboard.factory('Router', ['$window', '$rootScope', '$timeout', function ($win
         slots: true,
         sentinels: true,
         security: true,
+        diagnostics: true,
         analysis: true,
         recovery: true,
         migration: true,

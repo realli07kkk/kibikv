@@ -300,6 +300,7 @@ func (bc *BackendConn) IsConnected() bool {
 }
 
 func (bc *BackendConn) PushBack(r *Request) {
+	r.latency.enqueue()
 	if r.Batch != nil {
 		r.Batch.Add(1)
 	}
@@ -617,6 +618,7 @@ func (bc *BackendConn) setResponse(r *Request, resp *redis.Resp, err error) erro
 	// flush failure).
 	r.releaseRawReq()
 	r.Resp, r.Err = resp, err
+	r.latency.reply(bc.addr, err)
 	r.markDone()
 	if stripe := r.SlotStripe; stripe != nil {
 		// Release the slot routing snapshot this request held while it was
@@ -641,6 +643,7 @@ func (bc *BackendConn) setRawResponse(r *Request, raw *redis.RawBuffer, err erro
 	}
 	r.releaseRawReq()
 	r.Err = err
+	r.latency.reply(bc.addr, err)
 	r.markDone()
 	if raw != nil && r.abandoned.Load() {
 		if rb := r.RawResp.Swap(nil); rb != nil {
@@ -818,6 +821,7 @@ func (bc *BackendConn) loopWriter(round int) (err error) {
 		encoded = encoded[:0]
 		for i := 0; i < n; i++ {
 			r := batch[i]
+			r.latency.send()
 			batch[i] = nil
 			if r.IsReadOnly() && r.IsBroken() {
 				bc.setResponse(r, nil, ErrRequestIsBroken)

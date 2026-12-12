@@ -145,6 +145,7 @@ func (p *Proxy) startMetricsInfluxdb() {
 			"runtime_num_cgo_call":     stats.Runtime.NumCgoCall,
 			"runtime_num_mem_offheap":  stats.Runtime.MemOffheap,
 		}
+		appendLatencyMetrics(fields, stats.Ops.Latency)
 		for key, value := range mirrorMetricFields(stats) {
 			fields[key] = value
 		}
@@ -204,6 +205,7 @@ func (p *Proxy) startMetricsStatsd() {
 			"runtime_num_cgo_call":     stats.Runtime.NumCgoCall,
 			"runtime_num_mem_offheap":  stats.Runtime.MemOffheap,
 		}
+		appendLatencyMetrics(fields, stats.Ops.Latency)
 		for key, value := range mirrorMetricFields(stats) {
 			fields[key] = value
 		}
@@ -215,4 +217,15 @@ func (p *Proxy) startMetricsStatsd() {
 		_ = c.Flush()
 		return nil
 	}, c.Close)
+}
+
+func appendLatencyMetrics(fields map[string]any, q *LatencyPercentiles) {
+	if q != nil {
+		fields["latency_samples"] = int64(q.Samples)
+		fields["latency_p50_us"] = q.P50
+		fields["latency_p95_us"] = q.P95
+		fields["latency_p99_us"] = q.P99
+		fields["latency_p999_us"] = q.P999
+		fields["latency_max_us"] = q.Max
+	}
 }
