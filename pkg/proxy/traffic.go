@@ -446,12 +446,11 @@ func (p *trafficProbe) finish(r *Request, typ redis.RespType, resp *redis.Resp, 
 				if p.cacheHit(i) {
 					count.Hits = 1
 				}
-				if item != nil && item.IsBulkBytes() {
-					if item.Value == nil {
-						count.NilReads = 1
-					} else {
-						count.StringReads = 1
-					}
+				// RESP3 的 Null 与 RESP2 的 nil bulk 都是空读，零长度 bulk 仍是字符串。
+				if item != nil && (item.Type == redis.TypeNull || item.IsBulkBytes() && item.Value == nil) {
+					count.NilReads = 1
+				} else if item != nil && item.IsBulkBytes() {
+					count.StringReads = 1
 				} else if typ == redis.TypeBulkBytes && frame != nil {
 					if len(frame) == 5 && string(frame) == "$-1\r\n" {
 						count.NilReads = 1

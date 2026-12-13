@@ -102,6 +102,36 @@ func TestTrafficRawLifetimeAndDB(t *testing.T) {
 	}
 }
 
+func TestTrafficRESP3NullReads(t *testing.T) {
+	d := NewRouter(newProxyConfig())
+	defer d.Close()
+	captureTraffic(d, 1)
+	for _, tc := range []struct {
+		args []string
+		wire string
+	}{
+		{[]string{"GET", "missing"}, "_\r\n"},
+		{[]string{"MGET", "missing", "empty", "text"}, "*3\r\n_\r\n$0\r\n\r\n$1\r\nx\r\n"},
+		{[]string{"GET", "error"}, "-ERR read failed\r\n"},
+	} {
+		r := &Request{OpStr: tc.args[0], Multi: redisMultiBulk(tc.args...), resp3: true}
+		d.startTraffic(r)
+		budget := 4096
+		resp, err := redis.NewDecoder(strings.NewReader(tc.wire)).DecodeRESP3(&budget)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.traffic.finish(r, resp.Type, resp, []byte(tc.wire))
+	}
+	v := d.trafficSnapshot(time.Now(), 60)
+	if v.Totals.Requests != 3 || v.Totals.Reads != 5 || v.Totals.NilReads != 2 || v.Totals.StringReads != 2 || v.Totals.Errors != 1 {
+		t.Fatalf("RESP3 空值、空字符串和错误应分别计数 %+v", v.Totals)
+	}
+	if len(v.Keys) != 4 || v.Keys[0].NilReads != 2 || v.Keys[0].Output != 6 {
+		t.Fatal(v.Keys)
+	}
+}
+
 func TestTrafficRankLargeRepliesRotation(t *testing.T) {
 	d := NewRouter(newProxyConfig())
 	defer d.Close()
