@@ -61,7 +61,7 @@ func (rt *reactor) processClientInput(c *reactorClient) {
 	d := rt.router
 	dispatched := 0
 	// 慢路径完成后也会直接处理已缓存的命令，不能只依赖 EPOLLIN 暂停。
-	for !c.closed && !c.closing && !c.slowInFlight && !c.writePaused && c.rateTimer == nil {
+	for !c.closed && !c.closing && !c.slowInFlight && c.queuedSlow == nil && !c.writePaused && c.rateTimer == nil {
 		if c.count >= c.ringMax {
 			break
 		}
@@ -417,6 +417,10 @@ func (rt *reactor) flushReady(c *reactorClient) {
 			}
 		}
 	}
+	if job := c.queuedSlow; job != nil && job.idx == c.head && !rt.stopping.Load() {
+		c.queuedSlow = nil
+		rt.submitSlow(job)
+	}
 	rt.markClientDirty(c)
 	rt.updateInterest(c)
 }
@@ -454,7 +458,7 @@ func (rt *reactor) updateInterest(c *reactorClient) {
 	} else if c.ringPaused && c.count <= c.ringMax/2 {
 		c.ringPaused = false
 	}
-	wantRead := c.rateTimer == nil && !c.slowInFlight && !c.closing && !c.writePaused && !c.ringPaused
+	wantRead := c.rateTimer == nil && !c.slowInFlight && c.queuedSlow == nil && !c.closing && !c.writePaused && !c.ringPaused
 	wantWrite := c.pendingOutput() > 0
 	if wantRead == c.interest.read && wantWrite == c.interest.write {
 		return
@@ -529,6 +533,19 @@ func (rt *reactor) execSlow(c *reactorClient, r *Request, idx int, opstr string,
 		rt: rt, client: c, idx: idx, req: r, full: full,
 		opstr: opstr, flag: flag, raw: r.rawRequest,
 	}
+	// 快路径与共享池使用不同的后端连接。切换前让旧连接先完成，
+	// 否则后续的 MGET、DEL 等即使按序写回，也可能先于 SET 执行。
+	// 自带前序排空和超时的会话命令仍使用各自的等待预算。
+	if idx != c.head && opstr != "HELLO" && !transactionControl(opstr) && !subscriptionControl(opstr) && !mayWait(opstr, r.Multi) {
+		c.queuedSlow = job
+		rt.updateInterest(c)
+		return
+	}
+	rt.submitSlow(job)
+}
+
+func (rt *reactor) submitSlow(job *slowJob) {
+	c, r, idx, opstr, flag := job.client, job.req, job.idx, job.opstr, job.flag
 	c.slowInFlight = true
 	rt.updateInterest(c)
 	// submit is bounded and non-blocking: it must never park the event-loop

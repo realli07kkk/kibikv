@@ -230,6 +230,125 @@ func newReactorTestRouter(tb testing.TB, backendAddr string, mutate func(*Config
 	})
 }
 
+func TestReactorPipelineAcrossBackendPools(t *testing.T) {
+	for _, cmd := range [][]string{{"MGET", "k"}, {"DEL", "k"}, {"DBSIZE"}, {"SUNION", "k", "other"}} {
+		t.Run(cmd[0], func(t *testing.T) {
+			be := newReactorGateServer(t)
+			writing, written, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			unlock := sync.OnceFunc(func() { close(release) })
+			defer unlock()
+			be.set(func(args []string) *redis.Resp {
+				if args[0] == "SET" {
+					close(writing)
+					<-release
+					close(written)
+					return RespOK
+				}
+				n := "0"
+				select {
+				case <-written:
+					n = "1"
+				default:
+				}
+				switch args[0] {
+				case "MGET":
+					return arrayReply(bulkReply(n))
+				case "DEL":
+					return redis.NewInt([]byte(n))
+				case "SLOTSINFO":
+					return arrayReply(slotSize("0", n))
+				case "SSCAN":
+					return setPage("0")
+				}
+				return RespOK
+			}, nil)
+			d := newReactorTestRouter(t, be.Addr(), func(c *Config) {
+				c.ProxyRawPassthrough = true
+				c.GlobalDBSizeEnabled = true
+				c.CrossSlotSetsEnabled = true
+				c.CrossSlotTimeout.Set(20 * time.Millisecond)
+			})
+			engine, addr := startReactorEngine(t, d, reactorOptions{slowWorkers: 1})
+			rt := reactorOf(t, engine)
+			c := dialReactorTest(t, addr)
+			c.sendRaw(append(rawRespCommand("SET", "k", "1"), rawRespCommand(cmd...)...))
+			select {
+			case <-writing:
+			case <-time.After(3 * time.Second):
+				t.Fatal("未发出 SET")
+			}
+			waitFor(t, "两条命令在途", 3*time.Second, func() bool {
+				return clientState(t, rt, c.remoteAddr()).pending == 2
+			})
+			// 等待前序写入不能占住唯一的普通慢路径 worker。
+			other := dialReactorTest(t, addr)
+			_ = other.c.SetReadDeadline(time.Now().Add(time.Second))
+			other.send("SELECT", "0")
+			if v := other.replyValue(); v != "OK" {
+				t.Fatal(v)
+			}
+			if cmd[0] == "SUNION" {
+				time.Sleep(50 * time.Millisecond)
+			}
+			unlock()
+			if v := c.replyValue(); v != "OK" {
+				t.Fatal(v)
+			}
+			v := c.reply()
+			if cmd[0] == "SUNION" {
+				streamRespErrorContains(t, v, "TRYAGAIN")
+				for _, args := range be.commands() {
+					if args[0] == "SSCAN" {
+						t.Fatal("排队时间未计入跨槽超时", args)
+					}
+				}
+				return
+			}
+			if cmd[0] == "MGET" && len(v.Array) == 1 {
+				v = v.Array[0]
+			}
+			if string(v.Value) != "1" {
+				t.Fatal("跨后端连接池执行时超越了前序写入", v, be.commands())
+			}
+		})
+	}
+}
+
+func TestReactorCloseBeforeSlowDispatch(t *testing.T) {
+	be := newReactorGateServer(t)
+	release := make(chan struct{})
+	unlock := sync.OnceFunc(func() { close(release) })
+	defer unlock()
+	be.set(func(a []string) *redis.Resp { return RespOK }, func(a []string) <-chan struct{} {
+		if a[0] == "SET" {
+			return release
+		}
+		return nil
+	})
+	d := newReactorTestRouter(t, be.Addr(), nil)
+	engine, addr := startReactorEngine(t, d, reactorOptions{})
+	rt := reactorOf(t, engine)
+	c := dialReactorTest(t, addr)
+	c.sendRaw(append(rawRespCommand("SET", "k", "1"), rawRespCommand("DEL", "k")...))
+	waitFor(t, "慢命令等待排空", 3*time.Second, func() bool {
+		return clientState(t, rt, c.remoteAddr()).pending == 2
+	})
+	inspect(t, rt, func() {
+		for _, client := range rt.clients {
+			rt.closeClient(client, errSessionClosed)
+		}
+	})
+	unlock()
+	waitFor(t, "在途计数归零", 3*time.Second, func() bool {
+		return d.slots[Hash([]byte("k"))%MaxSlotNum].inflightTotal() == 0 && clientCount(t, rt) == 0
+	})
+	for _, args := range be.commands() {
+		if args[0] == "DEL" {
+			t.Fatal("关闭后送出了尚未开始的删除命令")
+		}
+	}
+}
+
 // fillReactorSlot points the slot owning key at addr.
 func fillReactorSlot(tb testing.TB, router *Router, addr string, key string) {
 	tb.Helper()

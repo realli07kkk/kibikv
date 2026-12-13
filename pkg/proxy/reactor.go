@@ -754,6 +754,14 @@ func (rt *reactor) closeClient(c *reactorClient, err error) {
 		c.session.feed.close()
 	}
 	c.session.releaseDedicated()
+	if job := c.queuedSlow; job != nil {
+		// 尚未交给 worker，后台也不会返回这个请求。直接回收其帧及预留位置。
+		c.queuedSlow = nil
+		c.slots[job.idx&c.ringMask()] = pendingSlot{}
+		job.req.OpStr = job.opstr
+		c.session.abandonRequest(job.req)
+		releaseRequest(job.req)
+	}
 	if c.slowInFlight {
 		// A slow-path worker owns this session right now; tearing it down here
 		// would race with it. Stop reading and finish once it completes.
@@ -992,6 +1000,7 @@ type reactorClient struct {
 
 	ringPaused   bool
 	writePaused  bool
+	queuedSlow   *slowJob // 等待该客户端前序快路径请求完成，仍由事件循环持有。
 	slowInFlight bool
 	waiting      bool // 从提交阻塞操作到事件循环处理完成消息，暂停会话空闲检查。
 	closing      bool

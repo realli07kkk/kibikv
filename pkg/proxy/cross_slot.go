@@ -54,7 +54,15 @@ func (s *Session) crossSlot(r *Request, d *Router, keys []*redis.Resp) *redis.Re
 		return redis.NewErrorf("BUSY cross-slot concurrency limit reached")
 	}
 	defer d.crossActive.Add(-1)
-	x := crossQuery{d: d, r: r, deadline: time.Now().Add(c.CrossSlotTimeout.Duration()), remaining: c.CrossSlotMaxBytes.AsInt()}
+	timeout := c.CrossSlotTimeout.Duration()
+	if c.ProxyEngine == EngineReactor && r.UnixNano > 0 {
+		// Reactor 可能在提交慢路径之前已经等待过前序命令，不能重新分配完整预算。
+		timeout -= time.Duration(max(0, redis.NowUnixNano()-r.UnixNano))
+		if timeout <= 0 {
+			return redis.NewErrorf("TRYAGAIN earlier commands still pending")
+		}
+	}
+	x := crossQuery{d: d, r: r, deadline: time.Now().Add(timeout), remaining: c.CrossSlotMaxBytes.AsInt()}
 	// 独享连接不沿用共享池的命令队列。先等同一会话的前序写完成，
 	// 等待计入总超时，并且此时尚未持有槽或建立连接。
 	if !s.waitForPrevious(x.deadline) {
