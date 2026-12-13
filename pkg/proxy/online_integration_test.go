@@ -10,7 +10,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
-	"net/url"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -110,8 +112,8 @@ func a5StartServer(t *testing.T) *a5Server {
 		clusterToken: "kibikv-a5-test-" + clientPort,
 		logs:         &a5LogBuffer{},
 	}
-	srv.start(t)
 	t.Cleanup(srv.stop)
+	srv.start(t)
 	return srv
 }
 
@@ -161,19 +163,41 @@ func (s *a5Server) restart(t *testing.T) {
 
 func (s *a5Server) waitReady(t *testing.T) {
 	t.Helper()
-	u, err := url.Parse(s.endpoint)
-	if err != nil {
-		t.Fatalf("parse endpoint: %v", err)
-	}
+	// 与 etcdonline 集成测试一致，等选主和 RPC 就绪后再执行连接预检。
+	client := &http.Client{Timeout: time.Second}
+	defer client.CloseIdleConnections()
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
-		if conn, err := net.DialTimeout("tcp", u.Host, time.Second); err == nil {
-			_ = conn.Close()
-			return
+		resp, err := client.Get(s.endpoint + "/readyz")
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return
+			}
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
 	t.Fatalf("etcd at %s not ready within 15s; log:\n%s", s.endpoint, s.logs.String())
+}
+
+func TestA5WaitReadyChecksEndpointHealth(t *testing.T) {
+	var probes atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/readyz" {
+			t.Errorf("unexpected readiness path %q", r.URL.Path)
+		}
+		if probes.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	s := &a5Server{endpoint: srv.URL, logs: new(a5LogBuffer)}
+	s.waitReady(t)
+	if got := probes.Load(); got != 2 {
+		t.Fatalf("etcd 端口已监听但尚未就绪时不应继续，实际探测 %d 次", got)
+	}
 }
 
 func a5Client(endpoint string) (*etcd.Client, error) {
