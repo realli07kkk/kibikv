@@ -39,6 +39,9 @@ func (m *Manager) execute(ctx context.Context, s *Set, budget int64) {
 			if f != nil {
 				f.Close()
 			}
+			if ctx.Err() != nil {
+				break
+			}
 			if e != nil {
 				file.Error = "corrupt"
 			} else {
@@ -108,6 +111,9 @@ func (m *Manager) syncStore(ctx context.Context, s *Set, verifyOnly bool) error 
 		default:
 			f, e := m.verified(ctx, s.ID, file)
 			if e != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
 				file.Error = "corrupt"
 				err = fmt.Errorf("corrupt")
 			} else {

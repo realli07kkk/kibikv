@@ -372,3 +372,96 @@ func TestBackupProtectPreviousIfLatestDisappears(t *testing.T) {
 		t.Fatal(s, e)
 	}
 }
+
+func TestBackupCanceledVerificationKeepsLastCompleteSet(t *testing.T) {
+	c, h := settingsFixture(t)
+	now := time.Now().Unix()
+	for i := 1; i <= 2; i++ {
+		backupGroupFile(t, c.BackupSourceDirectory, i, backupRDB(t, i, now))
+	}
+	m := managerFixture(t, c, h)
+	s := collectBackup(t, m)
+	if s.State != "done" || s.Verified == 0 {
+		t.Fatal(s.Summary)
+	}
+	// 模拟排队成功后、开始校验文件前收到取消，随后 Dashboard 重启。
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	s.Operation = "verify"
+	m.execute(ctx, s, 0)
+	m.Close()
+	m = managerFixture(t, c, h)
+	m.Tick(now + 3*86400)
+	current, err := m.Detail(s.ID)
+	if err != nil || current.State != "canceled" || current.Collected != 2 {
+		t.Fatal("取消复核后丢失最后一份完整备份", current, err)
+	}
+	for _, file := range current.Files {
+		f, _, err := m.Download(t.Context(), s.ID, file.Group)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+	}
+	next := collectBackup(t, m)
+	m.Tick(now + 4*86400)
+	if v := m.View(now); len(v.Sets) != 1 || v.Sets[0].ID != next.ID {
+		t.Fatal("新备份成功后仍应正常清理", v)
+	}
+}
+
+// 首次检查允许进入校验循环，读文件时取消，避免用大文件和定时器制造竞态。
+type cancelDuringCheck struct {
+	context.Context
+	cancel  context.CancelFunc
+	started bool
+}
+
+func (c *cancelDuringCheck) Err() error {
+	if c.started {
+		c.cancel()
+	}
+	c.started = true
+	return c.Context.Err()
+}
+
+func TestBackupCanceledReadDoesNotMarkCorrupt(t *testing.T) {
+	c, h := settingsFixture(t)
+	now := time.Now().Unix()
+	for i := 1; i <= 2; i++ {
+		backupGroupFile(t, c.BackupSourceDirectory, i, backupRDB(t, i, now))
+	}
+	m := managerFixture(t, c, h)
+	s := collectBackup(t, m)
+	s.Operation = "verify"
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	m.execute(&cancelDuringCheck{Context: ctx, cancel: cancel}, s, 0)
+	if s.State != "canceled" || s.Collected != 2 || s.Files[0].Error != "" {
+		t.Fatal(s.Summary, s.Files)
+	}
+}
+
+func TestBackupProtectEachPendingUpload(t *testing.T) {
+	c, h := settingsFixture(t)
+	now := time.Now().Unix()
+	for i := 1; i <= 2; i++ {
+		backupGroupFile(t, c.BackupSourceDirectory, i, backupRDB(t, i, now))
+	}
+	m := managerFixture(t, c, h)
+	s := collectBackup(t, m)
+	// 第一组已上传但本地副本丢失，第二组仍只有本地副本。两项总数相同。
+	s.S3, s.State, s.Files[0].Uploaded = true, "failed", true
+	if !m.progress(s) {
+		t.Fatal("保存备份集失败")
+	}
+	if err := m.root.Remove(dataFile(s.ID, 1)); err != nil {
+		t.Fatal(err)
+	}
+	m.Tick(now + 3*86400)
+	f, _, err := m.Download(t.Context(), s.ID, 2)
+	if err != nil {
+		t.Fatal("未上传的副本被清理", err)
+	}
+	f.Close()
+}

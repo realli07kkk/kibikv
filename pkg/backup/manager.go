@@ -310,17 +310,29 @@ func (m *Manager) checkFilesLocked() {
 	}
 }
 
+func (s *Set) pendingUpload() bool {
+	if !s.S3 || s.Manifest || s.Bytes == 0 {
+		return false
+	}
+	// 完整集还需上传清单。部分集逐组判断，已上传的组可能恰好缺失本地文件。
+	return s.Collected == s.Groups || slices.ContainsFunc(s.Files, func(f File) bool {
+		return f.SHA256 != "" && f.Error == "" && !f.Uploaded
+	})
+}
+
 // 仅删除本产品目录内有清单的过期副本。保留最近的成功备份以及未成功送达 S3 的文件。
 func (m *Manager) pruneLocked(now int64) {
 	keep := ""
 	for id, s := range m.sets {
-		if s.State == "done" && id > keep {
+		// State 是最近一次操作的结果。取消复核不撤销此前成功的完整归档。
+		complete := s.State == "done" || s.State == "canceled" && s.Verified > 0 && s.Collected == s.Groups && (!s.S3 || s.Manifest)
+		if complete && id > keep {
 			keep = id
 		}
 	}
 	cutoff := now - int64(m.cfg.BackupRetentionDays)*86400
 	for id, s := range m.sets {
-		if id == keep || s.Created >= cutoff || s.State == "review" || s.S3 && s.Bytes > 0 && !s.Manifest && (s.Uploaded < s.Collected || s.Groups == s.Collected) {
+		if id == keep || s.Created >= cutoff || s.State == "review" || s.pendingUpload() {
 			continue
 		}
 		for _, f := range s.Files {
