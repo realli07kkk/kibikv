@@ -228,7 +228,7 @@ func (v *CheckResult) scanShard(ctx context.Context, s *Spec, c *client.Redis, n
 		return e
 	}
 	id := infoValue(c.DoWithStringReply("INFO", "server"), "run_id")
-	if id == "" || id != n.identities[shard] {
+	if id == "" || id != n.identities[shard] || !confirmPrimary(c) {
 		return fmt.Errorf("identity")
 	}
 	dbs := utils.ParseDBs(c.DoWithStringReply("INFO", "keyspace"))
@@ -408,7 +408,7 @@ func Inspect(ctx context.Context, mode string, in CheckInput, emit func(CheckRes
 		v.Updated = time.Now().Unix()
 		return emit(v)
 	}
-	src, dst, e := preflight(ctx, s)
+	src, dst, e := preflight(ctx, s, mode == "verify")
 	if e != nil {
 		return finish("failed", "preflight")
 	}
@@ -465,7 +465,7 @@ func Inspect(ctx context.Context, mode string, in CheckInput, emit func(CheckRes
 		return finish("failed", "index")
 	}
 	v.Phase = "finish"
-	endSrc, endDst, e := preflight(ctx, s)
+	endSrc, endDst, e := preflight(ctx, s, true)
 	if e != nil || !reflect.DeepEqual(src, endSrc) || !reflect.DeepEqual(dst, endDst) {
 		return finish("review", "topology")
 	}

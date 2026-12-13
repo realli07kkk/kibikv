@@ -324,7 +324,7 @@ func Run(ctx context.Context, spec *Spec) error {
 		go watchParent(ctx, cancel, spec.ParentPID)
 	}
 
-	src, dst, err := preflight(ctx, spec)
+	src, dst, err := preflight(ctx, spec, false)
 	if err != nil {
 		return err
 	}

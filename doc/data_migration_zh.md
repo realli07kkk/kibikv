@@ -414,7 +414,7 @@ pending → starting → running → succeeded | failed | stopped
 
 从任务详情点击「开始只读校验」。可用请求 `{"action":"start","keys_per_second":500,"ttl_tolerance_ms":1000}`，停止使用 `{"action":"cancel"}`。管理员或 DBA 可以查看结果和导出 JSON。每个产品同时只能运行一次校验或预检。检验进程独立于迁移写入进程，可以检查历史任务，需要保留原任务目录内有效的 spec。启动前核对端点和过滤范围。升级时同步部署 Dashboard、FE、worker，旧 worker 不支持检查模式。
 
-1. 使用任务的 DB、键前缀白名单与黑名单分别扫描两端。使用主节点进行比对。保留命令过滤提醒，不能从当前值推断增量命令被过滤的历史。要求两端可执行 INFO、PING、SCAN、DUMP、PEXPIRETIME，按需使用 SELECT 或 CLUSTER NODES。旧端点不识别 PEXPIRETIME 时按 PTTL 与请求往返中点估算绝对过期时间。TLS 继承原有 worker 的证书校验限制。
+1. 使用任务的 DB、键前缀白名单与黑名单分别扫描两端。开始校验、连接每个分片和结束复核时，均通过 INFO server 和 INFO replication 确认两端实例身份和主节点角色。无法确认时不会判定一致。保留命令过滤提醒，不能从当前值推断增量命令被过滤的历史。要求两端可执行 INFO、PING、SCAN、DUMP、PEXPIRETIME，按需使用 SELECT 或 CLUSTER NODES。旧端点不识别 PEXPIRETIME 时按 PTTL 与请求往返中点估算绝对过期时间。TLS 继承原有 worker 的证书校验限制。
 2. 默认每秒读取 500 个范围内的键，可设置 1–20,000。TTL 容差 0–60,000 毫秒，默认 1,000，永久键与有过期时间的键始终有差异。键与内容摘要写入任务目录内匿名临时索引，两个端点共享 4 GiB 磁盘上限。单个 DUMP 超过 8 MiB 时排空响应并标为未确认。检查有 24 小时上限，超时、权限失败、磁盘预算不足或实例变化时不会得出一致结论。
 3. 核对 DUMP 的 CRC 后解码，按 DB 和原始键归并。String、List、Hash、Set、ZSet、Path Hash 按逻辑内容做 SHA-256 比较，包含 Hash 字段过期信息。无序成员先排序。Stream 结合迁移转码比较对象体，表示不同时标为需复核。单独检查静态分片和 Cluster 的槽归属。没有槽表的手工源只能比对数据。
 4. `equal` 代表这次扫描未检出差异。`different` 包括缺失、多余、类型、内容、过期时间或错分片。`review` 表示无法充分确认，如重复键、检查时过期、无法解码等。报告保留最多 100 个示例及计数，非 UTF-8 键使用 Base64，长键标注截断。任务目录中的 `check.json` 权限为 0600，含键名，不包含值和凭据。再次执行会替换旧结果，重启后中断的校验显示待复核。

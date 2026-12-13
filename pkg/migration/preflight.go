@@ -65,8 +65,18 @@ func (s *Spec) includesDB(db int) bool {
 	return (len(s.Filter.AllowDB) == 0 || slices.Contains(s.Filter.AllowDB, db)) && !slices.Contains(s.Filter.BlockDB, db)
 }
 
+// 主从切换不改变进程 run_id。逐键校验和增量续读都要独立确认当前角色。
+func confirmPrimary(c *client.Redis) bool {
+	if c.TrySend("INFO", "replication") != nil {
+		return false
+	}
+	reply, err := c.Receive()
+	info, ok := reply.(string)
+	return err == nil && ok && infoValue(info, "role") == "master"
+}
+
 // 只发现一次主节点、读副本和路由。源端原始主节点、被选副本均不能出现在目标端。
-func preflight(ctx context.Context, s *Spec) (nodes, nodes, error) {
+func preflight(ctx context.Context, s *Spec, verify bool) (nodes, nodes, error) {
 	src, dst := discover(ctx, s.Source), discover(ctx, s.Target)
 	src.primaries = slices.Clone(src.addresses)
 	src.identities = make([]string, len(src.addresses))
@@ -111,9 +121,9 @@ func preflight(ctx context.Context, s *Spec) (nodes, nodes, error) {
 				targets[identity] = true
 			}
 		}
-		if s.Advanced.SourceReconnectAttempts > 0 {
-			if id == "" || infoValue(c.DoWithStringReply("INFO", "replication"), "role") != "master" {
-				return fmt.Errorf("reconnect requires identifiable primary %s", addr)
+		if verify || s.Advanced.SourceReconnectAttempts > 0 {
+			if id == "" || !confirmPrimary(c) {
+				return fmt.Errorf("cannot confirm primary identity on %s", addr)
 			}
 		}
 		if source && ep.PreferReplica && !replica {

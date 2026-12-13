@@ -2,12 +2,83 @@ package migration
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
+	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/hdt3213/rdb/crc64jones"
 	"github.com/hdt3213/rdb/model"
+	"github.com/realli07kkk/kibikv/pkg/proxy/redis/redistest"
 	"github.com/realli07kkk/kibikv/pkg/rdbdiff"
+	"github.com/realli07kkk/kibikv/pkg/shake/config"
 )
+
+func TestVerifyRequiresPrimaryOnBothSides(t *testing.T) {
+	t.Chdir(t.TempDir())
+	old := config.Opt
+	defer func() { config.Opt = old }()
+	// 两端返回完全相同的单键 DUMP，节点降级时 run_id 不变。
+	raw := []byte{0, 1, 'v', 81, 0}
+	crc := crc64jones.New()
+	crc.Write(raw)
+	dump := string(binary.LittleEndian.AppendUint64(raw, crc.Sum64()))
+	for _, tc := range []struct {
+		name, side, role, want string
+		after                  int32
+	}{
+		{"stable", "", "", "equal", 0},
+		{"source-replica", "source", "slave", "failed", 0},
+		{"target-replica", "target", "replica", "failed", 0},
+		{"role-unknown", "target", "", "failed", 0},
+		{"demoted-before-scan", "source", "slave", "failed", 1},
+		{"demoted-after-scan", "target", "slave", "review", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			endpoint := func(side string) Endpoint {
+				var probes atomic.Int32
+				server := redistest.NewServer(t, func(a []string) *redistest.Resp {
+					switch strings.ToUpper(a[0]) {
+					case "PING":
+						return redistest.String("PONG")
+					case "INFO":
+						switch a[1] {
+						case "server":
+							return redistest.Bulk("run_id:" + side + "\r\nvalkey_version:9.2.2\r\nredis_version:7.2.4\r\n")
+						case "replication":
+							if side == tc.side && probes.Add(1) > tc.after {
+								return redistest.Bulk("role:" + tc.role + "\r\n")
+							}
+							return redistest.Bulk("role:master\r\n")
+						case "keyspace":
+							return redistest.Bulk("db0:keys=1,expires=0,avg_ttl=0\r\n")
+						}
+					case "SCAN":
+						return redistest.Array(redistest.Bulk("0"), redistest.Array(redistest.Bulk("key")))
+					case "DUMP":
+						return redistest.Bulk(dump)
+					case "PEXPIRETIME":
+						return redistest.Int("-1")
+					case "SELECT":
+						return redistest.OK()
+					}
+					return redistest.Error("ERR unexpected command")
+				})
+				return Endpoint{Kind: EndpointStandalone, Address: server.Addr()}
+			}
+			s := Spec{ID: "check", Name: "check", Mode: ModeScan, Source: endpoint("source"), Target: endpoint("target")}
+			var result CheckResult
+			err := Inspect(t.Context(), "verify", CheckInput{Spec: s}, func(v CheckResult) error {
+				result = v
+				return nil
+			})
+			if err != nil || result.State != tc.want || tc.want == "equal" && result.Equal != 1 {
+				t.Fatalf("校验结果 %s，期望 %s，匹配 %d，原因 %s，错误 %v", result.State, tc.want, result.Equal, result.Error, err)
+			}
+		})
+	}
+}
 
 func TestCheckLogicalContent(t *testing.T) {
 	a := &model.HashObject{Hash: map[string][]byte{"a": {0, 1}, "b": {3}}}
