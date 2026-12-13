@@ -842,17 +842,13 @@ func (s *Router) hotKeyCacheStore(token hotKeyCacheToken, resp *redis.Resp) {
 	s.hotKeyCache.storeWithRule(hotKeyCacheKey{database: token.database, key: token.key}, token.slot, token.slotVersion, resp.Value, now, token)
 }
 
-// Pipeline 中的写要到处理后端回复时才失效缓存。在此之前同会话读仍可
-// 正常排队到后端，但不能提前命中旧值或用这次读取回填。
-func (s *Session) cacheWritePending() bool {
-	if s.cacheWriteSeq == 0 {
-		return false
+// 失效完成后就允许同会话读回填，不依赖客户端收完回复。读循环可能
+// 已经提交了更新的写，当前请求在回池之前只能清除自己的标记。
+func (s *Session) finishCacheWrite(r *Request, d *Router) {
+	d.finishCacheWrite(r)
+	if !r.IsReadOnly() && s.pendingCacheWrite.Load() == r {
+		s.pendingCacheWrite.CompareAndSwap(r, nil)
 	}
-	if s.flow.finished.Load() < s.cacheWriteSeq {
-		return true
-	}
-	s.cacheWriteSeq = 0
-	return false
 }
 
 func (s *Router) handleRequestGet(r *Request) error {

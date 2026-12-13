@@ -56,8 +56,8 @@ type Session struct {
 
 	Ops  atomic.Int64
 	flow connectionFlow
-	// 仅由 Legacy 读循环记录，写循环按请求顺序推进 flow.finished。
-	cacheWriteSeq int64
+	// Legacy 的写循环按序处理回复，只需要跟踪最近一次尚未完成缓存失效的写。
+	pendingCacheWrite atomic.Pointer[Request]
 
 	CreateUnix int64
 	LastOpUnix atomic.Int64
@@ -410,7 +410,7 @@ func (s *Session) loopReader(tasks *RequestChan, d *Router) (err error) {
 		}
 
 		if r.mirrorRouted && !r.IsReadOnly() && d.hotKeyCacheEnabled() {
-			s.cacheWriteSeq = s.Ops.Load()
+			s.pendingCacheWrite.Store(r)
 		}
 		if err != nil {
 			r.Resp = requestErrorResponse(err)
@@ -619,7 +619,7 @@ func (s *Session) writeResponse(r *Request, d *Router, p *redis.FlushEncoder, ta
 	// A locally answered request never handed its scanned frame to a backend.
 	r.releaseRawReq()
 	resp, err := s.handleResponse(r)
-	d.finishCacheWrite(r)
+	s.finishCacheWrite(r, d)
 	if err != nil {
 		resp = redis.NewErrorf("ERR handle response, %s", err)
 		if breakOnFailure {
@@ -668,7 +668,7 @@ func (s *Session) writeResponse(r *Request, d *Router, p *redis.FlushEncoder, ta
 // client-visible bytes match the AST path exactly.
 func (s *Session) writeRawResponse(r *Request, d *Router, p *redis.FlushEncoder, tasks *RequestChan, isLast, breakOnFailure bool) error {
 	r.Batch.Wait()
-	d.finishCacheWrite(r)
+	s.finishCacheWrite(r, d)
 	if err := r.Err; err != nil {
 		r.latency.readyResponse(r, redis.TypeError, nil, nil)
 		r.traffic.finish(r, redis.TypeError, nil, nil)
@@ -970,7 +970,7 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 		if r.rawRequest {
 			return s.dispatchRaw(r, d)
 		}
-		if s.cacheWritePending() {
+		if s.pendingCacheWrite.Load() != nil {
 			return d.dispatch(r)
 		}
 		return d.handleRequestGet(r)
@@ -979,7 +979,7 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 	case "RENAME", "RENAMENX", "MSETNX", "BITOP", "RESTORE":
 		return d.guardedWrite(r)
 	case "MGET":
-		if s.cacheWritePending() {
+		if s.pendingCacheWrite.Load() != nil {
 			return s.handleRequestMGet(r, d)
 		}
 		return s.handleRequestMGetWithHotKeyCache(r, d)

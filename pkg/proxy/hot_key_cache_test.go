@@ -6,6 +6,7 @@ package proxy
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -334,7 +335,6 @@ func TestHotKeyCachePipelineAfterWrite(t *testing.T) {
 			if got := string(w.readN(4)); got != "+OK\r\n$3\r\nnew\r\n*1\r\n$3\r\nnew\r\n:1\r\n" {
 				t.Errorf("同一连接的后续读取命中了写入前的值 %q", got)
 			}
-			waitUntil(t, func() bool { return w.session.flow.finished.Load() == 5 })
 			hits := d.hotKeyCache.Stats().Hits
 			for range 2 {
 				if got := string(w.roundTrip(get)); got != "$3\r\nnew\r\n" {
@@ -345,6 +345,30 @@ func TestHotKeyCachePipelineAfterWrite(t *testing.T) {
 				t.Fatal("前序写入完成后未恢复缓存命中")
 			}
 		})
+	}
+}
+
+func TestHotKeyCacheRefillWhileWriteReplyFlushes(t *testing.T) {
+	server := newKVBackend().serve(t)
+	d := newTestRouterWith(t, server.Addr(), func(c *Config) {
+		c.HotKeyCacheEnabled = true
+		c.HotKeyCacheKeys = []string{"hot"}
+		c.HotKeyCacheTTL.Set(time.Minute)
+	})
+	w := newWireSession(t, d, nil)
+	w.send(rawRespCommand("SET", "hot", "new"))
+	// net.Pipe 先只收一个字节，使 writer 停在已完成缓存失效的写回阶段。
+	var reply [5]byte
+	if _, err := io.ReadFull(w.conn, reply[:1]); err != nil {
+		t.Fatal(err)
+	}
+	w.send(rawRespCommand("GET", "hot"))
+	waitUntil(t, func() bool { return server.CountCommand("GET") == 1 })
+	if _, err := io.ReadFull(w.conn, reply[1:]); err != nil || string(reply[:]) != "+OK\r\n" {
+		t.Fatal(err, string(reply[:]))
+	}
+	if got := string(w.readN(1)); got != "$3\r\nnew\r\n" || d.hotKeyCache.Stats().Entries != 1 {
+		t.Fatalf("写回复传输期间，失效完成后的首次 GET 应回填缓存，实际为 %q，%+v", got, d.hotKeyCache.Stats())
 	}
 }
 
