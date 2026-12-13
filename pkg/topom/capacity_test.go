@@ -109,3 +109,75 @@ func TestCapacityForecastQuality(t *testing.T) {
 		t.Fatal(q, e)
 	}
 }
+
+func TestCapacityRequiresConfirmedPrimary(t *testing.T) {
+	now := time.Now().Unix()
+	g := &models.Group{Id: 1, Servers: []*models.GroupServer{{Addr: "node"}}}
+	for _, tc := range []struct{ role, loading string }{{"", "0"}, {"master", ""}, {"replica", "0"}, {"primary", "1"}} {
+		info := map[string]string{"role": tc.role, "loading": tc.loading, "used_memory": "70", "maxmemory": "100"}
+		st := &statsSnapshot{servers: map[string]*RedisStats{"node": {UnixTime: now, Stats: info}}}
+		row := groupCapacity(g, st, now, 30)
+		v := capacityReport{Groups: []capacityGroup{row}, capacityQuery: capacityQuery{Target: 75}}
+		v.finish()
+		if row.Status == "ready" || v.Complete != 0 || v.CurrentGap != nil || v.Risk != "unknown" {
+			t.Errorf("角色或加载状态未确认时仍计算了整体容量 %v %+v", tc, v)
+		}
+	}
+}
+
+func TestCapacityLimitsAndExactTarget(t *testing.T) {
+	now := time.Now().Unix()
+	g := &models.Group{Id: 1, Servers: []*models.GroupServer{{Addr: "node"}}}
+	info := map[string]string{"role": "master", "loading": "0", "used_memory": "57", "maxmemory": "100"}
+	st := &statsSnapshot{servers: map[string]*RedisStats{"node": {UnixTime: now, Stats: info}}}
+	row := groupCapacity(g, st, now, 30)
+	for i := range 6 {
+		row.Points = append(row.Points, monitor.Point{float64(i * 360), 57})
+	}
+	v := capacityReport{Groups: []capacityGroup{row}, History: "ready", capacityQuery: capacityQuery{Target: 57, Days: 1}}
+	v.finish()
+	if v.Risk != "within" || v.CurrentGap == nil || *v.CurrentGap != 0 || v.ForecastGap == nil || *v.ForecastGap != 0 {
+		t.Errorf("恰好达到目标时不应产生扩容缺口 %+v", v)
+	}
+	info["maxmemory"] = "1e-308"
+	if row := groupCapacity(g, st, now, 30); row.Status == "ready" || row.Percent != nil {
+		t.Fatalf("无效容量上限 %+v", row)
+	}
+}
+
+func TestCapacityStopsAtEvictionsBetweenBuckets(t *testing.T) {
+	now := time.Now()
+	store, err := monitor.Open(t.TempDir(), "demo", 1, 4<<20, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &models.Group{Id: 1, Servers: []*models.GroupServer{{Addr: "node"}}}
+	info := map[string]string{"role": "master", "loading": "0", "run_id": "same", "used_memory": "100", "maxmemory": "500", "evicted_keys": "1"}
+	st := &statsSnapshot{servers: map[string]*RedisStats{"node": {UnixTime: now.Unix(), Stats: info}}}
+	row := groupCapacity(g, st, now.Unix(), 30)
+	appendFrame := func(age int64, total, rate float64) {
+		f := monitor.NewFrame(now.Unix() - age)
+		f.GroupRuns = map[int]string{1: row.generation}
+		f.Set("group/1", "online", 1)
+		f.Set("group/1", "capacity_bytes", 500)
+		f.Set("group/1", "used_bytes", 100-float64(age)/1000)
+		f.Set("group/1", "evictions_per_second", rate)
+		f.Set("server/node", "evicted_total", total)
+		if err := store.Append(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := int64(7); i >= 2; i-- {
+		appendFrame(i*1000, 0, 0)
+	}
+	// 1 天窗口的每个桶只取最后一帧，发生淘汰的这一帧会被跳过。
+	appendFrame(1250, 1, 1)
+	appendFrame(1000, 1, 0)
+	appendFrame(0, 1, 0)
+	v := capacityReport{At: now.Unix(), History: "ready", Groups: []capacityGroup{row}, capacityQuery: capacityQuery{Window: 86400, Target: 75, Days: 7}}
+	v.trend(t.Context(), store, 15)
+	v.finish()
+	if got := v.Groups[0]; got.Boundary != "evicted" || len(got.Points) != 2 || v.ForecastGap != nil {
+		t.Fatal("不应跨越淘汰点预测", got)
+	}
+}

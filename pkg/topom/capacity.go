@@ -39,6 +39,8 @@ type capacityGroup struct {
 	FullDays   *float64        `json:"days_to_full,omitempty"`
 	Forecast   *float64        `json:"projected_bytes,omitempty"`
 	generation string
+	serverKey  string
+	evicted    *float64
 }
 type capacitySlot struct {
 	Slot    int     `json:"slot"`
@@ -103,8 +105,11 @@ func parseCapacity(v url.Values) (capacityQuery, error) {
 	}
 	return q, nil
 }
+func capacityPrimary(m map[string]string) bool {
+	return m["loading"] == "0" && (m["role"] == "master" || m["role"] == "primary")
+}
 func capacityGeneration(m map[string]string) string {
-	if m["run_id"] == "" || m["loading"] != "0" || m["role"] != "master" && m["role"] != "primary" {
+	if m["run_id"] == "" || !capacityPrimary(m) {
 		return ""
 	}
 	h := sha256.Sum256([]byte(m["run_id"]))
@@ -131,7 +136,7 @@ func groupCapacity(g *models.Group, st *statsSnapshot, now int64, fresh int64) c
 		return v
 	}
 	m := x.Stats
-	if master := st.masters[g.Id]; master != "" && master != addr || m["role"] != "" && m["role"] != "master" && m["role"] != "primary" || m["loading"] == "1" {
+	if master := st.masters[g.Id]; master != "" && master != addr || !capacityPrimary(m) {
 		v.Status = "role"
 		return v
 	}
@@ -144,7 +149,7 @@ func groupCapacity(g *models.Group, st *statsSnapshot, now int64, fresh int64) c
 	}
 	v.Used = &used
 	limit, l := infoNumber(m, "maxmemory")
-	if !l || limit <= 0 || limit > math.MaxInt64 {
+	if !l || limit < 1 || limit > math.MaxInt64 {
 		v.Status = "unlimited"
 		return v
 	}
@@ -152,6 +157,10 @@ func groupCapacity(g *models.Group, st *statsSnapshot, now int64, fresh int64) c
 	v.Percent = finiteNumber(100 * used / limit)
 	v.Status = "ready"
 	v.generation = capacityGeneration(m)
+	v.serverKey = "server/" + addr
+	if evicted, ok := infoNumber(m, "evicted_keys"); ok {
+		v.evicted = &evicted
+	}
 	if used >= limit {
 		v.FullDays = finiteNumber(0)
 	}

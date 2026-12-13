@@ -38,6 +38,9 @@ func (v *capacityReport) trend(ctx stdcontext.Context, store *monitor.Store, per
 			}
 			m := f.Values["group/"+strconv.Itoa(row.ID)]
 			x, ok := m["used_bytes"]
+			// 桶内只读最后一帧，瞬时速率会漏掉中间发生的淘汰。比较同一
+			// 主进程的累计计数，计数清零或证据中断也不能跨越。
+			evicted, counted := f.Values[row.serverKey]["evicted_total"]
 			switch {
 			case row.generation == "" || f.GroupRuns[row.ID] != row.generation:
 				row.Boundary = "generation"
@@ -45,9 +48,14 @@ func (v *capacityReport) trend(ctx stdcontext.Context, store *monitor.Store, per
 				row.Boundary = "gap"
 			case m["capacity_bytes"] != *row.Limit:
 				row.Boundary = "limit"
-			case m["evictions_per_second"] > 0:
+			case row.evicted != nil && (!counted || evicted > *row.evicted):
+				row.Boundary = "gap"
+			case m["evictions_per_second"] > 0 || row.evicted != nil && evicted < *row.evicted:
 				row.Boundary = "evicted"
 			default:
+				if counted && row.evicted == nil {
+					row.evicted = &evicted
+				}
 				row.Points = append(row.Points, monitor.Point{float64(f.At), x})
 			}
 		}
@@ -172,10 +180,13 @@ func (v *capacityReport) finish() {
 	}
 	remaining := v.Limit - removed
 	v.Remaining = &remaining
-	target := float64(v.Target) / 100
-	v.CurrentGap = finiteNumber(math.Ceil(max(0, v.Used/target-remaining)))
+	// 先乘 100 再除整数百分比，避免 57 / 0.57 之类的舍入误差被向上取整成 1 字节。
+	gap := func(used float64) *float64 {
+		return finiteNumber(math.Ceil(max(0, used*100/float64(v.Target)-remaining)))
+	}
+	v.CurrentGap = gap(v.Used)
 	if v.Predicted == n {
-		v.ForecastGap = finiteNumber(math.Ceil(max(0, projected/target-remaining)))
+		v.ForecastGap = gap(projected)
 	}
 	switch {
 	case remaining <= 0 || v.Used >= remaining:
