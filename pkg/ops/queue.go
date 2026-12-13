@@ -219,23 +219,47 @@ func (q *Queue) replace(t Task) error {
 	return nil
 }
 func (q *Queue) Apply(c Change, user string, now int64) error {
+	return q.ApplyChecked(c, user, now, nil)
+}
+
+// ApplyChecked 只在首次创建时核对当前拓扑、版本或升级清单。已受理的请求
+// 只与原任务比较，避免完成后的版本变化使相同请求重试失败。
+func (q *Queue) ApplyChecked(c Change, user string, now int64, check func(Spec) error) error {
+	if len(user) > 256 || user == "" || !idRE.MatchString(c.ID) {
+		return fmt.Errorf("invalid task or queue unavailable")
+	}
+	if c.Action == "create" && (c.Version != 0 || c.Spec == nil || !c.Spec.valid() || c.Spec.At > now+30*86400) {
+		return fmt.Errorf("invalid task specification")
+	}
+	var checkErr error
 	q.mu.Lock()
+	if _, exists := q.data.Tasks[c.ID]; !exists && c.Action == "create" && check != nil && !q.stopped && !q.broken {
+		// 预检可能访问多台 Proxy，不持有队列锁。返回后重新检查任务和队列状态。
+		q.mu.Unlock()
+		checkErr = check(*c.Spec)
+		q.mu.Lock()
+	}
 	defer q.mu.Unlock()
-	if q.stopped || q.broken || len(user) > 256 || user == "" || !idRE.MatchString(c.ID) {
+	if q.stopped || q.broken {
 		return fmt.Errorf("invalid task or queue unavailable")
 	}
 	t, exists := q.data.Tasks[c.ID]
 	if c.Action == "create" {
-		if c.Version != 0 || c.Spec == nil || !c.Spec.valid() || c.Spec.At > now+30*86400 {
-			return fmt.Errorf("invalid task specification")
+		spec := *c.Spec
+		// 空列表经 omitempty 落盘再加载会变成 nil，二者表示相同的目标范围。
+		if len(spec.Targets) == 0 {
+			spec.Targets = nil
 		}
 		if exists {
-			if t.User == user && reflect.DeepEqual(t.Spec, *c.Spec) {
+			if t.User == user && reflect.DeepEqual(t.Spec, spec) {
 				return nil
 			}
 			return fmt.Errorf("task id conflict")
 		}
-		t = Task{ID: c.ID, Spec: *c.Spec, State: Queued, User: user, Created: now, Due: max(now, c.Spec.At)}
+		if checkErr != nil {
+			return checkErr
+		}
+		t = Task{ID: c.ID, Spec: spec, State: Queued, User: user, Created: now, Due: max(now, spec.At)}
 		t.Targets = slices.Clone(t.Targets)
 		t.note(now, "已排队")
 		return q.replace(t)

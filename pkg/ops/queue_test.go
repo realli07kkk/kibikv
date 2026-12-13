@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -132,6 +133,59 @@ func TestTaskRetryAndTruncation(t *testing.T) {
 	x.Log[0].Message = "mutated"
 	if stateOf(q, x.ID).Log[0].Message == "mutated" {
 		t.Fatal("shared snapshot")
+	}
+}
+
+func TestTaskCreateReplayAfterRestart(t *testing.T) {
+	dir := t.TempDir()
+	run := func(context.Context, Spec, Report) Result { return Result{Succeeded, "ok"} }
+	q, e := Open(dir, "demo", 1, run, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	c := Change{Action: "create", ID: "health-01", Spec: &Spec{Kind: Health, Targets: []string{}}}
+	if e := q.Apply(c, "user", 1); e != nil {
+		t.Fatal(e)
+	}
+	q.Stop()
+	q, e = Open(dir, "demo", 1, run, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer q.Stop()
+	if e := q.Apply(c, "user", 2); e != nil {
+		t.Fatal("空目标列表在落盘后应保持幂等", e)
+	}
+	if q.Apply(c, "other", 2) == nil {
+		t.Fatal("同名任务的创建者不能变更")
+	}
+	c.Spec.Retries++
+	if q.Apply(c, "user", 2) == nil {
+		t.Fatal("同名任务的规格不能变更")
+	}
+}
+
+func TestTaskReplayDuringPreflight(t *testing.T) {
+	run := func(context.Context, Spec, Report) Result { return Result{Succeeded, "ok"} }
+	q, err := Open(t.TempDir(), "demo", 1, run, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Stop()
+	c := Change{Action: "create", ID: "probe-001", Spec: &Spec{Kind: Probe, Targets: []string{"first", "second"}}}
+	check := func(Spec) error {
+		// 模拟另一份请求已先通过预检、入队，随后目标离线。
+		if e := q.Apply(c, "user", 1); e != nil {
+			t.Fatal(e)
+		}
+		return errors.New("offline")
+	}
+	if e := q.ApplyChecked(c, "user", 1, check); e != nil {
+		t.Fatal("预检结束后需重新识别已受理的相同请求", e)
+	}
+	c.Spec.Targets[0], c.Spec.Targets[1] = c.Spec.Targets[1], c.Spec.Targets[0]
+	if e := q.ApplyChecked(c, "user", 2, check); e == nil {
+		t.Fatal("目标次序不同不属于相同请求")
 	}
 }
 func TestTaskRestartAndWriteFailure(t *testing.T) {

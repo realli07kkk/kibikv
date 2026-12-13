@@ -75,6 +75,27 @@ func TestTasksAPIAndDispatch(t *testing.T) {
 	if x := s.runTask(stdcontext.Background(), spec, func(int, string) {}); x.State != ops.Failed {
 		t.Fatal(x)
 	}
+	rev = 1
+	if _, e := s.persistPolicy(proxy.ParameterPolicy, PolicyUpdate{Expected: &rev, Rules: json.RawMessage("[]")}); e != nil {
+		t.Fatal(e)
+	}
+	spec.Revision = 1
+	replay := ops.Change{Action: "create", ID: "task-id-a", Spec: &spec}
+	if e := rpc.ApiPutJson(path, replay, &v); e != nil {
+		t.Fatalf("新策略已生效后，同一请求应仍返回原任务 %v", e)
+	}
+	if len(v.Tasks) != 3 {
+		t.Fatal(v.Tasks)
+	}
+	for _, task := range v.Tasks {
+		if task.State != ops.Succeeded || task.Attempt != 1 {
+			t.Fatal("重复创建不应再次执行", task)
+		}
+	}
+	replay.ID = "other-job"
+	if e := rpc.ApiPutJson(path, replay, nil); e == nil {
+		t.Fatal("新任务不能沿用过期策略")
+	}
 	for _, b := range []string{`{"action":"create","id":"job-test","spec":{"kind":"pitr"}}`, `{"action":"create","id":"job-test","spec":{"kind":"health","secret":"a"}}`} {
 		if e := rpc.ApiPutJson(path, json.RawMessage(b), nil); e == nil {
 			t.Fatal("invalid action")

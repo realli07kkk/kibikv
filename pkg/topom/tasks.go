@@ -156,20 +156,16 @@ func (a *apiServer) Tasks(w http.ResponseWriter, r *http.Request) {
 			a.writeError(w, fmt.Errorf("invalid task action"))
 			return
 		}
-		if change.Spec != nil {
-			if change.Spec.Kind == ops.Rollout {
+		check := func(spec ops.Spec) error {
+			if spec.Kind == ops.Rollout {
 				plan, e := s.rolloutPreview(r.Context())
-				if e != nil || !plan.accepts(*change.Spec) {
-					a.writeError(w, fmt.Errorf("rollout preview expired or capacity insufficient"))
-					return
+				if e != nil || !plan.accepts(spec) {
+					return fmt.Errorf("rollout preview expired or capacity insufficient")
 				}
 			}
-			if err = checkTaskSpec(snap, *change.Spec); err != nil {
-				a.writeError(w, err)
-				return
-			}
+			return checkTaskSpec(snap, spec)
 		}
-		if err = q.Apply(change, audit.Actor(r), time.Now().Unix()); err != nil {
+		if err = q.ApplyChecked(change, audit.Actor(r), time.Now().Unix(), check); err != nil {
 			a.writeError(w, err)
 			return
 		}
