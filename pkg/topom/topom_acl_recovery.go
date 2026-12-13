@@ -6,6 +6,7 @@ import (
 
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
+	"github.com/realli07kkk/kibikv/pkg/utils/redis"
 )
 
 // 只记录发布前该节点不存在的新增账号。恢复时以已提交的 ACL 为准，
@@ -33,8 +34,18 @@ func (s *Topom) existingACLUsers(addr string) (map[string]bool, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer pool.PutClient(c)
 	reply, err := c.Do("ACL", "USERS")
+	pool.PutClient(c)
+	if err != nil && !redis.IsRedisCommandError(err) {
+		// 设置复制关系或重启后，统计池里可能仍有已断开的连接。
+		// 仅在传输失败时用新连接重读一次，后端明确拒绝时直接终止发布。
+		fresh, dialErr := redis.NewClientWithAuthIdentity(addr, s.config.BackendAuthIdentity(), aclRedisSyncTimeout)
+		if dialErr != nil {
+			return nil, errors.Errorf("ACL USERS reconnect: %w", dialErr)
+		}
+		reply, err = fresh.Do("ACL", "USERS")
+		pool.PutClient(fresh)
+	}
 	if err != nil {
 		return nil, errors.Errorf("ACL USERS: %w", err)
 	}

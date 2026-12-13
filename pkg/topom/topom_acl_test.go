@@ -537,6 +537,52 @@ func (c *failACLUpdateClient) Update(path string, value []byte) error {
 	return c.Client.Update(path, value)
 }
 
+func TestACLPublishAfterPooledConnectionClosed(t *testing.T) {
+	v := startMigrationRedis(t, migrationServerBinary(t))
+	cfg := aclTestConfig("acl_closed_connection")
+	cfg.ProductAuth = ""
+	s := openACLTestTopom(t, cfg, newDiskClient(t))
+	defer s.Close()
+	contextCreateGroup(t, s, statsTestGroup(1, v.addr))
+
+	// 设置复制关系时，后端会断开普通连接，统计池里可能仍有旧连接。
+	pool := s.aclRedisPool()
+	c, err := pool.GetClient(v.addr)
+	assert.MustNoError(t, err)
+	id, err := c.Do("CLIENT", "ID")
+	pool.PutClient(c)
+	assert.MustNoError(t, err)
+	if killed := v.do("CLIENT", "KILL", "ID", id); killed != int64(1) {
+		t.Fatalf("pooled connections closed = %v", killed)
+	}
+	view, err := s.UpdateACL(&ACLUpdateRequest{Enabled: true, Users: []*ACLUserUpdate{aclTestUpdate("created")}})
+	assert.MustNoError(t, err)
+	if view.Revision != 1 || view.BackendPending || v.do("ACL", "GETUSER", "created") == nil {
+		t.Fatalf("incomplete first ACL publish: %+v", view)
+	}
+}
+
+func TestACLUsersCommandErrorStopsPublish(t *testing.T) {
+	s := openACLTopom(t)
+	defer s.Close()
+	backend := redistest.NewServer(t, func(args []string) *redistest.Resp {
+		if len(args) == 2 && args[0] == "ACL" && args[1] == "USERS" {
+			return redistest.Error("NOPERM cannot list users")
+		}
+		return redistest.OK()
+	})
+	contextCreateGroup(t, s, statsTestGroup(1, backend.Addr()))
+	_, err := s.UpdateACL(&ACLUpdateRequest{Enabled: true, Users: []*ACLUserUpdate{aclTestUpdate("created")}})
+	if err == nil || !strings.Contains(err.Error(), "NOPERM") || backend.CountCommand("ACL") != 1 {
+		t.Fatalf("expected one failed ACL USERS and no writes, error = %v, commands = %v", err, backend.Commands())
+	}
+	view, err := s.GetACL()
+	assert.MustNoError(t, err)
+	if view.Revision != 0 {
+		t.Fatalf("advanced ACL after rejected preflight: %+v", view)
+	}
+}
+
 func TestACLRecoveryBeforeFirstCommit(t *testing.T) {
 	v := startMigrationRedis(t, migrationServerBinary(t))
 	cfg := aclTestConfig("acl_first_commit")
