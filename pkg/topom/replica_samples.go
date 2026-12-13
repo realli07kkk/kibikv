@@ -32,32 +32,32 @@ func replicaSample(g *models.Group, r *models.GroupServer, stats *statsSnapshot,
 		return v
 	}
 	m, n := a.Stats, b.Stats
-	switch {
-	case (m["role"] != "master" && m["role"] != "primary") || (n["role"] != "slave" && n["role"] != "replica") || n["master_addr"] != primary:
-		v.State = "upstream"
-	case m["loading"] != "0" || n["loading"] != "0" || n["master_sync_in_progress"] != "0":
-		v.State = "sync"
-	case n["master_link_status"] != "up":
-		v.State = "disconnected"
-	case m["run_id"] == "" || n["run_id"] == "" || m["run_id"] == n["run_id"] || m["master_replid"] == "" || m["master_replid"] != n["master_replid"]:
-		v.State = "identity"
-	default:
-		left, e1 := strconv.ParseInt(m["master_repl_offset"], 10, 64)
-		right, e2 := strconv.ParseInt(n["slave_repl_offset"], 10, 64)
-		if e1 != nil || e2 != nil || right < 0 || left < 0 {
-			v.State = "offset"
-			return v
-		}
-		// 先采主、后采从可能造成轻微倒挂。不能将负数当成确定无延迟。
-		if right > left {
-			v.State = "offset"
-			return v
-		}
-		v.Lag = left - right
-		v.State = "ready"
+	v.Lag, v.State = replicationLag(primary, m, n)
+	if v.State == "ready" {
 		v.Identity = fmt.Sprintf("%x", sha256.Sum256([]byte(m["run_id"]+"\x00"+n["run_id"]+"\x00"+m["master_replid"])))
 	}
 	return v
+}
+
+// 读路由和历史监控共用同一套复制身份与偏移量校验。先用整数求差，避免大偏移丢失精度。
+func replicationLag(primary string, m, n map[string]string) (int64, string) {
+	switch {
+	case (m["role"] != "master" && m["role"] != "primary") || (n["role"] != "slave" && n["role"] != "replica") || n["master_addr"] != primary:
+		return 0, "upstream"
+	case m["loading"] != "0" || n["loading"] != "0" || n["master_sync_in_progress"] != "0":
+		return 0, "sync"
+	case n["master_link_status"] != "up":
+		return 0, "disconnected"
+	case m["run_id"] == "" || n["run_id"] == "" || m["run_id"] == n["run_id"] || m["master_replid"] == "" || m["master_replid"] != n["master_replid"]:
+		return 0, "identity"
+	}
+	left, e1 := strconv.ParseInt(m["master_repl_offset"], 10, 64)
+	right, e2 := strconv.ParseInt(n["slave_repl_offset"], 10, 64)
+	// 先采主、后采从可能造成轻微倒挂。不能将负数当成确定无延迟。
+	if e1 != nil || e2 != nil || right < 0 || right > left {
+		return 0, "offset"
+	}
+	return left - right, "ready"
 }
 func (s *Topom) sendReplicaSamples() {
 	snap := s.topo.Load()

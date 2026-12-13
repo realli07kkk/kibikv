@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/realli07kkk/kibikv/pkg/alert"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/monitor"
 	"github.com/realli07kkk/kibikv/pkg/proxy"
@@ -57,6 +58,9 @@ func TestHistoryAPI(t *testing.T) {
 	var snap monitor.Frame
 	if e = rpc.ApiGetJson(prefix("snapshot"), &snap); e != nil || snap.Values[clusterResource]["proxies_online"] != 1 || snap.Values[clusterResource]["monitor_coverage"] != 1 {
 		t.Fatal(e, snap)
+	}
+	if _, ok := snap.Values[clusterResource]["input_bps"]; ok {
+		t.Error("采集中断一分钟后不应再沿用上一轮计数")
 	}
 	for u, needle := range map[string]string{prefix("history") + "?format=csv": "timestamp,scope", prefix("metrics"): "codis_qps{"} {
 		res, e := http.Get(u)
@@ -124,6 +128,10 @@ func TestHistoryFrameRatesAndHA(t *testing.T) {
 		}}
 	}
 	prim, rep := info("node:1"), info("node:2")
+	prim.Stats["role"], rep.Stats["role"] = "master", "slave"
+	prim.Stats["loading"], rep.Stats["loading"] = "0", "0"
+	prim.Stats["master_replid"], rep.Stats["master_replid"] = "history", "history"
+	rep.Stats["master_sync_in_progress"] = "0"
 	st := &statsSnapshot{servers: map[string]*RedisStats{"node:1": prim, "node:2": rep}}
 	v := &proxy.MonitorSnapshot{Stats: &proxy.Stats{Online: true}, Boot: "first", Input: 500}
 	v.Stats.Ops.Cmd = []*proxy.OpStats{{OpStr: "GET", Calls: 1, Usecs: 30}}
@@ -173,5 +181,73 @@ func TestHistoryFrameRatesAndHA(t *testing.T) {
 	f = build()
 	if f.Values["server/node:2"]["recovery_seconds"] != 10 || f.Values[clusterResource]["ha_switches"] != 1 {
 		t.Fatal(f.Values)
+	}
+}
+
+func TestHistoryLagRequiresComparableOffsets(t *testing.T) {
+	now := time.Now()
+	g, st := replicaFixture("a", "b", now)
+	snap := &topoSnapshot{group: map[int]*models.Group{1: g}}
+	engine, err := alert.Open(t.TempDir(), "demo", 5*time.Second, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule := alert.Rule{ID: "lag", Scope: "group", Severity: "warning", Metric: "lag_bytes", Op: "gt", Threshold: 2}
+	rev := engine.Revision()
+	if err := engine.Apply(alert.Change{Op: "save", Rule: &rule, Expected: &rev}, now.Unix()); err != nil {
+		t.Fatal(err)
+	}
+	build := func() *monitor.Frame {
+		st.servers["a"].UnixTime, st.servers["b"].UnixTime = now.Unix(), now.Unix()
+		f := new(historyCollector).frame(now)
+		f.serverMetrics(snap, st, time.Minute)
+		engine.Observe(f.Frame)
+		now = now.Add(5 * time.Second)
+		return f.Frame
+	}
+	if build().Values["group/1"]["lag_bytes"] != 5 || len(engine.View().Active) != 1 {
+		t.Fatal("应先触发复制积压告警")
+	}
+	rep := st.servers["b"].Stats
+	for _, tc := range []struct{ key, value string }{
+		{"slave_repl_offset", "101"}, {"slave_repl_offset", "-1"}, {"master_replid", "other"},
+		{"master_link_status", "down"}, {"master_sync_in_progress", "1"}, {"role", "master"}, {"loading", "1"},
+	} {
+		old := rep[tc.key]
+		rep[tc.key] = tc.value
+		f := build()
+		for _, id := range []string{"server/b", "group/1", clusterResource} {
+			if v, ok := f.Values[id]["lag_bytes"]; ok {
+				t.Errorf("%s=%s 时 %s 应缺测，得到 %v", tc.key, tc.value, id, v)
+			}
+		}
+		if active := engine.View().Active["lag/group/1"]; !active.Missing || active.Fired == 0 {
+			t.Errorf("%s=%s 时已触发的告警未保留为缺测", tc.key, tc.value)
+		}
+		rep[tc.key] = old
+	}
+	st.servers["a"].Stats["master_repl_offset"] = "9007199254740993"
+	rep["slave_repl_offset"] = "9007199254740992"
+	if f := build(); f.Values["group/1"]["lag_bytes"] != 1 || len(engine.View().Active) != 0 {
+		t.Fatal("恢复同源复制后应精确计算偏移差并恢复告警", f.Values)
+	}
+}
+
+func TestHistoryUnknownProcessHasNoDelta(t *testing.T) {
+	h := new(historyCollector)
+	now := time.Now()
+	f := h.frame(now)
+	f.delta("server/a", "", map[string]float64{"hits": 10})
+	v := &proxy.MonitorSnapshot{Stats: &proxy.Stats{}, Rules: map[string][]proxy.RuleCounters{proxy.ReadRoutingPolicy: {{ID: "test", Matched: 1}}}}
+	f.proxyBase("proxy/p", v, true)
+	h.previous = f.counters
+	f = h.frame(now.Add(5 * time.Second))
+	if rates := f.delta("server/a", "", map[string]float64{"hits": 20}); len(rates) > 0 {
+		t.Fatal("无法确认进程身份时仍计算增量", rates)
+	}
+	v.Rules[proxy.ReadRoutingPolicy][0].Matched++
+	f.proxyBase("proxy/p", v, true)
+	if _, ok := f.Values["rule/read-routing:test"]["matched_per_second"]; ok {
+		t.Fatal("不能只依靠规则版本确定代理未重启")
 	}
 }

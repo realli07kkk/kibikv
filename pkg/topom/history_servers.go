@@ -41,13 +41,12 @@ func (f *frameBuilder) serverMetrics(snap *topoSnapshot, stats *statsSnapshot, f
 				f.Set(id, "sentinel_mismatch", 1)
 			}
 		}
-		var primaryOffset float64
-		var haveOffset bool
+		var primary map[string]string
 		for i, server := range g.Servers {
 			addr := server.Addr
 			key := "server/" + addr
 			st := stats.servers[addr]
-			ok := st != nil && !st.Timeout && st.Error == nil && st.Stats != nil && st.UnixTime > 0 && f.At-st.UnixTime <= int64(fresh.Seconds())
+			ok := st != nil && !st.Timeout && st.Error == nil && st.Stats != nil && st.UnixTime > 0 && st.UnixTime <= f.At+1 && f.At-st.UnixTime <= int64(fresh.Seconds())
 			f.availability(key, ok)
 			if i == 0 {
 				f.availability(id, ok)
@@ -97,7 +96,7 @@ func (f *frameBuilder) serverMetrics(snap *topoSnapshot, stats *statsSnapshot, f
 					}
 					f.GroupRuns[gid] = generation
 				}
-				primaryOffset, haveOffset = infoNumber(m, "master_repl_offset")
+				primary = m
 				f.Set(key, "primary", 1)
 				f.inc(clusterResource, "primaries_online", 1)
 				for _, metric := range []string{"qps", "cpu_cores", "used_bytes", "capacity_bytes", "memory_percent", "replication_offset", "evictions_per_second", "expirations_per_second", "hit_percent"} {
@@ -129,8 +128,8 @@ func (f *frameBuilder) serverMetrics(snap *topoSnapshot, stats *statsSnapshot, f
 					f.Set(key, "last_io_seconds", v)
 					f.maxValue(id, "last_io_seconds", v)
 				}
-				if offset, ok := infoNumber(m, "slave_repl_offset"); haveOffset && ok && m["master_addr"] == g.Servers[0].Addr {
-					lag := max(0, primaryOffset-offset)
+				if delta, state := replicationLag(g.Servers[0].Addr, primary, m); state == "ready" {
+					lag := float64(delta)
 					f.Set(key, "lag_bytes", lag)
 					f.maxValue(id, "lag_bytes", lag)
 					f.maxValue(clusterResource, "lag_bytes", lag)

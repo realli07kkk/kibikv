@@ -128,7 +128,7 @@ func (f *frameBuilder) transition(resource, kind, value string) {
 func (f *frameBuilder) delta(id, boot string, values map[string]float64) map[string]float64 {
 	old, ok := f.h.previous[id]
 	f.counters[id] = counterSample{f.At, boot, values}
-	if !ok || boot != old.boot || old.at >= f.At {
+	if !ok || boot == "" || boot != old.boot || old.at >= f.At {
 		return nil
 	}
 	rates := make(map[string]float64)
@@ -163,6 +163,9 @@ func (s *Topom) captureHistory(now time.Time) {
 		return
 	}
 	f := h.frame(now)
+	if last := h.latest.Load(); last != nil && f.At-last.At > int64((2*s.config.HistoryPeriod.Duration()).Seconds()) {
+		h.previous = nil
+	}
 	f.Topology = topologyDigest(snap)
 	f.auditMetrics(clusterResource, s.audit.Status(), s.model.StartTime)
 	f.proxyMetrics(snap, stats, samples, max(3*s.statsRefreshPeriod(), 10*time.Second))

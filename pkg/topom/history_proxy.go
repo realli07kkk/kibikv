@@ -23,7 +23,7 @@ func (f *frameBuilder) proxyMetrics(snap *topoSnapshot, st *statsSnapshot, sampl
 		if v == nil || v.Stats == nil {
 			stable = false
 			x := st.proxies[token]
-			if x != nil && x.Error == nil && !x.Timeout && x.Stats != nil && x.UnixTime > 0 && f.At-x.UnixTime <= int64(fresh.Seconds()) {
+			if x != nil && x.Error == nil && !x.Timeout && x.Stats != nil && x.UnixTime > 0 && x.UnixTime <= f.At+1 && f.At-x.UnixTime <= int64(fresh.Seconds()) {
 				v = &proxy.MonitorSnapshot{Boot: p.StartTime, Stats: x.Stats}
 			} else {
 				f.availability(id, false)
@@ -153,7 +153,10 @@ func (f *frameBuilder) proxyBase(id string, v *proxy.MonitorSnapshot, extended b
 	f.ratio(id, "cache_hit_percent", "cache_hits_per_second", "cache_reads_per_second")
 	f.ratio(id, "rate_reject_percent", "qps_rejected_per_second", "qps_checked_per_second")
 	for kind, rules := range v.Rules {
-		version := x.Policies[kind].Revision
+		boot := v.Boot
+		if boot != "" {
+			boot = fmt.Sprintf("%s/%d", boot, x.Policies[kind].Revision)
+		}
 		for _, r := range rules {
 			name := "rule/" + kind + ":" + r.ID
 			key := id + "/" + name
@@ -164,7 +167,7 @@ func (f *frameBuilder) proxyBase(id string, v *proxy.MonitorSnapshot, extended b
 				measures["replica_fallback_per_second"] = float64(x.Fallback)
 				measures["replica_reduced_per_second"] = float64(x.Reduced)
 			}
-			rates := f.delta(key, fmt.Sprintf("%s/%d", v.Boot, version), measures)
+			rates := f.delta(key, boot, measures)
 			for k, n := range rates {
 				f.inc(name, k, n)
 			}
