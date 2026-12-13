@@ -122,6 +122,7 @@ func (s *Topom) requestTrace(p *traceTarget) (*traceView, error) {
 		return row
 	})
 	var first *traceSource
+	var starts sampleTimeRange
 	for _, token := range tokens {
 		row := results[token]
 		if row == nil {
@@ -137,11 +138,12 @@ func (s *Topom) requestTrace(p *traceTarget) (*traceView, error) {
 		if first == nil {
 			first = row
 		}
-		if row.Status != "active" || row.TopologyChanged || row.Dropped != 0 || row.Overwritten != 0 || row.TrafficPolicy != first.TrafficPolicy || row.StartedAt-first.StartedAt > 3000 || first.StartedAt-row.StartedAt > 3000 {
+		starts.add(row.StartedAt)
+		if row.Status != "active" || row.TopologyChanged || row.Dropped != 0 || row.Overwritten != 0 || row.TrafficPolicy != first.TrafficPolicy {
 			v.Comparable = false
 		}
 	}
-	if v.Truncated > 0 {
+	if v.Truncated > 0 || !starts.aligned(3000) {
 		v.Comparable = false
 	}
 	if p != nil {

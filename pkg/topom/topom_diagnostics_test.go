@@ -36,6 +36,46 @@ func TestLatencyMergeWeightsAndPartial(t *testing.T) {
 	}
 }
 
+func TestDiagnosticWindowSkewAcrossAllProxies(t *testing.T) {
+	snap := &topoSnapshot{proxy: map[string]*models.Proxy{"a": {}, "b": {}, "c": {}}}
+	latency := make(map[string]*proxy.LatencySnapshot)
+	traffic := make(map[string]*proxy.TrafficSnapshot)
+	now := time.Now().UnixMilli()
+	// 按 token 排序后第一台恰好在中间，另外两台各偏移两秒。
+	for token, delta := range map[string]int64{"a": 0, "b": -2, "c": 2} {
+		latency[token] = &proxy.LatencySnapshot{
+			LatencyPolicy: proxy.LatencyPolicy{SampleEvery: 1},
+			Active:        true, WindowStart: 100, WindowEnd: 150 + delta,
+		}
+		traffic[token] = &proxy.TrafficSnapshot{
+			TrafficPolicy: proxy.TrafficPolicy{SampleEvery: 1}, CaptureID: "run",
+			Active: true, StartMS: now - 30000, EndMS: now + delta*1000,
+		}
+	}
+	check := func(phase string, want bool) {
+		t.Helper()
+		if v := clusterLatency(snap, latency, nil); v.Comparable != want || v.Active != 3 {
+			t.Errorf("%s latency: comparable=%v active=%d", phase, v.Comparable, v.Active)
+		}
+		if v := mergeTraffic(snap, traffic, 60, "run"); v.Comparable != want || v.Active != 3 {
+			t.Errorf("%s traffic: comparable=%v active=%d", phase, v.Comparable, v.Active)
+		}
+	}
+	check("end spread", false)
+	latency["c"].WindowEnd, traffic["c"].EndMS = 151, now+1000
+	latency["b"].WindowStart, latency["c"].WindowStart = 95, 105
+	traffic["b"].StartMS, traffic["c"].StartMS = now-32000, now-29000
+	check("inclusive limits", true)
+	latency["c"].WindowStart++
+	traffic["c"].StartMS++
+	check("start spread", false)
+	for token := range snap.proxy {
+		latency[token].WindowStart = 155
+		traffic[token].StartMS = now + 3000
+	}
+	check("inverted window", false)
+}
+
 func TestLatencyAPILifecycle(t *testing.T) {
 	s := openTopom(t)
 	defer s.Close()

@@ -2,12 +2,41 @@ package topom
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/proxy"
 	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
+
+func TestTraceWindowSkewAcrossAllProxies(t *testing.T) {
+	s := openTopom(t)
+	defer s.Close()
+	now := time.Now().UnixMilli()
+	for token, delta := range map[string]int64{"a": 0, "b": -2000, "c": 2000} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(proxy.TraceSnapshot{
+				TrafficPolicy: proxy.TrafficPolicy{SampleEvery: 1, Seconds: 60},
+				CaptureID:     "run", Active: true, StartedAt: now + delta,
+			})
+		}))
+		defer server.Close()
+		contextCreateProxy(t, s, &models.Proxy{Token: token, AdminAddr: strings.TrimPrefix(server.URL, "http://")})
+	}
+	snap, err := s.readTopoSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.trace.capture, s.trace.topology = "run", topologyDigest(snap)
+	v, err := s.requestTrace(nil)
+	if err != nil || v.Active != 3 || v.Comparable {
+		t.Fatalf("trace with 4s skew: %+v, %v", v, err)
+	}
+}
 
 func TestTraceAPI(t *testing.T) {
 	s := openTopom(t)

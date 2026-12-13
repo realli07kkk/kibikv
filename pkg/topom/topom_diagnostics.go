@@ -31,6 +31,25 @@ func collectDiagnostic[T any](targets []string, f func(string, time.Duration) *T
 	return results
 }
 
+// 跨节点时间差以最早和最晚的样本为准，避免可比性取决于 Proxy 的排序。
+type sampleTimeRange struct {
+	earliest, latest int64
+	set              bool
+}
+
+func (r *sampleTimeRange) add(at int64) {
+	if !r.set {
+		r.earliest, r.latest, r.set = at, at, true
+		return
+	}
+	r.earliest = min(r.earliest, at)
+	r.latest = max(r.latest, at)
+}
+
+func (r sampleTimeRange) aligned(limit int64) bool {
+	return r.set && r.earliest >= 0 && r.latest-r.earliest <= limit
+}
+
 type DiagnosticNode struct {
 	Address string `json:"address"`
 	Group   int    `json:"group"`
@@ -160,6 +179,7 @@ func clusterLatency(snap *topoSnapshot, samples map[string]*proxy.LatencySnapsho
 	v.Errors = []CommandError{}
 	faults := proxy.NewLatencyData()
 	var first *proxy.LatencySnapshot
+	var starts, ends sampleTimeRange
 	for _, token := range slices.Sorted(maps.Keys(samples)) {
 		p := ProxyLatency{Address: snap.proxy[token].ProxyAddr, Status: "unavailable"}
 		if r := samples[token]; r != nil {
@@ -178,9 +198,9 @@ func clusterLatency(snap *topoSnapshot, samples map[string]*proxy.LatencySnapsho
 			if first == nil {
 				first = r
 			}
-			if first.SampleEvery != r.SampleEvery || first.Active != r.Active ||
-				r.WindowStart-first.WindowStart > 10 || first.WindowStart-r.WindowStart > 10 ||
-				r.WindowEnd-first.WindowEnd > 3 || first.WindowEnd-r.WindowEnd > 3 {
+			starts.add(r.WindowStart)
+			ends.add(r.WindowEnd)
+			if first.SampleEvery != r.SampleEvery || first.Active != r.Active || r.WindowStart > r.WindowEnd {
 				v.Comparable = false
 			}
 			if total := r.Data.Stages["total"]; total != nil {
@@ -208,6 +228,7 @@ func clusterLatency(snap *topoSnapshot, samples map[string]*proxy.LatencySnapsho
 		}
 		v.Proxies = append(v.Proxies, p)
 	}
+	v.Comparable = v.Comparable && starts.aligned(10) && ends.aligned(3)
 	slices.SortFunc(v.Slow, func(a, b ClusterSlowRequest) int { return cmp.Compare(b.At, a.At) })
 	if len(v.Slow) > 128 {
 		v.Slow = v.Slow[:128]

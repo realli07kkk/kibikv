@@ -242,7 +242,7 @@ func mergeTraffic(snap *topoSnapshot, views map[string]*proxy.TrafficSnapshot, w
 	visits := make(map[keyID]uint64)
 	actors := make(map[proxy.TrafficOwner]*proxy.TrafficActor)
 	periods := make(map[int64]*proxy.TrafficPeriod)
-	var first *proxy.TrafficSnapshot
+	var starts, ends sampleTimeRange
 	for _, token := range slices.Sorted(maps.Keys(views)) {
 		r := views[token]
 		source := TrafficSource{Address: snap.proxy[token].ProxyAddr, Status: "unavailable"}
@@ -275,22 +275,18 @@ func mergeTraffic(snap *topoSnapshot, views map[string]*proxy.TrafficSnapshot, w
 			v.Comparable = false
 			continue
 		}
-		if first == nil {
-			first = r
+		if v.SampleEvery == 0 {
 			v.SampleEvery = r.SampleEvery
-			v.StartMS = r.StartMS
-			v.EndMS = r.EndMS
 		}
 		if r.TopologyChanged {
 			v.TopologyChanged = true
 		}
+		starts.add(r.StartMS)
+		ends.add(r.EndMS)
 		if r.SampleEvery != v.SampleEvery || r.Dropped != 0 || !r.Active ||
-			r.StartMS-first.StartMS > 3000 || first.StartMS-r.StartMS > 3000 ||
-			r.EndMS-first.EndMS > 3000 || first.EndMS-r.EndMS > 3000 || r.EndMS > v.AtMS+3000 || r.EndMS < v.AtMS-5000 {
+			r.StartMS > r.EndMS || r.EndMS > v.AtMS+3000 || r.EndMS < v.AtMS-5000 {
 			v.Comparable = false
 		}
-		v.StartMS = min(v.StartMS, r.StartMS)
-		v.EndMS = max(v.EndMS, r.EndMS)
 		v.Totals.Merge(r.Totals)
 		v.MergeLarge(r.LargeCommands, source.Address)
 		for _, row := range r.Slots {
@@ -378,7 +374,8 @@ func mergeTraffic(snap *topoSnapshot, views map[string]*proxy.TrafficSnapshot, w
 	for _, start := range slices.Sorted(maps.Keys(periods)) {
 		v.Series = append(v.Series, *periods[start])
 	}
-	v.Comparable = v.Comparable && !v.TopologyChanged
+	v.StartMS, v.EndMS = starts.earliest, ends.latest
+	v.Comparable = v.Comparable && !v.TopologyChanged && starts.aligned(3000) && ends.aligned(3000)
 	return v
 }
 
