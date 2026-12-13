@@ -40,7 +40,9 @@ go build -tags cgo_jemalloc -o bin/kibikv-proxy ./cmd/proxy
 
 ## Go modules 约定
 
-根模块为 `github.com/realli07kkk/kibikv`，独立模块为 `github.com/realli07kkk/kibikv/tools/kibikv-bench`。`version` 注入 `github.com/realli07kkk/kibikv/pkg/utils` 的版本与编译时间，独立工具通过自己的 Makefile 注入 `main.GitCommit`。
+根模块为 `github.com/realli07kkk/kibikv`，独立压测模块为 `github.com/realli07kkk/kibikv/tools/kibikv-bench`。`version` 注入 `github.com/realli07kkk/kibikv/pkg/utils` 的版本与编译时间，独立工具通过自己的 Makefile 注入 `main.GitCommit`。
+
+[用户文档站](../site/README.md)在 `site/` 内单独锁定 Hugo Module 和 OINK。根目录 `make`、`make gotest` 与产品发行包不依赖 Hugo，也不生成站点。修改用户可见行为时按[两套文档的维护机制](README.md#两套文档的维护机制)检查工程文档和用户指南。修改站点或共享输入后，在仓库根执行 `python3 site/check.py`。站点单独构建，发布时只交付新生成的静态目录。
 
 依赖从 `go.mod` / `go.sum` 解析。模块声明 `go 1.26.1`，推荐工具链由 `toolchain go1.27.4` 指定。旧的 `vendor/` 与 `Godeps/` 路径已退休。
 

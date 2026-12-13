@@ -1,0 +1,29 @@
+/* 保留控制台截图的比例，窄屏把截图排到操作按钮下方。 */
+.td-landing-hero .td-landing-hero__media {
+  aspect-ratio: 1440 / 980;
+  transform: none;
+  border-radius: 10px;
+  filter: drop-shadow(0 16px 24px rgb(15 65 88 / 16%));
+}
+.td-landing-hero .td-landing-hero__title {
+  font-size: clamp(2.1rem, 4.3vw, 4rem);
+  line-height: 1.22;
+}
+.td-landing-hero__title span:first-child { color: #087d79; }
+[data-bs-theme='dark'] .td-landing-hero__title span:first-child { color: #48d5be; }
+.td-landing-hero .td-landing-hero__lead { line-height: 1.8; }
+@media (max-width: 900px) {
+  .td-landing-hero .td-landing-hero__media {
+    display: block;
+    margin: 2rem auto 0;
+  }
+}
+
+.td-landing-hero {
+  --td-primary-bg: #087d79;
+  --td-primary-bg-hover: #076663;
+}
+.td-landing-hero .td-landing-hero__eyebrow { text-transform: none; }
+.td-landing-landing .td-landing-cards-section { padding-block: clamp(2rem, 4vw, 4rem); }
+.td-landing-cards-section .td-landing-section__head { margin-bottom: 1.6rem; }
+.td-landing-cards-section .td-landing-section__head h2 { font-size: 1.85rem; }

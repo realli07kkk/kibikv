@@ -1,0 +1,67 @@
+# 本地预览用回环地址。正式构建通过 --baseURL 指定部署地址。
+baseURL: http://localhost:1313/
+title: KibiKV
+defaultContentLanguage: zh
+languages:
+  zh:
+    label: 简体中文
+    locale: zh-CN
+    hasCJKLanguage: true
+disableKinds: [taxonomy, term]
+enableRobotsTXT: true
+
+module:
+  imports:
+    - path: github.com/pgsty/oink
+  mounts:
+    - { source: assets, target: assets }
+    - { source: static, target: static }
+    # 逐文件引入。工程文档不挂到 content，配置文件不挂到 static。
+    - { source: ../doc/shared/proxy_commands_zh.md, target: assets/shared/proxy_commands_zh.md }
+    - { source: ../doc/shared/migration_api_zh.md, target: assets/shared/migration_api_zh.md }
+    - { source: ../config/proxy.toml, target: assets/defaults/proxy.toml }
+    - { source: ../config/dashboard.toml, target: assets/defaults/dashboard.toml }
+    - { source: ../doc/pictures/architecture.png, target: assets/images/architecture.png }
+    - { source: ../doc/pictures/console-overview.png, target: assets/images/console-overview.png }
+    - { source: ../doc/pictures/console-slots.png, target: assets/images/console-slots.png }
+    - { source: ../doc/pictures/console-proxies.png, target: assets/images/console-proxies.png }
+
+markup:
+  goldmark:
+    renderer:
+      unsafe: true
+    parser:
+      wrapStandAloneImageWithinParagraph: false
+      attribute:
+        block: true
+
+outputs:
+  home: [HTML, markdown, LLMS, NAVJSON]
+  section: [HTML, markdown, print]
+  page: [HTML, markdown]
+
+params:
+  logo: favicon.svg
+  description: 基于 Valkey 的分布式内存数据平台
+  offline_search: true
+  offline_search_index: content
+  links:
+    missing: error
+  ui:
+    preset: github
+    dark_mode: true
+    image_zoom: true
+    footer_style: slim
+    section_index: cards
+    sidebar_root_menu: false
+    sidebar_expand_levels: 1
+    quick_links: [docs]
+
+menus:
+  main:
+    - { identifier: docs, name: 用户指南, pageRef: /docs, weight: 10, params: { icon: fa-solid fa-book-open } }
+    - { name: 快速开始, pageRef: /docs/quick-start, weight: 20, params: { icon: fa-solid fa-rocket } }
+    - { name: 集群运维, pageRef: /docs/operations, weight: 25, params: { icon: fa-solid fa-layer-group } }
+    - { name: 命令兼容性, pageRef: /docs/reference/commands, weight: 30, params: { icon: fa-solid fa-terminal } }
+    - { name: 常见问题, pageRef: /docs/faq, weight: 40, params: { icon: fa-solid fa-circle-question } }
+    - { name: GitHub, url: 'https://github.com/realli07kkk/kibikv', weight: 50, params: { icon: fa-brands fa-github } }

@@ -1,0 +1,43 @@
+---
+title: etcd 元数据与 Dashboard 锁恢复
+weight: 270
+description: 检查产品命名空间、备份和恢复拓扑，安全处理活动 Dashboard 冲突与异常遗留锁。
+linkTitle: etcd 元数据与锁恢复
+---
+
+每个产品只应有一个活动 Dashboard。以下命令在管理机执行，请先把示例文件路径和产品名替换为实际值。优先检查[连接文件](/docs/deployment/)、凭据、集群 ID 和端点版本。
+
+```sh
+ETCD_CONFIG=/etc/kibikv/etcd.toml
+PRODUCT=orders-test
+./bin/kibikv-admin --etcd-config="$ETCD_CONFIG" --product="$PRODUCT" --etcd-preflight
+./bin/kibikv-admin --etcd-config="$ETCD_CONFIG" --dashboard-list
+./bin/kibikv-admin --etcd-config="$ETCD_CONFIG" --product="$PRODUCT" --show-lock
+```
+
+## Dashboard 提示已有持有者
+
+持久锁不会因进程失联自动过期。正常停止后查到 `null` 才表示当前没有锁。无 quorum、鉴权失败、读取超时都属于状态未知。
+
+1. 记录 `admin_addr`、`owner_id`、`create_revision`。确认是否重复部署、正在升级或网络分区。能正常停止的实例先正常停机，再回读。
+2. 只有确认旧实例已退出、已隔离且不会被拉起，才处理遗留锁。在现场重新读取并核对上述三项。持有者变更时停止，不要追着新版本删锁。
+3. 对确认失效的锁，保留产品名和连接文件，将查询命令中的 `--show-lock` 换成 `--remove-lock --expected-revision=原锁创建版本 --confirm`。使用 **create_revision**，不填其他 revision。结果未知或版本冲突时先重新调查，禁止循环重试。
+4. 确认状态后只启动一个 Dashboard。复查新持有者、组、槽、代理及未完成动作。拓扑意外为空时先排查连错环境，避免初始化。
+
+## 导出拓扑和预演恢复
+
+冻结拓扑变更，在新的私有目录执行。导出在一次只读事务中取得组、槽和 Proxy，不含业务数据、ACL、QPS、Sentinel 和在线租约。保留单独的 etcd 和[业务备份](../backup/)。
+
+```sh
+umask 077
+./bin/kibikv-admin --etcd-config="$ETCD_CONFIG" --product="$PRODUCT" --config-dump > topology.json
+./bin/kibikv-admin --etcd-config="$ETCD_CONFIG" --product="$PRODUCT" --config-restore=topology.json
+```
+
+第二条命令缺少 `--confirm`，只校验并打印。检查输出和源文件完整性。`--config-convert=FILE` 仅用于旧文件离线转换，不能搬运业务数据。
+
+## 在空目标恢复
+
+停止目标产品的所有旧组件，确保不会自动启动。改用目标连接文件和目标产品名重新预检，首次恢复要求 `namespace_keys` 为 0。确认导出的节点地址不会连接到仍在提供服务的原集群。再次预演无误后，才在恢复命令末尾加 `--confirm` 写入。
+
+中断时保留恢复进度标记，用同一个文件、同一目标重试已确认的恢复。不要手删进度键或切换旧版进程。完成后核对拓扑、补齐身份和治理配置，确认数据、复制、路由及全部业务入口，再分批切流。

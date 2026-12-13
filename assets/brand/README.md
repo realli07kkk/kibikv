@@ -26,6 +26,6 @@
 node scripts/brand/render.cjs
 ```
 
-[生成脚本](../../scripts/brand/render.cjs)在本地组合字标、导出透明图像并同步到 `cmd/fe/assets/brand/` 和 `cmd/fe/assets/favicon.ico`。如更改文件名，同时更新根 Makefile 的 `FE_RUNTIME_ASSETS`。提交前检查 `git diff`，在明暗背景上分别查看预览与最小图标。
+[生成脚本](../../scripts/brand/render.cjs)在本地组合字标、导出透明图像并同步到 `cmd/fe/assets/brand/`、`cmd/fe/assets/favicon.ico` 和用户站的 [favicon.svg](../../site/static/favicon.svg)。如更改文件名，同时更新根 Makefile 的 `FE_RUNTIME_ASSETS`。提交前检查 `git diff`，在明暗背景上分别查看预览与最小图标。
 
 [系统架构图](../../doc/pictures/architecture.svg)也是矢量源文件。可直接编辑图中的架构说明。脚本会同步两个 `brand` 标记之间的标志并导出 [PNG](../../doc/pictures/architecture.png)。控制台截图的生成步骤见[前端说明](../../cmd/fe/assets/README.md#控制台截图)。

@@ -59,7 +59,7 @@ mirror_ping_period = "5s"           # 空闲 PING 保活，0 关闭
 
 ## 3. 观测
 
-`/api/proxy/stats`、`/proxy/stats` 在镜像"可见"（已开启，或曾有 `commands`/`dropped`/`lost`/`connect_errors`）时输出 `mirror` 块；未开启且无历史活动时 JSON 形状不变。
+[Proxy 统计接口](../pkg/proxy/proxy_api.go) 的 `/api/proxy/stats/{xauth}` 和 `/proxy/stats` 在镜像可见（已开启，或曾有 `commands`/`dropped`/`lost`/`connect_errors`）时输出 `mirror` 块。未开启且无历史活动时 JSON 形状不变。
 
 ```json
 "mirror": {

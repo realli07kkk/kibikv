@@ -1,0 +1,33 @@
+---
+title: Proxy 连接配额与 Pipeline 调优
+weight: 135
+description: 遇到 BUSY、积压或内存上涨时，核对独享连接、客户端队列、后端并行度与内存预算。
+linkTitle: 连接配额与 Pipeline
+---
+
+先在[客户端会话](/docs/monitoring/sessions/)找出问题节点、账号与后端，记录连接数、在途命令、P99、进程内存和拒绝计数。对比同一流量下正常代理与异常代理，区分请求过多和连接被占满。
+
+## BUSY 与独享连接
+
+阻塞命令、订阅、事务及部分权限检查会占用独享后端连接。每台 Proxy 分别检查 `dedicated_max_connections`、`dedicated_max_per_user`、`dedicated_max_per_node`，任何一项耗尽都可立即拒绝。建连中的预约也占名额。共享认证按 `(shared)` 合计，切换 DB 不会获得另一份账号额度。
+
+例如进程还能分配 100 条，账号仅剩 3 条，目标节点仅剩 1 条，该账号对该节点最多再占 1 条。先排查长时间等待、重复订阅和未释放的事务。核对 `dedicated_idle_timeout`、系统文件描述符及后端可接受的总连接数，再决定是否扩容或调额。
+
+## 队列和内存怎么调
+
+| 现象 | 先核对 | 小范围验证 |
+| --- | --- | --- |
+| 大批 Pipeline 后停顿 | 客户端批大小、`session_max_pipeline`、读回复速度 | 先减小批次并及时消费回复，观察积压与耗时 |
+| 许多请求集中到一个后端 | `backend_max_pipeline`、主副本并行连接数、慢命令 | 对照[条件追踪](/docs/monitoring/trace/)，排除单键热点再调整 `backend_primary_parallel` 或 `backend_replica_parallel` |
+| 回复写出慢或连接超时 | `session_send_timeout`、客户端网络、回复大小 | 区分大回复、慢消费者和 `backend_recv_timeout`，核对写请求实际结果 |
+| 内存随连接增长 | 连接数、两端收发缓冲、缓存预算、堆外内存 | 同看进程驻留内存与 GC。`proxy_memory_limit` 是 Go 软限制，不能代替整进程预算 |
+
+先看[参数管理](../parameters/)中哪些项允许在线调整。需改启动配置时只选一台，摘流后重启并核实实际值，再恢复少量流量。比较延迟、吞吐、错误和内存，恶化时恢复原配置。入口新建连接过多另用[IP 连接保护](../connection-limit/)。
+
+## 评估请求转发优化
+
+先在隔离环境建立[压测基线](../benchmark/)，一次只调整一项，保留原配置和返回值样本。
+
+- `proxy_raw_passthrough` 允许普通单键请求直接转发原始协议帧。多键、本地处理、迁移、缓存和镜像可能走其他路径，需用实际命令构成评估收益。
+- `proxy_multikey_aggregate` 可将稳定槽上指向同一后端的 MGET、MSET、DEL 和 EXISTS 合并。单后端 MSET 的原子性和错误返回可能变化，先验证写入结果、迁槽和镜像。跨组仍没有全局原子性。
+- `proxy_engine = "reactor"` 属于实验选项，需同时开启 `proxy_engine_experimental`。它依赖 Linux epoll，其他平台可能回退到 legacy。核对启动日志，不要用其他平台的结果推断线上性能。

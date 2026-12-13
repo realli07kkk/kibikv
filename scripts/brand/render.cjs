@@ -132,6 +132,7 @@ async function main() {
         fs.copyFileSync(path.join(brand, name), path.join(fe, 'brand', name));
     }
     fs.copyFileSync(path.join(brand, 'favicon.ico'), path.join(fe, 'favicon.ico'));
+    fs.copyFileSync(path.join(brand, 'icon.svg'), path.resolve(__dirname, '../../site/static/favicon.svg'));
 }
 
 main().catch(err => { console.error(err); process.exitCode = 1; });

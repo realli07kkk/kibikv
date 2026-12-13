@@ -7,7 +7,7 @@
 </p>
 
 <p align="center"><strong>1024 Slots. One Logical Database.</strong></p>
-<p align="center"><a href="README.md">English</a> · 简体中文 · <a href="doc/README.md">文档索引</a></p>
+<p align="center"><a href="README.md">English</a> · 简体中文 · <a href="site/README.md">用户指南</a> · <a href="doc/README.md">工程知识库</a></p>
 
 # KibiKV
 
@@ -80,7 +80,7 @@ make
 python3 scripts/valkey9_local_validation.py --etcd-bin "$(command -v etcd)"
 ```
 
-需要保留运行中的集群时，请按[双组建群教程](doc/tutorial_zh.md#1-快速启动)准备 etcd 连接文件，依次启动服务、接入控制台、分配槽并验证读写。请隔离管理入口，对外提供服务前先配置[身份认证](doc/console_roles_zh.md)与 [TLS](doc/tls_zh.md)。
+需要保留运行中的集群时，请按[双组建群教程](site/content/docs/quick-start/cluster.md)启动独立 etcd 和各服务、接入控制台、分配槽并验证读写。请隔离管理入口，对外提供服务前先配置[身份认证](doc/console_roles_zh.md)与 [TLS](doc/tls_zh.md)。
 
 ## 客户端与协议边界
 
@@ -94,13 +94,15 @@ Go 引用已切换到 `github.com/realli07kkk/kibikv`。切换前阅读[升级�
 
 ## 文档与项目历史
 
-[全部文档](doc/README.md) · [使用教程](doc/tutorial_zh.md) · [常见问题](doc/FAQ_zh.md) · [架构总览](doc/architecture_zh.md) · [能力边界](doc/capability_boundaries_zh.md) · [Linux 真机记录](doc/validation/README.md)
+**[用户指南](site/README.md)** 按当前版本的实际任务组织，提供[控制台体验](site/content/docs/quick-start/console.md)、[客户端读写](site/content/docs/development/_index.md)、[集群运维](site/content/docs/operations/_index.md)、[迁移与切换](site/content/docs/migration/cutover.md)和[常见问题](site/content/docs/faq/_index.md)。在 `site/` 运行 `hugo server` 可查看完整页面、搜索和 Agent 输出。
+
+**[工程知识库](doc/README.md)** 保留[工程教程](doc/tutorial_zh.md)、[工程 FAQ](doc/FAQ_zh.md)、[架构总览](doc/architecture_zh.md)、[能力边界](doc/capability_boundaries_zh.md)和 [Linux 真机记录](doc/validation/README.md)。
 
 Codis 奠定了代理与 1024 槽透明分片的基础。本分支的存储引擎从早期 Redis 演进到定制 Valkey，协调服务统一到 etcd 3.7。代理增加了按策略路由和诊断能力，管理控制台整合了集群运维、监控、迁移、备份与恢复。[作者与贡献者记录](AUTHORS.md)及 Git 历史保留了原项目作者和后续贡献者的工作。历史测试数据只对应记录中的版本。
 
 ## 参与贡献
 
-请在本分支所属仓库提交问题，附版本、部署拓扑和最小复现步骤，并移除凭据和业务数据。提交代码时请附针对性回归用例，说明兼容性影响。新增文档时同步维护[文档索引](doc/README.md)。
+请在本分支所属仓库提交问题，附版本、部署拓扑和最小复现步骤，并移除凭据和业务数据。提交代码时请附针对性回归用例，说明兼容性影响。用户可见的变更应在同一次变更中检查两套文档，更新受影响的工程说明、用户步骤和共享来源，按[维护机制](doc/README.md#两套文档的维护机制)更新索引并验证。
 
 ```sh
 make gotest

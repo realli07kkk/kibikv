@@ -1,0 +1,11 @@
+{{- /* OINK 为网页解析挂载资源，Markdown 则保留原始路径，需带上部署前缀。 */ -}}
+{{- $path := path.Join "images" (.Get 0) -}}
+{{- with resources.Get $path -}}
+  {{- if eq (partial "content/markup-format.html" $.Page) "markdown" -}}
+    {{- .Permalink -}}
+  {{- else -}}
+    {{- $path -}}
+  {{- end -}}
+{{- else -}}
+  {{- errorf "未挂载图片 %s (%s)" $path $.Position -}}
+{{- end -}}

@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-KibiKV uses Go modules (`go.mod` / `go.sum`, `go 1.26.1`) as its default build path; the module is `github.com/realli07kkk/kibikv`. Executable entry points live in `cmd/` (`dashboard`, `proxy`, `admin`, `ha`, `fe`, `shake`). The standalone `kibikv-bench` module lives under `tools/kibikv-bench/`. Core packages live in `pkg/`, including proxy routing, topology management, models, Redis protocol helpers, and utilities. Runtime configs are under `config/`. Deployment resources are in `deploy/` and `ansible/`. Documentation and images are in `doc/`; examples and helper scripts are in `example/` and `scripts/`. `kibikv-server` builds exclusively from Valkey 9.2.2 in `extern/valkey-9.2.1/`. The `cgo_jemalloc` build tag uses the KibiKV binding in `internal/jemalloc/` and upstream C sources in `third_party/jemalloc-5.2.1/`. On Linux run `make jemalloc-config` before direct tagged Go commands. Old `vendor/` and `Godeps/` directories have been retired.
+KibiKV uses Go modules (`go.mod` / `go.sum`, `go 1.26.1`) as its default build path. The module is `github.com/realli07kkk/kibikv`. Executable entry points live in `cmd/` (`dashboard`, `proxy`, `admin`, `ha`, `fe`, `shake`). The standalone `kibikv-bench` module lives under `tools/kibikv-bench/`. Core packages live in `pkg/`, including proxy routing, topology management, models, Redis protocol helpers, and utilities. Runtime configs are under `config/`. Deployment resources are in `deploy/` and `ansible/`. Engineering docs and shared references are in `doc/`. The public Hugo/OINK site is a separate module in `site/`. Examples and helper scripts are in `example/` and `scripts/`. `kibikv-server` builds exclusively from Valkey 9.2.2 in `extern/valkey-9.2.1/`. The `cgo_jemalloc` build tag uses the KibiKV binding in `internal/jemalloc/` and upstream C sources in `third_party/jemalloc-5.2.1/`. On Linux run `make jemalloc-config` before direct tagged Go commands. Old `vendor/` and `Godeps/` directories have been retired.
 
 ## Build, Test, and Development Commands
 
@@ -33,9 +33,19 @@ Before provisioning or reusing Linux hosts for real-machine validation, select t
 
 ## Project Knowledge Base
 
-Documentation is layered so you load only what the task needs: **this file → `doc/README.md` (the index, one line per document) → the specific document → the code anchors that document names.** Start every non-trivial task by reading `doc/README.md` and choosing documents by their one-line descriptions. Do not locate documentation by fuzzy-searching the repository for topic keywords; grep code only after reading the relevant document, and search for the file paths or identifiers it names. When you add or move a document, update `doc/README.md` (or the sub-index it lives under) in the same change so the chain stays intact.
+Follow **this file → `doc/README.md` → the relevant engineering document → its code anchors**. Start every non-trivial task by reading `doc/README.md` and choosing documents by their one-line descriptions. Do not locate documentation by fuzzy-searching the repository for topic keywords. Search code only after reading the relevant document, using the paths or identifiers it names.
 
-Four documents have standing relevance beyond their topic:
+### Maintaining the two documentation sets
+
+- Follow the [maintenance rules](doc/README.md#两套文档的维护机制). Keep design, code references, historical behavior, plans and validation evidence in `doc/`. Add current user tasks, console walkthroughs and troubleshooting to [the Chinese user site](site/README.md) under `site/content/docs/`. Preserve existing engineering tutorials and their historical context.
+- For user-facing changes to console actions, policies, administrative commands or operational settings, check the [operations coverage checklist](doc/operations_coverage_zh.md) and update the affected guides and navigation together.
+- For every user-visible change, check **both** sets against the same version of the implementation, configuration and tests. In the same change, update affected behavior, prerequisites, examples, limits, failures and upgrade guidance. If one side needs no edits, explain why in the handoff. Internal-only work need not create a user page.
+- Maintain each shared table once in `doc/shared/`. Link it from the engineering document and mount that file individually as an asset for OINK `include`. Read published defaults from the generated sample configs through the explicit field list in `site/layouts/_shortcodes/defaults.html`. Never publish the entire engineering tree, configuration files, secrets or validation evidence.
+- When adding or moving engineering material, update `doc/README.md` or its sub-index. For user pages, maintain the section index, title, description, weight and incoming links. Keep the [site guide](site/README.md) in sync with page and section changes. Run `python3 site/check.py` for site or shared-source changes and verify the affected examples. Inspect search and agent outputs as well as HTML. Keep Hugo dependencies in `site/go.mod` and `site/go.sum`, independent of the root build.
+
+### Engineering references and constraints
+
+Four documents apply across topics.
 
 - `doc/architecture_zh.md`: read before architecture-sensitive changes, bug root-cause analysis, or module onboarding. Its 代码地图 section is the entry point into the code.
 - `doc/capability_boundaries_zh.md`: check what each capability supports and explicitly does not before changing behavior or making promises about it.

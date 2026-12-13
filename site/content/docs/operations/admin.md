@@ -1,0 +1,42 @@
+---
+title: kibikv-admin 运维命令速查
+weight: 280
+description: 从命令行查询拓扑、调整日志、维护 Proxy、分组与槽，识别哪些动作需要先隔离。
+linkTitle: 管理命令速查
+---
+
+使用与集群版本配套的 `kibikv-admin`。在管理网运行，先用 `--version` 和 `--help` 核对版本与完整参数。一个命令只选一个操作。下面列出操作名，实际地址、组号和 token 按现场填写。
+
+## 只读排查从哪里开始
+
+```sh
+./bin/kibikv-admin --dashboard=127.0.0.1:18080 model
+./bin/kibikv-admin --dashboard=127.0.0.1:18080 --group-status
+./bin/kibikv-admin --dashboard=127.0.0.1:18080 --proxy-status
+./bin/kibikv-admin --dashboard=127.0.0.1:18080 --slots-status
+./bin/kibikv-admin --proxy=127.0.0.1:11080 stats
+```
+
+`--dashboard=ADDR` 和 `--proxy=ADDR` 都指定管理地址。二者都能查 `config`、`model`、`stats`、`slots`。Dashboard 还能查 `group`、`proxy`。开启分权时用[Admin 子密钥](/docs/security/)签名。直连 Proxy 时核对产品认证，保护 `--auth`、配置输出及调试日志。
+
+## 通过 Dashboard 执行
+
+| 操作对象 | 命令入口 |
+| --- | --- |
+| [代理纳管](../proxies/) | `--list-proxy`、`--create-proxy`、`--online-proxy`、`--reinit-proxy`、`--remove-proxy` |
+| [存储组和复制](../groups/) | `--list-group`、`--create-group`、`--group-add`、`--sync-action`、`--resync-group`、`--replica-groups`、`--group-del`、`--remove-group` |
+| [切主与高可用](../ha/) | `--promote-server`、`--sentinel-add`、`--sentinel-del`、`--sentinel-resync` |
+| [槽与队列](../slots/) | `--slot-action` 的 `--create`、`--create-some`、`--create-range`、`--remove`、`--disabled`、`--interval`。`--rebalance` 默认预览。`--slots-assign` 只改映射 |
+| [ACL](../acl/) | `--acl` 回读，`--acl-set=FILE` 先预览，`--acl-sync` 重推当前版本 |
+| [远端 RDB](../rdb/) | `--rdb-analysis-remote-fetch` 发起拉取与分析 |
+| [PITR](../pitr/) | `--pitr-list`、`--pitr-get` 查状态。`--pitr-create`、`--pitr-cancel`、`--pitr-remove` 会影响恢复流程或解除维护 |
+
+## 进程操作有什么影响
+
+- 两类管理地址都支持 `--log-level=LEVEL` 与 `--shutdown`。临时调高日志级别时记录原值，采集后调回。关闭前摘流、协调进程管理器，Dashboard 还需确认后台任务和拓扑锁。若关闭返回 EOF，先看实际进程和日志。
+- Dashboard 的 `--reload` 刷新拓扑缓存并处理待同步路由，不会重新读取启动 TOML。先核对正在进行的动作，配置修改按[参数管理](../parameters/)的生效方式操作。
+- 直连 Proxy 的 `--reset-stats` 影响计数基线，`--forcegc` 可能增加请求延迟。先保存现场，避免例行触发。`--fillslots=FILE` 可配合 `--locked` 直接装载路由，`--start` 启动代理服务。仅在已隔离且明确由人工维护路由时使用。
+
+## 直接连接 etcd
+
+`--etcd-preflight`、`--dashboard-list`、`--show-lock` 用于核对端点、产品和持有者。`--config-dump` 导出拓扑，`--config-convert` 只转换本地文件。`--config-restore` 与 `--remove-lock` 的前置条件见[元数据恢复](../metadata/)。不要给所有命令统一追加 `--force` 或 `--confirm`。

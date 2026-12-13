@@ -1,0 +1,34 @@
+{{- /* 只输出列举的布尔值和整数。未知字段或类型变化时中止，避免误发凭据。 */ -}}
+{{- $fields := dict
+  "proxy" (slice
+    "resp3_enabled" "client_extensions_enabled" "transactions_enabled"
+    "pubsub_enabled" "blocking_commands_enabled" "same_tag_writes_enabled"
+    "global_scan_enabled" "global_dbsize_enabled" "global_info_enabled"
+    "cluster_discovery_enabled" "sentinel_discovery_enabled" "etcd_register_online"
+    "dedicated_max_connections" "dedicated_max_per_user" "dedicated_max_per_node"
+    "proxy_max_clients" "proxy_qps_limit" "session_max_pipeline"
+    "codis_acl_enabled" "session_auth_bruteforce_enabled" "session_auth_bruteforce_admin"
+    "session_admin_kill_enabled" "client_kill_enabled" "diagnostics_sample_every"
+    "hot_key_cache_enabled" "hot_key_cache_broadcast_enabled" "mirror_enabled"
+    "proxy_rollout_enabled" "audit_enabled" "audit_writes")
+  "dashboard" (slice
+    "history_enabled" "history_retention_days" "alerts_enabled" "audit_enabled"
+    "tasks_enabled" "tasks_parallel" "sentinel_quorum" "migration_parallel_slots"
+    "rdb_analysis_remote_fetch_enabled" "rdb_analysis_max_concurrent_jobs"
+    "backup_enabled" "backup_retention_days" "backup_allow_legacy_download"
+    "pitr_enabled" "pitr_max_concurrent_jobs" "data_migration_enabled"
+    "data_migration_max_concurrent_jobs" "data_migration_max_jobs_retained")
+-}}
+{{- $name := .Get 0 -}}
+{{- $keys := index $fields $name -}}
+{{- if not $keys }}{{ errorf "未定义的配置分组 %s" $name }}{{ end -}}
+{{- $config := resources.Get (printf "defaults/%s.toml" $name) | transform.Unmarshal -}}
+{{- $lines := slice -}}
+{{- range $keys -}}
+  {{- $value := index $config . -}}
+  {{- if not (in (slice "bool" "int" "int64") (printf "%T" $value)) -}}
+    {{- errorf "%s.toml 的字段 %s 缺失或类型变化" $name . -}}
+  {{- end -}}
+  {{- $lines = $lines | append (printf "%s = %v" . $value) -}}
+{{- end -}}
+{{- printf "```toml\n%s\n```" (delimit $lines "\n") | safeHTML -}}

@@ -180,20 +180,7 @@ data_migration_max_jobs_retained = 50
 
 所有接口均需 `xauth`；错误沿用 dashboard 的 HTTP 状态码 800 + JSON 错误体（`{"Cause": "...", "Stack": ...}`）。功能关闭时全部返回 800 `data migration is disabled`。
 
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| GET | `/api/topom/data-migration/commands/{xauth}` | 迁移内核识别的命令、分类和取键规则 |
-| POST | `/api/topom/data-migration/preflight/{xauth}` | 使用创建任务的请求体进行只读预检，不创建任务 |
-| PUT | `/api/topom/data-migration/check/{xauth}/{id}` | 开始或取消逐键校验 |
-| GET | `/api/topom/data-migration/report/{xauth}/{id}` | 迁移进度、逐分片确认、终态核对和切换清单 |
-| GET | `/api/topom/data-migration/check/{xauth}/{id}` | 最近一次校验的状态和差异报告 |
-| GET | `/api/topom/data-migration/jobs/{xauth}` | 任务列表（JSON 数组，按 `created_at` 新 → 旧），不含 `console_tail` |
-| PUT | `/api/topom/data-migration/create/{xauth}` | 创建并立即启动任务，返回 `{"id": "<uuid-v7>"}` |
-| GET | `/api/topom/data-migration/get/{xauth}/{id}` | 任务详情，额外带 `console_tail`（`console.log` 最后 4KB） |
-| PUT | `/api/topom/data-migration/stop/{xauth}/{id}` | 停止任务（SIGTERM → 15s → SIGKILL），返回 `"OK"`；终态任务 no-op |
-| PUT | `/api/topom/data-migration/remove/{xauth}/{id}` | 移除终态任务并尝试清理快照和任务目录，返回 `"OK"`。非终态返回 `... is not terminal (state=running); stop it first` |
-| GET | `/api/topom/data-migration/log/{xauth}/{id}?offset=&max_bytes=` | 增量读取 `shake.log`，文件不存在时回退 `console.log` |
-| GET | `/api/topom/data-migration/topology/codis/{xauth}` | 当前集群 Group Master + slot 范围预览 |
+[迁移 HTTP API 对照表](shared/migration_api_zh.md)列出请求方法、完整路径、返回值与副作用。这张表与用户指南共用，新增或修改路由时在表内更新。
 
 `log` 接口：
 
@@ -379,7 +366,7 @@ pending → starting → running → succeeded | failed | stopped
 - 两端使用 `current` 时都会检查进行中的 slot action、已分配 slot 的 Group 是否有 master，以及当前 product 是否有 Group 拥有 slot。`manual` 使用请求提供的分片。
 - 创建前可用 `GET /api/topom/data-migration/topology/codis/{xauth}` 预览 `unassigned_slots`、`slot_actions`、`complete`；`complete = true` 等价于“可作为目标端”。
 - 凭据：`codis_scope = current` 时自动使用 dashboard 的 backend auth（`backend_auth_username` / `backend_auth_password`，未配置时回退 `product_auth`）；`manual` 时使用请求里的 `username` / `password`。
-- KibiKV 端写入直连 kibikv-server，不经过 proxy：proxy 不支持 `RESTORE`、`SCAN`、`PSYNC`（`FlagNotAllow`），默认也不提供 `CLUSTER NODES`（启用兼容输出时返回的只是伪节点）。
+- KibiKV 端读写直连 kibikv-server。Proxy 拒绝 `PSYNC`，即使开启可选的 `RESTORE`、`SCAN` 或发现命令，发现视图也不提供真实后端拓扑。参见[命令兼容性与限制](shared/proxy_commands_zh.md)。
 - 静态目标按 `crc32(hashTagOrKey) % 1024` 路由，与 `pkg/proxy.Hash` 一致。内部 PING、确认屏障和明确指定的清库操作会广播。跨分片多 key 命令和事务在写出前拒绝。
 - `current` 任务在轮询和收尾时重新比对快照，发现 slot action、主节点或归属变化时失败。轮询存在时间间隔，迁移期间仍应冻结拓扑。手工分片和外部 Cluster 不自动跟随变化。
 - 手动接入另一个 KibiKV 集群时：源端每行 `host:port`；目标端每行 `host:port slot_start-slot_end`，必须无重叠地覆盖 0..1023，重复地址会被拒绝。

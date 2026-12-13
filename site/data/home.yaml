@@ -1,0 +1,61 @@
+sections: [hero, cards]
+
+hero:
+  eyebrow: KibiKV · 基于 Valkey 的分布式内存数据平台
+  title_lines:
+    - 1024 个槽
+    - 一个逻辑数据库
+  lead: 用 Redis 客户端连接 KibiKV，由 Proxy 按键选择分片。扩容时，在控制台预览迁移计划并分批迁槽，应用继续使用原来的连接地址。
+  image:
+    src: images/console-overview.png
+    alt: KibiKV Console 使用演示数据对比两台 Proxy 的历史趋势
+  media:
+    ratio: 0.9fr 1.1fr
+    max_width: 720px
+  actions:
+    - { label: 搭建第一个集群, url: docs/quick-start/cluster/, style: primary, icon: fa-solid fa-terminal }
+    - { label: 预览控制台, url: docs/quick-start/console/, icon: fa-solid fa-desktop }
+  detail:
+    label: 了解 KibiKV 与 Redis Cluster 的区别
+    url: docs/introduction/compare/
+
+cards:
+  title: 使用指南
+  columns: 3
+  items:
+    - name: 连接与读写
+      icon: fa-solid fa-code
+      desc: 连接 Proxy，写入购物车数据，用两个键验证分片。
+      url: docs/development/
+    - name: 命令兼容性
+      icon: fa-solid fa-list-check
+      desc: 离线检查现有命令，确认事务、脚本和多键操作的限制。
+      url: docs/reference/commands/
+    - name: 迁入业务数据
+      icon: fa-solid fa-right-left
+      desc: 选择同步方式，逐键校验，确认何时可以切换应用。
+      url: docs/migration/
+    - name: ACL 与业务账号
+      icon: fa-solid fa-user-lock
+      desc: 限制可用命令与键前缀，绑定 DB，核对各节点权限。
+      url: docs/operations/acl/
+    - name: 多维限流
+      icon: fa-solid fa-gauge-high
+      desc: 按用户、来源、命令或分片控制请求和带宽。
+      url: docs/operations/rate-limit/
+    - name: 备份与恢复
+      icon: fa-solid fa-database
+      desc: 归档各组快照，检查 S3 副本并演练恢复。
+      url: docs/operations/backup/
+    - name: 部署与接入
+      icon: fa-solid fa-server
+      desc: 构建组件，规划网络和数据目录，检查上线条件。
+      url: docs/deployment/
+    - name: 集群运维
+      icon: fa-solid fa-layer-group
+      desc: 管理主副本、切换主库，按容量和流量规划迁槽。
+      url: docs/operations/
+    - name: 排查慢请求
+      icon: fa-solid fa-chart-line
+      desc: 对齐采样窗口，定位高延迟发生在哪个阶段。
+      url: docs/monitoring/

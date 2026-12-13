@@ -7,7 +7,7 @@
 </p>
 
 <p align="center"><strong>1024 Slots. One Logical Database.</strong></p>
-<p align="center">English · <a href="README_zh.md">简体中文</a> · <a href="doc/README.md">Documentation</a></p>
+<p align="center">English · <a href="README_zh.md">简体中文</a> · <a href="site/README.md">User guide (中文)</a> · <a href="doc/README.md">Engineering docs</a></p>
 
 # KibiKV
 
@@ -94,13 +94,15 @@ The Go import path is now `github.com/realli07kkk/kibikv`. See the [upgrade and 
 
 ## Documentation and history
 
-[Documentation index](doc/README.md) · [English tutorial](doc/tutorial_en.md) · [FAQ](doc/FAQ_en.md) · [Architecture](doc/architecture_zh.md) · [Capability boundaries](doc/capability_boundaries_zh.md) · [Linux validation records](doc/validation/README.md)
+The [Chinese user guide](site/README.md) covers setup, client access, [cluster operations](site/content/docs/operations/_index.md) and migration. Run `hugo server` in `site/` for the full guide, local search and agent-readable outputs.
+
+The [engineering knowledge base](doc/README.md) retains the [English tutorial](doc/tutorial_en.md), [FAQ](doc/FAQ_en.md), [architecture](doc/architecture_zh.md), [capability boundaries](doc/capability_boundaries_zh.md) and [Linux validation records](doc/validation/README.md).
 
 Codis introduced the proxy and 1024-slot model. This fork has moved from earlier Redis-based servers to customized Valkey and consolidated coordination on etcd 3.7. Its proxy now includes policy-based routing and diagnostics. The management console brings together cluster operations, monitoring, data transfer, backup and recovery. [Historical credits](AUTHORS.md) and Git history preserve the work of the original authors and later contributors. Historical measurements apply to their recorded builds.
 
 ## Contributing
 
-Open an issue in this fork with the version, deployment topology and a minimal reproduction. Remove credentials and customer data. For a change, include focused regression tests, document compatibility effects and update the [documentation index](doc/README.md) when adding a guide.
+Open an issue in this fork with the version, deployment topology and a minimal reproduction. Remove credentials and customer data. Include focused regression tests and document compatibility effects. For user-visible changes, check both sets of documentation together. Update affected guides, engineering notes and indexes, and keep shared references in one place. Follow the [maintenance rules](doc/README.md#两套文档的维护机制) and run `python3 site/check.py` when the site or its inputs change.
 
 ```sh
 make gotest

@@ -2,7 +2,29 @@
 
 KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文首页](../README_zh.md)和 [English README](../README.md)。
 
-用法：按任务在下面找主题，打开对应文档，再沿文档内的链接到达相关文档或代码锚点。不要在仓库里模糊搜索关键字来定位文档。新增或移动文档时，同步更新本索引或对应子索引。
+想使用 KibiKV，请从[用户指南](../site/README.md)进入[快速开始](../site/content/docs/quick-start/_index.md)、[应用接入](../site/content/docs/development/_index.md)或[数据迁移](../site/content/docs/migration/_index.md)。要修改实现，按本索引的主题打开工程文档，沿文档里的链接找到相关说明和代码锚点。不要在仓库里模糊搜索关键字来定位文档。
+
+## 两套文档的维护机制
+
+| 内容 | 在哪里维护 | 另一边如何使用 |
+| --- | --- | --- |
+| 架构、设计取舍、代码锚点、实施记录、历史兼容、真机计划与证据 | 仅在 `doc/`，面向维护者和开发 Agent | 对外只说明当前可用行为、适用版本和限制。验收状态以[真机索引](validation/README.md)为准 |
+| 入门、按任务操作、控制台教程、故障处理 | 新内容写入 `site/content/docs/`，供应用开发者、DBA、运维人员和外部 Agent 使用 | 工程页链接对应指南。保留已有中英文教程、手册与历史章节，维护其中仍适用的工程说明，不再平行新增同一套操作步骤 |
+| 配置默认值、命令边界、接口清单 | 先核实当前版本代码、配置和测试。默认值来自组件配置源，公共参考表在下方列出的单一文件维护 | 工程页使用相对链接。站点按文件挂载，按字段取值或用 OINK `include` 嵌入，不复制整表 |
+
+### 变更时怎么做
+
+1. **判断读者是否受影响。** 改命令、开关、默认值、返回错误、权限、控制台入口、部署或升级步骤时，在同一变更里检查两边。纯内部重构只更新受影响的工程说明。只改用户措辞时检查事实，不要求工程页跟着改写。
+2. **先改事实来源。** 配置改组件的 `DefaultConfig`，按[构建说明](build_and_release_zh.md)刷新示例并检查差异。站点只取 [defaults.html](../site/layouts/_shortcodes/defaults.html) 列出的数值和布尔项。共同限制、接口和默认值只维护一次，用户示例明确标注自选值。发现历史文档与当前实现冲突时保留历史版本标识，修正现行说明。
+3. **按用途补齐上下文。** 工程页说明实现、约束和回归依据，用户页说明前置条件、操作、成功判据、失败处置和兼容影响。例如改镜像触发条件时核对[工程手册](proxy_mirror_zh.md)、[能力边界](capability_boundaries_zh.md)与[影子流量指南](../site/content/docs/operations/mirror.md)。设计稿和真机记录仍保留原时间与版本。
+4. **维护入口。** 工程文档和共享片段新增、移动或删除时同步更新本索引或子索引。用户页在所属栏目的 `_index.md` 下按 `weight` 排序，维护标题、摘要、前后链接。增删、移动页面或栏目时同步[站点目录](../site/README.md)。涉及首页入口时核对 `site/data/home.yaml` 和首页 Markdown。变更控制台、管理命令、治理策略或运维开关时，按[运维覆盖清单](operations_coverage_zh.md)检查[运维首页](../site/content/docs/operations/_index.md)与[控制台导航](../site/content/docs/console/_index.md)。
+5. **验证并交代结果。** 复测受影响的示例。站点或共享输入有变更时，执行 `python3 site/check.py`，预览并用中文搜索相关词。核对网页、搜索、单页 Markdown、`llms.txt`、`navigation.json`、`docs/llms-full.txt`。交付说明两边改了什么，只有一边需要改时写明原因，列出未验证的行为。
+
+### 共享来源与发布范围
+
+- [shared/proxy_commands_zh.md](shared/proxy_commands_zh.md) 维护[能力边界](capability_boundaries_zh.md#协议兼容)与[用户命令参考](../site/content/docs/reference/commands.md)共用的协议限制表。详细拒绝项与例外仍查 [unsupported_cmds.md](unsupported_cmds.md)。
+- [shared/migration_api_zh.md](shared/migration_api_zh.md) 维护[工程迁移说明](data_migration_zh.md#http-api)与[用户 API 参考](../site/content/docs/migration/api.md)共用的 HTTP 接口表。
+- [站点构建与检查](../site/README.md) 说明 Hugo Module、挂载清单、链接与图片路径、预览及发布前检查。仅 `site/content/` 是页面源。禁止把整个 `doc/`、配置目录、工程索引或验收资料挂载到公开内容和静态文件中。搜索排除选项无法控制 Agent 索引。
 
 ## 入门与使用
 
@@ -40,13 +62,14 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 - [read_routing_zh.md](read_routing_zh.md) 按账号、命令与键分配主副本读流量，说明样本时效、严格副本与写后读主窗口。
 - [proxy_protocol_extensions_zh.md](proxy_protocol_extensions_zh.md)：协议扩展（CLIENT 与本地回复背压、SLOTSMAPPING、全局 SCAN / DBSIZE / INFO、内存和对象查询、Cluster 客户端发现、SCRIPT、Functions、Stream、Hash 字段 TTL、同标签多键校验、跨槽运算限制、离线命令预检）
 - [proxy_hot_key_cache_zh.md](proxy_hot_key_cache_zh.md) 热键缓存、按 DB 灰度的临时规则、自动热点准入和退出、驻留字节预算、条目清理与命中统计。
-- [proxy_qps_rate_limit_zh.md](proxy_qps_rate_limit_zh.md)：QPS 限流
+- [proxy_qps_rate_limit_zh.md](proxy_qps_rate_limit_zh.md) 单 Proxy QPS、多维请求和带宽限流、IP 连接保护、地址组与准入、高危命令及策略版本管理。
 - [proxy_session_auth_bruteforce_zh.md](proxy_session_auth_bruteforce_zh.md)：AUTH 防暴力破解
 - [proxy_mirror_design_zh.md](proxy_mirror_design_zh.md)：命令镜像（Mirror）技术设计方案（历史设计稿，含 Envoy 对照、触发时机与 ACL 边界、有界队列与防死锁传输层、分期与验证方案）
 - [proxy_mirror_zh.md](proxy_mirror_zh.md)：命令镜像（Mirror）使用手册（一期已实现：配置项、触发时机与过滤口径、统计字段与排障、使用禁忌与上线步骤；Linux 真机功能与 ACL 联动已于 ENV-03 通过）
 
 ## 管理与运维
 
+- [operations_coverage_zh.md](operations_coverage_zh.md) 从控制台、管理 API、CLI 和部署配置核对运维功能，记录建站时的内容缺口、对应指南和后续检查方法。
 - [backup_zh.md](backup_zh.md) 已有 RDB 的集群备份集、定时归档、S3 兼容上传与读回校验、下载和恢复检查。
 - [smart_balance_zh.md](smart_balance_zh.md) 按访问、流量、权重、容量或综合成本规划，校验 RDB 依据和一次性提交，按延迟调速并对比执行效果。
 - [capacity_zh.md](capacity_zh.md) Group 容量排行、连续窗口增长预测、缩容模拟与热点槽。
