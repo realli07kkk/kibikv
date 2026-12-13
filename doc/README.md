@@ -91,7 +91,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 ## 项目来源与许可
 
 - [AUTHORS.md](../AUTHORS.md) 原项目、历史贡献者与独立维护记录。
-- [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) 项目、组件和发行包的许可声明及待核实事项。
+- [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) 项目与第三方组件的许可声明、来源和发行包随附文件。
 
 ## 仓库内的其他 README
 
@@ -102,6 +102,6 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 - [../pkg/shake/README.md](../pkg/shake/README.md)：内嵌 RedisShake 内核的来源版本、与上游的差异、为什么每个迁移任务一个进程、升级上游的流程
 - [../third_party/jemalloc-5.2.1/INSTALL.md](../third_party/jemalloc-5.2.1/INSTALL.md) Proxy 使用的上游 C 分配器编译选项。项目入口见[构建指南](build_and_release_zh.md)。
 - [../third_party/rdb/README.md](../third_party/rdb/README.md) 说明 RDB 解析器对 Valkey v81 与 Redis v13 文件的支持。
-- [../cmd/fe/assets/README.md](../cmd/fe/assets/README.md) KibiKV Console 前端结构、部署、内置 Mock、状态、监控和截图生成。
+- [../cmd/fe/assets/README.md](../cmd/fe/assets/README.md) KibiKV Console 前端结构、部署、内置 Mock、监控、图表依赖和截图生成。
 - [../scripts/validation/README.md](../scripts/validation/README.md)：真机验证脚本总索引（环境搭建 / 采集 / 清理、各能力场景脚本、Playwright 浏览器用例、证据约定）
 - [../tools/kibikv-bench/README.md](../tools/kibikv-bench/README.md)：独立 Go 性能压测组件（`kibikv-bench`）：零依赖跨平台编译、1024-slot 覆盖自证、噪声与持久化干扰检测、11 个测量项与 ABAB 交替对比

@@ -776,21 +776,35 @@
         }]
     });
 
-    function chartHasData(series) {
-        return angular.isArray(series) && series.some(function (item) {
-            return item && angular.isArray(item.data) && item.data.some(function (point) {
-                if (point === null || point === undefined) {
-                    return false;
-                }
-                if (angular.isArray(point)) {
-                    return point.length > 1 && point[1] !== null && point[1] !== undefined;
-                }
-                if (angular.isObject(point)) {
-                    return point.y !== null && point.y !== undefined;
-                }
-                return true;
-            });
-        });
+    // 时间统一为毫秒。历史缺测保留原时间点，空值不能被 Number 转成零。
+    function trendPoint(point, index) {
+        const [time, value] = Array.isArray(point) ? point :
+            point && typeof point === 'object' ? [point.x ?? index, point.y] : [index, point];
+        const valid = value != null && value !== '' && Number.isFinite(Number(value));
+        return [time, valid ? Number(value) : null];
+    }
+
+    function trendLine(item, index, echarts) {
+        const data = (item.data || []).map(trendPoint);
+        const color = chartColors[index % chartColors.length];
+        // 连续区间只画曲线。单个样本或被缺测隔开的孤点必须能看见。
+        const isolated = i => data[i][1] !== null && data[i - 1]?.[1] == null && data[i + 1]?.[1] == null;
+        const showSymbol = data.some((_, i) => isolated(i));
+        return {
+            name: item.name, type: 'line', data,
+            smooth: 0.3, connectNulls: false,
+            showSymbol, symbol: 'circle',
+            symbolSize: showSymbol ? (_, p) => isolated(p.dataIndex) ? 6 : 0 : 6,
+            itemStyle: {color},
+            lineStyle: {color, width: 1.4, type: item.comparison ? 'dashed' : 'solid'},
+            areaStyle: {
+                origin: 'start', opacity: 1,
+                color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                    {offset: 0, color: echarts.color.modifyAlpha(color, 0.19)},
+                    {offset: 1, color: echarts.color.modifyAlpha(color, 0)}
+                ])
+            }
+        };
     }
 
     dashboard.component('trendChart', {
@@ -804,203 +818,159 @@
             <div class="trend-chart" ng-style="{height: $ctrl.chartHeight + 'px'}">
                 <div class="trend-chart__canvas" ng-style="{visibility: $ctrl.hasData && !$ctrl.unavailable ? 'visible' : 'hidden'}" aria-label="时间趋势图"></div>
                 <empty-state ng-if="!$ctrl.hasData" icon="analysis" title="暂无监控数据" description="当前时间范围内还没有可绘制的数据点。"></empty-state>
-                <empty-state ng-if="$ctrl.hasData && $ctrl.unavailable" icon="alert" title="图表组件不可用" description="请确认 Highcharts 已正确加载。"></empty-state>
+                <empty-state ng-if="$ctrl.hasData && $ctrl.unavailable" icon="alert" title="图表组件不可用" description="请确认 Apache ECharts 已正确加载。"></empty-state>
             </div>
         `,
-        controller: ['$window', '$element', '$timeout', function ($window, $element, $timeout) {
-            var ctrl = this;
-            var chart = null;
-            var ready = false;
-            var resizeObserver = null;
-            var resizeFrame = null;
-            var resizeUsesTimeout = false;
-            var reducedMotion = !!($window.matchMedia && $window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+        controller: ['$window', '$element', function ($window, $element) {
+            const ctrl = this;
+            const echarts = $window.echarts;
+            const reducedMotion = $window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+            let canvas, chart, observer, frame, pending;
+            let series = [];
+            let selected = {};
 
-            ctrl.$onInit = function () {
-                normalize();
-            };
             ctrl.$onChanges = function () {
-                normalize();
-                if (ready) {
-                    syncChart();
+                const height = Number(ctrl.height);
+                ctrl.chartHeight = Number.isFinite(height) && height >= 80 ? height : 240;
+                const rows = (ctrl.series || []).filter(item => Array.isArray(item?.data));
+                ctrl.unavailable = typeof echarts?.init !== 'function';
+                ctrl.hasData = rows.some(item => item.data.some((p, i) => trendPoint(p, i)[1] !== null));
+                if (!ctrl.hasData || ctrl.unavailable) {
+                    dispose();
+                    return;
                 }
-            };
-            ctrl.$postLink = function () {
-                ready = true;
-                syncChart();
-                observeResize();
-            };
-            ctrl.$onDestroy = function () {
-                destroyChart();
-                if (resizeObserver) {
-                    resizeObserver.disconnect();
-                    resizeObserver = null;
-                }
-                angular.element($window).off('resize', scheduleReflow);
-                cancelReflow();
+                series = rows.map((item, index) => trendLine(item, index, echarts));
+                if (series.length < 2) selected = {};
+                pending = true;
+                if (canvas) draw();
             };
 
-            function normalize() {
-                var height = Number(ctrl.height);
-                ctrl.chartHeight = isFinite(height) && height >= 80 ? height : 240;
-                ctrl.hasData = chartHasData(ctrl.series);
-                ctrl.unavailable = !$window.Highcharts || !angular.isFunction($window.Highcharts.chart);
-            }
-
-            function rgba(color, opacity) {
-                if ($window.Highcharts && angular.isFunction($window.Highcharts.color)) {
-                    return $window.Highcharts.color(color).setOpacity(opacity).get();
-                }
-                return color;
-            }
-
-            function normalizedSeries() {
-                return (ctrl.series || []).map(function (item, index) {
-                    var color = chartColors[index % chartColors.length];
-                    return angular.extend({}, item, {
-                        type: 'areaspline',
-                        color: color,
-                        lineWidth: 1.25,
-                        connectNulls: false,
-                        marker: {enabled: angular.isArray(item.data) && item.data.length === 1, radius: 3, symbol: 'circle'},
-                        fillColor: {
-                            linearGradient: {x1: 0, y1: 0, x2: 0, y2: 1},
-                            stops: [[0, rgba(color, 0.2)], [1, rgba(color, 0)]]
-                        },
-                        states: {hover: {lineWidthPlus: 0, halo: {size: 6}}},
-                        animation: reducedMotion ? false : {duration: 300}
-                    });
+            // 事件属于整张图。图例隐藏第一条曲线时，把标线转到仍然可见的曲线。
+            function markEvents() {
+                const first = series.findIndex(item => selected[item.name] !== false);
+                const events = (ctrl.events || []).filter(e => Number.isFinite(e.at));
+                series.forEach((item, i) => {
+                    item.markLine = {
+                        silent: true, symbol: 'none', label: {show: false},
+                        lineStyle: {color: '#c86b32', type: 'dashed', width: 1},
+                        data: i === first ? events.map(e => ({xAxis: e.at * 1000})) : []
+                    };
                 });
             }
 
             function options() {
-                var series = normalizedSeries();
+                const legend = series.length > 1;
+                const tick = {color: '#6B6E82', fontSize: 11, hideOverlap: true};
+                let start = Infinity, end = -Infinity, low = Infinity, high = -Infinity;
+                for (const line of series) {
+                    for (const [time, value] of line.data) {
+                        start = Math.min(start, time);
+                        end = Math.max(end, time);
+                        if (value == null) continue;
+                        low = Math.min(low, value);
+                        high = Math.max(high, value);
+                    }
+                }
+                // 恒定值也要在纵轴上可读，例如稳定在 4096 MiB 的容量。
+                const flat = low === high && low !== 0;
+                const interval = flat ? 10 ** (Math.floor(Math.log10(Math.abs(low))) - 1) : 0;
+                const span = end - start;
+                const label = span >= 2 * 86400000 ? '{MM}-{dd}' : span >= 3600000 ? '{HH}:{mm}' : '{HH}:{mm}:{ss}';
+                const format = (time, pattern) => echarts.time.format(time, pattern, false);
+                markEvents();
                 return {
-                    chart: {
-                        type: 'areaspline',
-                        height: ctrl.chartHeight,
-                        backgroundColor: 'transparent',
-                        spacing: [12, 8, 8, 8],
-                        animation: reducedMotion ? false : {duration: 300},
-                        style: {fontFamily: 'Helvetica Neue, Helvetica, Arial, PingFang SC, Microsoft YaHei, sans-serif'}
-                    },
-                    title: {text: undefined},
-                    subtitle: {text: undefined},
-                    credits: {enabled: false},
-                    exporting: {enabled: false},
-                    accessibility: {enabled: false},
+                    useUTC: false,
+                    animation: !reducedMotion,
+                    animationDuration: chart ? 0 : 280,
+                    animationDurationUpdate: 0,
+                    textStyle: {fontFamily: '"Helvetica Neue", Helvetica, Arial, "PingFang SC", "Microsoft YaHei", sans-serif'},
                     legend: {
-                        enabled: series.length > 1,
-                        align: 'left',
-                        verticalAlign: 'top',
-                        itemStyle: {color: '#696B82', fontSize: '12px', fontWeight: '400'},
-                        itemHoverStyle: {color: '#303248'},
-                        itemDistance: 18,
-                        symbolHeight: 7,
-                        symbolWidth: 7,
-                        symbolRadius: 3
+                        show: legend, type: 'scroll', selected, left: 4, right: 4, top: 4,
+                        itemWidth: 14, itemHeight: 7, itemGap: 18,
+                        textStyle: {color: '#696B82', fontSize: 12}
                     },
+                    grid: {top: legend ? 44 : 14, bottom: 8, left: 5, right: 12, outerBoundsMode: 'same'},
                     xAxis: {
-                        type: 'datetime',
-                        plotLines: (ctrl.events || []).map(function (e) {
-                            return {value: e.at * 1000, color: '#c86b32', dashStyle: 'ShortDash', width: 1, zIndex: 3};
-                        }),
-                        lineColor: '#DDDDE8',
-                        tickColor: '#DDDDE8',
-                        gridLineColor: '#ECECF3',
-                        labels: {style: {color: '#6B6E82', fontSize: '11px'}},
-                        crosshair: {color: '#B9BCE0', dashStyle: 'Dash', width: 1}
+                        type: 'time', boundaryGap: [0, 0],
+                        ...(span === 0 ? {min: start - 30000, max: start + 30000} : {}),
+                        minInterval: span >= 2 * 86400000 ? 86400000 : 1000,
+                        axisLine: {lineStyle: {color: '#DDDDE8'}},
+                        axisLabel: {...tick, formatter: time => format(time, label)},
+                        axisPointer: {label: {formatter: p => format(p.value, '{yyyy}-{MM}-{dd} {HH}:{mm}:{ss}')}}
                     },
                     yAxis: {
-                        title: {text: undefined},
-                        gridLineColor: '#E8E8F0',
-                        gridLineDashStyle: 'Dash',
-                        lineWidth: 0,
-                        labels: {style: {color: '#6B6E82', fontSize: '11px'}},
-                        minPadding: 0.08,
-                        maxPadding: 0.12
+                        type: 'value', scale: true, boundaryGap: ['8%', '12%'],
+                        splitNumber: 5,
+                        ...(interval ? {min: low - 2 * interval, max: high + 2 * interval, interval} : {}),
+                        axisLabel: {...tick, formatter: value => String(value)},
+                        splitLine: {lineStyle: {color: '#E8E8F0', type: 'dashed'}}
                     },
                     tooltip: {
-                        shared: true,
-                        split: false,
-                        useHTML: false,
-                        xDateFormat: '%Y-%m-%d %H:%M:%S',
-                        valueSuffix: ctrl.unit ? ' ' + ctrl.unit : '',
-                        backgroundColor: '#FFFFFF',
-                        borderColor: '#E3E3ED',
-                        borderRadius: 8,
-                        shadow: {color: 'rgba(40, 40, 72, 0.10)', offsetX: 0, offsetY: 4, opacity: 0.12, width: 8},
-                        style: {color: '#303248', fontSize: '12px'},
-                        headerFormat: '<span style="font-size:11px;color:#6B6E82">{point.key}</span><br/>',
-                        pointFormat: '<span style="color:{point.color}">●</span> {series.name}: <b>{point.y}</b><br/>'
+                        trigger: 'axis', confine: true, renderMode: 'richText',
+                        axisPointer: {type: 'line', lineStyle: {color: '#B9BCE0', type: 'dashed', width: 1}},
+                        valueFormatter: value => value == null || Number.isNaN(value) ? '—' :
+                            String(value) + (ctrl.unit ? ' ' + ctrl.unit : ''),
+                        backgroundColor: '#FFFFFF', borderColor: '#E3E3ED', borderRadius: 8,
+                        textStyle: {color: '#303248', fontSize: 12}
                     },
-                    plotOptions: {
-                        series: {
-                            connectNulls: false,
-                            animation: reducedMotion ? false : {duration: 300},
-                            stickyTracking: false
-                        },
-                        areaspline: {threshold: null}
-                    },
-                    series: series
+                    series
                 };
             }
 
-            function syncChart() {
-                if (!ctrl.hasData || ctrl.unavailable) {
-                    destroyChart();
-                    return;
+            function draw() {
+                // 隐藏页签和抽屉在首次链接时可能尚无尺寸，等待可见后再初始化。
+                if (!pending || !canvas.clientWidth || !canvas.clientHeight) return;
+                pending = false;
+                const option = options();
+                if (!chart) {
+                    chart = echarts.init(canvas, null, {renderer: 'svg'});
+                    chart.on('legendselectchanged', e => {
+                        selected = e.selected;
+                        if (ctrl.events?.length) {
+                            markEvents();
+                            chart.setOption({series: series.map(item => ({markLine: item.markLine}))});
+                        }
+                    });
                 }
-                if (chart) {
-                    chart.update(options(), true, true);
-                } else {
-                    var canvas = $element[0].querySelector('.trend-chart__canvas');
-                    if (canvas) {
-                        chart = $window.Highcharts.chart(canvas, options());
-                    }
-                }
+                // 查询范围、分组或是否同期对比改变时，不保留上一轮的曲线和标线。
+                chart.setOption(option, {notMerge: true});
             }
 
-            function destroyChart() {
-                if (chart) {
-                    chart.destroy();
-                    chart = null;
-                }
+            function scheduleResize() {
+                if (frame != null) return;
+                frame = $window.requestAnimationFrame(() => {
+                    frame = null;
+                    if (!canvas.clientWidth || !canvas.clientHeight) return;
+                    chart?.resize();
+                    draw();
+                });
             }
 
-            function cancelReflow() {
-                if (resizeFrame !== null) {
-                    if (resizeUsesTimeout) {
-                        $timeout.cancel(resizeFrame);
-                    } else if ($window.cancelAnimationFrame) {
-                        $window.cancelAnimationFrame(resizeFrame);
-                    }
-                    resizeFrame = null;
-                }
+            function dispose() {
+                pending = false;
+                series = [];
+                selected = {};
+                chart?.dispose();
+                chart = null;
             }
 
-            function scheduleReflow() {
-                if (!chart || resizeFrame !== null) {
-                    return;
-                }
-                var callback = function () {
-                    resizeFrame = null;
-                    if (chart) {
-                        chart.reflow();
-                    }
-                };
-                resizeUsesTimeout = !$window.requestAnimationFrame;
-                resizeFrame = $window.requestAnimationFrame ? $window.requestAnimationFrame(callback) : $timeout(callback, 50);
-            }
-
-            function observeResize() {
+            ctrl.$postLink = function () {
+                canvas = $element[0].querySelector('.trend-chart__canvas');
                 if ($window.ResizeObserver) {
-                    resizeObserver = new $window.ResizeObserver(scheduleReflow);
-                    resizeObserver.observe($element[0]);
+                    observer = new $window.ResizeObserver(scheduleResize);
+                    observer.observe(canvas);
                 } else {
-                    angular.element($window).on('resize', scheduleReflow);
+                    angular.element($window).on('resize', scheduleResize);
                 }
-            }
+                scheduleResize();
+            };
+
+            ctrl.$onDestroy = function () {
+                observer?.disconnect();
+                angular.element($window).off('resize', scheduleResize);
+                if (frame != null) $window.cancelAnimationFrame(frame);
+                dispose();
+            };
         }]
     });
 

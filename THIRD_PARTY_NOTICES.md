@@ -50,17 +50,15 @@ project license files and [AUTHORS.md](AUTHORS.md). Keep these files together.
 | convert-string 0.1.0, convert-hex 0.1.0 and sha256 0.2.0 | MIT per each package README, [notice](licenses/convert-sha256-MIT.txt) |
 | CryptoJS 3.1.2 embedded in sha256 | Jeff Mott, [original three-clause terms](https://storage.googleapis.com/google-code-archive/v2/code.google.com/crypto-js/wiki/License.wiki), [copy](licenses/crypto-js-3.1.2.txt) |
 | jQuery 3.7.1 | MIT, `jquery/LICENSE.txt`. Present in the source tree only |
-| Highcharts and Highcharts More 13.1.1 | Highsoft AS, `highcharts/license.txt` |
+| [Apache ECharts 6.1.0](https://github.com/apache/echarts/tree/6.1.0) | Apache-2.0, `echarts/LICENSE` and `echarts/NOTICE` |
+| d3.js portions in ECharts | BSD-3-Clause, Mike Bostock, `echarts/licenses/LICENSE-d3` |
+| [zrender 6.1.0](https://github.com/ecomfe/zrender/blob/6.1.0/LICENSE) | BSD-3-Clause, Baidu Inc., `zrender/LICENSE` |
+| [tslib 2.3.0](https://github.com/microsoft/tslib/blob/2.3.0/LICENSE.txt) | 0BSD, Microsoft Corporation, `tslib/LICENSE.txt` and `tslib/CopyrightNotice.txt` |
 
-**Highcharts requires a separate rights check before redistribution.**
-The console includes Highsoft software. Review the
-[commercial agreement](https://www.highcharts.com/license),
-[non-commercial terms](https://www.highcharts.com/license-eula) and
-[licensing FAQ](https://shop.highcharts.com/faq) for the intended use,
-including bundling, customer installation and hosted services. The project MIT
-license does not grant these rights. No distribution entitlement has been
-verified here. Keep the vendor notices and confirm the required permissions
-before publishing a package or deploying this console.
+Paths in this table are relative to `cmd/fe/assets/node_modules/` in source
+and `assets/node_modules/` in distributions. The console ships the unmodified
+`echarts/dist/echarts.common.min.js` bundle. Keep the notices for its bundled
+dependencies even though the browser only loads a single chart script.
 
 ## Go dependencies
 

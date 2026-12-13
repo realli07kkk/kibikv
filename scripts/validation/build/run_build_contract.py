@@ -61,7 +61,11 @@ LICENSE_FILES = ("LICENSE", "MIT-LICENSE.txt", "wandoujia_license.txt", "AUTHORS
                  "THIRD_PARTY_NOTICES.md", "licenses/go/modules.tsv", "licenses/go/runtime/LICENSE",
                  "licenses/pkg/shake/license.txt", "licenses/third_party/rdb/LICENSE",
                  "licenses/third_party/jemalloc-5.2.1/COPYING",
-                 "assets/node_modules/highcharts/license.txt", "assets/node_modules/angular/LICENSE.md")
+                 "assets/node_modules/angular/LICENSE.md", "assets/node_modules/echarts/LICENSE",
+                 "assets/node_modules/echarts/NOTICE", "assets/node_modules/echarts/licenses/LICENSE-d3",
+                 "assets/node_modules/zrender/LICENSE", "assets/node_modules/tslib/LICENSE.txt",
+                 "assets/node_modules/tslib/CopyrightNotice.txt")
+CHART_SCRIPT = "assets/node_modules/echarts/dist/echarts.common.min.js"
 
 
 def check_package(directory, server):
@@ -76,6 +80,13 @@ def check_package(directory, server):
         f = directory / name
         if not f.is_file() or f.stat().st_size == 0:
             problems.append("missing notice: {}".format(f))
+    chart = directory / CHART_SCRIPT
+    if not chart.is_file() or not chart.stat().st_size:
+        problems.append("missing chart runtime: {}".format(chart))
+    # CI 会整体打包 bin/。检查旧构建留下的子目录，包括嵌套的平台包。
+    for entry in directory.rglob("*"):
+        if entry.name.lower().startswith(("highcharts", "jemalloc-go")):
+            problems.append("retired dependency in release: {}".format(entry.relative_to(directory)))
     modules = directory / "licenses/go/modules.tsv"
     if modules.is_file() and "github.com/spinlock/jemalloc-go" in modules.read_text(encoding="utf-8"):
         problems.append("retired jemalloc-go module in build inventory")

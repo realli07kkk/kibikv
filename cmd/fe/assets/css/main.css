@@ -1874,15 +1874,6 @@ th.is-numeric .table-sort-button {
     font-size: 10px;
 }
 
-.highcharts-container,
-.highcharts-root {
-    font-family: "Helvetica Neue", Helvetica, Arial, "PingFang SC", "Microsoft YaHei", sans-serif !important;
-}
-
-.highcharts-tooltip > span {
-    border-radius: 8px;
-}
-
 .sparkline {
     display: inline-flex;
     width: 96px;

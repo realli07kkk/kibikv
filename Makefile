@@ -3,7 +3,9 @@
 # 仅发布入口实际引用的依赖及其许可信息。kibikv-fe 启动时会缓存整个 assets 目录。
 FE_RUNTIME_ASSETS := index.html favicon.ico brand/icon.svg brand/wordmark.svg brand/logo-light.svg css/main.css *.js \
 	node_modules/angular/angular.min.js node_modules/angular/LICENSE.md \
-	node_modules/highcharts/highcharts.js node_modules/highcharts/highcharts-more.js node_modules/highcharts/license.txt \
+	node_modules/echarts/dist/echarts.common.min.js node_modules/echarts/LICENSE node_modules/echarts/NOTICE \
+	node_modules/echarts/licenses/LICENSE-d3 node_modules/zrender/LICENSE \
+	node_modules/tslib/LICENSE.txt node_modules/tslib/CopyrightNotice.txt \
 	node_modules/convert-string/convert-string.js node_modules/convert-string/README.md node_modules/convert-string/package.json \
 	node_modules/convert-hex/convert-hex.js node_modules/convert-hex/README.md node_modules/convert-hex/package.json \
 	node_modules/sha256/lib/sha256.js node_modules/sha256/README.md node_modules/sha256/package.json

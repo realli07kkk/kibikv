@@ -1,6 +1,6 @@
 # KibiKV Console 前端
 
-本目录是 `kibikv-fe` 的完整静态前端，沿用 AngularJS 1.8、Highcharts 和现有 Go 反向代理，无额外前端构建步骤。业务页面通过 `Api` / `ClusterStore` 访问数据；只有显式添加 `?mock=1` 时才启用 `mock-api.js`，不会请求真实 Dashboard。
+本目录是 `kibikv-fe` 的完整静态前端，使用 AngularJS 1.8、Apache ECharts 6.1.0 和现有 Go 反向代理，无额外前端构建步骤。业务页面通过 `Api` / `ClusterStore` 访问数据；只有显式添加 `?mock=1` 时才启用 `mock-api.js`，不会请求真实 Dashboard。
 
 ## 部署到真实集群
 
@@ -93,6 +93,18 @@ cd scripts/validation/browser
 [总览与历史监控](../../../doc/pictures/console-overview.png) · [Proxy](../../../doc/pictures/console-proxies.png) · [Group](../../../doc/pictures/console-groups.png) · [Slots](../../../doc/pictures/console-slots.png) · [Sentinel](../../../doc/pictures/console-sentinels.png) · [窄屏导航](../../../doc/pictures/console-mobile.png)
 
 安装浏览器测试依赖、Chromium 及 OpenSSL 后，在仓库根目录运行 `make kibikv-fe` 和 `node scripts/brand/capture.cjs` 可更新这组截图。脚本仅监听回环地址，创建一次性自签证书和临时账号，使用空 Dashboard 清单。也可按顺序传入 FE 可执行文件和截图输出目录。
+
+## 图表依赖
+
+实时概览、历史监控、资源详情和容量分析通过 `ui.js` 的 `trendChart` 共享 SVG 渲染器。页面加载仓库内的 `echarts.common.min.js`，无需访问 CDN。缺测值保留断点，历史同期数据用虚线展示，橙色竖线标记事件。
+
+只在核验或升级图表库时使用 npm。将本目录的 `package.json` 和 `package-lock.json` 复制到空临时目录，在那里执行 `npm ci --ignore-scripts --no-audit --no-fund`。不要在源码目录直接执行，避免覆盖其他已跟踪的静态依赖。
+
+从临时目录的 `node_modules/` 按原相对路径核对以下文件。更新依赖时还应检查上游新增的声明，更新锁文件、[第三方声明](../../../THIRD_PARTY_NOTICES.md)及 `FE_RUNTIME_ASSETS`，执行 `make kibikv-fe` 和[浏览器回归](../../../scripts/validation/browser/README.md)。
+
+- `echarts/dist/echarts.common.min.js`、`echarts/LICENSE`、`echarts/NOTICE`、`echarts/licenses/LICENSE-d3`
+- `zrender/LICENSE`、`tslib/LICENSE.txt`、`tslib/CopyrightNotice.txt`
+- `echarts`、`zrender`、`tslib` 的 `package.json` 只在源码树中保留，便于核对来源和版本
 
 ## 代码结构
 

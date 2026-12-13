@@ -110,4 +110,4 @@ make -C tools/kibikv-bench test vet
 
 ## 许可证
 
-KibiKV 自有代码沿用 [MIT](LICENSE)，保留 [CodisLabs](MIT-LICENSE.txt) 和[豌豆荚](wandoujia_license.txt)的原始许可及版权声明。内嵌组件各自适用独立条款。再分发前请查阅[第三方声明](THIRD_PARTY_NOTICES.md)，特别核实 Highcharts 的授权。
+KibiKV 自有代码沿用 [MIT](LICENSE)，保留 [CodisLabs](MIT-LICENSE.txt) 和[豌豆荚](wandoujia_license.txt)的原始许可及版权声明。内嵌组件各自适用独立条款。再分发时请保留[第三方声明](THIRD_PARTY_NOTICES.md)以及 `licenses/` 和 `assets/node_modules/` 内的许可文件。

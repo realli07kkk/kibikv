@@ -111,7 +111,7 @@ async function main() {
             await history.getByLabel('同期比较').selectOption('week');
             await history.getByLabel('查询范围').selectOption('7d');
             await history.getByText('查询趋势').click();
-            await expect(history.locator('.highcharts-series')).toHaveCount(4);
+            await expect(history.locator('.trend-chart__canvas svg path[fill="none"][stroke-linejoin="bevel"]')).toHaveCount(4);
             await page.mouse.move(0, 0);
             await page.waitForTimeout(800);
             await snap('overview');

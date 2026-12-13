@@ -155,7 +155,7 @@ dashboard.component('historyPanel', {
                     c.lines.push({name:row.name, data:align(row.points, 0, v.step)});
                     if (row.compare?.length) {
                         c.hasComparison = true;
-                        c.lines.push({name:row.name + ' · 同期', data:align(row.compare, v.offset, v.step), dashStyle:'ShortDash'});
+                        c.lines.push({name:row.name + ' · 同期', data:align(row.compare, v.offset, v.step), comparison:true});
                     }
                 }
                 if (v.from && v.to) { q.set('from', v.from); q.set('to', v.to); q.delete('range'); }

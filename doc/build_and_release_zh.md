@@ -130,7 +130,9 @@ make build-no-redis-platform TARGET_OS=darwin TARGET_ARCH=arm64
 ## 发布检查
 
 - 完整本机构建、平台构建和不含引擎的平台构建都会调用 [package_licenses.py](../scripts/package_licenses.py)。保留每个发行目录的 `LICENSE`、`MIT-LICENSE.txt`、`wandoujia_license.txt`、`AUTHORS.md`、`THIRD_PARTY_NOTICES.md`、`licenses/` 及前端运行依赖中的授权文本。单组件目标用于开发，请用完整产物准备发行。
-- 检查 `licenses/go/modules.tsv`、[第三方分发声明](../THIRD_PARTY_NOTICES.md)和 [FE 资源](../cmd/fe/assets/README.md)。Highcharts 的再分发权需要单独核实。打包成功不代表已获得授权。
+- 从当前版本重新构建并将完整发行包部署到空目录。覆盖旧文件会留下已移除的前端资源或分配器封装。旧包和历史源码仍受其当时随附组件的授权约束。
+- 检查 `licenses/go/modules.tsv`、[第三方分发声明](../THIRD_PARTY_NOTICES.md)和 [FE 资源](../cmd/fe/assets/README.md)。控制台使用 Apache ECharts。保留 `assets/node_modules/` 中的图表脚本、`LICENSE`、`NOTICE` 和子组件声明。
+- CI 在完整构建后运行 `python3 -B scripts/validation/build/run_build_contract.py --only binaries-version`。该检查也会验证分发许可、Go 模块清单，并扫描 `bin/` 下其他平台子目录中的旧组件。
 - 现有 [Travis 配置](../.travis.yml)将发布条件限制到 `realli07kkk/kibikv` 的标签，并要求配置 `KIBIKV_RELEASE_TOKEN`。改名前的仓库和普通分支不会因此发布。不要将令牌写入仓库。
 
 ## 测试约定

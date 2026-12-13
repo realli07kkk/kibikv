@@ -12,21 +12,6 @@ dashboard.config(['$httpProvider', function ($httpProvider) {
     delete $httpProvider.defaults.headers.common['X-Requested-With'];
 }]);
 
-dashboard.run(['$window', function ($window) {
-    if ($window.Highcharts) {
-        $window.Highcharts.setOptions({
-            global: {useUTC: false},
-            time: {useUTC: false},
-            exporting: {enabled: false},
-            credits: {enabled: false},
-            lang: {
-                thousandsSep: ',',
-                noData: '暂无监控数据'
-            }
-        });
-    }
-}]);
-
 function genXAuth(name) {
     return sha256('Codis-XAuth-[' + name + ']').substring(0, 32);
 }

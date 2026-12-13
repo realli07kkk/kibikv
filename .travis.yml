@@ -12,6 +12,7 @@ script:
     - make gotest
     - go test -tags cgo_jemalloc ./internal/jemalloc ./pkg/utils/unsafe2
     - python3 -B scripts/validation/build/test_licenses.py
+    - python3 -B scripts/validation/build/run_build_contract.py --only binaries-version
     - go vet ./...
     - make -C tools/kibikv-bench test vet
 

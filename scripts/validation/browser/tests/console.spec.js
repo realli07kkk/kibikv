@@ -676,6 +676,81 @@ test('缓存批次灰度扩展、统一续期和整批撤销', async ({ page }) 
   await expect(panel.getByText('当前没有生效中的临时规则。')).toBeVisible();
 });
 
+test('实时趋势可放大、缩放和释放，资源详情沿用相同图表', async ({page}) => {
+  await page.emulateMedia({reducedMotion: 'reduce'});
+  await page.goto(mock + 'overview');
+  const trend = page.locator('.overview-trend-grid .trend-chart__canvas');
+  await expect(trend.locator('svg')).toBeVisible();
+  await page.getByRole('button', {name: '暂停自动刷新'}).click();
+  await page.getByRole('button', {name: '放大集群 QPS 趋势'}).click();
+  const drawer = page.getByRole('dialog', {name:'集群 QPS 趋势'}).locator('.trend-chart__canvas');
+  await expect(drawer.locator('svg')).toBeVisible();
+  const expanded = await drawer.evaluateHandle(el => window.echarts.getInstanceByDom(el));
+  const data = await trend.evaluate(el => window.echarts.getInstanceByDom(el).getOption().series[0].data);
+  expect(data.length).toBeGreaterThan(0);
+  expect(await expanded.evaluate(c => c.getOption().series[0].data)).toEqual(data);
+  expect(await expanded.evaluate(c => c.getOption().animation)).toBe(false);
+  await page.setViewportSize({width:390, height:844});
+  await expect.poll(() => expanded.evaluate(c => c.getWidth())).toBeLessThan(390);
+  await expect.poll(() => expanded.evaluate(c => c.getWidth() === c.getDom().clientWidth)).toBe(true);
+  await page.getByRole('button', {name:'关闭抽屉'}).click();
+  await expect.poll(() => expanded.evaluate(c => c.isDisposed())).toBe(true);
+  await expanded.dispose();
+  await expect(trend.locator('svg')).toBeVisible();
+  await page.setViewportSize({width:1366, height:900});
+  await page.locator('.sidebar-navigation').getByRole('button', {name:'Proxy 实例'}).click();
+  await page.locator('proxies-page .table-link').first().click();
+  await expect(page.locator('#resource-panel-overview .trend-chart__canvas svg')).toBeVisible();
+  await page.getByRole('tab', {name:'监控'}).click();
+  const charts = page.locator('.chart-grid .trend-chart__canvas svg');
+  await expect.poll(() => charts.count()).toBeGreaterThan(1);
+  await page.getByRole('button', {name:'3 列'}).click();
+  await expect(page.locator('.chart-grid.columns-3 .trend-chart__canvas svg').first()).toBeVisible();
+});
+
+test('历史趋势缺测断线，零值单点可见，清空后能重新查询', async ({page}) => {
+  const start = 1716000000;
+  let points = [[start, 0], [start+1200, 12], [start+1260, 13]];
+  await page.route('**/api/topom/stats/**', route => route.fulfill({json:{}}));
+  await page.route('**/api/topom/monitor/history/**', route => route.fulfill({json:{
+    enabled:true, status:'ready', scope:'cluster', metric:'qps', step:60,
+    rows: points.length ? [{name:'total', points}] : []
+  }}));
+  await page.goto(real + 'overview');
+  await page.getByRole('button', {name:'历史监控'}).click();
+  const panel = page.locator('history-panel');
+  const canvas = panel.locator('.trend-chart__canvas');
+  await expect(canvas.locator('svg')).toBeVisible();
+  const line = () => canvas.evaluate(el => {
+    const s = window.echarts.getInstanceByDom(el).getOption().series[0];
+    return {data:s.data, connect:s.connectNulls, symbols:s.showSymbol};
+  });
+  expect(await line()).toEqual({
+    data:[[start*1000,0], [(start+60)*1000,null], [(start+1200)*1000,12], [(start+1260)*1000,13]],
+    connect:false, symbols:true
+  });
+  points = [];
+  await panel.getByText('查询趋势').click();
+  await expect(panel.getByText('暂无监控数据')).toBeVisible();
+  await expect(canvas.locator('svg')).toHaveCount(0);
+  expect(await canvas.evaluate(el => !!window.echarts.getInstanceByDom(el))).toBe(false);
+  points = [[start, 0]];
+  await panel.getByText('查询趋势').click();
+  await expect(canvas.locator('svg')).toBeVisible();
+  expect(await line()).toEqual({data:[[start*1000,0]], connect:false, symbols:true});
+});
+
+test('图表脚本不可用时仍可浏览排名和事件', async ({page}) => {
+  await page.route('**/echarts.common.min.js', route => route.fulfill({contentType:'application/javascript',body:''}));
+  await page.goto(mock + 'overview');
+  await page.getByRole('button', {name:'历史监控'}).click();
+  const panel = page.locator('history-panel');
+  await expect(panel.getByText('图表组件不可用')).toBeVisible();
+  await expect(panel.getByRole('table', {name:'历史峰值排名'})).toContainText('total');
+  await panel.getByText('事件快照').click();
+  await expect(panel.getByRole('table', {name:'历史诊断记录'})).toContainText('08db27b3fc0a');
+});
+
 test('历史监控多代理对比、事件快照和导出', async ({ page }) => {
   await page.goto(mock+'overview');
   await page.getByRole('button', {name:'历史监控'}).click();
@@ -685,7 +760,29 @@ test('历史监控多代理对比、事件快照和导出', async ({ page }) => 
   await p.getByLabel('查询范围').selectOption('7d');
   await p.getByText('查询趋势').click();
   await expect(p.getByRole('table',{name:'历史峰值排名'}).locator('tbody tr')).toHaveCount(2);
-  await expect(p.locator('.highcharts-series')).toHaveCount(4);
+  const canvas = p.locator('.trend-chart__canvas');
+  await expect(canvas.locator('svg')).toBeVisible();
+  await expect(canvas.locator('svg path[fill="none"][stroke-linejoin="bevel"]')).toHaveCount(4);
+  const chart = await canvas.evaluateHandle(el => window.echarts.getInstanceByDom(el));
+  const lines = await chart.evaluate(c => c.getOption().series.map(s => ({
+    name: s.name, data: s.data, style: s.lineStyle.type, events: s.markLine.data.map(e => e.xAxis)
+  })));
+  expect(lines).toHaveLength(4);
+  expect(lines.map(line => line.name)).toEqual([
+    '10.0.0.2:19000', '10.0.0.2:19000 · 同期', '10.0.0.1:19000', '10.0.0.1:19000 · 同期'
+  ]);
+  for (const i of [0, 2]) {
+    expect(lines[i].style).toBe('solid');
+    expect(lines[i + 1].style).toBe('dashed');
+    expect(lines[i].data).toHaveLength(25);
+    expect(lines[i + 1].data).toEqual(lines[i].data.map(([t, v]) => [t, v - 20]));
+  }
+  const markers = [lines[0].data[12][0]];
+  expect(lines.map(line => line.events)).toEqual([markers, [], [], []]);
+  await chart.evaluate(c => c.dispatchAction({type:'legendToggleSelect', name:'10.0.0.2:19000'}));
+  expect(await chart.evaluate(c => c.getOption().series.map(s => s.markLine.data.map(e => e.xAxis))))
+    .toEqual([[], markers, [], []]);
+  await expect(canvas.locator('svg path[fill="none"][stroke-linejoin="bevel"]')).toHaveCount(3);
   await p.getByText('事件快照').click();
   await expect(p.getByRole('table',{name:'历史诊断记录'})).toContainText('08db27b3fc0a');
   const download = page.waitForEvent('download');
@@ -693,6 +790,8 @@ test('历史监控多代理对比、事件快照和导出', async ({ page }) => 
   expect((await download).suggestedFilename()).toBe('kibikv-history.csv');
   await page.getByRole('button', {name:'实时概览'}).click();
   await expect(p).toHaveCount(0);
+  expect(await chart.evaluate(c => c.isDisposed())).toBe(true);
+  await chart.dispose();
 });
 
 test('告警中心处理、静默和事件模板', async ({page}) => {
