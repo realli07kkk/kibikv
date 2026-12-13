@@ -372,6 +372,60 @@ func TestHotKeyCacheRefillWhileWriteReplyFlushes(t *testing.T) {
 	}
 }
 
+func TestHotKeyCacheAbandonedWrite(t *testing.T) {
+	for _, cmd := range [][]string{{"SET", "hot", "new"}, {"MSET", "hot", "new", "cold", "other"}} {
+		t.Run(cmd[0], func(t *testing.T) {
+			kv := newKVBackend()
+			kv.handle([]string{"SET", "hot", "old"})
+			gate := make(chan struct{})
+			release := sync.OnceFunc(func() { close(gate) })
+			defer release()
+			server := newReactorGateServer(t)
+			server.set(kv.handle, func(args []string) <-chan struct{} {
+				if args[0] == cmd[0] {
+					return gate
+				}
+				return nil
+			})
+			d := newTestRouterWith(t, server.Addr(), func(c *Config) {
+				c.HotKeyCacheEnabled = true
+				c.HotKeyCacheKeys = []string{"hot"}
+				c.HotKeyCacheTTL.Set(time.Minute)
+				c.ProxyMultiKeyAggregate = false
+			})
+			reader := newWireSession(t, d, nil)
+			get := rawRespCommand("GET", "hot")
+			if got := string(reader.roundTrip(get)); got != "$3\r\nold\r\n" || d.hotKeyCache.Stats().Entries != 1 {
+				t.Fatal("缓存预热失败", got)
+			}
+			writer := newWireSession(t, d, nil)
+			// 让 writer 阻塞在前一条回复，后续写已交给后端时断开客户端。
+			writer.send(rawRespCommand("SELECT", "0"))
+			var prefix [1]byte
+			if _, err := io.ReadFull(writer.conn, prefix[:]); err != nil || prefix[0] != '+' {
+				t.Fatal(err, prefix)
+			}
+			writer.send(rawRespCommand(cmd...))
+			waitUntil(t, func() bool { return writer.session.pendingCacheWrite.Load() != nil })
+			writer.conn.Close()
+			waitUntil(t, writer.session.broken.IsTrue)
+			release()
+			waitUntil(t, func() bool {
+				clientSessions.RLock()
+				defer clientSessions.RUnlock()
+				return clientSessions.sessions[writer.session.Id] == nil
+			})
+			// 同一后端连接上的下一条命令完成后，该写已执行且已经收到后端响应。
+			if got := string(reader.roundTrip(rawRespCommand("EXISTS", "hot"))); got != ":1\r\n" {
+				t.Fatal(got)
+			}
+			if got := string(reader.roundTrip(get)); got != "$3\r\nnew\r\n" {
+				t.Fatalf("断连后其他会话仍读到 %q，后端 %v", got, kv.dump())
+			}
+		})
+	}
+}
+
 func TestHotKeyCachePartialSplitWrite(t *testing.T) {
 	for _, reactor := range []bool{false, true} {
 		t.Run(fmt.Sprintf("reactor=%v", reactor), func(t *testing.T) {

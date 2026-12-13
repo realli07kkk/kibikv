@@ -498,8 +498,13 @@ func (s *Session) enqueueResponse(tasks *RequestChan, r *Request) bool {
 }
 
 func (s *Session) loopWriter(tasks *RequestChan, d *Router) (err error) {
+	var remaining []*Request
 	defer func() {
 		s.CloseWithError(err)
+		// 先关闭客户端并唤醒读循环，再处理已出队但尚未消费的后端写。
+		for _, r := range remaining {
+			s.abandonRequest(r)
+		}
 		tasks.PopFrontAllVoid(func(r *Request) {
 			s.abandonRequest(r)
 		})
@@ -551,16 +556,9 @@ func (s *Session) loopWriter(tasks *RequestChan, d *Router) (err error) {
 				}
 			}
 			if e != nil {
-				// The rest of this batch was already popped from the queue, so
-				// the deferred PopFrontAllVoid drain cannot see it. Release
-				// what they still own and account for them exactly as the
-				// drain would. r itself was already accounted by
-				// writeResponse, so it only needs its buffers released.
+				// 当前请求已经完成回复处理和记账，剩余请求交给退出路径。
 				s.releaseAbandoned(r)
-				for j := i + 1; j < n; j++ {
-					s.abandonRequest(buf[j])
-					buf[j] = nil
-				}
+				remaining = buf[i+1 : n]
 				return e
 			}
 			size := r.localReplyBytes()
@@ -582,10 +580,7 @@ func (s *Session) localReplyWritten(size int) {
 	b.Unlock()
 }
 
-// abandonRequest gives up on a request the session writer will never read. The
-// backend may still own it, so only the atomic handoff fields are touched: the
-// reply (if it already arrived) is released, and a later reply releases itself
-// when it sees abandoned. The Request itself is left to the garbage collector.
+// 后端仍可能持有请求。丢弃客户端回复不取消已发出的写，也不提前回收 Request。
 func (s *Session) abandonRequest(r *Request) {
 	if r.traffic != nil {
 		r.traffic.run.dropped.Add(1)
@@ -595,6 +590,14 @@ func (s *Session) abandonRequest(r *Request) {
 	}
 	s.incrOpFails(r, nil)
 	s.releaseAbandoned(r)
+	if r.mirrorRouted && !r.IsReadOnly() && s.owner.hotKeyCacheEnabled() {
+		// 写入期间仍可能回填旧值。等全部分片结束，再沿用正常回复的失效路径。
+		r.Batch.Wait()
+		if r.Coalesce != nil {
+			_ = r.Coalesce()
+		}
+		s.finishCacheWrite(r, s.owner)
+	}
 }
 
 // releaseAbandoned is abandonRequest without the fail accounting, for a request
