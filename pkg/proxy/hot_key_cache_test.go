@@ -289,6 +289,85 @@ func TestHotKeyCacheSetInvalidatesLocalEntry(t *testing.T) {
 	}
 }
 
+func TestHotKeyCachePartialSplitWrite(t *testing.T) {
+	for _, reactor := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reactor=%v", reactor), func(t *testing.T) {
+			kv := newKVBackend()
+			server := redistest.NewServer(t, func(args []string) *redis.Resp {
+				if args[0] == "UNLINK" {
+					return kv.handle([]string{"DEL", args[1]})
+				}
+				return kv.handle(args)
+			})
+			d := newTestRouterWith(t, server.Addr(), func(c *Config) {
+				c.HotKeyCacheEnabled = true
+				c.HotKeyCacheKeys = []string{"hot"}
+				c.HotKeyCacheTTL.Set(time.Minute)
+				c.SessionBreakOnFailure = false
+				c.ProxyMultiKeyAggregate = true
+				if reactor {
+					c.ProxyEngine = EngineReactor
+				}
+			})
+			fillStreamSlot(t, d, "offline", &models.Slot{})
+			var call func([]byte) []byte
+			if reactor {
+				_, addr := startReactorEngine(t, d, reactorOptions{})
+				call = dialReactorTest(t, addr).roundTrip
+			} else {
+				call = newWireSession(t, d, nil).roundTrip
+			}
+			for _, op := range []string{"MSET", "DEL", "UNLINK"} {
+				call(rawRespCommand("SET", "hot", "old"))
+				if got := string(call(rawRespCommand("GET", "hot"))); got != "$3\r\nold\r\n" || d.hotKeyCache.Stats().Entries != 1 {
+					t.Fatal("缓存未预热", got)
+				}
+				cmd, want := rawRespCommand(op, "hot", "offline"), "$-1\r\n"
+				if op == "MSET" {
+					cmd, want = rawRespCommand(op, "hot", "new", "offline", "x"), "$3\r\nnew\r\n"
+				}
+				if got := string(call(cmd)); !strings.Contains(got, ErrSlotIsNotReady.Error()) {
+					t.Fatalf("%s 未返回第二个槽的错误 %q", op, got)
+				}
+				if got := string(call(rawRespCommand("GET", "hot"))); got != want {
+					t.Errorf("%s 部分成功后 GET = %q，期望 %q，后端 %v", op, got, want, kv.dump())
+				}
+			}
+		})
+	}
+}
+
+func TestHotKeyCacheRESP3EmptyString(t *testing.T) {
+	srv := hotKeyWireServer(t)
+	d := newTestRouterWith(t, srv.Addr(), func(c *Config) {
+		c.RESP3Enabled = true
+		c.HotKeyCacheEnabled = true
+		c.HotKeyCacheKeys = []string{"empty"}
+		c.HotKeyCacheTTL.Set(time.Minute)
+	})
+	w := newWireSession(t, d, nil)
+	if v := string(w.roundTrip(rawRespCommand("GET", "empty"))); v != "$0\r\n\r\n" {
+		t.Fatal("后端未返回空字符串", v)
+	}
+	w.send(rawRespCommand("HELLO", "3"))
+	budget := 4096
+	if v, err := w.dec.DecodeRESP3(&budget); err != nil || v.Type != redis.TypeMap {
+		t.Fatal(v, err)
+	}
+	for _, op := range []string{"GET", "MGET"} {
+		want := "$0\r\n\r\n"
+		if op == "MGET" {
+			want = "*1\r\n" + want
+		}
+		if got := string(w.roundTrip(rawRespCommand(op, "empty"))); got != want {
+			t.Errorf("RESP3 %s 缓存命中 = %q，期望 %q", op, got, want)
+		}
+	}
+	if d.hotKeyCache.Stats().Hits != 2 {
+		t.Fatal("应复用同一缓存条目")
+	}
+}
+
 func TestHotKeyCacheInvalidatesAfterWriteResponse(t *testing.T) {
 	var (
 		mu         sync.Mutex

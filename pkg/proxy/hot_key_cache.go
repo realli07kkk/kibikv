@@ -79,6 +79,15 @@ func (e *hotKeyCacheEntry) release() {
 	}
 }
 
+func (e *hotKeyCacheEntry) reply(resp3 bool) *redis.Resp {
+	// 缺失的键不会入缓存。旧静态条目用 nil 表示空字符串，不能将其 RESP2
+	// 空值帧透传给 RESP3，也不能修改其他会话共享的条目。
+	if resp3 && e.resp.Value == nil {
+		return redis.NewBulkBytes([]byte{})
+	}
+	return e.resp
+}
+
 // hotKeyCacheShard is one independently locked slice of the cache. The clock
 // ring contains nil holes after deletion. Detach entries immediately so a
 // removed value no longer contributes to the resident payload.
@@ -850,19 +859,19 @@ func (s *Router) handleRequestGet(r *Request) error {
 		}
 		s.hotKeyCache.served(e)
 		s.hotKeyCache.budget.avoided.Add(1)
+		r.Resp = e.reply(r.resp3)
 		// Publish the entry's frame to the writer so the hit is written
 		// without walking (or re-encoding) the RESP tree. The reference taken
 		// by the lookup becomes the request's, and the writer (writeResponse /
 		// slowJob.reply) or the abandon path releases it exactly once, exactly
 		// like a backend reply frame.
-		if raw := e.raw; raw != nil {
+		if raw := e.raw; raw != nil && r.Resp == e.resp {
 			r.RawResp.Store(raw)
 			r.rawReplyPending.Store(true)
 		} else {
 			e.release()
 		}
 		r.traffic.hit(0)
-		r.Resp = e.resp
 		return nil
 	}
 	token := s.hotKeyCacheToken(r.Database, r.Multi[1].Value)
@@ -909,7 +918,7 @@ func (s *Session) handleRequestMGetWithHotKeyCache(r *Request, d *Router) error 
 	for i := 0; i < nkeys; i++ {
 		key := r.Multi[i+1].Value
 		if e, token, ok := d.hotKeyCacheLookupCached(r.Database, key, false); ok {
-			values[i] = e.resp
+			values[i] = e.reply(r.resp3)
 			if hits == nil {
 				hits = make([]hitClaim, nkeys)
 			}
@@ -1100,6 +1109,12 @@ func (s *Router) handleRequestWithHotKeyCacheInvalidationKeys(r *Request, keys [
 
 func (s *Router) handleRequestWithHotKeyCacheInvalidationPlan(r *Request, plan hotKeyCacheInvalidationPlan, dispatch func() error) error {
 	if err := dispatch(); err != nil {
+		// 分片写可能在后续槽路由失败前已部分入队。等已发请求完成后再失效，
+		// 防止较早的读在写入前回填旧值。整体未确认成功，不发送成功广播。
+		if len(plan.keys) > 1 && (r.OpStr == "MSET" || r.OpStr == "DEL" || r.OpStr == "UNLINK") {
+			r.Batch.Wait()
+			plan.apply(nil)
+		}
 		return err
 	}
 	if !plan.active() {
