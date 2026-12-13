@@ -177,7 +177,7 @@ func (spec checkedCommand) resolve(name string, a []*redis.Resp) (checkedKeys, *
 	return keys, nil
 }
 
-func (d *Router) handleChecked(r *Request, spec checkedCommand) error {
+func (s *Session) handleChecked(r *Request, d *Router, spec checkedCommand) error {
 	keys, resp := spec.resolve(r.OpStr, r.Multi)
 	if resp != nil {
 		r.Resp = resp
@@ -188,7 +188,7 @@ func (d *Router) handleChecked(r *Request, spec checkedCommand) error {
 			r.Resp = redis.NewErrorf("CROSSSLOT keys in request don't share the same hash tag")
 			return nil
 		}
-		r.Resp = d.crossSlot(r, keys.args)
+		r.Resp = s.crossSlot(r, d, keys.args)
 		return nil
 	}
 	if r.OpStr == "FCALL" || r.OpStr == "FCALL_RO" {

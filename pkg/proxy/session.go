@@ -1000,7 +1000,7 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 		r.Resp = d.globalRandomKey(r)
 		return nil
 	case "OBJECT", "MEMORY":
-		return d.objectOrMemory(r)
+		return s.objectOrMemory(r, d)
 	case "DBSIZE":
 		r.Resp = d.globalDBSize(r)
 		return nil
@@ -1016,7 +1016,7 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 		return s.handleRequestSlotsMapping(r, d)
 	default:
 		if spec, ok := checkedCommands[opstr]; ok {
-			return d.handleChecked(r, spec)
+			return s.handleChecked(r, d, spec)
 		}
 		if isStreamCommand(opstr) {
 			return d.handleRequestStream(r)

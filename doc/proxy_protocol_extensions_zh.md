@@ -176,7 +176,7 @@ sentinel_discovery_enabled = false
 | `cross_slot_max_primaries` | 8 | 1–16，按主库地址去重 |
 | `cross_slot_max_results` | 10000 | 1–32768，最多返回的成员数 |
 | `cross_slot_max_bytes` | 8mb | 64 KiB–16 MiB。按解码节点、字节、成员索引和结果累计扣减。连接缓冲、运行时和原始请求另计 |
-| `cross_slot_timeout` | 2s | 1ms–10s，覆盖建连、认证、读取和结果汇总，超过截止时间不再返回成功 |
+| `cross_slot_timeout` | 2s | 1ms–10s，覆盖同一会话前序请求排空、建连、认证、读取和结果汇总。前序请求未及时完成时返回 TRYAGAIN，不向主库发送跨槽查询 |
 | `cross_slot_concurrency` | 8 | 1–16，每进程并发上限，满额返回 BUSY |
 
 ## 同标签写入和单键恢复

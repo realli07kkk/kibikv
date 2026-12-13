@@ -40,7 +40,7 @@ type crossQuery struct {
 	stripes   []*slotStripe
 }
 
-func (d *Router) crossSlot(r *Request, keys []*redis.Resp) *redis.Resp {
+func (s *Session) crossSlot(r *Request, d *Router, keys []*redis.Resp) *redis.Resp {
 	c := d.config
 	if len(keys) > c.CrossSlotMaxKeys || r.inputSize() > 1<<20 {
 		return redis.NewErrorf("ERR cross-slot key or request size limit exceeded")
@@ -55,6 +55,11 @@ func (d *Router) crossSlot(r *Request, keys []*redis.Resp) *redis.Resp {
 	}
 	defer d.crossActive.Add(-1)
 	x := crossQuery{d: d, r: r, deadline: time.Now().Add(c.CrossSlotTimeout.Duration()), remaining: c.CrossSlotMaxBytes.AsInt()}
+	// 独享连接不沿用共享池的命令队列。先等同一会话的前序写完成，
+	// 等待计入总超时，并且此时尚未持有槽或建立连接。
+	if !s.waitForPrevious(x.deadline) {
+		return redis.NewErrorf("TRYAGAIN earlier commands still pending")
+	}
 	defer x.close()
 	if e := x.prepare(keys); e != nil {
 		return e

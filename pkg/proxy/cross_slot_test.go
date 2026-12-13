@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,6 +20,82 @@ func crossTestConfig(c *Config) {
 
 func setPage(cursor string, values ...string) *redis.Resp {
 	return arrayReply(bulkReply(cursor), redis.NewArray(queryArgs(values...)))
+}
+
+func TestCrossSlotWaitsForPipelineWrite(t *testing.T) {
+	for _, engine := range []string{EngineLegacy, EngineReactor} {
+		t.Run(engine, func(t *testing.T) {
+			started, release, early := make(chan struct{}), make(chan struct{}), make(chan struct{}, 1)
+			unblock := sync.OnceFunc(func() { close(release) })
+			defer unblock()
+			var written atomic.Bool
+			srv := redistest.NewServer(t, func(a []string) *redis.Resp {
+				switch a[0] {
+				case "SADD":
+					close(started)
+					<-release
+					written.Store(true)
+					return intReply(1)
+				case "SSCAN":
+					if a[1] == "first" {
+						if written.Load() {
+							return setPage("0", "new")
+						}
+						early <- struct{}{}
+					}
+					return setPage("0")
+				}
+				return redistest.OK()
+			})
+			d := newTestRouterWith(t, srv.Addr(), func(c *Config) {
+				crossTestConfig(c)
+				c.ProxyEngine = engine
+			})
+			var send func([]byte)
+			var dec *redis.Decoder
+			if engine == EngineReactor {
+				_, addr := startReactorEngine(t, d, reactorOptions{})
+				w := dialReactorTest(t, addr)
+				send, dec = w.sendRaw, w.dec
+			} else {
+				w := newWireSession(t, d, nil)
+				send, dec = w.send, w.dec
+			}
+			send(append(rawRespCommand("SADD", "first", "new"), rawRespCommand("SUNION", "first", "second")...))
+			select {
+			case <-started:
+			case <-time.After(3 * time.Second):
+				t.Fatal("前序写入未送达")
+			}
+			select {
+			case <-early:
+				t.Error("独享连接上的 SSCAN 超越前序 SADD")
+			case <-time.After(75 * time.Millisecond):
+			}
+			unblock()
+			if v, e := dec.Decode(); e != nil || !v.IsInt() || string(v.Value) != "1" {
+				t.Fatal(v, e)
+			}
+			if v, e := dec.Decode(); e != nil || len(v.Array) != 1 || string(v.Array[0].Value) != "new" {
+				t.Fatal("跨槽运算未读取前序写入", v, e)
+			}
+		})
+	}
+}
+
+func TestCrossSlotPipelineTimeoutBeforeQuery(t *testing.T) {
+	srv := redistest.NewServer(t, nil)
+	d := newTestRouterWith(t, srv.Addr(), func(c *Config) {
+		crossTestConfig(c)
+		c.CrossSlotTimeout.Set(10 * time.Millisecond)
+	})
+	s := &Session{config: d.config}
+	s.Ops.Add(2)
+	r := &Request{OpStr: "TOUCH", Multi: queryArgs("TOUCH", "a", "b")}
+	streamRespErrorContains(t, s.crossSlot(r, d, r.Multi[1:]), "TRYAGAIN")
+	if d.crossActive.Load() != 0 || len(srv.Commands()) != 0 {
+		t.Fatal("等待超时后仍占用并发名额或访问了主库", srv.Commands())
+	}
 }
 
 func TestCrossSlotLimits(t *testing.T) {
@@ -114,7 +191,7 @@ func TestCrossSlotTimeoutAndTopologyFence(t *testing.T) {
 		out := make(chan *redis.Resp, 1)
 		run := func() *redis.Resp {
 			r := &Request{OpStr: "SUNION", Multi: queryArgs("SUNION", "a", "b")}
-			return d.crossSlot(r, r.Multi[1:])
+			return new(Session).crossSlot(r, d, r.Multi[1:])
 		}
 		start := time.Now()
 		go func() { out <- run() }()
@@ -190,7 +267,7 @@ func TestCrossSlotACLAndCommandControl(t *testing.T) {
 		t.Fatal("data access identity")
 	}
 	r := &Request{OpStr: "SUNION", Multi: queryArgs("SUNION", "a", "b"), readRule: &readRule{ReadRoute: ReadRoute{Route: "replica_only"}}}
-	streamRespErrorContains(t, d.crossSlot(r, r.Multi[1:]), "require primaries")
+	streamRespErrorContains(t, s.crossSlot(r, d, r.Multi[1:]), "require primaries")
 }
 
 func TestCrossSlotReactor(t *testing.T) {

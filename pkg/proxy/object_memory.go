@@ -17,11 +17,11 @@ func proxyTime(r *Request) *redis.Resp {
 	return redis.NewArray(queryArgs(strconv.FormatInt(now.Unix(), 10), strconv.Itoa(now.Nanosecond()/1000)))
 }
 
-func (d *Router) objectOrMemory(r *Request) error {
+func (s *Session) objectOrMemory(r *Request, d *Router) error {
 	a := r.Multi
 	object := r.OpStr == "OBJECT"
 	if !object && (!d.config.MemoryExtensionsEnabled || len(a) >= 2 && streamTokenEqual(a[1].Value, "USAGE")) {
-		return d.handleChecked(r, checkedCommands[r.OpStr])
+		return s.handleChecked(r, d, checkedCommands[r.OpStr])
 	}
 	if len(a) == 2 && streamTokenEqual(a[1].Value, "HELP") {
 		if err := d.aclDryRunLocal(r); err != nil || r.Resp != nil {
@@ -35,7 +35,7 @@ func (d *Router) objectOrMemory(r *Request) error {
 		return nil
 	}
 	if object {
-		return d.handleChecked(r, checkedCommands[r.OpStr])
+		return s.handleChecked(r, d, checkedCommands[r.OpStr])
 	}
 	r.Resp = d.memoryReport(r)
 	return nil
