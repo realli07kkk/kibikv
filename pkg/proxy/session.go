@@ -939,7 +939,7 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 		if !d.config.PubSubEnabled {
 			return d.dispatch(r)
 		}
-		r.Resp = d.queryPubSub(r)
+		r.Resp = s.runGlobalQuery(r, d.queryPubSub)
 		return nil
 	case "INFO":
 		return s.handleRequestInfo(r, d)
@@ -1002,21 +1002,21 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 		r.Resp = proxyTime(r)
 		return nil
 	case "FUNCTION":
-		r.Resp = d.functionStatus(r)
+		r.Resp = s.runGlobalQuery(r, d.functionStatus)
 		return nil
 	case "SCRIPT":
-		r.Resp = d.scriptCache(r)
+		r.Resp = s.runGlobalQuery(r, d.scriptCache)
 		return nil
 	case "RANDOMKEY":
-		r.Resp = d.globalRandomKey(r)
+		r.Resp = s.runGlobalQuery(r, d.globalRandomKey)
 		return nil
 	case "OBJECT", "MEMORY":
 		return s.objectOrMemory(r, d)
 	case "DBSIZE":
-		r.Resp = d.globalDBSize(r)
+		r.Resp = s.runGlobalQuery(r, d.globalDBSize)
 		return nil
 	case "SCAN":
-		r.Resp = d.globalScan(r)
+		r.Resp = s.runGlobalQuery(r, d.globalScan)
 		return nil
 	case "SLOTSSCAN":
 		return s.handleRequestSlotsScan(r, d)
@@ -1220,7 +1220,7 @@ func (s *Session) handleRequestPing(r *Request, d *Router) error {
 
 func (s *Session) handleRequestInfo(r *Request, d *Router) error {
 	if d.config.GlobalInfoEnabled && len(r.Multi) > 1 && stringEqualFold(string(r.Multi[1].Value), "AGGREGATE") {
-		r.Resp = d.globalInfo(r)
+		r.Resp = s.runGlobalQuery(r, d.globalInfo)
 		return nil
 	}
 	var addr string

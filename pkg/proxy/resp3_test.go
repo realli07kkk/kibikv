@@ -111,6 +111,61 @@ func TestRESP3Reactor(t *testing.T) {
 	}
 }
 
+func TestRESP3PipelineBeforeGlobalQuery(t *testing.T) {
+	for _, op := range []string{"DBSIZE", "RANDOMKEY"} {
+		t.Run(op, func(t *testing.T) {
+			gate, early := make(chan struct{}), make(chan struct{}, 1)
+			release := sync.OnceFunc(func() { close(gate) })
+			defer release()
+			var written atomic.Bool
+			srv := newReactorGateServer(t)
+			srv.set(func(a []string) *redis.Resp {
+				switch a[0] {
+				case "HELLO":
+					return &redis.Resp{Type: redis.TypeMap, Array: []*redis.Resp{bulkReply("proto"), intReply(3)}}
+				case "SET":
+					<-gate
+					written.Store(true)
+				case "SLOTSINFO":
+					if !written.Load() {
+						early <- struct{}{}
+						return arrayReply(slotSize("0", "0"))
+					}
+					return arrayReply(slotSize("0", "1"))
+				case "RANDOMKEY":
+					return bulkReply("k")
+				}
+				return RespOK
+			}, nil)
+			d := newTestRouterWith(t, srv.Addr(), func(c *Config) {
+				c.RESP3Enabled, c.GlobalDBSizeEnabled, c.GlobalRandomKeyEnabled = true, true, true
+				c.BackendPrimaryParallel = 1
+			})
+			w := newWireSession(t, d, nil)
+			w.send(rawRespCommand("HELLO", "3"))
+			budget := 4096
+			if v, err := w.dec.DecodeRESP3(&budget); err != nil || v.Type != redis.TypeMap {
+				t.Fatal(v, err)
+			}
+			w.send(append(rawRespCommand("SET", "k", "v"), rawRespCommand(op)...))
+			waitUntil(t, func() bool { return w.session.Ops.Load() == 3 })
+			select {
+			case <-early:
+				t.Error("内部 RESP2 查询超越了 RESP3 写入")
+			case <-time.After(75 * time.Millisecond):
+			}
+			release()
+			if v, err := w.dec.DecodeRESP3(&budget); err != nil || string(v.Value) != "OK" {
+				t.Fatal(v, err)
+			}
+			want := map[string]string{"DBSIZE": "1", "RANDOMKEY": "k"}[op]
+			if v, err := w.dec.DecodeRESP3(&budget); err != nil || string(v.Value) != want {
+				t.Fatalf("%s 返回 %v, %v", op, v, err)
+			}
+		})
+	}
+}
+
 func TestRESP3PoolLifecycle(t *testing.T) {
 	srv := newReactorGateServer(t)
 	srv.set(func(a []string) *redis.Resp {

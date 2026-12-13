@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
@@ -49,6 +50,15 @@ func decimalUint(b []byte) (uint64, bool) {
 	}
 	v, e := strconv.ParseUint(string(b), 10, 64)
 	return v, e == nil
+}
+
+// 全局查询会用内部 RESP2 或独享连接，无法依赖 RESP3 业务连接的入队顺序。
+// 在占用全局查询名额和槽计数之前等待，超时不发送任何子请求。
+func (s *Session) runGlobalQuery(r *Request, query func(*Request) *redis.Resp) *redis.Resp {
+	if r.resp3 && !s.waitForPrevious(time.Now().Add(dedicatedIOTimeout)) {
+		return redis.NewErrorf("TRYAGAIN earlier commands still pending")
+	}
+	return query(r)
 }
 
 func (d *Router) beginGlobal() bool {

@@ -37,7 +37,7 @@ func (s *Session) objectOrMemory(r *Request, d *Router) error {
 	if object {
 		return s.handleChecked(r, d, checkedCommands[r.OpStr])
 	}
-	r.Resp = d.memoryReport(r)
+	r.Resp = s.runGlobalQuery(r, d.memoryReport)
 	return nil
 }
 
