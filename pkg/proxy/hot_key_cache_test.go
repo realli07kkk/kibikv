@@ -289,6 +289,65 @@ func TestHotKeyCacheSetInvalidatesLocalEntry(t *testing.T) {
 	}
 }
 
+func TestHotKeyCachePipelineAfterWrite(t *testing.T) {
+	for _, temporary := range []bool{false, true} {
+		t.Run(fmt.Sprintf("temporary=%v", temporary), func(t *testing.T) {
+			kv := newKVBackend()
+			kv.handle([]string{"SET", "hot", "old"})
+			gate := make(chan struct{})
+			release := sync.OnceFunc(func() { close(gate) })
+			defer release()
+			server := newReactorGateServer(t)
+			server.set(kv.handle, func(args []string) <-chan struct{} {
+				if args[0] == "SET" {
+					return gate
+				}
+				return nil
+			})
+			d := newTestRouterWith(t, server.Addr(), func(c *Config) {
+				c.ProxyEngine = EngineLegacy
+				c.BackendPrimaryParallel = 1
+				c.ProxyRawPassthrough = true
+				c.ProxyMultiKeyAggregate = true
+				c.HotKeyCacheEnabled = !temporary
+				c.HotKeyCacheKeys = []string{"hot"}
+				c.HotKeyCacheTTL.Set(time.Minute)
+			})
+			if temporary {
+				rule := newTemporaryCacheRule(t, d, "hot", 0, 1)
+				if _, err := d.cacheRules(&rule); err != nil {
+					t.Fatal(err)
+				}
+			}
+			w := newWireSession(t, d, nil)
+			get := rawRespCommand("GET", "hot")
+			if got := string(w.roundTrip(get)); got != "$3\r\nold\r\n" || d.hotKeyCache.Stats().Entries != 1 {
+				t.Fatal("缓存预热失败", got)
+			}
+			batch := append(rawRespCommand("SET", "hot", "new"), get...)
+			batch = append(batch, rawRespCommand("MGET", "hot")...)
+			batch = append(batch, rawRespCommand("EXISTS", "hot")...)
+			w.send(batch)
+			// 让 reader 已经处理 GET 和 MGET，再允许后端确认写入。
+			waitUntil(t, func() bool { return w.session.Ops.Load() == 5 })
+			release()
+			if got := string(w.readN(4)); got != "+OK\r\n$3\r\nnew\r\n*1\r\n$3\r\nnew\r\n:1\r\n" {
+				t.Errorf("同一连接的后续读取命中了写入前的值 %q", got)
+			}
+			waitUntil(t, func() bool { return w.session.flow.finished.Load() == 5 })
+			hits := d.hotKeyCache.Stats().Hits
+			for range 2 {
+				if got := string(w.roundTrip(get)); got != "$3\r\nnew\r\n" {
+					t.Fatalf("写入后的读取为 %q", got)
+				}
+			}
+			if d.hotKeyCache.Stats().Hits <= hits {
+				t.Fatal("前序写入完成后未恢复缓存命中")
+			}
+		})
+	}
+}
+
 func TestHotKeyCachePartialSplitWrite(t *testing.T) {
 	for _, reactor := range []bool{false, true} {
 		t.Run(fmt.Sprintf("reactor=%v", reactor), func(t *testing.T) {

@@ -118,6 +118,8 @@ hot_key_cache_broadcast_queue_size = 1024
 
 缓存只存在于单个 proxy 进程内。通过同一个 proxy 执行 `SET`、`MSET`、`DEL`、`EXPIRE`、`PERSIST` 等写命令时，本地缓存会被失效；下一次读取会访问后端 Redis 并重新填充。
 
+Legacy 会话在处理完前序写回复之前，同一条 Pipeline 中后续的 `GET` 和 `MGET` 会跳过本地缓存命中与回填，按原有路由访问后端。该处理不会改变副本读策略或多条并行后端连接的执行顺序。
+
 跨槽 `MSET`、`DEL`、`UNLINK` 可能在后续槽路由失败前已经写入部分分片。Proxy 会等待已发出的请求结束并让涉及的本地缓存失效。整条命令仍返回错误，未确认成功的写入不广播，其他 Proxy 的旧值依靠 TTL 过期。
 
 [可选同标签写入和恢复](proxy_protocol_extensions_zh.md#同标签写入和单键恢复)也会失效缓存。RENAME 和 RENAMENX 处理源键和目的键，MSETNX 处理每个键，BITOP 只处理目的键，RESTORE 处理被恢复的键。条件写返回 0 时也会保守失效。

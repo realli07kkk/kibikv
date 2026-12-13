@@ -842,6 +842,19 @@ func (s *Router) hotKeyCacheStore(token hotKeyCacheToken, resp *redis.Resp) {
 	s.hotKeyCache.storeWithRule(hotKeyCacheKey{database: token.database, key: token.key}, token.slot, token.slotVersion, resp.Value, now, token)
 }
 
+// Pipeline 中的写要到处理后端回复时才失效缓存。在此之前同会话读仍可
+// 正常排队到后端，但不能提前命中旧值或用这次读取回填。
+func (s *Session) cacheWritePending() bool {
+	if s.cacheWriteSeq == 0 {
+		return false
+	}
+	if s.flow.finished.Load() < s.cacheWriteSeq {
+		return true
+	}
+	s.cacheWriteSeq = 0
+	return false
+}
+
 func (s *Router) handleRequestGet(r *Request) error {
 	if r.readRule != nil || len(r.Multi) != 2 || !s.hotKeyCacheEnabled() {
 		return s.dispatch(r)

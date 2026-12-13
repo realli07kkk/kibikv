@@ -56,6 +56,8 @@ type Session struct {
 
 	Ops  atomic.Int64
 	flow connectionFlow
+	// 仅由 Legacy 读循环记录，写循环按请求顺序推进 flow.finished。
+	cacheWriteSeq int64
 
 	CreateUnix int64
 	LastOpUnix atomic.Int64
@@ -407,6 +409,9 @@ func (s *Session) loopReader(tasks *RequestChan, d *Router) (err error) {
 			err = s.handleRequest(r, d)
 		}
 
+		if r.mirrorRouted && !r.IsReadOnly() && d.hotKeyCacheEnabled() {
+			s.cacheWriteSeq = s.Ops.Load()
+		}
 		if err != nil {
 			r.Resp = requestErrorResponse(err)
 			// A local reply: the scanned frame was never handed to a backend.
@@ -965,12 +970,18 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 		if r.rawRequest {
 			return s.dispatchRaw(r, d)
 		}
+		if s.cacheWritePending() {
+			return d.dispatch(r)
+		}
 		return d.handleRequestGet(r)
 	case "BLMOVE", "BLMPOP", "BLPOP", "BRPOP", "BRPOPLPUSH", "BZMPOP", "BZPOPMAX", "BZPOPMIN", "XREAD", "XREADGROUP":
 		return s.waitingCommand(r, d)
 	case "RENAME", "RENAMENX", "MSETNX", "BITOP", "RESTORE":
 		return d.guardedWrite(r)
 	case "MGET":
+		if s.cacheWritePending() {
+			return s.handleRequestMGet(r, d)
+		}
 		return s.handleRequestMGetWithHotKeyCache(r, d)
 	case "MSET":
 		return d.handleRequestWithHotKeyCacheInvalidation(r, func() error {
