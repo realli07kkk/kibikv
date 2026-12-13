@@ -415,7 +415,7 @@ def collect_linux_extras(repo):
     }
     headers = sorted(
         str(path.relative_to(repo))
-        for path in (Path(repo) / "third_party" / "jemalloc-go").glob("**/jemalloc.h")
+        for path in (Path(repo) / "scripts/tmp/proxy-jemalloc/include").glob("jemalloc/jemalloc.h")
     )
     extras["jemalloc_generated_header"] = {
         "present": bool(headers),

@@ -20,12 +20,11 @@ project license files and [AUTHORS.md](AUTHORS.md). Keep these files together.
 - The engine includes code from libvalkey, Lua, fpconv, fast_float, HDR Histogram,
   lz4 and jemalloc. Preserve the accompanying notices, including those in source
   headers. The build can select different allocators on different platforms.
-- The CGO Proxy uses [spinlock/jemalloc-go](https://github.com/spinlock/jemalloc-go/tree/e81523fb8524)
-  and [jemalloc 5.2.1](https://github.com/jemalloc/jemalloc/blob/5.2.1/COPYING).
-  The allocator carries a BSD two-clause license with file-specific exceptions
-  in `third_party/jemalloc-go/jemalloc-5.2.1/COPYING`. No separate license
-  for the Go wrapper was found in the checked-in module. Confirm permission for
-  that wrapper with its rightsholder before distributing the CGO build.
+- The Proxy's `cgo_jemalloc` build compiles [jemalloc 5.2.1](https://github.com/jemalloc/jemalloc/tree/ea6b3e973b477b8061e0076bb257dbd7f3faa756)
+  through KibiKV's binding in `internal/jemalloc/alloc.go`. The allocator and
+  its generated Darwin headers retain the upstream BSD two-clause terms with
+  file-specific exceptions. Keep `third_party/jemalloc-5.2.1/COPYING` with the
+  source and `licenses/third_party/jemalloc-5.2.1/COPYING` in binary distributions.
 
 ## Migration and RDB analysis
 

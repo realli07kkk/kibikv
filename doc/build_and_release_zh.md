@@ -33,6 +33,8 @@
 ```bash
 go test ./cmd/... ./pkg/...
 go build -o bin/kibikv-dashboard ./cmd/dashboard
+# 仅 Linux 首次构建或清理后需要先生成 Proxy 的平台头文件
+if [ "$(go env GOHOSTOS)" = linux ]; then make jemalloc-config; fi
 go build -tags cgo_jemalloc -o bin/kibikv-proxy ./cmd/proxy
 ```
 
@@ -45,8 +47,16 @@ go build -tags cgo_jemalloc -o bin/kibikv-proxy ./cmd/proxy
 - **不要跑全量 `go mod tidy`。** 它会顺着既有第三方依赖（包括其测试依赖）的链路重写 `go.mod` / `go.sum`，产生大量与本意无关的改动。更新依赖时让构建或测试命令驱动最小的机械变化即可，例如先跑 `go build ./cmd/...` 再补它明确报缺的条目。
 - **不要顺手升级依赖版本。** 版本偏离必须有可复现的现代 Go 编译原因；能编译就保持原状。
 - **`version.go` 归 git。** `pkg/utils/version.go` 提交到仓库，只放 `unknown version` / `unknown datetime` 兜底值，保证 clean checkout 下裸 `go test` 不会因缺少生成文件失败；真实版本信息由 `version` 脚本写成 `-X` 形式塞进 `bin/version.ldflags`，Makefile 通过 `VERSION_LDFLAGS` 注入到每个 build/test 命令。版本信息不能变成运行期外部依赖。
-- **jemalloc 走本地 replace。** `pkg/utils/unsafe2` 在 `cgo_jemalloc` build tag 下 import `github.com/spinlock/jemalloc-go`，`go.mod` 用 `replace github.com/spinlock/jemalloc-go => ./third_party/jemalloc-go` 指向本地副本；相关修改改 `third_party/jemalloc-go`，不要改 vendor 副本或 module cache 里的文件。Linux 上构建 proxy 前会先执行 `make -C third_party/jemalloc-go -f config.mk config` 生成 jemalloc 配置。
+- **Proxy 的 jemalloc 绑定位于根模块。** `pkg/utils/unsafe2` 在 `cgo_jemalloc` 下调用 `internal/jemalloc`，使用 `je_malloc` 和 `je_free`。省略标签时，CGO 构建走系统分配器，禁用 CGO 时走 Go 堆。
 - **RDB 解析同样是本地 fork。** `replace github.com/hdt3213/rdb => ./third_party/rdb` 引入了 Redis 8 RDB version 13、stream IDMP、Valkey v81（魔数 `VALKEY`）、`HASH_2` 与 Path Hash 解析，升级该库时要连同本地补丁一起考虑。
+
+## Proxy 的 jemalloc 5.2.1
+
+[上游 C 源码](../third_party/jemalloc-5.2.1/README)取自 [5.2.1](https://github.com/jemalloc/jemalloc/tree/ea6b3e973b477b8061e0076bb257dbd7f3faa756)。`internal/jemalloc/*.c` 各自引入一个上游编译单元，`zone_darwin.c` 只在 macOS 编译。修改版本时同步核对 `Makefile.in` 的 `C_SRCS`、前缀 `je_`、头文件与随包 [COPYING](../third_party/jemalloc-5.2.1/COPYING)。这套依赖与存储引擎内置的 jemalloc 分开。
+
+- Linux 原生构建由 Make 自动执行 `make jemalloc-config`，使用 autoconf 和本机 C 工具链在 `scripts/tmp/proxy-jemalloc` 内生成配置，`make clean` 会删除该目录。直接用 Go 执行带标签的构建或测试时，先在目标环境运行这一准备步骤。
+- macOS 直接使用 `internal/jemalloc/darwin/` 中的上游生成头文件。更新时在 macOS 执行 `make jemalloc-config`，从临时副本的 `include/` 同步 `jemalloc/jemalloc.h` 和 `jemalloc/internal/` 下的 `jemalloc_internal_defs.h`、`jemalloc_preamble.h`、`private_namespace.h`，去除行尾空白并复测。
+- 验证命令为 `go test -tags cgo_jemalloc ./internal/jemalloc ./pkg/utils/unsafe2 ./pkg/proxy/redis`。完整发行构建始终启用此标签，`PROXY_JEMALLOC=0` 仅切换 `build-no-redis-platform` 中的目标 Proxy。
 
 ## 编译 kibikv-server（内嵌 Valkey 9.2.2）
 
@@ -120,7 +130,7 @@ make build-no-redis-platform TARGET_OS=darwin TARGET_ARCH=arm64
 ## 发布检查
 
 - 完整本机构建、平台构建和不含引擎的平台构建都会调用 [package_licenses.py](../scripts/package_licenses.py)。保留每个发行目录的 `LICENSE`、`MIT-LICENSE.txt`、`wandoujia_license.txt`、`AUTHORS.md`、`THIRD_PARTY_NOTICES.md`、`licenses/` 及前端运行依赖中的授权文本。单组件目标用于开发，请用完整产物准备发行。
-- 检查 `licenses/go/modules.tsv`、[第三方分发声明](../THIRD_PARTY_NOTICES.md)和 [FE 资源](../cmd/fe/assets/README.md)。Highcharts 与 Go jemalloc 封装的再分发权需要单独核实。打包成功不代表已获得授权。
+- 检查 `licenses/go/modules.tsv`、[第三方分发声明](../THIRD_PARTY_NOTICES.md)和 [FE 资源](../cmd/fe/assets/README.md)。Highcharts 的再分发权需要单独核实。打包成功不代表已获得授权。
 - 现有 [Travis 配置](../.travis.yml)将发布条件限制到 `realli07kkk/kibikv` 的标签，并要求配置 `KIBIKV_RELEASE_TOKEN`。改名前的仓库和普通分支不会因此发布。不要将令牌写入仓库。
 
 ## 测试约定
@@ -161,7 +171,7 @@ python3 scripts/validation/build/run_build_contract.py --skip-build --with-gotes
 | `config/` | 运行期默认配置，构建时刷新 `dashboard.toml`、`proxy.toml`、`valkey.conf` 和 `sentinel.conf` |
 | `doc/` | 文档与图片 |
 | `extern/valkey-9.2.1/` | 内嵌 Valkey 9.2.2 源码（当前引擎），必须被 git 跟踪 |
-| `third_party/` | 本地 replace 的依赖副本（`jemalloc-go`、`rdb`） |
+| `third_party/` | jemalloc 5.2.1 的 C 源文件和 `rdb` 本地替换模块 |
 | `bin/` | 构建产物，`make clean` 直接删除，不要手工编辑 |
 | `scripts/tmp/` | 构建中间产物（含 host 侧默认配置生成用的二进制） |
 | `admin/` | 本地快速启动脚本 |

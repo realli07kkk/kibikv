@@ -12,7 +12,6 @@ require (
 	github.com/hdt3213/rdb v1.3.2
 	github.com/influxdata/influxdb1-client v0.0.0-20220302092344-a9ab5670611c
 	github.com/redis/go-redis/v9 v9.20.0
-	github.com/spinlock/jemalloc-go v0.0.0-20201010032256-e81523fb8524
 	golang.org/x/sys v0.49.0
 )
 
@@ -77,8 +76,6 @@ require (
 	google.golang.org/protobuf v1.36.11 // indirect
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
 )
-
-replace github.com/spinlock/jemalloc-go => ./third_party/jemalloc-go
 
 // Local fork supports Valkey RDB v81, Redis RDB v13 and stream IDMP metadata.
 replace github.com/hdt3213/rdb => ./third_party/rdb

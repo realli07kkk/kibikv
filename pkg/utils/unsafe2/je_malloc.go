@@ -9,11 +9,11 @@ package unsafe2
 import (
 	"unsafe"
 
-	jemalloc "github.com/spinlock/jemalloc-go"
+	"github.com/realli07kkk/kibikv/internal/jemalloc"
 )
 
 func cgo_malloc(n int) unsafe.Pointer {
-	return jemalloc.Malloc(n)
+	return jemalloc.Alloc(n)
 }
 
 func cgo_free(ptr unsafe.Pointer) {

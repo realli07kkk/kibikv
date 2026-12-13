@@ -83,6 +83,7 @@ VALKEY_BUILD_ENV = $(if $(TARGET_CC),CC="$(TARGET_CC)") $(if $(TARGET_CXX),CXX="
 build-all: host-build-all
 
 host-build-all: kibikv-server kibikv-dashboard kibikv-proxy kibikv-admin kibikv-ha kibikv-fe kibikv-shake kibikv-bench clean-gotest
+	@rm -rf bin/licenses
 	@python3 scripts/package_licenses.py bin
 
 build-host: host-build-all
@@ -102,25 +103,18 @@ release-platforms: build-platforms
 kibikv-deps:
 	@mkdir -p bin config scripts/tmp && bash version
 
+# 只在临时副本生成平台头文件，避免修改上游源码或覆盖工作区改动。
 jemalloc-config:
-	@$(MAKE) --no-print-directory -C third_party/jemalloc-go -f config.mk config
+	@mkdir -p scripts/tmp
+	@rm -rf scripts/tmp/proxy-jemalloc
+	@cp -R third_party/jemalloc-5.2.1 scripts/tmp/proxy-jemalloc
+	@cd scripts/tmp/proxy-jemalloc && ./autogen.sh --with-jemalloc-prefix=je_ \
+		--with-version=5.2.1-0-gea6b3e973b477b8061e0076bb257dbd7f3faa756
+	@$(MAKE) --no-print-directory -C scripts/tmp/proxy-jemalloc include/jemalloc/internal/private_namespace.h
 
-# jemalloc is configured in-tree because cgo resolves <jemalloc/jemalloc.h>
-# through the tracked `jemalloc` symlink (jemalloc.go: `-I.`). The tracked
-# headers under jemalloc-5.2.1/include are macOS-generated, so the Linux config
-# step rewrites them and, on non-Darwin hosts, drops the tracked
-# je_zone_darwin.c link (see third_party/jemalloc-go/help.mk). Put the tracked
-# files back once the cgo_jemalloc builds are done so `git status` stays clean;
-# the next build regenerates them from scratch anyway.
-JEMALLOC_GENERATED_TRACKED := \
-	third_party/jemalloc-go/jemalloc-5.2.1/include \
-	third_party/jemalloc-go/jemalloc-5.2.1/configure~ \
-	third_party/jemalloc-go/je_zone_darwin.c
-
+# 为旧构建脚本保留目标。源码已无需还原。
 jemalloc-source-restore:
-	@if git rev-parse --git-dir >/dev/null 2>&1; then \
-		git checkout -- $(JEMALLOC_GENERATED_TRACKED); \
-	fi
+	@:
 
 validate-target-platform:
 	@if [ -z "$(TARGET_OS)" ] || [ -z "$(TARGET_ARCH)" ]; then \
@@ -222,7 +216,6 @@ build-platform-artifact: kibikv-deps check-server-toolchain check-pgo
 			exit 2; \
 		}; \
 	done
-	@$(MAKE) --no-print-directory jemalloc-source-restore
 
 build-no-redis-platform: kibikv-deps check-pgo
 	@$(MAKE) --no-print-directory check-target-platform TARGET_OS=$(TARGET_OS) TARGET_ARCH=$(TARGET_ARCH)
@@ -245,7 +238,6 @@ build-no-redis-platform: kibikv-deps check-pgo
 	@cp -f config/dashboard.toml config/proxy.toml config/valkey.conf config/sentinel.conf $(NO_REDIS_DIR)/
 	$(call legacy-links,$(NO_REDIS_DIR),$(filter-out server,$(COMPONENTS)))
 	@python3 scripts/package_licenses.py $(NO_REDIS_DIR)
-	@$(MAKE) --no-print-directory jemalloc-source-restore
 
 kibikv-dashboard: kibikv-deps
 	go build $(VERSION_LDFLAGS) -o bin/kibikv-dashboard ./cmd/dashboard
@@ -255,7 +247,6 @@ kibikv-dashboard: kibikv-deps
 kibikv-proxy: kibikv-deps check-pgo $(JEMALLOC_CONFIG_DEP)
 	go build $(PGO_FLAG) -tags "cgo_jemalloc" $(VERSION_LDFLAGS) -o bin/kibikv-proxy ./cmd/proxy
 	@./bin/kibikv-proxy --default-config > config/proxy.toml
-	@$(MAKE) --no-print-directory jemalloc-source-restore
 	$(call legacy-links,bin,proxy)
 
 kibikv-admin: kibikv-deps

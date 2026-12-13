@@ -49,10 +49,6 @@ def collect_go(package, licenses):
         if versions.pop(name) != version or not directory:
             raise ValueError("build metadata does not match go.mod for " + name)
         files = sorted(f for f in Path(directory).iterdir() if f.is_file() and NOTICES.match(f.name))
-        if name == "github.com/spinlock/jemalloc-go":
-            # 只附带分配器许可，封装层的授权状态见根目录的第三方声明。
-            inventory.append(name + "\t" + version + "\tsee THIRD_PARTY_NOTICES.md")
-            continue
         if not any(f.name.lower().startswith(("license", "licence", "copying")) for f in files):
             raise ValueError("missing module license for " + name)
         for f in files:
@@ -73,7 +69,7 @@ def collect(package):
     for f in (ROOT / "licenses").glob("*.txt"):
         copy_file(f, dest / f.name)
     for name in ("pkg/shake/license.txt", "pkg/shake/client/proto/license.txt",
-                 "third_party/rdb/LICENSE", "third_party/jemalloc-go/jemalloc-5.2.1/COPYING"):
+                 "third_party/rdb/LICENSE", "third_party/jemalloc-5.2.1/COPYING"):
         copy_file(ROOT / name, dest / name)
     # 这些版权条款直接写在源文件头，没有独立的许可文件。
     headers = [

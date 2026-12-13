@@ -10,6 +10,8 @@ go:
 script:
     - make
     - make gotest
+    - go test -tags cgo_jemalloc ./internal/jemalloc ./pkg/utils/unsafe2
+    - python3 -B scripts/validation/build/test_licenses.py
     - go vet ./...
     - make -C tools/kibikv-bench test vet
 

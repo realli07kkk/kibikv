@@ -60,6 +60,7 @@ HELP_BINARIES = GO_BINARIES
 LICENSE_FILES = ("LICENSE", "MIT-LICENSE.txt", "wandoujia_license.txt", "AUTHORS.md",
                  "THIRD_PARTY_NOTICES.md", "licenses/go/modules.tsv", "licenses/go/runtime/LICENSE",
                  "licenses/pkg/shake/license.txt", "licenses/third_party/rdb/LICENSE",
+                 "licenses/third_party/jemalloc-5.2.1/COPYING",
                  "assets/node_modules/highcharts/license.txt", "assets/node_modules/angular/LICENSE.md")
 
 
@@ -75,6 +76,9 @@ def check_package(directory, server):
         f = directory / name
         if not f.is_file() or f.stat().st_size == 0:
             problems.append("missing notice: {}".format(f))
+    modules = directory / "licenses/go/modules.tsv"
+    if modules.is_file() and "github.com/spinlock/jemalloc-go" in modules.read_text(encoding="utf-8"):
+        problems.append("retired jemalloc-go module in build inventory")
     return problems
 
 

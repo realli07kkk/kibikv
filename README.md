@@ -110,4 +110,4 @@ make -C tools/kibikv-bench test vet
 
 ## License
 
-KibiKV contributions use the [MIT License](LICENSE). We retain the original notices from [CodisLabs](MIT-LICENSE.txt) and [Wandoujia](wandoujia_license.txt). Bundled components have their own terms. Review [third-party notices](THIRD_PARTY_NOTICES.md), especially Highcharts and the Go jemalloc wrapper, before redistributing a build.
+KibiKV contributions use the [MIT License](LICENSE). We retain the original notices from [CodisLabs](MIT-LICENSE.txt) and [Wandoujia](wandoujia_license.txt). Bundled components have their own terms. Review [third-party notices](THIRD_PARTY_NOTICES.md), especially Highcharts, before redistributing a build.
