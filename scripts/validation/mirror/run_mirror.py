@@ -624,9 +624,17 @@ def case_filter_and_trigger(evidence, ctx):
                 p.close()
 
             # Part B: trigger=dispatch -> WRONGTYPE IS mirrored and increments redis_errors
+            # 集群模板默认支持 ACL。只在确认无需鉴权后，为本段关闭测试 Proxy 的 ACL 开关。
+            status, acl = vlib.topom_json(cluster, "GET", "/api/topom/acl/{xauth}")
+            require(
+                status == 200 and isinstance(acl, dict) and acl.get("enabled") is False
+                and proxy_full_stats(cluster, 0).get("acl_auth_enabled") is False,
+                "trigger=dispatch requires ACL disabled on both dashboard and proxy 0",
+            )
             restart_proxy0(
                 ctx,
                 {
+                    "codis_acl_enabled": False,
                     "mirror_enabled": True,
                     "mirror_addr": target.addr,
                     "mirror_mode": "write",
