@@ -184,6 +184,10 @@ func (s *Topom) updatePace(expected int64, cfg *paceConfig, rollback *int64) err
 	return nil
 }
 
+func (a paceSample) stale(now int64) bool {
+	return now-a.At > 15 || a.At > now+1
+}
+
 // 调速只会收紧已有上限。控制链路不清除人工暂停，也不重写手工间隔。
 func (s *Topom) paceDecision(p *paceState, now time.Time) (delay, parallel int, paused bool, reason string) {
 	delay = s.GetSlotActionInterval()
@@ -205,7 +209,7 @@ func (s *Topom) paceDecision(p *paceState, now time.Time) (delay, parallel int, 
 	if !p.Config.inside(now) {
 		return delay, parallel, true, "window"
 	}
-	if p.Config.Mode == "adaptive" && !p.Paused && (now.Unix()-p.Sample.At > 15 || p.Sample.At > now.Unix()+1) {
+	if p.Config.Mode == "adaptive" && !p.Paused && p.Sample.stale(now.Unix()) {
 		return delay, parallel, true, "stale"
 	}
 	return delay, parallel, p.Paused, p.Reason
@@ -237,9 +241,15 @@ func (s *Topom) currentPace() paceView {
 
 func (p *paceState) advance(a paceSample) *paceState {
 	n := *p
-	n.Sample = a
-	n.Clean = 0
 	cfg := p.Config
+	// 过期时调度器已暂停，但没有新采样写入状态。恢复采集时必须从最低速
+	// 重新累计正常轮次，不能沿用间断前的并发和连续计数。
+	if p.Sample.At != 0 && p.Sample.stale(a.At) {
+		n.Paused, n.Parallel, n.Delay, n.Clean = true, 1, cfg.MaxUS, 0
+	}
+	n.Sample = a
+	clean := n.Clean
+	n.Clean = 0
 	switch {
 	case a.Issue != "" || a.P99 >= cfg.PauseUS || a.ErrorPercent >= float64(cfg.Errors):
 		n.Parallel = 1
@@ -253,21 +263,21 @@ func (p *paceState) advance(a paceSample) *paceState {
 			}
 		}
 	case a.P99 >= cfg.SlowUS:
-		n.Parallel = max(1, p.Parallel/2)
-		n.Delay = min(cfg.MaxUS, max(1000, 2*p.Delay))
+		n.Parallel = max(1, n.Parallel/2)
+		n.Delay = min(cfg.MaxUS, max(1000, 2*n.Delay))
 		n.Reason = "slow"
 	default:
-		n.Clean = min(3, p.Clean+1)
+		n.Clean = min(3, clean+1)
 		if n.Clean >= 3 {
 			n.Paused = false
-			n.Parallel = min(cfg.Parallel, p.Parallel+1)
-			n.Delay = max(cfg.MinUS, p.Delay/2)
+			n.Parallel = min(cfg.Parallel, n.Parallel+1)
+			n.Delay = max(cfg.MinUS, n.Delay/2)
 			if n.Delay == 1 && cfg.MinUS == 0 {
 				n.Delay = 0
 			}
 			n.Reason = "normal"
 			n.Clean = 0
-		} else if p.Paused {
+		} else if n.Paused {
 			n.Reason = "recovering"
 		}
 	}

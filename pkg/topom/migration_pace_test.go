@@ -61,6 +61,41 @@ func TestPaceWindowAndDecision(t *testing.T) {
 	}
 }
 
+func TestPaceStaleRecoveryNeedsConsecutiveSamples(t *testing.T) {
+	cfg := defaultPace()
+	cfg.Mode, cfg.Parallel = "adaptive", 8
+	for _, tc := range []struct {
+		name    string
+		at, p99 int64
+		clean   int
+	}{
+		{"gap", 116, 100, 1},
+		{"clock-backwards", 98, 100, 1},
+		{"slow-after-gap", 120, cfg.SlowUS, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &Topom{config: config}
+			p := &paceState{Config: cfg, Sample: paceSample{At: 100}, Delay: cfg.MinUS, Parallel: cfg.Parallel, Clean: 2}
+			if _, _, stop, why := s.paceDecision(p, time.Unix(tc.at, 0)); !stop || why != "stale" {
+				t.Fatal("旧决策未暂停", stop, why)
+			}
+			p = p.advance(paceSample{At: tc.at, P99: tc.p99})
+			if !p.Paused || p.Parallel != 1 || p.Delay != cfg.MaxUS || p.Clean != tc.clean {
+				t.Fatal("采集恢复后过早恢复迁槽", p)
+			}
+			for i := tc.clean + 1; i <= 3; i++ {
+				p = p.advance(paceSample{At: p.Sample.At + 5, P99: 100})
+				if p.Paused != (i < 3) {
+					t.Fatal("应在连续三轮正常后恢复", i, p)
+				}
+			}
+			if p.Parallel != 2 || p.Delay != cfg.MaxUS/2 {
+				t.Fatal("恢复时应从最低速逐步提速", p)
+			}
+		})
+	}
+}
+
 func TestPaceMeasurements(t *testing.T) {
 	cfg := defaultPace()
 	cfg.Mode = "adaptive"
