@@ -601,7 +601,11 @@ func (s *Session) abandonRequest(r *Request) {
 // whose failure was already recorded.
 func (s *Session) releaseAbandoned(r *Request) {
 	r.abandoned.Store(true)
-	r.releaseRawReq()
+	// 已入队的原始帧仍可能被后端 writer 读取，只有发送完成或后端清队列时
+	// 才能归还。会话只负责尚未交给后端的请求帧。
+	if !r.rawReplyPending.Load() {
+		r.releaseRawReq()
+	}
 	if rb := r.RawResp.Swap(nil); rb != nil {
 		rb.Release()
 	}

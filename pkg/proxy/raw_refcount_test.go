@@ -140,6 +140,40 @@ func TestRawRefcountBackendDecodeError(t *testing.T) {
 	waitRawBuffersDrained(t)
 }
 
+func TestRawRefcountAbandonBeforeBackendWrite(t *testing.T) {
+	startRawBufferTracking(t)
+	bc := new(BackendConn)
+	bc.initQueue() // 只入队，模拟后端 writer 尚未取走请求。
+	defer bc.Close()
+	s := new(Session)
+	frame := rawRespCommand("SET", "k", "value")
+	r := newRequest()
+	r.rawRequest, r.OpStr, r.OpFlag = true, "SET", FlagWrite
+	r.RawReq.Store(redis.NewRawBuffer(frame))
+	bc.PushBack(r)
+	r.rawReplyPending.Store(true)
+	s.releaseAbandoned(r)
+	if rb := r.RawReq.Load(); rb == nil || !bytes.Equal(rb.Bytes(), frame) {
+		t.Fatal("客户端断开后，后端队列中的写请求丢失了原始帧")
+	}
+	bc.Close()
+	waitBatch(t, r)
+	if r.RawReq.Load() != nil || r.Err != ErrBackendConnReset {
+		t.Fatalf("后端清队列时没有完成请求，err=%v", r.Err)
+	}
+	releaseRequest(r)
+
+	local := newRequest()
+	local.rawRequest = true
+	local.RawReq.Store(redis.NewRawBuffer(frame))
+	s.releaseAbandoned(local)
+	if local.RawReq.Load() != nil {
+		t.Fatal("未分派的本地请求应由会话释放")
+	}
+	releaseRequest(local)
+	waitRawBuffersDrained(t)
+}
+
 func TestRawRefcountClientCancel(t *testing.T) {
 	startRawBufferTracking(t)
 	backend := redistest.NewServer(t, func(args []string) *redis.Resp {
