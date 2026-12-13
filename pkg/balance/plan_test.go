@@ -32,6 +32,33 @@ func TestPlanAvoidsOvershoot(t *testing.T) {
 		t.Fatal(p, e)
 	}
 }
+
+func TestPlanEvaluatesClusterGainAndPeak(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		a, b, c   float64
+		weights   map[int]int
+		wantMoves int
+	}{
+		// 第三组只有一个大槽，无法拆分。第一组虽已达标，仍可给空组让出一半流量。
+		{"at_target", 50, 50, 200, nil, 1},
+		// 第二组接收后达到自身目标，超过前两组原峰值，但仍低于第三组的峰值。
+		{"weighted", 10, 70, 130, map[int]int{1: 10, 3: 10}, 1},
+		// 第二组接收后会超过第三组的峰值，即使偏差降低也不能推荐。
+		{"overshoot", 14, 76, 120, map[int]int{1: 10, 3: 10}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			slots := []Slot{{ID: 0, From: 1, Load: Load{QPS: tc.a}}, {ID: 1, From: 1, Load: Load{QPS: tc.b}}, {ID: 2, From: 3, Load: Load{QPS: tc.c}}}
+			p, err := Plan(Options{Mode: QPS, Limit: 1, Weights: tc.weights}, []int{1, 2, 3}, slots)
+			if err != nil || len(p.Moves) != tc.wantMoves || p.AfterPeak > p.BeforePeak {
+				t.Fatal(p, err)
+			}
+			if tc.wantMoves > 0 && (p.Moves[0].ID != 0 || p.Moves[0].To != 2 || p.AfterScore >= p.BeforeScore) {
+				t.Fatal(p)
+			}
+		})
+	}
+}
 func TestPlanProperties(t *testing.T) {
 	rng := rand.New(rand.NewPCG(42, 152))
 	for n := range 120 {

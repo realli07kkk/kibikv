@@ -213,11 +213,14 @@ func PlanWithCapacity(o Options, ids []int, slots []Slot, limits map[int]Capacit
 	var moved [1024]bool
 	// 每轮选择最能降低加权平方偏差的单槽移动。槽号和目标组升序遍历，同分保留第一项。
 	prev := make([]float64, len(ids))
-	peaks := make([]float64, len(ids))
 	for len(p.Moves) < o.Limit {
+		var currentPeak, maxScore float64
 		for i := range p.Groups {
 			g := &p.Groups[i]
-			prev[i], peaks[i] = p.score(g, g.After)
+			score, peak := p.score(g, g.After)
+			prev[i] = score
+			currentPeak = max(currentPeak, peak)
+			maxScore = max(maxScore, score)
 		}
 		best := 1e-12
 		var step Step
@@ -232,11 +235,13 @@ func PlanWithCapacity(o Options, ids []int, slots []Slot, limits map[int]Capacit
 			}
 			debit, _ := p.score(from, from.After.plus(s.Load, -1))
 			improvement := prev[k] - debit
-			if improvement <= 0 {
-				continue
-			}
 			if o.Mode == Composite {
 				improvement -= 0.05 * s.Memory / p.metrics[0].total
+			}
+			// 源组偏差可能增大，但目标组的收益足以抵消。仅在目标组偏差
+			// 降到零也无法胜出时跳过，峰值约束同样按本轮整个集群计算。
+			if improvement+maxScore <= best {
+				continue
 			}
 			for j := range p.Groups {
 				to := &p.Groups[j]
@@ -248,7 +253,7 @@ func PlanWithCapacity(o Options, ids []int, slots []Slot, limits map[int]Capacit
 					continue
 				}
 				credit, peak := p.score(to, to.After.plus(s.Load, 1))
-				if peak > max(peaks[k], peaks[j])+1e-12 {
+				if peak > currentPeak+1e-12 {
 					continue
 				}
 				gain := improvement + prev[j] - credit
