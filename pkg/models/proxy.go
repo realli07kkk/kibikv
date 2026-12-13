@@ -6,6 +6,7 @@ package models
 import "github.com/realli07kkk/kibikv/pkg/utils/tlsconfig"
 
 type Proxy struct {
+	AdminTLS       *tlsconfig.Status `json:"admin_tls,omitempty"`
 	TLS            *tlsconfig.Status `json:"tls,omitempty"`
 	ReinitRequired bool              `json:"reinit_required,omitempty"`
 	Id             int               `json:"id,omitempty"`

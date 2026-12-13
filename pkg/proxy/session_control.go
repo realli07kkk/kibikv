@@ -66,7 +66,7 @@ func (r *clientSessionRegistry) clientExtension(s *Session, sub string, a []*red
 			if len(a) != 2 || !validClientField(a[1].Value) {
 				return wrong()
 			}
-			switch strings.ToUpper(string(a[0].Value)) {
+			switch upperASCII(string(a[0].Value)) {
 			case "LIB-NAME":
 				names.Library = string(a[1].Value)
 			case "LIB-VER":

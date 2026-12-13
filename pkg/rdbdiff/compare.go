@@ -20,6 +20,7 @@ type Source struct {
 }
 
 type cursor struct {
+	index     *Index
 	r         *bufio.Reader
 	remaining int64
 	crc       hash.Hash32
@@ -40,12 +41,13 @@ func (c *cursor) next() (bool, error) {
 	}
 	k, t := int(binary.BigEndian.Uint16(h[16:18])), int(h[18])
 	n := headerBytes + k + t
-	if k > maxKey || int64(n) > c.remaining || h[19] > 1 {
+	if k > maxKey || int64(n) > c.remaining || h[19] > 3 {
 		return false, ErrIndex
 	}
 	c.entry.db = int(binary.BigEndian.Uint64(h[:8]))
 	c.entry.size = int64(binary.BigEndian.Uint64(h[8:16]))
-	c.entry.long = h[19] == 1
+	c.entry.long = h[19]&1 != 0
+	c.entry.external = h[19]&2 != 0
 	p, e := c.r.Peek(n)
 	if e != nil {
 		return false, ErrIndex
@@ -74,7 +76,7 @@ func (s *streams) open(x Source) error {
 	for _, part := range x.Index.runs {
 		crc := crc32.NewIEEE()
 		r := io.NewSectionReader(x.Index.file, part.offset, part.length)
-		c := &cursor{remaining: part.length, crc: crc, expected: part.checksum, r: bufio.NewReaderSize(io.TeeReader(r, crc), 8192)}
+		c := &cursor{index: x.Index, remaining: part.length, crc: crc, expected: part.checksum, r: bufio.NewReaderSize(io.TeeReader(r, crc), 8192)}
 		c.entry.group = x.Group
 		if ok, e := c.next(); e != nil || !ok {
 			return ErrIndex
@@ -84,9 +86,34 @@ func (s *streams) open(x Source) error {
 	return nil
 }
 
+// 仅为当前归并到的键加载扩展数据，不能在打开全部归并段时加载。
+func (x *Index) readMetadata(ref string) (string, error) {
+	if len(ref) != metadataRefSize {
+		return "", ErrIndex
+	}
+	b := []byte(ref)
+	at := int64(binary.BigEndian.Uint64(b[:8]))
+	n := int64(binary.BigEndian.Uint32(b[8:12]))
+	if n <= maxInlineMetadata || n > maxMetadata || at < 0 || at > x.reserved-n {
+		return "", ErrIndex
+	}
+	data := make([]byte, n)
+	if _, e := x.file.ReadAt(data, at); e != nil || crc32.ChecksumIEEE(data) != binary.BigEndian.Uint32(b[12:]) {
+		return "", ErrIndex
+	}
+	return string(data), nil
+}
+
 // 同一快照集内多个组出现相同键时单列歧义，避免任意挑选一个副本。
 func (s *streams) take(ctx context.Context) (record, bool, error) {
 	v := (*s)[0].entry
+	if v.external {
+		data, err := (*s)[0].index.readMetadata(v.kind)
+		if err != nil {
+			return record{}, false, err
+		}
+		v.kind = data
+	}
 	count := 0
 	for len(*s) > 0 && byKey((*s)[0].entry, v) == 0 {
 		if ctx.Err() != nil {

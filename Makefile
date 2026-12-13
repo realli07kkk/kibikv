@@ -51,7 +51,9 @@ PROXY_JEMALLOC ?= 1
 SUPPORTED_TARGET_OSES := darwin linux
 SUPPORTED_TARGET_ARCHES := amd64 arm64
 
-ifeq ($(HOST_OS),linux)
+# 生成默认配置只需要宿主机可执行文件，不依赖目标的 C 工具链。
+HOST_CONFIG_ENV := GOOS=$(HOST_OS) GOARCH=$(HOST_ARCH) CGO_ENABLED=0
+ifeq ($(HOST_OS)-$(shell go env CGO_ENABLED),linux-1)
 JEMALLOC_CONFIG_DEP := jemalloc-config
 endif
 
@@ -106,11 +108,14 @@ kibikv-deps:
 	@mkdir -p bin config scripts/tmp && bash version
 
 # 只在临时副本生成平台头文件，避免修改上游源码或覆盖工作区改动。
-jemalloc-config:
+jemalloc-config: validate-target-platform
+	@if [ "$(TARGET_OS)/$(TARGET_ARCH)" != "$(HOST_OS)/$(HOST_ARCH)" ]; then \
+		echo "jemalloc-config requires native $(TARGET_OS)/$(TARGET_ARCH) probes; use a target host or build-no-redis-platform PROXY_JEMALLOC=0"; exit 2; \
+	fi
 	@mkdir -p scripts/tmp
 	@rm -rf scripts/tmp/proxy-jemalloc
 	@cp -R third_party/jemalloc-5.2.1 scripts/tmp/proxy-jemalloc
-	@cd scripts/tmp/proxy-jemalloc && ./autogen.sh --with-jemalloc-prefix=je_ \
+	@cd scripts/tmp/proxy-jemalloc && $(if $(TARGET_CC),CC="$(TARGET_CC)") ./autogen.sh --disable-zone-allocator --with-jemalloc-prefix=je_ \
 		--with-version=5.2.1-0-gea6b3e973b477b8061e0076bb257dbd7f3faa756
 	@$(MAKE) --no-print-directory -C scripts/tmp/proxy-jemalloc include/jemalloc/internal/private_namespace.h
 
@@ -160,11 +165,19 @@ check-target-platform: validate-target-platform
 		fi; \
 	fi
 
-default-configs: kibikv-deps $(JEMALLOC_CONFIG_DEP)
+# Linux 配置会运行本机探测程序，不能把宿主机头文件用于另一目标。
+.PHONY: target-jemalloc
+target-jemalloc: validate-target-platform
+	@if [ "$(TARGET_CGO_ENABLED)" != 1 ]; then echo "jemalloc requires CGO_ENABLED=1"; exit 2; fi
+ifeq ($(TARGET_OS),linux)
+	@$(MAKE) --no-print-directory jemalloc-config
+endif
+
+default-configs: kibikv-deps
 	@mkdir -p $(HOST_CONFIG_BIN) config
-	go build $(VERSION_LDFLAGS) -o $(HOST_CONFIG_BIN)/kibikv-dashboard ./cmd/dashboard
+	$(HOST_CONFIG_ENV) go build $(VERSION_LDFLAGS) -o $(HOST_CONFIG_BIN)/kibikv-dashboard ./cmd/dashboard
 	@$(HOST_CONFIG_BIN)/kibikv-dashboard --default-config > config/dashboard.toml
-	go build -tags "cgo_jemalloc" $(VERSION_LDFLAGS) -o $(HOST_CONFIG_BIN)/kibikv-proxy ./cmd/proxy
+	$(HOST_CONFIG_ENV) go build $(VERSION_LDFLAGS) -o $(HOST_CONFIG_BIN)/kibikv-proxy ./cmd/proxy
 	@$(HOST_CONFIG_BIN)/kibikv-proxy --default-config > config/proxy.toml
 	@$(MAKE) --no-print-directory server-configs
 
@@ -172,6 +185,7 @@ build-platform: build-platform-artifact
 
 build-platform-artifact: kibikv-deps check-server-toolchain check-pgo
 	@$(MAKE) --no-print-directory check-target-platform TARGET_OS=$(TARGET_OS) TARGET_ARCH=$(TARGET_ARCH)
+	@$(MAKE) --no-print-directory target-jemalloc
 	@$(MAKE) --no-print-directory default-configs
 	@echo "building $(TARGET_LABEL) into $(TARGET_DIR)"
 	@rm -rf $(TARGET_DIR)
@@ -220,7 +234,14 @@ build-platform-artifact: kibikv-deps check-server-toolchain check-pgo
 	done
 
 build-no-redis-platform: kibikv-deps check-pgo
+ifeq ($(TARGET_CGO_ENABLED),0)
+	@$(MAKE) --no-print-directory validate-target-platform
+else
 	@$(MAKE) --no-print-directory check-target-platform TARGET_OS=$(TARGET_OS) TARGET_ARCH=$(TARGET_ARCH)
+ifeq ($(PROXY_JEMALLOC),1)
+	@$(MAKE) --no-print-directory target-jemalloc
+endif
+endif
 	@$(MAKE) --no-print-directory default-configs
 	@echo "building no-redis $(TARGET_LABEL) into $(NO_REDIS_DIR)"
 	@rm -rf $(NO_REDIS_DIR)
@@ -231,11 +252,7 @@ build-no-redis-platform: kibikv-deps check-pgo
 	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/kibikv-fe ./cmd/fe
 	$(GO_BUILD_ENV) go build $(PGO_FLAG) $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/kibikv-shake ./cmd/shake
 	$(MAKE) --no-print-directory -C tools/kibikv-bench build GOOS=$(TARGET_OS) GOARCH=$(TARGET_ARCH) OUT_DIR="$(abspath $(NO_REDIS_DIR))"
-	@if [ "$(PROXY_JEMALLOC)" = "1" ]; then \
-			$(GO_BUILD_ENV) go build $(PGO_FLAG) -tags "cgo_jemalloc" $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/kibikv-proxy ./cmd/proxy; \
-		else \
-			$(GO_BUILD_ENV) go build $(PGO_FLAG) $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/kibikv-proxy ./cmd/proxy; \
-		fi
+	$(GO_BUILD_ENV) go build $(PGO_FLAG) $(if $(filter 1-1,$(PROXY_JEMALLOC)-$(TARGET_CGO_ENABLED)),-tags "cgo_jemalloc") $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/kibikv-proxy ./cmd/proxy
 	$(call copy-fe-assets,$(NO_REDIS_DIR))
 	@cp -f config/dashboard.toml config/proxy.toml config/valkey.conf config/sentinel.conf $(NO_REDIS_DIR)/
 	$(call legacy-links,$(NO_REDIS_DIR),$(filter-out server,$(COMPONENTS)))

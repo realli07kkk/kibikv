@@ -6,7 +6,6 @@ package proxy
 import (
 	"bytes"
 	"hash/crc32"
-	"strings"
 
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
@@ -254,6 +253,17 @@ var (
 
 const MaxOpStrLen = 64
 
+// 命令及子命令只折叠 ASCII 字母，保留模块命令的其他原始字节。
+func upperASCII(value string) string {
+	b := []byte(value)
+	for i, c := range b {
+		if c >= 'a' && c <= 'z' {
+			b[i] = c - 'a' + 'A'
+		}
+	}
+	return string(b)
+}
+
 func getOpInfo(multi []*redis.Resp) (string, OpFlag, error) {
 	if len(multi) < 1 {
 		return "", 0, ErrBadMultiBulk
@@ -269,7 +279,7 @@ func getOpInfo(multi []*redis.Resp) (string, OpFlag, error) {
 		if c := charmap[op[i]]; c != 0 {
 			upper[i] = c
 		} else {
-			return strings.ToUpper(string(op)), FlagMayWrite, nil
+			return upperASCII(string(op)), FlagMayWrite, nil
 		}
 	}
 	op = upper[:len(op)]
@@ -324,7 +334,7 @@ func getHashKey(multi []*redis.Resp, opstr string) []byte {
 // DiagnosticCommand 只返回注册表中的固定名称，不回显未知命令文本或脚本内容。
 func DiagnosticCommand(name string) string {
 	if len(name) <= 64 {
-		if op, ok := opTable[strings.ToUpper(name)]; ok {
+		if op, ok := opTable[upperASCII(name)]; ok {
 			return op.Name
 		}
 	}

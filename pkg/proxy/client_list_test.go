@@ -364,3 +364,11 @@ func assertEventually(t *testing.T, ok func() bool) {
 	}
 	assert.Must(t, ok())
 }
+
+func TestClientIPIgnoresIPv6Zone(t *testing.T) {
+	c := &listTestConn{remote: net.TCPAddr{IP: net.ParseIP("fe80::1"), Zone: "en0", Port: 1234}}
+	s := &Session{Conn: &redis.Conn{Sock: c}}
+	if clientIP(s).String() != "fe80::1" || authBruteforceClientIP(c.remote.String()) != "fe80::1" {
+		t.Fatal("客户端 IP 必须去掉区域标识")
+	}
+}

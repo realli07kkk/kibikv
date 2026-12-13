@@ -552,8 +552,8 @@
                     });
                     ctrl.resource = found ? angular.extend({}, found) : null;
                     if (ctrl.resource && kind === 'proxy') {
-                        ctrl.resource.proxyUrl = ResourceActions.safeHttpUrl(ctrl.resource.admin_addr, '/proxy');
-                        ctrl.resource.statsUrl = ResourceActions.safeHttpUrl(ctrl.resource.admin_addr, '/proxy/stats');
+                        ctrl.resource.proxyUrl = ResourceActions.safeHttpUrl(ctrl.resource.admin_addr, '/proxy', ctrl.resource.admin_tls);
+                        ctrl.resource.statsUrl = ResourceActions.safeHttpUrl(ctrl.resource.admin_addr, '/proxy/stats', ctrl.resource.admin_tls);
                     } else if (ctrl.resource && kind === 'sentinel') {
                         ctrl.resource.infoUrl = ResourceActions.safeHttpUrl(ctrl.cluster.model.admin_addr,
                             '/api/topom/sentinels/info/' + Api.segment(ctrl.resource.server));

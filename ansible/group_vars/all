@@ -1,6 +1,11 @@
 ---
 # 旧 inventory 仍可使用 codis-* 主机组和下列 codis_* 输入变量。
-kibikv_legacy_inventory: "{{ group_names | select('match', '^codis-') | list | length > 0 }}"
+# 独立 Sentinel 仅属于 redis-sentinel-servers，按整份清单判断。混合清单优先使用本机所属组。
+kibikv_legacy_inventory: >-
+  {{ (group_names | select('match', '^codis-') | list | length > 0)
+     or ('redis-sentinel-servers' in group_names
+         and (groups | select('match', '^codis-') | list | length > 0)
+         and (groups | select('match', '^kibikv-') | list | length == 0)) }}
 kibikv_user: "{{ 'codis' if kibikv_legacy_inventory else 'kibikv' }}"
 kibikv_group: "{{ kibikv_user }}"
 kibikv_dir: "{{ codis_dir | default('/home/codis/codis' if kibikv_legacy_inventory else '/home/kibikv/kibikv') }}"

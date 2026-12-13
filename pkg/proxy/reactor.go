@@ -741,6 +741,30 @@ func (rt *reactor) rejectClient(c *reactorClient, resp *redis.Resp, err error) {
 	c.conn.Close()
 }
 
+// 等待排空的慢命令会暂停读取，因此始终占据最后一个位置。撤销时必须
+// 同时退回预留计数，否则失败回复写完后会一直等待不存在的后端回复。
+func (c *reactorClient) discardQueuedSlow() {
+	if job := c.queuedSlow; job != nil {
+		// 尚未交给 worker，后台也不会返回这个请求。直接回收其帧及预留位置。
+		c.queuedSlow = nil
+		c.slots[job.idx&c.ringMask()] = pendingSlot{}
+		c.count--
+		c.tail--
+		job.req.OpStr = job.opstr
+		c.session.abandonRequest(job.req)
+		releaseRequest(job.req)
+	}
+}
+
+// 已提交的写即使无人接收回复，也必须在后端完成后检查期间启用的缓存规则。
+func (rt *reactor) discardCompleted(r *Request) {
+	if !r.IsReadOnly() {
+		rt.router.finishCacheWrite(r)
+	}
+	r.releaseRawReq()
+	releaseRequest(r)
+}
+
 // closeClient tears a client down, releases its buffered output and marks every
 // in-flight request abandoned. Requests that already reached a backend keep
 // their snapshot account until their reply (or the backend failure) releases it
@@ -754,14 +778,7 @@ func (rt *reactor) closeClient(c *reactorClient, err error) {
 		c.session.feed.close()
 	}
 	c.session.releaseDedicated()
-	if job := c.queuedSlow; job != nil {
-		// 尚未交给 worker，后台也不会返回这个请求。直接回收其帧及预留位置。
-		c.queuedSlow = nil
-		c.slots[job.idx&c.ringMask()] = pendingSlot{}
-		job.req.OpStr = job.opstr
-		c.session.abandonRequest(job.req)
-		releaseRequest(job.req)
-	}
+	c.discardQueuedSlow()
 	if c.slowInFlight {
 		// A slow-path worker owns this session right now; tearing it down here
 		// would race with it. Stop reading and finish once it completes.
@@ -819,7 +836,7 @@ func (rt *reactor) closeClient(c *reactorClient, err error) {
 			}
 			if s.state == slotReady {
 				sess.incrOpFails(r, nil)
-				releaseRequest(r)
+				rt.discardCompleted(r)
 			} else {
 				r.abandoned.Store(true)
 			}
@@ -839,12 +856,11 @@ func (rt *reactor) sweep() {
 	}
 	rt.sweepAt = rt.now.Add(reactorSweepPeriod)
 
-	var recvTimeout = rt.config.SessionRecvTimeout.Duration()
 	var backendTimeout = rt.config.BackendRecvTimeout.Duration()
 	var stale []*reactorBackend
 	for i := 0; i < len(rt.order); {
 		c := rt.order[i]
-		if c.closed {
+		if c.closed || c.closePending {
 			i++
 			continue
 		}
@@ -853,7 +869,7 @@ func (rt *reactor) sweep() {
 			rt.closeClient(c, errReactorSlowClient)
 			continue
 		}
-		if recvTimeout > 0 && rt.now.Sub(c.lastRead) >= recvTimeout && !c.waiting && c.session.subCounts.Load() == nil {
+		if c.recvTimeout > 0 && rt.now.Sub(c.lastRead) >= c.recvTimeout && !c.waiting && c.session.subCounts.Load() == nil {
 			rt.closeClient(c, errReactorIdleClient)
 			continue
 		}

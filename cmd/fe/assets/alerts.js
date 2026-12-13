@@ -89,7 +89,7 @@ dashboard.component('alertsPanel', {
         c.level = {warning:'警告',critical:'严重',info:'信息'};
         c.ops = {gt:'>',ge:'≥',lt:'<',le:'≤',eq:'='};
         c.delivery = {silenced:'静默',inhibited:'被抑制',local:'仅本地',sent:'已发送',partial:'部分失败',failed:'失败',queued:'等待发送',unknown:'结果未知',dropped:'已丢弃'};
-        c.actions = {save:'保存规则',delete:'删除规则',silence:'静默',resume:'恢复通知',ack:'认领',close:'关闭',cancelled:'取消',event:'运维事件',firing:'触发',repeat:'重复提醒',resolved:'恢复'};
+        c.actions = {save:'保存规则',delete:'删除规则',silence:'静默',resume:'恢复通知',ack:'认领',close:'关闭',cancelled:'取消',archived:'缺测归档',event:'运维事件',firing:'触发',repeat:'重复提醒',resolved:'恢复'};
         c.date = at => at ? new Date(at*1000).toLocaleString() : '—';
         c.load = body => {
             const id = ++epoch;

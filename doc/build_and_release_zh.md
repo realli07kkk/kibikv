@@ -52,10 +52,10 @@ go build -tags cgo_jemalloc -o bin/kibikv-proxy ./cmd/proxy
 
 ## Proxy 的 jemalloc 5.2.1
 
-[上游 C 源码](../third_party/jemalloc-5.2.1/README)取自 [5.2.1](https://github.com/jemalloc/jemalloc/tree/ea6b3e973b477b8061e0076bb257dbd7f3faa756)。`internal/jemalloc/*.c` 各自引入一个上游编译单元，`zone_darwin.c` 只在 macOS 编译。修改版本时同步核对 `Makefile.in` 的 `C_SRCS`、前缀 `je_`、头文件与随包 [COPYING](../third_party/jemalloc-5.2.1/COPYING)。这套依赖与存储引擎内置的 jemalloc 分开。
+[上游 C 源码](../third_party/jemalloc-5.2.1/README)取自 [5.2.1](https://github.com/jemalloc/jemalloc/tree/ea6b3e973b477b8061e0076bb257dbd7f3faa756)。`internal/jemalloc/*.c` 各自引入一个上游编译单元，macOS 禁用 zone allocator，不注册系统默认分配器。修改版本时同步核对 `Makefile.in` 的 `C_SRCS`、前缀 `je_`、头文件与随包 [COPYING](../third_party/jemalloc-5.2.1/COPYING)。这套依赖与存储引擎内置的 jemalloc 分开。
 
 - Linux 原生构建由 Make 自动执行 `make jemalloc-config`，使用 autoconf 和本机 C 工具链在 `scripts/tmp/proxy-jemalloc` 内生成配置，`make clean` 会删除该目录。直接用 Go 执行带标签的构建或测试时，先在目标环境运行这一准备步骤。
-- macOS 直接使用 `internal/jemalloc/darwin/` 中的上游生成头文件。更新时在 macOS 执行 `make jemalloc-config`，从临时副本的 `include/` 同步 `jemalloc/jemalloc.h` 和 `jemalloc/internal/` 下的 `jemalloc_internal_defs.h`、`jemalloc_preamble.h`、`private_namespace.h`，去除行尾空白并复测。
+- macOS 直接使用 `internal/jemalloc/darwin/` 中的上游生成头文件。更新时在 macOS 执行 `make jemalloc-config`，从临时副本的 `include/` 同步 `jemalloc/jemalloc.h` 和 `jemalloc/internal/` 下的 `jemalloc_internal_defs.h`、`jemalloc_preamble.h`、`private_namespace.h`，保留按架构选择 `LG_PAGE` 的条件（amd64 为 12，arm64 为 14），确保未启用 `JEMALLOC_ZONE`，去除行尾空白并复测。
 - 验证命令为 `go test -tags cgo_jemalloc ./internal/jemalloc ./pkg/utils/unsafe2 ./pkg/proxy/redis`。完整发行构建始终启用此标签，`PROXY_JEMALLOC=0` 仅切换 `build-no-redis-platform` 中的目标 Proxy。
 
 ## 编译 kibikv-server（内嵌 Valkey 9.2.2）
@@ -114,7 +114,7 @@ make build-no-redis-platform TARGET_OS=darwin TARGET_ARCH=arm64
 
 - 每个平台的 `bin/<os>-<arch>/` 包含上述八个组件、`assets/`、Valkey 工具及四份默认配置。`bin/<os>-<arch>-no-redis/` 保留七个 Go 组件、静态资源和配置。复制时保留 `codis-*` 相对符号链接。
 - **平台校验**：`TARGET_OS` 只接受 `darwin` / `linux`，`TARGET_ARCH` 只接受 `amd64` / `arm64`，label 还要过字符白名单检查。校验发生在 `rm -rf bin/<label>` 之前，任何直接调用产物写入 target 的方式都绕不过去。
-- **交叉构建 fail-fast**：target 与 host 不一致时，必须显式设置 `ALLOW_CROSS_FULL_BUILD=1` 并提供目标编译器（`PLATFORM_CC_<os>_<arch>`，必要时 `PLATFORM_CXX_<os>_<arch>`），否则命令直接失败并打印 host、target 和缺失条件，不会把 host 的 Valkey 产物复制成 target 产物。
+- **交叉构建 fail-fast**：完整发行构建或启用 CGO 的目标与 host 不一致时，必须显式设置 `ALLOW_CROSS_FULL_BUILD=1` 并提供目标编译器（`PLATFORM_CC_<os>_<arch>`，必要时 `PLATFORM_CXX_<os>_<arch>`），否则命令直接失败并打印 host、target 和缺失条件，不会把 host 的 Valkey 产物复制成 target 产物。
 - **配置生成在 host 侧**：`default-configs` 先用 host 可执行程序生成配置到 `scripts/tmp/default-config-bin`，平台构建只复制配置，绝不在 host 上运行目标平台二进制。
 - **产物平台自检**：构建结束对 `kibikv-dashboard`、`kibikv-proxy`、`kibikv-server` 跑 `file`，按目标平台匹配 Mach-O / ELF 与架构特征，不匹配即失败。
 
@@ -123,7 +123,7 @@ make build-no-redis-platform TARGET_OS=darwin TARGET_ARCH=arm64
 1. 不保证在任意 host 上完整交叉构建任意 target；完整跨平台产物仍依赖目标平台构建环境或明确配置好的 C/cgo cross toolchain。
 2. 不改变运行期协议、proxy 路由、dashboard 行为或 Valkey 数据格式。
 3. 不负责 CI 发布流水线、release 包上传或生产部署编排。
-4. 完整平台产物包含 C/C++ 构建的 Valkey Server 和使用 `cgo_jemalloc` 的 proxy。Go 入口在 `CGO_ENABLED=0` 且省略 `cgo_jemalloc` 时有 Go 分配器回退。平台 target 生成默认配置的 host 阶段仍使用 `cgo_jemalloc`。
+4. 完整平台产物包含 C/C++ 构建的 Valkey Server 和使用 `cgo_jemalloc` 的 proxy。完整平台产物要求 CGO。目标为 Linux 且使用 jemalloc 时必须在同一 OS 和架构上执行配置探测。仅构建 Go 组件时可用 `PROXY_JEMALLOC=0` 切换至系统分配器，或用 `CGO_ENABLED=0` 回退 Go 堆并跳过 C 工具链检查。生成默认配置的宿主程序统一禁用 CGO。
 
 两个不要：不要为了通用 C 交叉编译去改 `extern/valkey-9.2.1/src/Makefile`（平台检测归上游维护）；不要把不同平台的产物平铺进根 `bin/` 的文件名空间。
 

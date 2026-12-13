@@ -104,11 +104,24 @@ const (
 func DashboardClient() (*tls.Config, error) {
 	root := compat.Env("KIBIKV_DASHBOARD_TLS_CA_FILE", "CODIS_DASHBOARD_TLS_CA_FILE")
 	cert, key := compat.Env("KIBIKV_DASHBOARD_TLS_CERT_FILE", "CODIS_DASHBOARD_TLS_CERT_FILE"), compat.Env(DashboardTLSKeyEnv, DashboardKeyEnv)
+	return clientConfig("Dashboard", root, cert, key)
+}
+
+// ProxyAdminClient 与 Dashboard 的信任根、身份和传输配置独立，管理端仅开放双向 TLS。
+func ProxyAdminClient() (*tls.Config, error) {
+	root, cert, key := os.Getenv("KIBIKV_PROXY_ADMIN_TLS_CA_FILE"), os.Getenv("KIBIKV_PROXY_ADMIN_TLS_CERT_FILE"), os.Getenv("KIBIKV_PROXY_ADMIN_TLS_KEY_FILE")
+	if (root != "" || cert != "" || key != "") && (root == "" || cert == "" || key == "") {
+		return nil, fmt.Errorf("proxy admin TLS requires a CA, client certificate and private key")
+	}
+	return clientConfig("Proxy admin", root, cert, key)
+}
+
+func clientConfig(name, root, cert, key string) (*tls.Config, error) {
 	if root == "" && cert == "" && key == "" {
 		return nil, nil
 	}
 	if root == "" || (cert == "") != (key == "") {
-		return nil, fmt.Errorf("Dashboard TLS requires a CA or system and an optional complete client key pair")
+		return nil, fmt.Errorf("%s TLS requires a CA or system and an optional complete client key pair", name)
 	}
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
 	if root != "system" {

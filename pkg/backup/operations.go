@@ -54,8 +54,9 @@ func (m *Manager) execute(ctx context.Context, s *Set, budget int64) {
 		}
 	}
 	if s.S3 && ctx.Err() == nil && s.Bytes > 0 {
-		s.Manifest = false
-		if err := m.syncStore(ctx, s, s.Operation == "verify"); err != nil {
+		// 复核期间沿用已确认的清单，取消没有提供对象失效的证据。
+		if err := m.syncStore(ctx, s, s.Operation == "verify"); err != nil && ctx.Err() == nil {
+			s.Manifest = false
 			s.Error = err.Error()
 		}
 	}
@@ -98,7 +99,7 @@ func (m *Manager) syncStore(ctx context.Context, s *Set, verifyOnly bool) error 
 	}
 	for i, file := range s.Files {
 		if ctx.Err() != nil {
-			return fmt.Errorf("canceled")
+			return ctx.Err()
 		}
 		if file.SHA256 == "" || file.Error != "" {
 			continue
@@ -118,15 +119,22 @@ func (m *Manager) syncStore(ctx context.Context, s *Set, verifyOnly bool) error 
 				err = fmt.Errorf("corrupt")
 			} else {
 				// 人工补传优先复核已成功的对象。确实缺失时才重试上传，条件写入防止覆盖。
-				if !file.Uploaded || remote.verify(ctx, key, file.Size, file.SHA256) != nil {
+				if file.Uploaded {
+					err = remote.verify(ctx, key, file.Size, file.SHA256)
+				}
+				if ctx.Err() == nil && (!file.Uploaded || err != nil) {
 					err = remote.put(ctx, key, f, file.Size, file.SHA256)
 				}
 				f.Close()
 			}
 		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		file.Uploaded = err == nil
 		file.UploadError = ""
 		if err != nil {
+			s.Manifest = false
 			file.UploadError = err.Error()
 		}
 		s.Files[i] = file
@@ -153,6 +161,9 @@ func (m *Manager) syncStore(ctx context.Context, s *Set, verifyOnly bool) error 
 		e = remote.verify(ctx, key, size, digest)
 	} else {
 		e = remote.put(ctx, key, bytes.NewReader(b), size, digest)
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	if e != nil {
 		return e

@@ -154,9 +154,9 @@ def case_go_build(evidence, repo, log_dir):
 
 
 def case_go_test(evidence, repo, log_dir, skip):
-    with evidence.case("go-test", "go test ./cmd/... ./pkg/...") as case:
+    with evidence.case("go-test", "go test ./cmd/... ./pkg/... ./internal/...") as case:
         log_path = log_dir / "go-test.log"
-        case.set(command="go test ./cmd/... ./pkg/...", log=str(log_path))
+        case.set(command="go test ./cmd/... ./pkg/... ./internal/...", log=str(log_path))
         if skip:
             case.skip("--skip-go-test")
             return
@@ -166,7 +166,7 @@ def case_go_test(evidence, repo, log_dir, skip):
         result = record(
             case,
             vlib.run(
-                ["go", "test", "./cmd/...", "./pkg/..."],
+                ["go", "test", "./cmd/...", "./pkg/...", "./internal/..."],
                 cwd=repo,
                 timeout=GO_TEST_TIMEOUT,
                 check=False,

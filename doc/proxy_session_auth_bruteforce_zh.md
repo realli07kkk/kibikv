@@ -27,7 +27,7 @@ session_auth_bruteforce_admin = false
 
 - 保护范围只覆盖 KibiKV Proxy 的客户端 `AUTH` 命令，不影响 `product_auth`、dashboard/topom `xauth`、etcd 连接文件里的 coordinator 凭据或后端 Redis auth。
 - 锁定状态只存在于当前 proxy 进程内，不写入 coordinator，不跨 proxy 同步，proxy 重启后清空。
-- 每个 Proxy 最多跟踪 4,096 个来源 IP。失败记录与锁定记录按到期时间分别维护。认证时立即检查当前来源是否到期，记录失败时分批清理其他过期项，读取统计时清完已到期的记录。达到上限时优先淘汰最近一次失败时间最早的未锁定来源。如果全部来源仍被锁定，则保留已有锁定，不跟踪新来源。
+- 每个 Proxy 最多跟踪 4,096 个来源 IP。失败记录与锁定记录按到期时间分别维护。认证时立即检查当前来源是否到期，记录失败时分批清理其他过期项，读取统计时清完已到期的记录。达到上限时优先淘汰最近一次失败时间最早的未锁定来源。如果全部来源仍被锁定，则暂时拒绝新来源的认证，直到有锁到期或手动解锁。IPv6 来源按去掉区域标识后的地址计数。
 - 锁定期间，单密码模式拒绝该 IP 未认证连接的 `AUTH`。ACL 模式还会拒绝已认证连接的重新 `AUTH`。
 - IP 锁定保留已有会话身份。ACL 模式下被拒绝的重新 `AUTH` 也保留原身份。
 - 如果 proxy 前面有 NAT、四层负载均衡或代理，多个真实客户端可能在 proxy 视角共享同一个来源 IP。
@@ -43,12 +43,13 @@ session_auth_bruteforce_admin = false
 - `failures`
 - `locks`
 - `unlocks`
+- `saturated` 统计全表锁定时拒绝新来源认证或并发认证失败无法登记的次数。
 
 stats 不包含完整 IP 列表，也不会输出客户端提交的密码。锁定和自动解锁事件会写入 proxy 日志，日志中只包含来源 IP、失败次数和锁定截止时间。
 
 ## 控制台与手动解锁
 
-「安全与限流 → AUTH 防暴破」显示各 Proxy 的开关、连续失败阈值、锁定时长、跟踪来源数、锁定来源数及累计计数。未响应的节点单独标出。普通 stats 始终不含来源明细。
+「安全与限流 → AUTH 防暴破」显示各 Proxy 的开关、连续失败阈值、锁定时长、跟踪来源数、锁定来源数、锁定表满次数及其他累计计数。未响应的节点单独标出。普通 stats 始终不含来源明细。
 
 - 查看明细和手动解锁需在 Proxy 额外启用 `session_auth_bruteforce_admin = true`，重启后生效，仅开放给受信管理网络。未启用时控制台只有汇总。管理入口沿用 xauth 鉴权。
 - GET `/api/topom/auth-guard/{xauth}`，可用 target 指定 Proxy token，ip 精确过滤 IPv4 或 IPv6，locked 默认为 true，设 false 同时查看未到阈值的来源。page 从 1 起，每节点每页 50 项，锁定优先，按到期时间排序。until_ms 为 Unix 毫秒。未锁定行没有 lock_id。

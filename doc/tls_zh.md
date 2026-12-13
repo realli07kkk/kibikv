@@ -18,7 +18,21 @@ FE 使用 `--tls-cert-file=FILE --tls-key-file=FILE` 和可选的 `--tls-client-
 
 - 启用后原端口只接受加密连接。Proxy 先进行 IP 和连接准入，最多 128 个并发握手，每次最多 5 秒。握手前的拒绝直接关闭连接。会话收发字节按应用层统计。
 - TLS 使用 Go 的加密连接和 legacy 读写循环，支持原始帧透传。若同时选用实验性 reactor，启动时记录切换提示并使用 legacy，避免 epoll 和额外的监听端口绕过加密。Unix socket 不接受这组配置。
-- Proxy 管理端口和通往后端、镜像或 Sentinel 的连接保持原有设置，应独立限制管理网络。etcd 的 TLS 单独配置。启用 Proxy TLS 后要同步切换业务客户端和探活方式，集群发现返回的地址仍为 host:port。
+- 通往后端、镜像或 Sentinel 的连接保持原有设置，应独立限制管理网络。etcd 的 TLS 单独配置。启用 Proxy TLS 后要同步切换业务客户端和探活方式，集群发现返回的地址仍为 host:port。
+
+## Proxy 管理端双向 TLS
+
+Proxy 的管理端口可独立开启双向 TLS，不改变业务端口的协议和数据面引擎。默认三项都为空，沿用明文 HTTP。请将管理网络与业务网络隔离，尤其是旧的 `/proxy` 和 `/debug/` 路由。启用后该端口的全部路由都需要可信客户端证书，原有 xauth 检查继续生效。
+
+在 proxy.toml 同时配置三项，使用独立于业务客户端的管理 CA。
+
+```toml
+admin_tls_cert_file = "/etc/kibikv/admin/proxy-chain.pem"
+admin_tls_key_file = "/etc/kibikv/admin/proxy.key"
+admin_tls_client_ca_file = "/etc/kibikv/admin/clients.pem"
+```
+
+在 Dashboard 和直连 Proxy 的 `kibikv-admin` 进程同时设置 `KIBIKV_PROXY_ADMIN_TLS_CA_FILE`、`KIBIKV_PROXY_ADMIN_TLS_CERT_FILE`、`KIBIKV_PROXY_ADMIN_TLS_KEY_FILE`。分别指向服务端 CA、管理客户端证书链和私钥。CA 也可设为 `system`。进程内所有 Proxy 管理请求共用同一套信任配置，地址仍为 host:port。启用前核对证书 SAN，维护窗口内同步切换所有受管节点和调用方。连接失败不会降级到 HTTP。直接用浏览器访问 Proxy 管理链接时也要安装管理客户端证书。
 
 ## Dashboard 调用方
 
@@ -30,11 +44,11 @@ Dashboard 启用 TLS 后，在调用它的 **FE、kibikv-admin、kibikv-ha、kib
 | `KIBIKV_DASHBOARD_TLS_CERT_FILE` | 双向 TLS 所需的客户端证书链 |
 | `KIBIKV_DASHBOARD_TLS_KEY_FILE` | 与客户端证书成对配置的私钥 |
 
-例如公告地址为 IP 时证书需含相应的 IP SAN。管理请求通过独立连接池发送，TLS 失败不会重试明文，服务调用方拒绝跟随重定向。管理角色的 `KIBIKV_DASHBOARD_KEY_FILE` 仍然是单独的签名凭据。Proxy 指标上报和 Dashboard 对 Proxy 管理端的调用继续使用各自原有的传输方式。
+例如公告地址为 IP 时证书需含相应的 IP SAN。管理请求通过独立连接池发送，TLS 失败不会重试明文，服务调用方拒绝跟随重定向。管理角色的 `KIBIKV_DASHBOARD_KEY_FILE` 仍然是单独的签名凭据。Proxy 外发指标不使用管理客户端证书。
 
 ## 核对和轮换
 
 1. 在维护窗口按调用关系同步配置。可以先以单个独立 Proxy 地址验证客户端、AUTH、流水线和流量治理，再切换业务。混合明文、TLS 节点时应分离发现和接入地址。管理链路检查 FE 转发、HA、Proxy 上线和缓存失效回调。
-2. 在「安全与限流 → TLS 证书」核对 FE 直接监听、Dashboard 及各 Proxy 客户端入口的 SHA-256 指纹和到期时间。FE 状态来自 `GET /console/tls`，Dashboard 和 Proxy 状态来自模型中的 `tls` 字段。旧版本未上报和未开启时均无指纹。Proxy 是登记快照，重新上线后再核对。30 天内到期时页面提示，时间按浏览器计算。
+2. 在「安全与限流 → TLS 证书」核对 FE 直接监听、Dashboard 及各 Proxy 客户端及管理入口的 SHA-256 指纹和到期时间。FE 状态来自 `GET /console/tls`，Dashboard 和 Proxy 客户端状态来自模型中的 `tls` 字段，Proxy 管理入口使用 `admin_tls`。旧版本未上报和未开启时均无指纹。Proxy 是登记快照，重新上线后再核对。30 天内到期时页面提示，时间按浏览器计算。
 3. 证书在进程启动时读取。轮换 CA 时先部署同时信任新旧签发者的证书包，再分批替换叶证书并重启。确认所有新连接和指纹后移除旧根。回退应一起恢复调用方的信任设置和监听配置。无需调整 Valkey。
 4. 可运行 `go test ./pkg/proxy -run '^$' -bench '^BenchmarkProxyTLSSelect$' -benchmem` 测量复用加密连接执行本地 SELECT 的耗时。该基准不包含连接建立、后端访问及跨机网络，生产容量需另行压测。

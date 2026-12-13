@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/netip"
-	"strings"
 
 	"github.com/realli07kkk/kibikv/pkg/models"
 )
@@ -59,7 +58,7 @@ func compileMatch(m RequestMatch) (requestMatcher, error) {
 		return x, fmt.Errorf("invalid access")
 	}
 	if m.Command != "" {
-		x.Command = strings.ToUpper(m.Command)
+		x.Command = upperASCII(m.Command)
 		if _, ok := opTable[x.Command]; !ok || x.Command == "AUTH" || x.Command == "QUIT" {
 			return x, fmt.Errorf("invalid command")
 		}

@@ -5,6 +5,11 @@
 - name: Copy kibikv-fe assets
   copy: src={{ kibikv_dir }}/bin/assets dest={{ kibikv_install_dir }}/bin
 
+- name: Remove retired Highcharts assets after copying current assets
+  file:
+    path: "{{ kibikv_install_dir }}/bin/assets/node_modules/highcharts"
+    state: absent
+
 - name: Copy kibikv-fe admin script
   template: src=kibikv-fe-admin.sh dest={{ kibikv_install_dir }}/admin/kibikv-fe-admin.sh mode=0755
 

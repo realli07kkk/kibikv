@@ -247,3 +247,16 @@ func TestReadRoutingPartialBatch(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestReadLuaExcludesFunctions(t *testing.T) {
+	p, err := compileReadPolicy([]byte("[{\"id\":\"r\",\"mode\":\"enforce\",\"route\":\"replica_only\",\"read_only_lua\":true}]"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &Request{Multi: redisMultiBulk("FCALL_RO", "f", "1", "k")}
+	r.OpStr, r.OpFlag, _ = getOpInfo(r.Multi)
+	p.selectRule(&requestFacts{r: r})
+	if r.readRule != nil || p.rules[0].matched.Load() != 0 {
+		t.Fatal("函数应固定访问主库")
+	}
+}

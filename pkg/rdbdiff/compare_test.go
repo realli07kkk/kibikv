@@ -149,3 +149,50 @@ func TestIndexOwnershipAndBudget(t *testing.T) {
 		t.Fatal(b.Used())
 	}
 }
+
+func TestWalkExtendedMetadata(t *testing.T) {
+	dir := t.TempDir()
+	budget := &Budget{Limit: 1 << 20}
+	payload := strings.Repeat("\x00\xff", 8193)
+	x, err := New(dir, budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer x.Close()
+	if err = x.Add(0, "a", "string", 1); err != nil {
+		t.Fatal(err)
+	}
+	if err = x.flush(); err != nil {
+		t.Fatal(err)
+	}
+	if err = x.Add(0, "b", payload, 2); err != nil {
+		t.Fatal(err)
+	}
+	if err = x.Seal(); err != nil {
+		t.Fatal(err)
+	}
+	if budget.Used() < int64(len(payload)) {
+		t.Fatal("扩展元数据没有计入预算")
+	}
+	src := []Source{{Index: x, Group: 1}}
+	count := 0
+	visit := func(a, b Entry, dup bool) {
+		count++
+		if dup || a != b || a.Key == "b" && a.Metadata != payload {
+			t.Fatal("扩展元数据读回错误")
+		}
+	}
+	if e := Walk(t.Context(), src, src, visit); e != nil || count != 2 {
+		t.Fatal(e, count)
+	}
+	if _, err := x.file.WriteAt([]byte{1}, x.runs[0].length); err != nil {
+		t.Fatal(err)
+	}
+	if e := Walk(t.Context(), src, src, visit); !errors.Is(e, ErrIndex) {
+		t.Fatal("未检出损坏的扩展元数据", e)
+	}
+	x.Close()
+	if budget.Used() != 0 {
+		t.Fatal(budget.Used())
+	}
+}

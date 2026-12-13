@@ -1,7 +1,6 @@
 package proxy
 
 import (
-	"bytes"
 	"cmp"
 	"fmt"
 	"reflect"
@@ -47,7 +46,7 @@ var controlledSubs = map[string][]string{
 }
 
 func (r *commandRule) add(selector string) error {
-	name := strings.ToUpper(selector)
+	name := upperASCII(selector)
 	if r.names[name] {
 		return fmt.Errorf("duplicate command")
 	}
@@ -170,7 +169,7 @@ func (c *commandRule) selected(r *Request) bool {
 		return true
 	}
 	for _, sub := range c.subs[op] {
-		if len(r.Multi) > 1 && len(r.Multi[1].Value) <= 64 && bytes.EqualFold(r.Multi[1].Value, []byte(sub)) {
+		if len(r.Multi) > 1 && streamTokenEqual(r.Multi[1].Value, sub) {
 			return true
 		}
 	}

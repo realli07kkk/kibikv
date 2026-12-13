@@ -332,3 +332,32 @@ func TestMigrationAlertTemplates(t *testing.T) {
 		}
 	}
 }
+
+func TestAlertReclaimsOnlyMissingTransientResourcesAtCapacity(t *testing.T) {
+	e := engine(t)
+	r := Rule{ID: "migration-failed", Severity: "critical", Scope: "migration", Metric: "failed", Op: "eq", Threshold: 1}
+	apply(t, e, Change{Op: "save", Rule: &r})
+	f := monitor.NewFrame(120)
+	for i := range maxActive {
+		f.Set(fmt.Sprintf("migration/%d", i), "failed", 1)
+	}
+	e.Observe(f)
+	e.Observe(monitor.NewFrame(130))
+	if len(e.View().Active) != maxActive {
+		t.Fatal("缺测不等于恢复")
+	}
+	f = monitor.NewFrame(200)
+	f.Set("migration/0", "failed", 1)
+	f.Set("migration/new", "failed", 1)
+	e.Observe(f)
+	v := e.View()
+	if len(v.Active) != maxActive || v.Active[r.ID+"/migration/new"].Fired == 0 || v.Active[r.ID+"/migration/0"].Fired != 120 || v.Dropped != 0 {
+		t.Fatal("缺测实例占满活动配额", v.Dropped)
+	}
+	for _, x := range v.History {
+		if x.Action == "archived" && x.Missing && x.Resource != "migration/0" {
+			return
+		}
+	}
+	t.Fatal("未记录归档原因")
+}

@@ -18,11 +18,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/realli07kkk/kibikv/internal/testtls"
 	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/proxy"
 	proxyredis "github.com/realli07kkk/kibikv/pkg/proxy/redis"
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis/redistest"
 	redisutils "github.com/realli07kkk/kibikv/pkg/utils/redis"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 	"github.com/realli07kkk/kibikv/pkg/utils/timesize"
+	"github.com/realli07kkk/kibikv/pkg/utils/tlsconfig"
 )
 
 // statsTestInfoText is the INFO reply every fake server in this file returns.
@@ -690,5 +694,66 @@ func TestHealthMasterLinkDownSinceSeconds(x *testing.T) {
 	}
 	if h := newServerHealth(nil); h.Role != "" || h.Error != "" || h.Timeout {
 		x.Fatalf("missing stats = %+v, want empty", h)
+	}
+}
+
+func TestProxyAdminMutualTLS(t *testing.T) {
+	pair := testtls.New(t)
+	cfg := proxy.NewDefaultConfig()
+	cfg.AdminTLSCertFile, cfg.AdminTLSKeyFile = pair.Cert, pair.Key
+	if cfg.Validate() == nil {
+		t.Fatal("管理端必须验证客户端证书")
+	}
+	t.Cleanup(func() {
+		if e := rpc.ConfigureProxyAdminClient(); e != nil {
+			t.Error(e)
+		}
+	})
+	for name, v := range map[string]string{"CA": pair.CA, "CERT": pair.Cert, "KEY": pair.Key} {
+		t.Setenv("KIBIKV_PROXY_ADMIN_TLS_"+name+"_FILE", v)
+	}
+	if e := rpc.ConfigureProxyAdminClient(); e != nil {
+		t.Fatal(e)
+	}
+	p, c := openConfiguredProxy(t, func(x *proxy.Config) {
+		x.AdminTLSCertFile, x.AdminTLSKeyFile, x.AdminTLSClientCAFile = pair.Cert, pair.Key, pair.CA
+	})
+	defer c.Shutdown()
+	if p.TLS != nil || p.AdminTLS == nil || !p.AdminTLS.Mutual {
+		t.Fatal(p)
+	}
+	if err := c.XPing(); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Overview(); err != nil {
+		t.Fatal(err)
+	}
+	d := openTopom(t)
+	defer d.Close()
+	if _, err := d.fetchProxyStats(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	// 未提供客户端证书时，管理页和调试路由同样不可读。
+	none, err := tlsconfig.ProxyAdminClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	none.Certificates = nil
+	plain := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{TLSClientConfig: none}}
+	defer plain.CloseIdleConnections()
+	for _, path := range []string{"/proxy", "/debug/pprof/", "/api/proxy/model"} {
+		if resp, e := plain.Get("https://" + p.AdminAddr + path); e == nil {
+			resp.Body.Close()
+			t.Fatal("未授权管理访问", path)
+		}
+	}
+	// 不允许将加密请求重试为 HTTP。
+	legacy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Error("TLS 请求降级到了 HTTP") }))
+	defer legacy.Close()
+	if _, err := proxy.NewApiClient(strings.TrimPrefix(legacy.URL, "http://")).Model(); err == nil {
+		t.Fatal("错误地接受了 HTTP")
 	}
 }

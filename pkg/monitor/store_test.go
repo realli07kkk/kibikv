@@ -151,3 +151,29 @@ func TestConcurrentAppend(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestVisitRecentDuringPrune(t *testing.T) {
+	now := time.Now()
+	s, err := Open(t.TempDir(), "test", 1, 2<<20, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, delta := range []int64{30, 20, 10} {
+		if err := s.Append(NewFrame(now.Unix() - delta)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n := 0
+	err = s.VisitRecent(t.Context(), now.Unix()-60, now.Unix(), 12, func(*Frame) bool {
+		n++
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if err := s.prune(now.Unix() + 86400); err != nil {
+			t.Fatal(err)
+		}
+		return true
+	})
+	if err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+}

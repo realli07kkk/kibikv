@@ -6,6 +6,7 @@ package rpc
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -70,6 +71,9 @@ func init() {
 // outlive the process work.
 func CloseDefaultClient() error {
 	client.CloseIdleConnections()
+	if c := proxyAdminClient.Load(); c != nil {
+		c.CloseIdleConnections()
+	}
 	if s := dashboardSigner.Load(); s != nil {
 		s.transport.CloseIdleConnections()
 	}
@@ -149,17 +153,36 @@ func apiRequestJson(method string, url string, args, reply any) error {
 func redactRPCURL(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return raw
+		return "<invalid RPC URL>"
 	}
 	parts := strings.Split(u.Path, "/")
 	for i := 0; i+2 < len(parts); i++ {
 		if parts[i] == "api" && (parts[i+1] == "proxy" || parts[i+1] == "topom") {
-			parts[i+2] = ":xauth"
+			// 路由深度不同，NewXAuth 生成的十六进制路径段可能在资源名或操作名之后。
+			// 旧路径也可能把短令牌放在首段。代理 token 同样不写入日志。
+			for j := i + 2; j < len(parts); j++ {
+				if len(parts[j]) == 32 || len(parts[j]) == 16 {
+					if _, err := hex.DecodeString(parts[j]); err == nil {
+						parts[j] = ":xauth"
+					}
+				}
+			}
+			u.RawPath, u.RawQuery, u.Fragment = "", "", ""
+			u.User = nil
 			break
 		}
 	}
 	u.Path = strings.Join(parts, "/")
 	return u.String()
+}
+
+func rpcRequestError(err error) error {
+	if e, ok := err.(*url.Error); ok {
+		safe := *e
+		safe.URL = redactRPCURL(e.URL)
+		return errors.Trace(&safe)
+	}
+	return errors.Trace(err)
 }
 
 func apiRequestJsonContext(ctx context.Context, c *http.Client, method string, url string, args, reply any) error {
@@ -174,7 +197,7 @@ func apiRequestJsonContext(ctx context.Context, c *http.Client, method string, u
 
 	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
 	if err != nil {
-		return errors.Trace(err)
+		return rpcRequestError(err)
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -189,7 +212,7 @@ func apiRequestJsonContext(ctx context.Context, c *http.Client, method string, u
 	}
 	rsp, err := c.Do(req)
 	if err != nil {
-		return errors.Trace(err)
+		return rpcRequestError(err)
 	}
 	defer func() {
 		io.Copy(io.Discard, rsp.Body)
@@ -221,6 +244,10 @@ func apiRequestJsonContext(ctx context.Context, c *http.Client, method string, u
 	default:
 		return errors.Errorf("[%d] %s - %s", rsp.StatusCode, http.StatusText(rsp.StatusCode), redactRPCURL(url))
 	}
+}
+
+func ApiGetJsonWithContext(ctx context.Context, url string, reply any) error {
+	return apiRequestJsonContext(ctx, client, MethodGet, url, nil, reply)
 }
 
 func ApiGetJsonWithTimeout(url string, reply any, timeout time.Duration) error {

@@ -215,11 +215,16 @@ func (s *Proxy) setup(config *Config) error {
 		return err
 	}
 
+	admin, adminStatus, err := config.adminTLSFiles().Server()
+	if err != nil {
+		return err
+	}
+	s.model.AdminTLS = adminStatus
 	proto = "tcp"
 	if l, err := net.Listen(proto, config.AdminAddr); err != nil {
 		return errors.Trace(err)
 	} else {
-		s.ladmin = l
+		s.ladmin = tlsconfig.Listener(l, admin)
 
 		x, err := utils.ReplaceUnspecifiedIP(proto, l.Addr().String(), config.HostAdmin)
 		if err != nil {

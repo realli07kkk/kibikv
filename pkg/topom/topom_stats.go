@@ -5,10 +5,7 @@ package topom
 
 import (
 	stdcontext "context"
-	"encoding/json"
-	"io"
 	"net"
-	"net/http"
 	"reflect"
 	"slices"
 	"strconv"
@@ -359,12 +356,6 @@ type ProxyStats struct {
 	Timeout  bool  `json:"timeout,omitempty"`
 }
 
-// proxyStatsHTTPClient issues /api/proxy/stats requests. It has no client
-// timeout of its own: the request context created by newProxyStatsContext
-// aborts a hung proxy call, so its goroutine cannot stack behind the next
-// refresh cycle.
-var proxyStatsHTTPClient = &http.Client{Transport: http.DefaultTransport}
-
 // newProxyStats is kept for callers that do not carry a context.
 func (s *Topom) newProxyStats(p *models.Proxy, timeout time.Duration) *ProxyStats {
 	return s.newProxyStatsContext(stdcontext.Background(), p, timeout)
@@ -399,35 +390,11 @@ func (s *Topom) newProxyStatsContext(parent stdcontext.Context, p *models.Proxy,
 func (s *Topom) fetchProxyStats(ctx stdcontext.Context, p *models.Proxy) (*proxy.Stats, error) {
 	url := rpc.EncodeURL(p.AdminAddr, "/api/proxy/stats/%s",
 		rpc.NewXAuth(s.config.ProductName, s.config.ProductAuth, p.Token))
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, errors.Trace(err)
+	stats := &proxy.Stats{}
+	if err := rpc.ApiGetJsonWithContext(ctx, url, stats); err != nil {
+		return nil, err
 	}
-	rsp, err := proxyStatsHTTPClient.Do(req)
-	if err != nil {
-		return nil, errors.Trace(err)
-	}
-	defer rsp.Body.Close()
-	body, err := io.ReadAll(rsp.Body)
-	if err != nil {
-		return nil, errors.Trace(err)
-	}
-	switch rsp.StatusCode {
-	case http.StatusOK:
-		stats := &proxy.Stats{}
-		if err := json.Unmarshal(body, stats); err != nil {
-			return nil, errors.Trace(err)
-		}
-		return stats, nil
-	case 800, 1500:
-		e := &rpc.RemoteError{}
-		if err := json.Unmarshal(body, e); err != nil {
-			return nil, errors.Trace(err)
-		}
-		return nil, e.TracedError()
-	default:
-		return nil, errors.Errorf("[%d] %s - %s", rsp.StatusCode, http.StatusText(rsp.StatusCode), url)
-	}
+	return stats, nil
 }
 
 func (s *Topom) RefreshProxyStats(timeout time.Duration) (*sync2.Future, error) {

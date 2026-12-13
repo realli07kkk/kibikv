@@ -1,6 +1,7 @@
 package alert
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -276,6 +277,26 @@ func (e *Engine) notify(a Incident, at int64, kind string, r Rule) {
 	}
 }
 
+// 仅在配额不足时，按最后采到的时间归档已经消失的临时资源。
+// 缺测不代表恢复。保留常驻资源、明确指定的资源及本帧重新出现的资源。
+func (e *Engine) archiveCandidates(f *monitor.Frame) []string {
+	s := &e.state
+	keys := make([]string, 0)
+	for k, a := range s.Active {
+		r := s.Rules[a.RuleID]
+		if !a.Missing || f.At-a.Last <= 2*e.period || r.Resource != "" || (r.Scope != "migration" && r.Scope != "error") {
+			continue
+		}
+		if _, present := f.Values[a.Resource]; !present {
+			keys = append(keys, k)
+		}
+	}
+	slices.SortFunc(keys, func(a, b string) int {
+		return cmp.Or(cmp.Compare(s.Active[a].Last, s.Active[b].Last), cmp.Compare(a, b))
+	})
+	return keys
+}
+
 // 分两步计算，先确定全部触发和恢复的实例，再计算抑制关系，避免规则顺序影响结果。
 func (e *Engine) Observe(f *monitor.Frame) {
 	e.mu.Lock()
@@ -287,6 +308,7 @@ func (e *Engine) Observe(f *monitor.Frame) {
 	e.last = f.At
 	before, drop, live := s.Sequence, s.Dropped, len(s.Active)
 	var recovered []Incident
+	var candidates []string
 	resources := slices.Sorted(maps.Keys(f.Values))
 	ids := slices.Sorted(maps.Keys(s.Rules))
 	for _, id := range ids {
@@ -318,8 +340,17 @@ func (e *Engine) Observe(f *monitor.Frame) {
 			}
 			if !known {
 				if len(s.Active) >= maxActive {
-					s.Dropped++
-					continue
+					if candidates == nil {
+						candidates = e.archiveCandidates(f)
+					}
+					if len(candidates) == 0 {
+						s.Dropped++
+						continue
+					}
+					old := candidates[0]
+					candidates = candidates[1:]
+					s.record(s.Active[old], f.At, "archived", "local")
+					delete(s.Active, old)
 				}
 				s.Sequence++
 				a = Incident{ID: s.Sequence, RuleID: id, Resource: target, Metric: r.Metric, Severity: r.Severity, Since: f.At}

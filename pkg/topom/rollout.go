@@ -15,21 +15,43 @@ func sameProcess(a, b rolloutNode) bool {
 		a.primaryOnly == b.primaryOnly && a.registered == b.registered
 }
 
-func (s *Topom) rolloutQuorum(ctx stdcontext.Context, plan *rolloutPlan, node rolloutNode, draining bool, completed []rolloutNode) bool {
+type rolloutStage int
+
+const (
+	beforeWithdraw rolloutStage = iota
+	afterDrain
+	beforeRestore
+	afterRestore
+)
+
+func (s *Topom) rolloutQuorum(ctx stdcontext.Context, plan *rolloutPlan, node rolloutNode, stage rolloutStage, completed []rolloutNode) bool {
 	x, e := s.rolloutPreview(ctx)
 	if e != nil || x.shape != plan.shape || x.manifest != plan.manifest {
 		return false
 	}
+	return x.hasQuorum(node, stage, completed)
+}
+
+func (x *rolloutPlan) hasQuorum(node rolloutNode, stage rolloutStage, completed []rolloutNode) bool {
 	n := x.node(node.Token)
 	if !sameProcess(node, n) {
 		return false
 	}
-	if draining {
-		if n.Status != "draining" || n.Clients != 0 || n.InFlight != 0 || x.Available < x.MinOnline {
+	// 仅摘流前还会减少一个在线节点。恢复时新进程已计入 Available，
+	// 恰好达到下限也应恢复入口，下一台摘流前再检查余量。
+	if x.Available < x.MinOnline || stage == beforeWithdraw && x.Available == x.MinOnline {
+		return false
+	}
+	if stage == afterDrain {
+		if n.Status != "draining" || n.Clients != 0 || n.InFlight != 0 {
 			return false
 		}
-	} else if n.Status != "ready" || x.Available <= x.MinOnline {
+	} else if n.Status != "ready" {
 		return false
+	}
+	if stage == beforeRestore {
+		// 先恢复已核验的新进程。其他已升级节点的故障在观察后阻止批次继续。
+		return true
 	}
 	for _, done := range completed {
 		prev := x.node(done.Token)
@@ -106,7 +128,7 @@ func (s *Topom) runRollout(ctx stdcontext.Context, x ops.Spec, report ops.Report
 			return ops.Result{State: ops.Review, Message: fmt.Sprintf("已确认 %d 台，%s %s。核对入口、版本及流量后再归档", i, token, reason)}
 		}
 		old := plan.node(token)
-		if !s.rolloutQuorum(ctx, plan, old, false, done) {
+		if !s.rolloutQuorum(ctx, plan, old, beforeWithdraw, done) {
 			return stop("摘流前进程、拓扑或容量检查失败")
 		}
 		step(0, "准备摘流，原 SHA-256 "+old.Artifact)
@@ -115,7 +137,7 @@ func (s *Topom) runRollout(ctx stdcontext.Context, x ops.Spec, report ops.Report
 		}
 		d := &proxy.Drain{Boot: old.boot, Lease: rand.Text()}
 		step(1, "已摘流，等待会话和在途请求归零")
-		if !s.rolloutDrain(ctx, plan, old, d) || !s.rolloutQuorum(ctx, plan, old, true, done) {
+		if !s.rolloutDrain(ctx, plan, old, d) || !s.rolloutQuorum(ctx, plan, old, afterDrain, done) {
 			return stop("排空或容量未确认，未调用安装")
 		}
 		// 外部动作有副作用。超时、取消或退出码不明时不能推断是否已替换，也不能自动再执行。
@@ -125,7 +147,7 @@ func (s *Topom) runRollout(ctx stdcontext.Context, x ops.Spec, report ops.Report
 		}
 		step(3, "核对新进程、制品、路由、注册和策略")
 		next, ok := s.rolloutNew(ctx, plan, old)
-		if !ok || !s.rolloutQuorum(ctx, plan, next, false, done) {
+		if !ok || !s.rolloutQuorum(ctx, plan, next, beforeRestore, done) {
 			return stop("新进程或容量未确认，未调用恢复入口")
 		}
 		step(4, "准备恢复入口并观察")
@@ -148,7 +170,7 @@ func (s *Topom) runRollout(ctx stdcontext.Context, x ops.Spec, report ops.Report
 				return stop("观察期间健康检查失败")
 			}
 		}
-		if !s.rolloutQuorum(ctx, plan, next, false, done) {
+		if !s.rolloutQuorum(ctx, plan, next, afterRestore, done) {
 			return stop("观察后未满足可用性要求")
 		}
 		done = append(done, next)

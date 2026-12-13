@@ -197,3 +197,37 @@ func TestHashSlot(t *testing.T) {
 		assert.Must(t, i == j)
 	}
 }
+
+func TestCommandASCIIFolding(t *testing.T) {
+	for _, cmd := range []string{"ſcan", "ſubscribe", "multı", "tıme", "ſentinel", "a.\xff"} {
+		name, flag, err := getOpInfo(redisMultiBulk(cmd))
+		if _, known := opTable[name]; err != nil || known || flag != FlagMayWrite || len(name) != len(cmd) {
+			t.Errorf("%q => %q, %v, %v", cmd, name, flag, err)
+		}
+	}
+	reg := benchmarkClients(1)
+	r := &Request{Multi: redisMultiBulk("CLIENT", "lıst")}
+	if err := reg.handleRequestClient(nil, r); err != nil || !r.Resp.IsError() {
+		t.Errorf("CLIENT accepted non-ASCII subcommand: %v %v", r.Resp, err)
+	}
+	p := &clusterNodesProvider{config: &Config{ClusterNodesCompat: ClusterNodesCompatSelf, ClusterDiscoveryEnabled: true}}
+	p.state.Store(&clusterNodesState{info: RespOK})
+	r = &Request{Multi: redisMultiBulk("CLUSTER", "ınfo")}
+	if err := p.handleRequestCluster(r); err != nil || !r.Resp.IsError() {
+		t.Errorf("CLUSTER accepted non-ASCII subcommand: %v %v", r.Resp, err)
+	}
+}
+
+func TestInvalidCommandErrorIsSingleLine(t *testing.T) {
+	for _, input := range []string{"bad\r\nreply", strings.Repeat("x", 8192)} {
+		r := &Request{Multi: redisMultiBulk("CLIENT", "LIST", "TYPE", input)}
+		benchmarkClients(1).handleRequestClient(nil, r)
+		acl := &Request{Multi: redisMultiBulk("ACL", input)}
+		(&Session{}).handleRequestACL(acl, &Router{config: &Config{}})
+		for _, v := range []*redis.Resp{r.Resp, acl.Resp} {
+			if !v.IsError() || strings.ContainsAny(string(v.Value), "\r\n") || len(v.Value) > 512 {
+				t.Errorf("unsafe local error, length %d", len(v.Value))
+			}
+		}
+	}
+}

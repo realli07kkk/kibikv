@@ -333,6 +333,14 @@ func TestReactorCloseBeforeSlowDispatch(t *testing.T) {
 	waitFor(t, "慢命令等待排空", 3*time.Second, func() bool {
 		return clientState(t, rt, c.remoteAddr()).pending == 2
 	})
+	rule := newTemporaryCacheRule(t, d, "k", 0, 1)
+	if _, err := d.cacheRules(&rule); err != nil {
+		t.Fatal(err)
+	}
+	d.hotKeyCacheStore(d.hotKeyCacheToken(0, rule.Key), redis.NewBulkBytes([]byte("old")))
+	if d.hotKeyCache.Stats().Entries != 1 {
+		t.Fatal("预热失败")
+	}
 	inspect(t, rt, func() {
 		for _, client := range rt.clients {
 			rt.closeClient(client, errSessionClosed)
@@ -342,6 +350,9 @@ func TestReactorCloseBeforeSlowDispatch(t *testing.T) {
 	waitFor(t, "在途计数归零", 3*time.Second, func() bool {
 		return d.slots[Hash([]byte("k"))%MaxSlotNum].inflightTotal() == 0 && clientCount(t, rt) == 0
 	})
+	if d.hotKeyCache.Stats().Entries != 0 {
+		t.Error("断连后的在途写没有使缓存失效")
+	}
 	for _, args := range be.commands() {
 		if args[0] == "DEL" {
 			t.Fatal("关闭后送出了尚未开始的删除命令")
@@ -1134,5 +1145,86 @@ func TestReactorMultiDatabaseRouting(t *testing.T) {
 	}
 	if !saw3 {
 		t.Fatalf("backend never saw SELECT 3: %v", backend.commands())
+	}
+}
+
+func TestReactorBreakDiscardsQueuedWrite(t *testing.T) {
+	be := newReactorGateServer(t)
+	be.set(func(a []string) *redis.Resp {
+		if a[0] == "GET" {
+			return nil
+		}
+		return RespOK
+	}, nil)
+	d := newReactorTestRouter(t, be.Addr(), func(c *Config) { c.SessionBreakOnFailure = true })
+	engine, addr := startReactorEngine(t, d, reactorOptions{})
+	rt := reactorOf(t, engine)
+	c := dialReactorTest(t, addr)
+	c.sendRaw(append(rawRespCommand("GET", "k"), rawRespCommand("DEL", "k")...))
+	waitFor(t, "慢命令排队", 3*time.Second, func() bool { return clientState(t, rt, c.remoteAddr()).pending == 2 })
+	inspect(t, rt, func() {
+		rt.disconnectBackend(rt.backends[backendKey{addr: be.Addr()}], io.ErrUnexpectedEOF, true)
+	})
+	if !c.reply().IsError() {
+		t.Fatal("缺少失败回复")
+	}
+	waitFor(t, "失败后关闭", 3*time.Second, func() bool { return clientCount(t, rt) == 0 })
+	for _, a := range be.commands() {
+		if a[0] == "DEL" {
+			t.Fatal("失败关闭时派发了排队的写")
+		}
+	}
+}
+
+func TestReactorUnknownWriteInvalidatesTemporaryCache(t *testing.T) {
+	be := newReactorGateServer(t)
+	d := newReactorTestRouter(t, be.Addr(), nil)
+	u := newTemporaryCacheRule(t, d, "k", 0, 1)
+	if _, err := d.cacheRules(&u); err != nil {
+		t.Fatal(err)
+	}
+	d.hotKeyCacheStore(d.hotKeyCacheToken(0, u.Key), redis.NewBulkBytes([]byte("old")))
+	if d.hotKeyCache.Stats().Entries != 1 {
+		t.Fatal("预热失败")
+	}
+	_, addr := startReactorEngine(t, d, reactorOptions{})
+	c := dialReactorTest(t, addr)
+	c.send("MODULE.WRITE", "k")
+	if c.reply().IsError() || d.hotKeyCache.Stats().Entries != 0 {
+		t.Fatal("未知写未清除缓存")
+	}
+}
+
+func TestReactorReplicaGroupWriteAndReadEligibility(t *testing.T) {
+	primary, replica := newReactorGateServer(t), newReactorGateServer(t)
+	d := newReactorTestRouter(t, primary.Addr(), nil)
+	fillStreamSlot(t, d, "x", &models.Slot{BackendAddr: primary.Addr(), ReplicaGroups: [][]string{{replica.Addr()}}})
+	rt := &reactor{router: d}
+	for _, op := range []string{"SET", "GET"} {
+		r := &Request{OpStr: op, OpFlag: opTable[op].Flag}
+		if rt.nativeEligible(r, []byte("x")) != (op == "SET") {
+			t.Fatal(op)
+		}
+	}
+}
+
+func TestReactorSessionReceiveTimeout(t *testing.T) {
+	be := newReactorGateServer(t)
+	d := newReactorTestRouter(t, be.Addr(), func(c *Config) { c.SessionRecvTimeout.Set(0) })
+	engine, addr := startReactorEngine(t, d, reactorOptions{})
+	rt := reactorOf(t, engine)
+	c := dialReactorTest(t, addr)
+	c.send("GET", "key")
+	c.reply()
+	inspect(t, rt, func() {
+		for _, client := range rt.clients {
+			client.recvTimeout = time.Second
+			client.lastRead = rt.now.Add(-2 * time.Second)
+		}
+		rt.sweepAt = time.Time{}
+		rt.sweep()
+	})
+	if clientCount(t, rt) != 0 {
+		t.Fatal("忽略了会话接收超时")
 	}
 }

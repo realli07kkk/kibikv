@@ -917,7 +917,6 @@ func (s *Session) handleRequestMGetWithHotKeyCache(r *Request, d *Router) error 
 		entry *hotKeyCacheEntry
 	}
 	var hits []hitClaim
-	sub := r.MakeSubRequest(nkeys)
 	hasHit := false
 	// Only a miss whose key is eligible for caching needs a backfill token;
 	// while there is none, the aggregation can still forward the parent argv
@@ -970,6 +969,7 @@ func (s *Session) handleRequestMGetWithHotKeyCache(r *Request, d *Router) error 
 		}
 		return nil
 	}
+	sub := r.MakeSubRequest(nkeys)
 	if d.multikeyAggregateEnabled() {
 		allowParent := !backfill && !hasHit
 		if handled, err := s.dispatchMGetAggregated(r, d, sub, missed, values, tokens, allowParent); handled {
@@ -1021,22 +1021,29 @@ func (p hotKeyCacheInvalidationPlan) apply(resp *redis.Resp) {
 	if !p.active() {
 		return
 	}
-	if p.clearDB {
-		p.router.hotKeyCache.invalidateDatabase(p.database)
-		return
-	}
 	var keys [][]byte
 	if resp != nil && !resp.IsError() {
 		keys = p.broadcastKeys()
 	}
-	for _, key := range p.keys {
-		p.router.hotKeyCache.invalidateKey(p.database, key)
+	cache := p.router.hotKeyCache
+	if p.clearDB {
+		// 脚本可能修改未声明的键。本机仍清空整个 DB，只对声明键计数和广播。
+		if auto := cache.auto.Load(); auto != nil {
+			for _, key := range p.keys {
+				auto.record(p.database, key, 0, true)
+			}
+		}
+		cache.invalidateDatabase(p.database)
+	} else {
+		for _, key := range p.keys {
+			cache.invalidateKey(p.database, key)
+		}
 	}
 	p.router.hotKeyCacheBroadcastKeys(p.database, keys)
 }
 
 func (p hotKeyCacheInvalidationPlan) broadcastKeys() [][]byte {
-	if !p.active() || p.clearDB || p.router == nil || p.router.hotKeyCache == nil {
+	if !p.active() || len(p.keys) == 0 || p.router.hotKeyCache == nil {
 		return nil
 	}
 	keys := make([][]byte, 0, len(p.keys))
@@ -1067,6 +1074,11 @@ func (s *Router) hotKeyCacheInvalidationPlanForRequest(r *Request) hotKeyCacheIn
 		return hotKeyCacheInvalidationPlan{}
 	case "FCALL", "EVAL", "EVALSHA":
 		plan.clearDB = true
+		if keys, err := checkedCommands[r.OpStr].resolve(r.OpStr, r.Multi); err == nil {
+			for _, a := range keys.args {
+				plan.keys = append(plan.keys, a.Value)
+			}
+		}
 		return plan
 	case "MSET":
 		for i := 1; i+1 < len(r.Multi); i += 2 {

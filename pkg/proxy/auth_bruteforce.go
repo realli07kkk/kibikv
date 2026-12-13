@@ -6,6 +6,7 @@ package proxy
 import (
 	"container/heap"
 	"net"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +21,7 @@ const (
 )
 
 type AuthBruteforceStats struct {
+	Saturated     int64 `json:"saturated"`
 	ManualUnlocks int64 `json:"manual_unlocks,omitempty"`
 	Enabled       bool  `json:"enabled"`
 	TrackedIPs    int   `json:"tracked_ips"`
@@ -31,7 +33,7 @@ type AuthBruteforceStats struct {
 
 func (s AuthBruteforceStats) Visible() bool {
 	return s.Enabled || s.TrackedIPs != 0 || s.LockedIPs != 0 ||
-		s.Failures != 0 || s.Locks != 0 || s.Unlocks != 0
+		s.Saturated != 0 || s.Failures != 0 || s.Locks != 0 || s.Unlocks != 0
 }
 
 type authFailureRecord struct {
@@ -100,11 +102,11 @@ func authBruteforceClientIP(remoteAddr string) string {
 	if err != nil {
 		host = strings.Trim(remoteAddr, "[]")
 	}
-	ip := net.ParseIP(host)
-	if ip == nil {
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
 		return ""
 	}
-	return ip.String()
+	return ip.Unmap().WithZone("").String()
 }
 
 func (g *AuthBruteforceGuard) active() bool {
@@ -123,11 +125,20 @@ func (g *AuthBruteforceGuard) BeforeAuth(remoteAddr string, authorized bool, now
 	r := g.records[ip]
 	expired := g.expireRecordLocked(r, now)
 	locked := r != nil && r.locked && !expired
-	unlocked := expired && r.locked
-	g.mu.Unlock()
-	if unlocked {
-		log.Warnf("session auth brute-force unlocked ip=%s", ip)
+	var unlocked []string
+	if expired && r.locked {
+		unlocked = append(unlocked, ip)
 	}
+	// 只有全表都被锁定时才需要检查最早到期的锁。释放一个名额即可恢复准入。
+	if r == nil && len(g.locked) >= g.maxTrackedIPs {
+		unlocked = g.expireLocked(now, 1)
+		if len(g.locked) >= g.maxTrackedIPs {
+			g.stats.Saturated++
+			locked = true
+		}
+	}
+	g.mu.Unlock()
+	logAuthUnlocks(unlocked)
 	return locked
 }
 
@@ -160,6 +171,8 @@ func (g *AuthBruteforceGuard) RecordAuthFailure(remoteAddr string, authorized bo
 	if r == nil {
 		if len(g.records) >= g.maxTrackedIPs {
 			if len(g.pending) == 0 {
+				// 并发认证可能在准入后占满最后一个名额。没有为当前来源创建锁。
+				g.stats.Saturated++
 				g.mu.Unlock()
 				logAuthUnlocks(unlocked)
 				return false

@@ -17,12 +17,14 @@ import (
 )
 
 const (
-	maxKey       = 1024
-	maxType      = 255
-	headerBytes  = 20
-	chunkBytes   = 4 << 20
-	chunkEntries = 32768
-	maxRuns      = 8192
+	maxKey            = 1024
+	maxInlineMetadata = 255
+	maxMetadata       = 8 << 20
+	metadataRefSize   = 16
+	headerBytes       = 20
+	chunkBytes        = 4 << 20
+	chunkEntries      = 32768
+	maxRuns           = 8192
 )
 
 var ErrLimit = errors.New("RDB comparison index budget exceeded")
@@ -49,12 +51,13 @@ func (b *Budget) reserve(n int64) bool {
 }
 
 type record struct {
-	db    int
-	key   string
-	long  bool
-	kind  string
-	size  int64
-	group int
+	db       int
+	key      string
+	long     bool
+	external bool
+	kind     string
+	size     int64
+	group    int
 }
 
 // 长键只保留短预览及完整键摘要，标识位防止与真实短键冲突。
@@ -120,12 +123,30 @@ func New(dir string, b *Budget) (*Index, error) {
 }
 
 func (x *Index) Add(db int, key, kind string, size int64) error {
-	if x.sealed || x.closed || db < 0 || len(kind) > maxType || size < 0 {
+	if x.sealed || x.closed || db < 0 || len(kind) > maxMetadata || size < 0 {
 		return ErrIndex
 	}
 	r := newRecord(db, key, kind, size)
+	// 大量 Hash 字段过期时间可能超过单字节长度。在同一匿名文件内
+	// 先写扩展数据，归并游标只常驻偏移、长度和校验值，仍共用磁盘预算。
+	if len(kind) > maxInlineMetadata {
+		n := int64(len(kind))
+		if !x.budget.reserve(n) {
+			return ErrLimit
+		}
+		var ref [metadataRefSize]byte
+		binary.BigEndian.PutUint64(ref[:8], uint64(x.reserved))
+		binary.BigEndian.PutUint32(ref[8:12], uint32(n))
+		binary.BigEndian.PutUint32(ref[12:], crc32.ChecksumIEEE([]byte(kind)))
+		x.reserved += n
+		if _, err := x.file.WriteString(kind); err != nil {
+			return ErrIndex
+		}
+		r.kind = string(ref[:])
+		r.external = true
+	}
 	x.buf = append(x.buf, r)
-	x.pending += headerBytes + len(r.key) + len(kind)
+	x.pending += headerBytes + len(r.key) + len(r.kind)
 	if len(x.buf) >= chunkEntries || x.pending >= chunkBytes {
 		return x.flush()
 	}
@@ -154,6 +175,9 @@ func (x *Index) flush() error {
 		header[19] = 0
 		if r.long {
 			header[19] = 1
+		}
+		if r.external {
+			header[19] |= 2
 		}
 		if _, err := w.Write(header[:]); err != nil {
 			return ErrIndex

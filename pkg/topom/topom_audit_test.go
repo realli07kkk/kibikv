@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/audit"
+	"github.com/realli07kkk/kibikv/pkg/consoleauth"
 	"github.com/realli07kkk/kibikv/pkg/proxy"
 	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
@@ -62,23 +63,28 @@ func TestAuditAPI(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	var got bool
+	rejected := serveTopomAPIRequest(t, newApiServer(s), topomAPIRequest{method: "GET", path: "/api/topom/audit/" + cli.xauth, headers: map[string]string{consoleauth.Header: "fake-user"}})
+	requireTopomAPIStatus(t, rejected, http.StatusForbidden)
+	var got, denied bool
 	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); {
 		v = audit.Result{}
 		if err := rpc.ApiGetJson(path+"?kind=admin", &v); err != nil {
 			t.Fatal(err)
 		}
 		for _, r := range v.Records {
+			if r.Operation == "console_auth" && r.User == "unauthenticated" && r.Code == "403" && r.Outcome == "error" {
+				denied = true
+			}
 			if r.Operation == "PUT /api/topom/proxy/qps-limit" && strings.Contains(r.Before, "qps=0") && strings.Contains(r.After, "qps=9") && r.Outcome == "ok" {
 				got = true
 			}
 		}
-		if got {
+		if got && denied {
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if !got {
+	if !got || !denied {
 		t.Fatal("audit change missing", v)
 	}
 	resp, err := http.Get(path + "?format=jsonl&kind=admin")

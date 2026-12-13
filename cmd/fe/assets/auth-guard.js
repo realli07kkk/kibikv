@@ -13,16 +13,17 @@ dashboard.component('authGuardPanel', {
             <p ng-if="$ctrl.message" role="status" class="inline-alert inline-alert--info">{{$ctrl.message}}</p>
             <p ng-if="$ctrl.unavailable" class="inline-alert inline-alert--warning">部分节点未响应或版本不支持，以下信息可能不完整。</p>
             <div class="diag-scroll"><table class="diag-table" aria-label="认证保护状态">
-                <thead><tr><th>Proxy</th><th>状态</th><th>阈值 / 锁定时间</th><th>跟踪 / 锁定 IP</th><th>失败 / 触发</th><th>自动 / 手动解锁</th></tr></thead>
+                <thead><tr><th>Proxy</th><th>状态</th><th>阈值 / 锁定时间</th><th>跟踪 / 锁定 IP</th><th>失败 / 触发</th><th>锁定表满次数</th><th>自动 / 手动解锁</th></tr></thead>
                 <tbody><tr ng-repeat="s in $ctrl.nodes track by s.token">
                     <td>{{s.address}}</td><td>{{$ctrl.states[s.status]}}</td>
                     <td>{{s.enabled ? s.max_failures+' 次 / '+s.duration_ms/1000+' 秒' : '—'}}</td>
                     <td>{{s.enabled ? s.tracked_ips+' / '+s.locked_ips : '—'}}</td>
                     <td>{{s.enabled ? s.failures+' / '+s.locks : '—'}}</td>
+                    <td>{{s.enabled && s.saturated != null ? s.saturated : '—'}}</td>
                     <td>{{s.enabled ? s.unlocks+' / '+(s.manual_unlocks || 0) : '—'}}</td>
                 </tr></tbody>
             </table></div>
-            <p class="form-hint">Proxy 通过 session_auth_bruteforce_enabled 开启保护。查看来源并手动解锁还需启用 session_auth_bruteforce_admin，修改配置后重启生效。</p>
+            <p class="form-hint">Proxy 通过 session_auth_bruteforce_enabled 开启保护。全部 4096 个来源都锁定时暂时拒绝新来源认证。查看来源并手动解锁还需启用 session_auth_bruteforce_admin，修改配置后重启生效。</p>
         </section>
         <section class="card" ng-if="$ctrl.managed">
             <header class="card-header"><h2 class="card-title">来源明细</h2></header>

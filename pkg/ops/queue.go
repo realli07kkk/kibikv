@@ -379,7 +379,7 @@ func (q *Queue) progress(id string, p int, msg string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	t := q.data.Tasks[id]
-	if t.State != Running {
+	if t.State != Running && t.State != Canceling {
 		return
 	}
 	t.Progress = max(t.Progress, min(99, p))

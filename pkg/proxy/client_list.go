@@ -234,7 +234,7 @@ func (r *clientSessionRegistry) handleRequestClient(caller *Session, req *Reques
 		req.Resp = redis.NewErrorf("ERR invalid CLIENT subcommand")
 		return nil
 	}
-	subcmd := strings.ToUpper(string(req.Multi[1].Value))
+	subcmd := upperASCII(string(req.Multi[1].Value))
 	switch subcmd {
 	case "INFO":
 		if len(req.Multi) != 2 {
@@ -273,7 +273,8 @@ func (r *clientSessionRegistry) parseClientListEntries(req *Request) ([]*Session
 	case len(req.Multi) == 2:
 		return r.snapshot(), true
 	case len(req.Multi) == 4 && strings.EqualFold(string(req.Multi[2].Value), "TYPE"):
-		switch typ := strings.ToLower(string(req.Multi[3].Value)); typ {
+		typ := errorToken(req.Multi[3].Value)
+		switch strings.ToLower(typ) {
 		case "normal", "pubsub":
 			all := r.snapshot()
 			matched := all[:0]
@@ -286,7 +287,7 @@ func (r *clientSessionRegistry) parseClientListEntries(req *Request) ([]*Session
 		case "master", "replica":
 			return nil, true
 		default:
-			req.Resp = redis.NewErrorf("ERR Unknown client type '%s'", string(req.Multi[3].Value))
+			req.Resp = redis.NewErrorf("ERR Unknown client type '%s'", typ)
 			return nil, false
 		}
 	case len(req.Multi) > 3 && strings.EqualFold(string(req.Multi[2].Value), "ID"):

@@ -178,16 +178,18 @@ func (rt *reactor) dispatchCommand(c *reactorClient, sess *Session, d *Router, c
 // cannot drive in-core, it hands the (already authorized) request to the slow
 // path without repeating any side effect.
 func (rt *reactor) execute(c *reactorClient, r *Request, idx int, opstr string, flag OpFlag, hkey []byte) {
+	r.OpStr, r.OpFlag = opstr, flag
 	if opstr == "QUIT" {
 		c.session.setLastOpStr(opstr)
-		r.OpStr, r.OpFlag = opstr, flag
 		r.Resp = RespOK
 		c.closing = true
 		rt.completeLocal(c, r, idx)
 		return
 	}
-	if !c.session.resp3.Load() && c.session.tx == nil && c.session.subscriptions == nil && rt.nativeEligible(r, opstr, hkey) {
-		queued, err := rt.execNative(c, r, idx, opstr, flag, hkey)
+	// 先取得规则版本，覆盖快路径准入与实际转发之间的规则切换。
+	rt.router.beginCacheWrite(r)
+	if !c.session.resp3.Load() && c.session.tx == nil && c.session.subscriptions == nil && rt.nativeEligible(r, hkey) {
+		queued, err := rt.execNative(c, r, idx, hkey)
 		switch {
 		case err == errReactorSlowPath:
 			rt.execSlow(c, r, idx, opstr, flag, false)
@@ -206,7 +208,8 @@ func (rt *reactor) execute(c *reactorClient, r *Request, idx int, opstr string, 
 // single hash key to a stable, non-migrating ForwardSync primary, in a session
 // without an ACL identity and with the hot key cache disabled. Everything else
 // keeps the byte-exact legacy execution path on the slow-path pool.
-func (rt *reactor) nativeEligible(r *Request, opstr string, hkey []byte) bool {
+func (rt *reactor) nativeEligible(r *Request, hkey []byte) bool {
+	opstr := r.OpStr
 	if len(hkey) == 0 {
 		return false
 	}
@@ -217,7 +220,7 @@ func (rt *reactor) nativeEligible(r *Request, opstr string, hkey []byte) bool {
 		return false
 	}
 	d := rt.router
-	if d.cacheNeedsDecode(r.Database, opstr, opTable[opstr].Flag, hkey) {
+	if d.cacheNeedsDecode(r.Database, opstr, r.OpFlag, hkey) {
 		return false
 	}
 	if st := d.slots[int(Hash(hkey)%MaxSlotNum)].state.Load(); st.locked ||
@@ -232,9 +235,9 @@ func (rt *reactor) nativeEligible(r *Request, opstr string, hkey []byte) bool {
 // execNative runs one command on the reactor's fast path. The pre-routing checks
 // mirror Session.handleRequestOp line by line; everything after them is
 // reactorForward, which is Slot.forward for the subset nativeEligible accepts.
-func (rt *reactor) execNative(c *reactorClient, r *Request, idx int, opstr string, flag OpFlag, hkey []byte) (bool, error) {
+func (rt *reactor) execNative(c *reactorClient, r *Request, idx int, hkey []byte) (bool, error) {
 	sess, d := c.session, rt.router
-	r.OpStr, r.OpFlag = opstr, flag
+	opstr, flag := r.OpStr, r.OpFlag
 	r.Broken = &sess.broken
 	r.SessionID = sess.Id
 	sess.setLastOpStr(opstr)
@@ -261,7 +264,6 @@ func (rt *reactor) execNative(c *reactorClient, r *Request, idx int, opstr strin
 	if !d.allowRequest(sess, r) {
 		return false, nil
 	}
-	d.beginCacheWrite(r)
 	d.startTraffic(r)
 	// An ACL identity can only appear through the AUTH slow path, but re-check
 	// it here so a race with that path can never bypass a user backend pool.
@@ -417,7 +419,9 @@ func (rt *reactor) flushReady(c *reactorClient) {
 			}
 		}
 	}
-	if job := c.queuedSlow; job != nil && job.idx == c.head && !rt.stopping.Load() {
+	if c.closing {
+		c.discardQueuedSlow()
+	} else if job := c.queuedSlow; job != nil && job.idx == c.head && !rt.stopping.Load() {
 		c.queuedSlow = nil
 		rt.submitSlow(job)
 	}
@@ -580,21 +584,13 @@ func (rt *reactor) onSlowDone(res *slowResult) {
 		return
 	}
 	c := res.client
-	if c == nil {
+	if c == nil || c.closed {
 		if res.req != nil {
-			res.req.releaseRawReq()
-			releaseRequest(res.req)
+			rt.discardCompleted(res.req)
 		}
 		return
 	}
 	c.slowInFlight = false
-	if c.closed {
-		if res.req != nil {
-			res.req.releaseRawReq()
-			releaseRequest(res.req)
-		}
-		return
-	}
 	if c.waiting {
 		c.waiting = false
 		c.lastRead = rt.now

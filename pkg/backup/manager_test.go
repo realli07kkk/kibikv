@@ -465,3 +465,43 @@ func TestBackupProtectEachPendingUpload(t *testing.T) {
 	}
 	f.Close()
 }
+
+func TestCanceledS3VerificationPreservesCompleteSet(t *testing.T) {
+	for _, suffix := range []string{"group-2.rdb", "manifest.json"} {
+		t.Run(suffix, func(t *testing.T) {
+			c, h := settingsFixture(t)
+			remote := newS3Fixture(t)
+			c.BackupS3ConfigFile = remote.config
+			now := time.Now().Unix()
+			for i := 1; i <= 2; i++ {
+				backupGroupFile(t, c.BackupSourceDirectory, i, backupRDB(t, i, now))
+			}
+			m := managerFixture(t, c, h)
+			s := collectBackup(t, m)
+			if !s.Manifest || s.Uploaded != 2 {
+				t.Fatal(s.Summary)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			remote.mu.Lock()
+			remote.onRead = func(key string) {
+				if strings.HasSuffix(key, suffix) {
+					cancel()
+				}
+			}
+			remote.mu.Unlock()
+			s.Operation = "verify"
+			m.execute(ctx, s, 0)
+			m.Close()
+			m = managerFixture(t, c, h)
+			m.Tick(now + 3*86400)
+			got, err := m.Detail(s.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.State != "canceled" || !got.Manifest || got.Uploaded != 2 || got.Files[1].UploadError != "" || slices.Contains(got.Issues, "s3_incomplete") {
+				t.Fatal("取消复核后应保留完整的远端状态", got.Summary, got.Issues)
+			}
+		})
+	}
+}

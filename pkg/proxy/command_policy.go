@@ -4,7 +4,7 @@ import "strings"
 
 // CommandRouting 返回顶层命令的路由范围。迁移预检只能据此筛选，仍需检查参数和权限。
 func CommandRouting(command string) string {
-	name, _, _ := strings.Cut(strings.ToUpper(command), "|")
+	name, _, _ := strings.Cut(upperASCII(command), "|")
 	switch name {
 	case "BLMOVE", "BLMPOP", "BLPOP", "BRPOP", "BRPOPLPUSH", "BZMPOP", "BZPOPMAX", "BZPOPMIN":
 		return "same_tag"

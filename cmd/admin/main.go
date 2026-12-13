@@ -128,6 +128,9 @@ func main() {
 
 	switch {
 	case cfg.Proxy.Provided:
+		if err := rpc.ConfigureProxyAdminClient(); err != nil {
+			log.PanicError(err, "configure proxy admin TLS")
+		}
 		new(cmdProxy).Main(cfg)
 	case cfg.Dashboard.Provided:
 		if err := rpc.ConfigureDashboardClient(consoleauth.CLI); err != nil {

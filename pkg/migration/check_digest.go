@@ -26,13 +26,40 @@ func (h valueDigest) number(n uint64) {
 	_, _ = h.Write(b[:])
 }
 func (h valueDigest) part(v []byte) { h.number(uint64(len(v))); _, _ = h.Write(v) }
-func (h valueDigest) fields(m map[string][]byte, ttl map[string]int64) {
+
+// 过期时间单独按字段排序后的序号保存。只存有期限的字段，不记录字段名或值。
+func (h valueDigest) fields(m map[string][]byte, ttl map[string]int64) []byte {
+	var expires []byte
 	h.number(uint64(len(m)))
-	for _, k := range slices.Sorted(maps.Keys(m)) {
+	for i, k := range slices.Sorted(maps.Keys(m)) {
 		h.part([]byte(k))
 		h.part(m[k])
-		h.number(uint64(max(0, ttl[k])))
+		if at := ttl[k]; at > 0 {
+			expires = binary.BigEndian.AppendUint32(expires, uint32(i))
+			expires = binary.BigEndian.AppendUint64(expires, uint64(at))
+		}
 	}
+	return expires
+}
+
+// 仅在字段名和值的摘要一致时，按相同字段逐一比较绝对时间。按容差分桶
+// 会在桶边界误报，即使两个时间戳只相差一毫秒。
+func compareHashDigest(a, b string, tolerance int64) (sameContent, sameTTL bool) {
+	if len(a) < sha256.Size || len(b) < sha256.Size || a[:sha256.Size] != b[:sha256.Size] {
+		return false, false
+	}
+	a, b = a[sha256.Size:], b[sha256.Size:]
+	if len(a) != len(b) || len(a)%12 != 0 {
+		return true, false
+	}
+	for len(a) > 0 {
+		x, y := binary.BigEndian.Uint64([]byte(a[4:12])), binary.BigEndian.Uint64([]byte(b[4:12]))
+		if a[:4] != b[:4] || max(x, y)-min(x, y) > uint64(tolerance) {
+			return true, false
+		}
+		a, b = a[12:], b[12:]
+	}
+	return true, true
 }
 
 // 按值的逻辑顺序比较。无序集合先排序，所有二进制片段都包含长度，避免分隔符歧义。
@@ -46,7 +73,11 @@ func logicalDigest(o model.RedisObject) (string, bool) {
 			h.part(b)
 		}
 	case *model.HashObject:
-		h.fields(v.Hash, v.FieldExpirations)
+		expires := h.fields(v.Hash, v.FieldExpirations)
+		if len(expires)+sha256.Size+len(model.HashType)+1 > maxCheckDump {
+			return "", false
+		}
+		return string(h.Sum(nil)) + string(expires), true
 	case *model.PathHashObject:
 		for _, path := range slices.Sorted(maps.Keys(v.Paths)) {
 			h.part([]byte(path))

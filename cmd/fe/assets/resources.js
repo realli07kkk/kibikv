@@ -185,7 +185,7 @@
                 return conflicts;
             }
 
-            function safeHttpUrl(value, suffix) {
+            function safeHttpUrl(value, suffix, secure) {
                 if (!present(value)) {
                     return '';
                 }
@@ -194,7 +194,7 @@
                     if (raw.indexOf('://') >= 0) {
                         return '';
                     }
-                    raw = 'http://' + raw;
+                    raw = (secure ? 'https://' : 'http://') + raw;
                 }
                 raw = raw.replace(/\/+$/, '') + (suffix || '');
                 try {
@@ -603,8 +603,8 @@
                         var row = angular.extend({}, resource, {resource: resource, id: resourceId(resource)});
                         if (kind === 'proxy') {
                             row.filterType = row.proto_type === 'tcp4' || row.proto_type === 'tcp6' ? row.proto_type : 'other';
-                            row.proxyUrl = ResourceActions.safeHttpUrl(resource.admin_addr, '/proxy');
-                            row.statsUrl = ResourceActions.safeHttpUrl(resource.admin_addr, '/proxy/stats');
+                            row.proxyUrl = ResourceActions.safeHttpUrl(resource.admin_addr, '/proxy', resource.admin_tls);
+                            row.statsUrl = ResourceActions.safeHttpUrl(resource.admin_addr, '/proxy/stats', resource.admin_tls);
                             row.searchText = [row.token, row.proxy_addr, row.admin_addr, row.hostname, row.datacenter, row.proto_type].join(' ').toLowerCase();
                         } else if (kind === 'group') {
                             row.masterDisplay = resource.servers && resource.servers.length ? resource.servers[0].server : '—';

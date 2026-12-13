@@ -237,3 +237,19 @@ func TestRolloutRealProxy(t *testing.T) {
 		t.Fatal(string(steps))
 	}
 }
+
+func TestRolloutQuorumAtMinimum(t *testing.T) {
+	node := rolloutNode{Token: "first", boot: "new", Status: "ready"}
+	x := rolloutPlan{MinOnline: 2, Available: 2, Nodes: []rolloutNode{node, {Token: "second", Status: "ready"}, {Token: "third", Status: "offline"}}}
+	if x.hasQuorum(node, beforeWithdraw, nil) || !x.hasQuorum(node, beforeRestore, nil) || !x.hasQuorum(node, afterRestore, nil) {
+		t.Fatal("恰达下限时只能恢复，不能继续摘流")
+	}
+	done := []rolloutNode{{Token: "third", boot: "previous", Status: "ready"}}
+	if !x.hasQuorum(node, beforeRestore, done) || x.hasQuorum(node, afterRestore, done) {
+		t.Fatal("先恢复当前节点，再停止批次")
+	}
+	x.Nodes[0].boot = "changed"
+	if x.hasQuorum(node, beforeRestore, nil) {
+		t.Fatal("不能恢复未确认的进程")
+	}
+}

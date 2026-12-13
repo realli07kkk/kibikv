@@ -33,7 +33,7 @@ KibiKV 通过 Proxy 将 Redis 协议请求分发到定制 Valkey 服务器。下
 
 | 能力 | 支持 | 明确不支持或限制 |
 | --- | --- | --- |
-| [入口 TLS](tls_zh.md) | FE、Dashboard 和 Proxy 客户端 TCP 入口支持单向和双向 TLS，证书随进程加载 | Proxy 加密连接使用 legacy。Proxy 管理端和后端链路保持原配置 |
+| [入口 TLS](tls_zh.md) | FE、Dashboard 和 Proxy 客户端 TCP 入口支持单向和双向 TLS，Proxy 管理端可独立开启双向 TLS。证书随进程加载 | Proxy 业务加密连接使用 legacy。管理端默认 HTTP，同一 Dashboard 的所有 Proxy 管理连接共用信任配置。后端链路保持原配置 |
 | [管理账号与分权](console_roles_zh.md) | FE 本地账号，按产品分配五种角色，Dashboard 验签复核权限 | 默认关闭。账号和登录会话不跨 FE 复制。需独立保护 Proxy 管理网和协调器 |
 | 统一 ACL 管理 | 默认关闭的 `codis_acl_enabled`：dashboard/topom 提交后端 Valkey ACL 用户、password hashes 与 rules，并按 revision 下发 proxy snapshot；客户端可用 `AUTH [username] password` 与 `ACL WHOAMI` | 只面向 Valkey 9.2 backend；不实现完整 Valkey Cluster ACL、Pub/Sub channel ACL、模块 key-spec 语义、跨 dashboard 原子事务或跨 proxy 强一致瞬时切换 |
 | 客户端权限 | 普通命令走 user-bound backend connection，返回前对原始命令做 ACL 校验 | 普通客户端不能通过 proxy 执行 ACL 管理命令 |

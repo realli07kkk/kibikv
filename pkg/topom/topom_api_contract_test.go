@@ -538,3 +538,48 @@ func TestTopomAPIAuditLogRedaction(t *testing.T) {
 		t.Fatalf("GET request was audited: before=%d after=%d logs=%s", before, after, logs())
 	}
 }
+
+func TestInfoOnlyForProductMembers(t *testing.T) {
+	_, h, key := newTopomContractServer(t)
+	for _, resource := range []string{"group/info/{target}", "sentinels/info/{target}", "sentinels/info/{target}/monitored"} {
+		for _, auth := range []string{"", "bad/", key + "/"} {
+			path := "/api/topom/" + strings.Replace(resource, "{target}", auth+"127.0.0.1:0", 1)
+			r := serveTopomAPIRequest(t, h, topomAPIRequest{method: "GET", path: path})
+			requireTopomAPIStatus(t, r, 800)
+			want := "not in current product"
+			if auth == "bad/" {
+				want = "invalid xauth"
+			}
+			requireTopomAPIContains(t, r.Body.String(), want)
+		}
+	}
+}
+
+func TestTopomDiagnosticBodyLimit(t *testing.T) {
+	_, h, key := newTopomContractServer(t)
+	for _, endpoint := range []string{"latency", "traffic"} {
+		body := strings.Repeat(" ", 8193) + "{\"sample_every\":1,\"seconds\":30"
+		if endpoint == "latency" {
+			body += ",\"slow_us\":1000"
+		}
+		r := serveTopomAPIRequest(t, h, topomAPIRequest{method: "PUT", path: "/api/topom/diagnostics/" + endpoint + "/" + key, body: body + "}"})
+		requireTopomAPIStatus(t, r, 800)
+		requireTopomAPIContains(t, r.Body.String(), "invalid configuration JSON")
+	}
+}
+
+func TestInfoLegacyServesRegisteredSample(t *testing.T) {
+	s, h, _ := newTopomContractServer(t)
+	const addr = "127.0.0.1:1234"
+	contextCreateGroup(t, s, &models.Group{Id: 1, Servers: []*models.GroupServer{{Addr: addr}}})
+	if _, err := s.readTopoSnapshot(); err != nil {
+		t.Fatal(err)
+	}
+	s.statsView.Store(&statsSnapshot{servers: map[string]*RedisStats{addr: {Stats: map[string]string{"version": "sample"}}}})
+	rec := serveTopomAPIRequest(t, h, topomAPIRequest{method: "GET", path: "/api/topom/group/info/" + addr})
+	requireTopomAPIStatus(t, rec, 200)
+	requireTopomAPIContains(t, rec.Body.String(), "sample")
+	rec = serveTopomAPIRequest(t, h, topomAPIRequest{method: "GET", path: "/api/topom/sentinels/info/" + addr})
+	requireTopomAPIStatus(t, rec, 800)
+	requireTopomAPIContains(t, rec.Body.String(), "not in current product")
+}

@@ -36,7 +36,7 @@
 
 按能力域排列。"详细文档"为空表示还没开，后续按 [详细文档约定](#详细文档约定) 补齐。
 
-### 近期专项能力（ENV-03 验证闭环）
+### ENV-03 专项历史结果（2026-12-04）
 
 | 能力 | 范围 | 状态 | 已有覆盖 | 未覆盖 | 详细文档 |
 | --- | --- | --- | --- | --- | --- |
@@ -74,17 +74,17 @@
 | 热 key 缓存 + 跨 proxy 广播失效 | **已通过（ENV-03）** | `proxy/run_proxy_functions.py`（Valkey 9.2.1）通过 | [functional_regression_zh.md](functional_regression_zh.md#67-linux-2026-12-04-env-03valkey-921--proxy-命令镜像一期全量回归4-轮收敛) |
 | CLUSTER NODES 兼容 | **已通过（ENV-03）** | `proxy/run_proxy_functions.py`（all / self / disabled）与 `cluster/run_cluster_functions.py` 通过 | 同上 |
 | Stream 命令路由 | **已通过（ENV-03）** | `proxy/run_proxy_functions.py`（单 key / 同 tag / 跨 tag CROSSSLOT / BLOCK 拒绝）通过 | 同上 |
-| AUTH 防暴力破解 | **已通过（ENV-03）** | `proxy/run_proxy_functions.py`（锁定与到期解锁）通过 | 同上 |
+| AUTH 防暴力破解 | **当前待复验，ENV-03 历史通过** | `proxy/run_proxy_functions.py`（锁定与到期解锁）通过 | 同上 |
 | CLIENT LIST | **已通过（ENV-03）** | `proxy/run_proxy_functions.py` 通过 | 同上 |
-| 多平台发布构建 | **部分通过（ENV-03）** | `linux/amd64` `make build-all`、`build-no-redis-platform` 与 `build-platform-artifact`（`bin/linux-amd64/`）PASS；`linux/arm64` 未验证 | [valkey9_codis_server_zh.md](valkey9_codis_server_zh.md) |
+| 多平台发布构建 | **当前待复验，ENV-03 部分通过** | `linux/amd64` `make build-all`、`build-no-redis-platform` 与 `build-platform-artifact`（`bin/linux-amd64/`）PASS；`linux/arm64` 未验证 | [valkey9_codis_server_zh.md](valkey9_codis_server_zh.md) |
 | codis-ha | **已通过（ENV-03）** | `ha/run_ha.py` 4/4（SIGKILL Valkey master 自动提升与拓扑恢复）通过 | [functional_regression_zh.md](functional_regression_zh.md#67-linux-2026-12-04-env-03valkey-921--proxy-命令镜像一期全量回归4-轮收敛) |
-| 构建与 CLI 契约 | **已通过（ENV-03）** | `build/run_build_contract.py` 7/7：`make build-all`（cgo/jemalloc、工作树零污染）、9 项 `--version`、默认配置逐行一致、旧 coordinator 选项拒绝、`build-no-redis-platform`、`bin/linux-amd64/` 目录 | [valkey9_codis_server_zh.md](valkey9_codis_server_zh.md) |
-| 依赖与供应链安全 | **已通过（ENV-03）** | `security/run_dependency_audit.py` 6/6：`govulncheck` / `go build` / `go test` / `npm audit`（官方源）/ Redis 3 移除 / Valkey 9.2.1 断言 | [functional_regression_zh.md](functional_regression_zh.md#67-linux-2026-12-04-env-03valkey-921--proxy-命令镜像一期全量回归4-轮收敛) |
+| 构建与 CLI 契约 | **当前待复验，ENV-03 历史通过** | `build/run_build_contract.py` 7/7：`make build-all`（cgo/jemalloc、工作树零污染）、9 项 `--version`、默认配置逐行一致、旧 coordinator 选项拒绝、`build-no-redis-platform`、`bin/linux-amd64/` 目录 | [valkey9_codis_server_zh.md](valkey9_codis_server_zh.md) |
+| 依赖与供应链安全 | **当前待复验，ENV-03 历史通过** | `security/run_dependency_audit.py` 6/6：`govulncheck` / `go build` / `go test` / `npm audit`（官方源）/ Redis 3 移除 / Valkey 9.2.1 断言 | [functional_regression_zh.md](functional_regression_zh.md#67-linux-2026-12-04-env-03valkey-921--proxy-命令镜像一期全量回归4-轮收敛) |
 | Codis ACL | **已通过（ENV-03）** | `acl/run_acl.py` 18/18（Valkey 9.2.1 运行时 ACL）；FE 远端直连覆盖新增 / 删除用户 | [functional_regression_zh.md](functional_regression_zh.md#67-linux-2026-12-04-env-03valkey-921--proxy-命令镜像一期全量回归4-轮收敛) |
 | Proxy QPS 限流 | **已通过（ENV-03）** | `qps/run_qps_limit.py` 11/11；FE 编辑 0→3→0 | 同上 |
 | PITR 数据闪回 | **通过（ENV-03，1 项固定 skip）** | `pitr/run_pitr.py` 11 passed / 1 skipped（`pitr-cancel-in-truncate`，S17 语义未定稿）；`valkey-check-aof` 真机截断 | 同上 |
 | RDB Analysis + RDB HTTP 导出 | **已通过（ENV-03）** | `rdb/run_rdb_analysis.py` 7/7：`VALKEY081` 导出、remote fetch、upload、workspace、拒绝类 | 同上 |
-| FE 控制台（远端直连） | **已通过（ENV-03）** | 本地 Playwright 直连 `EIP:8080/18080` 10 passed / 4 `@serverOnly` skipped；总览页显示 `server_name=valkey valkey=9.2.1` | 同上 |
+| FE 控制台（远端直连） | **当前待复验，ENV-03 历史通过** | 本地 Playwright 直连 `EIP:8080/18080` 10 passed / 4 `@serverOnly` skipped；总览页显示 `server_name=valkey valkey=9.2.1` | 同上 |
 | 性能基线 | **未验证** | ENV-01 与 ENV-03 均按要求明确跳过性能测试；现有 Linux 数字只到 Redis 8.6.3（§6.5/§6.6）。采集脚本已就绪：`scripts/validation/perf/run_benchmark.py --extended`（4 个基础 case + 11 个 V0-Pre/V3 扩展 case） | 只差 Linux 真机执行窗口 |
 
 ### Valkey 9.2 codis-server 引擎切换（2026-12-04，ENV-03 Linux 真机登记）
@@ -102,17 +102,24 @@
 | A4 `SLOTSRESTORE` | 7 种类型（含 field TTL / btree zset / Path Hash）、重复 key、绝对 `PEXPIREAT` 传播 | **已通过（ENV-03）** | `valkey-a4-slotsrestore-types-ttl`（7 种类型、重复 key 覆盖清 TTL、损坏 payload 报错存活、AOF 重放前后 `PEXPIRETIME` 差值为 0）通过 | 真机超大 payload、跨机 AOF+副本三方核对 | 同上 |
 | A5 RDB 导出与分析 | `VALKEY081` 头、200/403/404/400、限速、dashboard 远程拉取与分析 | **已通过（ENV-03）** | `valkey-a5-mixed-rdb-export-parse`（`VALKEY081`、1.57MB sha256 一致、`valkey-check-rdb`、限速 `0.007s→2.026s`、混合 v81 样本 `objects_read=14`）与 `rdb/run_rdb_analysis.py` 7/7 通过 | 大文件与限速长时稳定性 | 同上 |
 | A6 线程与稳定性 | IO 线程实际激活下的导出/迁移/压测共存 | **部分通过（ENV-03）** | `valkey-a6-iothreads-coexistence`：`io-threads 4`、`io_threads_active=1` 下并发 HTTP 导出 + RESP 读写 + 400 key 异步迁移 + PubSub 收发 0 错、`SLOTSCHECK` OK | 30 分钟长稳压测（本轮按要求跳过性能/压测） | 同上 |
-| A7 Proxy | 14 条 Valkey 命令路由、`MSETEX` 与 `HELLO` 拒绝 | **已通过（ENV-03）** | `valkey-a7-proxy-valkey-commands`（14 条新命令落点与 slot 迁移回读、`MSETEX` 拒绝）；新增 `HELLO` 拒绝防止新版 SDK 污染 RESP2 后端连接 | `ForwardSync`/`ForwardSemiAsync` 迁移路径单测断言待补 | 同上 |
+| A7 Proxy | 14 条 Valkey 命令路由、`MSETEX` 和默认关闭的 `HELLO` | **已通过（ENV-03）** | `valkey-a7-proxy-valkey-commands`（14 条新命令落点与 slot 迁移回读、`MSETEX` 拒绝）；当时拒绝 `HELLO`。当前仍默认拒绝，开启 `resp3_enabled` 后可协商 RESP2/3 | 两种迁移路径单测已补，扩展 A7 待 Linux 复验 | 同上 |
 | A8 Go 组件集成 | 准入、迁移前校验、HA、PITR、ACL、数据迁移控制台、RedisShake | **已通过（功能，ENV-03）** | `valkey-a8-node-admission`（裸 Valkey 准入拒绝、`valkey_version=9.2.1`）、全量套件 `cluster`/`proxy`/`acl`/`qps`/`pitr`(`valkey-check-aof`)/`rdb`/`migration`(scan/rdb/sync)/`ha` 全绿、FE 远端直连 10/10 | shake sentinel/cluster 读取器、`PreferReplica`、diskless EOF 帧；`TestACLDBUnboundUserSelectTakesEffect` 既有 Linux flaky | 同上 |
 
 A0–A8 功能与集成面已在 ENV-03 登记完成（见 [Linux 真机记录](valkey9_codis_server_zh.md)）。Redis 8 内嵌引擎及其验证入口已于 2026-12-12 移除。A6 30 分钟长稳与性能基线仍待验证。
 
-## 全局未覆盖项（截至 ENV-03，2026-12-04）
+## 全局未覆盖项（2026-12-13）
 
-**结论**：功能面（构建与 CLI、Valkey 引擎 A0–A8、集群拓扑与迁移、Proxy 能力、ACL、QPS、PITR、RDB、数据迁移控制台、codis-ha、FE、etcd 3.7 coordinator）已在 Linux 真机通过（A6 长稳压测除外，见下表）。**尚未验证**的项全部列在下表，每一项都需要单独的验证窗口才能关闭；已通过项见上方的「近期专项能力」「其他能力项」「Valkey 9.2 引擎切换」三张当前状态表。
+ENV-03 记录覆盖当时的 Valkey 9.2.1 及配套组件。ENV-04 候选环境只完成了[部分性能验证](performance_10x_zh.md)。下列当前版本的改动尚未登记 Linux 真机复验。本地单测和集成测试仅作预检。
 
 | 类别 | 未覆盖项 | 现状 / 影响 | 记录位置 |
 | --- | --- | --- | --- |
+| 构建和部署 | 更名、Valkey 9.2.2、自有 `internal/jemalloc` 绑定、Linux 原生配置探测、无 CGO 产物、许可检查和 ECharts | 旧版构建、FE 和依赖审计结论不覆盖新产物 | [构建指南](../build_and_release_zh.md) |
+| Proxy 数据面 | Legacy 与 Reactor、原始帧、流水线、迁槽、断连失效、临时和自动热键缓存、读路由与副本降权、镜像背压 | 需联合验证会话顺序、跨节点失效、灰度和回滚 | [能力边界](../capability_boundaries_zh.md) |
+| 协议 | RESP3、事务、发布订阅、阻塞与独享连接、全局查询、客户端发现、脚本与函数、同标签写入与跨槽运算 | 默认拒绝和显式开启均需覆盖 | [有状态命令](../proxy_stateful_zh.md)、[协议扩展](../proxy_protocol_extensions_zh.md) |
+| 安全 | 入口 TLS、Proxy 管理端双向 TLS、控制台分权与签名、审计、AUTH 饱和和解锁、IP 访问与连接保护、命令管控和多维限流 | 需验证权限边界、拒绝记录与策略更新 | [控制台角色](../console_roles_zh.md)、[流量治理](../proxy_qps_rate_limit_zh.md) |
+| 观测 | 历史监控、采样与追踪、慢请求、热键与槽流量、会话诊断、告警及通知 | 需核对采样缺口、容量限制及重启恢复 | [在线诊断](../online_diagnostics_zh.md)、[告警](../alerts_zh.md) |
+| 运维 | 参数组、任务与滚动升级、容量分析、智能均衡和迁移调速、HA 与拓扑恢复 | 需覆盖中断、降级与恢复入口 | [任务中心](../tasks_zh.md)、[智能均衡](../smart_balance_zh.md) |
+| 数据 | RDB 多组与历史对比、定时备份、S3 上传与复核、迁移预检与校验、断流重连 | 需核对取消、数据完整性与实际存储兼容性 | [备份](../backup_zh.md)、[迁移](../data_migration_zh.md) |
 | 性能 | Valkey 9.2.1 吞吐与 P50/P99 基线、阈值判定 | ENV-01/ENV-03 均按要求跳过；现有 Linux 数字只到 Redis 8.6.3。采集脚本已就绪（`scripts/validation/perf/run_benchmark.py --extended`），但尚未在 Linux 真机执行 | 本文件「性能基线」行、[functional_regression_zh.md](functional_regression_zh.md) §6.5/§6.6 |
 | 性能 | Mirror 主路径 P50/P99 延迟对比 | 一期功能已验证，延迟影响未测 | [proxy_mirror_zh.md](proxy_mirror_zh.md) §3 |
 | 稳定性 | A6 30 分钟长稳压测（`active_io_threads_num > 1`） | 只验证了 `io-threads 4` 下的功能并发共存 | [valkey9_codis_server_zh.md](valkey9_codis_server_zh.md) §5 |
@@ -121,7 +128,7 @@ A0–A8 功能与集成面已在 ENV-03 登记完成（见 [Linux 真机记录](
 | 网络 | 多机跨网段布局与跨机迁移 | 三次 ENV 都是单机集群 | [functional_regression_zh.md](functional_regression_zh.md) §6.7 |
 | 安全 | TLS：`BUILD_TLS`、proxy TLS、etcd HTTPS/mTLS 的 Linux 行为 | ENV-02 用 HTTP + RBAC；mTLS 只在本地单成员验证 | [etcd_3_7_release_notes_zh.md](../etcd_3_7_release_notes_zh.md) §6 |
 | 集成 | RedisShake sentinel/cluster 读取器、`PreferReplica`、diskless EOF 帧 | A8 允许的「部分通过」项 | [capability_boundaries_zh.md](../capability_boundaries_zh.md)「已知缺口」 |
-| 集成 | proxy 14 条 Valkey 命令在 `ForwardSync` / `ForwardSemiAsync` 路径的单测断言 | 真机 e2e 已过，迁移路径断言待补 | [valkey9_implementation_record_zh.md](../valkey9_implementation_record_zh.md) 验收表 A7 |
+| 集成 | 14 条 Valkey 命令在 `ForwardSync` / `ForwardSemiAsync` 路径的扩展 A7 | [TestKeyRoutesMigration](../../pkg/proxy/key_routes_test.go) 已覆盖两种迁移路径，仍需 Linux 复验 | [valkey9_implementation_record_zh.md](../valkey9_implementation_record_zh.md) 验收表 A7 |
 | 功能 | PITR `pitr-cancel-in-truncate`（S17）与 `stepResync` 复制结果核对 | 固定 skip / 未核对 | [pitr_flashback_zh.md](../pitr_flashback_zh.md) |
 | 功能 | QPS 被拒请求的后端 `commandstats` delta | 未纳入 `qps/run_qps_limit.py` | [proxy_qps_rate_limit_zh.md](../proxy_qps_rate_limit_zh.md) |
 | 功能 | Mirror Proxy→Proxy 目标、跨机抖动、二期动态开关 | 一期只验证同机 standalone 目标 | [proxy_mirror_zh.md](proxy_mirror_zh.md) §3 |

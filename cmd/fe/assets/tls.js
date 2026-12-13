@@ -6,7 +6,7 @@ dashboard.component('tlsPanel', {
     <section class="card diag-stack">
         <header class="card-header">
             <div><h2 class="card-title">入口证书</h2>
-                <p>显示 FE 直接监听、Dashboard 和已登记 Proxy 的客户端入口。外部网关证书需在网关核对。</p>
+                <p>显示 FE 直接监听、Dashboard 和已登记 Proxy 的客户端和管理入口。外部网关证书需在网关核对。</p>
             </div>
             <button class="button button-secondary" type="button" ng-click="$ctrl.load()" ng-disabled="$ctrl.busy">重新读取证书</button>
         </header>
@@ -55,7 +55,9 @@ dashboard.component('tlsPanel', {
                     };
                     c.scheme=fe.dashboard_https?'HTTPS':'HTTP';
                     c.rows=[row('FE',fe.listener),row('Dashboard · '+(overview.model?.admin_addr||'—'),overview.model?.tls),
-                        ...(overview.stats?.proxy?.models||[]).map(p=>row('Proxy · '+p.proxy_addr,p.tls))];
+                        ...(overview.stats?.proxy?.models||[]).flatMap(p=>[
+                            row('Proxy · '+p.proxy_addr,p.tls),row('Proxy 管理 · '+p.admin_addr,p.admin_tls)
+                        ])];
                 }).catch(e=>{ if(seq===current)c.error=Api.errorMessage(e); })
                 .finally(()=>{ if(seq===current)c.busy=false; });
         };

@@ -25,6 +25,7 @@ type s3Fixture struct {
 	parts                             map[string][][]byte
 	puts, reads, aborted              int
 	badRead, failPart, failOnce, deny bool
+	onRead                            func(string)
 	config                            string
 }
 
@@ -107,6 +108,9 @@ func (f *s3Fixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("ETag", fmt.Sprintf("\"part-%x\"", d))
 	case r.Method == "GET":
+		if f.onRead != nil {
+			f.onRead(key)
+		}
 		f.reads++
 		v, ok := f.objects[key]
 		if !ok {

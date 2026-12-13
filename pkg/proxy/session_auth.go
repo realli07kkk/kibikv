@@ -121,7 +121,7 @@ func (s *Session) handleACLAuth(r *Request, d *Router) error {
 		db := *user.DB
 		if db < 0 || db >= int(s.config.BackendNumberDatabases) {
 			r.Resp = redis.NewErrorf("ERR acl user %s bound db %d exceeds backend db count %d",
-				username, db, s.config.BackendNumberDatabases)
+				errorToken([]byte(username)), db, s.config.BackendNumberDatabases)
 			return nil
 		}
 		forcedDB = &db
@@ -149,7 +149,7 @@ func (s *Session) handleACLAuth(r *Request, d *Router) error {
 
 func aclPasswordAllowed(user *models.ACLUser, hash string) bool {
 	for _, rule := range user.Rules {
-		if stringEqualFold(rule, "nopass") {
+		if strings.EqualFold(rule, "nopass") {
 			return true
 		}
 	}
@@ -162,7 +162,7 @@ func aclPasswordAllowed(user *models.ACLUser, hash string) bool {
 }
 
 func (s *Session) handleRequestACL(r *Request, d *Router) error {
-	if d.aclAuthEnabled() && len(r.Multi) == 2 && stringFoldEqual(r.Multi[1].Value, "WHOAMI") {
+	if d.aclAuthEnabled() && len(r.Multi) == 2 && streamTokenEqual(r.Multi[1].Value, "WHOAMI") {
 		identity := s.getACLIdentity()
 		if identity == nil || identity.Stale.Load() {
 			r.Resp = redis.NewErrorf("NOAUTH Authentication required")
@@ -179,15 +179,15 @@ func aclSubcommand(r *Request) string {
 	if len(r.Multi) < 2 {
 		return ""
 	}
-	return string(r.Multi[1].Value)
+	return errorToken(r.Multi[1].Value)
 }
 
-func stringFoldEqual(value []byte, expect string) bool {
-	return stringEqualFold(string(value), expect)
-}
-
-func stringEqualFold(value, expect string) bool {
-	return strings.EqualFold(value, expect)
+// RESP 简单错误是单行文本，不能原样拼接任意长度的客户端参数。
+func errorToken(value []byte) string {
+	if len(value) > 256 || strings.ContainsAny(string(value), "\r\n") {
+		return "?"
+	}
+	return string(value)
 }
 
 func (s *Session) isACLAuthorized(d *Router) bool {

@@ -153,6 +153,11 @@ tls_cert_file = ""
 tls_key_file = ""
 tls_client_ca_file = ""
 
+# 管理端独立双向 TLS。三项留空时沿用 HTTP，启用时必须同时设置。
+admin_tls_cert_file = ""
+admin_tls_key_file = ""
+admin_tls_client_ca_file = ""
+
 # Set bind address for admin(rpc), tcp only.
 admin_addr = "0.0.0.0:11080"
 
@@ -352,12 +357,15 @@ metrics_report_statsd_prefix = ""
 type Config struct {
 	audit.Settings
 	tlsconfig.Files
-	AuditWrites      bool   `toml:"audit_writes" json:"audit_writes"`
-	AuditWriteUser   string `toml:"audit_write_user" json:"-"`
-	AuditWritePrefix string `toml:"audit_write_prefix" json:"-"`
-	ProtoType        string `toml:"proto_type" json:"proto_type"`
-	ProxyAddr        string `toml:"proxy_addr" json:"proxy_addr"`
-	AdminAddr        string `toml:"admin_addr" json:"admin_addr"`
+	AdminTLSCertFile     string `toml:"admin_tls_cert_file" json:"-"`
+	AdminTLSKeyFile      string `toml:"admin_tls_key_file" json:"-"`
+	AdminTLSClientCAFile string `toml:"admin_tls_client_ca_file" json:"-"`
+	AuditWrites          bool   `toml:"audit_writes" json:"audit_writes"`
+	AuditWriteUser       string `toml:"audit_write_user" json:"-"`
+	AuditWritePrefix     string `toml:"audit_write_prefix" json:"-"`
+	ProtoType            string `toml:"proto_type" json:"proto_type"`
+	ProxyAddr            string `toml:"proxy_addr" json:"proxy_addr"`
+	AdminAddr            string `toml:"admin_addr" json:"admin_addr"`
 
 	// ProxyEngine selects the client data-plane engine: EngineLegacy (the
 	// default, one reader and one writer goroutine per session) or
@@ -603,6 +611,7 @@ func (c *Config) Redacted() *Config {
 	x.MirrorPassword = redactSecret(x.MirrorPassword)
 	x.AuditWritePrefix = redactSecret(x.AuditWritePrefix)
 	x.AuditWriteUser = redactSecret(x.AuditWriteUser)
+	x.AdminTLSKeyFile = redactSecret(x.AdminTLSKeyFile)
 	return &x
 }
 
@@ -632,7 +641,14 @@ func (c *Config) BackendAuthIdentity() redisutils.RedisAuthIdentity {
 	return redisutils.PasswordAuthIdentity(c.ProductAuth)
 }
 
+func (c *Config) adminTLSFiles() tlsconfig.Files {
+	return tlsconfig.Files{CertFile: c.AdminTLSCertFile, KeyFile: c.AdminTLSKeyFile, ClientCAFile: c.AdminTLSClientCAFile}
+}
+
 func (c *Config) Validate() error {
+	if a := c.adminTLSFiles(); a.Enabled() && (a.Validate() != nil || a.ClientCAFile == "") {
+		return errors.New("proxy admin TLS requires a certificate, private key and client CA")
+	}
 	if err := c.Files.Validate(); err != nil {
 		return err
 	}

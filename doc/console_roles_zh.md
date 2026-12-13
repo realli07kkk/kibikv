@@ -35,9 +35,13 @@
 
 FE 账号接口有 `POST /console/login`、`POST /console/logout`、`GET /console/me`、`GET|PUT /console/accounts`，另有全局管理员和全局审计员可查询的 `GET /console/audit`。FE 登录和账号操作自动启用本地异步审计。按 4 MiB 文件轮转，保留上限 8 个文件、30 天。产品的管理操作记录需要按 [审计说明](audit_zh.md) 在 Dashboard 另行开启。队列或存储故障会导致日志缺口。
 
+### 实例信息查询
+
+Group 和 Sentinel 的实时查询分别使用 `/api/topom/group/info/{xauth}/{addr}`、`/api/topom/sentinels/info/{xauth}/{addr}`，后者可追加 `/monitored`。只能查询当前产品已登记且角色相符的地址。旧版不带 `{xauth}` 的链接保留响应结构，改为读取最近一次采样，无可用样本时返回错误。启用分权后两种入口都校验签名和角色。
+
 ## 身份与失效
 
 - 口令以独立 24 字节随机盐和 600000 次 PBKDF2-HMAC-SHA256 派生结果保存，参考 [OWASP 口令存储指南](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)。FE 同时验证最多 4 个登录请求，每个直连 IP 一分钟内最多尝试 10 次，成功后清空该 IP 计数。经过网关时限流按网关地址统计。
 - 最多 4096 个本地会话，有效期 8 小时。重启、退出或账号变更后原会话失效。Cookie 使用 Secure、HttpOnly 和 SameSite=Strict。写接口检查来源及 `X-Codis-Console: 1` 请求头。参见 [会话管理](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) 和 [CSRF 防护](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)。
-- FE 转发时去除外来身份头，依角色用 HMAC 绑定身份、产品、方法、Host、URI、Content-Type 及 JSON 摘要。允许时钟偏差 30 秒。单个 Dashboard 进程在有效期内拒绝重放，最多保留 65536 个随机数，满时拒绝新请求。JSON 管理请求体最多 8 MiB。RDB 上传仍为流式传输，签名只覆盖请求元数据，文件内容完整性依赖受保护的传输链路。
+- FE 转发时去除外来身份头，依角色用 HMAC 绑定身份、产品、方法、Host、URI、Content-Type 及 JSON 摘要。允许时钟偏差 30 秒。单个 Dashboard 进程在有效期内拒绝重放，最多保留 65536 个随机数，满时拒绝新请求。JSON 管理请求体最多 8 MiB。流量、延迟和 QPS 配置的 PUT 请求体另限 8 KiB。RDB 上传仍为流式传输，签名只覆盖请求元数据，文件内容完整性依赖受保护的传输链路。
 - 新增 API 应同步更新 [服务端路由权限](../pkg/consoleauth/roles.go) 和 FE 入口。管理账号和会话逻辑在 [console_users.go](../cmd/fe/console_users.go)，签名校验在 [proof.go](../pkg/consoleauth/proof.go)。

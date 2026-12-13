@@ -225,7 +225,7 @@ func PlanWithCapacity(o Options, ids []int, slots []Slot, limits map[int]Capacit
 		best := 1e-12
 		var step Step
 		for _, s := range slots {
-			if moved[s.ID] || o.Mode != Composite && s.value(o.Mode) <= 0 || p.HasCapacity && s.Memory <= 0 {
+			if moved[s.ID] || o.Mode != Composite && s.value(o.Mode) <= 0 {
 				continue
 			}
 			k := index[s.From]

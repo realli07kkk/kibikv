@@ -41,6 +41,7 @@ func TestTaskSchedulingAndConflict(t *testing.T) {
 		started <- x.Targets[0]
 		select {
 		case <-ctx.Done():
+			r(40, "cleanup")
 			return Result{Canceled, "stopped"}
 		case <-release:
 			return Result{Succeeded, "ok"}
@@ -87,7 +88,10 @@ func TestTaskSchedulingAndConflict(t *testing.T) {
 		if e := q.Apply(Change{Action: "cancel", ID: id, Version: x.Version}, "admin", now); e != nil {
 			t.Fatal(e)
 		}
-		await(t, q, id, Canceled)
+		done := await(t, q, id, Canceled)
+		if id == "task-000" && (len(done.Log) < 2 || done.Log[len(done.Log)-2].Message != "cleanup") {
+			t.Fatal("缺少取消时的清理日志", done.Log)
+		}
 	}
 	close(release)
 	q.Tick(now + 6)

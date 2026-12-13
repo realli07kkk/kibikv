@@ -146,7 +146,7 @@ func (p *clusterNodesProvider) handleRequestCluster(r *Request) error {
 		r.Resp = redis.NewErrorf("ERR unsupported CLUSTER subcommand")
 		return nil
 	}
-	subcmd := strings.ToUpper(string(r.Multi[1].Value))
+	subcmd := upperASCII(string(r.Multi[1].Value))
 	if p.config.ClusterDiscoveryEnabled && subcmd != "NODES" {
 		r.Resp = p.discoveryReply(subcmd, r.Multi)
 		return nil

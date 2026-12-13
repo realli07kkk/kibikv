@@ -1,6 +1,7 @@
 package rpc
 
 import (
+	"crypto/tls"
 	"fmt"
 	"net/http"
 	"strings"
@@ -20,6 +21,30 @@ type serviceIdentity struct {
 }
 
 var dashboardSigner atomic.Pointer[serviceIdentity]
+var proxyAdminClient atomic.Pointer[http.Client]
+
+// 仅在 Dashboard 和直连 Proxy 的 Admin 启动时初始化。所有管理请求共享同一信任域。
+func ConfigureProxyAdminClient() error {
+	cfg, err := tlsconfig.ProxyAdminClient()
+	if err != nil {
+		return err
+	}
+	var c *http.Client
+	if cfg != nil {
+		c = managementClient(cfg)
+	}
+	if old := proxyAdminClient.Swap(c); old != nil {
+		old.CloseIdleConnections()
+	}
+	return nil
+}
+
+func managementClient(cfg *tls.Config) *http.Client {
+	tr := client.Transport.(*http.Transport).Clone()
+	tr.TLSClientConfig = cfg
+	tr.TLSHandshakeTimeout = 5 * time.Second
+	return &http.Client{Transport: tr, Timeout: client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
 
 // 只由独立命令的入口初始化。Dashboard 下发到 Proxy 的请求沿用原有 xauth。
 func ConfigureDashboardClient(role string) error {
@@ -42,18 +67,26 @@ func ConfigureDashboardClient(role string) error {
 			return e
 		}
 	}
-	tr := client.Transport.(*http.Transport).Clone()
-	tr.TLSClientConfig = cfg
-	tr.TLSHandshakeTimeout = 5 * time.Second
-	s.transport = &http.Client{Transport: tr, Timeout: client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	s.transport = managementClient(cfg)
 	dashboardSigner.Store(s)
 	return nil
 }
 
 // POST 由自定义地址的 metrics 上报使用，不携带 Dashboard 身份或客户端证书。
 func dashboardRequest(c *http.Client, r *http.Request) (*http.Client, error) {
+	if r.Method == http.MethodPost {
+		return c, nil
+	}
+	p := r.URL.Path
+	if p == "/proxy" || strings.HasPrefix(p, "/proxy/") || strings.HasPrefix(p, "/api/proxy/") {
+		if secure := proxyAdminClient.Load(); secure != nil {
+			r.URL.Scheme = "https"
+			return secure, nil
+		}
+		return c, nil
+	}
 	s := dashboardSigner.Load()
-	if s == nil || r.Method == http.MethodPost || r.URL.Path != "/topom" && !strings.HasPrefix(r.URL.Path, "/api/topom/") && !strings.HasPrefix(r.URL.Path, "/topom/") {
+	if s == nil || p != "/topom" && !strings.HasPrefix(p, "/api/topom/") && !strings.HasPrefix(p, "/topom/") {
 		return c, nil
 	}
 	if s.secure {

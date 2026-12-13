@@ -76,7 +76,7 @@ func rolloutShape(snap *topoSnapshot) string {
 		if _, e := hex.DecodeString(token); e != nil {
 			return ""
 		}
-		nodes[token] = []string{p.AdminAddr, p.ProxyAddr, p.DataCenter, p.ProtoType, rolloutHash(p.TLS)}
+		nodes[token] = []string{p.AdminAddr, p.ProxyAddr, p.DataCenter, p.ProtoType, rolloutHash(p.TLS, p.AdminTLS)}
 	}
 	versions := map[string]string{}
 	for k, p := range snap.policies {
@@ -91,7 +91,8 @@ func rolloutStatus(snap *topoSnapshot, p *models.Proxy, v *proxy.RolloutStatus) 
 	if v == nil || v.Boot == "" || v.Start == "" || v.Token != p.Token || v.Start != p.StartTime {
 		return "unknown"
 	}
-	if p.TLS != nil && p.TLS.ExpiresAt <= time.Now().UnixMilli() {
+	now := time.Now().UnixMilli()
+	if p.TLS != nil && p.TLS.ExpiresAt <= now || p.AdminTLS != nil && p.AdminTLS.ExpiresAt <= now {
 		return "tls"
 	}
 	if v.Artifact == "" {

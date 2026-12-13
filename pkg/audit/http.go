@@ -56,6 +56,17 @@ func management(r *http.Request) Record {
 	return Record{Kind: "admin", Operation: op, User: Actor(r), IP: addr, DB: -1, Slot: -1, At: time.Now().UnixMilli()}
 }
 
+// 签名验证失败时尚无可信身份和路由模板，不能记录原始路径、请求头或自报账号。
+func (l *Log) RejectedConsoleAuth(r *http.Request) {
+	if l == nil {
+		return
+	}
+	v := management(r)
+	v.Operation, v.User = "console_auth", "unauthenticated"
+	v.Code, v.Outcome = "403", "error"
+	l.Emit(v)
+}
+
 func (l *Log) AcceptedShutdown(r *http.Request) {
 	if l == nil {
 		return

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -145,7 +146,8 @@ func newApiServer(t *Topom) http.Handler {
 	r.Put("/api/topom/group/replica-groups-all/{xauth}/{value}", api.EnableReplicaGroupsAll)
 	r.Put("/api/topom/group/action/create/{xauth}/{addr}", api.SyncCreateAction)
 	r.Put("/api/topom/group/action/remove/{xauth}/{addr}", api.SyncRemoveAction)
-	r.Get("/api/topom/group/info/{addr}", api.InfoServer)
+	r.Get("/api/topom/group/info/{addr}", api.cachedInfo(false, false))
+	r.Get("/api/topom/group/info/{xauth}/{addr}", api.InfoServer)
 
 	r.Put("/api/topom/slots/action/create/{xauth}/{sid}/{gid}", api.SlotCreateAction)
 	r.Put("/api/topom/slots/action/create-some/{xauth}/{src}/{dst}/{num}", api.SlotCreateActionSome)
@@ -164,8 +166,10 @@ func newApiServer(t *Topom) http.Handler {
 	r.Put("/api/topom/sentinels/add/{xauth}/{addr}", api.AddSentinel)
 	r.Put("/api/topom/sentinels/del/{xauth}/{addr}/{force}", api.DelSentinel)
 	r.Put("/api/topom/sentinels/resync-all/{xauth}", api.ResyncSentinels)
-	r.Get("/api/topom/sentinels/info/{addr}", api.InfoSentinel)
-	r.Get("/api/topom/sentinels/info/{addr}/monitored", api.InfoSentinelMonitored)
+	r.Get("/api/topom/sentinels/info/{addr}", api.cachedInfo(true, false))
+	r.Get("/api/topom/sentinels/info/{xauth}/{addr}", api.InfoSentinel)
+	r.Get("/api/topom/sentinels/info/{addr}/monitored", api.cachedInfo(true, true))
+	r.Get("/api/topom/sentinels/info/{xauth}/{addr}/monitored", api.InfoSentinelMonitored)
 
 	return httpx.Chain(r,
 		httpx.Recovery(),
@@ -275,7 +279,7 @@ func (s *apiServer) SetACL(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	var request ACLUpdateRequest
-	if err := httpx.DecodeACLJSON(req.Body, &request); err != nil {
+	if err := httpx.DecodeACLJSON(http.MaxBytesReader(w, req.Body, 8<<20), &request); err != nil {
 		s.writeError(w, err)
 		return
 	}
@@ -370,7 +374,7 @@ func (s *apiServer) Traffic(w http.ResponseWriter, req *http.Request) {
 	var policy *proxy.TrafficPolicy
 	if req.Method == http.MethodPut {
 		policy = new(proxy.TrafficPolicy)
-		if err := httpx.DecodeConfigJSON(req.Body, policy, "sample_every", "seconds"); err != nil {
+		if err := httpx.DecodeConfigJSON(http.MaxBytesReader(w, req.Body, 8192), policy, "sample_every", "seconds"); err != nil {
 			s.writeError(w, err)
 			return
 		}
@@ -394,7 +398,7 @@ func (s *apiServer) Latency(w http.ResponseWriter, req *http.Request) {
 	var policy *proxy.LatencyPolicy
 	if req.Method == http.MethodPut {
 		policy = new(proxy.LatencyPolicy)
-		if err := httpx.DecodeConfigJSON(req.Body, policy, "sample_every", "slow_us", "seconds"); err != nil {
+		if err := httpx.DecodeConfigJSON(http.MaxBytesReader(w, req.Body, 8192), policy, "sample_every", "slow_us", "seconds"); err != nil {
 			s.writeError(w, err)
 			return
 		}
@@ -429,7 +433,7 @@ func (s *apiServer) SetProxyQPSLimit(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	var request ProxyQPSLimitUpdateRequest
-	if err := httpx.DecodeConfigJSON(req.Body, &request, "limit"); err != nil {
+	if err := httpx.DecodeConfigJSON(http.MaxBytesReader(w, req.Body, 8192), &request, "limit"); err != nil {
 		s.writeError(w, err)
 		return
 	}
@@ -909,8 +913,53 @@ func (s *apiServer) ResyncSentinels(w http.ResponseWriter, req *http.Request) {
 	s.writeJSON(w, "OK")
 }
 
-func (s *apiServer) InfoServer(w http.ResponseWriter, req *http.Request) {
+// 只向当前产品中角色相符的地址发起查询，不能把业务凭据发给 Sentinel。
+func (s *apiServer) infoTarget(req *http.Request, sentinel bool) (string, error) {
 	addr, err := s.parseAddr(req)
+	if err != nil {
+		return "", err
+	}
+	snap, err := s.topom.readTopoSnapshot()
+	if err != nil {
+		return "", err
+	}
+	if sentinel {
+		if snap.sentinel != nil && slices.Contains(snap.sentinel.Servers, addr) {
+			return addr, nil
+		}
+	} else if snap.members[addr] != nil {
+		return addr, nil
+	}
+	return "", errors.New("info target not in current product")
+}
+
+// 保留旧链接和响应结构。无 xauth 的入口只读取已有采样，绝不按请求地址拨号。
+func (s *apiServer) cachedInfo(sentinel, monitored bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		addr, err := s.infoTarget(req, sentinel)
+		if err != nil {
+			s.writeError(w, err)
+			return
+		}
+		v := s.topom.readStatsView().servers[addr]
+		if v == nil || v.Stats == nil || monitored && v.Sentinel == nil {
+			s.writeError(w, errors.New("info sample unavailable"))
+			return
+		}
+		if monitored {
+			s.writeJSON(w, v.Sentinel)
+		} else {
+			s.writeJSON(w, v.Stats)
+		}
+	}
+}
+
+func (s *apiServer) InfoServer(w http.ResponseWriter, req *http.Request) {
+	if err := s.verifyXAuth(req); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	addr, err := s.infoTarget(req, false)
 	if err != nil {
 		s.writeError(w, err)
 		return
@@ -931,7 +980,11 @@ func (s *apiServer) InfoServer(w http.ResponseWriter, req *http.Request) {
 }
 
 func (s *apiServer) InfoSentinel(w http.ResponseWriter, req *http.Request) {
-	addr, err := s.parseAddr(req)
+	if err := s.verifyXAuth(req); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	addr, err := s.infoTarget(req, true)
 	if err != nil {
 		s.writeError(w, err)
 		return
@@ -952,12 +1005,17 @@ func (s *apiServer) InfoSentinel(w http.ResponseWriter, req *http.Request) {
 }
 
 func (s *apiServer) InfoSentinelMonitored(w http.ResponseWriter, req *http.Request) {
-	addr, err := s.parseAddr(req)
+	if err := s.verifyXAuth(req); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	addr, err := s.infoTarget(req, true)
 	if err != nil {
 		s.writeError(w, err)
 		return
 	}
-	sentinel := redis.NewSentinelWithAuthIdentity(s.topom.Config().ProductName, s.topom.Config().BackendAuthIdentity())
+	sentinel := redis.NewSentinel(s.topom.Config().ProductName, "")
+	defer sentinel.Cancel()
 	info, err := sentinel.MastersAndSlaves(addr, s.topom.Config().SentinelClientTimeout.Duration())
 	if err != nil {
 		s.writeError(w, err)

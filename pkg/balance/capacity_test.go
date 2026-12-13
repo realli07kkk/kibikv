@@ -32,3 +32,18 @@ func TestPlanCapacityHeadroom(t *testing.T) {
 		t.Fatal("invalid footprint")
 	}
 }
+
+func TestZeroMemoryWithCapacityEvidence(t *testing.T) {
+	limits := map[int]CapacityLimit{1: {Used: 400, Limit: 1000}, 2: {Used: 400, Limit: 1000}}
+	slots := []Slot{{From: 1, Load: Load{QPS: 5, Bandwidth: 10}}, {ID: 1, From: 1, Load: Load{QPS: 5, Bandwidth: 10}}}
+	for _, mode := range []string{QPS, Bandwidth, Weighted, Composite, Capacity} {
+		p, err := PlanWithCapacity(Options{Mode: mode, Limit: 1}, []int{1, 2}, slots, limits)
+		want := 1
+		if mode == Capacity {
+			want = 0
+		}
+		if err != nil || len(p.Moves) != want || p.Transfer != 0 {
+			t.Errorf("%s: %+v %v", mode, p, err)
+		}
+	}
+}

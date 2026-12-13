@@ -409,7 +409,8 @@ func (s *Session) loopReader(tasks *RequestChan, d *Router) (err error) {
 			err = s.handleRequest(r, d)
 		}
 
-		if r.mirrorRouted && !r.IsReadOnly() && d.hotKeyCacheEnabled() {
+		// 临时规则可能在写入途中启用，后续读必须等失效完成才能使用缓存。
+		if r.mirrorRouted && !r.IsReadOnly() {
 			s.pendingCacheWrite.Store(r)
 		}
 		if err != nil {
@@ -1226,7 +1227,7 @@ func (s *Session) handleRequestPing(r *Request, d *Router) error {
 }
 
 func (s *Session) handleRequestInfo(r *Request, d *Router) error {
-	if d.config.GlobalInfoEnabled && len(r.Multi) > 1 && stringEqualFold(string(r.Multi[1].Value), "AGGREGATE") {
+	if d.config.GlobalInfoEnabled && len(r.Multi) > 1 && streamTokenEqual(r.Multi[1].Value, "AGGREGATE") {
 		r.Resp = s.runGlobalQuery(r, d.globalInfo)
 		return nil
 	}

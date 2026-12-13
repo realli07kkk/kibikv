@@ -36,7 +36,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。客户端连接 KibiKV 
 flowchart LR
   Client[Redis 客户端] --> Proxy[KibiKV Proxy]
   Proxy --> Server[KibiKV Server / Valkey 9.2]
-  Dashboard[KibiKV Dashboard / Topom] -->|admin HTTP API| Proxy
+  Dashboard[KibiKV Dashboard / Topom] -->|管理 API HTTP 或双向 TLS| Proxy
   Dashboard -->|迁移 / ACL / 复制| Server
   Dashboard <--> Store[Coordinator: etcd 3.7.x]
   FE[KibiKV FE] --> Dashboard
@@ -97,7 +97,7 @@ flowchart LR
 
 - `go.mod` 声明 `go 1.26.1` 和 `toolchain go1.27.4`。Go 组件的构建与测试都使用 Go modules，`cgo_jemalloc` 启用 `internal/jemalloc` 中的 CGO 绑定，直接编译仓库内的 jemalloc 5.2.1 C 源文件。
 - `make` 构建上述八个组件和五个 `valkey-*` 工具，打包 FE 资源、兼容链接和许可文件，刷新 `config/` 中四份默认配置。`kibikv-server` 从 `extern/valkey-9.2.1` 中的 Valkey 9.2.2 源码编译。独立压测工具有自己的 Go Module。详见[构建与发布](build_and_release_zh.md)。
-- 显式平台矩阵：`make build-platforms` / `make release-platforms`，默认 `TARGET_PLATFORMS` 为 `darwin/arm64 linux/amd64 linux/arm64`，产物落在 `bin/<os>-<arch>/`；`build-platform-artifact` 先做 target allowlist、unsafe label 校验与 C/cgo cross toolchain guard，非 host full build 缺少 `ALLOW_CROSS_FULL_BUILD=1` 与对应 `PLATFORM_CC_<os>_<arch>` 时 fail-fast。`build-no-redis-platform` 只产出 `bin/<os>-<arch>-no-redis/` 下的 Go 入口、FE assets 和配置副本，不构建 KibiKV Server 与 Valkey 工具，也不承诺纯 Go（非 jemalloc allocator 路径仍使用 cgo）。
+- 显式平台矩阵：`make build-platforms` / `make release-platforms`，默认 `TARGET_PLATFORMS` 为 `darwin/arm64 linux/amd64 linux/arm64`，产物落在 `bin/<os>-<arch>/`；`build-platform-artifact` 先做 target allowlist、unsafe label 校验与 C/cgo cross toolchain guard，非 host full build 缺少 `ALLOW_CROSS_FULL_BUILD=1` 与对应 `PLATFORM_CC_<os>_<arch>` 时 fail-fast。`build-no-redis-platform` 只产出 `bin/<os>-<arch>-no-redis/` 下的 Go 入口、FE assets 和配置副本，不构建 KibiKV Server 与 Valkey 工具，可设置 `CGO_ENABLED=0` 构建纯 Go 组件。
 - 版本元数据由 `pkg/utils/version.go` 提供 clean checkout 兜底，`version` 脚本生成 `bin/version` 与 `bin/version.ldflags`，Makefile 通过 `-ldflags -X` 注入；本地示例入口为 `example/server.py`。
 
 ## 数据与状态

@@ -338,21 +338,13 @@ func (rt *reactor) failBackendRequest(be *reactorBackend, p backendPending, caus
 	}
 	c := p.client
 	if c == nil || c.closed {
-		r.releaseRawReq()
-		releaseRequest(r)
+		rt.discardCompleted(r)
 		return
 	}
-	resp := redis.NewErrorf("ERR handle response, %s", cause)
-	out, _ := redis.EncodeToBytes(resp)
-	rt.deliverSlot(c, p.slot, out, resp.Type, resp)
-	// session_break_on_failure is the same bookkeeping the legacy writer does
-	// for a backend failure: count the failure and close the session after the
-	// error frame is flushed, instead of leaving it open.
 	if c.session != nil && c.session.config != nil && c.session.config.SessionBreakOnFailure {
 		c.session.incrOpFails(r, cause)
-		c.closing = true
-		rt.updateInterest(c)
 	}
+	rt.deliverError(c, p.slot, cause)
 }
 
 // flushBackend encodes the unsent requests into one batch, writes it, and keeps
@@ -531,13 +523,13 @@ func (rt *reactor) deliverReply(be *reactorBackend, p backendPending, frame []by
 		rb = r.RawResp.Swap(nil)
 		if rb == nil {
 			if c == nil || c.closed {
-				releaseRequest(r)
+				rt.discardCompleted(r)
 			}
 			return
 		}
 		defer rb.Release()
 		if c == nil || c.closed {
-			releaseRequest(r)
+			rt.discardCompleted(r)
 			return
 		}
 		if rb.Canonical {
@@ -564,7 +556,7 @@ func (rt *reactor) deliverReply(be *reactorBackend, p backendPending, frame []by
 	if err != nil {
 		be.bc.setResponse(r, nil, err)
 		if c == nil || c.closed {
-			releaseRequest(r)
+			rt.discardCompleted(r)
 		} else {
 			rt.deliverError(c, p.slot, err)
 		}
@@ -576,7 +568,7 @@ func (rt *reactor) deliverReply(be *reactorBackend, p backendPending, frame []by
 	}
 	be.bc.setResponse(r, resp, nil)
 	if c == nil || c.closed {
-		releaseRequest(r)
+		rt.discardCompleted(r)
 		return
 	}
 	// handleResponse is the legacy reply completion: it waits for the batch (a
@@ -597,11 +589,9 @@ func (rt *reactor) deliverReply(be *reactorBackend, p backendPending, frame []by
 func (rt *reactor) deliverError(c *reactorClient, idx int, err error) {
 	resp := redis.NewErrorf("ERR handle response, %s", err)
 	out, _ := redis.EncodeToBytes(resp)
-	rt.deliverSlot(c, idx, out, resp.Type, resp)
-	// session_break_on_failure closes the session after a transport-level
-	// failure, exactly like the legacy writer's quit path.
+	// deliverSlot 会同步排空回复并尝试派发下一条慢命令，先标记关闭。
 	if c.session != nil && c.session.config != nil && c.session.config.SessionBreakOnFailure {
 		c.closing = true
-		rt.updateInterest(c)
 	}
+	rt.deliverSlot(c, idx, out, resp.Type, resp)
 }

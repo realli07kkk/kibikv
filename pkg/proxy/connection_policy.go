@@ -228,11 +228,11 @@ func clientIP(s *Session) netip.Addr {
 	}
 	peer := s.Conn.Sock.RemoteAddr()
 	if a, ok := peer.(*net.TCPAddr); ok {
-		return a.AddrPort().Addr().Unmap()
+		return a.AddrPort().Addr().Unmap().WithZone("")
 	}
 	if peer != nil {
 		if a, e := netip.ParseAddrPort(peer.String()); e == nil {
-			return a.Addr().Unmap()
+			return a.Addr().Unmap().WithZone("")
 		}
 	}
 	return netip.Addr{}

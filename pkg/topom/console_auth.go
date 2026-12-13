@@ -13,6 +13,7 @@ func (t *Topom) consoleAuth(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// FE 不应把配置遗漏的节点当成已受保护的节点。
 			if r.Header.Get(consoleauth.Header) != "" {
+				t.audit.RejectedConsoleAuth(r)
 				http.Error(w, "Dashboard console authentication not configured", http.StatusForbidden)
 				return
 			}
@@ -23,6 +24,7 @@ func (t *Topom) consoleAuth(next http.Handler) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		id, ok := t.verifier.Verify(r, time.Now())
 		if !ok {
+			t.audit.RejectedConsoleAuth(r)
 			http.Error(w, "Dashboard authorization required", http.StatusForbidden)
 			return
 		}

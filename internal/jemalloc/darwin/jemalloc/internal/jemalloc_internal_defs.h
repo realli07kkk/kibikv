@@ -176,7 +176,13 @@
 /* #undef LG_QUANTUM */
 
 /* One page is 2^LG_PAGE bytes. */
-#define LG_PAGE 14
+#if defined(__x86_64__)
+#  define LG_PAGE 12
+#elif defined(__aarch64__)
+#  define LG_PAGE 14
+#else
+#  error "Unsupported Darwin architecture"
+#endif
 
 /*
  * One huge page is 2^LG_HUGEPAGE bytes.  Note that this is defined even if the
@@ -246,7 +252,7 @@
 /*
  * Darwin (OS X) uses zones to work around Mach-O symbol override shortcomings.
  */
-#define JEMALLOC_ZONE
+/* #undef JEMALLOC_ZONE */
 
 /*
  * Methods for determining whether the OS overcommits.

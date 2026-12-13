@@ -122,6 +122,7 @@ func (v *CheckResult) compare(a, b rdbdiff.Entry, duplicate bool, now int64) {
 		issues = append(issues, "missing")
 		v.Missing++
 	default:
+		fieldTTLDiff := false
 		switch {
 		case !oka || !okb:
 			issues = append(issues, "unsupported")
@@ -129,6 +130,13 @@ func (v *CheckResult) compare(a, b rdbdiff.Entry, duplicate bool, now int64) {
 		case ta != tb:
 			issues = append(issues, "type")
 			v.Types++
+		case da != db && ta == "hash":
+			if same, ttl := compareHashDigest(da, db, v.Tolerance); !same {
+				issues = append(issues, "content")
+				v.Content++
+			} else {
+				fieldTTLDiff = !ttl
+			}
 		case da != db && ta == "stream":
 			issues = append(issues, "stream")
 			uncertain = true
@@ -136,7 +144,7 @@ func (v *CheckResult) compare(a, b rdbdiff.Entry, duplicate bool, now int64) {
 			issues = append(issues, "content")
 			v.Content++
 		}
-		if (a.Number == 0) != (b.Number == 0) || max(a.Number, b.Number)-min(a.Number, b.Number) > v.Tolerance {
+		if fieldTTLDiff || (a.Number == 0) != (b.Number == 0) || max(a.Number, b.Number)-min(a.Number, b.Number) > v.Tolerance {
 			issues = append(issues, "ttl")
 			v.TTL++
 		}

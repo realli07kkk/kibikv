@@ -18,6 +18,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/topom"
 	"github.com/realli07kkk/kibikv/pkg/utils"
 	"github.com/realli07kkk/kibikv/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 // dashboardUsage documents the kibikv-dashboard command-line contract. It is
@@ -98,6 +99,9 @@ func main() {
 	}
 	log.Warnf("set ncpu = %d", runtime.GOMAXPROCS(0))
 
+	if err := rpc.ConfigureProxyAdminClient(); err != nil {
+		log.PanicError(err, "configure proxy admin TLS")
+	}
 	config := topom.NewDefaultConfig()
 	if cfg.Config.Provided {
 		if err := config.LoadFromFile(cfg.Config.Value); err != nil {

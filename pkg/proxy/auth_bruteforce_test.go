@@ -409,3 +409,19 @@ func TestProxyAuthBruteforceStats(t *testing.T) {
 		t.Fatalf("session auth brute-force stats = %+v", stats)
 	}
 }
+
+func TestAuthBruteforceSaturation(t *testing.T) {
+	g := newAuthBruteforceGuard(newAuthBruteforceTestConfig())
+	g.maxFailures, g.maxTrackedIPs = 1, 1
+	now := time.Now()
+	g.RecordAuthFailure("192.0.2.1", false, now)
+	if !g.BeforeAuth("192.0.2.2", false, now) || g.BeforeAuth("192.0.2.2", true, now) {
+		t.Fatal("锁定表满时仅拒绝待认证来源")
+	}
+	if g.Stats().Saturated != 1 {
+		t.Fatal(g.Stats())
+	}
+	if g.BeforeAuth("192.0.2.2", false, now.Add(g.lockDuration)) {
+		t.Fatal("有过期记录应恢复准入")
+	}
+}

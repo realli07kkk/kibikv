@@ -281,7 +281,7 @@ func (s *apiServer) SetACL(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	var acl models.ACL
-	if err := httpx.DecodeACLJSON(req.Body, &acl, "revision"); err != nil {
+	if err := httpx.DecodeACLJSON(http.MaxBytesReader(w, req.Body, 8<<20), &acl, "revision"); err != nil {
 		s.writeError(w, err)
 		return
 	}
@@ -335,7 +335,7 @@ func (s *apiServer) Traffic(w http.ResponseWriter, req *http.Request) {
 	}
 	if req.Method == http.MethodPut {
 		var policy TrafficCapture
-		if err := httpx.DecodeConfigJSON(req.Body, &policy, "sample_every", "seconds", "salt"); err != nil {
+		if err := httpx.DecodeConfigJSON(http.MaxBytesReader(w, req.Body, 8192), &policy, "sample_every", "seconds", "salt"); err != nil {
 			s.writeError(w, err)
 			return
 		}
@@ -355,7 +355,7 @@ func (s *apiServer) Latency(w http.ResponseWriter, req *http.Request) {
 	}
 	if req.Method == http.MethodPut {
 		var policy LatencyPolicy
-		if err := httpx.DecodeConfigJSON(req.Body, &policy, "sample_every", "slow_us", "seconds"); err != nil {
+		if err := httpx.DecodeConfigJSON(http.MaxBytesReader(w, req.Body, 8192), &policy, "sample_every", "slow_us", "seconds"); err != nil {
 			s.writeError(w, err)
 			return
 		}
@@ -374,7 +374,7 @@ func (s *apiServer) SetQPSLimit(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	var config QPSLimitConfig
-	if err := httpx.DecodeConfigJSON(req.Body, &config, "revision", "limit"); err != nil {
+	if err := httpx.DecodeConfigJSON(http.MaxBytesReader(w, req.Body, 8192), &config, "revision", "limit"); err != nil {
 		s.writeError(w, err)
 		return
 	}

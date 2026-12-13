@@ -2,7 +2,9 @@ package monitor
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"slices"
 )
 
@@ -36,7 +38,6 @@ func (s *Store) VisitRecent(ctx context.Context, from, to int64, points int, vis
 		if bucket == last {
 			continue
 		}
-		last = bucket
 		if e := ctx.Err(); e != nil {
 			return e
 		}
@@ -45,9 +46,14 @@ func (s *Store) VisitRecent(ctx context.Context, from, to int64, points int, vis
 			return fmt.Errorf("history window too large")
 		}
 		f, e := read(x)
+		// 索引快照发布后，保留策略可能已清理该文件。继续尝试同桶的较早样本。
+		if errors.Is(e, os.ErrNotExist) {
+			continue
+		}
 		if e != nil {
 			return e
 		}
+		last = bucket
 		if !visit(f) {
 			break
 		}

@@ -113,6 +113,11 @@ tls_cert_file = ""
 tls_key_file = ""
 tls_client_ca_file = ""
 
+# 管理端独立双向 TLS。三项留空时沿用 HTTP，启用时必须同时设置。
+admin_tls_cert_file = ""
+admin_tls_key_file = ""
+admin_tls_client_ca_file = ""
+
 # Set bind address for admin(rpc), tcp only.
 admin_addr = "0.0.0.0:11080"
 

@@ -1143,3 +1143,94 @@ func TestHotKeyCacheBroadcastDropsWhenQueueIsFull(t *testing.T) {
 	close(release)
 	released = true
 }
+
+func TestCacheRuleEnabledDuringPipelineWrite(t *testing.T) {
+	kv := newKVBackend()
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	defer release()
+	be := newReactorGateServer(t)
+	be.set(kv.handle, func(a []string) <-chan struct{} {
+		if a[0] == "SET" {
+			return gate
+		}
+		return nil
+	})
+	d := newTestRouterWith(t, be.Addr(), func(c *Config) {
+		c.ProxyEngine = EngineLegacy
+		c.BackendPrimaryParallel = 1
+		c.ProxyRawPassthrough = true
+	})
+	w := newWireSession(t, d, nil)
+	w.send(rawRespCommand("SET", "hot", "new"))
+	waitUntil(t, func() bool {
+		for _, a := range be.commands() {
+			if a[0] == "SET" {
+				return true
+			}
+		}
+		return false
+	})
+	u := newTemporaryCacheRule(t, d, "hot", 0, 1)
+	if _, err := d.cacheRules(&u); err != nil {
+		t.Fatal(err)
+	}
+	d.hotKeyCacheStore(d.hotKeyCacheToken(0, u.Key), redis.NewBulkBytes([]byte("old")))
+	if d.hotKeyCache.Stats().Entries != 1 {
+		t.Fatal("预热失败")
+	}
+	w.send(append(rawRespCommand("GET", "hot"), rawRespCommand("MGET", "hot")...))
+	waitUntil(t, func() bool { return w.session.Ops.Load() == 3 })
+	release()
+	if got := string(w.readN(3)); got != "+OK\r\n$3\r\nnew\r\n*1\r\n$3\r\nnew\r\n" {
+		t.Fatalf("读到了旧值 %q", got)
+	}
+}
+
+func TestCacheScriptBroadcastDeclaredKeys(t *testing.T) {
+	be := newReactorGateServer(t)
+	d := newTestRouterWith(t, be.Addr(), func(c *Config) { c.HotKeyCacheEnabled = true; c.HotKeyCacheKeys = []string{"hot", "arg"} })
+	for _, op := range []string{"EVAL", "EVALSHA", "FCALL"} {
+		r := &Request{OpStr: op, OpFlag: FlagWrite, Multi: redisMultiBulk(op, "f", "2", "hot", "hot", "arg")}
+		plan := d.hotKeyCacheInvalidationPlanForRequest(r)
+		if keys := plan.broadcastKeys(); !plan.clearDB || len(keys) != 1 || string(keys[0]) != "hot" {
+			t.Errorf("%s: %q", op, keys)
+		}
+	}
+}
+
+func TestCacheScriptBroadcastAndCount(t *testing.T) {
+	broadcasts := make(chan HotKeyCacheBroadcastRequest, 3)
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req HotKeyCacheBroadcastRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			return
+		}
+		broadcasts <- req
+		_ = json.NewEncoder(w).Encode(&HotKeyCacheBroadcastResult{TotalProxies: 1})
+	}))
+	defer target.Close()
+	backend := redistest.NewServer(t, nil)
+	d := newTestRouterWith(t, backend.Addr(), func(c *Config) { autoTestConfig(c); c.FunctionCallEnabled = true })
+	p := autoTestInstall(t, d, "p")
+	autoTestEnable(p)
+	d.hotKeyCacheBroadcast.SetTopomAdminAddr(strings.TrimPrefix(target.URL, "http://"))
+	s := &Session{config: d.config}
+	for _, op := range []string{"EVAL", "EVALSHA", "FCALL"} {
+		if reply := hotKeyCacheCall(t, s, d, op, "f", "1", "hot:x", "hot:argument"); reply.IsError() {
+			t.Fatal(reply)
+		}
+		select {
+		case b := <-broadcasts:
+			if len(b.Keys) != 1 || string(b.Keys[0]) != "hot:x" {
+				t.Fatal(op, b.Keys)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal(op, "未广播声明键")
+		}
+	}
+	if stats := autoTestTick(p); stats.SampledWrites != 3 {
+		t.Fatal(stats)
+	}
+}

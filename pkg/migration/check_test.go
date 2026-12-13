@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -128,5 +129,41 @@ func TestCheckTTLAndIncomplete(t *testing.T) {
 	data, _ := json.Marshal(v)
 	if len(v.Examples) != 100 || v.Missing != 200 || bytes.Contains(data, []byte("private")) {
 		t.Fatal(v.Missing)
+	}
+}
+
+func TestCheckHashFieldTTL(t *testing.T) {
+	hash := &model.HashObject{Hash: map[string][]byte{}, FieldExpirations: map[string]int64{}}
+	for i := range 80 {
+		key := fmt.Sprint(i)
+		hash.Hash[key] = []byte("v")
+		hash.FieldExpirations[key] = 2000999
+	}
+	entry := func() rdbdiff.Entry {
+		digest, ok := logicalDigest(hash)
+		if !ok {
+			t.Fatal("无法计算摘要")
+		}
+		return rdbdiff.Entry{Group: 1, Key: "hash", Metadata: model.HashType + "\x00" + digest}
+	}
+	left := entry()
+	for _, tc := range []struct {
+		expires, tolerance int64
+		equal              bool
+	}{
+		{2001000, 1, true}, {2001000, 0, false}, {2001001, 1, false}, {2000998, 1, true}, {0, 60000, false},
+	} {
+		hash.FieldExpirations["23"] = tc.expires
+		v := CheckResult{Tolerance: tc.tolerance}
+		v.compare(left, entry(), false, 1000)
+		if (v.Equal == 1) != tc.equal || (v.TTL == 1) == tc.equal || v.Content != 0 {
+			t.Errorf("%+v equal=%d ttl=%d content=%d", tc, v.Equal, v.TTL, v.Content)
+		}
+	}
+	hash.Hash["23"] = []byte("other")
+	v := CheckResult{Tolerance: 60000}
+	v.compare(left, entry(), false, 1000)
+	if v.Content != 1 {
+		t.Fatal("字段值差异被容差掩盖")
 	}
 }
