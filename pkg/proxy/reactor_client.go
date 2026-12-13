@@ -536,7 +536,10 @@ func (rt *reactor) execSlow(c *reactorClient, r *Request, idx int, opstr string,
 	// Close already closed. When it cannot accept the job, the request never
 	// touched the session's routing state, so it is safe to answer it here
 	// and close the client instead of leaking it.
-	if c.session.tx == nil && c.session.subscriptions == nil && rt.config.BlockingCommandsEnabled && mayWait(opstr, r.Multi) {
+	// RESP3 订阅期间也能执行普通阻塞命令。与未订阅会话共用独立等待配额，
+	// 防止无限等待占满普通慢路径。RESP2 订阅态和事务仍由各自的状态检查拒绝。
+	canBlock := c.session.tx == nil && (c.session.subscriptions == nil || c.session.resp3.Load())
+	if canBlock && rt.config.BlockingCommandsEnabled && mayWait(opstr, r.Multi) {
 		c.waiting = rt.engine.slow.submitWaiting(job, rt.config.DedicatedMaxConnections)
 		if !c.waiting {
 			c.slowInFlight = false

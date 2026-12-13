@@ -123,6 +123,54 @@ func TestBlockingReactorIsolation(t *testing.T) {
 	}
 }
 
+func TestBlockingReactorRESP3SubscriberIsolation(t *testing.T) {
+	finish := make(chan struct{})
+	defer close(finish)
+	srv := newReactorGateServer(t)
+	srv.set(func(a []string) *redis.Resp {
+		switch a[0] {
+		case "HELLO":
+			return &redis.Resp{Type: redis.TypeMap, Array: []*redis.Resp{bulkReply("proto"), intReply(3)}}
+		case "SUBSCRIBE":
+			return arrayReply(bulkReply("subscribe"), bulkReply(a[1]), intReply(1))
+		}
+		return RespOK
+	}, func(a []string) <-chan struct{} {
+		if a[0] == "BLPOP" {
+			return finish
+		}
+		return nil
+	})
+	d := newReactorTestRouter(t, srv.Addr(), func(c *Config) {
+		c.BlockingCommandsEnabled = true
+		c.RESP3Enabled = true
+		c.PubSubEnabled = true
+	})
+	_, addr := startReactorEngine(t, d, reactorOptions{slowWorkers: 1})
+	c := dialReactorTest(t, addr)
+	c.c.SetReadDeadline(time.Now().Add(3 * time.Second))
+	c.send("HELLO", "3")
+	c.send("SUBSCRIBE", "news")
+	for _, typ := range []redis.RespType{redis.TypeMap, redis.TypePush} {
+		budget := 4096
+		if v, err := c.dec.DecodeRESP3(&budget); err != nil || v.Type != typ {
+			t.Fatal(v, err)
+		}
+	}
+	c.send("BLPOP", "queue", "0")
+	waitUntil(t, func() bool { return commandExists(srv.commands(), []string{"BLPOP", "queue", "0"}) })
+
+	// 即使订阅者无限等待，其他会话仍能使用唯一的普通慢路径 worker。
+	x := dialReactorTest(t, addr)
+	x.c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	x.send("SELECT", "0")
+	if got := x.replyValue(); got != "OK" {
+		t.Fatal(got)
+	}
+	c.c.Close()
+	waitUntil(t, func() bool { return d.dedicated.active.Load() == 0 })
+}
+
 func TestBlockingRevocation(t *testing.T) {
 	finish := make(chan struct{})
 	defer close(finish)
