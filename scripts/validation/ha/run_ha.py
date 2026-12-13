@@ -1,30 +1,25 @@
 #!/usr/bin/env python3
 """End-to-end kibikv-ha checks on a validation cluster (etcd 3.7 line).
 
-kibikv-ha is a single loop that polls ``/api/topom/stats`` every ``--interval``
-seconds and acts on what it sees: it removes proxies and servers whose stats
-are missing/erroring and it promotes a replica when the master of a group with
-replicas stops answering. This script verifies that loop against real
-processes: it starts ``bin/kibikv-ha``, SIGKILLs the master of group 1, keeps
-client traffic on a key of that group, waits for the replica to be promoted and
-for the dead master to leave the topology, then brings the killed server back as
-a replica and proves the group is synced again. It is written so that it can run
-again on the same cluster: the second run kills the server that the first run
-promoted and restores it the same way.
+kibikv-ha checks the dashboard's health view and requests a guarded promotion
+after probing a suspected failure. This script starts ``bin/kibikv-ha``, kills
+the master of group 1 and probes client traffic through the proxy. The promoted
+replica must serve traffic while the failed master stays registered and excluded
+from replica reads. The script then restores the old master as a replica and
+records the full group in cluster.json for subsequent runs and teardown.
 
     python3 scripts/validation/ha/run_ha.py --cluster <cluster.json>
 
 No module internals are fault-injected: the failure signal is a real master
 process that stops existing, which is what kibikv-ha is meant to survive.
 
-The restore at the end is an operator action, so it runs with kibikv-ha stopped:
-the dashboard reports a transient stats error for a server that is still
-loading its dataset, and ``Maintains`` removes every error-state slave.
+The restore is an operator action on a disposable cluster with kibikv-ha stopped.
 """
 
 import argparse
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -40,7 +35,7 @@ FEATURE = "codis-ha"
 SCOPE = (
     "kibikv-ha whole-process behaviour on one validation cluster: dashboard "
     "discovery, master promotion after a SIGKILLed master, client recovery "
-    "through the proxy, removal of the dead master from the topology and the "
+    "through the proxy, retention of the dead master in the topology and the "
     "operator-side restore of that server as a replica; coordinator fault "
     "injection, kibikv-ha unit behaviour and the dashboard proxy/server repair "
     "paths are covered elsewhere"
@@ -380,27 +375,22 @@ def wait_ha_log(ctx, markers, timeout=HA_START_TIMEOUT):
     )
 
 
-def update_cluster(cluster, cluster_path, gid, promoted, restored_pid):
+def update_cluster(cluster, cluster_path, gid, servers, restored, restored_pid):
     """Record the new group order in cluster.json so a second run and teardown see it."""
     group = cluster_group(cluster, gid)
     entries = {server["addr"]: server for server in group["servers"]}
-    promoted_entry = entries.get(promoted)
-    restored_entry = next((server for server in group["servers"] if server["addr"] != promoted), None)
-    if promoted_entry is None or restored_entry is None:
-        raise vlib.ValidationError(
-            "cluster.json group {} does not hold both {} and the killed master".format(gid, promoted)
-        )
-    promoted_entry["role"] = "master"
-    restored_entry["role"] = "replica"
-    # Both servers are long-lived and both may have been restarted since
-    # setup_cluster wrote their pids, so refresh them from the pidfiles.
-    for entry in (promoted_entry, restored_entry):
+    if sorted(entries) != sorted(servers) or restored not in servers[1:]:
+        raise vlib.ValidationError("cluster.json membership mismatch for group {}".format(gid))
+    # 必须保留未参与切换的副本，后续复跑和清理仍依赖其配置及 pid。
+    for index, addr in enumerate(servers):
+        entry = entries[addr]
+        entry["role"] = "master" if index == 0 else "replica"
         pid = vlib.read_pidfile(entry.get("pidfile")) if entry.get("pidfile") else None
         if pid:
             entry["pid"] = int(pid)
     if restored_pid:
-        restored_entry["pid"] = int(restored_pid)
-    group["servers"] = [promoted_entry, restored_entry]
+        entries[restored]["pid"] = int(restored_pid)
+    group["servers"] = [entries[addr] for addr in servers]
     vlib.save_cluster(cluster, cluster_path)
     return [
         {"addr": server["addr"], "role": server.get("role"), "pid": server.get("pid")}
@@ -413,45 +403,36 @@ def update_cluster(cluster, cluster_path, gid, promoted, restored_pid):
 # ---------------------------------------------------------------------------
 
 
-def wait_dead_master_removed(cluster, gid, master, timeout=60):
-    """Wait until group ``gid`` lists only the promoted replica (HA ran group-del)."""
-    deadline = time.time() + timeout
-    last = None
-    while time.time() < deadline:
-        try:
-            stats = vlib.topom_stats(cluster)
-        except vlib.ValidationError as err:
-            last = str(err)
-            time.sleep(POLL_INTERVAL)
-            continue
-        last = group_servers(stats, gid)
-        if master not in last:
-            return stats
-        time.sleep(POLL_INTERVAL)
-    raise vlib.ValidationError(
-        "kibikv-ha did not drop the dead master {} from group {} within {}s: {!r}".format(
-            master, gid, timeout, last
-        )
-    )
+def check_promotion(stats, gid, original, promoted):
+    """确认升主完成，旧主仍受管且未自动参与同步或副本读。"""
+    servers = group_servers(stats, gid)
+    if promoted not in original[1:] or sorted(servers) != sorted(original) or servers[0] != promoted:
+        raise vlib.ValidationError("unexpected group {} after promotion: {!r} -> {!r}".format(gid, original, servers))
+    group = group_model(stats, gid)
+    if (group.get("promoting") or {}).get("state") or stats_for(stats, promoted).get("role") != "master":
+        raise vlib.ValidationError("group {} promotion of {} is incomplete".format(gid, promoted))
+    old = group["servers"][servers.index(original[0])]
+    if old.get("replica_group") or (old.get("action") or {}).get("state"):
+        raise vlib.ValidationError("old master unexpectedly enabled for replica reads or sync: {!r}".format(old))
+    return servers
 
 
 def restore_group(ctx, report=None):
-    """Bring the killed master back as a replica and re-add it to its group."""
+    """Bring the retained master back as a replica after checking the topology."""
     note = report or (lambda message, **data: None)
     cluster = ctx["cluster"]
     cluster_path = Path(ctx["cluster_path"])
     repo = Path(ctx["repo"])
     admin_port = cluster["dashboard"]["port"]
     gid = ctx["ha"]["gid"]
-    promoted = ctx["ha"]["replica"]
+    promoted = ctx["ha"].get("replica")
     dead = ctx["ha"]["master"]
     server = cluster_server(cluster, dead)
 
-    # 1. the failover itself must be complete: the dead master is gone.
-    wait_dead_master_removed(cluster, gid, dead, timeout=60)
-    note("group {} lists only the promoted master {}".format(gid, promoted))
+    servers = check_promotion(vlib.topom_stats(cluster), gid, ctx["ha"]["original"], promoted)
+    note("confirmed retained group membership before restoring the old master", servers=servers)
 
-    # 2. make sure nothing survives on the killed server's port.
+    # 确认旧主进程已经退出。
     still_up = live_pid(server)
     if still_up or vlib.port_is_open(server["port"], host=server["host"], timeout=1):
         stopped = vlib.stop_pid(
@@ -463,11 +444,10 @@ def restore_group(ctx, report=None):
         if not vlib.wait_port_closed(server["port"], host=server["host"], timeout=15):
             raise vlib.ValidationError("port {} stayed open after the kill".format(server["port"]))
 
-    # 3. same conf (port/dir/pidfile/AOF kept), now following the new master.
+    # 保留原端口、数据目录、pidfile 和 AOF，仅改为跟随新主。
     written = point_at_master(server["conf"], promoted)
     note("rewrote the conf of the killed master", **written)
 
-    # 4. start it and wait for a healthy replication link.
     proc = vlib.ManagedProcess(
         "kibikv-server:{}".format(server["port"]),
         [vlib.component_path(Path(ctx["bin_dir"]) / "kibikv-server"), server["conf"]],
@@ -485,37 +465,27 @@ def restore_group(ctx, report=None):
         link=fields.get("master_link_status"),
     )
 
-    # 5. hand it back to the dashboard as a replica of the same group.
-    if dead in group_servers(vlib.topom_stats(cluster), gid):
-        note("{} is still registered in group {}, no --group-add needed".format(dead, gid))
-    else:
-        vlib.admin_cmd(repo, admin_port, "--group-add", "--gid={}".format(gid), "--addr={}".format(dead))
-        note("group-add accepted the restored server", gid=gid, addr=dead)
+    # 旧主一直留在组内。人工确认复制关系后再让 Dashboard 执行同步。
     vlib.admin_cmd(repo, admin_port, "--sync-action", "--create", "--addr={}".format(dead))
     vlib.admin_cmd(repo, admin_port, "--resync-group", "--all", timeout=60, check=False)
     stats = vlib.wait_groups_synced(cluster, timeout=RESTORE_TIMEOUT)
 
-    # 6. assert the group is back to master + replica.
-    servers = group_servers(stats, gid)
-    if servers != [promoted, dead]:
-        raise vlib.ValidationError(
-            "group {} servers {!r} != [promoted {!r}, restored {!r}]".format(gid, servers, promoted, dead)
-        )
+    if group_servers(stats, gid) != servers:
+        raise vlib.ValidationError("group {} changed during restore".format(gid))
     roles = {addr: stats_for(stats, addr).get("role") for addr in servers}
-    if roles != {promoted: "master", dead: "slave"}:
+    if roles[promoted] != "master" or any(roles[addr] != "slave" for addr in servers[1:]):
         raise vlib.ValidationError("group {} roles {!r}".format(gid, roles))
+    for addr in servers[1:]:
+        wait_link_up(addr, promoted)
     link = stats_for(stats, dead).get("master_link_status")
     if link != "up":
         raise vlib.ValidationError("{} master_link_status={!r} after restore".format(dead, link))
-    recorded = update_cluster(cluster, cluster_path, gid, promoted, proc.pid)
+    recorded = update_cluster(cluster, cluster_path, gid, servers, dead, proc.pid)
     note("group {} restored and synced".format(gid), servers=servers, roles=roles, cluster_json=recorded)
-    remaining = [group for group in stats["group"]["models"] if len(group["servers"]) != 2]
-    if remaining:
-        raise vlib.ValidationError(
-            "groups that are not one master + one replica after the restore: {!r}".format(
-                [group["id"] for group in remaining]
-            )
-        )
+    for group in cluster["groups"]:
+        expected = [s["addr"] for s in group["servers"]]
+        if group_servers(stats, group["gid"]) != expected:
+            raise vlib.ValidationError("group {} membership changed after restore".format(group["gid"]))
     return {
         "gid": gid,
         "servers": servers,
@@ -534,12 +504,12 @@ def topology_restored(cluster, gid):
     except vlib.ValidationError:
         return False
     servers = group_servers(stats, gid)
-    if len(servers) != 2:
+    if len(servers) < 2 or servers != [s["addr"] for s in cluster_group(cluster, gid)["servers"]]:
         return False
-    roles = [stats_for(stats, addr).get("role") for addr in servers]
-    if roles != ["master", "slave"]:
-        return False
-    return stats_for(stats, servers[1]).get("master_link_status") == "up"
+    return stats_for(stats, servers[0]).get("role") == "master" and all(
+        stats_for(stats, addr).get("role") == "slave" and stats_for(stats, addr).get("master_link_status") == "up"
+        for addr in servers[1:]
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -638,6 +608,8 @@ def case_promotes_replica(evidence, ctx):
         if len(servers) < 2:
             case.blocked("group {} has a single server {}: no replica to promote".format(gid, servers))
             return
+        if sorted(servers) != sorted(s["addr"] for s in cluster_group(cluster, gid)["servers"]):
+            raise vlib.ValidationError("cluster.json membership mismatch for group {}".format(gid))
         master = servers[0]
         replicas = servers[1:]
         if stats_for(stats, master).get("role") != "master":
@@ -649,9 +621,8 @@ def case_promotes_replica(evidence, ctx):
                 raise vlib.ValidationError(
                     "group {} replica {} reports role {!r}".format(gid, addr, stats_for(stats, addr).get("role"))
                 )
-        # kibikv-ha picks the replica with the shortest down time, so with more
-        # than one replica the promoter is only known after the fact.
-        ctx["ha"].update({"gid": gid, "master": master, "replica": replicas[0]})
+        # 只使用实际升主结果恢复旧主，不能预先假定首个副本一定当选。
+        ctx["ha"].update({"gid": gid, "master": master, "original": servers})
         case.set(gid=gid, master=master, replicas=replicas, servers=servers)
         case.step("recorded the failover pair", master=master, replicas=replicas)
 
@@ -697,7 +668,6 @@ def case_promotes_replica(evidence, ctx):
         errors = 0
         samples = 0
         first_error = None
-        seen_promotion = False
         while time.monotonic() - started < PROMOTE_TIMEOUT:
             # Client traffic on a key of the failed group, through the proxy.
             samples += 1
@@ -713,17 +683,15 @@ def case_promotes_replica(evidence, ctx):
                 now = None
             if now is not None:
                 current = group_servers(now, gid)
-                if current and current[0] in replicas and master not in current:
+                if (
+                    current and current[0] in replicas
+                    and not (group_model(now, gid).get("promoting") or {}).get("state")
+                    and stats_for(now, current[0]).get("role") == "master"
+                ):
                     promote_sec = round(time.monotonic() - started, 2)
                     promoted = current[0]
+                    check_promotion(now, gid, servers, promoted)
                     break
-                if not seen_promotion and current and current[0] in replicas and master in current:
-                    seen_promotion = True
-                    case.step(
-                        "promotion observed, waiting for the dead master to be dropped",
-                        at_sec=round(time.monotonic() - started, 2),
-                        servers=current,
-                    )
             time.sleep(POLL_INTERVAL)
         else:
             raise vlib.ValidationError(
@@ -734,27 +702,29 @@ def case_promotes_replica(evidence, ctx):
         ctx["ha"]["replica"] = promoted
 
         case.step(
-            "kibikv-ha promoted the replica and dropped the dead master",
+            "kibikv-ha promoted the replica and retained the old master",
             promoted=promoted,
             promote_sec=promote_sec,
             probe_errors=errors,
             probes=samples,
         )
-        stats = vlib.topom_stats(cluster)
-        roles = {addr: stats_for(stats, addr).get("role") for addr in group_servers(stats, gid)}
-        if roles.get(promoted) != "master":
-            raise vlib.ValidationError("{} reports role {!r} after promotion".format(promoted, roles.get(promoted)))
-        if master in group_servers(stats, gid):
-            raise vlib.ValidationError("{} is still listed in group {}".format(master, gid))
         wait_proxy_value(cluster, key, "after-failover", timeout=30)
         case.step("proxied SET/GET works again on the promoted master", key=key, slot=slot)
 
-        fresh = read_from(ctx["ha"]["log"], log_offset)
-        marker = "try to promote group-[{}] with slave {}".format(gid, promoted)
-        if marker not in fresh:
-            raise vlib.ValidationError(
-                "kibikv-ha log after the kill does not contain {!r}: {}".format(marker, fresh[-800:])
-            )
+        # 等 HA 下一轮也观察到新主，再次确认旧主没有被清理或加入自动同步。
+        pattern = re.compile(r"\bgroup-0*{} \[0+\] {}(?=\s|$)".format(gid, re.escape(promoted)))
+        deadline = time.monotonic() + HA_START_TIMEOUT
+        while ha_running(ctx) and time.monotonic() < deadline:
+            match = pattern.search(read_from(ctx["ha"]["log"], log_offset))
+            if match:
+                marker = match.group()
+                break
+            time.sleep(POLL_INTERVAL)
+        else:
+            raise vlib.ValidationError("kibikv-ha did not observe {} as master of group {}".format(promoted, gid))
+        stats = vlib.topom_stats(cluster)
+        current = check_promotion(stats, gid, servers, promoted)
+        roles = {addr: stats_for(stats, addr).get("role") for addr in current}
         case.set(
             promoted=promoted,
             promote_sec=promote_sec,
@@ -763,7 +733,7 @@ def case_promotes_replica(evidence, ctx):
             first_probe_error=first_error,
             promote_log_line=marker,
             roles=roles,
-            servers=group_servers(stats, gid),
+            servers=current,
             repl_timeout_sec=REPL_TIMEOUT_SEC,
             key=key,
             slot=slot,
@@ -779,10 +749,7 @@ def case_restores_topology(evidence, ctx):
         if not ctx["ha"].get("killed"):
             case.blocked("no failover happened in this run: nothing to restore")
             return
-        # kibikv-ha removes a server whose stats report an error, and the
-        # dashboard briefly reports one while the re-added server is loading the
-        # dataset from its new master. Restoring is an operator action, so the
-        # loop is stopped first and its status recorded.
+        # 恢复前暂停自动升主，避免人工操作期间再次切换。
         stopped = stop_ha(ctx)
         case.step("stopped kibikv-ha before restoring the replica", **stopped)
         if not stopped.get("ok"):
