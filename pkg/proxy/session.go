@@ -1532,6 +1532,8 @@ func (s *Session) handleRequestMSet(r *Request, d *Router) error {
 	// See handleRequestMGet: mirror the original argv once.
 	r.mirrorRouted = true
 	r.Coalesce = func() error {
+		// 全部分片确认后才发布整条命令的结果，避免缓存广播误用前一片的 OK。
+		var last *redis.Resp
 		for i := range sub {
 			if err := sub[i].Err; err != nil {
 				return err
@@ -1540,11 +1542,12 @@ func (s *Session) handleRequestMSet(r *Request, d *Router) error {
 			case resp == nil:
 				return ErrRespIsRequired
 			case resp.IsString():
-				r.Resp = resp
+				last = resp
 			default:
 				return fmt.Errorf("bad mset resp: %s value.len = %d", resp.Type, len(resp.Value))
 			}
 		}
+		r.Resp = last
 		return nil
 	}
 	return nil

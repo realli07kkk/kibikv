@@ -851,6 +851,47 @@ func TestHotKeyCacheRemoteInvalidationAPI(t *testing.T) {
 	}
 }
 
+func TestHotKeyCacheBroadcastRequiresCompleteMSet(t *testing.T) {
+	kv := newKVBackend()
+	kv.handle([]string{"SET", "hot", "old"})
+	server := redistest.NewServer(t, func(args []string) *redis.Resp {
+		if args[0] == "MSET" && args[1] == "cold" && args[2] == "fail" {
+			return redistest.Error("ERR injected failure")
+		}
+		return kv.handle(args)
+	})
+	d := newTestRouterWith(t, server.Addr(), func(c *Config) {
+		c.HotKeyCacheEnabled = true
+		c.HotKeyCacheKeys = []string{"hot", "cold"}
+		c.HotKeyCacheTTL.Set(time.Minute)
+		c.ProxyMultiKeyAggregate = false
+		c.SessionBreakOnFailure = false
+	})
+	// 只观察入队，不启动异步发送，避免用超时判断是否广播。
+	queue := make(chan hotKeyCacheBroadcastEvent, 2)
+	d.hotKeyCacheBroadcast = &hotKeyCacheBroadcastReporter{
+		enabled: true, timeout: time.Second, queue: queue,
+		topomAdminAddr: "test", sourceProxyToken: "source", xauth: "test",
+	}
+	w := newWireSession(t, d, nil)
+	get := rawRespCommand("GET", "hot")
+	if got := string(w.roundTrip(get)); got != "$3\r\nold\r\n" || d.hotKeyCache.Stats().Entries != 1 {
+		t.Fatal("缓存预热失败", got)
+	}
+	if got := string(w.roundTrip(rawRespCommand("MSET", "hot", "new", "cold", "fail"))); !strings.HasPrefix(got, "-ERR") {
+		t.Fatal("未返回第二个分片的错误", got)
+	}
+	if len(queue) != 0 || d.hotKeyCache.Stats().Entries != 0 {
+		t.Fatalf("部分成功后广播数为 %d，本地缓存为 %d", len(queue), d.hotKeyCache.Stats().Entries)
+	}
+	if got := string(w.roundTrip(get)); got != "$3\r\nnew\r\n" {
+		t.Fatal("未观察到首个分片已执行的写", got)
+	}
+	if got := string(w.roundTrip(rawRespCommand("MSET", "hot", "ok", "cold", "ok"))); got != "+OK\r\n" || len(queue) != 1 {
+		t.Fatal("完整写入应触发一次广播", got, len(queue))
+	}
+}
+
 func TestHotKeyCacheBroadcastAfterWrite(t *testing.T) {
 	binaryHotKey := string([]byte{0xff, 'h', 'o', 't'})
 	requests := make(chan HotKeyCacheBroadcastRequest, 1)
