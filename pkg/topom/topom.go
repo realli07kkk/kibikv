@@ -83,6 +83,7 @@ type Topom struct {
 	slotInspectMu  sync.Mutex
 	slotControlMu  sync.Mutex
 	valkeyParamMu  sync.Mutex
+	functionMu     sync.Mutex
 	slotWarnings   atomic.Pointer[slotWarnings]
 	cacheRulesMu   sync.Mutex
 	cacheTicketKey [32]byte

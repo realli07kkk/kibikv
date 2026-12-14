@@ -88,6 +88,10 @@ tasks_parallel = 2
 # 仅受控部署启用，指向本机管理员维护的 JSON 发布清单。需要任务中心及控制台分权。
 proxy_rollout_file = ""
 
+# 仅受信管理员管理 Valkey Lua 库。补齐只面向新组的首个主节点，不替换冲突库。
+function_management_enabled = false
+function_backfill_enabled = false
+
 # 可独立启用本地告警，复用 history_period 采集周期。
 alerts_enabled = false
 alert_directory = "data/alerts"
@@ -188,6 +192,8 @@ sentinel_client_reconfig_script = ""
 type Config struct {
 	audit.Settings
 	backup.Options
+	FunctionManagementEnabled bool `toml:"function_management_enabled" json:"function_management_enabled"`
+	FunctionBackfillEnabled   bool `toml:"function_backfill_enabled" json:"function_backfill_enabled"`
 	BackupAllowLegacyDownload bool `toml:"backup_allow_legacy_download" json:"-"`
 	tlsconfig.Files
 	ConsoleGatewayKeyFile string            `toml:"console_gateway_key_file" json:"-"`
@@ -405,6 +411,9 @@ func (c *Config) Validate() error {
 	}
 	if c.BackendAuthUsername != "" && c.BackendAuthPassword == "" {
 		return errors.New("invalid backend_auth_password")
+	}
+	if c.FunctionBackfillEnabled && !c.FunctionManagementEnabled {
+		return errors.New("function backfill requires function management")
 	}
 	if c.BackupRestoreEnabled && c.BackupRestoreSourceProduct == c.ProductName {
 		return errors.Errorf("backup restore source must be a different product")

@@ -6,7 +6,7 @@ description: 把 Redis 命令清单分为可路由、需复核和已阻止三类
 
 ## 离线预检
 
-在与部署版本一致的 KibiKV 源码目录中，使用 Python 3 执行。输入可以是脱敏的 `INFO commandstats` 文本，也可以每行只写一个命令名。子命令用 `CLIENT|LIST` 这样的完整名称，`FUNCTION|LOAD` 会直接标为阻止。无需连接实例，不要输入请求参数。
+在与部署版本一致的 KibiKV 源码目录中，使用 Python 3 执行。输入可以是脱敏的 `INFO commandstats` 文本，也可以每行只写一个命令名。子命令用 `CLIENT|LIST` 这样的完整名称，`FUNCTION|LOAD` 会直接标为阻止。无需连接实例，不要输入请求参数。发布函数库请走[独立的管理入口](../../operations/parameters/#管理-valkey-函数库)，再按需开放业务调用。
 
 ```sh
 printf 'GET\nSINTER\nKEYS\n' | python3 scripts/validation/proxy/check_commands.py -

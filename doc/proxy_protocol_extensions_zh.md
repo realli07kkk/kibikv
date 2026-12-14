@@ -204,7 +204,7 @@ sentinel_discovery_enabled = false
 
 ## 已安装函数
 
-默认关闭。设置 `function_read_enabled = true` 允许 FCALL_RO 与 FUNCTION LIST / STATS。设置 `function_call_enabled = true` 还允许可写 FCALL，并包含只读能力。重启 Proxy 生效。仅调用运维方已在后端部署的函数。Proxy 和 Dashboard 都不会自动安装、清理或同步函数库。
+默认关闭。设置 `function_read_enabled = true` 允许 FCALL_RO 与 FUNCTION LIST / STATS。设置 `function_call_enabled = true` 还允许可写 FCALL，并包含只读能力。重启 Proxy 生效。仅调用运维方已在后端部署的函数。Proxy 不安装、清理或同步函数库。可在 Dashboard 单独开启[函数库版本管理](parameters_zh.md#valkey-函数库)，按源码摘要比较并在新组接入时按配置补齐。
 
 ```text
 FUNCTION LIST LIBRARYNAME inventory*

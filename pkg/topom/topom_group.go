@@ -159,10 +159,12 @@ func (s *Topom) GroupAddServer(gid int, dc, addr string) error {
 		s.mu.Unlock()
 		return err
 	}
-	if _, err := s.groupAddServerCheck(ctx, gid, addr); err != nil {
+	candidate, err := s.groupAddServerCheck(ctx, gid, addr)
+	if err != nil {
 		s.mu.Unlock()
 		return err
 	}
+	first := len(candidate.Servers) == 0
 	s.mu.Unlock()
 
 	// Replicas take the same path: every server must be a Valkey kibikv-server
@@ -171,6 +173,11 @@ func (s *Topom) GroupAddServer(gid int, dc, addr string) error {
 	// admission RPCs cannot block the Dashboard.
 	if err := s.admitValkeySlotServer(s.stats.redisp, addr, true); err != nil {
 		return err
+	}
+	if first && s.config.FunctionBackfillEnabled {
+		if err := s.backfillFunctions(engineNode{Group: gid, Address: addr, Role: "primary"}); err != nil {
+			return err
+		}
 	}
 
 	s.mu.Lock()

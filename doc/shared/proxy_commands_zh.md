@@ -12,7 +12,7 @@
 | 排序与地理写入 | SORT STORE、GEORADIUS 和 GEORADIUSBYMEMBER 的 STORE、STOREDIST 校验并失效目标键 | 目标须与源键同一迁移单元。SORT_RO 只读。拒绝多个写入目标 |
 | 迁移批量恢复 | SLOTSRESTORE 校验每组键、TTL 与载荷的三元组结构，按稳定主库执行 | 所有键须在同一物理槽，不受 RESTORE 开关控制。限可信工具使用 |
 | 同标签写入及恢复 | `same_tag_writes_enabled` 支持 RENAME、RENAMENX、MSETNX、MSETEX、BITOP，同一迁移单元由主库整条执行。`restore_enabled` 允许单键 RESTORE，REPLACE 还需 `restore_replace_enabled` | 仅稳定槽。拒绝同槽不同 tag，不跨分片拆写，不镜像恢复载荷，不自动重放 |
-| 已安装函数 | 可选 FCALL_RO、FCALL、FUNCTION LIST / STATS 查询，在稳定主库执行 | 不自动安装、修复、镜像或重放。元数据相同不意味着代码相同，必须在切主和扩容后检查覆盖 |
+| 已安装函数 | 可选 FCALL_RO、FCALL、FUNCTION LIST / STATS 查询，在稳定主库执行 | Proxy 不安装、修复、镜像或重放。元数据相同不意味着代码相同，可在 Dashboard 另行启用源码摘要对比和分组发布，切主和扩容后复查 |
 | 脚本缓存 | 可选 SCRIPT EXISTS 逐项检查全部持槽主库，另可允许客户端显式 SCRIPT LOAD 并核对 SHA1 | 不自动写脚本、清理或重试。无跨库原子性，副本、镜像端及故障后新主库不保证覆盖 |
 | `OBJECT`、`TIME`、`MEMORY`、`RANDOMKEY` | 可独立开启对象属性、Proxy 本地时间、主库内存汇总与当前 DB 加权抽样 | 内存汇总含所有 DB，DOCTOR 需指定主库，不开放 PURGE。抽样需稳定拓扑和 SLOTSINFO，返回前核验键归属及权限 |
 | `INFO AGGREGATE` | 可选 `global_info_enabled`，汇总主库连接、内存、运行计数与当前 DB 物理键空间 | 指标按白名单输出，不提供跨节点快照。旧的无参及按地址查询保持原样 |

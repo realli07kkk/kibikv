@@ -58,6 +58,7 @@ dashboard.component('parametersPage',{
             <button ng-repeat="t in $ctrl.tabs" type="button" role="tab" class="tab-button" ng-class="{active:$ctrl.tab===t}"
                 ng-attr-aria-selected="{{$ctrl.tab===t}}" ng-click="$ctrl.tab=t">{{t}}</button>
         </div>
+        <function-libraries ng-if="$ctrl.view && !$ctrl.draft && $ctrl.tab==='函数库'" product="$ctrl.product"></function-libraries>
         <valkey-parameters ng-if="$ctrl.view && !$ctrl.draft && $ctrl.tab==='Valkey 在线参数'" product="$ctrl.product"></valkey-parameters>
         <section class="card diag-stack" ng-if="$ctrl.view && !$ctrl.draft && $ctrl.tab==='运行参数'">
             <div class="diag-controls">
@@ -118,7 +119,7 @@ dashboard.component('parametersPage',{
     controller:['Api','Confirm','$scope',function(Api,Confirm,scope){
         const c=this, path='/api/topom/parameters/{xauth}';
         let epoch=0;
-        c.tabs=['运行参数','参数组与模板','配置历史','Valkey 在线参数'];
+        c.tabs=['运行参数','参数组与模板','配置历史','Valkey 在线参数','函数库'];
         c.status={ready:'已确认',conflict:'版本冲突',behind:'版本落后',unconfirmed:'未响应',unsupported:'未支持',missing:'未采集',stale:'采集过期'};
         c.modes={new_session:'新连接',new_batch:'下一批次',restart:'修改后重启',managed:'独立管理',readonly:'只读'};
         c.when=v=>'#'+v.revision+' · '+(v.updated_at?new Date(v.updated_at*1000).toLocaleString():'初始配置');

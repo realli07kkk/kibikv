@@ -54,3 +54,12 @@
 每次最多 32 台、16 项，4 路并发。先整批预检，再写协调器 `policies/valkey-settings`，单版本含累计目标与本批次前后值，最多 64 KiB，保留当前及 8 个历史版本。下发前重新检查运行值与节点身份。每节点一次多参数 CONFIG SET，独立回读。`rewrite:true` 要求 `confirm:"REWRITE"`，回读通过才执行 CONFIG REWRITE，影响整个节点文件。无配置文件或权限不足时运行值可已改变。常规 Proxy 策略广播不参与此流程。
 
 `complete=false` 时对比修订号与逐节点回执。预检失败未发命令，已发布后失败则保留目标。超时或进程退出后重新查询，单独处理未达目标的节点，禁止把未确认视为已回滚。撤销指定批次用 `rollback` 替换 `values`，`before` 必须等于该节点在原批次的发布值，地址、组及序号必须一致。回滚创建新版本。没有跨节点事务或对外部 CONFIG SET 的原子比较交换，需避免其他配置系统并发修改。
+
+## Valkey 函数库
+
+[引擎交互](../pkg/topom/function_libraries.go)与[版本规则](../pkg/topom/function_plan.go)独立于 Proxy 策略广播。Dashboard 默认 `function_management_enabled=false`、`function_backfill_enabled=false`。后一项需先启用管理功能。仅在隔离的管理网开放，建议强制控制台分权、TLS 和协调器访问限制。参数入口沿用管理员写、运维与 DBA 可读的权限。受信 CLI 身份也可写，旧式 xauth 模式由网络保证隔离。
+
+- GET `/api/topom/parameters/functions/{xauth}`，按 `next` 传 `offset`，每页 64 个节点。验证 INFO 角色和 run_id，读取 FUNCTION LIST WITHCODE 后仅返回每库 SHA-256、引擎、字节数和函数数。超过 256 库或 INFO 统计的函数内存大于 8 MiB 不执行列表查询。目标中 `default` 为后续组默认摘要，`groups` 可按组覆盖，`-` 表示移除，未设置的库不管理。
+- PUT 相同入口，一次选择同一库的 1–256 个组、最多 512 个节点。携带 `expected_revision`、`topology`、`name`、`action`、大写动作 `confirm` 和 `nodes`。每项含 `group`、主库 `run_id` 及 `before` 原始代码摘要，缺失时用空串。`all=true` 必须包含所有现有主库，发布、回滚或删除时更新新组默认目标。`publish` 加 `source`，首行严格使用 `#!lua name=库名`。仅接受 1–128 个英文字母、数字或下划线，源码 UTF-8 且不超过 48 KiB。`rollback` 加 `rollback` 选同名库的历史版本号，将其代码发布为新修订。`repair` 按当前目标补发，不增加修订。`remove` 仅移除已托管且匹配的库，不使用 FLUSH。
+- 校验组、进程、旧摘要、拓扑和操作边界后先写 `policies/valkey-functions`，每个版本保留完整目标及去重后的源码，合计不超过 64 KiB，最多 128 个托管名称。保留当前加最近 8 个历史版本。不得在脚本中放密钥。新库使用 LOAD，已确认的替换使用 LOAD REPLACE。4 路主库写，8 路节点回读，副本等待约 2 秒，整次请求上限 12 秒。语法与函数名冲突由内核在加载时判断。`complete=false` 或中断时检查当前修订和实际摘要，禁止把已提交目标当成已完成。冲突库可先以一致的源码登记，已托管的漂移需明确补发。目标没有定期强制重放。
+- 首主补齐在[组准入](../pkg/topom/topom_group.go)通过内核检查之后、写入成员关系之前执行。仅补齐缺失的托管库，存在冲突则拒绝准入，副本由复制同步。失败可能在候选节点留下已加载的库，复核后重试。关闭开关不会删除已部署的函数或历史。恢复前关闭补齐，隔离恢复要求所有目标库为空。业务端开关另见[函数调用](proxy_protocol_extensions_zh.md#已安装函数)。

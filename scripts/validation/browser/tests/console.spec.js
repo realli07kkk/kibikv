@@ -1709,3 +1709,26 @@ test('隔离恢复绑定预检备份集和目标产品名',async({page})=>{
   await expect(p).toContainText('回读 59');
   await expect(go).toHaveCount(0);
 });
+
+test('函数库核对主副本摘要、分组发布和版本回滚',async({page})=>{
+  await page.goto(mock+'parameters');
+  await page.getByRole('tab',{name:'函数库'}).click();
+  const p=page.locator('function-libraries'),d=page.getByRole('alertdialog');
+  const coverage=p.getByRole('table',{name:'函数库覆盖'});
+  await expect(coverage).toContainText('aaaaaaaaaaaa');
+  await p.getByLabel('选择组 1').check();
+  await p.getByLabel('Lua 源码').fill("#!lua name=shop\nredis.register_function('price',function()return 7 end)");
+  await p.getByText('发布函数库',{exact:true}).click();
+  await expect(d).toContainText('仅处理所选组');
+  await d.getByText('确认发布',{exact:true}).click();
+  await expect(p).toContainText('所选节点已确认 · #2');
+  await expect(coverage).toContainText('bbbbbbbbbbbb');
+  await expect(p.getByLabel('Lua 源码')).toHaveValue('');
+  await p.getByLabel('全量发布',{exact:false}).check();
+  await p.getByText('函数库版本历史').click();
+  await p.getByText('回滚到 #1',{exact:true}).click();
+  await expect(d).toContainText('同时更新新组默认目标');
+  await d.getByText('确认回滚',{exact:true}).click();
+  await expect(p).toContainText('所选节点已确认 · #3');
+  await expect(coverage).not.toContainText('bbbbbbbbbbbb');
+});

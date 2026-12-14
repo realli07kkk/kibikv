@@ -917,6 +917,28 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             observed:[{kind:'rdb',id:'analysis-demo',state:'running',progress:48,updated:now,detail:'已读取 362 个对象'}]};
     }
 
+    function mockFunctionLibraries(state,q){
+        const hash='a'.repeat(64);
+        const v=state.functionLibraries??={enabled:true,backfill:true,revision:1,topology:'mock',targets:{shop:{default:hash}},
+            versions:[{revision:1,updated_at:Math.floor(Date.now()/1000)-300,name:'shop',action:'publish',hash,all:true}],
+            nodes:[0,1].map(i=>({group:1,index:i,address:'127.0.0.1:'+(6379+i),role:i?'replica':'primary',status:'ok',run_id:'run-'+i,libraries:{shop:{engine:'LUA',hash,functions:1}}}))};
+        if(!q)return angular.copy(v);
+        if(q.expected_revision!==v.revision||q.topology!==v.topology||q.confirm!==q.action.toUpperCase()||!q.nodes.length)fail(400,'refresh');
+        const name=q.name,groups=q.nodes.map(n=>n.group),t=v.targets[name]??={};
+        const digest=q.action==='rollback'?v.versions.find(b=>b.revision===q.rollback).hash:
+            q.action==='remove'?'-':q.action==='repair'?(t.groups?.[1]||t.default):(v.revision%2?'b':'a').repeat(64);
+        if(q.action!=='repair'){
+            if(q.all)v.targets[name]={default:digest};
+            else{t.groups??={};for(const id of groups)t.groups[id]=digest;}
+            v.versions.unshift({revision:++v.revision,updated_at:Math.floor(Date.now()/1000),name,action:q.action,hash:digest,all:q.all,groups});
+        }
+        for(const n of v.nodes){
+            if(digest==='-')delete n.libraries[name];
+            else n.libraries[name]={engine:'LUA',hash:digest,functions:1};
+        }
+        return {complete:true,nodes:angular.copy(v.nodes),revision:v.revision};
+    }
+
     function mockValkeyParameters(state,body){
         const definitions={hz:{type:'numeric',default:'10',unit:'Hz',category:'调度'},'hotkeys-top-k':{type:'numeric',default:'0',unit:'',category:'热点'}};
         const metadata={hz:{range:['1','500'],flags:[]},'hotkeys-top-k':{range:['0','1000'],flags:[]}};
@@ -2443,6 +2465,8 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                 nodes:state.proxies.map((p,i)=>({token:p.token,address:p.proxy_addr,version:'demo',artifact:'e'.repeat(64),
                     clients:32+i,in_flight:i,status:'ready'}))})],
             ['PUT','/api/topom/tasks/{xauth}',(p,body)=>mockTasks(state,body)],
+            ['GET','/api/topom/parameters/functions/{xauth}',()=>mockFunctionLibraries(state)],
+            ['PUT','/api/topom/parameters/functions/{xauth}',(p,q)=>mockFunctionLibraries(state,q)],
             ['GET','/api/topom/parameters/valkey/{xauth}',()=>mockValkeyParameters(state)],
             ['PUT','/api/topom/parameters/valkey/{xauth}',(p,body)=>mockValkeyParameters(state,body)],
             ['GET','/api/topom/parameters/{xauth}',()=>mockParameters(state)],
