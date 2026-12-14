@@ -48,6 +48,8 @@ func (v commandCatalog) visible(name string) bool {
 		switch sub {
 		case "INFO", "LIST":
 			return true
+		case "TRACKING", "TRACKINGINFO", "CACHING", "GETREDIR":
+			return v.config.ClientTrackingEnabled && v.config.RESP3Enabled
 		case "UNBLOCK":
 			return v.config.ClientExtensionsEnabled && v.config.ClientUnblockEnabled && (v.config.BlockingCommandsEnabled || v.config.writeBarriers())
 		case "KILL":

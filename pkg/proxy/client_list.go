@@ -214,6 +214,12 @@ func (s *Session) clientListEntry(now time.Time) clientListEntry {
 		entry.Flags = "P"
 		entry.Counts = *counts
 	}
+	switch s.trackingFlags.Load() {
+	case trackingOn:
+		entry.Flags = "t"
+	case trackingBcast:
+		entry.Flags = "tB"
+	}
 	blocked := s.blocked.Load()
 	if entry.MultiCount > 0 || blocked {
 		if entry.Flags == "N" {
@@ -339,6 +345,9 @@ func appendClientListEntry(b []byte, e clientListEntry) []byte {
 	b = append(b, " user="...)
 	b = append(b, e.User...)
 	if e.RESP3 {
+		if strings.Contains(e.Flags, "t") {
+			return append(b, " redir=0 resp=3\n"...)
+		}
 		return append(b, " redir=-1 resp=3\n"...)
 	}
 	return append(b, " redir=-1 resp=2\n"...)

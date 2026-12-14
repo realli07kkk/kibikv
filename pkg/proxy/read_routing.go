@@ -204,6 +204,12 @@ func (r *Request) requiresReplica() bool {
 
 func (d *forwardHelper) resolve(s *Slot, st *slotState, r *Request, seed uint) (*BackendConn, readDecision) {
 	rule := r.readRule
+	if r.tracking != nil {
+		if r.requiresReplica() {
+			return nil, readDecision{rule: rule}
+		}
+		return d.pickBackend(s, st, r.Database, seed, r.ACLIdentity, true), readDecision{rule: rule}
+	}
 	if rule == nil {
 		return d.pickBackend(s, st, r.Database, seed, r.ACLIdentity, r.IsMasterOnly()), readDecision{}
 	}

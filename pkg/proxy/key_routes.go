@@ -200,7 +200,7 @@ func (s *Session) handleChecked(r *Request, d *Router, spec checkedCommand) erro
 		return nil
 	}
 	if !keys.policyKeys().sameTag() {
-		if !d.config.crossSlotAllowed(r.OpStr) {
+		if r.tracking != nil || !d.config.crossSlotAllowed(r.OpStr) {
 			r.Resp = redis.NewErrorf("CROSSSLOT keys in request don't share the same hash tag")
 			return nil
 		}

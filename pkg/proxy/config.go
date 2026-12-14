@@ -75,6 +75,9 @@ function_call_enabled = false
 
 # 启用 HELLO 2/3 协商，默认入站和共享连接继续使用 RESP2。
 resp3_enabled = false
+# 每个跟踪会话在各主库维持 RESP3 独享连接。BCAST 会广播键名，需显式允许。
+client_tracking_enabled = false
+client_tracking_bcast_enabled = false
 
 # 在同一迁移单元、身份和 DB 内启用原生 WATCH / MULTI 事务。
 transactions_enabled = false
@@ -472,7 +475,9 @@ type Config struct {
 
 	TransactionsEnabled bool `toml:"transactions_enabled" json:"transactions_enabled"`
 
-	RESP3Enabled bool `toml:"resp3_enabled" json:"resp3_enabled"`
+	RESP3Enabled               bool `toml:"resp3_enabled" json:"resp3_enabled"`
+	ClientTrackingEnabled      bool `toml:"client_tracking_enabled" json:"client_tracking_enabled"`
+	ClientTrackingBcastEnabled bool `toml:"client_tracking_bcast_enabled" json:"client_tracking_bcast_enabled"`
 
 	FunctionCallEnabled bool `toml:"function_call_enabled" json:"function_call_enabled"`
 
@@ -685,6 +690,12 @@ func (c *Config) adminTLSFiles() tlsconfig.Files {
 }
 
 func (c *Config) Validate() error {
+	if c.ClientTrackingEnabled && !c.RESP3Enabled {
+		return errors.New("client_tracking_enabled requires resp3_enabled")
+	}
+	if c.ClientTrackingBcastEnabled && !c.ClientTrackingEnabled {
+		return errors.New("client_tracking_bcast_enabled requires client_tracking_enabled")
+	}
 	if c.ClientUnblockEnabled && (!c.ClientExtensionsEnabled || !c.BlockingCommandsEnabled && !c.writeBarriers()) {
 		return errors.New("client_unblock_enabled requires client extensions and blocking or wait commands")
 	}

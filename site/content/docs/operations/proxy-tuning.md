@@ -40,3 +40,13 @@ linkTitle: 连接配额与 Pipeline
 2. 用**同一个连接**写入和确认。例如先发 `SET order:{17} paid`，成功后发 `WAIT 1 2000`，返回 1 或更大代表涉及的每个主库至少有一个副本确认。也可发 `WAITAOF 1 1 2000`，核对两项均至少为 1。多个主库的确认数分别取最小值。超时单位为毫秒，0 表示无限等待。建议显式设置业务超时。
 3. 在 EXEC 之后等待，不能在事务内部排队等待。不要在中间切换 DB、协议或身份，不要归还连接池。没有已保留的写入、拓扑改变或连接失效时无法确认，先核对实际数据。BUSY 时检查配额，等待超时或返回错误都不代表原写入已撤销。不要直接重放。需要结束无限等待时可[解除阻塞](../../monitoring/sessions/#解除等待或重置会话)。
 4. 回退时先停止应用使用这两个命令，然后关闭两个开关并滚动重启。普通共享写入恢复后再核对池占用。
+
+## 启用客户端缓存失效
+
+仅对能处理 RESP3 Push 并在掉线时主动清缓存的 SDK 开启。先用独立 Proxy 灰度，在配置中同时打开 `resp3_enabled = true` 和 `client_tracking_enabled = true`。每个跟踪会话会在**每个持槽主库**占用一条 `tracking` 独享连接。预留连接数、内存和限额，使用写确认还需另计写连接。只读副本策略与跟踪读取冲突。
+
+1. 业务账号需要 HELLO、相应 CLIENT 子命令和实际读取权限。确保所有槽就绪。在同一连接依次发送 `HELLO 3`、`CLIENT TRACKING ON OPTIN`、`CLIENT CACHING YES`、`GET order:{17}`。最后两条要连续发送。可用 `CLIENT TRACKINGINFO` 查看模式。
+2. 从第二条连接修改测试键。第一条连接应收到 `invalidate` 推送。遇到键数组时删除对应本地条目，收到 null 时清空全部。推送丢失、连接中断或槽变动时清空缓存并重新握手。BUSY 时先核对所有主库的独享额度。观察命中率、延迟和断线次数后再扩大范围。
+3. 按需改用 `ON` 自动登记，或 `ON OPTOUT` 配合 `CLIENT CACHING NO` 跳过下一条。NOLOOP 会跳过自身写入的通知，应用要同步处理本地缓存，启用 WAIT 或 WAITAOF 后不能选它。使用事务、订阅、阻塞读取、切库或换账号前要先关闭跟踪。推送只发往当前连接，不能用 REDIRECT。
+4. 仅共享身份、允许看到其他键名的受信场景，才考虑开启 `client_tracking_bcast_enabled` 并使用 `ON BCAST PREFIX order:`。省略 PREFIX 会收到全部键名，可能涉及其他 DB。KibiKV ACL 会话禁止 BCAST。
+5. 停用时先发 `CLIENT TRACKING OFF`，清空应用缓存，确认 GETREDIR 为 -1，再关闭两个 tracking 开关并滚动重启。

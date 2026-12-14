@@ -317,6 +317,10 @@ func (bc *BackendConn) PushBack(r *Request) {
 		r.writes.forward(bc, r)
 		return
 	}
+	if r.tracking != nil {
+		r.tracking.forward(bc, r)
+		return
+	}
 	if r.resp3 && !bc.resp3 {
 		if child := bc.protocol3(); child != nil {
 			child.PushBack(r)

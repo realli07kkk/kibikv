@@ -38,6 +38,7 @@ func (s *Session) resetConnection(r *Request, d *Router) error {
 		s.Conn.ReaderTimeout = p.timeout
 		s.feed.discardPending()
 	}
+	s.stopTracking()
 	s.endTransaction()
 	s.writes = nil
 	s.releaseDedicated()

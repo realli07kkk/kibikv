@@ -693,7 +693,7 @@ func (rt *reactor) addClient(nc net.Conn) {
 	sess.replyDecoder = redis.NewFrameDecoder(8192)
 	incrSessions()
 	c := newReactorClient(rt, sess, rc)
-	if rt.config.PubSubEnabled {
+	if rt.config.PubSubEnabled || rt.config.ClientTrackingEnabled {
 		sess.feed = rt.reactorFeed(c)
 	}
 	sess.reactorClose = func() { rt.postCall(func() { rt.closeClient(c, errSessionClosed) }) }

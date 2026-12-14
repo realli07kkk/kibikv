@@ -25,11 +25,13 @@ KibiKV Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查�
 
 再打开 `client_kill_enabled` 才允许 `CLIENT KILL ID <id>`、`CLIENT KILL ADDR <ip:port>` 或旧式 `CLIENT KILL <ip:port>`，仅匹配本 Proxy 的其他连接。前两种返回请求终止数，旧式返回 OK 或 No such client。调用者需要有相应 ACL 权限，未部署 ACL 时需特别注意普通账号也可调用。与管理面开关独立，详见 [在线诊断](online_diagnostics_zh.md)。
 
-批量断连还需显式打开 `client_kill_filter_enabled`，升级后默认仍只允许单 ID 或单地址。LIST 和 KILL 共享[过滤器](../pkg/proxy/client_filter.go)，只读同一个 Proxy 实例。IP 精确匹配，ID 支持多个，LIST 保留正向 ID 的顺序和重复项。代理无原生集群 CAPA r，不能从连接上推断内核优先级 H。FLAGS 反映本地普通、订阅、事务、阻塞状态。KILL 即便传 SKIPME no 也跳过当前连接，禁止只指定 SKIPME。先 LIST 验证范围，负向筛选可能匹配几乎全部会话。
+批量断连还需显式打开 `client_kill_filter_enabled`，升级后默认仍只允许单 ID 或单地址。LIST 和 KILL 共享[过滤器](../pkg/proxy/client_filter.go)，只读同一个 Proxy 实例。IP 精确匹配，ID 支持多个，LIST 保留正向 ID 的顺序和重复项。代理无原生集群 CAPA r，不能从连接上推断内核优先级 H。FLAGS 反映本地普通、订阅、事务、阻塞及跟踪状态。KILL 即便传 SKIPME no 也跳过当前连接，禁止只指定 SKIPME。先 LIST 验证范围，负向筛选可能匹配几乎全部会话。
 
-另行启用 `client_unblock_enabled` 和 `blocking_commands_enabled` 后支持 `CLIENT UNBLOCK <本机 ID> [TIMEOUT|ERROR]`。`RESET` 单独使用 `session_reset_enabled`。语义与权限见[会话重置和解除阻塞](proxy_stateful_zh.md#会话重置和解除阻塞)。
+另行启用 `client_unblock_enabled`，同时打开阻塞命令或至少一种写确认后支持 `CLIENT UNBLOCK <本机 ID> [TIMEOUT|ERROR]`。`RESET` 单独使用 `session_reset_enabled`。语义与权限见[会话重置和解除阻塞](proxy_stateful_zh.md#会话重置和解除阻塞)。
 
-其他 `CLIENT` 子命令（例如 `CLIENT TRACKING`）返回 `ERR unsupported CLIENT subcommand '<subcommand>'`，不进入后端路由。
+启用 `client_tracking_enabled` 和 RESP3 后可使用 [CLIENT TRACKING、CACHING、TRACKINGINFO 与 GETREDIR](proxy_stateful_zh.md#客户端缓存失效)。
+
+其他 `CLIENT` 子命令返回 `ERR unsupported CLIENT subcommand '<subcommand>'`，不进入后端路由。
 
 字段子集（`formatClientList` 固定输出，空格分隔、行尾 `\n`）：
 
@@ -40,7 +42,7 @@ KibiKV Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查�
 | `name` | 当前客户端设置的名称 | 初始为空 |
 | `lib-name` / `lib-ver` | 客户端上报信息 | 仅设置后输出，不可作为可信身份 |
 | `age` / `idle` | session 创建时间、最近一次命令时间 | 单位为秒 |
-| `flags` | 普通会话 `N`，有活动订阅时 `P` | 不标记后端主从角色 |
+| `flags` | 普通会话 `N`，订阅 `P`，事务 `x`，阻塞 `b`，跟踪 `t`，广播另加 `B` | 不标记后端主从角色 |
 | `db` | session 当前 db | 受 ACL DB 绑定影响 |
 | `cmd` | 最近一次命令名 | 尚未执行过命令时为 `NULL` |
 | `user` | ACL 用户名；无 ACL 身份且已授权时为 `default` | 尚未通过认证的 session 输出空字符串 |
@@ -48,7 +50,8 @@ KibiKV Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查�
 | `resp` | 当前会话的 2 或 3 | 默认 RESP2，按需启用 [HELLO 协商](proxy_stateful_zh.md#resp3-协商) |
 | `sub` `psub` `ssub` | 普通、模式和分片频道订阅数 | 同一模式在多个主库注册仅计一次 |
 | `multi` | [事务](proxy_stateful_zh.md#同一迁移单元内的事务)已排队命令数 | 未进入 MULTI 时为 -1 |
-| `qbuf` `qbuf-free` `obl` `oll` `omem` `redir` | 固定占位值 `0` 或 `-1` | 没有真实状态来源 |
+| `qbuf` `qbuf-free` `obl` `oll` `omem` | 固定占位值 `0` | 没有真实状态来源 |
+| `redir` | 跟踪中为 `0`，其他为 `-1` | 仅同连接推送 |
 
 不输出 `tot-net-in` / `tot-net-out`、`io-thread` 等 Redis 8.x 字段：proxy 没有对应真实数据，宁缺不伪造。
 

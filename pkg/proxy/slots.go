@@ -205,7 +205,7 @@ func (s *Slot) forward(r *Request, hkey []byte) error {
 	if st == nil {
 		return errSlotLocked
 	}
-	if st.migrateBC != nil && r.writes != nil && !r.IsReadOnly() {
+	if st.migrateBC != nil && (r.tracking != nil || r.writes != nil && !r.IsReadOnly()) {
 		stripe.inflight.Add(-1)
 		return errSlotLocked
 	}

@@ -126,6 +126,10 @@ and accepts an exact ID or address. An additional `client_kill_filter_enabled`
 permits combined LIST filters for KILL, always excluding the calling connection.
 UNBLOCK requires client extensions, `client_unblock_enabled` and either blocking commands or a write barrier.
 It only targets a blocked dedicated connection on this Proxy.
+With `resp3_enabled` and `client_tracking_enabled`, TRACKING ON/OFF, TRACKINGINFO,
+CACHING YES/NO and GETREDIR support same-session RESP3 invalidations. REDIRECT
+is unavailable. BCAST requires `client_tracking_bcast_enabled` and a shared
+identity. NOLOOP requires both write barriers to be disabled.
 Other subcommands remain disallowed.
 
 `CLUSTER NODES` is supported only when `cluster_nodes_compat` is set to `self`

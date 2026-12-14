@@ -17,7 +17,7 @@ type pushFrame struct {
 	resume      bool
 }
 
-// 仅显式开启订阅的会话使用。不同主库的读协程与原有 reader 共同串行化入队，
+// 仅显式开启订阅或客户端跟踪时使用。不同主库的读协程与原有 reader 共同串行化入队，
 // 仍由原来的唯一 writer（或 Reactor 事件循环）持有前端套接字。
 type pushFeed struct {
 	mu             sync.Mutex
@@ -51,7 +51,7 @@ func (f *pushFeed) done() bool {
 	return f.closed
 }
 
-// 订阅时先收齐多台主库的确认，再允许异步消息越过最后一个确认帧。
+// 订阅确认或跟踪读取回复进入发送队列前，暂存期间收到的推送。
 func (f *pushFeed) pause() {
 	f.mu.Lock()
 	f.paused = true

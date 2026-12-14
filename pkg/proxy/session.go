@@ -38,6 +38,8 @@ const sessionWriteBatchSize = 128
 // fields would race with loopReader.
 type Session struct {
 	writes          *sessionWrites
+	tracking        *trackingState // 只由有序读循环使用
+	trackingFlags   atomic.Uint32
 	lastWriteMS     atomic.Int64
 	params          *runtimeParameters
 	peerIP          netip.Addr
@@ -270,7 +272,7 @@ func (s *Session) Start(d *Router) {
 
 		d.sessions.admissions.accepted(s.Conn.RemoteAddr(), s.CreateUnix)
 		tasks := NewRequestChanBuffer(1024)
-		if s.config.PubSubEnabled {
+		if s.config.PubSubEnabled || s.config.ClientTrackingEnabled {
 			s.feed = &pushFeed{tasks: tasks}
 		}
 
@@ -547,7 +549,7 @@ func (s *Session) loopWriter(tasks *RequestChan, d *Router) (err error) {
 				s.feed.sent(len(r.push.data))
 			} else {
 				e = s.writeResponse(r, d, p, tasks, i == n-1, breakOnFailure)
-				if e == nil && r.push != nil && r.push.resume {
+				if e == nil && (r.resumeFeed || r.push != nil && r.push.resume) {
 					s.feed.resume()
 				}
 				s.flow.finished.Add(1)
@@ -790,10 +792,17 @@ func requestErrorResponse(err error) *redis.Resp {
 	return redis.NewErrorf("ERR handle request, %s", err)
 }
 
+func (s *Session) rejectMalformed() {
+	s.rejectTransaction("")
+	if s.tracking != nil {
+		s.tracking.next = ""
+	}
+}
+
 func (s *Session) handleRequest(r *Request, d *Router) error {
 	opstr, flag, err := getOpInfo(r.Multi)
 	if err != nil {
-		s.rejectTransaction("")
+		s.rejectMalformed()
 		return err
 	}
 	return s.handleRequestOp(r, d, opstr, flag)
@@ -811,6 +820,15 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 	// session is accounted on the same per-slot in-flight counter.
 	r.SessionID = s.Id
 	s.setLastOpStr(opstr)
+
+	if t := s.tracking; t != nil {
+		// CACHING 只作用于下一条前端请求，拒绝或本地作答也会消耗它。
+		r.cacheNext, t.next = t.next, ""
+		if transactionControl(opstr) || subscriptionControl(opstr) || mayWait(opstr, r.Multi) || opstr == "AUTH" || opstr == "SELECT" || opstr == "HELLO" {
+			r.Resp = redis.NewErrorf("ERR disable CLIENT TRACKING before changing session or blocking")
+			return nil
+		}
+	}
 
 	if s.subscriptions != nil && r.resp3 && (transactionControl(opstr) || opstr == "HELLO" || opstr == "AUTH" || opstr == "SELECT") {
 		r.Resp = redis.NewErrorf("ERR cannot change connection state while subscribed")
@@ -883,6 +901,9 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 		s.rejectTransaction(opstr)
 		return nil
 	}
+	if s.tracking != nil && !s.prepareTracked(r) {
+		return nil
+	}
 	if d.config.writeBarriers() {
 		if opstr == "WAIT" || opstr == "WAITAOF" {
 			if s.tx != nil {
@@ -919,7 +940,7 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 	d.beginCacheWrite(r)
 	d.startTraffic(r)
 	err := s.handleRequestRoute(r, d)
-	if err == nil && r.mirrorRouted && (r.writes == nil || !r.writes.rejected) {
+	if err == nil && r.mirrorRouted && (r.writes == nil || !r.writes.rejected) && (r.tracking == nil || !r.tracking.rejected) {
 		// The command passed every local check and was really handed to a
 		// backend. Locally answered commands (SELECT, SLOTSMAPPING, hot key
 		// cache hits, arity errors, ...) never set mirrorRouted and therefore
@@ -984,6 +1005,9 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 		if err := d.aclDryRunLocal(r); err != nil || r.Resp != nil {
 			return err
 		}
+		if d.config.ClientTrackingEnabled && s.trackingCommand(d, r) {
+			return nil
+		}
 		if d.config.ClientUnblockEnabled && d.config.ClientExtensionsEnabled && len(r.Multi) > 1 && streamTokenEqual(r.Multi[1].Value, "UNBLOCK") {
 			r.Resp = d.unblockClient(r)
 			return nil
@@ -1011,7 +1035,7 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 		if r.rawRequest {
 			return s.dispatchRaw(r, d)
 		}
-		if s.pendingCacheWrite.Load() != nil {
+		if r.tracking != nil || s.pendingCacheWrite.Load() != nil {
 			return d.dispatch(r)
 		}
 		return d.handleRequestGet(r)
@@ -1022,7 +1046,7 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 	case "RENAME", "RENAMENX", "MSETNX", "MSETEX", "SLOTSRESTORE", "BITOP", "RESTORE":
 		return d.guardedWrite(r)
 	case "MGET":
-		if s.pendingCacheWrite.Load() != nil {
+		if r.tracking != nil || s.pendingCacheWrite.Load() != nil {
 			return s.handleRequestMGet(r, d)
 		}
 		return s.handleRequestMGetWithHotKeyCache(r, d)

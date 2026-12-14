@@ -24,6 +24,8 @@ printf 'GET\nSINTER\nKEYS\n' | python3 scripts/validation/proxy/check_commands.p
 
 ## 在线查证
 
+客户端需要 `CLIENT TRACKING` 或 `CLIENT CACHING` 时，先检查[失效推送与连接预算](../../operations/proxy-tuning/#启用客户端缓存失效)。
+
 应用需要确认写入复制或落盘时，先看 [WAIT、WAITAOF 的会话和配额要求](../../operations/proxy-tuning/#确认复制和落盘)。
 
 连接池如需归还前清理连接或解除等待，先确认 [RESET 和 CLIENT UNBLOCK](../../monitoring/sessions/#解除等待或重置会话) 已分别开启。

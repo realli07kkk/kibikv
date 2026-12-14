@@ -43,6 +43,7 @@
 | Sentinel、HA 巡检、手动提升与旧主处置 | 仅概述 | [HA](../cmd/ha/main.go) · [拓扑](architecture_zh.md) | [主副本切换](../site/content/docs/operations/ha.md) |
 | 全局 SCAN、DBSIZE、INFO 和内存查询 | 仅概述 | [协议扩展](proxy_protocol_extensions_zh.md) | [逻辑库巡查](../site/content/docs/operations/inspection.md) |
 | 自动 Rebalance、计划扩缩容 | 仅概述 | [Slots](../cmd/fe/assets/slots.js) | [扩容与缩容](../site/content/docs/operations/scale.md) |
+| 客户端跟踪、失效与连接预算 | 后续新增 | [跟踪协议](proxy_stateful_zh.md#客户端缓存失效) | [使用客户端缓存](../site/content/docs/operations/proxy-tuning.md#启用客户端缓存失效) |
 | WAIT 和 WAITAOF 确认与连接配额 | 后续新增 | [复制和落盘确认](proxy_stateful_zh.md#复制和落盘确认) | [使用确认命令](../site/content/docs/operations/proxy-tuning.md#确认复制和落盘) |
 | RESET 与 CLIENT UNBLOCK | 后续新增 | [会话](proxy_stateful_zh.md#会话重置和解除阻塞) | [解除等待](../site/content/docs/monitoring/sessions.md#解除等待或重置会话) |
 | 槽归属巡检、节点索引检查、异步批次状态与控制 | 后续新增 | [引擎巡检](online_diagnostics_zh.md#槽归属巡检与异步批次) | [槽归属与异步批次](../site/content/docs/operations/slots.md#检查槽归属与异步批次) |

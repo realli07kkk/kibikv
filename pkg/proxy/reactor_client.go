@@ -163,7 +163,7 @@ func (rt *reactor) dispatchCommand(c *reactorClient, sess *Session, d *Router, c
 	}
 	opstr, flag, err := getOpInfo(multi)
 	if err != nil {
-		sess.rejectTransaction("")
+		sess.rejectMalformed()
 		idx := c.reserveSlot(r)
 		rt.finishLocalError(c, r, idx, err)
 		return
@@ -395,7 +395,7 @@ func (rt *reactor) flushReady(c *reactorClient) {
 		*s = pendingSlot{}
 		c.head++
 		c.count--
-		if r != nil && r.push != nil && r.push.resume {
+		if r != nil && (r.resumeFeed || r.push != nil && r.push.resume) {
 			c.session.feed.resume()
 		}
 		c.session.flow.finished.Add(1)

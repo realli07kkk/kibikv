@@ -172,7 +172,7 @@ func (d *Router) openDedicated(r *Request, addr string, slot int, version uint64
 		l.stop("failed")
 		return nil, redis.NewErrorf("ERR dedicated connection initialization failed")
 	}
-	if r.resp3 && (purpose == dedicatedTransaction || purpose == dedicatedBlocking || purpose == dedicatedWriter || purpose == dedicatedFunctions) {
+	if r.resp3 && (purpose == dedicatedTransaction || purpose == dedicatedBlocking || purpose == dedicatedWriter || purpose == dedicatedTracking || purpose == dedicatedFunctions) {
 		if err := negotiateRESP3(w.enc, w.dec); err != nil {
 			l.stop("failed")
 			return nil, redis.NewErrorf("ERR dedicated RESP3 negotiation failed")
@@ -216,7 +216,7 @@ func (l *dedicatedConn) touch() {
 	p.mu.Unlock()
 }
 
-// 只有正在等候阻塞命令的连接可暂停空闲计时。操作本身受独立截止时间和撤销约束。
+// 等待阻塞命令或持续接收推送时暂停空闲计时。操作本身受独立截止时间和撤销约束。
 func (l *dedicatedConn) setWaiting(on bool) {
 	p := l.pool
 	p.mu.Lock()

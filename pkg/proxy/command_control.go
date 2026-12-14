@@ -32,7 +32,7 @@ type commandPolicy struct{ rules []*commandRule }
 
 // 只有下列命令会解析子命令。不要将普通键或值当作命令名。
 var controlledSubs = map[string][]string{
-	"CLIENT":   {"KILL", "UNBLOCK", "LIST", "ID", "INFO", "GETNAME", "SETNAME", "SETINFO"},
+	"CLIENT":   {"KILL", "UNBLOCK", "TRACKING", "TRACKINGINFO", "CACHING", "GETREDIR", "LIST", "ID", "INFO", "GETNAME", "SETNAME", "SETINFO"},
 	"ACL":      {"WHOAMI"},
 	"CLUSTER":  {"NODES", "SLOTS", "INFO", "KEYSLOT", "SHARDS"},
 	"SENTINEL": {"GET-MASTER-ADDR-BY-NAME", "GET-PRIMARY-ADDR-BY-NAME"},
