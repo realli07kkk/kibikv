@@ -21,3 +21,13 @@ description: 将 Redis 单机、Redis Cluster 或另一个 KibiKV 集群的数�
 
 > [!WARNING]
 > 全量默认按 `rewrite` 覆盖同名键。不要在共享目标上启用 `empty_db_before_sync`，它会对所有目标分片执行 `FLUSHALL`，连过滤范围以外的数据也会删除。
+
+## 外部端点 TLS
+
+手填单机、Redis Cluster 或 KibiKV 分片时，可单独指定外部服务器的信任库。当前产品自动使用 [Dashboard 后端身份](kibikv/#后端-tls)。
+
+1. 同步升级 Dashboard 和 `kibikv-shake`。在 Dashboard 配置 `data_migration_external_tls_ca_file = "/etc/kibikv/tls/external-ca.pem"`，也可选择 `"system"` 使用系统信任库。确保两个进程都能读取。新建任务前重启 Dashboard。
+2. 在源端或目标端填写实际 TLS 端口，勾选该端的 TLS。各手填端点共用上述信任库，不发送产品的客户端证书。若外部服务要求双向认证，这条路径无法连接。
+3. 点击「只读预检」。证书必须覆盖每个实际拨号地址，包括发现的 IP 和副本。握手失败时核对 CA、有效期和地址。遇到未验证证书的警告时，先检查信任库和进程版本，再创建任务。
+
+留空沿用旧行为，手填 TLS 端点首次连接不校验服务端证书。未勾选 TLS 的手填端点仍走明文。旧任务保留原配置，变更后请重新创建任务。

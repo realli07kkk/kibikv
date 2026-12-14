@@ -71,6 +71,7 @@
 | 归档、保留、S3、读回校验、恢复演练 | 缺指引 | [备份](backup_zh.md) | [备份归档](../site/content/docs/operations/backup.md) · [S3 校验](../site/content/docs/operations/s3.md) |
 | AOF 时间点恢复、维护锁和失败处置 | 缺指引 | [PITR](pitr_flashback_zh.md) | [数据闪回](../site/content/docs/operations/pitr.md) |
 | etcd 预检、持久锁、拓扑导入导出 | 仅概述 | [协调器](etcd_3_7_implementation_record_zh.md) · [恢复手顺](tutorial_zh.md) | [元数据与锁](../site/content/docs/operations/metadata.md) |
+| 数据迁移外部端点的证书校验 | 后续新增 | [迁移配置](data_migration_zh.md) | [外部端点 TLS](../site/content/docs/migration/_index.md#外部端点-tls) |
 | 数据迁移模式、预检、逐键核对、停写切换 | 已有步骤 | [迁移](data_migration_zh.md) | [迁移流程](../site/content/docs/migration/_index.md) · [接口](../site/content/docs/migration/api.md) |
 | 迁移过滤、目标限速、断流恢复 | 仅概述 | [迁移调优](data_migration_zh.md) | [迁移高级选项](../site/content/docs/migration/tuning.md) |
 | Valkey 内核延迟、复制压缩与持久化指标 | 后续新增 | [内核诊断](online_diagnostics_zh.md#valkey-内核诊断) | [节点指标](../site/content/docs/monitoring/latency.md#查询-valkey-内核) |

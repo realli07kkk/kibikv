@@ -1845,3 +1845,39 @@ test('协调快照明确暂停影响并显示各主库核对回执',async({page}
   await expect(receipts.locator('tbody tr')).toHaveCount(3);
   await expect(receipts).toContainText('2980 ms');
 });
+
+test('外部迁移证书设置随手填端点发送，切回当前产品清除凭据', async ({ page }) => {
+  const requests = [];
+  const groups = [{group_id: 1, master: 'backend.test:6380', slots: [{start: 0, end: 1023}]}];
+  await page.route('**/api/topom/data-migration/jobs/**', r => r.fulfill({json: []}));
+  await page.route('**/api/topom/data-migration/topology/codis/**', r => r.fulfill({json: {groups, online: true, complete: true}}));
+  await page.route('**/api/topom/data-migration/preflight/**', r => {
+    requests.push(r.request().postDataJSON());
+    return r.fulfill({json: {state: 'passed', source: {nodes: 1}, target: {nodes: 1}}});
+  });
+  await page.goto(real + 'migration');
+  await page.locator('page-header button').first().click();
+  await page.locator('#migration-name').fill('external');
+  await page.locator('#migration-source-address').fill('source.test:6379');
+  await page.locator('#migration-source-tls').check();
+  await page.locator('#migration-target-scope-manual').check();
+  await page.locator('#migration-target-shards').fill('other.test:6380 0-1023');
+  await page.locator('#migration-target-username').fill('worker');
+  await page.locator('#migration-target-password').fill('mock-only');
+  await page.locator('#migration-target-tls').check();
+  const check = page.locator('migration-preflight');
+  await check.getByText('只读预检').click();
+  await expect(check).toContainText('预检通过');
+  expect(requests[0].target).toMatchObject({tls: true, codis_scope: 'manual', username: 'worker', password: 'mock-only'});
+  expect(requests[0].source.tls).toBe(true);
+  await expect(check).not.toContainText('mock-only');
+  await page.locator('#migration-target-scope-current').check();
+  await expect(page.locator('#migration-target-tls')).toHaveCount(0);
+  await check.getByText('只读预检').click();
+  await expect(check).toContainText('预检通过');
+  expect(requests[1].target).toEqual({kind:'codis', codis_scope:'current', expected_groups:groups});
+  await page.locator('#migration-target-scope-manual').check();
+  await expect(page.locator('#migration-target-username')).toHaveValue('');
+  await expect(page.locator('#migration-target-password')).toHaveValue('');
+  await expect(page.locator('#migration-target-tls')).not.toBeChecked();
+});

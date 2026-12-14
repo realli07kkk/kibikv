@@ -159,6 +159,7 @@ data_migration_workspace = "/tmp/codis-data-migration"
 data_migration_shake_bin = "bin/kibikv-shake"
 data_migration_max_concurrent_jobs = 2
 data_migration_max_jobs_retained = 50
+data_migration_external_tls_ca_file = ""
 ```
 
 | 配置项 | 默认值 | 含义 |
@@ -167,6 +168,7 @@ data_migration_max_jobs_retained = 50
 | `data_migration_workspace` | `/tmp/codis-data-migration` | 任务根目录，按 `products/p-<hex>/` 隔离。空值回退为 `$TMPDIR/codis-data-migration`，启动时转成绝对路径 |
 | `data_migration_shake_bin` | `bin/kibikv-shake` | 设置 Dashboard 主机上的 worker 路径。旧配置中的 `bin/codis-shake` 仍可使用。仅当标准文件名不存在时尝试同目录的另一名称，随后解析成绝对路径。创建任务时检查执行权限 |
 | `data_migration_max_concurrent_jobs` | `2` | 非终态任务上限，超出时 create 返回 `too many running data migration jobs (limit N)`；`<= 0` 按 1 处理 |
+| `data_migration_external_tls_ca_file` | 空 | 手填端点勾选 TLS 后使用的 PEM 信任库路径或 `system`。启动时检查文件，新建任务按实际地址验证证书。留空沿用旧式布尔 TLS |
 | `data_migration_max_jobs_retained` | `50` | 终态任务保留条数上限；任务结束时若超限，按结束时间从旧到新删除多余任务并移除其任务目录；`<= 0` 按 50 处理 |
 
 部署要求：
@@ -271,7 +273,7 @@ Dashboard 在创建前做以下请求校验，失败时不创建任务。涉及�
 }
 ```
 
-- 列表与详情返回源/目标摘要（`kind`、`address`、`username`、`has_password`、`tls`、`shards`），不回显明文密码。
+- 列表与详情返回源/目标摘要（`kind`、`address`、`username`、`has_password`、`tls`、`tls_verify`、`shards`），不回显明文密码。
 - `remove` 只接受终态任务，运行中的任务需先停止。它先从内存移除任务，再尝试更新 `jobs.json` 和删除目录。落盘或目录清理失败时可在 dashboard 日志中排查，接口仍可能返回 `"OK"`。
 
 ## 任务状态、终态与阶段
@@ -346,7 +348,7 @@ pending → starting → running → succeeded | failed | stopped
 | 字段 | 说明 |
 | --- | --- |
 | `id` / `name` / `mode` | UUID v7 id、任务名、模式 |
-| `source` / `target` | `EndpointView`：`kind`、`address`、`username`、`has_password`、`tls`、`shards` |
+| `source` / `target` | `EndpointView`：`kind`、`address`、`username`、`has_password`、`tls`、`tls_verify`、`shards` |
 | `filter`、`restore_behavior`、`empty_db_before_sync`、`target_redis_max_qps`、`pipeline_count_limit` | 创建时的有效值（默认值已填充） |
 | `state` / `phase` / `stats` / `error` | 运行状态 |
 | `reader` / `writer` | RedisShake 状态文档里的原始 `reader` / `writer` JSON，原样透传（standalone 源是对象，`static` / `cluster` 源是数组） |
@@ -385,7 +387,7 @@ pending → starting → running → succeeded | failed | stopped
 
 - 入口：kibikv-fe 左侧 `数据集成 / 数据迁移`。页面是 `data-migration.js` 里的 `migrationPage` 组件；`shell.js` 注册菜单与 `migration` 页面切换，`dashboard-fe.js` 打开 `migration` 页面开关，`index.html` 引入脚本，`mock-api.js` 提供 Mock 路由与任务状态。
 - 任务列表按新 → 旧展示；非终态任务轮询刷新，非终态可停止、终态可删除；详情展示 `phase`、统计（`read_count` / `write_count` / `read_ops` / `write_ops` / `rdb_received_bytes` / `rdb_total_bytes` / `aof_lag_bytes` / `consistent_shards` / `shards` / `consistent`）、`console_tail` 和增量日志（每页 64KB）。
-- 创建表单按 kind 切换字段：standalone / cluster 填写地址、用户名、密码、TLS、`prefer_replica`；KibiKV 选择 `current` 自动拓扑或 `manual` 手动分片。
+- 创建表单按 kind 切换字段：standalone / cluster 填写地址、用户名、密码、TLS、`prefer_replica`；KibiKV 选择 `current` 自动拓扑或 `manual` 手动分片。手动分片可设置共用的用户名、密码和 TLS。切回 `current` 清空手填身份与 TLS 选项。
 - 表单默认值：源端 `standalone`、目标端 `codis`、`mode = sync`、`codis_scope = current`、`block_command = FLUSHALL,FLUSHDB`、`restore_behavior = rewrite`、`target_redis_max_qps = 300000`、`pipeline_count_limit = 1024`、`empty_db_before_sync = false`。
 - 勾选 `empty_db_before_sync` 后表单内出现红色告警，创建确认框也会列出该参数。
 - 选择 KibiKV 端时可调用拓扑预览接口，展示未分配 slot、进行中的 slot action 和是否可用。
@@ -401,7 +403,7 @@ pending → starting → running → succeeded | failed | stopped
 
 从任务详情点击「开始只读校验」。可用请求 `{"action":"start","keys_per_second":500,"ttl_tolerance_ms":1000}`，停止使用 `{"action":"cancel"}`。管理员或 DBA 可以查看结果和导出 JSON。每个产品同时只能运行一次校验或预检。检验进程独立于迁移写入进程，可以检查历史任务，需要保留原任务目录内有效的 spec。启动前核对端点和过滤范围。升级时同步部署 Dashboard、FE、worker，旧 worker 不支持检查模式。
 
-1. 使用任务的 DB、键前缀白名单与黑名单分别扫描两端。开始校验、连接每个分片和结束复核时，均通过 INFO server 和 INFO replication 确认两端实例身份和主节点角色。无法确认时不会判定一致。保留命令过滤提醒，不能从当前值推断增量命令被过滤的历史。要求两端可执行 INFO、PING、SCAN、DUMP、PEXPIRETIME，按需使用 SELECT 或 CLUSTER NODES。旧端点不识别 PEXPIRETIME 时按 PTTL 与请求往返中点估算绝对过期时间。TLS 继承原有 worker 的证书校验限制。
+1. 使用任务的 DB、键前缀白名单与黑名单分别扫描两端。开始校验、连接每个分片和结束复核时，均通过 INFO server 和 INFO replication 确认两端实例身份和主节点角色。无法确认时不会判定一致。保留命令过滤提醒，不能从当前值推断增量命令被过滤的历史。要求两端可执行 INFO、PING、SCAN、DUMP、PEXPIRETIME，按需使用 SELECT 或 CLUSTER NODES。旧端点不识别 PEXPIRETIME 时按 PTTL 与请求往返中点估算绝对过期时间。TLS 按原任务的私有配置校验，后续配置调整不会把历史任务自动切换到新的信任库路径。
 2. 默认每秒读取 500 个范围内的键，可设置 1–20,000。TTL 容差 0–60,000 毫秒，默认 1,000，永久键与有过期时间的键始终有差异。Hash 字段也按此容差逐一比较绝对过期时间，永久字段与有期限的字段始终有差异。同一个键的多个 TTL 差异只计一次。键与内容摘要写入任务目录内匿名临时索引，两个端点共享 4 GiB 磁盘上限。单个 DUMP 超过 8 MiB 时排空响应并标为未确认。检查有 24 小时上限，超时、权限失败、磁盘预算不足或实例变化时不会得出一致结论。
 3. 核对 DUMP 的 CRC 后解码，按 DB 和原始键归并。String、List、Hash、Set、ZSet、Path Hash 按逻辑内容做 SHA-256 比较。Hash 字段过期信息与内容摘要分开存入同一临时索引，超过 8 MiB 的单键校验元数据标为未确认。无序成员先排序。Stream 结合迁移转码比较对象体，表示不同时标为需复核。单独检查静态分片和 Cluster 的槽归属。没有槽表的手工源只能比对数据。
 4. `equal` 代表这次扫描未检出差异。`different` 包括缺失、多余、类型、内容、过期时间或错分片。`review` 表示无法充分确认，如重复键、检查时过期、无法解码等。报告保留最多 100 个示例及计数，非 UTF-8 键使用 Base64，长键标注截断。任务目录中的 `check.json` 权限为 0600，含键名，不包含值和凭据。再次执行会替换旧结果，重启后中断的校验显示待复核。
@@ -409,7 +411,7 @@ pending → starting → running → succeeded | failed | stopped
 
 ### 增量断流、告警与完成报告
 
-在「高级选项」设置每个源分片的累计重连预算，或在创建请求传入 `source_reconnect_attempts`（独立 worker 的 spec 中位于 `advanced`）。默认 0。两端只能是 standalone 或静态分片主节点。禁用优先读副本。要求源支持 PSYNC2，允许读取两端 INFO server 和 replication。当前集群配置后端 TLS 时，首次和重连均验证相同的信任链与主机名。旧式布尔 TLS 端点的重连验证系统信任链与主机名。
+在「高级选项」设置每个源分片的累计重连预算，或在创建请求传入 `source_reconnect_attempts`（独立 worker 的 spec 中位于 `advanced`）。默认 0。两端只能是 standalone 或静态分片主节点。禁用优先读副本。要求源支持 PSYNC2，允许读取两端 INFO server 和 replication。配置后端 TLS 的当前集群和配置独立 CA 的外部 TLS 端点，首次和重连均验证信任链与主机名。旧式布尔 TLS 端点的重连验证系统信任链与主机名。
 
 - 仅全量已确认且仍在同一 worker 的增量阶段可以重连。保留解析器、当前 DB、目标写入连接和本地文件。源断开后至多等 2 秒排空，要求整个命令或事务已经解析完成，接收位置、解析位置、所有写入车道确认位置一致。无法确认、已开始停写核对或写端异常时终止。不会重新发送可能已执行的写命令。
 - 每次从 250 毫秒开始指数退避，单次握手限时 5 秒。逐台核对全部目标和断流源的 run_id 与主节点角色，复制 ID 必须不变，积压区必须覆盖下一个字节。仅接受 `PSYNC <replid> <applied+1>` 返回的相同 ID 的 CONTINUE，拒绝 FULLRESYNC。手动拓扑的槽表稳定性仍需运维保证。重连不能保证外部客户端未改动目标。
@@ -439,7 +441,8 @@ pending → starting → running → succeeded | failed | stopped
 - 不做 KibiKV slot 迁移/重平衡；不经过 proxy、不写 coordinator：KibiKV 源/目标都直连 kibikv-server，任务记录只在 dashboard 本地 workspace。
 - CROSSSLOT 是 fatal：多 key 命令（`MSET` / `MGET` / `DEL` 多个 key、Lua 脚本的 `KEYS`、`MULTI` 事务）的 key 落在不同分片时 `log.Panicf`，worker 退出 1。不带 hash tag 的 key 会按 key 自身 hash 分散到各分片，因此来自非 KibiKV 源的这类命令很容易触发。
 - 混合范围的 `DEL`、`UNLINK`、`MSET` 仅保留命中 key。其他无法保持原语义的混合命令和部分命中的事务会终止任务。显式屏蔽 FLUSH 会保留目标旧数据。
-- 当前产品配置[后端 TLS](tls_zh.md#后端连接)后，Dashboard 将它的 CA 和客户端证书绝对路径写入仅工作进程读取的 `spec.json`，`tls` 改用 `{ca_file,cert_file,key_file}` 对象。旧工作进程无法解析，须同步升级。只向 current 托管地址传递，无浏览器指定路径的入口。手工端点仍使用旧布尔 `tls`，首次连接沿用上游 `InsecureSkipVerify`，续传单独验证。使用隔离网络，不能将布尔开关当成服务端身份校验。
+- 当前产品配置[后端 TLS](tls_zh.md#后端连接)后，Dashboard 将它的 CA 和客户端证书绝对路径写入仅工作进程读取的 `spec.json`，`tls` 改用 `{ca_file,cert_file,key_file}` 对象。旧工作进程无法解析，须同步升级。产品客户端身份只向 `current` 托管地址传递，无浏览器指定路径的入口。
+- 外部单机、Cluster 和 `manual` 分片需同时设置 `data_migration_external_tls_ca_file` 与端点 `tls=true`。所有外部地址共享这组 CA，不提供客户端证书。新任务的预检、数据传输、逐键校验和续传均核对实际拨号地址，失败即停止。`tls_verify=true` 表示任务已配置校验，握手结果以预检及任务状态为准。未配 CA 的旧式布尔 TLS 首次握手仍沿用上游 `InsecureSkipVerify`，续传单独校验，预检报告 `tls` 警告。建议在切流前升级工作进程并重建任务。
 - `scan_queue_size` 默认每分片 65536 个 key。载荷达到 4 KiB 的命令按源分片平分 256 MiB 队列预算，单条超限值可独占额度。清库回放另设 256 MiB 预算。连接缓冲、解析中对象、小命令、流式 RDB 管道及单个超大值另占内存。
 - 清库不提供备份或回滚。写入失败时应先排查目标状态，必要时使用干净目标重建。
 - 不提供 `kibikv-admin` 子命令，也没有独立 CLI；任务管理通过 kibikv-fe 页面或 dashboard HTTP API 操作。

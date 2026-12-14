@@ -266,24 +266,25 @@ dashboard.component('migrationPage', {
                             <p class="form-hint">source.address，例如 10.0.20.1:6379。</p>
                             <p class="form-error" ng-if="$ctrl.fieldErrors.sourceAddress" role="alert">{{$ctrl.fieldErrors.sourceAddress}}</p>
                         </div>
-                        <div class="form-group" ng-if="$ctrl.editor.source.kind !== 'codis'">
+                        <div class="form-group" ng-if="$ctrl.editor.source.kind !== 'codis' || $ctrl.editor.source.topologyScope === 'manual'">
                             <label class="form-label" for="migration-source-username">源端用户名</label>
                             <input id="migration-source-username" class="form-control" type="text"
                                 ng-model="$ctrl.editor.source.username" ng-disabled="$ctrl.submitting"
                                 placeholder="可留空" autocomplete="off" spellcheck="false">
                         </div>
-                        <div class="form-group" ng-if="$ctrl.editor.source.kind !== 'codis'">
+                        <div class="form-group" ng-if="$ctrl.editor.source.kind !== 'codis' || $ctrl.editor.source.topologyScope === 'manual'">
                             <label class="form-label" for="migration-source-password">源端密码</label>
                             <input id="migration-source-password" class="form-control" type="password"
                                 ng-model="$ctrl.editor.source.password" ng-disabled="$ctrl.submitting"
                                 placeholder="可留空" autocomplete="new-password">
                         </div>
-                        <div class="form-group form-group--full" ng-if="$ctrl.editor.source.kind !== 'codis'">
+                        <div class="form-group form-group--full" ng-if="$ctrl.editor.source.kind !== 'codis' || $ctrl.editor.source.topologyScope === 'manual'">
                             <label class="form-hint" for="migration-source-tls">
                                 <input id="migration-source-tls" type="checkbox" ng-model="$ctrl.editor.source.tls"
                                     ng-disabled="$ctrl.submitting">
                                 tls · 使用 TLS 连接源端
                             </label>
+                            <p class="form-hint" ng-if="$ctrl.editor.source.tls">请先配置外部迁移 CA 并做只读预检。未配置时首次连接不验证服务端证书。</p>
                         </div>
                         <div class="form-group form-group--full" ng-if="$ctrl.editor.source.kind !== 'codis'">
                             <label class="form-hint" for="migration-source-prefer-replica">
@@ -347,24 +348,25 @@ dashboard.component('migrationPage', {
                             <p class="form-hint">target.address，例如 10.0.30.9:6380。</p>
                             <p class="form-error" ng-if="$ctrl.fieldErrors.targetAddress" role="alert">{{$ctrl.fieldErrors.targetAddress}}</p>
                         </div>
-                        <div class="form-group" ng-if="$ctrl.editor.target.kind !== 'codis'">
+                        <div class="form-group" ng-if="$ctrl.editor.target.kind !== 'codis' || $ctrl.editor.target.topologyScope === 'manual'">
                             <label class="form-label" for="migration-target-username">目标端用户名</label>
                             <input id="migration-target-username" class="form-control" type="text"
                                 ng-model="$ctrl.editor.target.username" ng-disabled="$ctrl.submitting"
                                 placeholder="可留空" autocomplete="off" spellcheck="false">
                         </div>
-                        <div class="form-group" ng-if="$ctrl.editor.target.kind !== 'codis'">
+                        <div class="form-group" ng-if="$ctrl.editor.target.kind !== 'codis' || $ctrl.editor.target.topologyScope === 'manual'">
                             <label class="form-label" for="migration-target-password">目标端密码</label>
                             <input id="migration-target-password" class="form-control" type="password"
                                 ng-model="$ctrl.editor.target.password" ng-disabled="$ctrl.submitting"
                                 placeholder="可留空" autocomplete="new-password">
                         </div>
-                        <div class="form-group form-group--full" ng-if="$ctrl.editor.target.kind !== 'codis'">
+                        <div class="form-group form-group--full" ng-if="$ctrl.editor.target.kind !== 'codis' || $ctrl.editor.target.topologyScope === 'manual'">
                             <label class="form-hint" for="migration-target-tls">
                                 <input id="migration-target-tls" type="checkbox" ng-model="$ctrl.editor.target.tls"
                                     ng-disabled="$ctrl.submitting">
                                 tls · 使用 TLS 连接目标端
                             </label>
+                            <p class="form-hint" ng-if="$ctrl.editor.target.tls">请先配置外部迁移 CA 并做只读预检。未配置时首次连接不验证服务端证书。</p>
                         </div>
                         <div class="form-group form-group--full" ng-if="$ctrl.editor.target.kind === 'codis'">
                             <span class="form-label">目标端 KibiKV 拓扑来源</span>
@@ -693,6 +695,11 @@ dashboard.component('migrationPage', {
 
             function restoreLabel(behavior) {
                 return restoreLabels[String(hasValue(behavior) ? behavior : '')] || display(behavior);
+            }
+
+            function tlsDescription(endpoint) {
+                if (!endpoint.tls) return '未启用';
+                return endpoint.tls_verify ? '已配置证书和主机名校验' : '未记录证书校验配置，请核对预检结果';
             }
 
             function endpointText(endpoint) {
@@ -1218,14 +1225,14 @@ dashboard.component('migrationPage', {
                     {key: 'source-username', label: '源端用户名 · source.username', value: display(source.username)},
                     {key: 'source-password', label: '源端密码 · source.has_password',
                         value: source.has_password ? '已配置（has_password=true）' : '未配置'},
-                    {key: 'source-tls', label: '源端 TLS · source.tls', value: source.tls ? 'true' : 'false'},
+                    {key: 'source-tls', label: '源端 TLS · source.tls', value: tlsDescription(source)},
                     {key: 'source-shards', label: '源端分片 · source.shards', value: shardText(source)},
                     {key: 'target-kind', label: '目标端类型 · target.kind', value: job.target ? kindLabel(target.kind) : '—'},
                     {key: 'target-address', label: '目标端地址 · target.address', value: display(target.address)},
                     {key: 'target-username', label: '目标端用户名 · target.username', value: display(target.username)},
                     {key: 'target-password', label: '目标端密码 · target.has_password',
                         value: target.has_password ? '已配置（has_password=true）' : '未配置'},
-                    {key: 'target-tls', label: '目标端 TLS · target.tls', value: target.tls ? 'true' : 'false'},
+                    {key: 'target-tls', label: '目标端 TLS · target.tls', value: tlsDescription(target)},
                     {key: 'target-shards', label: '目标端分片 · target.shards', value: shardText(target)},
                     {key: 'restore', label: '恢复行为 · restore_behavior', value: restoreLabel(job.restore_behavior)},
                     {key: 'empty', label: '同步前清空 · empty_db_before_sync', value: job.empty_db_before_sync ? 'true' : 'false'},
@@ -1534,6 +1541,11 @@ dashboard.component('migrationPage', {
             }
 
             ctrl.sideChanged = function (side) {
+                const ep = ctrl.editor[side];
+                if (ep.kind === 'codis' && ep.topologyScope === 'current') {
+                    ep.username = ep.password = '';
+                    ep.tls = false;
+                }
                 ctrl.clearEditorError(side === 'source' ? 'sourceAddress' : 'targetAddress');
                 ctrl.clearEditorError(side === 'source' ? 'sourceShards' : 'targetShards');
                 ctrl.clearEditorError('sameAddress');
@@ -1743,6 +1755,9 @@ dashboard.component('migrationPage', {
             function collectSide(sideKey, isTarget) {
                 var side = ctrl.editor[sideKey];
                 var field = sideKey;
+                if (side.kind === 'codis' && side.topologyScope !== 'manual') {
+                    return {kind: 'codis', codis_scope: 'current'};
+                }
                 var result = {
                     kind: side.kind,
                     address: '',
@@ -1751,15 +1766,13 @@ dashboard.component('migrationPage', {
                     tls: !!side.tls
                 };
                 if (side.kind === 'codis') {
-                    result.codis_scope = side.topologyScope === 'manual' ? 'manual' : 'current';
-                    if (result.codis_scope === 'manual') {
-                        var parsed = parseShardLines(side.shardsText, isTarget);
-                        if (parsed.error) {
-                            ctrl.fieldErrors[field + 'Shards'] = parsed.error;
-                            return null;
-                        }
-                        result.shards = parsed.shards;
+                    result.codis_scope = 'manual';
+                    var parsed = parseShardLines(side.shardsText, isTarget);
+                    if (parsed.error) {
+                        ctrl.fieldErrors[field + 'Shards'] = parsed.error;
+                        return null;
                     }
+                    result.shards = parsed.shards;
                     return result;
                 }
                 var address = String(side.address || '').trim();

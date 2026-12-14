@@ -65,7 +65,7 @@ Dashboard 启用 TLS 后，在调用它的 **FE、kibikv-admin、kibikv-ha、kib
 
 - Proxy 开启后端 TLS 也强制使用 legacy，避免 reactor 直接访问 TCP 描述符。启用前统一同一产品所有主副本的端口、证书和公告地址。不同端点不共享私钥。外连文件路径在配置输出中隐藏。
 - 内核按[构建说明](build_and_release_zh.md)启用 `BUILD_TLS=yes`，服务端的 `tls-port`、`tls-ca-cert-file`、`tls-cert-file` 和 `tls-key-file` 独立配置。跨节点复制及 Sentinel 监控使用 `tls-replication yes`，透明分片的同步和异步迁槽通过 `connTypeOfCluster()`，对应 `tls-cluster yes`，仍保持 `cluster-enabled no`。切换时也要处理原有连接和明文端口，不能只切换 Dashboard。
-- 迁移工作进程使用[受信端点格式](../pkg/migration/endpoint_tls.go)，不可把证书路径发给任意手填地址。详见[数据迁移](data_migration_zh.md)。用 `KIBIKV_TEST_TLS_SERVER=/absolute/path/to/kibikv-server go test ./pkg/topom -run '^TestValkeyBackendTLS'` 对启用 OpenSSL 的本地临时内核执行双向 TLS、镜像、RDB、迁槽、复制与 Sentinel 回归。
+- 迁移工作进程使用[受信端点格式](../pkg/migration/endpoint_tls.go)，手填的外部端点可以用 `data_migration_external_tls_ca_file` 指定独立的 PEM 信任库或 `system`。仅对显式启用 TLS 的端点生效，不向外部发送产品的客户端证书。详见[数据迁移](data_migration_zh.md)。用 `KIBIKV_TEST_TLS_SERVER=/absolute/path/to/kibikv-server go test ./pkg/topom -run '^TestValkeyBackendTLS'` 对启用 OpenSSL 的本地临时内核执行双向 TLS、镜像、RDB、迁槽、复制与 Sentinel 回归。
 
 ## 外连证书预检与重载
 

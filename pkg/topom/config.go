@@ -179,6 +179,9 @@ data_migration_workspace = "/tmp/codis-data-migration"
 data_migration_shake_bin = "bin/kibikv-shake"
 data_migration_max_concurrent_jobs = 2
 data_migration_max_jobs_retained = 50
+# 外部端点勾选 TLS 时用此 PEM 文件或 system 验证服务端，留空延续旧行为。
+# 仅用于手填的单机、Cluster 和 KibiKV 分片，不向外部发送产品客户端证书。
+data_migration_external_tls_ca_file = ""
 
 # Set arguments for data migration (only accept 'sync' & 'semi-async').
 migration_method = "semi-async"
@@ -279,6 +282,7 @@ type Config struct {
 	DataMigrationShakeBin          string `toml:"data_migration_shake_bin" json:"data_migration_shake_bin"`
 	DataMigrationMaxConcurrentJobs int    `toml:"data_migration_max_concurrent_jobs" json:"data_migration_max_concurrent_jobs"`
 	DataMigrationMaxJobsRetained   int    `toml:"data_migration_max_jobs_retained" json:"data_migration_max_jobs_retained"`
+	DataMigrationExternalTLSCAFile string `toml:"data_migration_external_tls_ca_file" json:"-"`
 
 	MigrationMethod        string            `toml:"migration_method" json:"migration_method"`
 	MigrationParallelSlots int               `toml:"migration_parallel_slots" json:"migration_parallel_slots"`
@@ -354,6 +358,7 @@ func (c *Config) Redacted() *Config {
 	}
 	x := *c
 	x.Outbound = tlsconfig.Outbound{}
+	x.DataMigrationExternalTLSCAFile = ""
 	x.AlertChannels = nil
 	x.BackupS3ConfigFile = ""
 	x.BackupDirectory = ""
@@ -488,6 +493,11 @@ func (c *Config) Validate() error {
 	}
 	if c.DataMigrationMaxConcurrentJobs < 0 {
 		return errors.New("invalid data_migration_max_concurrent_jobs")
+	}
+	if ca := c.DataMigrationExternalTLSCAFile; ca != "" {
+		if _, err := tlsconfig.NewPeer(ca, "", "").Ready(); err != nil {
+			return errors.New("invalid data_migration_external_tls_ca_file")
+		}
 	}
 	if c.DataMigrationMaxJobsRetained < 0 {
 		return errors.New("invalid data_migration_max_jobs_retained")

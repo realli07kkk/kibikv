@@ -184,6 +184,7 @@ type DataMigrationManager struct {
 	enabled       bool
 	workspace     string
 	shakeBin      string
+	externalTLSCA string
 	maxConcurrent int
 	maxRetained   int
 
@@ -236,6 +237,7 @@ func newDataMigrationManager(config *Config, topom *Topom) *DataMigrationManager
 		enabled:       config.DataMigrationEnabled,
 		workspace:     workspace,
 		shakeBin:      shakeBin,
+		externalTLSCA: config.DataMigrationExternalTLSCAFile,
 		maxConcurrent: maxConcurrent,
 		maxRetained:   maxRetained,
 		startTimeout:  30 * time.Second,
@@ -514,7 +516,6 @@ func (m *DataMigrationManager) resolveEndpoint(side string, r DataMigrationEndpo
 				}
 				e.Shards = append(e.Shards, shard)
 			}
-			return e, nil
 		default:
 			return e, errors.Errorf("%s: invalid codis_scope %q", side, r.CodisScope)
 		}
@@ -522,9 +523,18 @@ func (m *DataMigrationManager) resolveEndpoint(side string, r DataMigrationEndpo
 		e.Kind = kind
 		e.Address = strings.TrimSpace(r.Address)
 		e.PreferReplica = r.PreferReplica
-		return e, nil
+	default:
+		return e, errors.Errorf("%s: invalid kind %q", side, r.Kind)
 	}
-	return e, errors.Errorf("%s: invalid kind %q", side, r.Kind)
+	// 仅适用于手填地址。current 已按产品身份单独解析，客户端私钥不得外借。
+	if e.TLS && m.externalTLSCA != "" {
+		trust, err := migration.NewEndpointTLS(m.externalTLSCA, "", "")
+		if err != nil {
+			return e, errors.Errorf("%s: invalid external TLS CA", side)
+		}
+		e.Trust = trust
+	}
+	return e, nil
 }
 
 // buildSpec turns the create request into a validated worker spec.

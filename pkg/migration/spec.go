@@ -466,6 +466,7 @@ type EndpointView struct {
 	Username    string  `json:"username,omitempty"`
 	HasPassword bool    `json:"has_password"`
 	TLS         bool    `json:"tls,omitempty"`
+	TLSVerify   bool    `json:"tls_verify,omitempty"`
 	Shards      []Shard `json:"shards,omitempty"`
 }
 
@@ -476,6 +477,7 @@ func (e Endpoint) View() EndpointView {
 		Username:    e.Username,
 		HasPassword: e.Password != "",
 		TLS:         e.TLS,
+		TLSVerify:   e.TLS && e.Trust != nil,
 		Shards:      append([]Shard(nil), e.Shards...),
 	}
 }

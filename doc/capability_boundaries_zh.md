@@ -27,7 +27,7 @@ KibiKV 通过 Proxy 将 Redis 协议请求分发到定制 Valkey 服务器。下
 
 | 能力 | 支持 | 限制 |
 | --- | --- | --- |
-| 数据迁移控制台 | FE / Dashboard API 创建迁移任务，`kibikv-shake` 直连 standalone、Redis Cluster 或 KibiKV 静态分片，支持 `sync`、`scan` 和 `rdb` | KibiKV 使用静态拓扑，发现当前产品拓扑变化时任务失败。跨分片事务和无法等价转换的对象会被拒绝。重建 sync 检查目标额外 key。固定主节点的增量源断流可选同进程、已确认边界的有限重连。拒绝跨进程恢复或重放确认不明的写入。可只读预检和独立校验两端内容、类型、TTL 与分片归属。在线扫描不能保证原子一致，停写、差异处理和切换由运维完成。详见 [数据迁移控制台](data_migration_zh.md) |
+| 数据迁移控制台 | FE / Dashboard API 创建迁移任务，`kibikv-shake` 直连 standalone、Redis Cluster 或 KibiKV 静态分片，支持 `sync`、`scan` 和 `rdb`。当前产品沿用后端 TLS，手填 TLS 端点可单独指定 CA | 旧式手填 TLS 未配置 CA 时首次连接不校验服务端身份。KibiKV 使用静态拓扑，发现当前产品拓扑变化时任务失败。跨分片事务和无法等价转换的对象会被拒绝。重建 sync 检查目标额外 key。固定主节点的增量源断流可选同进程、已确认边界的有限重连。拒绝跨进程恢复或重放确认不明的写入。可只读预检和独立校验两端内容、类型、TTL 与分片归属。在线扫描不能保证原子一致，停写、差异处理和切换由运维完成。详见 [数据迁移控制台](data_migration_zh.md) |
 
 ## ACL 与认证
 
