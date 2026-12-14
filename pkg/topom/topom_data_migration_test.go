@@ -876,3 +876,51 @@ func TestDataMigrationWorkerNameCompatibility(t *testing.T) {
 		t.Fatal("unexpected worker or workspace")
 	}
 }
+
+// Get/List 有可能已拿到任务指针。用第二个任务挡住快照收集，在注册表
+// 仍是旧版本时，已有的读者也不能看到第一个任务已经结束。
+func TestDataMigrationFinalStatePublishedAfterRegistry(t *testing.T) {
+	m := &DataMigrationManager{workspace: t.TempDir(), maxRetained: 2}
+	first := &dataMigrationTask{
+		job:  &DataMigrationJob{ID: "first", State: DataMigrationStateRunning, PID: 123},
+		spec: &migration.Spec{Mode: migration.ModeSync},
+	}
+	other := &dataMigrationTask{job: &DataMigrationJob{ID: "other", State: DataMigrationStateRunning}}
+	m.tasks = map[string]*dataMigrationTask{"first": first, "other": other}
+	m.mu.Lock()
+	m.persistLocked()
+	m.mu.Unlock()
+
+	other.mu.Lock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		m.finalize(first, nil)
+	}()
+	deadline := time.Now().Add(3 * time.Second)
+	for m.mu.TryLock() {
+		m.mu.Unlock()
+		if time.Now().After(deadline) {
+			other.mu.Unlock()
+			<-done
+			t.Fatal("finalize did not reach registry write")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if first.mu.TryLock() {
+		state := first.job.State
+		first.mu.Unlock()
+		if dataMigrationStateIsTerminal(state) {
+			t.Errorf("state %q became visible before jobs.json could be updated", state)
+		}
+	}
+	other.mu.Unlock()
+	<-done
+
+	restored := &DataMigrationManager{workspace: m.workspace, tasks: make(map[string]*dataMigrationTask)}
+	restored.load()
+	job, err := restored.Get("first")
+	if err != nil || job.State != DataMigrationStateStopped || job.PID != 0 {
+		t.Fatalf("restored job = %+v, err = %v", job, err)
+	}
+}

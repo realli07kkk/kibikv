@@ -144,6 +144,10 @@ type dataMigrationTask struct {
 func (t *dataMigrationTask) snapshot() *DataMigrationJob {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	return t.snapshotLocked()
+}
+
+func (t *dataMigrationTask) snapshotLocked() *DataMigrationJob {
 	x := *t.job
 	x.Reader = append(json.RawMessage(nil), t.job.Reader...)
 	x.Writer = append(json.RawMessage(nil), t.job.Writer...)
@@ -1307,8 +1311,12 @@ func (m *DataMigrationManager) finalize(t *dataMigrationTask, waitErr error) {
 			exitCode = -1
 		}
 	}
-	now := time.Now()
+	// 与 Create、Remove、Close 统一按管理器、任务的顺序加锁。已有读者
+	// 可能持有任务指针，需在 jobs.json 替换结束后再向它们发布终态。
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	t.mu.Lock()
+	now := time.Now()
 	job := t.job
 	oneShot := t.spec.OneShot()
 	switch {
@@ -1348,18 +1356,14 @@ func (m *DataMigrationManager) finalize(t *dataMigrationTask, waitErr error) {
 	job.ExitCode = &exitCode
 	job.FinishedAt = &now
 	job.UpdatedAt = now
-	console := t.console
-	id := job.ID
-	t.mu.Unlock()
-	if console != nil {
-		_ = console.Close()
+	if t.console != nil {
+		_ = t.console.Close()
 	}
-	log.Warnf("data migration job %s finished: state=%s exit=%d", id, job.State, exitCode)
-
-	m.mu.Lock()
-	m.persistLocked()
+	id, state := job.ID, job.State
+	m.persistRegistryLocked(t)
+	t.mu.Unlock()
+	log.Warnf("data migration job %s finished: state=%s exit=%d", id, state, exitCode)
 	m.enforceRetentionLocked()
-	m.mu.Unlock()
 }
 
 // --- persistence -----------------------------------------------------------
@@ -1374,9 +1378,18 @@ func (m *DataMigrationManager) storePath() string {
 
 // persistLocked writes the redacted registry. Caller holds m.mu.
 func (m *DataMigrationManager) persistLocked() {
+	m.persistRegistryLocked(nil)
+}
+
+// 调用方持有 m.mu。final 非空时调用方同时持有该任务锁。
+func (m *DataMigrationManager) persistRegistryLocked(final *dataMigrationTask) {
 	store := &dataMigrationStore{Jobs: []*DataMigrationJob{}}
 	for _, t := range m.tasks {
-		store.Jobs = append(store.Jobs, t.snapshot())
+		if t == final {
+			store.Jobs = append(store.Jobs, t.snapshotLocked())
+		} else {
+			store.Jobs = append(store.Jobs, t.snapshot())
+		}
 	}
 	b, err := json.MarshalIndent(store, "", "  ")
 	if err != nil {

@@ -432,7 +432,8 @@ pending → starting → running → succeeded | failed | stopped
 
 边界 / 不做什么：
 
-- 不支持跨进程恢复。`stop`、worker 崩溃、dashboard 关闭/重启后都只能新建任务；`sync` 任务会重新走一次全量 RDB + AOF。
+- Dashboard 在任务结束时先尝试原子替换 `jobs.json`，随后才让查询读到终态。正常重启会从该文件还原保留期内的历史。写入或替换失败会记警告，此时内存中的终态可能未保存。该文件不提供断电持久性保证。
+- 运行中的 worker 不支持跨进程恢复。`stop`、worker 崩溃、Dashboard 关闭或重启后都只能新建任务，`sync` 任务会重新走一次全量 RDB + AOF。
 - 切流由运维控制。启动时的重建检查不比较同名 key 内容，也无法排除检查后发生的变动。显式过滤、跳过同名 key 和源端停写时机都会影响结果。
 - 当前 product 出现拓扑变化时停止任务。不会自动重路由或追随 failover。
 - 不做 KibiKV slot 迁移/重平衡；不经过 proxy、不写 coordinator：KibiKV 源/目标都直连 kibikv-server，任务记录只在 dashboard 本地 workspace。
