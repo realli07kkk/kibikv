@@ -8,6 +8,8 @@
 
 > 2026-12-12 工作树已合入 Valkey 9.2.2。下方 9.2.1 的验证结果保留原版本口径，9.2.2 尚未在 Linux 真机验收。
 
+[Valkey 9.2.2 管控与 Proxy 本机验收](valkey9_adaptation_local_zh.md)记录 `0612fe3c` 的本机复现和待验场景。新增管控、会话及选举逻辑在 Linux 上仍为**未验证**，历史结果沿用各自版本。
+
 ## 口径
 
 - **真机**指 Linux 真实部署环境（云 ECS 或等价的物理机/虚拟机），不是 macOS 本机。macOS 上的单测、`make gotest`、`scripts/valkey9_local_validation.py` e2e、Playwright headless 都只算本地回归，不计入真机验证。
