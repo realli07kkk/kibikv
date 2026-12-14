@@ -42,7 +42,7 @@ KibiKV 通过 Proxy 将 Redis 协议请求分发到定制 Valkey 服务器。下
 
 ## KibiKV 参数管理
 
-[参数中心](parameters_zh.md) 只在线覆盖列举的 5 个 Proxy 接入参数和 4 个 Dashboard 迁槽参数。新连接或下一批次生效。其余启动设置须通过部署变更。Valkey 只读已有 INFO 样本。
+[参数中心](parameters_zh.md) 可覆盖 5 个 Proxy 接入参数和 4 个 Dashboard 迁槽参数，新连接或下一批次生效。Valkey 除 INFO 样本外，可按 Group、主从节点查询并分批修改 38 项列举的设置。按节点回读和撤销，重写配置文件需单独确认。没有跨节点原子提交、重启自愈或新节点自动覆盖。其余启动设置须通过部署变更。
 
 ## 历史监控
 

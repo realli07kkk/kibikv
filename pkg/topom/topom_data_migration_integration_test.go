@@ -27,6 +27,11 @@ type migrationRedis struct {
 
 func startMigrationRedis(t *testing.T, binary string, args ...string) *migrationRedis {
 	t.Helper()
+	return startMigrationRedisWithConfig(t, binary, "", args...)
+}
+
+func startMigrationRedisWithConfig(t *testing.T, binary, config string, args ...string) *migrationRedis {
+	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -37,6 +42,9 @@ func startMigrationRedis(t *testing.T, binary string, args ...string) *migration
 	dir := t.TempDir()
 	logfile := filepath.Join(dir, "server.log")
 	opts := []string{"--bind", "127.0.0.1", "--port", port, "--save", "", "--appendonly", "no", "--dir", dir, "--daemonize", "no", "--logfile", logfile, "--repl-diskless-sync-delay", "0"}
+	if config != "" {
+		opts = append([]string{config}, opts...)
+	}
 	cmd := exec.Command(binary, append(opts, args...)...)
 	if err = cmd.Start(); err != nil {
 		t.Fatal(err)

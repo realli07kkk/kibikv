@@ -44,6 +44,7 @@
 | 容量预测、缩容模拟、压测对比 | 缺指引 | [容量](capacity_zh.md) · [压测工具](../tools/kibikv-bench/README.md) | [容量预测](../site/content/docs/operations/capacity.md) · [压测基线](../site/content/docs/operations/benchmark.md) |
 | 智能均衡、一次性提交与效果复核 | 仅概述 | [智能均衡](smart_balance_zh.md) | [智能均衡](../site/content/docs/operations/balance.md) |
 | 迁槽窗口、固定与自适应调速 | 缺指引 | [调速](smart_balance_zh.md) | [迁槽调速](../site/content/docs/operations/migration-pace.md) |
+| Valkey 分批变更与回滚 | 后续新增 | [内核参数](parameters_zh.md#valkey-在线参数) | [分批变更](../site/content/docs/operations/parameters.md#分批修改-valkey-在线参数) |
 | 参数差异、动态覆盖、模板与回滚 | 缺指引 | [参数管理](parameters_zh.md) | [参数组](../site/content/docs/operations/parameters.md) |
 | 定时任务、批量探测、配置补发、通知及待核对 | 缺指引 | [任务](tasks_zh.md) | [任务中心](../site/content/docs/operations/tasks.md) |
 | 同代升级、受控排空与异常处置 | 缺指引 | [升级](kibikv_rename_migration_zh.md) · [发布](tasks_zh.md) | [同代升级](../site/content/docs/deployment/upgrade.md) · [滚动升级](../site/content/docs/operations/rollout.md) |

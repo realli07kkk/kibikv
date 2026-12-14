@@ -123,6 +123,8 @@ func newApiServer(t *Topom) http.Handler {
 	r.Post("/api/topom/access-preview/{xauth}", api.AccessPreview)
 	r.Get("/api/topom/parameters/{xauth}", api.Parameters)
 	r.Put("/api/topom/parameters/{xauth}", api.Parameters)
+	r.Get("/api/topom/parameters/valkey/{xauth}", api.ValkeyParameters)
+	r.Put("/api/topom/parameters/valkey/{xauth}", api.ValkeyParameters)
 	r.Get("/api/topom/policies/{xauth}/{kind}", api.Policies)
 	r.Put("/api/topom/policies/{xauth}/{kind}", api.Policies)
 	r.Get("/api/topom/proxy/qps-limit/{xauth}", api.GetProxyQPSLimit)

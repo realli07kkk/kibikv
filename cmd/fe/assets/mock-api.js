@@ -915,6 +915,24 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             observed:[{kind:'rdb',id:'analysis-demo',state:'running',progress:48,updated:now,detail:'已读取 362 个对象'}]};
     }
 
+    function mockValkeyParameters(state,body){
+        const definitions={hz:{type:'numeric',default:'10',unit:'Hz',category:'调度'},'hotkeys-top-k':{type:'numeric',default:'0',unit:'',category:'热点'}};
+        const metadata={hz:{range:['1','500'],flags:[]},'hotkeys-top-k':{range:['0','1000'],flags:[]}};
+        const v=state.valkeyParameters??={definitions,revision:0,topology:'mock',batches:[],
+            nodes:[0,1].map(i=>({group:1,index:i,address:'127.0.0.1:'+(6379+i),role:i?'replica':'primary',status:'ok',
+                version:'9.2.2',run_id:'server-'+i,metadata,target:{},current:{hz:i?'20':'10','hotkeys-top-k':'0'}}))};
+        if(!body)return angular.copy(v);
+        const changes=body.nodes.map(row=>{
+            const n=v.nodes[row.index], {group,index,address}=n;
+            const after=body.values||v.batches.find(b=>b.revision===body.rollback).changes.find(d=>d.address===address).before;
+            Object.assign(n.target,after);
+            Object.assign(n.current,after);
+            return {group,index,address,before:row.before,after};
+        });
+        v.batches.unshift({revision:++v.revision,updated_at:Math.floor(Date.now()/1000),changes,rewrite:body.rewrite});
+        return {revision:v.revision,complete:true,nodes:changes.map(d=>({...d,status:'ok'}))};
+    }
+
     function mockParameters(state,body) {
         const {proxies,...view}=mockPolicy(state,'parameters',body);
         const definitions=[
@@ -2411,6 +2429,8 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                 nodes:state.proxies.map((p,i)=>({token:p.token,address:p.proxy_addr,version:'demo',artifact:'e'.repeat(64),
                     clients:32+i,in_flight:i,status:'ready'}))})],
             ['PUT','/api/topom/tasks/{xauth}',(p,body)=>mockTasks(state,body)],
+            ['GET','/api/topom/parameters/valkey/{xauth}',()=>mockValkeyParameters(state)],
+            ['PUT','/api/topom/parameters/valkey/{xauth}',(p,body)=>mockValkeyParameters(state,body)],
             ['GET','/api/topom/parameters/{xauth}',()=>mockParameters(state)],
             ['PUT','/api/topom/parameters/{xauth}',(p,body)=>mockParameters(state,body)],
             ['GET', '/api/topom/policies/{xauth}/:kind', p => mockPolicy(state, p.kind)],

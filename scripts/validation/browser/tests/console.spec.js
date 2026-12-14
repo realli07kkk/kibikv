@@ -1588,3 +1588,30 @@ test('槽归属巡检区分本地索引与错分片，复核异步批次', async
   await page.getByRole('button',{name:'确认等待'}).click();
   await expect(view.getByText('当前批次已结束，请重新巡检。')).toBeVisible();
 });
+
+test('Valkey 在线参数按从节点发布并回滚到原值',async({page})=>{
+  await page.goto(mock+'parameters');
+  await page.getByRole('tab',{name:'Valkey 在线参数'}).click();
+  const p=page.locator('valkey-parameters'),dialog=page.getByRole('alertdialog');
+  const nodes=p.getByRole('table',{name:'Valkey 运行值'});
+  await p.getByLabel('引擎参数').selectOption({label:'hz'});
+  await p.getByLabel('角色筛选').selectOption('replica');
+  await expect(nodes).not.toContainText('6379');
+  await p.getByLabel('新值').fill('16');
+  await p.getByText('加入变更',{exact:true}).click();
+  await p.getByText('预览引擎变更').click();
+  await expect(p.getByRole('alert')).toContainText('请勾选');
+  await nodes.getByRole('checkbox').check();
+  await p.getByText('预览引擎变更').click();
+  await expect(dialog).toContainText('20 → 16');
+  await dialog.getByText('确认下发').click();
+  await expect(p.getByRole('status')).toContainText('运行值均已确认');
+  await expect(nodes.getByRole('row').nth(2)).toContainText('16');
+  await nodes.getByRole('checkbox').nth(1).check();
+  await p.getByText('引擎变更与回滚').click();
+  await p.getByText('撤销第 1 批').click();
+  await expect(dialog).toContainText('16 → 20');
+  await dialog.getByText('确认下发').click();
+  await expect(p.getByRole('status')).toContainText('#2');
+  await expect(nodes.getByRole('row').nth(2)).toContainText('20');
+});

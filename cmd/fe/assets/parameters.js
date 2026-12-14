@@ -4,7 +4,7 @@ dashboard.component('parametersPage',{
     bindings:{product:'<'},
     template:`
     <div class="diag-stack">
-        <page-header title="参数管理" description="核对启动值、运行值和下发目标。在线变更保存在协调器，启动文件保持原样。"></page-header>
+        <page-header title="参数管理" description="核对启动值、运行值和下发目标。参数组保存在协调器。Valkey 在线参数可单独选择重写配置文件。"></page-header>
         <header class="card card-header">
             <div><h2 class="card-title">当前版本 #{{$ctrl.view.revision || 0}}</h2>
                 <p ng-if="$ctrl.view">Proxy 已确认 {{$ctrl.ready}} / {{$ctrl.proxies.length}} 台 · 节点间有差异的参数 {{$ctrl.view.inconsistent.length || 0}} 项</p>
@@ -58,6 +58,7 @@ dashboard.component('parametersPage',{
             <button ng-repeat="t in $ctrl.tabs" type="button" role="tab" class="tab-button" ng-class="{active:$ctrl.tab===t}"
                 ng-attr-aria-selected="{{$ctrl.tab===t}}" ng-click="$ctrl.tab=t">{{t}}</button>
         </div>
+        <valkey-parameters ng-if="$ctrl.view && !$ctrl.draft && $ctrl.tab==='Valkey 在线参数'" product="$ctrl.product"></valkey-parameters>
         <section class="card diag-stack" ng-if="$ctrl.view && !$ctrl.draft && $ctrl.tab==='运行参数'">
             <div class="diag-controls">
                 <label class="form-label">组件<select aria-label="组件" class="form-control" ng-model="$ctrl.kind" ng-change="$ctrl.switch()">
@@ -67,7 +68,7 @@ dashboard.component('parametersPage',{
                 <label class="form-label">搜索参数<input type="search" class="form-control" placeholder="名称或说明" ng-model="$ctrl.query" ng-change="$ctrl.filter()"></label>
                 <label ng-if="$ctrl.kind==='proxy'"><input type="checkbox" ng-model="$ctrl.only" ng-change="$ctrl.filter()"> 仅显示差异</label>
             </div>
-            <p class="form-hint" ng-if="$ctrl.kind==='valkey'">只读展示已有 INFO 数据。缺少权限、样本过期或未上报的字段不推断默认值。</p>
+            <p class="form-hint" ng-if="$ctrl.kind==='valkey'">这里是已有的 INFO 样本。实时查询、灰度修改和回滚请打开「Valkey 在线参数」。</p>
             <p class="form-hint" ng-if="$ctrl.kind==='proxy'">运行值按新连接读取。已有会话保留原值。灰度发布可能产生预期内差异。</p>
             <div class="diag-outcomes"><span ng-repeat="n in $ctrl.nodes">{{n.address}} · {{$ctrl.status[n.status] || n.status}} {{n.component==='valkey'?'':'#'+n.revision}}</span></div>
             <div class="diag-scroll">
@@ -117,7 +118,7 @@ dashboard.component('parametersPage',{
     controller:['Api','Confirm','$scope',function(Api,Confirm,scope){
         const c=this, path='/api/topom/parameters/{xauth}';
         let epoch=0;
-        c.tabs=['运行参数','参数组与模板','配置历史'];
+        c.tabs=['运行参数','参数组与模板','配置历史','Valkey 在线参数'];
         c.status={ready:'已确认',conflict:'版本冲突',behind:'版本落后',unconfirmed:'未响应',unsupported:'未支持',missing:'未采集',stale:'采集过期'};
         c.modes={new_session:'新连接',new_batch:'下一批次',restart:'修改后重启',managed:'独立管理',readonly:'只读'};
         c.when=v=>'#'+v.revision+' · '+(v.updated_at?new Date(v.updated_at*1000).toLocaleString():'初始配置');
