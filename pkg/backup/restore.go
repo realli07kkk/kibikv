@@ -18,6 +18,8 @@ const restoreRecord = "restore.state"
 
 // RestoreJob 只公开计数与指纹，检查和执行不接受地址、文件名或凭据。
 type RestoreJob struct {
+	Coordinated bool `json:"coordinated,omitempty"`
+
 	ID         string `json:"id"`
 	SetID      string `json:"set_id"`
 	Operation  string `json:"operation"`
@@ -187,6 +189,12 @@ func (m *Manager) runRestore(ctx context.Context, t Topology, j *RestoreJob) str
 	}
 	j.Manifest = hash
 	set.recalc()
+	if set.Coordinated || set.SnapshotWindow != nil || set.Operation == "coordinated" || m.cfg.BackupRestoreRequireCoordinated {
+		if !set.validCoordination() {
+			return "coordination"
+		}
+		j.Coordinated = true
+	}
 	if set.Skew == nil || set.Collected != len(t.Groups) || set.Bytes > m.cfg.BackupMaxBytes.Int64() {
 		return "incomplete"
 	}

@@ -19,7 +19,15 @@ backup_maintenance_window = "23:00-04:00"
 - 三个开关默认关闭。定时生成依赖主动快照和非零归档间隔。调度到期后如不在窗口则延后，窗口按 UTC+8，包含起点不含终点，允许跨午夜，空值全天。仅约束新发起的节点任务，不中断进行中的保存和文件传输。并发 1–8，单节点超时 5 秒至 24 小时。归档复制阶段仍串行，受文件与总量预算限制。
 - GET 目录返回 `topology_digest`、`targets`、`parallel`、`window`、`in_window` 和开关。PUT 原备份入口，传 `{"action":"snapshot","confirm":"SNAPSHOT","topology_digest":"<GET 返回值>"}` 对全部组执行 BGSAVE 并归档。单组操作加 `"group":1`，使用 `bgsave` 与 `BGSAVE`，或 `rewrite` 与 `REWRITE`。单组维护只保存回执，不生成备份集或替代保留期内的完整集。事件为 `persistence_done`、`persistence_failed`。
 - 单组只操作当前主节点。确认拓扑、角色、进程、后台任务及 forkless-policy=require-fork，记录 LASTSAVE，等待节点时钟跨过上次保存秒再发 BGSAVE。成功要求计数恰好递增一次、状态正常、LASTSAVE 更新，导出后再核对进程、保存计数和 RDB 内部 ctime。目录模式必须即时映射各主库实际 dump.rdb，普通的异步外部复制可能被判 `stale_export`。ctime 不能证明文件来源，目录和 HTTP 通道都需可信。
-- BGREWRITEAOF 需要已启用 AOF，核对 aof_rewrites、调度标记、完成状态和最近写入状态。取消、超时或重启不撤销已经发出的命令，不重放未知结果。遇到 `unknown` 或 `review` 先从诊断检查。外部独立调度可能造成计数冲突。各组单独保存，无法保证跨组同一时点。
+- BGREWRITEAOF 需要已启用 AOF，核对 aof_rewrites、调度标记、完成状态和最近写入状态。取消、超时或重启不撤销已经发出的命令，不重放未知结果。遇到 `unknown` 或 `review` 先从诊断检查。外部独立调度可能造成计数冲突。普通快照按组单独保存，组间业务写入可能交错。需要共同停写窗口时使用下述独立入口。
+
+## 协调快照
+
+仅支持手工操作，依赖 `backup_enabled`、`backup_snapshot_enabled` 和 `backup_coordinated_enabled`。备份接口提交 `{"action":"coordinated","confirm":"PAUSE-WRITES","topology_digest":"<GET 返回值>"}`。不允许只选单组、自动调度或复用普通快照的确认文本。`backup_coordinated_max_groups` 默认为 8，范围 1–64。所有组要同时 fork，使用该上限而非普通分批并发数。`backup_coordinated_pause` 默认 3 秒，范围 1–30 秒，整数毫秒，短于维护超时。
+
+[编排](../pkg/topom/engine_coordinated.go)要求外部先停写并排空在途请求、完整分配 1024 槽、拓扑稳定、所有主库可用且进程唯一。开始前检查加载、切主、持久化、复制动作和已有暂停。在同一组的同一条连接上先发 CLIENT PAUSE 毫秒 WRITE，再从 INFO 读回暂停类型、原因和剩余时间。所有组确认暂停后才发 BGSAVE，所有组受理后再次检查进程、暂停、复制偏移和保存计数，并复核单调时钟预算及拓扑。准备阶段限 6 秒，准备及共同暂停阶段串行化 Dashboard 拓扑写入。无论结果如何都不发 CLIENT UNPAUSE，等待内核独立到期。超时和取消不撤销已受理的保存。磁盘写入和文件传输期间不再持有拓扑写锁，继续核验生成时间、拓扑和进程。
+
+[协调证据](../pkg/backup/coordinated.go)保留共同窗口 `snapshot_window`、原始拓扑摘要和各组回执，包括复制水位和确认 fork 时的剩余暂停。普通备份集的清单格式不变。只有完整有效的协调集才能完成归档及上传，校验与补传沿用原始证据。隔离目标可启用 `backup_restore_require_coordinated` 明确拒绝普通集，即使关闭该开关也会复核标记为协调集的证据。恢复前还要重新检查原始可信清单、每个文件和目标空库。该证据不是数字签名，不能证明不受信来源。跨分片业务操作必须由应用先排空，禁止旁路写入、外部改角色或并行暂停管理。绝对 TTL 仍按到期时间生效，不保证不同主机的文件时间相同。
 
 ## 选择来源
 

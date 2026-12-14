@@ -98,6 +98,10 @@ func (m *Manager) View(now int64) View {
 		}
 	}
 	v.SnapshotEnabled = c.BackupSnapshotEnabled && m.hooks.Persist != nil
+	v.CoordinatedEnabled = v.SnapshotEnabled && c.BackupCoordinatedEnabled && m.hooks.Coordinate != nil && m.hooks.ConfirmFresh != nil
+	v.CoordinatedMaxGroups = c.BackupCoordinatedMaxGroups
+	v.PauseMS = c.BackupCoordinatedPause.Duration().Milliseconds()
+	v.RequireCoordinated = c.BackupRestoreRequireCoordinated
 	v.RewriteEnabled = c.BackupRewriteEnabled && m.hooks.Persist != nil
 	v.ScheduledSnapshot = c.BackupScheduledSnapshot
 	v.Window, v.Parallel = c.BackupMaintenanceWindow, c.BackupMaintenanceParallel
@@ -256,7 +260,7 @@ func (m *Manager) startCollection(action string, gid int, expected string, sched
 	if e != nil {
 		return Summary{}, fmt.Errorf("could not generate backup id")
 	}
-	s := &Set{Summary: Summary{ID: id.String(), Created: now, Scheduled: scheduled, Source: source, Operation: action, Fresh: action == "snapshot", OnlyGroup: gid, S3: gid == 0 && m.cfg.BackupS3ConfigFile != ""}, Product: m.product, Topology: topo}
+	s := &Set{Summary: Summary{ID: id.String(), Created: now, Scheduled: scheduled, Source: source, Operation: action, Fresh: snapshotOperation(action), Coordinated: action == "coordinated", OnlyGroup: gid, S3: gid == 0 && m.cfg.BackupS3ConfigFile != ""}, Product: m.product, Topology: topo}
 	for _, g := range topo.Groups {
 		s.Files = append(s.Files, File{Group: g.ID})
 	}

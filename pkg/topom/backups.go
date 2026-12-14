@@ -45,7 +45,7 @@ func (s *Topom) backupTopology() (backup.Topology, error) {
 }
 
 func (s *Topom) openBackups() {
-	h := backup.Hooks{Restore: s.restoreArchive, Topology: s.backupTopology, Persist: s.runPersistence, ConfirmFresh: s.confirmFreshSnapshot, Slot: func(k string) int { return int(proxy.Hash([]byte(k)) % models.MaxSlotNum) },
+	h := backup.Hooks{Coordinate: s.coordinatedSnapshot, Restore: s.restoreArchive, Topology: s.backupTopology, Persist: s.runPersistence, ConfirmFresh: s.confirmFreshSnapshot, Slot: func(k string) int { return int(proxy.Hash([]byte(k)) % models.MaxSlotNum) },
 		Notify: func(v backup.Summary) {
 			if v.Operation == "restore" || v.Operation == "preflight" {
 				s.recordEvent("restore_"+v.State, clusterResource, v.ID+" "+v.Operation+" "+v.Error)
@@ -152,7 +152,7 @@ func (a *apiServer) Backups(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var v backup.Summary
-		if q.Action == "snapshot" || q.Action == "bgsave" || q.Action == "rewrite" {
+		if q.Action == "snapshot" || q.Action == "coordinated" || q.Action == "bgsave" || q.Action == "rewrite" {
 			if q.ID != "" || q.Revision != 0 {
 				a.writeError(w, fmt.Errorf("unexpected backup set reference"))
 				return

@@ -9,7 +9,7 @@ import (
 )
 
 func (m *Manager) execute(ctx context.Context, s *Set, budget int64) {
-	if s.Operation == "snapshot" || s.OnlyGroup != 0 {
+	if snapshotOperation(s.Operation) || s.OnlyGroup != 0 {
 		if !m.persist(ctx, s) {
 			return
 		}
@@ -18,7 +18,7 @@ func (m *Manager) execute(ctx context.Context, s *Set, budget int64) {
 			return
 		}
 	}
-	if s.Operation == "collect" || s.Operation == "snapshot" {
+	if s.Operation == "collect" || snapshotOperation(s.Operation) {
 		for i := range s.Files {
 			if ctx.Err() != nil {
 				break
@@ -74,6 +74,14 @@ func (m *Manager) execute(ctx context.Context, s *Set, budget int64) {
 				return
 			}
 		}
+	}
+	if (s.Coordinated || s.SnapshotWindow != nil) && !s.validCoordination() {
+		s.State, s.Error = "failed", "coordination"
+		if ctx.Err() != nil {
+			s.State, s.Error = "canceled", "canceled"
+		}
+		m.progress(s)
+		return
 	}
 	if s.S3 && ctx.Err() == nil && s.Bytes > 0 && !(s.Fresh && s.Changed) {
 		// 复核期间沿用已确认的清单，取消没有提供对象失效的证据。

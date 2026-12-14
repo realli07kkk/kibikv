@@ -10,6 +10,9 @@ import (
 
 // 只记录来自受控命令的计数和时间，不保存原始 INFO 或后端错误文本。
 type Persistence struct {
+	PauseRemainingMS int64  `json:"pause_remaining_ms,omitempty"`
+	PausedOffset     string `json:"paused_offset,omitempty"`
+
 	Generation   string `json:"generation,omitempty"`
 	Status       string `json:"status"`
 	Accepted     bool   `json:"accepted"`
@@ -53,7 +56,11 @@ func (c Options) inWindow(now time.Time) bool {
 }
 
 func (m *Manager) StartPersistence(action string, group int, topology, confirm string) (Summary, error) {
-	if topology == "" || confirm != strings.ToUpper(action) || (action != "bgsave" && action != "snapshot" && action != "rewrite") {
+	want := strings.ToUpper(action)
+	if action == "coordinated" {
+		want = "PAUSE-WRITES"
+	}
+	if topology == "" || confirm != want || (action != "bgsave" && !snapshotOperation(action) && action != "rewrite") {
 		return Summary{}, fmt.Errorf("invalid persistence operation or confirmation")
 	}
 	return m.startCollection(action, group, topology, false)
@@ -68,7 +75,12 @@ func (m *Manager) validatePersistence(action string, gid int, expected string, s
 	if !m.cfg.inWindow(time.Now()) {
 		return fmt.Errorf("outside maintenance window")
 	}
-	if action == "snapshot" {
+	if action == "coordinated" {
+		if scheduled || !m.cfg.BackupCoordinatedEnabled || m.hooks.Coordinate == nil || m.hooks.ConfirmFresh == nil || len(t.Groups) > m.cfg.BackupCoordinatedMaxGroups || !assigned(t) {
+			return fmt.Errorf("coordinated snapshot disabled, group limit exceeded or incomplete slot ownership")
+		}
+	}
+	if snapshotOperation(action) {
 		if gid != 0 {
 			return fmt.Errorf("snapshot requires all groups")
 		}
@@ -112,6 +124,9 @@ func (m *Manager) persist(ctx context.Context, s *Set) bool {
 		}
 		now, e := m.hooks.Topology()
 		return e == nil && !now.Unstable && now.digest() == digest
+	}
+	if s.Operation == "coordinated" {
+		return m.persistCoordinated(ctx, s, ready)
 	}
 	indices := make([]int, 0, len(s.Files))
 	for i, g := range s.Topology.Groups {

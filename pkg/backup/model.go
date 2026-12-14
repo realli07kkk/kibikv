@@ -17,6 +17,11 @@ import (
 )
 
 type Options struct {
+	BackupCoordinatedEnabled        bool              `toml:"backup_coordinated_enabled" json:"backup_coordinated_enabled"`
+	BackupCoordinatedMaxGroups      int               `toml:"backup_coordinated_max_groups" json:"backup_coordinated_max_groups"`
+	BackupCoordinatedPause          timesize.Duration `toml:"backup_coordinated_pause" json:"backup_coordinated_pause"`
+	BackupRestoreRequireCoordinated bool              `toml:"backup_restore_require_coordinated" json:"backup_restore_require_coordinated"`
+
 	BackupRestoreEnabled         bool              `toml:"backup_restore_enabled" json:"backup_restore_enabled"`
 	BackupRestoreSourceProduct   string            `toml:"backup_restore_source_product" json:"-"`
 	BackupRestoreSourceDirectory string            `toml:"backup_restore_source_directory" json:"-"`
@@ -38,6 +43,16 @@ type Options struct {
 }
 
 func (s Options) Validate() error {
+	if s.BackupCoordinatedEnabled {
+		pause := s.BackupCoordinatedPause.Duration()
+		if !s.BackupEnabled || !s.BackupSnapshotEnabled || s.BackupCoordinatedMaxGroups < 1 || s.BackupCoordinatedMaxGroups > 64 ||
+			pause < time.Second || pause > 30*time.Second || pause%time.Millisecond != 0 || s.BackupMaintenanceTimeout.Duration() <= pause {
+			return fmt.Errorf("coordinated snapshot requires backup and snapshot permission, 1-64 groups and 1-30 seconds below maintenance timeout")
+		}
+	}
+	if s.BackupRestoreRequireCoordinated && !s.BackupRestoreEnabled {
+		return fmt.Errorf("coordinated restore requires restore permission")
+	}
 	if s.BackupRestoreEnabled && (!s.BackupEnabled || !s.BackupSnapshotEnabled || !filepath.IsAbs(s.BackupRestoreSourceDirectory) || models.ValidateProduct(s.BackupRestoreSourceProduct) != nil) {
 		return fmt.Errorf("restore requires backup, snapshot permission, a source product and an absolute source archive directory")
 	}
@@ -91,6 +106,7 @@ func (t Topology) valid() bool {
 }
 
 type Hooks struct {
+	Coordinate   func(context.Context, Topology, time.Duration, func() bool) ([]Persistence, *SnapshotWindow, string)
 	Restore      func(context.Context, *Archive, *RestoreJob, func() bool) string
 	ConfirmFresh func(context.Context, Group, *Persistence) bool
 	Persist      func(context.Context, string, Group, func() bool) Persistence
@@ -116,6 +132,8 @@ type File struct {
 	UploadError string       `json:"upload_error,omitempty"`
 }
 type Summary struct {
+	Coordinated bool `json:"coordinated,omitempty"`
+
 	Fresh     bool   `json:"fresh,omitempty"`
 	OnlyGroup int    `json:"only_group,omitempty"`
 	Completed int    `json:"completed,omitempty"`
@@ -140,6 +158,8 @@ type Summary struct {
 }
 type Set struct {
 	Summary
+	SnapshotWindow *SnapshotWindow `json:"snapshot_window,omitempty"`
+
 	Product  string   `json:"product"`
 	Topology Topology `json:"topology"`
 	Changed  bool     `json:"topology_changed"`
@@ -150,6 +170,10 @@ type Set struct {
 
 func (s *Set) clone() *Set {
 	n := *s
+	if s.SnapshotWindow != nil {
+		w := *s.SnapshotWindow
+		n.SnapshotWindow = &w
+	}
 	n.Files = slices.Clone(s.Files)
 	for i, f := range n.Files {
 		if f.Persistence != nil {
@@ -203,6 +227,9 @@ func (s *Set) preflight(current Topology, now, stale int64) []string {
 			problems = append(problems, x)
 		}
 	}
+	if (s.Coordinated || s.SnapshotWindow != nil) && !s.validCoordination() {
+		add("coordination")
+	}
 	if s.Collected != s.Groups {
 		add("missing")
 	}
@@ -253,17 +280,23 @@ func (s *Set) preflight(current Topology, now, stale int64) []string {
 // 上传清单只包含不可变的采集结果。重试时间和当前凭据不影响同一备份集的内容。
 func (s *Set) manifest() ([]byte, error) {
 	return json.Marshal(struct {
-		ID       string   `json:"id"`
-		Product  string   `json:"product"`
-		Created  int64    `json:"created_at"`
-		Source   string   `json:"source"`
-		Topology Topology `json:"topology"`
-		Changed  bool     `json:"topology_changed"`
-		Files    []File   `json:"files"`
-	}{s.ID, s.Product, s.Created, s.Source, s.Topology, s.Changed, s.Files})
+		ID             string          `json:"id"`
+		Product        string          `json:"product"`
+		Created        int64           `json:"created_at"`
+		Source         string          `json:"source"`
+		Topology       Topology        `json:"topology"`
+		Changed        bool            `json:"topology_changed"`
+		Files          []File          `json:"files"`
+		SnapshotWindow *SnapshotWindow `json:"snapshot_window,omitempty"`
+	}{s.ID, s.Product, s.Created, s.Source, s.Topology, s.Changed, s.Files, s.SnapshotWindow})
 }
 
 type View struct {
+	CoordinatedEnabled   bool  `json:"coordinated_enabled"`
+	CoordinatedMaxGroups int   `json:"coordinated_max_groups"`
+	PauseMS              int64 `json:"pause_ms"`
+	RequireCoordinated   bool  `json:"require_coordinated"`
+
 	RestoreEnabled    bool        `json:"restore_enabled"`
 	RestoreProduct    string      `json:"restore_product,omitempty"`
 	TargetProduct     string      `json:"target_product,omitempty"`

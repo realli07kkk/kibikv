@@ -17,14 +17,17 @@ dashboard.component('backupSets',{
             <div class="diag-stack" ng-if="$ctrl.v.snapshot_enabled||$ctrl.v.rewrite_enabled">
                 <div class="diag-controls">
                     <button class="button button-primary" ng-if="$ctrl.v.snapshot_enabled" ng-disabled="$ctrl.busy||$ctrl.v.active||!$ctrl.v.available||!$ctrl.v.in_window" ng-click="$ctrl.persist('snapshot')">生成并归档全部组</button>
+                    <button class="button button-danger" ng-if="$ctrl.v.coordinated_enabled" ng-disabled="$ctrl.busy||$ctrl.v.active||!$ctrl.v.available||!$ctrl.v.in_window||$ctrl.v.targets.length>$ctrl.v.coordinated_max_groups" ng-click="$ctrl.persist('coordinated')">停写并协调快照</button>
                     <label class="form-label">单组维护<select class="form-control" ng-model="$ctrl.group" ng-options="g.id as ('G'+g.id+' · '+g.primary) for g in $ctrl.v.targets"><option value="">请选择主节点</option></select></label>
                     <button class="button button-secondary" ng-if="$ctrl.v.snapshot_enabled" ng-disabled="$ctrl.busy||$ctrl.v.active||!$ctrl.v.in_window||!$ctrl.group" ng-click="$ctrl.persist('bgsave')">仅生成 RDB</button>
                     <button class="button button-secondary" ng-if="$ctrl.v.rewrite_enabled" ng-disabled="$ctrl.busy||$ctrl.v.active||!$ctrl.v.in_window||!$ctrl.group" ng-click="$ctrl.persist('rewrite')">重写 AOF</button>
                 </div>
+                <p class="form-hint" ng-if="$ctrl.v.coordinated_enabled">协调快照会对所有主库并发执行 BGSAVE，每台暂停写入 {{$ctrl.v.pause_ms}} 毫秒。当前 {{$ctrl.v.targets.length}} 组，上限 {{$ctrl.v.coordinated_max_groups}} 组。请先停写并排空在途请求。</p>
                 <p class="form-hint">维护窗口 {{$ctrl.v.window||'全天'}} (UTC+8) · 并发 {{$ctrl.v.parallel}} · {{$ctrl.v.in_window?'当前可发起':'窗口外暂停发起'}} · 定时任务{{$ctrl.v.scheduled_snapshot?'先生成快照':'仅归档已有文件'}}。单组维护不会创建归档。</p>
             </div>
             <section class="diag-stack" ng-if="$ctrl.v.restore_enabled" aria-label="隔离恢复">
                 <h3>恢复到隔离空集群</h3>
+                <p ng-if="$ctrl.v.require_coordinated">当前目标只接受已核实停写窗口的协调备份集。</p>
                 <p>来源 {{$ctrl.v.restore_product}} → 目标 {{$ctrl.v.target_product}}。先断开业务和外部写入，保留空白主节点，移除 Proxy、副本和 Sentinel。恢复会加载归档中的函数库。</p>
                 <div class="diag-controls">
                     <label class="form-label">源备份集 ID<input class="form-control" ng-model="$ctrl.restoreID" maxlength="36" autocomplete="off"></label>
@@ -34,7 +37,7 @@ dashboard.component('backupSets',{
                 <div ng-if="$ctrl.v.restore" class="diag-stack">
                     <p>{{$ctrl.v.restore.operation==='preflight'?'预检':'恢复'}} · {{$ctrl.states[$ctrl.v.restore.state]}} · 备份集 {{$ctrl.v.restore.set_id}}</p>
                     <p>检查 {{$ctrl.v.restore.checked}} / {{$ctrl.v.restore.groups}} 组 · 已保存 {{$ctrl.v.restore.completed}} 组 · 归档 {{$ctrl.v.restore.keys}} 键 · 写入 {{$ctrl.v.restore.restored}} · 跳过过期 {{$ctrl.v.restore.expired}} · 回读 {{$ctrl.v.restore.verified}} · 每组函数库 {{$ctrl.v.restore.libraries}}</p>
-                    <p>最早快照 {{$ctrl.date($ctrl.v.restore.oldest_snapshot)}} · 组间跨度 {{$ctrl.v.restore.skew_seconds}} 秒。请自行确认跨组业务一致性。</p>
+                    <p>最早快照 {{$ctrl.date($ctrl.v.restore.oldest_snapshot)}} · 组间跨度 {{$ctrl.v.restore.skew_seconds}} 秒。{{$ctrl.v.restore.coordinated?'已核实协调快照窗口。':'未确认共同停写窗口。'}}请核对跨组业务样本。</p>
                     <p role="alert" class="inline-alert inline-alert--warning" ng-if="$ctrl.v.restore.error">{{$ctrl.restoreIssue($ctrl.v.restore.error)}}。请先核对目标，未完成的写入不会自动撤销。</p>
                     <div class="diag-controls" ng-if="$ctrl.v.restore.operation==='preflight'&&$ctrl.v.restore.state==='done'">
                         <label class="form-label">输入目标产品名确认<input class="form-control" ng-model="$ctrl.target" autocomplete="off"></label>
@@ -58,13 +61,13 @@ dashboard.component('backupSets',{
                     <p ng-if="$ctrl.v.unknown.length">无法确认生成时间的 Group · {{$ctrl.v.unknown.join('、')}}</p>
                 </div>
             </div>
-            <p class="form-hint">按文件生成时间判断新鲜度，阈值 {{$ctrl.v.stale_after / 3600 | number:1}} 小时。各组快照独立生成，无法保证全局一致性。S3 对象保留期由桶策略管理。</p>
+            <p class="form-hint">按文件生成时间判断新鲜度，阈值 {{$ctrl.v.stale_after / 3600 | number:1}} 小时。普通快照独立生成，时间相同也不能证明曾共同停写。S3 对象保留期由桶策略管理。</p>
             <empty-state ng-if="!$ctrl.v.sets.length" title="还没有备份集" description="配置源目录或已开启的导出入口后可立即归档。" icon="database"></empty-state>
             <div class="diag-scroll" ng-if="$ctrl.v.sets.length">
                 <table class="diag-table" aria-label="备份集目录">
                     <thead><tr><th>采集开始</th><th>触发</th><th>状态</th><th>已归档组</th><th>文件大小</th><th>快照时间差</th><th>S3 已核验</th><th>操作</th></tr></thead>
                     <tbody><tr ng-repeat="s in $ctrl.pageRows track by s.id">
-                        <td>{{$ctrl.date(s.created_at)}}</td><td>{{s.scheduled?'定时':'手工'}} · {{$ctrl.ops[s.operation]}}</td>
+                        <td>{{$ctrl.date(s.created_at)}}</td><td>{{s.scheduled?'定时':'手工'}} · {{$ctrl.ops[s.operation]}}<small ng-if="s.coordinated && s.operation!=='coordinated'"> · 协调备份集</small></td>
                         <td>{{$ctrl.states[s.state]||s.state}}</td><td>{{s.only_group?("维护 G"+s.only_group):(s.collected+" / "+s.groups)}}</td>
                         <td>{{$ctrl.size(s.bytes)}}</td><td>{{s.skew_seconds==null?'未知':s.skew_seconds+' 秒'}}</td>
                         <td>{{s.s3?(s.manifest?'含清单':s.uploaded+' / '+s.groups+' 组'):'—'}}</td>
@@ -93,11 +96,12 @@ dashboard.component('backupSets',{
         <p ng-if="$ctrl.s.location" class="mono" style="overflow-wrap:anywhere">{{$ctrl.s.location}} · {{$ctrl.s.manifest?'远端清单已核验':'远端清单未确认'}}</p>
         <div class="diag-scroll" ng-if="$ctrl.s.fresh||$ctrl.s.only_group">
             <h3>持久化回执</h3>
-            <table class="diag-table" aria-label="持久化回执"><thead><tr><th>Group</th><th>结果</th><th>内核已接受</th><th>计数前后</th><th>上次 LASTSAVE</th><th>本次 LASTSAVE</th></tr></thead>
+            <p ng-if="$ctrl.s.snapshot_window">共同暂停窗口已核对 · 暂停 {{$ctrl.s.snapshot_window.pause_ms}} 毫秒 · 发起暂停至全部确认 fork 耗时 {{$ctrl.s.snapshot_window.elapsed_ms}} 毫秒。另需检查每个文件和整批终态。</p>
+            <table class="diag-table" aria-label="持久化回执"><thead><tr><th>Group</th><th>结果</th><th>内核已接受</th><th>计数前后</th><th>上次 LASTSAVE</th><th>本次 LASTSAVE</th><th ng-if="$ctrl.s.coordinated">确认时剩余暂停</th></tr></thead>
                 <tbody><tr ng-repeat="f in $ctrl.s.files" ng-if="!$ctrl.s.only_group||f.group===$ctrl.s.only_group">
                     <td>{{f.group}}</td><td>{{$ctrl.reason(f.persistence.status||'not_started')}}</td><td>{{f.persistence.accepted?'是':'未确认'}}</td>
                     <td>{{f.persistence.before}} → {{f.persistence.after}}</td>
-                    <td>{{$ctrl.date(f.persistence.previous_save)}}</td><td>{{$ctrl.date(f.persistence.last_save)}}</td>
+                    <td>{{$ctrl.date(f.persistence.previous_save)}}</td><td>{{$ctrl.date(f.persistence.last_save)}}</td><td ng-if="$ctrl.s.coordinated">{{f.persistence.pause_remaining_ms ? f.persistence.pause_remaining_ms+' ms' : '未确认'}}</td>
                 </tr></tbody>
             </table>
             <p class="form-hint">取消只停止等待和后续派发。内核已接受或结果未知时，先在内核诊断中核对实际状态。</p>
@@ -141,9 +145,9 @@ dashboard.component('backupSets',{
         const c=this,path='/api/topom/rdb-analysis/backups/{xauth}';
         let epoch=0;
         c.size=Format.bytes;
-        c.ops={bgsave:'生成 RDB',rewrite:'重写 AOF',snapshot:'生成并归档',collect:'归档',upload:'上传',verify:'核验',cancel:'取消'};
+        c.ops={coordinated:'协调快照',bgsave:'生成 RDB',rewrite:'重写 AOF',snapshot:'生成并归档',collect:'归档',upload:'上传',verify:'核验',cancel:'取消'};
         c.states={done:'已完成',failed:'失败',partial:'部分完成',review:'待核对',canceled:'已取消',running:'执行中'};
-        const reasons={persistence:'持久化未全部确认，见节点回执。',not_started:'未发起',ok:'已确认',checking:'正在核对',busy:'已有后台操作或状态不明',unknown:'结果未知',rejected:'命令被拒绝',failed:'内核报告失败',aof_disabled:'未启用 AOF',fork_policy:'需要 require-fork 及配置读取权限',stale_export:'导出文件与本次快照不符',changed:'节点或持久化状态已变化',clock:'节点时间异常',lastsave_unavailable:'无法确认上次保存时间',disabled:'备份未启用。请在 Dashboard 配置 backup_enabled 和文件来源。',
+        const reasons={coordination:'协调快照证据不完整，请核对各节点状态后重新生成。',pause_unconfirmed:'停写未确认',fork_unconfirmed:'共同停写期间未能确认全部 fork',topology_busy:'拓扑变更中',persistence:'持久化未全部确认，见节点回执。',not_started:'未发起',ok:'已确认',checking:'正在核对',busy:'已有后台操作或状态不明',unknown:'结果未知',rejected:'命令被拒绝',failed:'内核报告失败',aof_disabled:'未启用 AOF',fork_policy:'需要 require-fork 及配置读取权限',stale_export:'导出文件与本次快照不符',changed:'节点或持久化状态已变化',clock:'节点时间异常',lastsave_unavailable:'无法确认上次保存时间',disabled:'备份未启用。请在 Dashboard 配置 backup_enabled 和文件来源。',
             storage:'归档目录或清单不可用，请检查本机磁盘和权限。',source:'来源不可用，检查文件目录或既有 RDB 导出配置。',
             catalog_full:'备份集目录已满，需核对保留期和未上传的文件。',topology:'拓扑缺失、正在变更或与采集时不同。',missing:'有 Group 缺少有效文件。',
             incomplete:'读取未完成',size_limit:'文件或归档总量达到上限',invalid_rdb:'RDB 格式或校验失败',corrupt:'文件缺失或校验失败',
@@ -195,13 +199,13 @@ dashboard.component('backupSets',{
             },angular.noop).catch(e=>{if(seq===epoch)c.error=Api.errorMessage(e);}).finally(()=>{if(seq===epoch)c.busy=false;});
         };
         c.persist=action=>{
-            const seq=epoch, all=action==='snapshot',group=all?0:c.group;
+            const seq=epoch, coordinated=action==='coordinated',all=coordinated||action==='snapshot',group=all?0:c.group;
             const targets=c.v.targets.filter(g=>all||g.id===group);
-            const q={action,group,topology_digest:c.v.topology_digest,confirm:action.toUpperCase()};
+            const q={action,group,topology_digest:c.v.topology_digest,confirm:coordinated?'PAUSE-WRITES':action.toUpperCase()};
             if(!targets.length||c.busy||c.v.active)return;
             c.busy=true;c.error='';
-            return Confirm.open({title:c.ops[action]+'？',danger:true,confirmText:'确认操作',
-                message:'操作会产生磁盘 I/O、fork 和写时复制开销。'+(all?'各组独立保存，随后归档。':'仅操作该主节点，不生成备份集。')+'取消不会终止内核任务。',
+            return Confirm.open({title:c.ops[action]+'？',danger:true,confirmText:coordinated?'已排空写入，确认暂停':'确认操作',
+                message:coordinated?'先停止业务和直连写入并排空在途请求。所有主库将同时生成 RDB，每台暂停写入 '+c.v.pause_ms+' 毫秒，期间新写入可能超时。预留 fork 和磁盘资源。即使取消也要等暂停自动到期。':'操作会产生磁盘 I/O、fork 和写时复制开销。'+(all?'各组独立保存，随后归档。':'仅操作该主节点，不生成备份集。')+'取消不会终止内核任务。',
                 details:targets.map(g=>'G'+g.id+' · '+g.primary)}).then(()=>{
                     if(seq!==epoch)return;
                     return Api.request('PUT',c.product,path,q).then(v=>{if(seq===epoch){c.page=0;return c.load(v.id);}});

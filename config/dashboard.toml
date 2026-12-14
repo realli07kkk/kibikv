@@ -101,6 +101,12 @@ backup_interval = "0"
 # 主动生成 RDB 和重写 AOF 独立授权。仅 scheduled_snapshot 开启时定时归档才先生成快照。
 backup_snapshot_enabled = false
 backup_scheduled_snapshot = false
+# 仅手工确认后短暂停写并发起全部组 BGSAVE。并发主库总数另设上限。
+backup_coordinated_enabled = false
+backup_coordinated_max_groups = 8
+backup_coordinated_pause = "3s"
+# 可要求隔离恢复只使用通过停写窗口校验的备份集。
+backup_restore_require_coordinated = false
 backup_rewrite_enabled = false
 # On the isolated target only. Mount a trusted archive root read-only.
 # Requires backup_enabled, backup_snapshot_enabled and a different source product.

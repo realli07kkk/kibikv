@@ -16,7 +16,11 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
-func TestIsolatedRestoreValkey(t *testing.T) {
+func TestIsolatedRestoreValkey(t *testing.T) { testIsolatedRestore(t, false) }
+
+func TestCoordinatedRestoreValkey(t *testing.T) { testIsolatedRestore(t, true) }
+
+func testIsolatedRestore(t *testing.T, coordinated bool) {
 	bin := migrationServerBinary(t)
 	archive := t.TempDir()
 	source := func() *migrationRedis {
@@ -30,11 +34,14 @@ func TestIsolatedRestoreValkey(t *testing.T) {
 		cfg.BackupEnabled, cfg.BackupSnapshotEnabled = true, true
 		if name == "origin" {
 			cfg.BackupDirectory = archive
+			cfg.BackupCoordinatedEnabled = coordinated
+			cfg.BackupCoordinatedPause.Set(1500 * time.Millisecond)
 			cfg.RDBAnalysisRemoteFetchEnabled = true
 			cfg.RDBAnalysisRemoteFetchAuth = "archive-test"
 		} else {
 			cfg.BackupDirectory = t.TempDir()
 			cfg.BackupRestoreEnabled = true
+			cfg.BackupRestoreRequireCoordinated = coordinated
 			cfg.BackupRestoreSourceProduct = "origin"
 			cfg.BackupRestoreSourceDirectory = archive
 			if strings.Contains(cfg.String(), archive) {
@@ -80,7 +87,45 @@ func TestIsolatedRestoreValkey(t *testing.T) {
 		t.Fatal(e)
 	}
 	waitMigrationCheck(t, func() bool { return manager.View(time.Now().Unix()).Active == "" })
+	ordinary := out.ID
+	if coordinated {
+		v := manager.View(time.Now().Unix())
+		if !v.CoordinatedEnabled || v.PauseMS != 1500 {
+			t.Fatal(v)
+		}
+		api := newApiClient(origin)
+		path := api.encodeURL("/api/topom/rdb-analysis/backups/%s", api.xauth)
+		body := map[string]string{"action": "coordinated", "confirm": "PAUSE-WRITES", "topology_digest": v.Topology}
+		if e := rpc.ApiPutJson(path, body, &out); e != nil {
+			t.Fatal(e)
+		}
+		var left int64
+		waitMigrationCheck(t, func() bool {
+			i, _ := a.c.Info()
+			j, _ := b.c.Info()
+			left = persistenceNumber(i, "paused_timeout_milliseconds")
+			return i["paused_actions"] == "write" && j["paused_actions"] == "write" || manager.View(time.Now().Unix()).Active == ""
+		})
+		if left <= 0 {
+			s, _ := manager.Detail(out.ID)
+			data, _ := json.Marshal(s.Files)
+			t.Fatalf("pause not observed %s %s", s.Error, data)
+		}
+		started := time.Now()
+		a.do("SET", "{a}after", "excluded")
+		if time.Since(started).Milliseconds()+100 < left {
+			t.Fatal("write passed active pause")
+		}
+		waitMigrationCheck(t, func() bool { return manager.View(time.Now().Unix()).Active == "" })
+	}
 	set, e := manager.Detail(out.ID)
+	if coordinated && (e != nil || set.SnapshotWindow == nil || set.State != "done") {
+		if e != nil {
+			t.Fatal(e)
+		}
+		data, _ := json.Marshal(set.Files)
+		t.Fatalf("missing coordination %s %s", set.Error, data)
+	}
 	if e != nil || set.State != "done" || set.Files[0].OffSlot+set.Files[1].OffSlot != 0 {
 		t.Fatal(e, set)
 	}
@@ -116,6 +161,14 @@ func TestIsolatedRestoreValkey(t *testing.T) {
 			}
 		}
 		return v.Restore
+	}
+	if coordinated {
+		if !view.RequireCoordinated {
+			t.Fatal(view)
+		}
+		if j := req("preflight", ordinary, "", true); j.Error != "coordination" {
+			t.Fatal("ordinary backup accepted", j)
+		}
 	}
 	req("restore", out.ID, "recovery", false)
 	req("preflight", "../../dump.rdb", "", false)
@@ -153,7 +206,7 @@ func TestIsolatedRestoreValkey(t *testing.T) {
 		t.Fatal(p)
 	}
 	result := req("restore", p.ID, "recovery", true)
-	if result.State != "done" || result.Completed != 2 || result.Restored != 6 || result.Verified != 6 {
+	if result.Coordinated != coordinated || result.State != "done" || result.Completed != 2 || result.Restored != 6 || result.Verified != 6 {
 		t.Fatal(result)
 	}
 	if c.get("{a}binary\x00") != "data\xff" || c.do("PEXPIRETIME", "{a}binary\x00") != at || c.do("FCALL", "ping_test", 0) != int64(9) || d.do("DBSIZE") != int64(1) {
@@ -161,6 +214,9 @@ func TestIsolatedRestoreValkey(t *testing.T) {
 	}
 	if e := c.c.Select(2); e != nil || c.do("LLEN", "{a}list") != int64(2) {
 		t.Fatal("wrong DB", e)
+	}
+	if coordinated && (c.do("EXISTS", "{a}after") != int64(0) || a.get("{a}after") != "excluded") {
+		t.Fatal("pause boundary mismatch")
 	}
 	if j := check(); j.Error != "libraries" && j.Error != "not_empty" {
 		t.Fatal(j)

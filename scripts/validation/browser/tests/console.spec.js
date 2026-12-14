@@ -1831,3 +1831,17 @@ test('内核兼容性翻页绑定拓扑并保留失败提示',async({page})=>{
   await expect(view).not.toContainText('MSETEX');
   expect(urls).toEqual([null,'current']);
 });
+
+test('协调快照明确暂停影响并显示各主库核对回执',async({page})=>{
+  await page.goto(mock+'analysis');
+  await page.getByRole('button',{name:'备份归档'}).click();
+  const p=page.locator('backup-sets'),dialog=page.getByRole('alertdialog');
+  await p.getByText('停写并协调快照').click();
+  await expect(dialog).toContainText('暂停写入 3000 毫秒');
+  await expect(dialog).toContainText('排空在途请求');
+  await dialog.getByText('已排空写入，确认暂停').click();
+  await expect(p).toContainText('共同暂停窗口已核对');
+  const receipts=p.getByRole('table',{name:'持久化回执'});
+  await expect(receipts.locator('tbody tr')).toHaveCount(3);
+  await expect(receipts).toContainText('2980 ms');
+});

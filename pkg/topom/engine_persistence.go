@@ -22,7 +22,11 @@ func persistenceIdle(info map[string]string) bool {
 }
 
 // 只对已经确认的当前主节点发送一次。连接中断、主从切换、计数跨越多次均视为结果不确定。
-func (s *Topom) runPersistence(ctx stdcontext.Context, action string, g backup.Group, current func() bool) (p backup.Persistence) {
+func (s *Topom) runPersistence(ctx stdcontext.Context, action string, g backup.Group, current func() bool) backup.Persistence {
+	return s.persistEngine(ctx, action, g, current, nil)
+}
+
+func (s *Topom) persistEngine(ctx stdcontext.Context, action string, g backup.Group, current func() bool, gate *snapshotGate) (p backup.Persistence) {
 	p.Status = "not_started"
 	c, info, status := s.openEngineNode(ctx, engineNode{Group: g.ID, Address: g.Primary, Role: "primary"})
 	if c == nil {
@@ -86,6 +90,10 @@ func (s *Topom) runPersistence(ctx stdcontext.Context, action string, g backup.G
 	if !current() || ctx.Err() != nil {
 		return
 	}
+	if gate != nil && !gate.pauseWrites(ctx, c, runID, &p) {
+		p.Status = "pause_unconfirmed"
+		return
+	}
 	result, e := c.Do(cmd)
 	p.Status = "unknown"
 	if e != nil {
@@ -99,6 +107,10 @@ func (s *Topom) runPersistence(ctx stdcontext.Context, action string, g backup.G
 		return
 	}
 	p.Accepted = true
+	if gate != nil && !gate.confirmFork(ctx, c, runID, &p) {
+		p.Status = "fork_unconfirmed"
+		return
+	}
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {

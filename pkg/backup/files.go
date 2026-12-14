@@ -274,7 +274,7 @@ func (m *Manager) load() error {
 		if s.State == "running" {
 			s.State = "review"
 			s.Error = "interrupted"
-			if s.Operation == "collect" || s.Operation == "snapshot" {
+			if s.Operation == "collect" || snapshotOperation(s.Operation) {
 				s.Changed = true
 			}
 			dirty = true

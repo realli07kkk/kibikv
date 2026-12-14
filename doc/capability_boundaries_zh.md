@@ -113,7 +113,7 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | [多组联合分析](rdb_analysis_zh.md) | 按组选取已完成任务，统计前缀、TTL、永久键、大键与最长子元素并导出报告 | 文件可能来自不同时间，手工归属不可验证，显示缺组和截断情况，不保证跨组一致 |
 | [历史对比](rdb_analysis_zh.md) | 2 至 16 期总量趋势、首尾两期新增消失及增减排名、跨组移动 | 按 DB 和键名比较，逐键结果要求完整索引，无值内容比对，进程退出后索引消失 |
 | [函数库管理](parameters_zh.md#valkey-函数库) | Lua 函数库源码摘要、灰度、回读、回滚和新组首主补齐 | 默认关闭，不通过 Proxy 管理，不清空全部库，不直接写副本，不保证跨组原子更新 |
-| [备份归档](backup_zh.md) | 采集已有 RDB，可选定时或手工主动快照、单组 BGSAVE 与 AOF 重写，按需上传 S3 并读回，保存采集拓扑，授权后在新产品空主库预检、恢复、落盘和回读 | 默认关闭，不保证全局一致，不自动恢复，已完成的 S3 对象保留期由桶策略管理 |
+| [备份归档](backup_zh.md) | 采集已有 RDB，可选定时或手工主动快照、单组 BGSAVE 与 AOF 重写，按需上传 S3 并读回，保存采集拓扑，授权后在新产品空主库预检、恢复、落盘和回读 | 默认关闭。普通快照没有共同停写保证。[协调快照](backup_zh.md#协调快照)需要业务排空后手工发起，可按证据限制隔离恢复。不自动恢复，S3 对象保留期由桶策略管理 |
 | Remote fetch | dashboard 从当前 product 内 kibikv-server 的固定 export 拉取已有 `dbfilename` 文件后建分析任务，export auth 取自 dashboard 本地持久化配置 | 只接受当前 product model 中精确匹配的 `server_addr`，不接受任意 URL、path、query 或跨 product server；不支持远端主动上传、tus、Range、断点续传或从 replication stream 抓 RDB |
 | RDB HTTP export | kibikv-server（Valkey 9.2.2）默认关闭；复用监听端口，只接受 `GET /codis/rdb/latest` 与 `X-Codis-RDB-Auth`，只导出 `VALKEY081` 文件头的最新 RDB | 只导出本机当前 `dbfilename` 的已有 RDB，不触发 `SAVE`/`BGSAVE`（需要新快照时由调用方先 `BGSAVE`）、不扫描其他 RDB；可用 HTTPS，不支持客户端指定路径、Range、压缩、文件加密或独立端口；不替代网络隔离、TLS 与外层访问控制；`codis-rdb-export-enabled` 与 `codis-rdb-export-auth` 需重启生效 |
 | 导出限速 | `codis-rdb-export-rate-limit` 可运行期调整，0 表示不限速 | 只限制成功响应 body 的写出，多个 export 连接共享同一预算，不承诺 per-client fairness 或并发连接上限；不影响普通 Redis 命令执行线程模型，也不限制普通 reply |
