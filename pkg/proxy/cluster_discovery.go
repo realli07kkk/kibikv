@@ -115,8 +115,8 @@ func (p *clusterNodesProvider) discoveryReply(sub string, a []*redis.Resp) *redi
 }
 
 func (p *clusterNodesProvider) sentinelEndpoint(a []*redis.Resp) *redis.Resp {
-	if len(a) != 3 || !streamTokenEqual(a[1].Value, "GET-MASTER-ADDR-BY-NAME") {
-		return redis.NewErrorf("ERR only SENTINEL get-master-addr-by-name <product> is supported")
+	if len(a) != 3 || !streamTokenEqual(a[1].Value, "GET-MASTER-ADDR-BY-NAME") && !streamTokenEqual(a[1].Value, "GET-PRIMARY-ADDR-BY-NAME") {
+		return redis.NewErrorf("ERR only SENTINEL get-master-addr-by-name or get-primary-addr-by-name <product> is supported")
 	}
 	if p == nil || p.self == nil {
 		return redis.NewErrorf("TRYAGAIN proxy discovery unavailable")

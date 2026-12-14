@@ -48,6 +48,7 @@ type Session struct {
 	subCounts       atomic.Pointer[subscriptionCounts]
 	feed            *pushFeed
 	disconnecting   atomic.Bool
+	blocked         atomic.Bool
 	reactorStopping *atomic.Bool
 	reactorClose    func()
 	owner           *Router
@@ -930,6 +931,8 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 			return err
 		}
 		return s.handleSelect(r)
+	case "COMMAND":
+		return d.commandMetadata(r)
 	case "PING":
 		if s.subscriptions != nil && !r.resp3 {
 			if err := d.aclDryRunLocal(r); err != nil || r.Resp != nil {
@@ -1057,7 +1060,7 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 // index than argv[1] (see getHashKey), so the scanned HashKey would route it to
 // the wrong slot.
 var rawExcludedOps = map[string]struct{}{
-	"SELECT": {}, "PING": {}, "INFO": {}, "CLIENT": {}, "CLUSTER": {}, "READONLY": {}, "READWRITE": {}, "SENTINEL": {},
+	"SELECT": {}, "COMMAND": {}, "PING": {}, "INFO": {}, "CLIENT": {}, "CLUSTER": {}, "READONLY": {}, "READWRITE": {}, "SENTINEL": {},
 	"HELLO": {}, "QUIT": {}, "AUTH": {}, "ACL": {},
 	"RENAME": {}, "RENAMENX": {}, "MSETNX": {}, "MSETEX": {}, "SLOTSRESTORE": {}, "LOLWUT": {}, "BITOP": {}, "RESTORE": {},
 	"MGET": {}, "MSET": {}, "DEL": {}, "UNLINK": {}, "EXISTS": {},
@@ -1209,46 +1212,41 @@ func (s *Session) handleSelect(r *Request) error {
 	return nil
 }
 
-func (s *Session) handleRequestPing(r *Request, d *Router) error {
-	var addr string
-	var nblks = len(r.Multi) - 1
-	switch {
-	case nblks == 0:
-		slot := uint32(time.Now().Nanosecond()) % MaxSlotNum
-		return d.dispatchSlot(r, int(slot))
-	default:
-		addr = string(r.Multi[1].Value)
-		copy(r.Multi[1:], r.Multi[2:])
-		r.Multi = r.Multi[:nblks]
+// 兼容原来的按地址探测。只有具有 host:port 结构的参数才作为地址，
+// 未登记的地址不回退到随机节点。其余 PING 消息保留原始二进制内容。
+func (s *Session) probeBackend(r *Request, d *Router) error {
+	if len(r.Multi) > 1 && len(r.Multi[1].Value) <= 512 {
+		addr := string(r.Multi[1].Value)
+		if host, port, e := net.SplitHostPort(addr); e == nil && host != "" {
+			if _, e := strconv.ParseUint(port, 10, 16); e == nil {
+				copy(r.Multi[1:], r.Multi[2:])
+				r.Multi = r.Multi[:len(r.Multi)-1]
+				if !d.dispatchAddr(r, addr) {
+					r.Resp = redis.NewErrorf("ERR backend server '%s' not found", errorToken([]byte(addr)))
+				}
+				return nil
+			}
+		}
 	}
-	if !d.dispatchAddr(r, addr) {
-		r.Resp = redis.NewErrorf("ERR backend server '%s' not found", addr)
+	if r.OpStr == "PING" && len(r.Multi) > 2 {
+		r.Resp = redis.NewErrorf("ERR wrong number of arguments for 'ping' command")
 		return nil
 	}
-	return nil
+	return d.dispatchSlot(r, time.Now().Nanosecond()%MaxSlotNum)
 }
 
+func (s *Session) handleRequestPing(r *Request, d *Router) error { return s.probeBackend(r, d) }
+
 func (s *Session) handleRequestInfo(r *Request, d *Router) error {
-	if d.config.GlobalInfoEnabled && len(r.Multi) > 1 && streamTokenEqual(r.Multi[1].Value, "AGGREGATE") {
+	if len(r.Multi) > 1 && streamTokenEqual(r.Multi[1].Value, "AGGREGATE") {
+		if !d.config.GlobalInfoEnabled {
+			r.Resp = redis.NewErrorf("ERR backend server 'aggregate' not found")
+			return nil
+		}
 		r.Resp = s.runGlobalQuery(r, d.globalInfo)
 		return nil
 	}
-	var addr string
-	var nblks = len(r.Multi) - 1
-	switch {
-	case nblks == 0:
-		slot := uint32(time.Now().Nanosecond()) % MaxSlotNum
-		return d.dispatchSlot(r, int(slot))
-	default:
-		addr = string(r.Multi[1].Value)
-		copy(r.Multi[1:], r.Multi[2:])
-		r.Multi = r.Multi[:nblks]
-	}
-	if !d.dispatchAddr(r, addr) {
-		r.Resp = redis.NewErrorf("ERR backend server '%s' not found", addr)
-		return nil
-	}
-	return nil
+	return s.probeBackend(r, d)
 }
 
 // resolveMultiKey builds the P4 aggregation plan for n units of a multi-key

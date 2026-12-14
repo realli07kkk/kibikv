@@ -35,7 +35,9 @@ var controlledSubs = map[string][]string{
 	"CLIENT":   {"KILL", "LIST", "ID", "INFO", "GETNAME", "SETNAME", "SETINFO"},
 	"ACL":      {"WHOAMI"},
 	"CLUSTER":  {"NODES", "SLOTS", "INFO", "KEYSLOT", "SHARDS"},
-	"SENTINEL": {"GET-MASTER-ADDR-BY-NAME"},
+	"SENTINEL": {"GET-MASTER-ADDR-BY-NAME", "GET-PRIMARY-ADDR-BY-NAME"},
+	"PUBSUB":   {"CHANNELS", "NUMSUB", "NUMPAT", "SHARDCHANNELS", "SHARDNUMSUB", "HELP"},
+	"COMMAND":  {"COUNT", "LIST", "INFO", "DOCS", "GETKEYS", "GETKEYSANDFLAGS", "HELP"},
 	"SCRIPT":   {"LOAD", "EXISTS"},
 	"FUNCTION": {"LIST", "STATS"},
 	"XGROUP":   {"CREATE", "CREATECONSUMER", "DELCONSUMER", "DESTROY", "SETID"},
@@ -65,7 +67,11 @@ func (r *commandRule) add(selector string) error {
 			if !slices.Contains(controlledSubs[op], sub) {
 				return fmt.Errorf("unsupported subcommand")
 			}
-			r.subs[op] = append(r.subs[op], sub)
+			if op == "SENTINEL" {
+				r.subs[op] = controlledSubs[op]
+			} else {
+				r.subs[op] = append(r.subs[op], sub)
+			}
 		}
 	}
 	r.names[name] = true

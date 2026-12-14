@@ -27,6 +27,6 @@ cluster_discovery_enabled = true
 
 ## 客户端只会查询 Sentinel
 
-可以单独开启 `sentinel_discovery_enabled`。在该 Proxy 上用 `SENTINEL get-master-addr-by-name 产品名` 查询，产品名完全匹配时返回当前 Proxy 的业务地址。不会订阅故障转移或选主。要保护真实主库，请部署[Sentinel 高可用](../ha/)。
+可以单独开启 `sentinel_discovery_enabled`。在该 Proxy 上用 `SENTINEL get-master-addr-by-name 产品名` 或 `SENTINEL get-primary-addr-by-name 产品名` 查询，产品名完全匹配时返回当前 Proxy 的业务地址。不会订阅故障转移或选主。要保护真实主库，请部署[Sentinel 高可用](../ha/)。
 
 撤回发现能力前先让应用改用可用入口并刷新连接池和缓存地址，再逐台关闭对应开关。

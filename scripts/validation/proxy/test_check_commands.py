@@ -11,6 +11,13 @@ class CommandCheckTest(unittest.TestCase):
         self.assertEqual([(x["route"], x["verdict"]) for x in result[1:]],
                          [("restricted", "review"), ("same_tag", "review"), ("same_tag", "review"), ("denied", "blocked"), ("unknown", "blocked")])
 
+    def test_exact_subcommands(self):
+        result = check(["cmdstat_function|load:calls=10", "FUNCTION|LIST", "CLIENT|PAUSE", "CLIENT|FAKE",
+                        "ACL|WHOAMI", "acl|setrole", "command|info", "INFO|AGGREGATE", "slotsmapping"], inventory())
+        self.assertEqual([x["route"] for x in result],
+                         ["denied", "restricted", "denied", "unknown", "restricted", "denied",
+                          "restricted", "restricted", "restricted"])
+
     def test_no_argument_echo_or_empty_pass(self):
         for lines in ([], ["# empty"], ["AUTH private"]):
             with self.assertRaises(ValueError) as err:

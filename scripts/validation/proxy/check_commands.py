@@ -32,7 +32,7 @@ def check(lines, matrix):
         raise ValueError("缺少待检查的命令")
     result = []
     for name, calls in counts.most_common():
-        route = matrix.get(name.partition("|")[0], "unknown")
+        route = matrix.get(name, "unknown")
         verdict = "review"
         if route in ("unknown", "denied"):
             verdict = "blocked"

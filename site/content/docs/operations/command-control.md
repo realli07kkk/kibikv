@@ -16,5 +16,5 @@ description: 在指定账号、DB 和键范围内观察或拒绝危险操作，�
 ## 检查遗漏与误拦截
 
 - 多键命令任一声明键满足拒绝条件，整条请求都会被拒绝。脚本内部动态拼出的键无法按这个条件判断。需要限制脚本类别时，考虑 `@script` 并审查其覆盖范围。
-- 可以按子命令设置规则，例如 `CLIENT|KILL`、`ACL|WHOAMI`。`AUTH` 和 `QUIT` 不参与。例外放行可限定账号、来源或 DB，不能限定键、Slot 或 Group。高优先级放行只跳过同类别更低优先级的规则，无法绕过 ACL、限流或代理静态命令限制。
+- 可以按子命令设置规则，例如 `CLIENT|KILL`、`ACL|WHOAMI`、`PUBSUB|NUMSUB`、`COMMAND|INFO`。Sentinel 的 GET-MASTER-ADDR-BY-NAME 和 GET-PRIMARY-ADDR-BY-NAME 共用同一条匹配规则。`AUTH` 和 `QUIT` 不参与。例外放行可限定账号、来源或 DB，不能限定键、Slot 或 Group。高优先级放行只跳过同类别更低优先级的规则，无法绕过 ACL、限流或代理静态命令限制。
 - 已有连接从下一条命令开始使用新版本，已发往后端的操作不会撤回。结束处置时[停用或回滚](../policies/)，核对版本和拒绝增量。

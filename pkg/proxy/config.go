@@ -60,6 +60,8 @@ session_auth = ""
 # 客户端名称与 ID 兼容。协议和管理端连接终止分别授权。
 client_extensions_enabled = false
 client_kill_enabled = false
+# 允许 CLIENT KILL 组合过滤与批量断连，依赖上述两个开关，始终跳过当前连接。
+client_kill_filter_enabled = false
 session_admin_kill_enabled = false
 
 # 允许在稳定主库调用 FCALL_RO 和查看 FUNCTION LIST / STATS，不安装函数库。
@@ -393,6 +395,7 @@ type Config struct {
 	SessionAuth             string `toml:"session_auth" json:"-"`
 	ClientExtensionsEnabled bool   `toml:"client_extensions_enabled" json:"client_extensions_enabled"`
 	ClientKillEnabled       bool   `toml:"client_kill_enabled" json:"client_kill_enabled"`
+	ClientKillFilterEnabled bool   `toml:"client_kill_filter_enabled" json:"client_kill_filter_enabled"`
 	SessionAdminKillEnabled bool   `toml:"session_admin_kill_enabled" json:"session_admin_kill_enabled"`
 
 	GlobalScanEnabled bool `toml:"global_scan_enabled" json:"global_scan_enabled"`

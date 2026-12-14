@@ -122,7 +122,9 @@ payloads up to 16 MiB. RESTORE-ASKING remains disabled.
 `CLIENT LIST` is supported by KibiKV Proxy and returns the client connections
 attached to the current proxy instance. `client_extensions_enabled` adds ID,
 SETNAME, GETNAME and SETINFO. KILL requires both this and `client_kill_enabled`
-and only accepts an exact ID or address. Other subcommands remain disallowed.
+and accepts an exact ID or address. An additional `client_kill_filter_enabled`
+permits combined LIST filters for KILL, always excluding the calling connection.
+Other subcommands remain disallowed.
 
 `CLUSTER NODES` is supported only when `cluster_nodes_compat` is set to `self`
 or `all` in KibiKV Proxy config. It returns a limited fake Redis Cluster node
@@ -135,7 +137,7 @@ behavior; `all` mode requires `etcd_register_online = true` and reads the etcd
 online records (`/codis3/{product}/online-proxies`), filtering duplicate or
 invalid records before building the logical node list.
 
-`sentinel_discovery_enabled` enables only `SENTINEL get-master-addr-by-name <product_name>`.
+`sentinel_discovery_enabled` enables `SENTINEL get-master-addr-by-name <product_name>` and its `get-primary-addr-by-name` alias.
 It returns this proxy's client endpoint. No election or Sentinel event stream is provided.
 
 Redis Stream commands are supported as a constrained proxy-routing

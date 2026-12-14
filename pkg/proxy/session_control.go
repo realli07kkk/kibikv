@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
@@ -80,41 +79,7 @@ func (r *clientSessionRegistry) clientExtension(s *Session, sub string, a []*red
 			if !s.config.ClientKillEnabled {
 				return redis.NewErrorf("NOPERM CLIENT KILL disabled")
 			}
-			var matches []*Session
-			switch {
-			case len(a) == 2 && strings.EqualFold(string(a[0].Value), "ID"):
-				id, err := strconv.ParseInt(string(a[1].Value), 10, 64)
-				if err != nil || id <= 0 {
-					return wrong()
-				}
-				matches = r.snapshotByIDs([]int64{id})
-			case len(a) == 1 || len(a) == 2 && strings.EqualFold(string(a[0].Value), "ADDR"):
-				addr := string(a[len(a)-1].Value)
-				if addr == "" {
-					return wrong()
-				}
-				for _, other := range r.snapshot() {
-					if other.owner == s.owner && other.remoteAddr() == addr {
-						matches = append(matches, other)
-					}
-				}
-			default:
-				return wrong()
-			}
-			n := int64(0)
-			for _, other := range matches {
-				if other != s && other.owner == s.owner && other.requestDisconnect() {
-					n++
-					log.Warnf("CLIENT KILL caller=%d target=%d", s.Id, other.Id)
-				}
-			}
-			if len(a) == 1 {
-				if n == 0 {
-					return redis.NewErrorf("ERR No such client")
-				}
-				return RespOK
-			}
-			return redis.NewInt(strconv.AppendInt(nil, n, 10))
+			return r.killClients(s, a)
 		}
 	}
 	return nil

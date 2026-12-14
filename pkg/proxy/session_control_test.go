@@ -54,6 +54,9 @@ func testClientControl(t *testing.T, addr string) {
 		t.Fatal("reset")
 	}
 	other := string(proxyCall(t, b, "CLIENT", "ID").Value)
+	if !proxyCall(t, a, "CLIENT", "KILL", "TYPE", "normal").IsError() {
+		t.Fatal("batch kill default must be off")
+	}
 	if call("KILL", "ID", id) != "0" || call("KILL", "ID", other) != "1" || call("KILL", "ID", other) != "0" {
 		t.Fatal("bad count")
 	}

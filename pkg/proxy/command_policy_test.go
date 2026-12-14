@@ -22,32 +22,46 @@ func TestValkeyCommandContract(t *testing.T) {
 		t.Fatal("missing Valkey command metadata", err)
 	}
 	var lines []string
+	seen := make(map[string]bool)
 	for _, path := range files {
 		body, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var defs map[string]struct {
-			Container string
-			Arity     int
-			Flags     []string         `json:"command_flags"`
-			Keys      []map[string]any `json:"key_specs"`
+			Container  string
+			Arity      int
+			Flags      []string         `json:"command_flags"`
+			Keys       []map[string]any `json:"key_specs"`
+			Arguments  []map[string]any `json:"arguments"`
+			Categories []string         `json:"acl_categories"`
+			Tips       []string         `json:"command_tips"`
+			GetKeys    string           `json:"get_keys_function"`
 		}
 		if err := json.Unmarshal(body, &defs); err != nil {
 			t.Fatalf("%s: %v", path, err)
 		}
 		for name, d := range defs {
+			root := name
 			if d.Container != "" {
-				continue
+				root = d.Container
+				name = root + "|" + name
 			}
+			if seen[name] {
+				t.Fatalf("duplicate command %s", name)
+			}
+			seen[name] = true
 			policy := CommandRouting(name)
 			flag := "-"
-			if v, ok := opTable[name]; ok {
-				op, f, err := getOpInfo(redisMultiBulk(strings.ToLower(name)))
-				if err != nil || op != name || f != v.Flag {
+			if v, ok := opTable[root]; ok {
+				op, f, err := getOpInfo(redisMultiBulk(strings.ToLower(root)))
+				if err != nil || op != root || f != v.Flag {
 					t.Errorf("unreachable policy %s", name)
 				}
 				if policy != "denied" {
+					if name == "SCRIPT|EXISTS" {
+						f = FlagMasterOnly
+					}
 					switch {
 					case !f.IsReadOnly():
 						flag = "write"
@@ -84,6 +98,26 @@ func TestValkeyCommandContract(t *testing.T) {
 				t.Fatal(err)
 			}
 			lines = append(lines, fmt.Sprintf("%s\t%s\t%s\t%d\t%x", name, policy, flag, d.Arity, sha256.Sum256(sig)))
+		}
+	}
+	// Proxy 自身扩展不在内核 JSON 里，独立记录路由和参数个数。
+	for name, arity := range map[string]int{"SLOTSMAPPING": -1, "INFO|AGGREGATE": -2} {
+		if seen[name] {
+			t.Fatalf("review local override %s", name)
+		}
+		lines = append(lines, fmt.Sprintf("%s\t%s\t%s\t%d\tproxy", name, CommandRouting(name), map[string]string{"SLOTSMAPPING": "read", "INFO|AGGREGATE": "primary"}[name], arity))
+		seen[name] = true
+	}
+	for op, subs := range controlledSubs {
+		for _, sub := range subs {
+			if !seen[op+"|"+sub] {
+				t.Errorf("missing metadata for %s|%s", op, sub)
+			}
+		}
+	}
+	for name, op := range opTable {
+		if (!op.Flag.IsNotAllowed() || conditionalCommands[name] != nil) && !seen[name] {
+			t.Errorf("unreviewed proxy command %s", name)
 		}
 	}
 	slices.Sort(lines)

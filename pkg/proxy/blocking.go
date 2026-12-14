@@ -258,6 +258,8 @@ func (s *Session) blockOnPrimary(d *Router, r *Request, p waitingPlan) *redis.Re
 		return topologyRetry()
 	}
 	l.setWaiting(true)
+	s.blocked.Store(true)
+	defer s.blocked.Store(false)
 	go s.watchClient(l)
 	budget := dedicatedReplyBudget
 	reply, err := l.call(r.Multi, &budget)

@@ -14,14 +14,18 @@ KibiKV Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查�
 | `CLIENT LIST` | 返回全部活动 session，按 `id` 升序 |
 | `CLIENT LIST TYPE normal` | 仅列出没有活动订阅的会话 |
 | `CLIENT LIST TYPE pubsub` | 仅列出[活动订阅会话](proxy_stateful_zh.md#发布订阅) |
-| `CLIENT LIST TYPE master` / `replica` | 没有匹配的 session，沿用 RESP2 null bulk（`$-1`） |
+| `CLIENT LIST TYPE primary` / `master` / `replica` / `slave` | 没有匹配的 session，沿用 RESP2 null bulk（`$-1`） |
 | `CLIENT LIST TYPE <unknown>` | `ERR Unknown client type '<type>'` |
 | `CLIENT LIST ID <id> [id ...]` | 只返回 id 命中的 session，不存在的 id 被忽略；非数字返回 `ERR Invalid client ID` |
-| 其他参数组合 | `ERR syntax error` |
+| 组合筛选 | 使用 `TYPE`、`ID`、`ADDR`、`LADDR`、`USER`、`NAME`、`LIB-NAME`、`LIB-VER`、`DB`、`IP`、`FLAGS`、`CAPA` 及对应 `NOT-` 条件，多个条件取交集 |
+| 时间与自身 | `MAXAGE`、`IDLE` 为正秒数，筛选大于等于阈值的会话。`SKIPME yes` 跳过自身 |
+| 重复或不支持的条件 | `ERR syntax error` |
 
 在 Proxy 中显式打开 `client_extensions_enabled` 后可用 `CLIENT ID`、`GETNAME`、`SETNAME <name>`、`SETINFO LIB-NAME|LIB-VER <value>`。名称及库信息限 256 字节可打印 ASCII，不能包含空格，空值清除。未设置名称时返回 null bulk。
 
 再打开 `client_kill_enabled` 才允许 `CLIENT KILL ID <id>`、`CLIENT KILL ADDR <ip:port>` 或旧式 `CLIENT KILL <ip:port>`，仅匹配本 Proxy 的其他连接。前两种返回请求终止数，旧式返回 OK 或 No such client。调用者需要有相应 ACL 权限，未部署 ACL 时需特别注意普通账号也可调用。与管理面开关独立，详见 [在线诊断](online_diagnostics_zh.md)。
+
+批量断连还需显式打开 `client_kill_filter_enabled`，升级后默认仍只允许单 ID 或单地址。LIST 和 KILL 共享[过滤器](../pkg/proxy/client_filter.go)，只读同一个 Proxy 实例。IP 精确匹配，ID 支持多个，LIST 保留正向 ID 的顺序和重复项。代理无原生集群 CAPA r，不能从连接上推断内核优先级 H。FLAGS 反映本地普通、订阅、事务、阻塞状态。KILL 即便传 SKIPME no 也跳过当前连接，禁止只指定 SKIPME。先 LIST 验证范围，负向筛选可能匹配几乎全部会话。
 
 其他 `CLIENT` 子命令（例如 `CLIENT TRACKING`）返回 `ERR unsupported CLIENT subcommand '<subcommand>'`，不进入后端路由。
 
@@ -60,6 +64,7 @@ KibiKV Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查�
 ## Slot 和后端查询
 
 - `SLOTSMAPPING` 返回全部 1,024 个 slot，`SLOTSMAPPING <slot>` 只返回指定 slot。并发全量查询共享同一拓扑版本的重建结果。已受理的查询保留自己的快照，后续拓扑更新不会改变该次回复。启用 ACL 时两种形式都需要 `CLUSTER SLOTS` 权限。
+- `PING [message]`、`INFO [section ...]` 可按 Valkey 的常规格式发送，选一个槽处理。首个参数是 host:port 时优先解释为探测地址，未知地址仍报错。需要原样传递形如地址的消息可用 ECHO。`INFO AGGREGATE` 仍需单独开启。
 - `PING <backend-addr> [message]`、`INFO <backend-addr> [section ...]` 和 `SLOTSINFO <backend-addr>` 只接受路由表中已知的地址。Proxy 移除地址参数后，将命令排入指定后端及当前 DB 的连接队列。首次请求会等待建连。队列满时不占用全局路由锁，期间若后端连接关闭，请求可收到连接重置错误。
 
 ## 对象、时间和内存查询
@@ -156,7 +161,7 @@ sentinel_discovery_enabled = false
 - INFO 的 `cluster_state:ok` 只说明发现视图覆盖完整，`online` 来自在线列表或自身回退，无法证明存储健康。epoch 和 bus 消息数均为 0。后端健康请用 Dashboard 诊断。在线记录没有区分 TLS 模式，禁止在同一 all 列表混用明文和 TLS 入口。
 - `CLUSTER KEYSLOT key` 使用 CRC16 低 14 位。仅在第一对花括号内有内容时使用标签，空标签使用完整键。真实路由仍使用 CRC32 及 1024 个槽，真实迁移单元按原有 tag 规则判断，SDK 逻辑同槽不能代替该判断。
 - `READONLY`、`READWRITE` 完成连接握手并返回 OK。逻辑拓扑没有副本，握手不切换后端会话状态，业务读路径仍由 Proxy 的路由策略决定。其余 CLUSTER 管理操作继续拒绝。
-- `sentinel_discovery_enabled` 可单独开启。仅响应 `SENTINEL get-master-addr-by-name <product_name>`，精确匹配返回当前 Proxy 主机和端口，未知产品返回空数组（null）。没有 Sentinel 订阅、选主或故障转移。统一 ACL 下该命令与 SLOTSMAPPING 一样校验 CLUSTER SLOTS 权限，其他发现命令逐条检查原命令。
+- `sentinel_discovery_enabled` 可单独开启。响应 `SENTINEL get-master-addr-by-name <product_name>` 及 `get-primary-addr-by-name` 别名，二者共用子命令管控规则，精确匹配返回当前 Proxy 主机和端口，未知产品返回空数组（null）。没有 Sentinel 订阅、选主或故障转移。统一 ACL 下该命令与 SLOTSMAPPING 一样校验 CLUSTER SLOTS 权限，其他发现命令逐条检查原命令。
 - 两个开关默认关闭。回退时请先让客户端停止依赖新增的发现方式，清空客户端缓存的代理清单，再关闭对应开关。
 
 ## 跨槽只读运算与 TOUCH
@@ -259,6 +264,8 @@ Stream 支持是 proxy 的**受控路由子集**：命令属性写进 `pkg/proxy
 
 [排序与地理命令](../pkg/proxy/destination.go) 按选项位置消费参数，禁止重复指定写入目标。SORT STORE、GEORADIUS 和 GEORADIUSBYMEMBER 的 STORE 或 STOREDIST 目标必须与源键属于同一迁移单元。SORT_RO 按只读路由，禁止 STORE。BY、GET 的动态模式只能在首个星号前已闭合相同标签时使用。GET #、BY nosort 保留。代理将显式源和目标交给策略检查，不枚举运行时替换出的键。缓存失效覆盖 STORE 目标、MSETEX 与 SLOTSRESTORE 的全部写入键。PFDEBUG 只开放有键的 ENCODING、TODENSE、DECODE 和 GETREG。LOLWUT 使用 0 号槽主库。ACL WHOAMI 可通过 ACL|WHOAMI 管控。
 
+[命令发现](../pkg/proxy/command_catalog.go) 在代理侧过滤 COMMAND、INFO、LIST、COUNT、DOCS。内核身份执行原始命令，保留 ACL 错误。按配置与支持的子命令过滤，并补入 SLOTSMAPPING 和选配的 Sentinel 发现。COUNT 统计注册的可用顶层命令。显式 INFO 按原序返回，未开放项留空。GETKEYS 和 GETKEYSANDFLAGS 拒绝未适配的目标，其余交给内核解析。发现描述代理能力，不保证某个用户有权限、命令符合动态策略或任意参数都可路由。保留内核命令文档中的原始参数描述，多键和扩展限制以本页为准。自定义模块和后端私自重命名不属于契约。
+
 上线前可拿脱敏后的 `INFO commandstats` 文本或每行一个命令名做离线检查。不要输入真实请求参数。
 
 ```sh
@@ -268,7 +275,7 @@ python3 scripts/validation/proxy/check_commands.py --strict commandstats.txt
 
 默认遇到 `unknown` 或 `denied` 退出 1。受限子命令、拆分、同标签、脚本及会话命令需要人工核对，严格模式也退出 1。格式无效或空输入退出 2。统计只能证明出现过哪些命令，不能证明参数、权限或数据兼容。
 
-`make gotest` 包含 `TestValkeyCommandContract`，用内核顶层命令的 arity、flags 和 key_specs 检查 [路由清单](../pkg/proxy/testdata/valkey_commands.tsv)。升级时先检查变更，再显式运行 `KIBIKV_UPDATE_COMMAND_MATRIX=1 go test ./pkg/proxy -run '^TestValkeyCommandContract$' -count=1` 并评审 diff。清单只用于检查，运行时不会自动放开新命令。
+`make gotest` 包含 `TestValkeyCommandContract`，用内核顶层命令和子命令的 arity、flags、key_specs、arguments、get_keys_function、ACL 分类和提示检查 [路由清单](../pkg/proxy/testdata/valkey_commands.tsv)。升级时先检查变更，再显式运行 `KIBIKV_UPDATE_COMMAND_MATRIX=1 go test ./pkg/proxy -run '^TestValkeyCommandContract$' -count=1` 并评审 diff。清单只用于检查，运行时不会自动放开新命令。
 
 ## 真机验证脚本
 

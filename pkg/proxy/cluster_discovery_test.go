@@ -120,6 +120,9 @@ func TestClusterDiscoverySession(t *testing.T) {
 	if !e.IsArray() || len(e.Array) != 2 || net.JoinHostPort(string(e.Array[0].Value), string(e.Array[1].Value)) != addr {
 		t.Fatal(e)
 	}
+	if p := call("Sentinel", "get-primary-addr-by-name", cfg.ProductName); !p.IsArray() || len(p.Array) != 2 || net.JoinHostPort(string(p.Array[0].Value), string(p.Array[1].Value)) != addr {
+		t.Fatal(p)
+	}
 	if v := call("Sentinel", "get-master-addr-by-name", "unknown"); !v.IsArray() || v.Array != nil {
 		t.Fatal(v)
 	}

@@ -214,6 +214,18 @@ func (s *Session) clientListEntry(now time.Time) clientListEntry {
 		entry.Flags = "P"
 		entry.Counts = *counts
 	}
+	blocked := s.blocked.Load()
+	if entry.MultiCount > 0 || blocked {
+		if entry.Flags == "N" {
+			entry.Flags = ""
+		}
+		if entry.MultiCount > 0 {
+			entry.Flags += "x"
+		}
+		if blocked {
+			entry.Flags += "b"
+		}
+	}
 	if s.Conn != nil {
 		s.clientAddr.once.Do(func() {
 			s.clientAddr.remote = s.Conn.RemoteAddr()
@@ -244,7 +256,7 @@ func (r *clientSessionRegistry) handleRequestClient(caller *Session, req *Reques
 		}
 		return nil
 	case "LIST":
-		return r.handleRequestClientList(req)
+		return r.handleRequestClientList(caller, req)
 	default:
 		req.Resp = r.clientExtension(caller, subcmd, req.Multi[2:])
 		if req.Resp == nil {
@@ -254,57 +266,22 @@ func (r *clientSessionRegistry) handleRequestClient(caller *Session, req *Reques
 	}
 }
 
-func (r *clientSessionRegistry) handleRequestClientList(req *Request) error {
-	now := time.Now()
-	sessions, ok := r.parseClientListEntries(req)
-	if !ok {
+func (r *clientSessionRegistry) handleRequestClientList(caller *Session, req *Request) error {
+	filters, e := parseClientFilters(caller, req.Multi[2:], false)
+	if e != nil {
+		req.Resp = e
 		return nil
 	}
-	buf := newClientListBuffer(len(sessions))
-	for _, s := range sessions {
-		buf = appendClientListEntry(buf, s.clientListEntry(now))
+	var buf []byte
+	if len(req.Multi) == 2 {
+		buf = newClientListBuffer(int(r.count()))
+	}
+	r.visitClients(caller, filters, func(_ *Session, entry clientListEntry) { buf = appendClientListEntry(buf, entry) })
+	if len(buf) == 0 {
+		buf = nil
 	}
 	req.Resp = redis.NewBulkBytes(buf)
 	return nil
-}
-
-func (r *clientSessionRegistry) parseClientListEntries(req *Request) ([]*Session, bool) {
-	switch {
-	case len(req.Multi) == 2:
-		return r.snapshot(), true
-	case len(req.Multi) == 4 && strings.EqualFold(string(req.Multi[2].Value), "TYPE"):
-		typ := errorToken(req.Multi[3].Value)
-		switch strings.ToLower(typ) {
-		case "normal", "pubsub":
-			all := r.snapshot()
-			matched := all[:0]
-			for _, s := range all {
-				if (s.subCounts.Load() != nil) == (typ == "pubsub") {
-					matched = append(matched, s)
-				}
-			}
-			return matched, true
-		case "master", "replica":
-			return nil, true
-		default:
-			req.Resp = redis.NewErrorf("ERR Unknown client type '%s'", typ)
-			return nil, false
-		}
-	case len(req.Multi) > 3 && strings.EqualFold(string(req.Multi[2].Value), "ID"):
-		ids := make([]int64, 0, len(req.Multi)-3)
-		for _, x := range req.Multi[3:] {
-			id, err := redis.Btoi64(x.Value)
-			if err != nil {
-				req.Resp = redis.NewErrorf("ERR Invalid client ID")
-				return nil, false
-			}
-			ids = append(ids, id)
-		}
-		return r.snapshotByIDs(ids), true
-	default:
-		req.Resp = redis.NewErrorf("ERR syntax error")
-		return nil, false
-	}
 }
 
 func newClientListBuffer(n int) []byte {

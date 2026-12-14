@@ -1,10 +1,22 @@
 package proxy
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
-// CommandRouting 返回顶层命令的路由范围。迁移预检只能据此筛选，仍需检查参数和权限。
+// CommandRouting 返回顶层命令或命令|子命令的路由范围。迁移预检只能据此筛选，仍需检查参数和权限。
 func CommandRouting(command string) string {
-	name, _, _ := strings.Cut(upperASCII(command), "|")
+	name, sub, child := strings.Cut(upperASCII(command), "|")
+	if child {
+		if _, ok := opTable[name]; !ok {
+			return "unknown"
+		}
+		if !slices.Contains(controlledSubs[name], sub) {
+			return "denied"
+		}
+		return "restricted"
+	}
 	switch name {
 	case "BLMOVE", "BLMPOP", "BLPOP", "BRPOP", "BRPOPLPUSH", "BZMPOP", "BZPOPMAX", "BZPOPMIN":
 		return "same_tag"

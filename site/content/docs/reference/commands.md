@@ -6,7 +6,7 @@ description: 把 Redis 命令清单分为可路由、需复核和已阻止三类
 
 ## 离线预检
 
-在与部署版本一致的 KibiKV 源码目录中，使用 Python 3 执行。输入可以是脱敏的 `INFO commandstats` 文本，也可以每行只写一个命令名。无需连接实例，不要输入请求参数。
+在与部署版本一致的 KibiKV 源码目录中，使用 Python 3 执行。输入可以是脱敏的 `INFO commandstats` 文本，也可以每行只写一个命令名。子命令用 `CLIENT|LIST` 这样的完整名称，`FUNCTION|LOAD` 会直接标为阻止。无需连接实例，不要输入请求参数。
 
 ```sh
 printf 'GET\nSINTER\nKEYS\n' | python3 scripts/validation/proxy/check_commands.py -
@@ -21,6 +21,14 @@ printf 'GET\nSINTER\nKEYS\n' | python3 scripts/validation/proxy/check_commands.p
 | `blocked` | `KEYS` | 名称未知或明确拒绝，先确认替代方式 |
 
 检查实际清单时，用 `python3 scripts/validation/proxy/check_commands.py --strict commandstats.txt`。普通模式遇到未知或拒绝项返回 1，严格模式还会对待复核项返回 1。输入为空或格式错误返回 2。
+
+## 在线查证
+
+先用 `COMMAND INFO GET CLIENT|LIST CONFIG|SET` 核对可见范围。第三项应为空。用 `COMMAND LIST FILTERBY PATTERN 'client|*'` 观察当前代理开关。命令发现不代替权限和同标签检查。`PING hello` 可回显消息，`INFO server memory` 查一台后端。形如主机加端口的首参保留按地址探测语义。
+
+例如 `CLIENT LIST USER default DB 0 NOT-TYPE pubsub SKIPME yes` 查看本 Proxy 上符合所有条件的其他连接。可按 IP、ID、NAME、ADDR、LADDR、LIB-NAME、LIB-VER、FLAGS 和对应 NOT- 条件筛选。MAXAGE、IDLE 输入正秒数，匹配年龄或空闲时间达到阈值的会话。`TYPE primary` 和 `master` 等价，代理没有该类客户端。过滤条件不要重复。
+
+协议断连需开启 `client_extensions_enabled` 与 `client_kill_enabled`。默认只可精确指定一个 ID 或地址。需要按组合条件批量操作时再开启 `client_kill_filter_enabled` 并限制账号权限。务必先用相同条件 LIST 检查范围，优先逐个 ID 操作。KILL 总会跳过调用者。关闭新增开关并重启即可恢复精确断连限制。
 
 ## 常见限制
 

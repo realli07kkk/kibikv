@@ -20,5 +20,6 @@
 | `SCAN` | 可选 `global_scan_enabled`，按稳定主库逐槽读取，支持 MATCH、COUNT、TYPE | 游标仅在同一进程、账号和 DB 中有效，拓扑变化需重扫。没有快照隔离或去重保证。空页要继续读取，直到游标回到 0 |
 | `CLUSTER NODES` | 默认关闭。`cluster_nodes_compat = "self"` 只返回当前 Proxy，`"all"` 从 etcd 的 `/codis3/{product}/online-proxies` 轮询已注册在线 Proxy（需 `etcd_register_online = true`）并均分逻辑 slot `0-16383` | 仅用于 Cluster 客户端初始化。不实现 Redis Cluster 路由、重定向、故障转移、集群总线或 Jodis，也不做 Proxy 间探活。`0-16383` 不改变 1024 slot 的真实路由 |
 | 客户端发现 | `cluster_discovery_enabled` 在 self 或 all 下提供 SLOTS、INFO、KEYSLOT、SHARDS 及 READONLY/READWRITE 握手。`sentinel_discovery_enabled` 可单独提供产品名到当前 Proxy 地址的查询 | 均默认关闭。仅发布逻辑视图，不反映后端健康、主从复制或选主状态，不更改实际读路由 |
-| `CLIENT` 命令族 | `CLIENT LIST` 返回当前 Proxy 实例的活动连接，`CLIENT INFO` 返回当前 session 的单行信息及实际 DB，选配 ID、SETNAME、GETNAME、SETINFO 和精确 KILL | KILL 跳过自身。控制台终止独立授权，全部扩展默认关闭 |
+| 命令发现 | `COMMAND`、INFO、LIST、DOCS 和 COUNT 按代理开关、子命令范围返回，GETKEYS 和 GETKEYSANDFLAGS 校验目标 | 每次实际执行仍须满足 ACL、动态策略和路由限制。自定义扩展不在目录中 |
+| `CLIENT` 命令族 | `CLIENT LIST` 返回当前 Proxy 实例的活动连接，`CLIENT INFO` 返回当前 session 的单行信息及实际 DB，选配 ID、SETNAME、GETNAME、SETINFO 和精确 KILL | 批量 KILL 须额外启用 `client_kill_filter_enabled`，始终跳过自身。控制台终止独立授权，全部扩展默认关闭 |
 | Stream | 单 key Stream 命令、`XGROUP`/`XINFO` 容器命令、非阻塞 `XREAD`/`XREADGROUP`（所有 stream key 共享同一 hash tag 或同一个 key） | `XGROUP HELP`/`XINFO HELP`、跨 hash tag multi-stream、未知子命令由 Proxy 拒绝。不含 Vector Set 与 RedisJSON/RedisBloom/RedisTimeSeries/RediSearch 等模块能力 |
