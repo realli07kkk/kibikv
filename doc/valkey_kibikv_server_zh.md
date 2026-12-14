@@ -23,6 +23,16 @@
 - 准入：dashboard 的 `GroupAddServer` 同时校验 `server_name == valkey` 与 `SLOTSINFO` 能力，裸 Valkey 与旧 Redis 8 `codis-server` 都会被拒绝；slot 迁移发起前再校验一次（D12）。
 - 行为契约不变：命令名、arity、flags、返回数组格式、1024 slot 模型、tag 索引语义、RDB 导出入口、线程约束保持 [附录 A](valkey9_codis_server_contract_zh.md#附录-a行为契约不变量切换后不得改变) 的不变量；变的是承载它们的 Valkey API（例如 `redisDb` → `serverDb`、`robj` 内嵌 key/expire、`ConnectionType` 出站连接）。
 
+## 版本差异与严格准入
+
+[Dashboard 准入](../pkg/topom/topom_valkey_check.go)继续执行 D12 的身份与槽检查。可选 `valkey_strict_admission_enabled` 默认关闭，`valkey_admission_databases` 默认 16，需与部署的 Server 和 Proxy 核对。严格模式对主库和副本加组、迁槽源与目标生效，检查在管理锁外执行。首次迁槽和加组强制访问节点，后续执行器可复用 60 秒内匹配进程 run_id 及严格配置的成功判定。失败或观测到断线时作废。不会自动移除已登记节点。
+
+[能力检查](../pkg/topom/engine_capabilities.go)要求 valkey_version 为 9.2.2，进程标识有效、未处于加载状态，透明分片已开、原生 Cluster 和 forkless 已关，DB 数符合期望。对照[内嵌命令清单](../pkg/proxy/command_manifest.go)排除两个代理扩展和 26 个 Sentinel 专用项，批量执行 `COMMAND INFO` 逐项核对 450 个数据节点命令及子命令的名称和 arity。`COMMAND LIST` 可能在命令改名后仍报告原名，因此只在巡检时用来统计额外项。还会读取 CONFIG INFO、CONFIG GET，要求[参数中心](parameters_zh.md#valkey-在线参数)的 38 个设置可以识别和读回。动态设置允许灰度取值。没有执行写命令或验证业务账号所有 ACL。
+
+[检查接口](../pkg/topom/engine_capabilities_api.go)为 `GET /api/topom/group/capabilities/{xauth}?group=0&offset=0`，分权时限制 DBA、Admin 或签名管理 CLI。只解析登记节点，group 为 0 时检查全部，组内以逻辑主库对照，跨组以首个非空组的逻辑主库对照。按组号和成员序号分页，下一页传 next 为 offset 和上页 topology。每页最多展示 32 个节点，翻页重读对照主库，单次最多并发 4 个节点，总预算 8 秒。分页检查拓扑变化，不冻结配置或服务器进程。
+
+静态基线差异列为 incompatible，节点未连通或 INFO 失败为 unavailable。命令标志、键位置、ACL 分类、key_specs 等元数据签名及受管设置与对照库的差异列为 different，单独的对照差异不阻止准入。签名只在内存比较，报告只输出已知的命令或参数名。缺失对照时不可推断全产品一致。升级前先检查命令契约、参数范围和版本头，重新验证后再切换严格基线。操作见[节点兼容性](../site/content/docs/operations/server.md#检查内核兼容性)。
+
 ## 配置面
 
 透明分片模式只有六个 `codis-*` 配置项，名称与语义与 Redis 8 期完全一致（`src/config.c:3525-3527`、`:3564-3566`、`:3714`）：

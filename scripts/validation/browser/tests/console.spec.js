@@ -1794,3 +1794,40 @@ test('计划切换由 Sentinel 选举并支持保留原主',async({page})=>{
   await page.locator('.confirm-accept').click();
   await expect(panel).toContainText('已核实原主');
 });
+
+test('内核兼容性按组核对命令和配置差异',async({page})=>{
+  await page.goto(mock+'groups');
+  const view=page.locator('engine-capabilities');
+  await view.getByRole('button',{name:'检查内核差异'}).click();
+  await view.getByRole('button',{name:'开始检查'}).click();
+  await expect(view).toContainText('基础准入');
+  await expect(view).toContainText('449 / 450');
+  await expect(view).toContainText('MSETEX');
+  await expect(view).toContainText('hz');
+  await view.getByRole('spinbutton').fill('1');
+  await expect(view).not.toContainText('MSETEX');
+  await view.getByRole('button',{name:'开始检查'}).click();
+  await expect(view.locator('tbody tr')).toHaveCount(2);
+  await expect(view).toContainText('10.20.1.20:6379');
+  await expect(view).not.toContainText('MSETEX');
+});
+
+test('内核兼容性翻页绑定拓扑并保留失败提示',async({page})=>{
+  const urls=[];
+  await page.route('**/api/topom/group/capabilities/**',route=>{
+    const u=new URL(route.request().url());
+    urls.push(u.searchParams.get('topology'));
+    return route.fulfill({json:{strict:true,expected:450,version:'9.2.2',databases:16,reference:'first:6379',reference_status:'ready',topology:urls.length===1?'current':'changed',
+      next:32,nodes:[{address:'node:6379',group:1,index:1,version:'9.2.2',status:'incompatible',commands:450,arity:['MSETEX'],invalid_settings:['databases']}]}});
+  });
+  await page.goto(real+'groups');
+  const view=page.locator('engine-capabilities');
+  await view.getByRole('button',{name:'检查内核差异'}).click();
+  await view.getByRole('button',{name:'开始检查'}).click();
+  await expect(view).toContainText('严格准入已启用');
+  await expect(view).toContainText('databases');
+  await view.getByRole('button',{name:'下一页'}).click();
+  await expect(view.getByRole('alert')).toContainText('拓扑已变化');
+  await expect(view).not.toContainText('MSETEX');
+  expect(urls).toEqual([null,'current']);
+});

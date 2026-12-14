@@ -280,7 +280,7 @@ python3 scripts/validation/proxy/check_commands.py --strict commandstats.txt
 
 默认遇到 `unknown` 或 `denied` 退出 1。受限子命令、拆分、同标签、脚本及会话命令需要人工核对，严格模式也退出 1。格式无效或空输入退出 2。统计只能证明出现过哪些命令，不能证明参数、权限或数据兼容。
 
-`make gotest` 包含 `TestValkeyCommandContract`，用内核顶层命令和子命令的 arity、flags、key_specs、arguments、get_keys_function、ACL 分类和提示检查 [路由清单](../pkg/proxy/testdata/valkey_commands.tsv)。升级时先检查变更，再显式运行 `KIBIKV_UPDATE_COMMAND_MATRIX=1 go test ./pkg/proxy -run '^TestValkeyCommandContract$' -count=1` 并评审 diff。清单只用于检查，运行时不会自动放开新命令。
+`make gotest` 包含 `TestValkeyCommandContract`，用内核顶层命令和子命令的 arity、flags、key_specs、arguments、get_keys_function、ACL 分类和提示检查 [路由清单](../pkg/proxy/testdata/valkey_commands.tsv)。升级时先检查变更，再显式运行 `KIBIKV_UPDATE_COMMAND_MATRIX=1 go test ./pkg/proxy -run '^TestValkeyCommandContract$' -count=1` 并评审 diff。[Dashboard 严格准入](valkey_kibikv_server_zh.md#版本差异与严格准入)也读取该清单核对数据节点的命令名和 arity。Proxy 运行时不会自动放开新命令。
 
 ## 真机验证脚本
 

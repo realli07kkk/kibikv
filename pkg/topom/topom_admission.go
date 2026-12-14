@@ -18,8 +18,9 @@ const serverAdmissionTTL = 60 * time.Second
 // the run_id the server reported in the same INFO reply. The run_id is what
 // makes a restart detectable without any extra round trip.
 type serverAdmissionEntry struct {
-	verifiedAt time.Time
-	runID      string
+	verifiedAt      time.Time
+	runID           string
+	strictDatabases int // 0 仅通过基础准入，严格模式按指定 DB 数隔离。
 }
 
 // serverAdmissionCache remembers positive D12 admission verdicts so the slot
@@ -36,7 +37,7 @@ type serverAdmissionCache struct {
 }
 
 // serverAdmission is the process-wide admission cache. Admission is a property
-// of the backend address rather than of a product, and verdicts are produced
+// of the backend address and required profile. Verdicts are produced
 // only for addresses this process talked to, so a restarted dashboard starts
 // empty and re-checks every node once.
 var serverAdmission = &serverAdmissionCache{entries: make(map[string]serverAdmissionEntry)}
@@ -45,14 +46,14 @@ var serverAdmission = &serverAdmissionCache{entries: make(map[string]serverAdmis
 // reused when it is younger than serverAdmissionTTL, carries a run_id, and that
 // run_id equals the one the caller just observed. An empty run_id means the
 // node does not expose an identity signal, so the verdict is never reused.
-func (c *serverAdmissionCache) hit(addr string, now time.Time, runID string) bool {
+func (c *serverAdmissionCache) hit(addr string, now time.Time, runID string, strictDatabases int) bool {
 	if runID == "" {
 		return false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e, ok := c.entries[addr]
-	if !ok || e.runID == "" || e.runID != runID {
+	if !ok || e.runID == "" || e.runID != runID || e.strictDatabases != strictDatabases {
 		return false
 	}
 	if now.Sub(e.verifiedAt) >= serverAdmissionTTL {
@@ -64,7 +65,7 @@ func (c *serverAdmissionCache) hit(addr string, now time.Time, runID string) boo
 
 // store records (or refreshes) the verdict for addr. Expired entries are pruned
 // on the way so the map stays bounded by the number of live backend addresses.
-func (c *serverAdmissionCache) store(addr string, now time.Time, runID string) {
+func (c *serverAdmissionCache) store(addr string, now time.Time, runID string, strictDatabases int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for a, e := range c.entries {
@@ -72,7 +73,7 @@ func (c *serverAdmissionCache) store(addr string, now time.Time, runID string) {
 			delete(c.entries, a)
 		}
 	}
-	c.entries[addr] = serverAdmissionEntry{verifiedAt: now, runID: runID}
+	c.entries[addr] = serverAdmissionEntry{verifiedAt: now, runID: runID, strictDatabases: strictDatabases}
 }
 
 // invalidate drops the verdict for addr so the next entry re-checks it. It is

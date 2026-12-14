@@ -39,6 +39,7 @@
 | FE 静态清单、动态发现与产品缺失 | 仅概述 | [FE](../cmd/fe/main.go) | [产品发现](../site/content/docs/deployment/discovery.md) |
 | Proxy 纳管、重初始化、下线与客户端发现 | 仅概述 | [资源操作](../cmd/fe/assets/resources.js) · [协议扩展](proxy_protocol_extensions_zh.md) | [纳管与下线](../site/content/docs/operations/proxies.md) · [注册与发现](../site/content/docs/operations/discovery.md) |
 | 独享配额、Pipeline、并行度与内存 | 仅概述 | [有状态连接](proxy_stateful_zh.md) · [Proxy 配置](../config/proxy.toml) | [连接与调优](../site/content/docs/operations/proxy-tuning.md) |
+| 版本、命令及参数差异与严格准入 | 后续新增 | [兼容性检查](valkey_kibikv_server_zh.md#版本差异与严格准入) | [检查内核兼容性](../site/content/docs/operations/server.md#检查内核兼容性) |
 | Server 准入、持久化、Group 和复制动作 | 仅概述 | [引擎](valkey_kibikv_server_zh.md) · [资源操作](../cmd/fe/assets/resources.js) | [Server](../site/content/docs/operations/server.md) · [Group](../site/content/docs/operations/groups.md) |
 | 计划切换、Sentinel 协调选举和结果核对 | 后续新增 | [切换状态](planned_failover_zh.md) | [发起计划切换](../site/content/docs/operations/ha.md#发起计划切换) |
 | Sentinel、HA 巡检、手动提升与旧主处置 | 仅概述 | [HA](../cmd/ha/main.go) · [拓扑](architecture_zh.md) | [主副本切换](../site/content/docs/operations/ha.md) |

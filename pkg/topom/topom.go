@@ -79,6 +79,7 @@ type Topom struct {
 	pace        atomic.Pointer[paceState]
 	lastBalance atomic.Pointer[balanceBaseline]
 
+	capabilityMu    sync.Mutex
 	failoverMu      sync.Mutex
 	failoverTickets map[int]*failoverTicket
 

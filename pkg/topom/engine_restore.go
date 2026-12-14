@@ -40,7 +40,7 @@ func matchLibraries(c *redis.Client, want []string) bool {
 
 func inspectRestoreTarget(c *redis.Client, info map[string]string, empty bool) (restoreTarget, string) {
 	var t restoreTarget
-	if !persistenceIdle(info) || info["connected_slaves"] != "0" || info["cluster_enabled"] != "0" || info["valkey_version"] != "9.2.2" {
+	if !persistenceIdle(info) || info["connected_slaves"] != "0" || info["cluster_enabled"] != "0" || info["valkey_version"] != embeddedValkeyVersion {
 		return t, "target_not_idle"
 	}
 	t.run = info["run_id"]

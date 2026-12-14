@@ -18,7 +18,8 @@ const valkeyServerName = "valkey"
 // verifyValkeySlotServer is the single admission check shared by group-server
 // admission and slot-migration preparation (contract D12). A node qualifies only
 // when INFO server reports server_name:valkey AND SLOTSINFO answers with a
-// well-formed slot map; SlotsInfo() validates the reply shape, so a server that
+// well-formed slot map. Strict profiles also require the embedded command and
+// configuration baseline. SlotsInfo() validates the reply shape, so a server that
 // answers SLOTSINFO with garbage or an error is rejected. It returns the run_id
 // from the same INFO reply so the admission cache can detect a restart without
 // another round trip.
@@ -39,6 +40,12 @@ func (s *Topom) verifyValkeySlotServer(pool *redis.Pool, addr string) (runID str
 	if _, err := c.SlotsInfo(); err != nil {
 		return "", errors.Errorf("server %s does not support SLOTSINFO: %v", addr, err)
 	}
+	if s.config.ValkeyStrictAdmissionEnabled {
+		inspection := s.nodeCapabilities(c, info, true, false)
+		if e := inspection.admissionError(); e != nil {
+			return "", errors.Errorf("server %s rejected by strict Valkey admission: %v", addr, e)
+		}
+	}
 	return info["run_id"], nil
 }
 
@@ -50,9 +57,13 @@ func (s *Topom) verifyValkeySlotServer(pool *redis.Pool, addr string) (runID str
 // observed is reused with no RPC at all. Any failure invalidates the verdict, so
 // a restarted or disconnected node is always re-checked.
 func (s *Topom) admitValkeySlotServer(pool *redis.Pool, addr string, force bool) error {
+	required := 0
+	if s.config.ValkeyStrictAdmissionEnabled {
+		required = s.config.ValkeyAdmissionDatabases
+	}
 	if !force {
 		runID, reachable := s.observedServerRunID(addr)
-		if reachable && serverAdmission.hit(addr, time.Now(), runID) {
+		if reachable && serverAdmission.hit(addr, time.Now(), runID, required) {
 			return nil
 		}
 		// A node the stats collector reports unreachable, or one that restarted
@@ -66,7 +77,7 @@ func (s *Topom) admitValkeySlotServer(pool *redis.Pool, addr string, force bool)
 		serverAdmission.invalidate(addr)
 		return err
 	}
-	serverAdmission.store(addr, time.Now(), runID)
+	serverAdmission.store(addr, time.Now(), runID, required)
 	return nil
 }
 

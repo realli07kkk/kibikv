@@ -277,6 +277,7 @@
                     {{$ctrl.cluster.refreshing ? '正在更新 · 上次采样' : '采样时间'}}
                     {{$ctrl.cluster.updatedAt | date:'yyyy-MM-dd HH:mm:ss'}}
                 </p>
+                <engine-capabilities ng-if="$ctrl.kind === 'group'" product="$ctrl.product"></engine-capabilities>
                 <section class="data-table-card" aria-label="{{$ctrl.title}}列表">
                     <div class="table-toolbar">
                         <filter-bar filters="$ctrl.filters" status-options="$ctrl.statusOptions"

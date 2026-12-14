@@ -13,9 +13,18 @@ linkTitle: Server 准入与持久化
 2. 分开验证 Dashboard、Proxy 服务账号和节点间迁槽认证。迁槽使用 `codis-migration-auth-user` 和 `codis-migration-auth-pass`，都为空时回退到 `requirepass`。启用 ACL 时先在隔离组检查源端能通过目标授权。
 3. 用有权检查该节点的管理连接查询 `INFO server`、`INFO persistence`、`INFO replication` 和 `SLOTSINFO`。确认无加载、角色与复制关系符合预期，再按[加入 Group](../groups/)的步骤纳管。
 
+## 检查内核兼容性
+
+1. 进入「Group 与 Server → 内核兼容性」，点「检查内核差异」。填写 Group ID 或留空检查整个产品，点击「开始检查」。启用分权时需要 DBA 或管理员。Dashboard 服务身份需要 INFO、SLOTSINFO、COMMAND INFO、COMMAND LIST、CONFIG INFO 和 CONFIG GET 权限。
+2. 确认对照主库可用，再看各节点版本、DB 数和命令数。组内与逻辑主库比较，跨组与第一个非空组的主库比较。每页最多 32 行，拓扑变化时从头检查。发现「不可用」先看连接、证书和权限。「存在差异」时核对命令描述和[参数管理](../parameters/)中的灰度值。不会直接覆盖配置。
+3. 「不兼容」表示未满足严格基线。核对 `valkey_version` 为 9.2.2，进程加载结束，`codis-enabled yes`、`cluster-enabled no`、`forkless-infrastructure-enabled no`，各节点 DB 数符合预期。对缺失或参数个数不符的命令，检查是否重命名、被禁用或版本不同。检查包含 450 个数据进程命令及子命令。参数中心受管的 38 项也需要能识别和读回。额外命令只计数。
+4. 默认维持基础准入。需要强制执行时，先在 Dashboard 将 `valkey_admission_databases` 设为实际 DB 数，默认 16，再启用 `valkey_strict_admission_enabled = true` 并重启。先用测试组验证加主库、加副本和迁槽，注意大批迁槽的元数据查询开销。准入失败时补齐检查权限和引擎能力再试。确认恢复基础检查的风险后，可关闭严格开关并重启。已有成员不会被自动移除。
+
+巡检只检查节点声明的能力，并不证明某个应用账号可执行命令。应用还需满足 [Proxy 命令边界](../../reference/commands/)和 ACL 规则。
+
 ## 先验证恢复能力再开放写入
 
-按照容许的数据丢失窗口安排 RDB 和 AOF。核对 `dir`、`dbfilename`、AOF 目录及磁盘余量。检查最后一次落盘结果、文件生成时间和重启后的测试键。RDB 归档只复制已有文件。需要[数据闪回](../pitr/)时，提前开启带时间戳的 AOF 并演练。
+按照容许的数据丢失窗口安排 RDB 和 AOF。核对 `dir`、`dbfilename`、AOF 目录及磁盘余量。检查最后一次落盘结果、文件生成时间和重启后的测试键。普通归档复制已有 RDB。需要新快照时在备份任务中显式选择主动快照。需要[数据闪回](../pitr/)时，提前开启带时间戳的 AOF 并演练。
 
 透明分片开关、RDB 导出开关与导出密钥变更需要重启。迁槽认证与导出限速可以运行期调整，仍需把期望值保存在受保护的部署配置中。恢复或换代前先验证目标版本可加载文件，不假定跨内核的 RDB、AOF 或 DUMP 可以直接复用。
 

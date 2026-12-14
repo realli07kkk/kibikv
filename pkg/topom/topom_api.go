@@ -153,6 +153,7 @@ func newApiServer(t *Topom) http.Handler {
 	r.Put("/api/topom/group/del/{xauth}/{gid}/{addr}", api.GroupDelServer)
 	r.Put("/api/topom/group/promote/{xauth}/{gid}/{addr}", api.GroupPromoteServer)
 	r.Put("/api/topom/group/failover/{xauth}", api.GroupFailover)
+	r.Get("/api/topom/group/capabilities/{xauth}", api.GroupCapabilities)
 	r.Put("/api/topom/group/replica-groups/{xauth}/{gid}/{addr}/{value}", api.EnableReplicaGroups)
 	r.Put("/api/topom/group/replica-groups-all/{xauth}/{value}", api.EnableReplicaGroupsAll)
 	r.Put("/api/topom/group/action/create/{xauth}/{addr}", api.SyncCreateAction)

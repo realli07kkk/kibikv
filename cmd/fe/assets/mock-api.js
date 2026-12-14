@@ -2361,6 +2361,18 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             ['PUT', '/api/topom/group/add/{xauth}/:gid/:address/:datacenter', function (p) { return addGroupServer(state, p.gid, p.address, p.datacenter); }],
             ['PUT', '/api/topom/group/add/{xauth}/:gid/:address', function (p) { return addGroupServer(state, p.gid, p.address, ''); }],
             ['PUT', '/api/topom/group/del/{xauth}/:gid/:address', function (p) { return deleteGroupServer(state, p.gid, p.address); }],
+            ['GET', '/api/topom/group/capabilities/{xauth}', ()=>{
+                const groups=state.groups.filter(g=>!Number(query.get('group')) || g.id===Number(query.get('group')));
+                if(!groups.length) fail(800,'没有匹配的 Group');
+                const nodes=groups.flatMap(g=>g.servers.map((server,i)=>({
+                    address:server.server,group:g.id,index:i,version:g.id===2 && i?'9.2.1':'9.2.2',
+                    databases:16,commands:g.id===2 && i?449:450,
+                    status:i?(g.id===2?'incompatible':'different'):'ready',
+                    missing:g.id===2 && i?['MSETEX']:[],setting_drift:i?['hz']:[]
+                })));
+                return {nodes,strict:false,expected:450,version:'9.2.2',databases:16,reference:nodes[0]?.address,
+                    reference_status:nodes[0]?.status,topology:'mock-topology'};
+            }],
             ['PUT', '/api/topom/group/failover/{xauth}', (_,q)=>{
                 const g=requireGroup(state,q.group), sentinel=state.sentinels.length>0;
                 const view={group:g.id,mode:sentinel?'sentinel':'direct',source:g.servers[0]?.server,

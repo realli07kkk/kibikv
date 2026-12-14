@@ -182,6 +182,10 @@ migration_async_maxbytes = "32mb"
 migration_async_numkeys = 2000
 migration_timeout = "30s"
 
+# 额外核对内置引擎版本、命令、参数元数据和分片配置。DB 数应与 Proxy 一致。
+valkey_strict_admission_enabled = false
+valkey_admission_databases = 16
+
 # 默认保持普通提升，计划切换必须先核对复制历史并锁住全部相关 Proxy 槽。
 planned_failover_enabled = false
 
@@ -240,6 +244,9 @@ type Config struct {
 
 	ProductName string `toml:"product_name" json:"product_name"`
 	ProductAuth string `toml:"product_auth" json:"-"`
+
+	ValkeyStrictAdmissionEnabled bool `toml:"valkey_strict_admission_enabled" json:"valkey_strict_admission_enabled"`
+	ValkeyAdmissionDatabases     int  `toml:"valkey_admission_databases" json:"valkey_admission_databases"`
 
 	BackendAuthUsername string `toml:"backend_auth_username" json:"backend_auth_username"`
 	BackendAuthPassword string `toml:"backend_auth_password" json:"-"`
@@ -381,6 +388,9 @@ func (c *Config) BackendAuthIdentity() redisutils.RedisAuthIdentity {
 }
 
 func (c *Config) Validate() error {
+	if c.ValkeyAdmissionDatabases < 0 || c.ValkeyAdmissionDatabases > 2147483647 || c.ValkeyStrictAdmissionEnabled && c.ValkeyAdmissionDatabases == 0 {
+		return errors.New("invalid valkey_admission_databases")
+	}
 	if err := c.ValidateOutbound(); err != nil {
 		return err
 	}
