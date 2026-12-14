@@ -26,6 +26,7 @@
 | 读副本、写后读主与回主判据 | 仅概述 | [读路由](read_routing_zh.md) | [智能读写分离](../site/content/docs/operations/read-routing.md) |
 | 静态缓存、临时规则、清理与自动准入 | 缺指引 | [热键缓存](proxy_hot_key_cache_zh.md) | [限时缓存](../site/content/docs/operations/hot-key-cache.md) · [自动缓存](../site/content/docs/operations/auto-cache.md) |
 | 影子环境、投递和丢弃 | 已有步骤 | [镜像手册](proxy_mirror_zh.md) | [命令镜像](../site/content/docs/operations/mirror.md) |
+| 外连信任库、握手预检与热重载 | 后续新增 | [证书重载](tls_zh.md#外连证书预检与重载) | [验证和重载](../site/content/docs/security/tls.md#验证和重载外连证书) |
 | 后端连接、镜像和 Sentinel 的 TLS 与迁移 | 后续新增 | [外连 TLS](tls_zh.md#后端连接) | [后端加密](../site/content/docs/security/tls.md#加密后端连接) |
 | 多入口 TLS 与证书轮换 | 仅概述 | [TLS](tls_zh.md) | [TLS 与轮换](../site/content/docs/security/tls.md) |
 | 账号、管理与业务审计 | 缺指引 | [审计](audit_zh.md) | [审计查询与导出](../site/content/docs/security/audit.md) |

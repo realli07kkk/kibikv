@@ -917,6 +917,19 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             observed:[{kind:'rdb',id:'analysis-demo',state:'running',progress:48,updated:now,detail:'已读取 362 个对象'}]};
     }
 
+    function mockPeerTLS(state,proxy,q){
+        const now=Date.now(),profiles=[{scope:'backend',enabled:true,generation:'current',trust:'c'.repeat(64),client:{mutual:true,expires_at_ms:now+45*86400000,sha256:'d'.repeat(64)}},{scope:'sentinel',enabled:false}];
+        if(proxy)profiles.push({scope:'mirror',enabled:false});
+        if(!q)return {profiles};
+        const candidate={...profiles[0],generation:'new',client:{...profiles[0].client,sha256:'e'.repeat(64)}};
+        if(q.action==='reload'){
+            if(q.confirm!=='RELOAD'||q.proof!=='test-proof'||!q.checked_at)fail(400,'missing proof');
+            profiles[0]=candidate;
+        }
+        return {profiles,candidate,ready:true,applied:q.action==='reload',checked_at:Math.floor(now/1000),proof:'test-proof',
+            probes:[{address:'127.0.0.1:6379',status:'ok',protocol:'TLS 1.3',server:{expires_at_ms:now+11*86400000,sha256:'f'.repeat(64)}}]};
+    }
+
     function mockFunctionLibraries(state,q){
         const hash='a'.repeat(64);
         const v=state.functionLibraries??={enabled:true,backfill:true,revision:1,topology:'mock',targets:{shop:{default:hash}},
@@ -2465,6 +2478,8 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                 nodes:state.proxies.map((p,i)=>({token:p.token,address:p.proxy_addr,version:'demo',artifact:'e'.repeat(64),
                     clients:32+i,in_flight:i,status:'ready'}))})],
             ['PUT','/api/topom/tasks/{xauth}',(p,body)=>mockTasks(state,body)],
+            ['GET','/api/topom/parameters/tls/{xauth}',()=>mockPeerTLS(state,query.get('proxy'))],
+            ['PUT','/api/topom/parameters/tls/{xauth}',(p,q)=>mockPeerTLS(state,query.get('proxy'),q)],
             ['GET','/api/topom/parameters/functions/{xauth}',()=>mockFunctionLibraries(state)],
             ['PUT','/api/topom/parameters/functions/{xauth}',(p,q)=>mockFunctionLibraries(state,q)],
             ['GET','/api/topom/parameters/valkey/{xauth}',()=>mockValkeyParameters(state)],

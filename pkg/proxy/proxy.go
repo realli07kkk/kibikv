@@ -31,7 +31,8 @@ import (
 )
 
 type Proxy struct {
-	mu sync.Mutex
+	peerTLSMu sync.Mutex
+	mu        sync.Mutex
 
 	xauth string
 	model *models.Proxy

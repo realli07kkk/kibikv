@@ -20,6 +20,12 @@ type Pair struct{ CA, Cert, Key string }
 
 func New(t testing.TB) Pair {
 	t.Helper()
+	return WithExpiry(t, time.Now().Add(time.Hour))
+}
+
+// WithExpiry 允许回归测试设置叶证书过期时间，不影响签发 CA 的有效期。
+func WithExpiry(t testing.TB, expires time.Time) Pair {
+	t.Helper()
 	dir := t.TempDir()
 	check := func(e error) {
 		if e != nil {
@@ -45,7 +51,7 @@ func New(t testing.TB) Pair {
 	check(err)
 	cert := &x509.Certificate{
 		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "localhost"},
-		NotBefore: ca.NotBefore, NotAfter: ca.NotAfter, KeyUsage: x509.KeyUsageDigitalSignature,
+		NotBefore: ca.NotBefore, NotAfter: expires, KeyUsage: x509.KeyUsageDigitalSignature,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
 		DNSNames:    []string{"localhost"}, IPAddresses: []net.IP{net.ParseIP("127.0.0.1")},
 	}

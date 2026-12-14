@@ -50,7 +50,7 @@ Dashboard 启用 TLS 后，在调用它的 **FE、kibikv-admin、kibikv-ha、kib
 
 1. 在维护窗口按调用关系同步配置。可以先以单个独立 Proxy 地址验证客户端、AUTH、流水线和流量治理，再切换业务。混合明文、TLS 节点时应分离发现和接入地址。管理链路检查 FE 转发、HA、Proxy 上线和缓存失效回调。
 2. 在「安全与限流 → TLS 证书」核对 FE 直接监听、Dashboard 及各 Proxy 客户端及管理入口的 SHA-256 指纹和到期时间。FE 状态来自 `GET /console/tls`，Dashboard 和 Proxy 客户端状态来自模型中的 `tls` 字段，Proxy 管理入口使用 `admin_tls`。旧版本未上报和未开启时均无指纹。Proxy 是登记快照，重新上线后再核对。30 天内到期时页面提示，时间按浏览器计算。
-3. 证书在进程启动时读取。轮换 CA 时先部署同时信任新旧签发者的证书包，再分批替换叶证书并重启。确认所有新连接和指纹后移除旧根。回退应一起恢复调用方的信任设置和监听配置。无需调整 Valkey。
+3. 入口证书在进程启动时读取。轮换 CA 时先部署同时信任新旧签发者的证书包，再分批替换叶证书并重启。确认所有新连接和指纹后移除旧根。回退应一起恢复调用方的信任设置和监听配置。无需调整 Valkey。
 4. 可运行 `go test ./pkg/proxy -run '^$' -bench '^BenchmarkProxyTLSSelect$' -benchmem` 测量复用加密连接执行本地 SELECT 的耗时。该基准不包含连接建立、后端访问及跨机网络，生产容量需另行压测。
 
 ## 后端连接
@@ -66,3 +66,11 @@ Dashboard 启用 TLS 后，在调用它的 **FE、kibikv-admin、kibikv-ha、kib
 - Proxy 开启后端 TLS 也强制使用 legacy，避免 reactor 直接访问 TCP 描述符。启用前统一同一产品所有主副本的端口、证书和公告地址。不同端点不共享私钥。外连文件路径在配置输出中隐藏。
 - 内核按[构建说明](build_and_release_zh.md)启用 `BUILD_TLS=yes`，服务端的 `tls-port`、`tls-ca-cert-file`、`tls-cert-file` 和 `tls-key-file` 独立配置。跨节点复制及 Sentinel 监控使用 `tls-replication yes`，透明分片的同步和异步迁槽通过 `connTypeOfCluster()`，对应 `tls-cluster yes`，仍保持 `cluster-enabled no`。切换时也要处理原有连接和明文端口，不能只切换 Dashboard。
 - 迁移工作进程使用[受信端点格式](../pkg/migration/endpoint_tls.go)，不可把证书路径发给任意手填地址。详见[数据迁移](data_migration_zh.md)。用 `KIBIKV_TEST_TLS_SERVER=/absolute/path/to/kibikv-server go test ./pkg/topom -run '^TestValkeyBackendTLS'` 对启用 OpenSSL 的本地临时内核执行双向 TLS、镜像、RDB、迁槽、复制与 Sentinel 回归。
+
+## 外连证书预检与重载
+
+在「安全与限流 → TLS 证书」按进程检查已载入的信任库摘要或 `system`、客户端叶证书摘要与有效期。[Dashboard 接口](../pkg/topom/peer_tls.go)使用 `GET /api/topom/parameters/tls/{xauth}`，加 `?proxy=<token>` 只访问已登记的 [Proxy](../pkg/proxy/peer_tls.go)。分权沿用参数接口，只允许管理员或受信 CLI 发起 PUT。旧版 Proxy 无法重载，先升级。
+
+1. 节点管理员在既定路径替换 PEM 文件。相同路径 PUT `{"action":"probe","scope":"backend","before":"<generation>"}`，可选 `sentinel`，Proxy 另有 `mirror`。不接收路径或地址。服务端只读候选文件，按当前实际目标去重后逐台验证，每次最多 512 个，8 路并发，每台最多 3 秒，共 10 秒。独立新连接发送无凭据 PING，PONG、NOAUTH 或 NOPERM 可证明对端接受 TLS 连接。此检查不验证业务账号权限。
+2. 对照 `candidate` 的信任库和客户端证书、`probes` 的服务端证书和协议。仅 `ready=true` 时，5 分钟内 PUT `{"action":"reload","scope":"backend","before":"<generation>","checked_at":<预检秒时间>,"proof":"<预检摘要>","confirm":"RELOAD"}`。必须再次完成握手，验证当前代际、候选文件和目标及证书摘要，再原子更新该进程的一种外连身份。只有 `applied=true` 才算确认，失联时重新读取。实现见[加载和校验](../pkg/utils/tlsconfig/rotation.go)。
+3. 不断开已建立连接。要淘汰旧连接需另行安排滚动重连。系统根更新、启停 TLS、路径变更、入口或管理证书替换仍按重启流程。独立迁移进程按任务文件中的路径自行打开证书，不随本次内存更新。预检失败后若磁盘内容已更改，先恢复文件再重启。

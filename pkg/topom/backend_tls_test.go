@@ -14,6 +14,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/proxy"
 	"github.com/realli07kkk/kibikv/pkg/utils/redis"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 	"github.com/realli07kkk/kibikv/pkg/utils/tlsconfig"
 )
 
@@ -72,6 +73,7 @@ func TestValkeyBackendTLS(t *testing.T) {
 	pc.AdminAddr, pc.ProxyAddr = "127.0.0.1:0", "127.0.0.1:0"
 	pc.ProxyHeapPlaceholder, pc.ProxyMaxOffheapBytes, pc.BackendNumberDatabases = 0, 0, 3
 	pc.Outbound = cfg.Outbound
+	pc.ProductName = cfg.ProductName
 	pc.BlockingCommandsEnabled = true
 	pc.GlobalScanEnabled = true
 	pc.MirrorEnabled, pc.MirrorAddr = true, mirrorAddr
@@ -125,6 +127,27 @@ func TestValkeyBackendTLS(t *testing.T) {
 	raw, _ := json.Marshal(ep.View())
 	if bytes.Contains(raw, []byte(pair.Key)) {
 		t.Fatal("credential paths in endpoint view")
+	}
+	contextCreateProxy(t, s, p.Model())
+	api := newApiClient(s)
+	path := api.encodeURL("/api/topom/parameters/tls/%s", api.xauth)
+	if rpc.ApiGetJson(path+"?proxy=unknown", nil) == nil {
+		t.Fatal("unknown proxy")
+	}
+	for _, url := range []string{path, path + "?proxy=" + p.Model().Token} {
+		var current, result tlsconfig.RotationResult
+		if err := rpc.ApiGetJson(url, &current); err != nil || len(current.Profiles) < 2 || !current.Profiles[0].Enabled {
+			t.Fatal(current, err)
+		}
+		q := tlsconfig.Rotation{Scope: "backend", Action: "probe", Before: current.Profiles[0].Generation}
+		if err := rpc.ApiPutJson(url, q, &result); err != nil || !result.Ready || len(result.Probes) != 1 || result.Probes[0].Address != addr || result.Probes[0].Server == nil {
+			t.Fatal(url, result, err)
+		}
+		q.Action, q.Proof, q.Checked, q.Confirm = "reload", result.Proof, result.Checked, "RELOAD"
+		var applied tlsconfig.RotationResult
+		if err := rpc.ApiPutJson(url, q, &applied); err != nil || !applied.Applied {
+			t.Fatal(applied, err)
+		}
 	}
 	for _, x := range []any{p.Config(), s.Config()} {
 		b, _ := json.Marshal(x)

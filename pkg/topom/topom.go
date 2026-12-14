@@ -57,6 +57,7 @@ import (
 // hotKeyCacheFanoutTargets, shardTopologySnapshot) take no mutex at all: they
 // load the immutable snapshot published in topo/statsView with one atomic load.
 type Topom struct {
+	peerTLSMu sync.Mutex
 	verifier  *consoleauth.Verifier
 	audit     *audit.Log
 	alerts    atomic.Pointer[alert.Engine]

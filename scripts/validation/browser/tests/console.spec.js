@@ -1732,3 +1732,23 @@ test('函数库核对主副本摘要、分组发布和版本回滚',async({page}
   await expect(p).toContainText('所选节点已确认 · #3');
   await expect(coverage).not.toContainText('bbbbbbbbbbbb');
 });
+
+test('外连 TLS 核对客户端与服务端证书后单进程重载',async({page})=>{
+  await page.goto(mock+'security');
+  await page.getByRole('tab',{name:'TLS 证书'}).click();
+  const p=page.locator('peer-tls-panel');
+  await expect(p.getByRole('table',{name:'外连信任配置'})).toContainText('双向 TLS');
+  await p.getByLabel('调用进程').selectOption({index:1});
+  await expect(p).toContainText('镜像');
+  await expect(p.getByText('重载这条链路')).toHaveCount(0);
+  await p.getByText('验证Valkey 后端').click();
+  const table=p.getByRole('table',{name:'对端握手结果'});
+  await expect(table).toContainText('TLS 1.3');
+  await expect(table).toContainText('即将到期 · 11 天');
+  await p.getByText('重载这条链路').click();
+  const d=page.getByRole('alertdialog');
+  await expect(d).toContainText('Proxy ·');
+  await d.getByText('确认重载',{exact:true}).click();
+  await expect(p).toContainText('新连接使用当前证书');
+  await expect(p.getByText('重载这条链路')).toHaveCount(0);
+});

@@ -53,6 +53,9 @@ func loadPair(cert, key string) (tls.Certificate, error) {
 	return pair, nil
 }
 func pool(file string) (*x509.CertPool, error) {
+	return trustPool(file, nil)
+}
+func trustPool(file string, digest *string) (*x509.CertPool, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return nil, fmt.Errorf("cannot read TLS CA bundle: %w", err)
@@ -60,6 +63,10 @@ func pool(file string) (*x509.CertPool, error) {
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM(data) {
 		return nil, fmt.Errorf("invalid TLS CA bundle")
+	}
+	if digest != nil {
+		sum := sha256.Sum256(data)
+		*digest = hex.EncodeToString(sum[:])
 	}
 	return roots, nil
 }
@@ -117,6 +124,10 @@ func ProxyAdminClient() (*tls.Config, error) {
 }
 
 func clientConfig(name, root, cert, key string) (*tls.Config, error) {
+	return readClientConfig(name, root, cert, key, nil)
+}
+
+func readClientConfig(name, root, cert, key string, digest *string) (*tls.Config, error) {
 	if root == "" && cert == "" && key == "" {
 		return nil, nil
 	}
@@ -125,7 +136,7 @@ func clientConfig(name, root, cert, key string) (*tls.Config, error) {
 	}
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
 	if root != "system" {
-		p, err := pool(root)
+		p, err := trustPool(root, digest)
 		if err != nil {
 			return nil, err
 		}

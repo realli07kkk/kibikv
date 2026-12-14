@@ -24,7 +24,7 @@ type Outbound struct {
 
 type Peer struct {
 	root, cert, key string
-	current         *atomic.Pointer[tls.Config]
+	current         *atomic.Pointer[loadedPeer]
 }
 
 func NewPeer(ca, cert, key string) Peer { return Peer{root: ca, cert: cert, key: key} }
@@ -44,15 +44,33 @@ func (p Peer) String() string {
 	}
 	return "TLS"
 }
-func (p Peer) load() (*tls.Config, error) {
+
+type loadedPeer struct {
+	cfg        *tls.Config
+	trust      string
+	generation string
+}
+
+func (p Peer) load() (*loadedPeer, error) {
 	if e := p.Validate(); e != nil {
 		return nil, e
 	}
-	cfg, e := clientConfig("Valkey", p.root, p.cert, p.key)
+	trust := "system"
+	cfg, e := readClientConfig("Valkey", p.root, p.cert, p.key, &trust)
 	if e != nil {
 		return nil, fmt.Errorf("cannot load outbound TLS trust or identity")
 	}
-	return cfg, nil
+	if cfg == nil {
+		return nil, fmt.Errorf("outbound TLS disabled")
+	}
+	h := sha256.New()
+	fmt.Fprint(h, trust)
+	for _, pair := range cfg.Certificates {
+		for _, der := range pair.Certificate {
+			fmt.Fprintf(h, "/%x", sha256.Sum256(der))
+		}
+	}
+	return &loadedPeer{cfg: cfg, trust: trust, generation: hex.EncodeToString(h.Sum(nil))}, nil
 }
 
 // Ready 在启动时验证并缓存一份只读配置。复制 Peer 仍共享同一代证书。
@@ -64,15 +82,19 @@ func (p Peer) Ready() (Peer, error) {
 	if e != nil {
 		return Peer{}, e
 	}
-	p.current = new(atomic.Pointer[tls.Config])
+	p.current = new(atomic.Pointer[loadedPeer])
 	p.current.Store(cfg)
 	return p, nil
 }
 func (p Peer) config() (*tls.Config, error) {
 	if p.current != nil {
-		return p.current.Load(), nil
+		return p.current.Load().cfg, nil
 	}
-	return p.load()
+	loaded, e := p.load()
+	if e != nil {
+		return nil, e
+	}
+	return loaded.cfg, nil
 }
 
 // TLSConfig 每次握手使用独立副本，按实际拨号地址验证 DNS 名或 IP SAN。
@@ -130,6 +152,9 @@ func (p Peer) ClientStatus() *Status {
 	if e != nil {
 		return nil
 	}
+	return certificateStatus(cfg)
+}
+func certificateStatus(cfg *tls.Config) *Status {
 	if len(cfg.Certificates) == 0 {
 		return &Status{}
 	}
