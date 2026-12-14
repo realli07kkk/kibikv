@@ -59,6 +59,9 @@ session_auth = ""
 
 # 客户端名称与 ID 兼容。协议和管理端连接终止分别授权。
 client_extensions_enabled = false
+# RESET 清理当前会话。解除阻塞还需 CLIENT 扩展和阻塞命令开关。
+session_reset_enabled = false
+client_unblock_enabled = false
 client_kill_enabled = false
 # 允许 CLIENT KILL 组合过滤与批量断连，依赖上述两个开关，始终跳过当前连接。
 client_kill_filter_enabled = false
@@ -412,6 +415,8 @@ type Config struct {
 	ProductAuth             string `toml:"product_auth" json:"-"`
 	SessionAuth             string `toml:"session_auth" json:"-"`
 	ClientExtensionsEnabled bool   `toml:"client_extensions_enabled" json:"client_extensions_enabled"`
+	SessionResetEnabled     bool   `toml:"session_reset_enabled" json:"session_reset_enabled"`
+	ClientUnblockEnabled    bool   `toml:"client_unblock_enabled" json:"client_unblock_enabled"`
 	ClientKillEnabled       bool   `toml:"client_kill_enabled" json:"client_kill_enabled"`
 	ClientKillFilterEnabled bool   `toml:"client_kill_filter_enabled" json:"client_kill_filter_enabled"`
 	SessionAdminKillEnabled bool   `toml:"session_admin_kill_enabled" json:"session_admin_kill_enabled"`
@@ -675,6 +680,9 @@ func (c *Config) adminTLSFiles() tlsconfig.Files {
 }
 
 func (c *Config) Validate() error {
+	if c.ClientUnblockEnabled && (!c.ClientExtensionsEnabled || !c.BlockingCommandsEnabled) {
+		return errors.New("client_unblock_enabled requires client extensions and blocking commands")
+	}
 	if err := c.mirrorTLS().Validate(); err != nil {
 		return err
 	}

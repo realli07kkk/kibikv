@@ -11,6 +11,7 @@ import (
 
 // 允许提前部署动态拦截规则，但策略不能自行打开命令。
 var conditionalCommands = map[string]func(*Config) bool{
+	"RESET":     func(c *Config) bool { return c.SessionResetEnabled },
 	"FUNCTION":  functionReadEnabled,
 	"FCALL_RO":  functionReadEnabled,
 	"FCALL":     func(c *Config) bool { return c.FunctionCallEnabled },

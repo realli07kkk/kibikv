@@ -815,7 +815,7 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 		r.Resp = redis.NewErrorf("ERR cannot change connection state while subscribed")
 		return nil
 	}
-	if s.subscriptions != nil && !r.resp3 && !subscriptionControl(opstr) && opstr != "PING" && opstr != "QUIT" {
+	if s.subscriptions != nil && !r.resp3 && !subscriptionControl(opstr) && opstr != "PING" && opstr != "QUIT" && opstr != "RESET" {
 		r.Resp = redis.NewErrorf("ERR only subscription commands, PING and QUIT are allowed in subscribed mode")
 		return nil
 	}
@@ -835,6 +835,8 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 	}
 
 	switch opstr {
+	case "RESET":
+		return s.resetConnection(r, d)
 	case "QUIT":
 		return s.handleQuit(r)
 	case "HELLO":
@@ -958,6 +960,10 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 		if err := d.aclDryRunLocal(r); err != nil || r.Resp != nil {
 			return err
 		}
+		if d.config.ClientUnblockEnabled && d.config.ClientExtensionsEnabled && len(r.Multi) > 1 && streamTokenEqual(r.Multi[1].Value, "UNBLOCK") {
+			r.Resp = d.unblockClient(r)
+			return nil
+		}
 		return clientSessions.handleRequestClient(s, r)
 	case "READONLY", "READWRITE", "SENTINEL":
 		if err := d.aclDryRunLocal(r); err != nil || r.Resp != nil {
@@ -1061,7 +1067,7 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 // the wrong slot.
 var rawExcludedOps = map[string]struct{}{
 	"SELECT": {}, "COMMAND": {}, "PING": {}, "INFO": {}, "CLIENT": {}, "CLUSTER": {}, "READONLY": {}, "READWRITE": {}, "SENTINEL": {},
-	"HELLO": {}, "QUIT": {}, "AUTH": {}, "ACL": {},
+	"HELLO": {}, "RESET": {}, "QUIT": {}, "AUTH": {}, "ACL": {},
 	"RENAME": {}, "RENAMENX": {}, "MSETNX": {}, "MSETEX": {}, "SLOTSRESTORE": {}, "LOLWUT": {}, "BITOP": {}, "RESTORE": {},
 	"MGET": {}, "MSET": {}, "DEL": {}, "UNLINK": {}, "EXISTS": {},
 	"SCRIPT": {}, "TIME": {}, "RANDOMKEY": {}, "DBSIZE": {}, "SCAN": {}, "SLOTSINFO": {}, "SLOTSSCAN": {}, "SLOTSMAPPING": {},

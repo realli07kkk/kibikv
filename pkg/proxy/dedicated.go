@@ -41,10 +41,12 @@ type dedicatedConn struct {
 	opened                 time.Time
 	idle                   time.Duration
 	// 连接只由预约者使用。池锁保护其发布、撤销、计时和诊断快照。
-	wire    *queryWire
-	last    time.Time
-	timer   *time.Timer
-	waiting bool
+	wire      *queryWire
+	last      time.Time
+	timer     *time.Timer
+	waiting   bool
+	backendID int64
+	runID     string
 }
 
 type DedicatedStats struct {
@@ -164,7 +166,7 @@ func (d *Router) openDedicated(r *Request, addr string, slot int, version uint64
 	}
 	l.wire = w
 	p.mu.Unlock()
-	if sock.SetDeadline(deadline) != nil || w.initialize(l.db, auth) != nil {
+	if sock.SetDeadline(deadline) != nil || !l.setupIdentity(d, r, auth) {
 		l.stop("failed")
 		return nil, redis.NewErrorf("ERR dedicated connection initialization failed")
 	}

@@ -27,6 +27,8 @@ KibiKV Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查�
 
 批量断连还需显式打开 `client_kill_filter_enabled`，升级后默认仍只允许单 ID 或单地址。LIST 和 KILL 共享[过滤器](../pkg/proxy/client_filter.go)，只读同一个 Proxy 实例。IP 精确匹配，ID 支持多个，LIST 保留正向 ID 的顺序和重复项。代理无原生集群 CAPA r，不能从连接上推断内核优先级 H。FLAGS 反映本地普通、订阅、事务、阻塞状态。KILL 即便传 SKIPME no 也跳过当前连接，禁止只指定 SKIPME。先 LIST 验证范围，负向筛选可能匹配几乎全部会话。
 
+另行启用 `client_unblock_enabled` 和 `blocking_commands_enabled` 后支持 `CLIENT UNBLOCK <本机 ID> [TIMEOUT|ERROR]`。`RESET` 单独使用 `session_reset_enabled`。语义与权限见[会话重置和解除阻塞](proxy_stateful_zh.md#会话重置和解除阻塞)。
+
 其他 `CLIENT` 子命令（例如 `CLIENT TRACKING`）返回 `ERR unsupported CLIENT subcommand '<subcommand>'`，不进入后端路由。
 
 字段子集（`formatClientList` 固定输出，空格分隔、行尾 `\n`）：

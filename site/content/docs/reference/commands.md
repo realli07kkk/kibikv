@@ -24,6 +24,8 @@ printf 'GET\nSINTER\nKEYS\n' | python3 scripts/validation/proxy/check_commands.p
 
 ## 在线查证
 
+连接池如需归还前清理连接或解除等待，先确认 [RESET 和 CLIENT UNBLOCK](../../monitoring/sessions/#解除等待或重置会话) 已分别开启。
+
 先用 `COMMAND INFO GET CLIENT|LIST CONFIG|SET` 核对可见范围。第三项应为空。用 `COMMAND LIST FILTERBY PATTERN 'client|*'` 观察当前代理开关。命令发现不代替权限和同标签检查。`PING hello` 可回显消息，`INFO server memory` 查一台后端。形如主机加端口的首参保留按地址探测语义。
 
 例如 `CLIENT LIST USER default DB 0 NOT-TYPE pubsub SKIPME yes` 查看本 Proxy 上符合所有条件的其他连接。可按 IP、ID、NAME、ADDR、LADDR、LIB-NAME、LIB-VER、FLAGS 和对应 NOT- 条件筛选。MAXAGE、IDLE 输入正秒数，匹配年龄或空闲时间达到阈值的会话。`TYPE primary` 和 `master` 等价，代理没有该类客户端。过滤条件不要重复。

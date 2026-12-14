@@ -6,6 +6,7 @@
 | 协议协商 | `resp3_enabled` 支持 HELLO 2/3、原生 RESP3 后端回复、订阅 Push 和本地聚合类型 | 不支持流式帧及 CLIENT TRACKING。普通连接单帧解码预算 64 MiB，默认 RESP2 |
 | 同迁移单元事务 | `transactions_enabled` 支持 WATCH、UNWATCH、MULTI、DISCARD、条件及普通 EXEC，按当前用户和 DB 由主库执行 | 不支持跨单元事务。绑定变更后不重连或重放。运行时子命令错误不回滚其他子命令 |
 | 发布订阅 | `pubsub_enabled` 支持普通、模式与分片频道订阅、发布、各主库 PUBSUB 查询 | 不按 DB 隔离，不持久化或补发。拓扑变化后需重订，频道权限由后端实际账号决定 |
+| 会话重置与解除阻塞 | 可选 `RESET` 恢复新会话状态，`CLIENT UNBLOCK id [TIMEOUT\|ERROR]` 解除同 Proxy 的独享阻塞操作 | 仅支持本机活动等待。重置保留 ID 和 SDK 信息，需重新认证 |
 | 阻塞命令 | `blocking_commands_enabled` 支持同迁移单元的 List、ZSet、Stream 阻塞操作，独占主库连接 | 默认关闭。迁槽或切主会撤销等待，结果不确定时不重放 |
 | 独享连接 | 进程、账号及后端三级配额，空闲回收、会话诊断及路由和 ACL 变化撤销 | 不复用带状态的套接字，不提供跨进程全局配额，断连后不重放已发操作 |
 | 跨槽运算 | 可独立开启分组 TOUCH、集合及有序集合交并差和交集基数、短字符串 LCS。均设有资源限制 | 只用稳定主库，无跨槽快照。拒绝跨槽 STORE 和 SMOVE，TOUCH 失败可能已部分影响访问时间 |

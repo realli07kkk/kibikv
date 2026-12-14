@@ -152,3 +152,44 @@ func TestCommandCatalogRejectsMalformed(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionControlGates(t *testing.T) {
+	cfg := NewDefaultConfig()
+	view := commandCatalog{config: cfg}
+	if view.visible("RESET") || view.visible("CLIENT|UNBLOCK") {
+		t.Fatal("enabled by default")
+	}
+	cfg.ClientUnblockEnabled = true
+	if cfg.Validate() == nil || view.visible("CLIENT|UNBLOCK") {
+		t.Fatal("missing prerequisites")
+	}
+	cfg.ClientExtensionsEnabled = true
+	cfg.BlockingCommandsEnabled = true
+	cfg.SessionResetEnabled = true
+	if !view.visible("RESET") || !view.visible("CLIENT|UNBLOCK") || view.visible("CLIENT|KILL") {
+		t.Fatal("incorrect visibility")
+	}
+}
+
+func TestReactorSessionReset(t *testing.T) {
+	be := redistest.NewServer(t, func(a []string) *redis.Resp { return redistest.OK() })
+	d := newReactorTestRouter(t, be.Addr(), func(c *Config) {
+		c.ProxyRawPassthrough = true
+		c.SessionResetEnabled = true
+		c.ClientExtensionsEnabled = true
+	})
+	_, addr := startReactorEngine(t, d, reactorOptions{})
+	c := dialReactorTest(t, addr)
+	c.send("CLIENT", "SETNAME", "before")
+	c.send("RESET")
+	c.send("CLIENT", "GETNAME")
+	if v := c.reply(); string(v.Value) != "OK" {
+		t.Fatal(v)
+	}
+	if v := c.reply(); string(v.Value) != "RESET" {
+		t.Fatal(v)
+	}
+	if v := c.reply(); !v.IsBulkBytes() || v.Value != nil {
+		t.Fatal(v)
+	}
+}

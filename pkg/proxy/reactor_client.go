@@ -20,7 +20,7 @@ import (
 // Session logic runs (doc §4.2 P8 item 5).
 var reactorSlowOps = map[string]struct{}{
 	"SELECT": {}, "COMMAND": {}, "PING": {}, "INFO": {}, "CLIENT": {}, "CLUSTER": {}, "READONLY": {}, "READWRITE": {}, "SENTINEL": {},
-	"HELLO": {}, "QUIT": {}, "AUTH": {}, "ACL": {},
+	"HELLO": {}, "RESET": {}, "QUIT": {}, "AUTH": {}, "ACL": {},
 	"RENAME": {}, "RENAMENX": {}, "MSETNX": {}, "MSETEX": {}, "SLOTSRESTORE": {}, "LOLWUT": {}, "BITOP": {}, "RESTORE": {},
 	"MGET": {}, "MSET": {}, "DEL": {}, "UNLINK": {}, "EXISTS": {},
 	"SCRIPT": {}, "TIME": {}, "RANDOMKEY": {}, "DBSIZE": {}, "SCAN": {}, "SLOTSINFO": {}, "SLOTSSCAN": {}, "SLOTSMAPPING": {},

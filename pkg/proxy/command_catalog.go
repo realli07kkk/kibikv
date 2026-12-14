@@ -48,6 +48,8 @@ func (v commandCatalog) visible(name string) bool {
 		switch sub {
 		case "INFO", "LIST":
 			return true
+		case "UNBLOCK":
+			return v.config.ClientExtensionsEnabled && v.config.ClientUnblockEnabled && v.config.BlockingCommandsEnabled
 		case "KILL":
 			return v.config.ClientExtensionsEnabled && v.config.ClientKillEnabled
 		default:

@@ -104,3 +104,11 @@ HELLO 2
 - 数组、Map、Set、Boolean、Double、Null、大整数、文本报告等按实际类型编码。跨槽集合返回 Set，带分数的有序集合返回成员与 Double 组成的数组对，LCS IDX、聚合 MEMORY STATS 和 CLUSTER SHARDS 返回相应的 Map。槽映射按协议独立缓存。普通请求回复不允许混入意外 Push。
 - 订阅确认和消息使用 Push。RESP3 订阅会话可以同时读写普通键，不能直接改变 DB、身份、协议或启动事务。订阅沿用独享连接和推送预算，普通命令各自限流。不要依赖跨连接消息顺序。
 - 后端单帧解码预算 64 MiB、嵌套不超过 32 层，超限或协议错误会断开对应的后端连接，未取得写回复时结果未知。该功能不提供流式字符串、流式聚合、客户端跟踪失效推送，亦不扩展允许的命令集合。Reactor 通过慢路径处理 RESP3。先使用目标 SDK 验证握手和响应类型，回滚时先让客户端改用 RESP2 并重连。
+
+## 会话重置和解除阻塞
+
+两个特性分别启用，默认关闭。[会话处理](../pkg/proxy/session_reset.go)配合[独享连接池](../pkg/proxy/dedicated.go)实现。命令发现按开关过滤，命令策略支持 RESET、CLIENT|UNBLOCK。
+
+- `session_reset_enabled=true` 允许无参 RESET。遵循内核 NO_AUTH 语义，已有 ACL 身份时进行权限校验。先等同会话前序请求完成，关闭事务和订阅、撤销专属连接、清除账号、DB、名称、最近写入时间与 RESP3 状态。保留连接 ID、客户端库名和版本、限流与连接保护记录。响应 `+RESET`。已发送的操作仍可能生效；同一连接处于阻塞中时先从其他会话解除等待。
+- `client_unblock_enabled=true` 还需启用 `client_extensions_enabled` 和 `blocking_commands_enabled`。后端服务账号要有 INFO SERVER 和 CLIENT ID 权限，使用原独享连接记录 run_id 与后端 ID，再以实际业务账号执行命令。启用前核对权限，否则阻塞命令初始化失败。
+- `CLIENT UNBLOCK id [TIMEOUT|ERROR]` 仅在当前 Proxy 的活动独享等待中查找会话 ID。命中后按目标槽和代际复核，另用一条独享控制连接以调用者身份发送，仍受配额限制。无效或已结束的等待返回 0。成功返回 1，原调用得到对应命令的超时回复或 `UNBLOCKED`。不接受用户直接指定内核 client id 或地址，不跨 Proxy，断线后不重放。

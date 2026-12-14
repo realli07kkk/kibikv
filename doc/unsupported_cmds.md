@@ -34,7 +34,7 @@ KibiKV Proxy returns a Redis error for rejected commands. With the default
 |   Server         | BGREWRITEAOF     |
 |                  | BGSAVE           |
 |                  | ACL (except ACL WHOAMI when KibiKV ACL is active) |
-|                  | RESET            |
+|                  | RESET (unless session_reset_enabled) |
 |                  | CLIENT (except LIST, INFO and opt-in extensions below) |
 |                  | CLUSTER (except explicitly enabled discovery operations) |
 |                  | CONFIG           |
@@ -124,6 +124,8 @@ attached to the current proxy instance. `client_extensions_enabled` adds ID,
 SETNAME, GETNAME and SETINFO. KILL requires both this and `client_kill_enabled`
 and accepts an exact ID or address. An additional `client_kill_filter_enabled`
 permits combined LIST filters for KILL, always excluding the calling connection.
+UNBLOCK requires client extensions, blocking commands and `client_unblock_enabled`.
+It only targets a blocked dedicated connection on this Proxy.
 Other subcommands remain disallowed.
 
 `CLUSTER NODES` is supported only when `cluster_nodes_compat` is set to `self`
