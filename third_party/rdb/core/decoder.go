@@ -19,11 +19,14 @@ import (
 
 // Decoder is an instance of rdb parsing process
 type Decoder struct {
-	input     *bufio.Reader
-	checksum  hash.Hash64
-	one       [1]byte
-	readCount int
-	buffer    []byte
+	input       *bufio.Reader
+	checksum    hash.Hash64
+	one         [1]byte
+	readCount   int
+	standalone  bool
+	valueType   byte
+	valueOffset int
+	buffer      []byte
 
 	withSpecialOpCode bool
 	withSpecialTypes  map[string]ModuleTypeHandleFunc
@@ -428,6 +431,9 @@ func (dec *Decoder) parse(cb func(object model.RedisObject) bool) error {
 		if err != nil {
 			return err
 		}
+		if dec.standalone && (b == opCodeModuleAux || b == opCodeSlotImport || b == opCodeSlotInfo || b == 6 || b == 7) {
+			return errors.New("rdb: unsupported standalone restore metadata")
+		}
 		if b == opCodeEOF {
 			break
 		} else if b == opCodeSelectDB {
@@ -598,7 +604,7 @@ func (dec *Decoder) parse(cb func(object model.RedisObject) bool) error {
 			Key: unsafeBytes2Str(key),
 		}
 		if expireMs > 0 {
-			expiration := time.Unix(0, expireMs*int64(time.Millisecond))
+			expiration := time.UnixMilli(expireMs)
 			base.Expiration = &expiration
 			expireMs = 0 // reset expire ms
 		}
@@ -606,6 +612,7 @@ func (dec *Decoder) parse(cb func(object model.RedisObject) bool) error {
 		lru = nil // reset lru
 		base.Freq = lfu
 		lfu = nil // reset lfu
+		dec.valueType, dec.valueOffset = b, dec.readCount
 		obj, err := dec.readObject(b, base)
 		if err != nil {
 			return err
@@ -644,6 +651,18 @@ func (dec *Decoder) Parse(cb func(object model.RedisObject) bool) (err error) {
 		return err
 	}
 	return dec.parse(cb)
+}
+
+// Standalone 排除不能用逐键 RESTORE 重建的集群、模块元数据。
+func (dec *Decoder) Standalone() *Decoder {
+	dec.standalone = true
+	return dec
+}
+
+// ValueSpan 返回当前普通键在 RDB 内的对象类型、值偏移及长度。
+// 仅在普通键回调内使用，不包含键名、过期时间或 DUMP 尾部。
+func (dec *Decoder) ValueSpan() (byte, int64, int64) {
+	return dec.valueType, int64(dec.valueOffset), int64(dec.readCount - dec.valueOffset)
 }
 
 func (dec *Decoder) GetReadCount() int {

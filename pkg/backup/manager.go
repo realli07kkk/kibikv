@@ -29,10 +29,11 @@ type Manager struct {
 	stopped, broken bool
 	wg              sync.WaitGroup
 	lastCleanup     int64
+	restore         *RestoreJob
 }
 
 func Open(cfg Options, product string, h Hooks) (*Manager, error) {
-	if !cfg.BackupEnabled || cfg.Validate() != nil || models.ValidateProduct(product) != nil || h.Topology == nil || h.Slot == nil {
+	if cfg.BackupRestoreEnabled && (cfg.BackupRestoreSourceProduct == product || h.Restore == nil) || !cfg.BackupEnabled || cfg.Validate() != nil || models.ValidateProduct(product) != nil || h.Topology == nil || h.Slot == nil {
 		return nil, fmt.Errorf("invalid backup settings")
 	}
 	dir := filepath.Join(cfg.BackupDirectory, fmt.Sprintf("%x", sha256.Sum256([]byte(product))))
@@ -44,7 +45,7 @@ func Open(cfg Options, product string, h Hooks) (*Manager, error) {
 		return nil, fmt.Errorf("backup directory unavailable")
 	}
 	m := &Manager{cfg: cfg, product: product, root: root, hooks: h, sets: map[string]*Set{}}
-	if m.load() != nil {
+	if m.load() != nil || m.loadRestore() != nil {
 		root.Close()
 		return nil, fmt.Errorf("backup catalog unavailable")
 	}
@@ -89,6 +90,13 @@ func (m *Manager) View(now int64) View {
 	c := m.cfg
 	v := View{Enabled: true, Source: "remote", S3: c.BackupS3ConfigFile != "", Active: m.active, Interval: int64(c.BackupInterval.Duration().Seconds()),
 		Next: m.nextLocked(), Retention: c.BackupRetentionDays, StaleAfter: int64(c.BackupStaleAfter.Duration().Seconds()), Budget: c.BackupMaxBytes.Int64()}
+	if c.BackupRestoreEnabled {
+		v.RestoreEnabled, v.RestoreProduct, v.TargetProduct = true, c.BackupRestoreSourceProduct, m.product
+		if m.restore != nil {
+			job := *m.restore
+			v.Restore = &job
+		}
+	}
 	v.SnapshotEnabled = c.BackupSnapshotEnabled && m.hooks.Persist != nil
 	v.RewriteEnabled = c.BackupRewriteEnabled && m.hooks.Persist != nil
 	v.ScheduledSnapshot = c.BackupScheduledSnapshot

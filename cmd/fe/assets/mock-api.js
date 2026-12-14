@@ -2037,7 +2037,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                 uploaded:files.filter(f=>f.uploaded).length,bytes:files.length*1048576,skew_seconds:120,s3:true,manifest:create,location:'s3://kibikv-test/demo/'+id+'/',
                 error:create?'':'S3 upload failed',files,issues:create?['skew']:['skew','s3_incomplete'],topology:{groups,slots:Array.from({length:1024},(_,i)=>i%3+1)}});
         }
-        return {enabled:true,available:true,snapshot_enabled:true,rewrite_enabled:true,topology_digest:'mock',parallel:2,in_window:true,targets:state.archives[0].topology.groups,interval_seconds:86400,next_at:now+3600,stale_after:129600,retention_days:7,source:'remote',s3:true,
+        return {enabled:true,available:true,snapshot_enabled:true,rewrite_enabled:true,restore_enabled:true,restore_product:'source-demo',target_product:'restore-demo',restore:state.restore,topology_digest:'mock',parallel:2,in_window:true,targets:state.archives[0].topology.groups,interval_seconds:86400,next_at:now+3600,stale_after:129600,retention_days:7,source:'remote',s3:true,
             used:state.archives.reduce((n,s)=>n+s.bytes,0),budget:1099511627776,sets:state.archives};
     }
 
@@ -2504,6 +2504,11 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             ['GET', '/api/topom/rdb-analysis/backups/{xauth}/:id', p=>mockBackup(state).sets.find(s=>s.id===p.id)],
             ['PUT', '/api/topom/rdb-analysis/backups/{xauth}', (p,b)=>{
                 if(b.action==='collect')return mockBackup(state,true).sets[0];
+                if(b.action==='preflight')return state.restore={id:'mock-check',set_id:b.id,state:'done',operation:b.action,topology_digest:b.topology_digest,checked:3,groups:3,completed:0,keys:60,restored:0,verified:0,expired:0,libraries:1,oldest_snapshot:Math.floor(Date.now()/1000)-240,skew_seconds:120};
+                if(b.action==='restore'){
+                    if(b.id!==state.restore?.id||state.restore.operation!=='preflight'||b.confirm!=='restore-demo')fail(400,'restore preflight required');
+                    return state.restore={...state.restore,id:'mock-complete',operation:b.action,completed:3,restored:59,expired:1,verified:59};
+                }
                 if(['bgsave','rewrite','snapshot'].includes(b.action)){
                     if(b.confirm!==b.action.toUpperCase()||b.topology_digest!=='mock')fail(400,'invalid confirmation');
                     const s=mockBackup(state,true).sets[0];

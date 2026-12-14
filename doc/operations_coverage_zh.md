@@ -58,6 +58,7 @@
 | --- | --- | --- | --- |
 | RDB 上传、远端拉取、联合分析和历史对比 | 缺指引 | [分析](rdb_analysis_zh.md) | [RDB 分析](../site/content/docs/operations/rdb.md) |
 | 主库主动快照、维护窗口、AOF 重写 | 后续新增 | [持久化任务](backup_zh.md#主动快照与重写) | [主动生成](../site/content/docs/operations/backup.md#按需生成快照或重写-aof) |
+| 新产品隔离恢复、预检与回读 | 后续新增 | [备份](backup_zh.md#独立产品恢复) | [隔离恢复](../site/content/docs/operations/backup.md#在新产品上执行隔离恢复) |
 | 归档、保留、S3、读回校验、恢复演练 | 缺指引 | [备份](backup_zh.md) | [备份归档](../site/content/docs/operations/backup.md) · [S3 校验](../site/content/docs/operations/s3.md) |
 | AOF 时间点恢复、维护锁和失败处置 | 缺指引 | [PITR](pitr_flashback_zh.md) | [数据闪回](../site/content/docs/operations/pitr.md) |
 | etcd 预检、持久锁、拓扑导入导出 | 仅概述 | [协调器](etcd_3_7_implementation_record_zh.md) · [恢复手顺](tutorial_zh.md) | [元数据与锁](../site/content/docs/operations/metadata.md) |

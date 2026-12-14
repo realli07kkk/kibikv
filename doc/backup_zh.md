@@ -87,3 +87,12 @@ backup_allow_legacy_download = false
 | `GET /api/topom/rdb-analysis/backups/{xauth}/{id}` | 文件、拓扑、校验状态与恢复前检查 |
 | `GET /api/topom/rdb-analysis/backups/{xauth}/{id}/{gid}` | 下载指定组的本地 RDB |
 | `PUT /api/topom/rdb-analysis/backups/{xauth}` | 提交 `{"action":"collect"}`，或用 `{"action":"verify","id":"备份集 ID","revision":8}` 操作已存在的备份集，动作可选 verify、upload、cancel。提交成功表示已受理，请轮询详情确认终态 |
+
+## 独立产品恢复
+
+仅在新产品的 Dashboard 开启 `backup_restore_enabled`。还须启用归档、主动快照，指定 `backup_restore_source_product` 和绝对路径 `backup_restore_source_directory`。信任边界是预先核准、只读挂载的归档根目录，下面保留原产品 SHA-256 子目录、原始本地清单及对应 RDB。通过 [归档读取器](../pkg/backup/restore_archive.go) 打开，拒绝符号链接文件和不完整集。S3 的上传清单仅记录不可变采集结果，不能直接替代本地任务记录。来源与目标使用不同产品名、不同主机及独立凭据，确认没有 DNS 别名或端口转发指向原节点。
+
+- 在目标原备份接口 GET 读取 `topology_digest`。PUT `{"action":"preflight","id":"<源备份集 UUID>","topology_digest":"<目标摘要>"}`。轮询 GET 的 `restore`，预检不改变目标数据。核对最早快照、跨度、预期键数和库数。成功后 10 分钟内 PUT `{"action":"restore","id":"<本次预检 ID>","topology_digest":"<目标摘要>","confirm":"<目标产品名>"}`。执行前重验源清单、每个文件、拓扑和进程代际。停止使用 `{"action":"stop_restore","id":"<当前任务 ID>"}`。
+- [任务管理](../pkg/backup/restore.go) 和归档互斥，复用维护超时作为整次预检或恢复的上限。窗口限制恢复启动和每组写入。执行期间串行化拓扑变更，不接入代理、复制或 Sentinel。仍要求网络隔离和禁止外部写入。检查源目标的组号、1024 槽、VALKEY081、SHA-256、非零 CRC64、ctime、槽归属、DB、关键配置和所有主节点的空库。拒绝未确认迁移、集群元数据、模块值和无法静态解析的内容。
+- [恢复器](../pkg/topom/engine_restore.go) 使用本地 RDB 解析器返回的原始值位置构造 DUMP，保留二进制键、绝对 TTL、Hash 字段过期、PathHash 和 Stream 消费组。单键或 DUMP 上限 64 MiB，数据库数 1–1024。原生函数库每组最多 256 个、总计 8 MiB，跨组源码摘要一致且目标无库才以 FUNCTION LOAD 加载。库会执行初始化代码，须自行审查来源。
+- 逐组发 RESTORE ABSTTL，跳过已过期键，不覆盖冲突键。每组 BGSAVE 后，再对各组进行 DUMP、PEXPIRETIME、DBSIZE、SLOTSCHECK 和库摘要核对。读取期间过期、内存不足或并发变更均可能令校验无法通过。只有 `state=done` 且 `operation=restore` 代表应用成功。最新状态单独保存在目标产品 `restore.state`，中断后需要复核，不能续写或自动清理目标。审计和事件只记任务与状态，不记录键、源码、载荷。

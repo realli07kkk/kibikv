@@ -125,6 +125,11 @@ backup_interval = "0"
 backup_snapshot_enabled = false
 backup_scheduled_snapshot = false
 backup_rewrite_enabled = false
+# On the isolated target only. Mount a trusted archive root read-only.
+# Requires backup_enabled, backup_snapshot_enabled and a different source product.
+backup_restore_enabled = false
+backup_restore_source_product = ""
+backup_restore_source_directory = ""
 # 只限制新发起的持久化任务。窗口用 UTC+8，例如 23:00-04:00，空值表示全天。
 backup_maintenance_parallel = 1
 backup_maintenance_timeout = "30m"
@@ -319,6 +324,8 @@ func (c *Config) Redacted() *Config {
 	x.BackupS3ConfigFile = ""
 	x.BackupDirectory = ""
 	x.BackupSourceDirectory = ""
+	x.BackupRestoreSourceDirectory = ""
+	x.BackupRestoreSourceProduct = ""
 	x.ProductAuth = redactSecret(x.ProductAuth)
 	x.BackendAuthPassword = redactSecret(x.BackendAuthPassword)
 	x.RDBAnalysisRemoteFetchAuth = redactSecret(x.RDBAnalysisRemoteFetchAuth)
@@ -398,6 +405,9 @@ func (c *Config) Validate() error {
 	}
 	if c.BackendAuthUsername != "" && c.BackendAuthPassword == "" {
 		return errors.New("invalid backend_auth_password")
+	}
+	if c.BackupRestoreEnabled && c.BackupRestoreSourceProduct == c.ProductName {
+		return errors.Errorf("backup restore source must be a different product")
 	}
 	if err := c.Options.Validate(); err != nil {
 		return err

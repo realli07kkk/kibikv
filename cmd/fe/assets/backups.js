@@ -23,6 +23,26 @@ dashboard.component('backupSets',{
                 </div>
                 <p class="form-hint">维护窗口 {{$ctrl.v.window||'全天'}} (UTC+8) · 并发 {{$ctrl.v.parallel}} · {{$ctrl.v.in_window?'当前可发起':'窗口外暂停发起'}} · 定时任务{{$ctrl.v.scheduled_snapshot?'先生成快照':'仅归档已有文件'}}。单组维护不会创建归档。</p>
             </div>
+            <section class="diag-stack" ng-if="$ctrl.v.restore_enabled" aria-label="隔离恢复">
+                <h3>恢复到隔离空集群</h3>
+                <p>来源 {{$ctrl.v.restore_product}} → 目标 {{$ctrl.v.target_product}}。先断开业务和外部写入，保留空白主节点，移除 Proxy、副本和 Sentinel。恢复会加载归档中的函数库。</p>
+                <div class="diag-controls">
+                    <label class="form-label">源备份集 ID<input class="form-control" ng-model="$ctrl.restoreID" maxlength="36" autocomplete="off"></label>
+                    <button class="button button-secondary" ng-click="$ctrl.recover('preflight')" ng-disabled="$ctrl.busy||$ctrl.v.active||!$ctrl.restoreID">只读预检</button>
+                    <button class="button button-danger" ng-if="$ctrl.v.restore.state==='running'" ng-disabled="$ctrl.busy" ng-click="$ctrl.recover('stop_restore')">停止恢复任务</button>
+                </div>
+                <div ng-if="$ctrl.v.restore" class="diag-stack">
+                    <p>{{$ctrl.v.restore.operation==='preflight'?'预检':'恢复'}} · {{$ctrl.states[$ctrl.v.restore.state]}} · 备份集 {{$ctrl.v.restore.set_id}}</p>
+                    <p>检查 {{$ctrl.v.restore.checked}} / {{$ctrl.v.restore.groups}} 组 · 已保存 {{$ctrl.v.restore.completed}} 组 · 归档 {{$ctrl.v.restore.keys}} 键 · 写入 {{$ctrl.v.restore.restored}} · 跳过过期 {{$ctrl.v.restore.expired}} · 回读 {{$ctrl.v.restore.verified}} · 每组函数库 {{$ctrl.v.restore.libraries}}</p>
+                    <p>最早快照 {{$ctrl.date($ctrl.v.restore.oldest_snapshot)}} · 组间跨度 {{$ctrl.v.restore.skew_seconds}} 秒。请自行确认跨组业务一致性。</p>
+                    <p role="alert" class="inline-alert inline-alert--warning" ng-if="$ctrl.v.restore.error">{{$ctrl.restoreIssue($ctrl.v.restore.error)}}。请先核对目标，未完成的写入不会自动撤销。</p>
+                    <div class="diag-controls" ng-if="$ctrl.v.restore.operation==='preflight'&&$ctrl.v.restore.state==='done'">
+                        <label class="form-label">输入目标产品名确认<input class="form-control" ng-model="$ctrl.target" autocomplete="off"></label>
+                        <button class="button button-danger" ng-click="$ctrl.recover('restore')" ng-disabled="$ctrl.busy||$ctrl.v.active||!$ctrl.v.in_window||$ctrl.target!==$ctrl.v.target_product||$ctrl.restoreID!==$ctrl.v.restore.set_id||$ctrl.v.restore.topology_digest!==$ctrl.v.topology_digest">执行隔离恢复</button>
+                        <span>预检有效期 10 分钟，仅在维护窗口内执行。</span>
+                    </div>
+                </div>
+            </section>
             <div class="diag-outcomes">
                 <span>来源 <b>{{$ctrl.v.source==='directory'?'指定目录':'主节点 HTTP 导出'}}</b></span>
                 <span>存储 <b>{{$ctrl.v.s3?'本地 + S3':'本地'}}</b></span>
@@ -144,6 +164,8 @@ dashboard.component('backupSets',{
             const seq=++epoch;c.busy=true;c.error='';
             return Api.request('GET',c.product,path).then(v=>{
                 if(seq!==epoch)return;
+                if(c.v?.restore?.id!==v.restore?.id)c.target='';
+                if(!c.restoreID&&v.restore)c.restoreID=v.restore.set_id;
                 c.v=v;c.paginate(0);
                 const all=v.sets||[],id=wanted||c.s?.id||v.active;
                 const item=all.find(s=>s.id===id)||all[0];
@@ -155,6 +177,22 @@ dashboard.component('backupSets',{
                     for(const n of s.topology.slots||[])c.slots[n]=(c.slots[n]||0)+1;
                 });
             }).catch(e=>{if(seq===epoch){c.s=null;c.error=Api.errorMessage(e);}}).finally(()=>{if(seq===epoch)c.busy=false;});
+        };
+        const issues={archive:'归档目录不可读',manifest:'备份集、清单或槽表不匹配',isolation:'目标隔离条件不满足',incomplete:'备份不完整或超出预算',ownership:'存在未分配或归属错误的槽',checksum:'归档校验失败',invalid_rdb:'RDB 解码不完整',generation:'节点身份或配置变化',target_not_idle:'节点版本、复制或持久化状态异常',not_empty:'目标已有数据',target_config:'请检查 codis-enabled、库数、noeviction 和 require-fork',database:'目标逻辑库不可用',index:'槽索引校验失败',migration:'存在迁移或状态未知',libraries:'目标函数库非空或来源超限',library_drift:'函数库不一致',library_load:'函数库加载失败',write:'写入冲突或未确认',save:'落盘结果未知',count:'键数不匹配',verify:'内容或过期时间不匹配',interrupted:'任务中断，需重新核对',window:'已离开维护窗口',topology_busy:'有拓扑写入正在进行'};
+        c.restoreIssue=x=>issues[x]||c.reason(x);
+        c.recover=action=>{
+            const seq=epoch,v=c.v,check=action==='preflight',stop=action==='stop_restore';
+            const q={action,id:check?c.restoreID:v.restore.id};
+            if(!stop)q.topology_digest=v.topology_digest;
+            if(!check&&!stop)q.confirm=c.target;
+            c.busy=true;c.error='';
+            const confirm=check?Promise.resolve():Confirm.open({danger:true,title:stop?'停止后续恢复？':'确认写入隔离空集群？',confirmText:stop?'确认停止':'确认写入',
+                message:stop?'已有写入会保留，已启动的保存不会终止。':'将逐组写入并落盘。冲突时停止，已写入的数据不会回滚。不会自动切换业务。',
+                details:[v.restore_product+' → '+v.target_product,v.restore.set_id,...v.targets.map(g=>'G'+g.id+' · '+g.primary)]});
+            return confirm.then(()=>{
+                if(seq!==epoch)return;
+                return Api.request('PUT',c.product,path,q).then(()=>{if(seq===epoch)return c.load();});
+            },angular.noop).catch(e=>{if(seq===epoch)c.error=Api.errorMessage(e);}).finally(()=>{if(seq===epoch)c.busy=false;});
         };
         c.persist=action=>{
             const seq=epoch, all=action==='snapshot',group=all?0:c.group;
@@ -190,7 +228,7 @@ dashboard.component('backupSets',{
             const a=win.document.createElement('a');a.href=url;a.download='backup-'+c.s.id+'.json';a.click();
             win.setTimeout(()=>win.URL.revokeObjectURL(url),1000);
         };
-        c.$onChanges=()=>{c.group=null;c.page=0;c.s=c.v=null;c.load();};
+        c.$onChanges=()=>{c.restoreID=c.target='';c.group=null;c.page=0;c.s=c.v=null;c.load();};
         const timer=$interval(()=>{if(!c.busy&&(c.v?.active||c.s?.state==='running'))c.load();},3000);
         c.$onDestroy=()=>{epoch++;$interval.cancel(timer);};
     }]

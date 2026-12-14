@@ -1687,3 +1687,25 @@ test('主动快照与单组 AOF 维护分开显示',async({page})=>{
   await expect(p.getByRole('table',{name:'持久化回执'}).locator('tbody tr')).toHaveCount(1);
   await expect(p.getByText('重新校验')).toHaveCount(0);
 });
+
+test('隔离恢复绑定预检备份集和目标产品名',async({page})=>{
+  await page.goto(mock+'analysis');
+  await page.getByRole('button',{name:'备份归档'}).click();
+  const p=page.getByRole('region',{name:'隔离恢复'}),id='b3170a1e-7320-47b2-bdca-620194d20427';
+  await p.getByLabel('源备份集 ID').fill(id);
+  await p.getByText('只读预检').click();
+  await expect(p).toContainText('检查 3 / 3 组');
+  const go=p.getByText('执行隔离恢复');
+  await p.getByLabel('输入目标产品名确认').fill('source-demo');
+  await expect(go).toBeDisabled();
+  await p.getByLabel('输入目标产品名确认').fill('restore-demo');
+  await p.getByLabel('源备份集 ID').fill('different');
+  await expect(go).toBeDisabled();
+  await p.getByLabel('源备份集 ID').fill(id);
+  await go.click();
+  const dialog=page.getByRole('alertdialog');
+  await expect(dialog).toContainText(id);
+  await dialog.getByText('确认写入',{exact:true}).click();
+  await expect(p).toContainText('回读 59');
+  await expect(go).toHaveCount(0);
+});

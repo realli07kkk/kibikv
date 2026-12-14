@@ -46,3 +46,24 @@ backup_retention_days = 7
 2. 在受控管理网下载每组文件，比对大小和 SHA-256。保留该备份集的主库与槽归属记录。旧式未分权入口默认禁用原始下载。
 3. 准备同版本、隔离、空目录的恢复实例，按原组对应放置 RDB。避免旧 AOF 或自动复制覆盖恢复结果。在隔离环境按备份时的槽表核对每个组，抽查各 DB 的关键数据、过期时间和业务总量，记录恢复耗时与可接受的数据缺口。
 4. 恢复前检查不会替你加载文件或切换应用。单独恢复受保护的[元数据](../metadata/)、配置、身份和密钥，确认业务读写、复制和权限后再制定切流计划。不要把备份文件直接覆盖到在线主库。
+
+## 在新产品上执行隔离恢复
+
+只在全新的隔离环境操作。需要完整本地归档，包括原产品的子目录、任务 JSON 和所有组文件。不要直接使用 S3 的上传清单。先核验归档来源及其中的函数库代码。加载函数会执行初始化逻辑。
+
+1. 创建与来源不同的产品。按原来的组号和全部 1024 槽分配，每组仅一个空白的 KibiKV Server 9.2.2 主节点。确认没有地址别名指向原库，关闭外部写入，保持无 Proxy、无副本、无 Sentinel，停止迁移和其他自动化。检查 `codis-enabled yes`、`maxmemory-policy noeviction`、`forkless-policy require-fork`、DB 数、时钟、内存和磁盘。目标的所有 DB 和函数库必须为空。
+2. 在目标 Dashboard 使用独立的持久目录，只读挂载可信归档根目录。备份服务账号需要读取 INFO、CONFIG GET、DBSIZE、DUMP、PEXPIRETIME、FUNCTION LIST 和迁移状态，以及 SELECT、SLOTSCHECK、RESTORE、FUNCTION LOAD、BGSAVE 和 LASTSAVE 权限。将变更入口限制在隔离管理网。
+
+```toml
+backup_enabled = true
+backup_directory = "/var/lib/kibikv/recovery"
+backup_snapshot_enabled = true
+backup_restore_enabled = true
+backup_restore_source_product = "orders-old"
+backup_restore_source_directory = "/mnt/readonly/backups"
+backup_maintenance_timeout = "2h"
+```
+
+3. 重启目标 Dashboard，打开「备份归档 → 恢复到隔离空集群」。填源备份集 ID，点「只读预检」。目标没有开启本机归档来源时，普通归档可能提示不可用，隔离预检独立使用只读挂载。复核组数、键数、函数库数、最早快照和时间差。单个键名或 DUMP 不得超过 64 MiB，最多 1024 个 DB。每组函数库最多 256 个、合计 8 MiB，各组需相同。
+4. 十分钟内输入目标产品名，在维护窗口内点「执行隔离恢复」，复核所有地址后确认。按组执行，单次任务受 `backup_maintenance_timeout` 约束。等待所有组保存和最终校验完成。核对写入、过期、回读键数，抽查业务数据与权限。此流程不复制策略、账号或证书，不接入业务。另行补齐元数据、复制和流量验证。
+5. 如提示清单、校验、槽表或身份变化，检查来源与目标版本，重新预检。停止、超时或失败时保持隔离，检查每组实际内容和持久化状态。已有写入不会撤销，任务不会自动续跑。使用另一套空白目标重新演练，完成后关闭 `backup_restore_enabled` 并卸载来源。

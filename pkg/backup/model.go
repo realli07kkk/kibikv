@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -16,24 +17,30 @@ import (
 )
 
 type Options struct {
-	BackupSnapshotEnabled     bool              `toml:"backup_snapshot_enabled" json:"backup_snapshot_enabled"`
-	BackupScheduledSnapshot   bool              `toml:"backup_scheduled_snapshot" json:"backup_scheduled_snapshot"`
-	BackupRewriteEnabled      bool              `toml:"backup_rewrite_enabled" json:"backup_rewrite_enabled"`
-	BackupMaintenanceParallel int               `toml:"backup_maintenance_parallel" json:"backup_maintenance_parallel"`
-	BackupMaintenanceTimeout  timesize.Duration `toml:"backup_maintenance_timeout" json:"backup_maintenance_timeout"`
-	BackupMaintenanceWindow   string            `toml:"backup_maintenance_window" json:"backup_maintenance_window"`
-	BackupEnabled             bool              `toml:"backup_enabled" json:"backup_enabled"`
-	BackupDirectory           string            `toml:"backup_directory" json:"-"`
-	BackupSourceDirectory     string            `toml:"backup_source_directory" json:"-"`
-	BackupS3ConfigFile        string            `toml:"backup_s3_config_file" json:"-"`
-	BackupInterval            timesize.Duration `toml:"backup_interval" json:"backup_interval"`
-	BackupStaleAfter          timesize.Duration `toml:"backup_stale_after" json:"backup_stale_after"`
-	BackupRetentionDays       int               `toml:"backup_retention_days" json:"backup_retention_days"`
-	BackupMaxFileBytes        bytesize.Int64    `toml:"backup_max_file_bytes" json:"backup_max_file_bytes"`
-	BackupMaxBytes            bytesize.Int64    `toml:"backup_max_bytes" json:"backup_max_bytes"`
+	BackupRestoreEnabled         bool              `toml:"backup_restore_enabled" json:"backup_restore_enabled"`
+	BackupRestoreSourceProduct   string            `toml:"backup_restore_source_product" json:"-"`
+	BackupRestoreSourceDirectory string            `toml:"backup_restore_source_directory" json:"-"`
+	BackupSnapshotEnabled        bool              `toml:"backup_snapshot_enabled" json:"backup_snapshot_enabled"`
+	BackupScheduledSnapshot      bool              `toml:"backup_scheduled_snapshot" json:"backup_scheduled_snapshot"`
+	BackupRewriteEnabled         bool              `toml:"backup_rewrite_enabled" json:"backup_rewrite_enabled"`
+	BackupMaintenanceParallel    int               `toml:"backup_maintenance_parallel" json:"backup_maintenance_parallel"`
+	BackupMaintenanceTimeout     timesize.Duration `toml:"backup_maintenance_timeout" json:"backup_maintenance_timeout"`
+	BackupMaintenanceWindow      string            `toml:"backup_maintenance_window" json:"backup_maintenance_window"`
+	BackupEnabled                bool              `toml:"backup_enabled" json:"backup_enabled"`
+	BackupDirectory              string            `toml:"backup_directory" json:"-"`
+	BackupSourceDirectory        string            `toml:"backup_source_directory" json:"-"`
+	BackupS3ConfigFile           string            `toml:"backup_s3_config_file" json:"-"`
+	BackupInterval               timesize.Duration `toml:"backup_interval" json:"backup_interval"`
+	BackupStaleAfter             timesize.Duration `toml:"backup_stale_after" json:"backup_stale_after"`
+	BackupRetentionDays          int               `toml:"backup_retention_days" json:"backup_retention_days"`
+	BackupMaxFileBytes           bytesize.Int64    `toml:"backup_max_file_bytes" json:"backup_max_file_bytes"`
+	BackupMaxBytes               bytesize.Int64    `toml:"backup_max_bytes" json:"backup_max_bytes"`
 }
 
 func (s Options) Validate() error {
+	if s.BackupRestoreEnabled && (!s.BackupEnabled || !s.BackupSnapshotEnabled || !filepath.IsAbs(s.BackupRestoreSourceDirectory) || models.ValidateProduct(s.BackupRestoreSourceProduct) != nil) {
+		return fmt.Errorf("restore requires backup, snapshot permission, a source product and an absolute source archive directory")
+	}
 	if !s.BackupEnabled {
 		return nil
 	}
@@ -84,6 +91,7 @@ func (t Topology) valid() bool {
 }
 
 type Hooks struct {
+	Restore      func(context.Context, *Archive, *RestoreJob, func() bool) string
 	ConfirmFresh func(context.Context, Group, *Persistence) bool
 	Persist      func(context.Context, string, Group, func() bool) Persistence
 	Topology     func() (Topology, error)
@@ -256,29 +264,33 @@ func (s *Set) manifest() ([]byte, error) {
 }
 
 type View struct {
-	SnapshotEnabled   bool      `json:"snapshot_enabled"`
-	RewriteEnabled    bool      `json:"rewrite_enabled"`
-	ScheduledSnapshot bool      `json:"scheduled_snapshot"`
-	Window            string    `json:"window,omitempty"`
-	InWindow          bool      `json:"in_window"`
-	Parallel          int       `json:"parallel"`
-	Topology          string    `json:"topology_digest"`
-	Targets           []Group   `json:"targets,omitempty"`
-	Download          bool      `json:"download"`
-	Enabled           bool      `json:"enabled"`
-	Source            string    `json:"source"`
-	Available         bool      `json:"available"`
-	S3                bool      `json:"s3"`
-	Active            string    `json:"active,omitempty"`
-	Issue             string    `json:"issue,omitempty"`
-	Interval          int64     `json:"interval_seconds"`
-	Next              int64     `json:"next_at,omitempty"`
-	Retention         int       `json:"retention_days"`
-	StaleAfter        int64     `json:"stale_after"`
-	Missing           []int     `json:"missing"`
-	Stale             []int     `json:"stale"`
-	Unknown           []int     `json:"unknown"`
-	Used              int64     `json:"used"`
-	Budget            int64     `json:"budget"`
-	Sets              []Summary `json:"sets"`
+	RestoreEnabled    bool        `json:"restore_enabled"`
+	RestoreProduct    string      `json:"restore_product,omitempty"`
+	TargetProduct     string      `json:"target_product,omitempty"`
+	Restore           *RestoreJob `json:"restore,omitempty"`
+	SnapshotEnabled   bool        `json:"snapshot_enabled"`
+	RewriteEnabled    bool        `json:"rewrite_enabled"`
+	ScheduledSnapshot bool        `json:"scheduled_snapshot"`
+	Window            string      `json:"window,omitempty"`
+	InWindow          bool        `json:"in_window"`
+	Parallel          int         `json:"parallel"`
+	Topology          string      `json:"topology_digest"`
+	Targets           []Group     `json:"targets,omitempty"`
+	Download          bool        `json:"download"`
+	Enabled           bool        `json:"enabled"`
+	Source            string      `json:"source"`
+	Available         bool        `json:"available"`
+	S3                bool        `json:"s3"`
+	Active            string      `json:"active,omitempty"`
+	Issue             string      `json:"issue,omitempty"`
+	Interval          int64       `json:"interval_seconds"`
+	Next              int64       `json:"next_at,omitempty"`
+	Retention         int         `json:"retention_days"`
+	StaleAfter        int64       `json:"stale_after"`
+	Missing           []int       `json:"missing"`
+	Stale             []int       `json:"stale"`
+	Unknown           []int       `json:"unknown"`
+	Used              int64       `json:"used"`
+	Budget            int64       `json:"budget"`
+	Sets              []Summary   `json:"sets"`
 }

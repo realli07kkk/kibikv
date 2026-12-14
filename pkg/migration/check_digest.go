@@ -103,6 +103,10 @@ func logicalDigest(o model.RedisObject) (string, bool) {
 // DUMP 是类型、对象体、二字节版本及 CRC。先校验再补空键名，复用已验证的 RDB 解码器。
 // Stream 的消费组、待确认列表等可能受内部表示影响，仅在归一化对象体一致时确认。
 func dumpDigest(raw string, targetValkey bool) (string, string, bool) {
+	return dumpDigestAt(raw, targetValkey, 0)
+}
+
+func dumpDigestAt(raw string, targetValkey bool, now int64) (string, string, bool) {
 	if len(raw) < 11 {
 		return "", "", false
 	}
@@ -144,6 +148,46 @@ func dumpDigest(raw string, targetValkey bool) (string, string, bool) {
 		digest := sha256.Sum256([]byte(value[:len(value)-10]))
 		return model.StreamType, string(digest[:]), true
 	}
+	if now > 0 {
+		trimExpiredFields(obj, now)
+	}
 	sum, ok := logicalDigest(obj)
 	return obj.GetType(), sum, ok
+}
+
+func trimExpiredFields(obj model.RedisObject, now int64) bool {
+	v, ok := obj.(*model.HashObject)
+	if !ok {
+		return false
+	}
+	for k, t := range v.FieldExpirations {
+		if t > 0 && t <= now {
+			delete(v.Hash, k)
+			delete(v.FieldExpirations, k)
+		}
+	}
+	return len(v.Hash) == 0
+}
+
+// MatchRestoredValue 用归档对象核对回读的 DUMP。会丢弃已经过期的字段并排序集合，调用后释放源对象。
+func MatchRestoredValue(obj model.RedisObject, raw, actual string, now int64) bool {
+	if raw == actual && raw != "" {
+		return true
+	}
+	if trimExpiredFields(obj, now) {
+		return actual == ""
+	}
+	if actual == "" {
+		return false
+	}
+	kind, got, ok := dumpDigestAt(actual, true, now)
+	if !ok || kind != obj.GetType() {
+		return false
+	}
+	if kind == model.StreamType {
+		_, want, ok := dumpDigest(raw, true)
+		return ok && want == got
+	}
+	want, ok := logicalDigest(obj)
+	return ok && want == got
 }

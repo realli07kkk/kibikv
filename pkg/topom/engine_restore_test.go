@@ -1,0 +1,168 @@
+package topom
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/realli07kkk/kibikv/pkg/backup"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/proxy"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
+)
+
+func TestIsolatedRestoreValkey(t *testing.T) {
+	bin := migrationServerBinary(t)
+	archive := t.TempDir()
+	source := func() *migrationRedis {
+		return startMigrationRedis(t, bin, "--codis-enabled", "yes", "--codis-rdb-export-enabled", "yes", "--codis-rdb-export-auth", "archive-test")
+	}
+	target := func() *migrationRedis { return startMigrationRedis(t, bin, "--codis-enabled", "yes") }
+	a, b, c, d := source(), source(), target(), target()
+	product := func(name string, x, y *migrationRedis) *Topom {
+		cfg := NewDefaultConfig()
+		cfg.ProductName, cfg.ProductAuth, cfg.AdminAddr = name, "", "127.0.0.1:0"
+		cfg.BackupEnabled, cfg.BackupSnapshotEnabled = true, true
+		if name == "origin" {
+			cfg.BackupDirectory = archive
+			cfg.RDBAnalysisRemoteFetchEnabled = true
+			cfg.RDBAnalysisRemoteFetchAuth = "archive-test"
+		} else {
+			cfg.BackupDirectory = t.TempDir()
+			cfg.BackupRestoreEnabled = true
+			cfg.BackupRestoreSourceProduct = "origin"
+			cfg.BackupRestoreSourceDirectory = archive
+			if strings.Contains(cfg.String(), archive) {
+				t.Fatal("archive path leaked")
+			}
+		}
+		s := openTopomWithConfig(t, cfg)
+		t.Cleanup(func() { s.Close() })
+		contextCreateGroup(t, s, statsTestGroup(1, x.addr))
+		contextCreateGroup(t, s, statsTestGroup(2, y.addr))
+		slots := make([]*models.SlotMapping, MaxSlotNum)
+		for i := range slots {
+			slots[i] = &models.SlotMapping{Id: i, GroupId: 1}
+		}
+		slots[int(proxy.Hash([]byte("nested"))%MaxSlotNum)].GroupId = 2
+		if e := s.store.UpdateSlotMappings(slots); e != nil {
+			t.Fatal(e)
+		}
+		s.dirtyCacheAll()
+		return s
+	}
+	origin := product("origin", a, b)
+	fresh := product("recovery", c, d)
+	at := time.Now().Add(time.Hour).UnixMilli()
+	a.do("SET", "{a}binary\x00", "data\xff", "PXAT", at)
+	a.do("XADD", "{a}events", "*", "field", "value")
+	a.do("XGROUP", "CREATE", "{a}events", "workers", "0")
+	a.do("SADD", "{a}set", "aa", "bb")
+	a.do("HSET", "{a}hash", "field", "value")
+	a.do("HPEXPIREAT", "{a}hash", at, "FIELDS", 1, "field")
+	if e := a.c.Select(2); e != nil {
+		t.Fatal(e)
+	}
+	a.do("LPUSH", "{a}list", "first", "second")
+	b.do("PHSET", "nested", "/a", "FIELDS", 1, "x", "y")
+	lib := "#!lua name=restored\nredis.register_function('ping_test',function(keys,args) return 9 end)"
+	for _, r := range []*migrationRedis{a, b} {
+		r.do("FUNCTION", "LOAD", lib)
+	}
+	manager := origin.backups.Load()
+	out, e := manager.StartPersistence("snapshot", 0, manager.View(time.Now().Unix()).Topology, "SNAPSHOT")
+	if e != nil {
+		t.Fatal(e)
+	}
+	waitMigrationCheck(t, func() bool { return manager.View(time.Now().Unix()).Active == "" })
+	set, e := manager.Detail(out.ID)
+	if e != nil || set.State != "done" || set.Files[0].OffSlot+set.Files[1].OffSlot != 0 {
+		t.Fatal(e, set)
+	}
+	api := newApiClient(fresh)
+	path := api.encodeURL("/api/topom/rdb-analysis/backups/%s", api.xauth)
+	var view backup.View
+	if e := rpc.ApiGetJson(path, &view); e != nil || !view.RestoreEnabled || view.TargetProduct != "recovery" || view.RestoreProduct != "origin" {
+		t.Fatal(e, view)
+	}
+	req := func(action, id, confirm string, want bool) *backup.RestoreJob {
+		t.Helper()
+		body := map[string]string{"action": action, "id": id, "confirm": confirm, "topology_digest": view.Topology}
+		var job backup.RestoreJob
+		err := rpc.ApiPutJson(path, body, &job)
+		if !want {
+			if err == nil {
+				t.Fatal("unexpected acceptance", action)
+			}
+			return nil
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitMigrationCheck(t, func() bool { return fresh.backups.Load().View(time.Now().Unix()).Active == "" })
+		v := fresh.backups.Load().View(time.Now().Unix())
+		if v.Restore == nil || v.Restore.ID != job.ID {
+			t.Fatal(v.Restore)
+		}
+		buf, _ := json.Marshal(v)
+		for _, bad := range []string{archive, "register_function", "{a}binary", "archive-test"} {
+			if strings.Contains(string(buf), bad) {
+				t.Fatal("leak")
+			}
+		}
+		return v.Restore
+	}
+	req("restore", out.ID, "recovery", false)
+	req("preflight", "../../dump.rdb", "", false)
+	check := func() *backup.RestoreJob { return req("preflight", out.ID, "", true) }
+	d.do("SET", "taken", "unrelated")
+	if j := check(); j.Error != "not_empty" || c.do("DBSIZE") != int64(0) {
+		t.Fatal(j)
+	}
+	d.do("DEL", "taken")
+	p := check()
+	if p.State != "done" || p.Checked != 2 || p.Keys != 6 || p.Libraries != 1 || c.do("DBSIZE") != int64(0) {
+		t.Fatal(p)
+	}
+	req("restore", p.ID, "origin", false)
+	// 预检后破坏第二个文件，要在写入第一个组前拒绝。
+	file := filepath.Join(archive, fmt.Sprintf("%x", sha256.Sum256([]byte("origin"))), out.ID+"-group-2.rdb")
+	raw, e := os.ReadFile(file)
+	if e != nil {
+		t.Fatal(e)
+	}
+	modified := append([]byte(nil), raw...)
+	modified[16] ^= 1
+	if err := os.WriteFile(file, modified, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if j := req("restore", p.ID, "recovery", true); j.Error != "checksum" || c.do("DBSIZE") != int64(0) {
+		t.Fatal(j)
+	}
+	if err := os.WriteFile(file, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	req("restore", p.ID, "recovery", false)
+	p = check()
+	if p.State != "done" {
+		t.Fatal(p)
+	}
+	result := req("restore", p.ID, "recovery", true)
+	if result.State != "done" || result.Completed != 2 || result.Restored != 6 || result.Verified != 6 {
+		t.Fatal(result)
+	}
+	if c.get("{a}binary\x00") != "data\xff" || c.do("PEXPIRETIME", "{a}binary\x00") != at || c.do("FCALL", "ping_test", 0) != int64(9) || d.do("DBSIZE") != int64(1) {
+		t.Fatal("data mismatch")
+	}
+	if e := c.c.Select(2); e != nil || c.do("LLEN", "{a}list") != int64(2) {
+		t.Fatal("wrong DB", e)
+	}
+	if j := check(); j.Error != "libraries" && j.Error != "not_empty" {
+		t.Fatal(j)
+	}
+}

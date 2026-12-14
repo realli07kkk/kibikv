@@ -45,8 +45,12 @@ func (s *Topom) backupTopology() (backup.Topology, error) {
 }
 
 func (s *Topom) openBackups() {
-	h := backup.Hooks{Topology: s.backupTopology, Persist: s.runPersistence, ConfirmFresh: s.confirmFreshSnapshot, Slot: func(k string) int { return int(proxy.Hash([]byte(k)) % models.MaxSlotNum) },
+	h := backup.Hooks{Restore: s.restoreArchive, Topology: s.backupTopology, Persist: s.runPersistence, ConfirmFresh: s.confirmFreshSnapshot, Slot: func(k string) int { return int(proxy.Hash([]byte(k)) % models.MaxSlotNum) },
 		Notify: func(v backup.Summary) {
+			if v.Operation == "restore" || v.Operation == "preflight" {
+				s.recordEvent("restore_"+v.State, clusterResource, v.ID+" "+v.Operation+" "+v.Error)
+				return
+			}
 			kind := "backup_done"
 			if v.State != "done" {
 				kind = "backup_failed"
@@ -132,6 +136,19 @@ func (a *apiServer) Backups(w http.ResponseWriter, r *http.Request) {
 		b, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
 		if e != nil || httpx.DecodeStrictJSON(b, &q) != nil {
 			a.writeError(w, fmt.Errorf("invalid backup request"))
+			return
+		}
+		if q.Action == "preflight" || q.Action == "restore" || q.Action == "stop_restore" {
+			if q.Group != 0 || q.Revision != 0 {
+				a.writeError(w, fmt.Errorf("unexpected restore options"))
+				return
+			}
+			job, err := m.StartRestore(q.Action, q.ID, q.Topology, q.Confirm)
+			if err != nil {
+				a.writeError(w, err)
+				return
+			}
+			a.writeJSON(w, job)
 			return
 		}
 		var v backup.Summary

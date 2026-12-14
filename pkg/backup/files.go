@@ -210,7 +210,10 @@ func (m *Manager) save(s *Set) error {
 	if e != nil || len(data) > maxMetadata {
 		return fmt.Errorf("invalid backup metadata")
 	}
-	name := s.ID + ".json"
+	return m.saveFile(s.ID+".json", data)
+}
+
+func (m *Manager) saveFile(name string, data []byte) error {
 	tmp := name + ".part"
 	f, e := m.root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if e != nil {
