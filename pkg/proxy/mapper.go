@@ -63,6 +63,7 @@ var opTable = make(map[string]OpInfo, 256)
 
 func init() {
 	for _, i := range []OpInfo{
+		{"ACL", 0},
 		{"APPEND", FlagWrite},
 		{"ASKING", FlagNotAllow},
 		{"AUTH", 0},
@@ -92,8 +93,6 @@ func init() {
 		{"GEODIST", 0},
 		{"GEOHASH", 0},
 		{"GEOPOS", 0},
-		{"GEORADIUS", FlagWrite},
-		{"GEORADIUSBYMEMBER", FlagWrite},
 		{"GET", 0},
 		{"GETBIT", 0},
 		{"GETRANGE", 0},
@@ -125,6 +124,7 @@ func init() {
 		{"LINDEX", 0},
 		{"LINSERT", FlagWrite},
 		{"LLEN", 0},
+		{"LOLWUT", FlagMasterOnly},
 		{"LPOP", FlagWrite},
 		{"LPUSH", FlagWrite},
 		{"LPUSHX", FlagWrite},
@@ -138,11 +138,11 @@ func init() {
 		{"MOVE", FlagWrite | FlagNotAllow},
 		{"MSET", FlagWrite},
 		{"MSETNX", FlagWrite | FlagNotAllow},
+		{"MSETEX", FlagWrite | FlagNotAllow},
 		{"PERSIST", FlagWrite},
 		{"PEXPIRE", FlagWrite},
 		{"PEXPIREAT", FlagWrite},
 		{"PFADD", FlagWrite},
-		{"PFDEBUG", FlagWrite},
 		{"PFSELFTEST", 0},
 		{"PING", 0},
 		{"POST", FlagNotAllow},
@@ -202,7 +202,6 @@ func init() {
 		{"SLOTSSCAN", FlagMasterOnly},
 		{"SLOWLOG", FlagNotAllow},
 		{"SMEMBERS", 0},
-		{"SORT", FlagWrite},
 		{"SPOP", FlagWrite},
 		{"SRANDMEMBER", 0},
 		{"SREM", FlagWrite},
@@ -314,7 +313,7 @@ func hashTagOrKeyWithTag(key []byte) ([]byte, bool) {
 func getHashKey(multi []*redis.Resp, opstr string) []byte {
 	var index = 1
 	switch opstr {
-	case "SINTERCARD", "ZINTER", "ZINTERCARD", "ZDIFF", "ZUNION", "LMPOP", "ZMPOP", "MEMORY", "OBJECT", "BITOP":
+	case "SINTERCARD", "ZINTER", "ZINTERCARD", "ZDIFF", "ZUNION", "LMPOP", "ZMPOP", "MEMORY", "OBJECT", "BITOP", "PFDEBUG", "MSETEX":
 		index = 2
 	case "FCALL", "FCALL_RO":
 		keys, e := checkedCommands[opstr].resolve(opstr, multi)

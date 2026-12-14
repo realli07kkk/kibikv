@@ -39,7 +39,7 @@ func (r *Request) keysForPolicy() requestKeys {
 	case "PUBLISH", "SPUBLISH", "SUBSCRIBE", "UNSUBSCRIBE", "PSUBSCRIBE", "PUNSUBSCRIBE", "SSUBSCRIBE", "SUNSUBSCRIBE":
 		return requestKeys{}
 	case "HELLO", "AUTH", "QUIT", "SELECT", "PING", "INFO", "ECHO", "CLIENT", "CLUSTER", "READONLY", "READWRITE", "SENTINEL", "ACL", "COMMAND", "PUBSUB", "ROLE",
-		"FUNCTION", "SCRIPT", "TIME", "RANDOMKEY", "DBSIZE", "SCAN", "SLOTSINFO", "SLOTSSCAN", "SLOTSMAPPING", "SLOTSHASHKEY", "SLOTSRESTORE", "PFSELFTEST", "PFDEBUG":
+		"FUNCTION", "SCRIPT", "TIME", "RANDOMKEY", "DBSIZE", "SCAN", "SLOTSINFO", "SLOTSSCAN", "SLOTSMAPPING", "SLOTSHASHKEY", "PFSELFTEST", "LOLWUT":
 		return requestKeys{}
 	}
 	if r.rawRequest {
@@ -55,7 +55,7 @@ func (r *Request) keysForPolicy() requestKeys {
 	case "BLMOVE", "BLMPOP", "BLPOP", "BRPOP", "BRPOPLPUSH", "BZMPOP", "BZPOPMAX", "BZPOPMIN", "XREAD", "XREADGROUP":
 		plan, _ := parseWaiting(r.OpStr, r.Multi)
 		return plan.keys
-	case "RENAME", "RENAMENX", "MSETNX", "BITOP", "RESTORE":
+	case "RENAME", "RENAMENX", "MSETNX", "MSETEX", "SLOTSRESTORE", "BITOP", "RESTORE":
 		k, _ := guardedWriteKeys(r.OpStr, r.Multi)
 		return k
 	case "MSET":

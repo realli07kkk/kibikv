@@ -19,6 +19,7 @@ var conditionalCommands = map[string]func(*Config) bool{
 	"RENAMENX":  sameTagWritesEnabled,
 	"BITOP":     sameTagWritesEnabled,
 	"MSETNX":    sameTagWritesEnabled,
+	"MSETEX":    sameTagWritesEnabled,
 	"RESTORE":   func(c *Config) bool { return c.RestoreEnabled },
 	"SCRIPT":    func(c *Config) bool { return c.ScriptLoadEnabled || c.ScriptExistsEnabled },
 	"READONLY":  func(c *Config) bool { return c.ClusterDiscoveryEnabled },

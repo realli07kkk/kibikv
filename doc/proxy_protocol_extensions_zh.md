@@ -183,8 +183,8 @@ sentinel_discovery_enabled = false
 
 下列开关独立于原有的拆分写入和迁移工具。默认关闭。启用前请确认入口的实际用户、命令策略、后端权限及覆盖风险。未部署统一 ACL 时，能连接并通过会话认证的用户共享后端身份。
 
-- `same_tag_writes_enabled = true` 允许 `RENAME src dst`、`RENAMENX src dst`、`MSETNX k1 v1 [k2 v2 ...]`、`BITOP AND|OR|XOR dest src [src ...]` 和 `BITOP NOT dest src`。所有输入和目标键必须有相同原始 tag，未带标签时仅允许同一原始键。按键校验全部命令策略，操作名和键值不算键。一次请求完整交给一个主库，保留条件写入的原子性。RENAME 和 BITOP 可以覆盖已有目标。
-- `restore_enabled = true` 允许 `RESTORE key ttl-ms payload [ABSTTL] [IDLETIME seconds | FREQ frequency]`。仅接受可信 DUMP 来源。解码后限制序列化载荷为 10 字节到 16 MiB，主库检查版本、校验和、反序列化和 TTL。若要替换已存在的键需另开 `restore_replace_enabled`，并在命令中显式指定 REPLACE。RESTORE-ASKING 继续禁止。原有 SLOTSRESTORE 迁移协议保持不变。
+- `same_tag_writes_enabled = true` 允许 `RENAME src dst`、`RENAMENX src dst`、`MSETNX k1 v1 [k2 v2 ...]`、`MSETEX numkeys key value ... [NX|XX] [EX|PX|EXAT|PXAT n | KEEPTTL]`、`BITOP AND|OR|XOR dest src [src ...]` 和 `BITOP NOT dest src`。所有输入和目标键必须有相同原始 tag，未带标签时仅允许同一原始键。按键校验全部命令策略，操作名和键值不算键。一次请求完整交给一个主库，保留条件写入的原子性。RENAME 和 BITOP 可以覆盖已有目标。
+- `restore_enabled = true` 允许 `RESTORE key ttl-ms payload [ABSTTL] [IDLETIME seconds | FREQ frequency]`。仅接受可信 DUMP 来源。解码后限制序列化载荷为 10 字节到 16 MiB，主库检查版本、校验和、反序列化和 TTL。若要替换已存在的键需另开 `restore_replace_enabled`，并在命令中显式指定 REPLACE。RESTORE-ASKING 继续禁止。`SLOTSRESTORE` 仍是独立迁移协议。Proxy 逐个检查三元组中的键，要求同一物理槽且主库稳定。允许同槽不同标签，跨槽返回 `CROSSSLOT`，迁移中返回 `TRYAGAIN`。
 - 仅访问当前 DB 的稳定主库。加锁、迁槽、无后端或路由变化时可收到 TRYAGAIN。启用统一 ACL 时通过用户连接执行。请求入队后不自动重发，超时或断线需先核对结果。缓存失效覆盖改名两端、全部条件写入键或位运算和恢复的目的键。RESTORE 不向镜像目标复制。
 - 回退时先停用客户端调用，关闭相应开关并重启。关闭 RESTORE 时需同时关闭 REPLACE。改动不会撤销已写入的数据。
 
@@ -219,7 +219,7 @@ Stream 支持是 proxy 的**受控路由子集**：命令属性写进 `pkg/proxy
 
 | 命令 | 参数路由 | 行为 |
 | --- | --- | --- |
-| `XADD`、`XACK`、`XACKDEL`、`XAUTOCLAIM`、`XCFGSET`、`XCLAIM`、`XDEL`、`XDELEX`、`XIDMPRECORD`、`XSETID`、`XTRIM` | 第 1 参数是 stream key | 写命令，走 master，并按解析到的 stream key 触发写后热 key 缓存失效 |
+| `XADD`、`XACK`、`XACKDEL`、`XAUTOCLAIM`、`XCLAIM`、`XDEL`、`XDELEX`、`XSETID`、`XTRIM` | 第 1 参数是 stream key | 写命令，走 master，并按解析到的 stream key 触发写后热 key 缓存失效 |
 | `XLEN`、`XPENDING`、`XRANGE`、`XREVRANGE` | 第 1 参数是 stream key | 只读命令，`IsMasterOnly` 为 false，可按现有规则走 replica |
 | `XGROUP CREATE` / `SETID` / `DESTROY` / `CREATECONSUMER` / `DELCONSUMER` | 第 2 参数是 stream key，子命令不是 key | 写命令 |
 | `XINFO STREAM` / `GROUPS` / `CONSUMERS` | 第 2 参数是 stream key | 只读命令 |
@@ -255,7 +255,9 @@ Stream 支持是 proxy 的**受控路由子集**：命令属性写进 `pkg/proxy
 
 `SINTERCARD`、`ZINTER[STORE]`、`ZINTERCARD`、`ZDIFF[STORE]`、`ZUNION[STORE]`、`LMPOP`、`ZMPOP` 等先验证键数量和实际参数，再按首个输入键转发。除显式开启的[跨槽运算](#跨槽只读运算与-touch)外，集合运算、列表移动、带目标的 STORE 和脚本的所有声明键（含目标）都要属于同一迁移单元。不同键必须使用同一 hash tag，未打标签时只能重复同一原始键。不同 tag 即使恰巧同槽也返回 `CROSSSLOT`。原始帧和 Reactor 路径都要经过检查。无键脚本保留原路由，脚本内访问未声明的键仍由调用方负责。`MEMORY` 默认只提供 `USAGE`，`COPY` 只允许当前 DB。
 
-**升级影响**　历史上某些多键调用将数量当作键，或依赖不同键暂时在同一个后端。请给同一业务单元的键增加一致的标签并迁移原数据，或将独立操作在客户端显式拆开。以前可能透传的阻塞、管理和未完整支持的函数命令默认拒绝，见 [命令清单](unsupported_cmds.md)。自定义扩展命令仍使用 `FlagMayWrite` 和第一个参数，不保证模块语义。动态引用键的 `SORT` 和带 STORE 的 `GEORADIUS` 等仍需业务自行保证同一迁移单元。
+**升级影响**　历史上某些多键调用将数量当作键，或依赖不同键暂时在同一个后端。请给同一业务单元的键增加一致的标签并迁移原数据，或将独立操作在客户端显式拆开。以前可能透传的阻塞、管理和未完整支持的函数命令默认拒绝，见 [命令清单](unsupported_cmds.md)。自定义扩展命令仍使用 `FlagMayWrite` 和第一个参数，不保证模块语义。升级前核对已开启同标签写的账号是否应获得 MSETEX 权限。
+
+[排序与地理命令](../pkg/proxy/destination.go) 按选项位置消费参数，禁止重复指定写入目标。SORT STORE、GEORADIUS 和 GEORADIUSBYMEMBER 的 STORE 或 STOREDIST 目标必须与源键属于同一迁移单元。SORT_RO 按只读路由，禁止 STORE。BY、GET 的动态模式只能在首个星号前已闭合相同标签时使用。GET #、BY nosort 保留。代理将显式源和目标交给策略检查，不枚举运行时替换出的键。缓存失效覆盖 STORE 目标、MSETEX 与 SLOTSRESTORE 的全部写入键。PFDEBUG 只开放有键的 ENCODING、TODENSE、DECODE 和 GETREG。LOLWUT 使用 0 号槽主库。ACL WHOAMI 可通过 ACL|WHOAMI 管控。
 
 上线前可拿脱敏后的 `INFO commandstats` 文本或每行一个命令名做离线检查。不要输入真实请求参数。
 

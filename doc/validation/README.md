@@ -134,9 +134,10 @@ ENV-03 记录覆盖当时的 Valkey 9.2.1 及配套组件。ENV-04 候选环境�
 | 功能 | Mirror Proxy→Proxy 目标、跨机抖动、二期动态开关 | 一期只验证同机 standalone 目标 | [proxy_mirror_zh.md](proxy_mirror_zh.md) §3 |
 | 功能 | HA 多副本选择策略、dashboard 的 server/proxy 修复路径 | 不在 `ha/run_ha.py` 范围 | [architecture_zh.md](../architecture_zh.md)「真机验证脚本」 |
 | 功能 | Valkey sentinel 模式（`config/sentinel.conf`） | 无真机记录；HA 走 codis-ha | — |
+| 功能 | 同标签 MSETEX、排序及地理目标、批量恢复 | 本地双分片用例已覆盖，待 Linux 复验 | [目标键回归](../../pkg/topom/proxy_destination_test.go) |
 | 测试债务 | `TestACLDBUnboundUserSelectTakesEffect` Linux flaky（7/10） | ENV-03 唯一 failed，已确认非本次回归 | [functional_regression_zh.md](functional_regression_zh.md) §6.7 |
 
-**不属于验证缺口的不支持项**：Codis 模式 forkless BGSAVE 在配置层拒绝；`MSETEX` 显式拒绝；Path Hash 的字段级 RDB 分析推迟到 P4（格式消费与 key 计数已覆盖）。
+**不属于验证缺口的不支持项**：Codis 模式 forkless BGSAVE 在配置层拒绝。Path Hash 的字段级 RDB 分析推迟到 P4（格式消费与 key 计数已覆盖）。
 
 ## 脚本索引
 

@@ -2,14 +2,16 @@
 | --- | --- | --- |
 | 普通 Redis 命令 | `GET`、`SET` 等按键所在槽路由，普通客户端可用 RESP2 连接 | 拒绝 `KEYS`、`MIGRATE`、`MOVE`、`PSYNC`、`WAIT`、`CONFIG`、`FLUSHDB`、`FLUSHALL` 等命令 |
 | 拆分请求 | 普通会话中的 `MGET`、`MSET`、`DEL`、`EXISTS`、`UNLINK` 可以按键拆分 | 跨分片没有原子性。事务内要求同一迁移单元 |
-| 单键与多键命令 | Hash 字段 TTL、GETDEL、DELEX、UNLINK、同 tag 集合与有序集合运算等，支持离线预检 | 默认要求集合运算、STORE 和脚本的声明键（含目标）在同一迁移单元。拒绝 MSETEX |
+| 单键与多键命令 | Hash 字段 TTL、GETDEL、DELEX、UNLINK、同 tag 集合与有序集合运算等，支持离线预检 | 默认要求集合运算、STORE 和脚本的声明键（含目标）在同一迁移单元。SORT、SORT_RO 的 BY 和 GET 动态模式要在首个星号前写完整的相同标签 |
 | 协议协商 | `resp3_enabled` 支持 HELLO 2/3、原生 RESP3 后端回复、订阅 Push 和本地聚合类型 | 不支持流式帧及 CLIENT TRACKING。普通连接单帧解码预算 64 MiB，默认 RESP2 |
 | 同迁移单元事务 | `transactions_enabled` 支持 WATCH、UNWATCH、MULTI、DISCARD、条件及普通 EXEC，按当前用户和 DB 由主库执行 | 不支持跨单元事务。绑定变更后不重连或重放。运行时子命令错误不回滚其他子命令 |
 | 发布订阅 | `pubsub_enabled` 支持普通、模式与分片频道订阅、发布、各主库 PUBSUB 查询 | 不按 DB 隔离，不持久化或补发。拓扑变化后需重订，频道权限由后端实际账号决定 |
 | 阻塞命令 | `blocking_commands_enabled` 支持同迁移单元的 List、ZSet、Stream 阻塞操作，独占主库连接 | 默认关闭。迁槽或切主会撤销等待，结果不确定时不重放 |
 | 独享连接 | 进程、账号及后端三级配额，空闲回收、会话诊断及路由和 ACL 变化撤销 | 不复用带状态的套接字，不提供跨进程全局配额，断连后不重放已发操作 |
 | 跨槽运算 | 可独立开启分组 TOUCH、集合及有序集合交并差和交集基数、短字符串 LCS。均设有资源限制 | 只用稳定主库，无跨槽快照。拒绝跨槽 STORE 和 SMOVE，TOUCH 失败可能已部分影响访问时间 |
-| 同标签写入及恢复 | `same_tag_writes_enabled` 支持 RENAME、RENAMENX、MSETNX、BITOP，同一迁移单元由主库整条执行。`restore_enabled` 允许单键 RESTORE，REPLACE 还需 `restore_replace_enabled` | 仅稳定槽。拒绝同槽不同 tag，不跨分片拆写，不镜像恢复载荷，不自动重放 |
+| 排序与地理写入 | SORT STORE、GEORADIUS 和 GEORADIUSBYMEMBER 的 STORE、STOREDIST 校验并失效目标键 | 目标须与源键同一迁移单元。SORT_RO 只读。拒绝多个写入目标 |
+| 迁移批量恢复 | SLOTSRESTORE 校验每组键、TTL 与载荷的三元组结构，按稳定主库执行 | 所有键须在同一物理槽，不受 RESTORE 开关控制。限可信工具使用 |
+| 同标签写入及恢复 | `same_tag_writes_enabled` 支持 RENAME、RENAMENX、MSETNX、MSETEX、BITOP，同一迁移单元由主库整条执行。`restore_enabled` 允许单键 RESTORE，REPLACE 还需 `restore_replace_enabled` | 仅稳定槽。拒绝同槽不同 tag，不跨分片拆写，不镜像恢复载荷，不自动重放 |
 | 已安装函数 | 可选 FCALL_RO、FCALL、FUNCTION LIST / STATS 查询，在稳定主库执行 | 不自动安装、修复、镜像或重放。元数据相同不意味着代码相同，必须在切主和扩容后检查覆盖 |
 | 脚本缓存 | 可选 SCRIPT EXISTS 逐项检查全部持槽主库，另可允许客户端显式 SCRIPT LOAD 并核对 SHA1 | 不自动写脚本、清理或重试。无跨库原子性，副本、镜像端及故障后新主库不保证覆盖 |
 | `OBJECT`、`TIME`、`MEMORY`、`RANDOMKEY` | 可独立开启对象属性、Proxy 本地时间、主库内存汇总与当前 DB 加权抽样 | 内存汇总含所有 DB，DOCTOR 需指定主库，不开放 PURGE。抽样需稳定拓扑和 SLOTSINFO，返回前核验键归属及权限 |

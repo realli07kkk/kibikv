@@ -31,19 +31,8 @@ var valkeyCommandSpecs = map[string]OpFlag{
 	"PHSCAN":       FlagMasterOnly,
 }
 
-// valkeyDeniedCommandSpecs lists Valkey commands the proxy rejects on purpose.
-var valkeyDeniedCommandSpecs = map[string]OpFlag{
-	// MSETEX takes numkeys as argv[1] (key_specs use find_keys/keynum), so the
-	// generic unknown-command path would hash it and route a multi-key write to
-	// a single shard. Reject it until same-slot validation is implemented.
-	"MSETEX": FlagNotAllow,
-}
-
 func registerValkeyCommandOps(table map[string]OpInfo) {
 	for name, flag := range valkeyCommandSpecs {
-		table[name] = OpInfo{Name: name, Flag: flag}
-	}
-	for name, flag := range valkeyDeniedCommandSpecs {
 		table[name] = OpInfo{Name: name, Flag: flag}
 	}
 }

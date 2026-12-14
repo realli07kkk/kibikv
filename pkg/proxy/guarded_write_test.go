@@ -148,7 +148,7 @@ func TestGuardedWriteMigrationAndRaw(t *testing.T) {
 	streamRespErrorContains(t, c.reply(), "CROSSSLOT")
 	for _, method := range []int{models.ForwardSync, models.ForwardSemiAsync} {
 		fillStreamSlot(t, d, a, &models.Slot{BackendAddr: dst.Addr(), MigrateFrom: src.Addr(), ForwardMethod: method})
-		for _, args := range [][]string{{"RENAME", a, b}, {"BITOP", "XOR", a, b}, {"RESTORE", a, "0", strings.Repeat("a", 16)}} {
+		for _, args := range [][]string{{"RENAME", a, b}, {"MSETEX", "2", a, "v", b, "v"}, {"SLOTSRESTORE", a, "0", "value", b, "0", "v"}, {"BITOP", "XOR", a, b}, {"RESTORE", a, "0", strings.Repeat("a", 16)}} {
 			c.send(args...)
 			streamRespErrorContains(t, c.reply(), "TRYAGAIN")
 		}

@@ -18,7 +18,7 @@ KibiKV Proxy returns a Redis error for rejected commands. With the default
 |                  | SCAN (unless global_scan_enabled) |
 |                  |                  |
 |   Strings        | BITOP (unless same_tag_writes_enabled) |
-|                  | MSETEX (multi-key atomic write not enabled) |
+|                  | MSETEX (unless same_tag_writes_enabled) |
 |                  | MSETNX (unless same_tag_writes_enabled) |
 |                  |                  |
 |   Lists          | BLPOP, BRPOP, BRPOPLPUSH, BLMOVE, BLMPOP (unless blocking_commands_enabled) |
@@ -113,8 +113,7 @@ routes: `SLOTSSCAN` by its slot argument, `SLOTSHASHKEY` by its first key.
 
 `SLOTSRESTORE key ttlms payload [key ttlms payload ...]` writes RDB fragments
 straight into the slots of the given keys and is the write path used by
-migration tooling. The proxy routes the request by its first key, so every key
-in one `SLOTSRESTORE` request must belong to the same slot. The separate `restore_enabled` switch allows a single-key RESTORE to a stable primary.
+migration tooling. The proxy checks every key and sends the batch to a stable primary only when all keys belong to the same physical slot. The separate `restore_enabled` switch allows a single-key RESTORE to a stable primary.
 REPLACE requires `restore_replace_enabled` as well. Only restore trusted DUMP
 payloads up to 16 MiB. RESTORE-ASKING remains disabled.
 
@@ -163,7 +162,7 @@ read commands may go to a replica. Path Hash payloads use the Valkey syntax
 Proxy also rejects `WAITAOF`, `REPLICAOF`, `FAILOVER`, `SWAPDB`,
 `MODULE`, other `SENTINEL` operations, `COMMANDLOG`, `HOTKEYS` and internal async
 migration DUMP, AUTH2 and SELECT operations. Shared backend connections cannot
-safely block or carry per-client replication barriers. `MSETEX` stays disabled.
+safely block or carry per-client replication barriers. `MSETEX` requires `same_tag_writes_enabled`.
 
 Hash field TTL commands, `HGETEX`, `HSETEX`, `HGETDEL`, `GETEX`, `GETDEL` and
 `DELEX` are explicitly routed. `MEMORY USAGE` is available with default settings.
@@ -186,8 +185,10 @@ must have the same hash tag. Requests with mismatched tags return CROSSSLOT
 before dispatch, even when both tags happen to hash to the same slot.
 Use the same key for untagged inputs or migrate related keys to a shared tag.
 
-- With `same_tag_writes_enabled`, RENAME, RENAMENX, MSETNX and BITOP are
+- With `same_tag_writes_enabled`, RENAME, RENAMENX, MSETNX, MSETEX and BITOP are
   forwarded intact to one stable primary. Locked or migrating slots are rejected.
+- SORT and both GEORADIUS variants require colocated STORE / STOREDIST targets. SORT and SORT_RO require a matching tag before the first wildcard in BY and GET patterns. SORT_RO cannot STORE.
+- PFDEBUG uses the key after ENCODING, DECODE, GETREG or TODENSE. Node-wide SIMD changes are rejected. LOLWUT uses the primary of slot zero.
 - Lists include RPOPLPUSH, LMOVE and LMPOP.
 - Sets include SDIFF, SINTER, SUNION, their STORE forms, SINTERCARD and SMOVE.
 - Sorted sets include ZINTER, ZDIFF, ZUNION, their STORE forms, ZINTERCARD,

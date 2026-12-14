@@ -30,6 +30,8 @@ const (
 	keysTail                                 // 余下参数全部是键
 	keysMemoryUsage                          // MEMORY USAGE key
 	keysObject                               // OBJECT subcommand key
+	keysOrdered                              // SORT 与地理半径查询的可选目标
+	keysPFDebug                              // PFDEBUG subcommand key
 )
 
 type checkedCommand struct {
@@ -38,6 +40,9 @@ type checkedCommand struct {
 }
 
 var checkedCommands = map[string]checkedCommand{
+	"SORT": {keysOrdered, FlagWrite}, "SORT_RO": {keysOrdered, 0},
+	"GEORADIUS": {keysOrdered, FlagWrite}, "GEORADIUSBYMEMBER": {keysOrdered, FlagWrite},
+	"PFDEBUG":    {keysPFDebug, FlagWrite},
 	"SINTERCARD": {keysFromCount, 0}, "ZINTER": {keysFromCount, 0}, "ZINTERCARD": {keysFromCount, 0},
 	"ZUNION": {keysFromCount, 0}, "ZDIFF": {keysFromCount, 0},
 	"LMPOP": {keysFromCount, FlagWrite}, "ZMPOP": {keysFromCount, FlagWrite},
@@ -158,6 +163,13 @@ func (spec checkedCommand) resolve(name string, a []*redis.Resp) (checkedKeys, *
 			return wrong()
 		}
 		keys.args = a[1:]
+	case keysOrdered:
+		return orderedKeys(name, a)
+	case keysPFDebug:
+		if len(a) != 3 || !streamSubcommandSupported(a[1].Value, []string{"GETREG", "DECODE", "ENCODING", "TODENSE"}) {
+			return checkedKeys{}, redis.NewErrorf("ERR unsupported PFDEBUG subcommand")
+		}
+		keys.args = a[2:3]
 	case keysObject:
 		if len(a) != 3 {
 			return wrong()

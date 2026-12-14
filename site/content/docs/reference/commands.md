@@ -28,6 +28,12 @@ printf 'GET\nSINTER\nKEYS\n' | python3 scripts/validation/proxy/check_commands.p
 - 一些命令会拆分，另一些命令要求所有声明键（含目标）在同一迁移单元。使用[同一标签](/docs/development/)，未加标签时只能重复同一个键。
 - 先对照[配置默认值](/docs/reference/defaults/)再测试客户端首次连接、重连和超时。即使 Server 本身支持某条命令，Proxy 仍可能限制参数和路由。
 
+## 升级前检查写入目标
+
+- 已启用 `same_tag_writes_enabled` 的入口会增加 `MSETEX`。先核对业务权限。演练时执行 `MSETEX 2 basket:{42} 1 saved:{42} 2 NX EX 60`，两个键均不存在时返回 1，任一已存在则返回 0。不要拆成多条写入。
+- 排序和地理写入要给目标键加与源键相同的标签。可用 `SORT_RO orders:{42} BY weight:{42}:* GET #`，不能把星号放到标签前。旧版本写入后读不到的键应先核对各主库的槽归属，不要盲目重写。
+- `PFDEBUG` 只允许有键的子命令。需要变更节点 SIMD 设置时走节点管理渠道。`LOLWUT` 查询 0 号槽主库。已使用命令管控的集群可按 `ACL|WHOAMI` 单独配置策略。
+
 ## 命令与能力限制表
 
 {{< include file="shared/proxy_commands_zh.md" >}}

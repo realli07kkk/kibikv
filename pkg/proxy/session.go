@@ -984,7 +984,9 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 		return d.handleRequestGet(r)
 	case "BLMOVE", "BLMPOP", "BLPOP", "BRPOP", "BRPOPLPUSH", "BZMPOP", "BZPOPMAX", "BZPOPMIN", "XREAD", "XREADGROUP":
 		return s.waitingCommand(r, d)
-	case "RENAME", "RENAMENX", "MSETNX", "BITOP", "RESTORE":
+	case "LOLWUT":
+		return d.dispatchSlot(r, 0)
+	case "RENAME", "RENAMENX", "MSETNX", "MSETEX", "SLOTSRESTORE", "BITOP", "RESTORE":
 		return d.guardedWrite(r)
 	case "MGET":
 		if s.pendingCacheWrite.Load() != nil {
@@ -1057,7 +1059,7 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 var rawExcludedOps = map[string]struct{}{
 	"SELECT": {}, "PING": {}, "INFO": {}, "CLIENT": {}, "CLUSTER": {}, "READONLY": {}, "READWRITE": {}, "SENTINEL": {},
 	"HELLO": {}, "QUIT": {}, "AUTH": {}, "ACL": {},
-	"RENAME": {}, "RENAMENX": {}, "MSETNX": {}, "BITOP": {}, "RESTORE": {},
+	"RENAME": {}, "RENAMENX": {}, "MSETNX": {}, "MSETEX": {}, "SLOTSRESTORE": {}, "LOLWUT": {}, "BITOP": {}, "RESTORE": {},
 	"MGET": {}, "MSET": {}, "DEL": {}, "UNLINK": {}, "EXISTS": {},
 	"SCRIPT": {}, "TIME": {}, "RANDOMKEY": {}, "DBSIZE": {}, "SCAN": {}, "SLOTSINFO": {}, "SLOTSSCAN": {}, "SLOTSMAPPING": {},
 }

@@ -78,7 +78,7 @@ func transactionKeys(c *Config, r *Request) (requestKeys, *redis.Resp) {
 			return requestKeys{}, redis.NewErrorf("EXECABORT invalid check condition syntax")
 		}
 		return k, nil
-	case "RENAME", "RENAMENX", "BITOP", "MSETNX", "RESTORE":
+	case "RENAME", "RENAMENX", "BITOP", "MSETNX", "MSETEX", "RESTORE":
 		k, ok := guardedWriteKeys(op, a)
 		if !ok {
 			return invalid()
@@ -88,7 +88,7 @@ func transactionKeys(c *Config, r *Request) (requestKeys, *redis.Resp) {
 		}
 		return k, nil
 	}
-	if spec, ok := checkedCommands[op]; ok && spec.layout != keysFromScript {
+	if spec, ok := checkedCommands[op]; ok && spec.layout != keysFromScript && spec.layout != keysPFDebug && spec.layout != keysOrdered {
 		k, e := spec.resolve(op, a)
 		return k.policyKeys(), e
 	}
