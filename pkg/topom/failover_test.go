@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -128,7 +129,23 @@ func TestSentinelPlannedFailoverValkey(t *testing.T) {
 		if e := os.WriteFile(conf, nil, 0600); e != nil {
 			t.Fatal(e)
 		}
-		sn := startMigrationRedisWithConfig(t, migrationServerBinary(t), conf, "--sentinel")
+		logfile := conf + ".log"
+		sn := startMigrationRedisWithConfig(t, migrationServerBinary(t), conf, "--sentinel", "--logfile", logfile)
+		t.Cleanup(func() {
+			if !t.Failed() {
+				return
+			}
+			body, err := os.ReadFile(logfile)
+			if err != nil {
+				t.Log(err)
+				return
+			}
+			for _, line := range strings.Split(string(body), "\n") {
+				if strings.Contains(line, "failover") || strings.Contains(line, "+sentinel") || strings.Contains(line, "vote") || strings.Contains(line, "+elected") || strings.Contains(line, "+selected") || strings.Contains(line, "tilt") {
+					t.Logf("Sentinel %s: %s", sn.addr, line)
+				}
+			}
+		})
 		if e := s.AddSentinel(sn.addr); e != nil {
 			t.Fatal(e)
 		}
@@ -144,6 +161,19 @@ func TestSentinelPlannedFailoverValkey(t *testing.T) {
 	preview := waitPlan(t, s, failoverRequest{Group: 1, Action: "check"})
 	if preview.Mode != "sentinel" || preview.Target != "" {
 		t.Fatal(preview)
+	}
+	ids := s.failoverTickets[1].sentinelIDs
+	if len(ids) != len(members) {
+		t.Fatalf("preview has %d Sentinel IDs, want %d", len(ids), len(members))
+	}
+	for _, m := range members {
+		view := m.do("SENTINEL", "SENTINELS", s.sentinelName(1))
+		peers, ok := sentinelVoters(view, fmt.Sprint(m.do("SENTINEL", "MYID")), len(members))
+		for _, id := range ids {
+			if !ok || !peers[id] {
+				t.Fatalf("preview issued before all Sentinel peers were connected on %s", m.addr)
+			}
+		}
 	}
 	started, e := s.plannedFailover(ctx, failoverRequest{Group: 1, Action: "start", Ticket: preview.Ticket, Confirm: "FAILOVER"}, "dba")
 	if e != nil || started.Status != "accepted" {
@@ -235,5 +265,29 @@ func TestPlannedFailoverOutcome(t *testing.T) {
 	v.primary = "old"
 	if checkFailoverOutcome(p, v, false, 150) == nil || checkFailoverOutcome(p, v, true, 80) == nil || checkFailoverOutcome(p, v, true, 120) != nil {
 		t.Fatal("unsafe release")
+	}
+}
+
+func TestSentinelVoterReadiness(t *testing.T) {
+	peer := func(id, flags string) []any { return []any{"runid", id, "flags", flags} }
+	ok := peer("b", "sentinel")
+	for _, raw := range []any{
+		nil, []any{ok}, []any{ok, ok}, []any{ok, peer("a", "sentinel")},
+		[]any{ok, peer("", "sentinel")}, []any{ok, peer("c", "sentinel,disconnected")},
+		[]any{ok, peer("c", "s_down,sentinel")}, []any{ok, peer("c", "master")},
+		[]any{ok, []any{"flags", "sentinel", "runid", "c", "runid", "b"}},
+	} {
+		if _, ready := sentinelVoters(raw, "a", 3); ready {
+			t.Fatalf("accepted inconsistent vote membership: %v", raw)
+		}
+	}
+	ids, ready := sentinelVoters([]any{ok, peer("c", "sentinel")}, "a", 3)
+	if !ready || !ids["a"] || !ids["b"] || !ids["c"] {
+		t.Fatal(ids, ready)
+	}
+	v := &failoverInspection{primary: "p", info: map[string]map[string]string{"p": {"master_replid": "r"}}, sentinelIDs: []string{"a", "b", "c"}}
+	p := &models.PlannedFailover{Source: "p", ReplID: "r"}
+	if !v.matchesPlan(p, []string{"a", "b", "c"}) || v.matchesPlan(p, []string{"a", "c", "b"}) || v.matchesPlan(p, []string{"a", "b", "d"}) {
+		t.Fatal("preview must bind each Sentinel identity to its registered address")
 	}
 }

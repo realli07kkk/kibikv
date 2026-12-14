@@ -41,6 +41,7 @@ type failoverResult struct {
 
 type failoverTicket struct {
 	user, ticket, topology string
+	sentinelIDs            []string
 	expires                int64
 	plan                   models.PlannedFailover
 }
@@ -114,7 +115,8 @@ func (s *Topom) checkPlanned(ctx stdcontext.Context, gid, index int, user string
 	if len(s.failoverTickets) >= 64 && s.failoverTickets[gid] == nil {
 		return nil, fmt.Errorf("too many pending previews")
 	}
-	t := &failoverTicket{user: user, ticket: rand.Text(), topology: topologyDigest(snap), expires: now + 90, plan: p}
+	t := &failoverTicket{user: user, ticket: rand.Text(), topology: topologyDigest(snap),
+		sentinelIDs: v.sentinelIDs, expires: now + 90, plan: p}
 	s.failoverTickets[gid] = t
 	out := failoverView(c, gid, &p, "ready")
 	out.Ticket, out.Expires = t.ticket, t.expires
@@ -179,7 +181,7 @@ func (s *Topom) startPlanned(ctx stdcontext.Context, gid int, t *failoverTicket)
 		return nil, err
 	}
 	before.close()
-	if !before.matchesPlan(&t.plan) {
+	if !before.matchesPlan(&t.plan, t.sentinelIDs) {
 		return nil, fmt.Errorf("failover evidence changed, check again")
 	}
 	g, err := s.lockPlannedGroup(gid, t)
@@ -193,7 +195,7 @@ func (s *Topom) startPlanned(ctx stdcontext.Context, gid int, t *failoverTicket)
 		return nil, fmt.Errorf("locked, no failover issued: %w", err)
 	}
 	defer v.close()
-	if !v.matchesPlan(p) || time.Now().Unix() >= t.expires {
+	if !v.matchesPlan(p, t.sentinelIDs) || time.Now().Unix() >= t.expires {
 		return nil, fmt.Errorf("locked, replication history or preview changed, no failover issued")
 	}
 	c := v.sentinel

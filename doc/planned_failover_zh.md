@@ -16,7 +16,9 @@
 [预检](../pkg/topom/failover_check.go)使用后台服务身份和配置的后端、Sentinel TLS。要求组有副本，复制没有待执行或进行中的动作，不处于 PITR、提升、迁槽或拓扑失同步状态，Proxy 没有待重新初始化标记。核对所有登记节点的进程、上游地址、内核角色、复制代号和偏移。主库报告的副本地址必须和拓扑一致。加载、全量复制、断链、未登记节点、地址别名不一致或副本尚未到达本次主库采样位置会阻止操作。
 
 - 没有 Sentinel 时，核验身份后锁槽，在原主的同一条已核验连接上查 COMMAND INFO FAILOVER 后发送 `FAILOVER TO host port TIMEOUT 10000`。不使用 FORCE。该超时仅约束等待同步阶段。
-- 有 Sentinel 时，每台必须通过 COMMAND DOCS 确认 COORDINATED 参数，再通过 MYID、CKQUORUM、MASTER、REPLICAS 核验。主库和各副本的进程标识、角色、地址、监控成员数量、quorum 和配置代际需吻合。只向登记的第一台提交一次 `SENTINEL FAILOVER <product>-<gid> COORDINATED`。目标由 Sentinel 选举，不移除监控组。独立部署的 Sentinel 需支持该语法及相应权限。
+- 有 Sentinel 时，每台必须通过 COMMAND DOCS 确认 COORDINATED 参数，再通过 MYID、SENTINELS、CKQUORUM、MASTER、REPLICAS 核验。主库和各副本的进程标识、角色、地址、监控成员数量、quorum 和配置代际需吻合。每台报告的自身 ID 与其他成员的 runid 组合必须完全相同，成员不能重复，其他成员的 flags 必须为 `sentinel`。预检票据还绑定登记地址顺序对应的 MYID，锁槽前后均须一致。只向登记的第一台提交一次 `SENTINEL FAILOVER <product>-<gid> COORDINATED`。目标由 Sentinel 选举，不移除监控组。独立部署的 Sentinel 需支持该语法及相应权限。
+
+[内核 Sentinel](../extern/valkey-9.2.1/src/sentinel.c) 的 `sentinelIsQuorumReachable` 只跳过主观或客观下线的成员。刚发现的成员可能已经计入 CKQUORUM，但 `sentinelAskPrimaryStateToOtherSentinels` 会跳过尚未建立连接的成员。此时直接请求 COORDINATED 可能返回 OK，随后出现 `-failover-abort-not-elected`。检查失败时应先核对各台 `SENTINEL SENTINELS` 的成员身份、连接和公告地址，待收敛后重新预检。已提交的切换只能复核或按下面的保护条件保留原主。
 
 ## 持久化与恢复
 

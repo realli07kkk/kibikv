@@ -16,19 +16,20 @@ import (
 
 // 所有地址取自同一个拓扑快照。保留刚刚核过 run_id 的连接，消除校验后再拨号的窗口。
 type failoverInspection struct {
-	primary  string
-	offset   int64
-	ids      map[string]string
-	info     map[string]map[string]string
-	clients  map[string]*redis.Client
-	sentinel *redis.Client
-	epoch    int64
-	wait     int64
-	cascaded map[string]bool
+	primary     string
+	offset      int64
+	ids         map[string]string
+	info        map[string]map[string]string
+	clients     map[string]*redis.Client
+	sentinel    *redis.Client
+	sentinelIDs []string
+	epoch       int64
+	wait        int64
+	cascaded    map[string]bool
 }
 
-func (v *failoverInspection) matchesPlan(p *models.PlannedFailover) bool {
-	return v.primary == p.Source && v.epoch == p.Epoch && v.info[v.primary]["master_replid"] == p.ReplID && v.offset >= p.Offset && maps.Equal(v.ids, p.RunIDs)
+func (v *failoverInspection) matchesPlan(p *models.PlannedFailover, sentinelIDs []string) bool {
+	return slices.Equal(v.sentinelIDs, sentinelIDs) && v.primary == p.Source && v.epoch == p.Epoch && v.info[v.primary]["master_replid"] == p.ReplID && v.offset >= p.Offset && maps.Equal(v.ids, p.RunIDs)
 }
 
 func (v *failoverInspection) close() {
@@ -218,10 +219,30 @@ func (s *Topom) sentinelName(gid int) string {
 	return (&redis.Sentinel{Product: s.config.ProductName}).NodeName(gid)
 }
 
+// CKQUORUM 仅剔除主观或客观下线的成员，刚发现但尚未连通的成员也可能计入。
+// 协调选举首次拉票会跳过 disconnected 连接，必须核实每台的完整投票成员视图。
+func sentinelVoters(raw any, self string, count int) (map[string]bool, bool) {
+	rows, ok := raw.([]any)
+	if !ok || self == "" || len(rows) != count-1 {
+		return nil, false
+	}
+	voters := map[string]bool{self: true}
+	for _, row := range rows {
+		fields, ok := engineReplyFields(row)
+		id, _ := fields["runid"].(string)
+		if !ok || id == "" || voters[id] || fields["flags"] != "sentinel" {
+			return nil, false
+		}
+		voters[id] = true
+	}
+	return voters, true
+}
+
 // 所有配置的 Sentinel 必须认可同一主库、监控世代和副本集合。只向第一台提交一次。
 func (s *Topom) verifySentinelPlan(ctx stdcontext.Context, v *failoverInspection, gid int, servers []string, issuing bool) error {
 	name := s.sentinelName(gid)
 	seen := map[string]bool{}
+	var voters map[string]bool
 	for i, addr := range servers {
 		c, e := redis.NewClientWithContext(ctx, addr, redis.RedisAuthIdentity{TLS: s.config.SentinelTLS()}, 2*time.Second)
 		if e != nil {
@@ -243,10 +264,17 @@ func (s *Topom) verifySentinelPlan(ctx stdcontext.Context, v *failoverInspection
 				return fmt.Errorf("Sentinel identity not unique")
 			}
 			seen[sid] = true
+			v.sentinelIDs = append(v.sentinelIDs, sid)
+			raw, e := c.Do("SENTINEL", "SENTINELS", name)
+			peers, ok := sentinelVoters(raw, sid, len(servers))
+			if e != nil || !ok || i != 0 && !maps.Equal(voters, peers) {
+				return fmt.Errorf("Sentinel voter identities disagree or peer links are not ready")
+			}
+			voters = peers
 			if _, e := c.Do("SENTINEL", "CKQUORUM", name); e != nil {
 				return fmt.Errorf("Sentinel quorum check failed")
 			}
-			raw, e := c.Do("SENTINEL", "MASTER", name)
+			raw, e = c.Do("SENTINEL", "MASTER", name)
 			fields, ok := engineReplyFields(raw)
 			if e != nil || !ok || !sentinelMember(fields, "master", v.primary, v.ids[v.primary]) || fields["num-slaves"] != strconv.Itoa(len(v.ids)-1) ||
 				fields["quorum"] != strconv.Itoa(s.config.SentinelQuorum) || fields["num-other-sentinels"] != strconv.Itoa(len(servers)-1) {

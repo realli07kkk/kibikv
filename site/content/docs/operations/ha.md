@@ -21,10 +21,10 @@ description: 选择故障转移方式，识别异常主库，检查提升后的�
 
 ## 发起计划切换
 
-计划维护时可在 Dashboard 配置中启用 `planned_failover_enabled = true` 后滚动更新。默认关闭。启用分权时需要产品 DBA 或管理员权限。先确认所有节点支持计划切换，后端服务账号可读取 INFO、COMMAND INFO 和执行 FAILOVER。使用 Sentinel 时还需要各台的 COMMAND DOCS、MYID、CKQUORUM、MASTER、REPLICAS 查询权限及协调切换权限。先在独立环境验证复制认证、TLS 和选举。
+计划维护时可在 Dashboard 配置中启用 `planned_failover_enabled = true` 后滚动更新。默认关闭。启用分权时需要产品 DBA 或管理员权限。先确认所有节点支持计划切换，后端服务账号可读取 INFO、COMMAND INFO 和执行 FAILOVER。使用 Sentinel 时还需要各台的 COMMAND DOCS、MYID、SENTINELS、CKQUORUM、MASTER、REPLICAS 查询权限及协调切换权限。先在独立环境验证复制认证、TLS 和选举。
 
 1. **停写并排空在途操作**，包括绕过 Proxy 的直连写入。确认没有迁槽、PITR、提升和待同步副本，所有副本在线且已追平，实际公布的地址与组内记录一致。保留切换前业务校验样本。
-2. 进入「Group 与 Server」并打开组详情。在副本行点「计划切换检查」。已配置 Sentinel 时点「检查 Sentinel 协调切换」，由 Sentinel 决定目标。确认窗口列出原主、目标、复制偏移和受影响的槽及 Proxy 数。检查结果 90 秒内有效，过期或拓扑变化时重新检查。
+2. 进入「Group 与 Server」并打开组详情。在副本行点「计划切换检查」。已配置 Sentinel 时点「检查 Sentinel 协调切换」，由 Sentinel 决定目标。确认窗口列出原主、目标、复制偏移和受影响的槽及 Proxy 数。检查结果 90 秒内有效，过期或拓扑变化时重新检查。刚添加或重启 Sentinel 后，需等所有成员互连。若提示 `Sentinel voter identities disagree or peer links are not ready`，核对每台 `SENTINEL SENTINELS <监控组名>` 列出的其他成员 ID 和连接状态。即使 `CKQUORUM` 成功，也要等 `disconnected` 消失后再检查。
 3. 确认后本组槽会锁定。切换可能导致请求等待或返回错误。**已受理仍需复核**。稍后刷新，或点「核对切换结果」。Dashboard 会核对新主、旧主转为副本、Sentinel 地址及所有 Proxy 发布结果。不要重复发起或叠加 Promote。
 4. 若原主未变化且内核已结束切换，等待页面显示的保护时间过后，才可以选「核实并保留原主」。它会检查原复制关系，不能中止正在进行的选举。若进程已更换、复制历史不一致或部分 Proxy 未确认，保持停写，核对进程、上游、选举状态和各 Proxy 槽表。消除分歧再核对，不要直接删除协调器记录。
 5. 完成后复核所有副本上游与偏移。直接切换时其他副本可能先通过原主接收数据，等待 Sync Action 完成。核对节点重启后的复制配置、所有 Proxy 路由及业务样本后再恢复流量。新主发布后副本读标记会关闭，需要时重新启用。关闭入口或降级前先处理完所有切换记录，切回旧节点需要新的检查与切换。
