@@ -141,6 +141,9 @@ func (m *RDBAnalysisManager) fetchLimitedRDB(ctx stdcontext.Context, target rdbA
 		Host:   serverAddr,
 		Path:   rdbAnalysisRemoteFetchPath,
 	}
+	if m.remoteTLS.Enabled() {
+		u.Scheme = "https"
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		err = errors.Trace(err)
@@ -175,7 +178,7 @@ func (m *RDBAnalysisManager) fetchLimitedRDB(ctx stdcontext.Context, target rdbA
 		return nil, err
 	}
 
-	source := "remote-http:" + serverAddr + "/" + rdbAnalysisRemoteFetchFilename(rsp.Header.Get("Content-Disposition"))
+	source := "remote-" + u.Scheme + ":" + serverAddr + "/" + rdbAnalysisRemoteFetchFilename(rsp.Header.Get("Content-Disposition"))
 	log.Warnf("rdb analysis remote fetch server-[%s] streaming content_length=%d source=%s in %v",
 		serverAddr, rsp.ContentLength, source, time.Since(start))
 	handedOff = true

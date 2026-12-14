@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -30,6 +31,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/utils/bytesize"
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 	"github.com/realli07kkk/kibikv/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/pkg/utils/tlsconfig"
 )
 
 const (
@@ -223,6 +225,7 @@ type RDBAnalysisManager struct {
 	maxTopN       int
 
 	remoteFetchAuth          string
+	remoteTLS                tlsconfig.Peer
 	remoteFetchTimeout       time.Duration
 	remoteFetchMaxConcurrent int
 	remoteFetchActive        int
@@ -270,6 +273,7 @@ func NewRDBAnalysisManager(config *Config) *RDBAnalysisManager {
 		maxTopN:       maxTopN,
 
 		remoteFetchAuth:          config.RDBAnalysisRemoteFetchAuth,
+		remoteTLS:                config.BackendTLS(),
 		remoteFetchTimeout:       remoteFetchTimeout,
 		remoteFetchMaxConcurrent: remoteFetchMaxConcurrent,
 	}
@@ -376,8 +380,13 @@ func (m *RDBAnalysisManager) startUploadStream(filename string, part io.Reader, 
 }
 
 func (m *RDBAnalysisManager) newRemoteFetchHTTPClient() *http.Client {
+	// RDB 导出和 RESP 共用节点端口。禁止代理、重定向和到明文的重试。
+	tr := &http.Transport{DisableKeepAlives: true, DialTLSContext: func(ctx stdcontext.Context, network, addr string) (net.Conn, error) {
+		return m.remoteTLS.Dial(ctx, &net.Dialer{Timeout: 5 * time.Second}, network, addr)
+	}}
 	return &http.Client{
-		Timeout: m.remoteFetchTimeout,
+		Transport: tr,
+		Timeout:   m.remoteFetchTimeout,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return http.ErrUseLastResponse
 		},

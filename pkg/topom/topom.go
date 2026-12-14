@@ -229,6 +229,13 @@ func New(client models.Client, config *Config) (*Topom, error) {
 	if err := models.ValidateProduct(config.ProductName); err != nil {
 		return nil, errors.Trace(err)
 	}
+	if config.BackendTLS().Enabled() || config.SentinelTLS().Enabled() {
+		copy := *config
+		if err := copy.Outbound.Prepare(); err != nil {
+			return nil, err
+		}
+		config = &copy
+	}
 	s := &Topom{}
 	if config.ConsoleGatewayKeyFile != "" {
 		key, e := consoleauth.LoadKey(config.ConsoleGatewayKeyFile)
@@ -243,7 +250,7 @@ func New(client models.Client, config *Config) (*Topom, error) {
 	s.action.redisp = redis.NewPoolWithAuthIdentity(config.BackendAuthIdentity(), config.MigrationTimeout.Duration())
 	s.action.progress.status.Store("")
 
-	s.ha.redisp = redis.NewPool("", time.Second*5)
+	s.ha.redisp = redis.NewPoolWithAuthIdentity(redis.RedisAuthIdentity{TLS: config.SentinelTLS()}, time.Second*5)
 
 	s.model = &models.Topom{
 		StartTime: time.Now().String(),

@@ -361,7 +361,7 @@ func shortCheckKey(k string) string {
 }
 
 func (v *CheckResult) warnings(s *Spec) {
-	if s.Source.TLS || s.Target.TLS {
+	if s.Source.TLS && s.Source.Trust == nil || s.Target.TLS && s.Target.Trust == nil {
 		v.Warnings = append(v.Warnings, "tls")
 	}
 	if s.Source.PreferReplica {

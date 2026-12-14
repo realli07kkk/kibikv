@@ -21,6 +21,15 @@ product_auth = ""
 backend_auth_username = ""
 backend_auth_password = ""
 
+# 外连 Valkey，空值沿用 TCP。CA 为 PEM 文件或 system，双向认证再填写证书链和私钥。
+backend_tls_ca_file = ""
+backend_tls_cert_file = ""
+backend_tls_key_file = ""
+# Sentinel 管理与事件订阅独立配置，不复用后端的客户端证书。
+sentinel_tls_ca_file = ""
+sentinel_tls_cert_file = ""
+sentinel_tls_key_file = ""
+
 # Dashboard 管理入口。证书和私钥必须成对设置，额外配置客户端 CA 即要求双向认证。
 tls_cert_file = ""
 tls_key_file = ""

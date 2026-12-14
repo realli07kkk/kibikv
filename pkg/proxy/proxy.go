@@ -117,6 +117,18 @@ func New(config *Config, opts ...Option) (*Proxy, error) {
 		return nil, errors.Trace(err)
 	}
 
+	if config.BackendTLS().Enabled() || config.SentinelTLS().Enabled() || config.mirrorTLS().Enabled() {
+		copy := *config
+		if err := copy.Outbound.Prepare(); err != nil {
+			return nil, err
+		}
+		peer, err := copy.mirrorTLS().Ready()
+		if err != nil {
+			return nil, err
+		}
+		copy.mirrorPeer = peer
+		config = &copy
+	}
 	s := &Proxy{}
 	if config.ProxyRolloutEnabled {
 		digest, err := executableSHA()
@@ -271,7 +283,7 @@ func (s *Proxy) setupEngine() {
 		return
 	}
 	// reactor 直接读写文件描述符，还会打开额外端口。TLS 全程使用 net.Conn。
-	if s.model.TLS != nil {
+	if s.model.TLS != nil || s.config.BackendTLS().Enabled() {
 		log.Warnf("[%p] proxy TLS uses %q, raw epoll engine disabled", s, EngineLegacy)
 		return
 	}
@@ -668,7 +680,7 @@ func (s *Proxy) rewatchSentinels(servers []string) {
 		s.ha.masters = nil
 	}
 	if len(servers) != 0 {
-		s.ha.monitor = redis.NewSentinelWithAuthIdentity(s.config.ProductName, s.config.BackendAuthIdentity())
+		s.ha.monitor = redis.NewSentinelWithAuthIdentity(s.config.ProductName, s.config.BackendAuthIdentity()).WithTLS(s.config.SentinelTLS())
 		s.ha.monitor.LogFunc = log.Warnf
 		s.ha.monitor.ErrFunc = log.WarnErrorf
 		monitor := s.ha.monitor

@@ -65,12 +65,13 @@ type Shard struct {
 
 // Endpoint describes one side of a migration.
 type Endpoint struct {
-	Kind     string  `json:"kind"`
-	Address  string  `json:"address,omitempty"`
-	Username string  `json:"username,omitempty"`
-	Password string  `json:"password,omitempty"`
-	TLS      bool    `json:"tls,omitempty"`
-	Shards   []Shard `json:"shards,omitempty"`
+	Kind     string       `json:"kind"`
+	Address  string       `json:"address,omitempty"`
+	Username string       `json:"username,omitempty"`
+	Password string       `json:"password,omitempty"`
+	TLS      bool         `json:"tls,omitempty"`
+	Trust    *EndpointTLS `json:"-"`
+	Shards   []Shard      `json:"shards,omitempty"`
 
 	// PreferReplica 在预检时固定所选读副本，三种模式共用。
 	PreferReplica bool `json:"prefer_replica,omitempty"`
@@ -365,6 +366,9 @@ func validateParallelLimit(name string, n, max int) error {
 }
 
 func validateEndpoint(side string, e Endpoint, requireSlots bool) error {
+	if e.Trust != nil && (!e.TLS || !e.Trust.valid()) {
+		return fmt.Errorf("%s: invalid TLS profile", side)
+	}
 	switch e.Kind {
 	case EndpointStandalone, EndpointCluster:
 		if err := validateAddress(e.Address); err != nil {

@@ -3,11 +3,15 @@
 
 package redis
 
-import "github.com/realli07kkk/kibikv/pkg/utils/errors"
+import (
+	"github.com/realli07kkk/kibikv/pkg/utils/errors"
+	"github.com/realli07kkk/kibikv/pkg/utils/tlsconfig"
+)
 
 type RedisAuthIdentity struct {
-	Username string `json:"username"`
-	Password string `json:"-"`
+	TLS      tlsconfig.Peer `json:"-"`
+	Username string         `json:"username"`
+	Password string         `json:"-"`
 }
 
 func PasswordAuthIdentity(password string) RedisAuthIdentity {
@@ -18,7 +22,7 @@ func (a RedisAuthIdentity) Validate() error {
 	if a.Username != "" && a.Password == "" {
 		return errors.New("invalid redis auth identity")
 	}
-	return nil
+	return a.TLS.Validate()
 }
 
 func (a RedisAuthIdentity) HasAuth() bool {

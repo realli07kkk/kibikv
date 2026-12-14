@@ -271,7 +271,7 @@ Dashboard 侧配置键（`rdb_analysis_remote_fetch_enabled` / `_auth` / `_timeo
 - 迁移中的写请求会被拒绝（`SLOTSMGRT-EXEC-WRAPPER` 回 status 1），客户端需要依赖 proxy 的重试或等待策略。
 - 同一 DB 同时只允许一个异步迁移；`SLOTSMGRT-ASYNC-STATUS` / `FENCE` / `CANCEL` 按当前 DB 隔离。
 - 透明分片模式不支持 forkless BGSAVE；`bgiteration.c` 的桶判定修正后才可能放开。
-- RDB HTTP 导出默认关闭、只导出 `dbfilename`，不支持 Range、断点续传、压缩、加密，没有独立端口或 TLS 终止；限速不承诺多连接公平。
+- RDB HTTP 导出默认关闭、只导出 `dbfilename`，不支持 Range、断点续传、文件压缩或文件加密，复用 RESP 端口。启用原生 TLS 监听时支持 [HTTPS 拉取](tls_zh.md#后端连接)；限速不承诺多连接公平。
 - Proxy 已支持 `HGETDEL` 与 `DELEX`。`MSETEX` 默认拒绝，启用 `same_tag_writes_enabled` 后限同一迁移单元。事务及部分 Cluster 发现命令仅在相应开关下可用，详见[代理命令兼容清单](unsupported_cmds.md)。
 
 ## 真机验证脚本

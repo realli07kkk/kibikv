@@ -5,6 +5,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net"
 	"runtime"
@@ -537,12 +538,11 @@ func startKeepAliveCallbacks() func() {
 }
 
 func (bc *BackendConn) newBackendReader(round int, config *Config) (*redis.Conn, chan<- *Request, error) {
-	c, err := redis.DialTimeout(bc.addr, time.Second*5,
-		config.BackendRecvBufsize.AsInt(),
-		config.BackendSendBufsize.AsInt())
+	sock, err := config.BackendTLS().Dial(context.Background(), &net.Dialer{Timeout: 5 * time.Second}, "tcp", bc.addr)
 	if err != nil {
 		return nil, nil, err
 	}
+	c := redis.NewConn(sock, config.BackendRecvBufsize.AsInt(), config.BackendSendBufsize.AsInt())
 	c.ReaderTimeout = config.BackendRecvTimeout.Duration()
 	c.WriterTimeout = config.BackendSendTimeout.Duration()
 	c.SetKeepAlivePeriod(config.BackendKeepAlivePeriod.Duration())

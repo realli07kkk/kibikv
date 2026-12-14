@@ -317,7 +317,7 @@ func (s *Topom) RefreshRedisStats(timeout time.Duration) (*sync2.Future, error) 
 			if err != nil {
 				return nil, err
 			}
-			sentinel := redis.NewSentinelWithAuthIdentity(s.config.ProductName, s.config.BackendAuthIdentity())
+			sentinel := redis.NewSentinelWithAuthIdentity(s.config.ProductName, s.config.BackendAuthIdentity()).WithTLS(s.config.SentinelTLS())
 			p, err := sentinel.MastersAndSlavesClient(c)
 			if err != nil {
 				return nil, err

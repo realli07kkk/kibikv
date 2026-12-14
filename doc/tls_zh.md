@@ -1,4 +1,4 @@
-# KibiKV 入口 TLS
+# KibiKV 入口与后端 TLS
 
 管理客户端优先读取非空的 `KIBIKV_DASHBOARD_TLS_*`。未设置或留空时逐项读取 `CODIS_DASHBOARD_TLS_*`。升级无需改动已有证书路径。详见[环境变量对照](kibikv_rename_migration_zh.md)。
 
@@ -18,7 +18,7 @@ FE 使用 `--tls-cert-file=FILE --tls-key-file=FILE` 和可选的 `--tls-client-
 
 - 启用后原端口只接受加密连接。Proxy 先进行 IP 和连接准入，最多 128 个并发握手，每次最多 5 秒。握手前的拒绝直接关闭连接。会话收发字节按应用层统计。
 - TLS 使用 Go 的加密连接和 legacy 读写循环，支持原始帧透传。若同时选用实验性 reactor，启动时记录切换提示并使用 legacy，避免 epoll 和额外的监听端口绕过加密。Unix socket 不接受这组配置。
-- 通往后端、镜像或 Sentinel 的连接保持原有设置，应独立限制管理网络。etcd 的 TLS 单独配置。启用 Proxy TLS 后要同步切换业务客户端和探活方式，集群发现返回的地址仍为 host:port。
+- 通往后端、镜像或 Sentinel 的连接另行配置，应独立限制管理网络。etcd 的 TLS 单独配置。启用 Proxy TLS 后要同步切换业务客户端和探活方式，集群发现返回的地址仍为 host:port。
 
 ## Proxy 管理端双向 TLS
 
@@ -52,3 +52,17 @@ Dashboard 启用 TLS 后，在调用它的 **FE、kibikv-admin、kibikv-ha、kib
 2. 在「安全与限流 → TLS 证书」核对 FE 直接监听、Dashboard 及各 Proxy 客户端及管理入口的 SHA-256 指纹和到期时间。FE 状态来自 `GET /console/tls`，Dashboard 和 Proxy 客户端状态来自模型中的 `tls` 字段，Proxy 管理入口使用 `admin_tls`。旧版本未上报和未开启时均无指纹。Proxy 是登记快照，重新上线后再核对。30 天内到期时页面提示，时间按浏览器计算。
 3. 证书在进程启动时读取。轮换 CA 时先部署同时信任新旧签发者的证书包，再分批替换叶证书并重启。确认所有新连接和指纹后移除旧根。回退应一起恢复调用方的信任设置和监听配置。无需调整 Valkey。
 4. 可运行 `go test ./pkg/proxy -run '^$' -bench '^BenchmarkProxyTLSSelect$' -benchmem` 测量复用加密连接执行本地 SELECT 的耗时。该基准不包含连接建立、后端访问及跨机网络，生产容量需另行压测。
+
+## 后端连接
+
+[出站配置](../pkg/utils/tlsconfig/peer.go)提供三组独立的 CA、客户端证书链和私钥，后缀均为 `_ca_file`、`_cert_file`、`_key_file`。CA 留空且无证书时沿用明文，设为 PEM 路径或 `system` 时启用 TLS 1.2 及以上。双向认证再成对设置证书和私钥。启动加载并验证，按实际拨号地址检查 DNS/IP SAN，握手失败不发认证命令，不重试明文。只对启用的链路生效。
+
+| 前缀 | 进程与适用范围 |
+| --- | --- |
+| `backend_tls` | Proxy 共享转发、ACL 身份池、内存采样、事务、阻塞、订阅、全局查询等独享连接。Dashboard 组准入、状态、运维、ACL、切主、迁槽 RPC、HTTPS 快照导出、current 迁移端点。HA 继续调用 Dashboard。 |
+| `sentinel_tls` | Dashboard 与 Proxy 的 Sentinel 管理、轮询和事件订阅。Sentinel 自身监控主库的连接按其本机配置。 |
+| `mirror_tls` | 仅 Proxy 的命令镜像。独立于业务与主库证书，防回环检查在握手前执行。 |
+
+- Proxy 开启后端 TLS 也强制使用 legacy，避免 reactor 直接访问 TCP 描述符。启用前统一同一产品所有主副本的端口、证书和公告地址。不同端点不共享私钥。外连文件路径在配置输出中隐藏。
+- 内核按[构建说明](build_and_release_zh.md)启用 `BUILD_TLS=yes`，服务端的 `tls-port`、`tls-ca-cert-file`、`tls-cert-file` 和 `tls-key-file` 独立配置。跨节点复制及 Sentinel 监控使用 `tls-replication yes`，透明分片的同步和异步迁槽通过 `connTypeOfCluster()`，对应 `tls-cluster yes`，仍保持 `cluster-enabled no`。切换时也要处理原有连接和明文端口，不能只切换 Dashboard。
+- 迁移工作进程使用[受信端点格式](../pkg/migration/endpoint_tls.go)，不可把证书路径发给任意手填地址。详见[数据迁移](data_migration_zh.md)。用 `KIBIKV_TEST_TLS_SERVER=/absolute/path/to/kibikv-server go test ./pkg/topom -run '^TestValkeyBackendTLS'` 对启用 OpenSSL 的本地临时内核执行双向 TLS、镜像、RDB、迁槽、复制与 Sentinel 回归。

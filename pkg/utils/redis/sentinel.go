@@ -15,6 +15,7 @@ import (
 
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 	"github.com/realli07kkk/kibikv/pkg/utils/sync2/atomic2"
+	"github.com/realli07kkk/kibikv/pkg/utils/tlsconfig"
 
 	goredis "github.com/redis/go-redis/v9"
 )
@@ -24,10 +25,14 @@ type Sentinel struct {
 	Cancel context.CancelFunc
 
 	Product, Auth, Username string
+	tls                     tlsconfig.Peer
 
 	LogFunc func(format string, args ...any)
 	ErrFunc func(err error, format string, args ...any)
 }
+
+// WithTLS 只设置 Sentinel 本身的连接，监控主库使用的 ACL 身份仍独立。
+func (s *Sentinel) WithTLS(p tlsconfig.Peer) *Sentinel { s.tls = p; return s }
 
 func NewSentinel(product, auth string) *Sentinel {
 	return NewSentinelWithAuthIdentity(product, PasswordAuthIdentity(auth))
@@ -92,7 +97,7 @@ func isContextDone(err error) bool {
 
 func (s *Sentinel) do(sentinel string, timeout time.Duration,
 	fn func(client *Client) error) error {
-	c, err := NewClientNoAuth(sentinel, timeout)
+	c, err := NewClientWithAuthIdentity(sentinel, RedisAuthIdentity{TLS: s.tls}, timeout)
 	if err != nil {
 		return err
 	}
@@ -104,7 +109,7 @@ func (s *Sentinel) dispatch(ctx context.Context, sentinel string, timeout time.D
 	fn func(client *Client) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	c, err := newClientWithContext(ctx, sentinel, RedisAuthIdentity{}, timeout)
+	c, err := newClientWithContext(ctx, sentinel, RedisAuthIdentity{TLS: s.tls}, timeout)
 	if err != nil {
 		return err
 	}

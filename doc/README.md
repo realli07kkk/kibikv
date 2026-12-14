@@ -75,7 +75,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 - [capacity_zh.md](capacity_zh.md) Group 容量排行、连续窗口增长预测、缩容模拟与热点槽。
 - [tasks_zh.md](tasks_zh.md) 运维队列、定时调度、结果通知、状态汇总与重启核对。
 - [parameters_zh.md](parameters_zh.md) 参数目录、跨节点对比、动态参数组、模板、Valkey 函数库发布与补齐、版本差异与回滚。
-- [tls_zh.md](tls_zh.md) Proxy 客户端、Dashboard 和 FE 的 TLS、双向认证及证书轮换。
+- [tls_zh.md](tls_zh.md) Proxy、Dashboard、FE 入口、Valkey 后端、Sentinel、镜像 TLS、双向认证及证书轮换。
 - [console_roles_zh.md](console_roles_zh.md) 控制台登录、产品角色、内部服务签名及账号审计。
 - [audit_zh.md](audit_zh.md) 管理变更和业务请求审计、临时过滤、文件轮转、缺口与检索导出。
 - [alerts_zh.md](alerts_zh.md) 告警规则、抑制与恢复、通知渠道配置、本地存储和处理历史。

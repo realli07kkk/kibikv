@@ -149,7 +149,7 @@ func (d *Router) openDedicated(r *Request, addr string, slot int, version uint64
 		return nil, redis.NewErrorf("ERR invalid dedicated identity")
 	}
 	dial := net.Dialer{Deadline: deadline, Timeout: 5 * time.Second}
-	sock, e := dial.DialContext(l.ctx, "tcp", addr)
+	sock, e := d.config.BackendTLS().Dial(l.ctx, &dial, "tcp", addr)
 	if e != nil {
 		l.stop("failed")
 		return nil, redis.NewErrorf("ERR dedicated connection failed")

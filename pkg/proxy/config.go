@@ -150,6 +150,15 @@ codis_acl_enabled = false
 backend_auth_username = ""
 backend_auth_password = ""
 
+# 外连 Valkey，空值沿用 TCP。CA 为 PEM 文件或 system，双向认证再填写证书链和私钥。
+backend_tls_ca_file = ""
+backend_tls_cert_file = ""
+backend_tls_key_file = ""
+# Sentinel 管理与事件订阅独立配置，不复用后端的客户端证书。
+sentinel_tls_ca_file = ""
+sentinel_tls_cert_file = ""
+sentinel_tls_key_file = ""
+
 # Proxy 客户端入口。证书和私钥必须成对设置，额外配置客户端 CA 即要求双向认证。
 tls_cert_file = ""
 tls_key_file = ""
@@ -322,6 +331,10 @@ mirror_addr = ""
 # Authenticated connections verify their effective DB with CLIENT INFO (requires +client|info).
 mirror_username = ""
 mirror_password = ""
+# 独立的镜像信任与身份，不继承主库的证书。
+mirror_tls_ca_file = ""
+mirror_tls_cert_file = ""
+mirror_tls_key_file = ""
 # "write": mirror only commands that may write (OpFlag Write|MayWrite); "all": every routed command.
 mirror_mode = "write"
 # "success": submit when a non-error primary reply is processed, before client socket I/O.
@@ -359,6 +372,11 @@ metrics_report_statsd_prefix = ""
 type Config struct {
 	audit.Settings
 	tlsconfig.Files
+	tlsconfig.Outbound
+	MirrorTLSCAFile      string `toml:"mirror_tls_ca_file" json:"-"`
+	MirrorTLSCertFile    string `toml:"mirror_tls_cert_file" json:"-"`
+	MirrorTLSKeyFile     string `toml:"mirror_tls_key_file" json:"-"`
+	mirrorPeer           tlsconfig.Peer
 	AdminTLSCertFile     string `toml:"admin_tls_cert_file" json:"-"`
 	AdminTLSKeyFile      string `toml:"admin_tls_key_file" json:"-"`
 	AdminTLSClientCAFile string `toml:"admin_tls_client_ca_file" json:"-"`
@@ -607,11 +625,14 @@ func (c *Config) Redacted() *Config {
 		return nil
 	}
 	x := *c
+	x.Outbound = tlsconfig.Outbound{}
 	x.ProductAuth = redactSecret(x.ProductAuth)
 	x.SessionAuth = redactSecret(x.SessionAuth)
 	x.BackendAuthPassword = redactSecret(x.BackendAuthPassword)
 	x.MetricsReportInfluxdbPassword = redactSecret(x.MetricsReportInfluxdbPassword)
 	x.MirrorPassword = redactSecret(x.MirrorPassword)
+	x.MirrorTLSCAFile, x.MirrorTLSCertFile, x.MirrorTLSKeyFile = "", "", ""
+	x.mirrorPeer = tlsconfig.Peer{}
 	x.AuditWritePrefix = redactSecret(x.AuditWritePrefix)
 	x.AuditWriteUser = redactSecret(x.AuditWriteUser)
 	x.AdminTLSKeyFile = redactSecret(x.AdminTLSKeyFile)
@@ -637,11 +658,16 @@ func (c *Config) encode() string {
 func (c *Config) BackendAuthIdentity() redisutils.RedisAuthIdentity {
 	if c.BackendAuthUsername != "" || c.BackendAuthPassword != "" {
 		return redisutils.RedisAuthIdentity{
+			TLS:      c.BackendTLS(),
 			Username: c.BackendAuthUsername,
 			Password: c.BackendAuthPassword,
 		}
 	}
-	return redisutils.PasswordAuthIdentity(c.ProductAuth)
+	return redisutils.RedisAuthIdentity{Password: c.ProductAuth, TLS: c.BackendTLS()}
+}
+
+func (c *Config) mirrorTLS() tlsconfig.Peer {
+	return tlsconfig.NewPeer(c.MirrorTLSCAFile, c.MirrorTLSCertFile, c.MirrorTLSKeyFile).UsePrepared(c.mirrorPeer)
 }
 
 func (c *Config) adminTLSFiles() tlsconfig.Files {
@@ -649,8 +675,14 @@ func (c *Config) adminTLSFiles() tlsconfig.Files {
 }
 
 func (c *Config) Validate() error {
+	if err := c.mirrorTLS().Validate(); err != nil {
+		return err
+	}
 	if a := c.adminTLSFiles(); a.Enabled() && (a.Validate() != nil || a.ClientCAFile == "") {
 		return errors.New("proxy admin TLS requires a certificate, private key and client CA")
+	}
+	if err := c.ValidateOutbound(); err != nil {
+		return err
 	}
 	if err := c.Files.Validate(); err != nil {
 		return err

@@ -491,6 +491,14 @@ func (m *DataMigrationManager) resolveEndpoint(side string, r DataMigrationEndpo
 			e.Kind = migration.EndpointStatic
 			e.Username = auth.Username
 			e.Password = auth.Password
+			if auth.TLS.Enabled() {
+				c := m.topom.config
+				trust, err := migration.NewEndpointTLS(c.BackendTLSCAFile, c.BackendTLSCertFile, c.BackendTLSKeyFile)
+				if err != nil {
+					return e, errors.Errorf("%s: invalid backend TLS files", side)
+				}
+				e.TLS, e.Trust = true, trust
+			}
 			e.Shards = shards
 			return e, nil
 		case "manual":

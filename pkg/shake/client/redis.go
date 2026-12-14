@@ -14,6 +14,7 @@ import (
 
 	"github.com/realli07kkk/kibikv/pkg/shake/client/proto"
 	"github.com/realli07kkk/kibikv/pkg/shake/log"
+	"github.com/realli07kkk/kibikv/pkg/utils/tlsconfig"
 )
 
 // Connection buffer sizes. K4 raises the defaults from the legacy 4KiB reader /
@@ -86,6 +87,7 @@ type Redis struct {
 }
 
 type TlsConfig struct {
+	Verified       bool   `mapstructure:"-" json:"-"`
 	CACertFilePath string `mapstructure:"ca_cert" default:""`
 	CertFilePath   string `mapstructure:"cert" default:""`
 	KeyFilePath    string `mapstructure:"key" default:""`
@@ -100,7 +102,13 @@ func NewRedisClient(ctx context.Context, address string, username string, passwo
 	ctxWithDeadline, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var err error
-	if Tls {
+	if tlsConfig.Verified {
+		peer := tlsconfig.NewPeer(tlsConfig.CACertFilePath, tlsConfig.CertFilePath, tlsConfig.KeyFilePath)
+		if !Tls || !peer.Enabled() {
+			log.Panicf("invalid verified TLS profile")
+		}
+		conn, err = peer.Dial(ctxWithDeadline, dialer, "tcp", address)
+	} else if Tls {
 		tlsDialer := &tls.Dialer{
 			NetDialer: dialer,
 			Config:    getTlsConfig(tlsConfig),

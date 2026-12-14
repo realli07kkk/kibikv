@@ -33,7 +33,7 @@ KibiKV 通过 Proxy 将 Redis 协议请求分发到定制 Valkey 服务器。下
 
 | 能力 | 支持 | 明确不支持或限制 |
 | --- | --- | --- |
-| [入口 TLS](tls_zh.md) | FE、Dashboard 和 Proxy 客户端 TCP 入口支持单向和双向 TLS，Proxy 管理端可独立开启双向 TLS。证书随进程加载 | Proxy 业务加密连接使用 legacy。管理端默认 HTTP，同一 Dashboard 的所有 Proxy 管理连接共用信任配置。后端链路保持原配置 |
+| [入口 TLS](tls_zh.md) | FE、Dashboard 和 Proxy 客户端 TCP 入口支持单向和双向 TLS，Proxy 管理端可独立开启双向 TLS。证书随进程加载 | Proxy 业务加密连接使用 legacy。管理端默认 HTTP，同一 Dashboard 的所有 Proxy 管理连接共用信任配置。Valkey 后端、Sentinel、镜像各自可选 TLS/mTLS，默认关闭 |
 | [管理账号与分权](console_roles_zh.md) | FE 本地账号，按产品分配五种角色，Dashboard 验签复核权限 | 默认关闭。账号和登录会话不跨 FE 复制。需独立保护 Proxy 管理网和协调器 |
 | 统一 ACL 管理 | 默认关闭的 `codis_acl_enabled`：dashboard/topom 提交后端 Valkey ACL 用户、原生角色、频道规则和 password hashes，并按 revision 下发 proxy snapshot；客户端可用 `AUTH [username] password` 与 `ACL WHOAMI` | 只面向 Valkey 9.2 backend；频道授权由 Valkey 执行，不实现完整 Valkey Cluster ACL、模块 key-spec 语义、跨 dashboard 原子事务或跨 proxy 强一致瞬时切换 |
 | ACL 巡检 | 按修订核对受管用户、角色和频道，读取脱敏拒绝日志，可手工修复指定节点 | 需要成功发布或重推时建立的基线。人工账号可能造成全量摘要不同，禁止据此清理账号，后台只读 |
@@ -115,7 +115,7 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | [函数库管理](parameters_zh.md#valkey-函数库) | Lua 函数库源码摘要、灰度、回读、回滚和新组首主补齐 | 默认关闭，不通过 Proxy 管理，不清空全部库，不直接写副本，不保证跨组原子更新 |
 | [备份归档](backup_zh.md) | 采集已有 RDB，可选定时或手工主动快照、单组 BGSAVE 与 AOF 重写，按需上传 S3 并读回，保存采集拓扑，授权后在新产品空主库预检、恢复、落盘和回读 | 默认关闭，不保证全局一致，不自动恢复，已完成的 S3 对象保留期由桶策略管理 |
 | Remote fetch | dashboard 从当前 product 内 kibikv-server 的固定 export 拉取已有 `dbfilename` 文件后建分析任务，export auth 取自 dashboard 本地持久化配置 | 只接受当前 product model 中精确匹配的 `server_addr`，不接受任意 URL、path、query 或跨 product server；不支持远端主动上传、tus、Range、断点续传或从 replication stream 抓 RDB |
-| RDB HTTP export | kibikv-server（Valkey 9.2.2）默认关闭；复用监听端口，只接受 `GET /codis/rdb/latest` 与 `X-Codis-RDB-Auth`，只导出 `VALKEY081` 文件头的最新 RDB | 只导出本机当前 `dbfilename` 的已有 RDB，不触发 `SAVE`/`BGSAVE`（需要新快照时由调用方先 `BGSAVE`）、不扫描其他 RDB；不支持客户端指定路径、Range、压缩、加密或独立端口；不替代网络隔离、TLS 与外层访问控制；`codis-rdb-export-enabled` 与 `codis-rdb-export-auth` 需重启生效 |
+| RDB HTTP export | kibikv-server（Valkey 9.2.2）默认关闭；复用监听端口，只接受 `GET /codis/rdb/latest` 与 `X-Codis-RDB-Auth`，只导出 `VALKEY081` 文件头的最新 RDB | 只导出本机当前 `dbfilename` 的已有 RDB，不触发 `SAVE`/`BGSAVE`（需要新快照时由调用方先 `BGSAVE`）、不扫描其他 RDB；可用 HTTPS，不支持客户端指定路径、Range、压缩、文件加密或独立端口；不替代网络隔离、TLS 与外层访问控制；`codis-rdb-export-enabled` 与 `codis-rdb-export-auth` 需重启生效 |
 | 导出限速 | `codis-rdb-export-rate-limit` 可运行期调整，0 表示不限速 | 只限制成功响应 body 的写出，多个 export 连接共享同一预算，不承诺 per-client fairness 或并发连接上限；不影响普通 Redis 命令执行线程模型，也不限制普通 reply |
 
 ## PITR 与高可用

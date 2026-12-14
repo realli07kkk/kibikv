@@ -444,7 +444,7 @@ func (s *Topom) promoteServer(gid int, addr, resumeState string, guard *promotio
 				return err
 			}
 			groupIds := map[int]bool{g.Id: true}
-			sentinel := redis.NewSentinelWithAuthIdentity(s.config.ProductName, s.config.BackendAuthIdentity())
+			sentinel := redis.NewSentinelWithAuthIdentity(s.config.ProductName, s.config.BackendAuthIdentity()).WithTLS(s.config.SentinelTLS())
 			if err := sentinel.RemoveGroups(p.Servers, s.config.SentinelClientTimeout.Duration(), groupIds); err != nil {
 				return errors.Errorf("group-[%d] remove sentinels failed: %w", g.Id, err)
 			}

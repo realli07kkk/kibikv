@@ -999,7 +999,7 @@ func (s *apiServer) InfoSentinel(w http.ResponseWriter, req *http.Request) {
 		s.writeError(w, err)
 		return
 	}
-	c, err := redis.NewClientNoAuth(addr, time.Second)
+	c, err := redis.NewClientWithAuthIdentity(addr, redis.RedisAuthIdentity{TLS: s.topom.Config().SentinelTLS()}, time.Second)
 	if err != nil {
 		log.WarnErrorf(err, "create redis client to %s failed", addr)
 		s.writeError(w, err)
@@ -1024,7 +1024,7 @@ func (s *apiServer) InfoSentinelMonitored(w http.ResponseWriter, req *http.Reque
 		s.writeError(w, err)
 		return
 	}
-	sentinel := redis.NewSentinel(s.topom.Config().ProductName, "")
+	sentinel := redis.NewSentinel(s.topom.Config().ProductName, "").WithTLS(s.topom.Config().SentinelTLS())
 	defer sentinel.Cancel()
 	info, err := sentinel.MastersAndSlaves(addr, s.topom.Config().SentinelClientTimeout.Duration())
 	if err != nil {

@@ -1,4 +1,4 @@
-// Package tlsconfig 只为 KibiKV 自有监听和 Dashboard 管理请求提供 TLS。
+// Package tlsconfig 管理 KibiKV 监听、管理请求和后端连接使用的 TLS 配置。
 package tlsconfig
 
 import (

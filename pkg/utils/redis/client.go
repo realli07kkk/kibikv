@@ -84,17 +84,22 @@ func newClientWithContext(parent context.Context, addr string, auth RedisAuthIde
 		PoolSize:        1,
 		MaxActiveConns:  1,
 	}
-	if parent != nil {
+	if parent != nil || auth.TLS.Enabled() {
 		// Sentinel 的监控连接可能阻塞在握手、管线或订阅。取消只关闭
 		// net.Conn，客户端包装器仍由执行命令的协程清理。
 		c.parent = parent
 		dialer := net.Dialer{Timeout: opts.DialTimeout}
-		opts.Dialer = func(_ context.Context, network, addr string) (net.Conn, error) {
-			conn, err := dialer.DialContext(parent, network, addr)
+		opts.Dialer = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if parent != nil {
+				ctx = parent
+			}
+			conn, err := auth.TLS.Dial(ctx, &dialer, network, addr)
 			if err != nil {
 				return nil, err
 			}
-			context.AfterFunc(parent, func() { _ = conn.Close() })
+			if parent != nil {
+				context.AfterFunc(parent, func() { _ = conn.Close() })
+			}
 			return conn, nil
 		}
 	}

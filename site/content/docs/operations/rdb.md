@@ -16,7 +16,7 @@ linkTitle: RDB 分析与历史对比
 
 ## 使用远程拉取
 
-在目标 Server 上确认 `dir` 下的 `dbfilename` 已存在。设置 `codis-rdb-export-enabled yes`、专用的 `codis-rdb-export-auth`，按需通过 `codis-rdb-export-rate-limit` 控制导出速率。导出开关与密钥需重启 Server 生效。在 Dashboard 开启 `rdb_analysis_remote_fetch_enabled` 并通过受保护配置设置相同的 `rdb_analysis_remote_fetch_auth`。导出使用 HTTP，请隔离网络。
+在目标 Server 上确认 `dir` 下的 `dbfilename` 已存在。设置 `codis-rdb-export-enabled yes`、专用的 `codis-rdb-export-auth`，按需通过 `codis-rdb-export-rate-limit` 控制导出速率。导出开关与密钥需重启 Server 生效。在 Dashboard 开启 `rdb_analysis_remote_fetch_enabled` 并通过受保护配置设置相同的 `rdb_analysis_remote_fetch_auth`。导出复用服务端口。启用[后端 TLS](../../security/tls/#加密后端连接)后自动使用 HTTPS，仍须配置导出密钥并隔离网络。
 
 从控制台选择拓扑内地址，或用管理工具发起一次拉取。它读取磁盘上**已有**的 RDB，不触发 `BGSAVE`。
 

@@ -53,7 +53,7 @@ rdb_analysis_remote_fetch_max_concurrent = 1
 - 目标 server 必须已开启 RDB HTTP 导出并配置了同样的密钥；导出返回 `403` 表示密钥不匹配或缺失，`404` 表示导出未开启或没有有效的 `dbfilename` 文件。
 - dashboard 不跟随 redirect，避免把 `X-Codis-RDB-Auth` 发给其他 host；失败、取消或删除时关闭输入流并释放拉取名额。
 - 不执行 `SAVE`、`BGSAVE`，也不使用 `scp`、`rsync`、tus 或断点续传；需要新快照时先在 KibiKV Server 侧完成备份流程。
-- 任务 `source` 记为 `remote-http:<server>/<filename>` 形式的安全摘要，不包含密钥和 dashboard 本地路径。
+- 任务 `source` 记为 `remote-http:<server>/<filename>` 形式的安全摘要。启用[后端 TLS](tls_zh.md#后端连接)后通过 HTTPS 拉取且前缀改为 `remote-https:`。请求不跟随跳转，摘要不包含密钥和 dashboard 本地路径。
 - `kibikv-admin --dashboard=ADDR --rdb-analysis-remote-fetch --server=ADDR` 是同一 dashboard API 的命令行入口，密钥同样只来自 dashboard 配置。
 
 ## RDB 解析器

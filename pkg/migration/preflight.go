@@ -51,14 +51,14 @@ type nodes struct {
 
 func discover(ctx context.Context, ep Endpoint) nodes {
 	if ep.Kind == EndpointCluster {
-		addresses, slots := utils.GetRedisClusterNodes(ctx, ep.Address, ep.Username, ep.Password, ep.TLS, client.TlsConfig{}, false)
+		addresses, slots := utils.GetRedisClusterNodes(ctx, ep.Address, ep.Username, ep.Password, ep.TLS, ep.clientTLS(), false)
 		return nodes{addresses: addresses, slots: slots}
 	}
 	return nodes{addresses: endpointAddresses(ep)}
 }
 
 func connect(ctx context.Context, ep Endpoint, addr string) *client.Redis {
-	return client.NewRedisClient(ctx, addr, ep.Username, ep.Password, ep.TLS, client.TlsConfig{}, false)
+	return client.NewRedisClient(ctx, addr, ep.Username, ep.Password, ep.TLS, ep.clientTLS(), false)
 }
 
 func (s *Spec) includesDB(db int) bool {
@@ -87,7 +87,7 @@ func preflight(ctx context.Context, s *Spec, verify bool) (nodes, nodes, error) 
 	dst.identities = make([]string, len(dst.addresses))
 	dbs := make(map[int]bool)
 	probe := func(ep Endpoint, addr string, source bool, replica bool, ns *nodes, index int) error {
-		c := client.NewRedisClient(ctx, addr, ep.Username, ep.Password, ep.TLS, client.TlsConfig{}, replica)
+		c := client.NewRedisClient(ctx, addr, ep.Username, ep.Password, ep.TLS, ep.clientTLS(), replica)
 		defer c.Close()
 		if err := c.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
 			return err

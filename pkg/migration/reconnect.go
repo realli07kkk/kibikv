@@ -39,7 +39,12 @@ func resumePrimary(ctx context.Context, ep Endpoint, address, id string) (*clien
 	var d net.Dialer
 	var conn net.Conn
 	var err error
-	if ep.TLS {
+	if ep.Trust != nil {
+		if !ep.TLS || !ep.Trust.valid() {
+			return nil, "", fmt.Errorf("invalid resume TLS profile")
+		}
+		conn, err = ep.Trust.peer().Dial(ctx, &d, "tcp", address)
+	} else if ep.TLS {
 		// 续传不能降低传输安全性。额外连接使用系统信任库和主机名校验。
 		td := tls.Dialer{NetDialer: &d}
 		conn, err = td.DialContext(ctx, "tcp", address)

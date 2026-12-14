@@ -57,6 +57,15 @@ product_auth = ""
 backend_auth_username = ""
 backend_auth_password = ""
 
+# 外连 Valkey，空值沿用 TCP。CA 为 PEM 文件或 system，双向认证再填写证书链和私钥。
+backend_tls_ca_file = ""
+backend_tls_cert_file = ""
+backend_tls_key_file = ""
+# Sentinel 管理与事件订阅独立配置，不复用后端的客户端证书。
+sentinel_tls_ca_file = ""
+sentinel_tls_cert_file = ""
+sentinel_tls_key_file = ""
+
 # Dashboard 管理入口。证书和私钥必须成对设置，额外配置客户端 CA 即要求双向认证。
 tls_cert_file = ""
 tls_key_file = ""
@@ -196,6 +205,7 @@ type Config struct {
 	FunctionBackfillEnabled   bool `toml:"function_backfill_enabled" json:"function_backfill_enabled"`
 	BackupAllowLegacyDownload bool `toml:"backup_allow_legacy_download" json:"-"`
 	tlsconfig.Files
+	tlsconfig.Outbound
 	ConsoleGatewayKeyFile string            `toml:"console_gateway_key_file" json:"-"`
 	TasksEnabled          bool              `toml:"tasks_enabled" json:"tasks_enabled"`
 	TasksDirectory        string            `toml:"tasks_directory" json:"tasks_directory"`
@@ -326,6 +336,7 @@ func (c *Config) Redacted() *Config {
 		return nil
 	}
 	x := *c
+	x.Outbound = tlsconfig.Outbound{}
 	x.AlertChannels = nil
 	x.BackupS3ConfigFile = ""
 	x.BackupDirectory = ""
@@ -357,14 +368,18 @@ func (c *Config) encode() string {
 func (c *Config) BackendAuthIdentity() redisutils.RedisAuthIdentity {
 	if c.BackendAuthUsername != "" || c.BackendAuthPassword != "" {
 		return redisutils.RedisAuthIdentity{
+			TLS:      c.BackendTLS(),
 			Username: c.BackendAuthUsername,
 			Password: c.BackendAuthPassword,
 		}
 	}
-	return redisutils.PasswordAuthIdentity(c.ProductAuth)
+	return redisutils.RedisAuthIdentity{Password: c.ProductAuth, TLS: c.BackendTLS()}
 }
 
 func (c *Config) Validate() error {
+	if err := c.ValidateOutbound(); err != nil {
+		return err
+	}
 	if err := c.Files.Validate(); err != nil {
 		return err
 	}

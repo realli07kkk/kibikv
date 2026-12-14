@@ -170,7 +170,7 @@ func (d *Router) inspectMemory(run *trafficRun, w *memoryWatch, key []byte, iden
 	}
 	auth := d.config.BackendAuthIdentity()
 	if identity != nil {
-		auth = RedisAuthIdentity{Username: identity.Username, Password: string(identity.Password)}
+		auth.Username, auth.Password = identity.Username, string(identity.Password)
 	}
 	c, err := client.NewClientWithAuthIdentity(w.route.backendBC.Addr(), auth, 200*time.Millisecond)
 	if err != nil {

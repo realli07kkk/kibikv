@@ -409,7 +409,7 @@ pending → starting → running → succeeded | failed | stopped
 
 ### 增量断流、告警与完成报告
 
-在「高级选项」设置每个源分片的累计重连预算，或在创建请求传入 `source_reconnect_attempts`（独立 worker 的 spec 中位于 `advanced`）。默认 0。两端只能是 standalone 或静态分片主节点。禁用优先读副本。要求源支持 PSYNC2，允许读取两端 INFO server 和 replication。首次迁移的 TLS 沿用旧行为，重连握手会验证系统信任链与主机名，自签名环境请先确认信任配置。
+在「高级选项」设置每个源分片的累计重连预算，或在创建请求传入 `source_reconnect_attempts`（独立 worker 的 spec 中位于 `advanced`）。默认 0。两端只能是 standalone 或静态分片主节点。禁用优先读副本。要求源支持 PSYNC2，允许读取两端 INFO server 和 replication。当前集群配置后端 TLS 时，首次和重连均验证相同的信任链与主机名。旧式布尔 TLS 端点的重连验证系统信任链与主机名。
 
 - 仅全量已确认且仍在同一 worker 的增量阶段可以重连。保留解析器、当前 DB、目标写入连接和本地文件。源断开后至多等 2 秒排空，要求整个命令或事务已经解析完成，接收位置、解析位置、所有写入车道确认位置一致。无法确认、已开始停写核对或写端异常时终止。不会重新发送可能已执行的写命令。
 - 每次从 250 毫秒开始指数退避，单次握手限时 5 秒。逐台核对全部目标和断流源的 run_id 与主节点角色，复制 ID 必须不变，积压区必须覆盖下一个字节。仅接受 `PSYNC <replid> <applied+1>` 返回的相同 ID 的 CONTINUE，拒绝 FULLRESYNC。手动拓扑的槽表稳定性仍需运维保证。重连不能保证外部客户端未改动目标。
@@ -438,7 +438,7 @@ pending → starting → running → succeeded | failed | stopped
 - 不做 KibiKV slot 迁移/重平衡；不经过 proxy、不写 coordinator：KibiKV 源/目标都直连 kibikv-server，任务记录只在 dashboard 本地 workspace。
 - CROSSSLOT 是 fatal：多 key 命令（`MSET` / `MGET` / `DEL` 多个 key、Lua 脚本的 `KEYS`、`MULTI` 事务）的 key 落在不同分片时 `log.Panicf`，worker 退出 1。不带 hash tag 的 key 会按 key 自身 hash 分散到各分片，因此来自非 KibiKV 源的这类命令很容易触发。
 - 混合范围的 `DEL`、`UNLINK`、`MSET` 仅保留命中 key。其他无法保持原语义的混合命令和部分命中的事务会终止任务。显式屏蔽 FLUSH 会保留目标旧数据。
-- 原迁移连接的 TLS 使用 `InsecureSkipVerify`（上游行为，单独的续传握手除外），控制台只暴露 `tls` 布尔值，不提供 CA/客户端证书配置。
+- 当前产品配置[后端 TLS](tls_zh.md#后端连接)后，Dashboard 将它的 CA 和客户端证书绝对路径写入仅工作进程读取的 `spec.json`，`tls` 改用 `{ca_file,cert_file,key_file}` 对象。旧工作进程无法解析，须同步升级。只向 current 托管地址传递，无浏览器指定路径的入口。手工端点仍使用旧布尔 `tls`，首次连接沿用上游 `InsecureSkipVerify`，续传单独验证。使用隔离网络，不能将布尔开关当成服务端身份校验。
 - `scan_queue_size` 默认每分片 65536 个 key。载荷达到 4 KiB 的命令按源分片平分 256 MiB 队列预算，单条超限值可独占额度。清库回放另设 256 MiB 预算。连接缓冲、解析中对象、小命令、流式 RDB 管道及单个超大值另占内存。
 - 清库不提供备份或回滚。写入失败时应先排查目标状态，必要时使用干净目标重建。
 - 不提供 `kibikv-admin` 子命令，也没有独立 CLI；任务管理通过 kibikv-fe 页面或 dashboard HTTP API 操作。

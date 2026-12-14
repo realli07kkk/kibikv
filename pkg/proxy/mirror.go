@@ -18,6 +18,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 	"github.com/realli07kkk/kibikv/pkg/utils/bufio2"
 	"github.com/realli07kkk/kibikv/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/pkg/utils/tlsconfig"
 )
 
 // Mirror is the command-level, fire-and-forget shadow traffic transport
@@ -216,6 +217,7 @@ func mirrorStateString(v int32) string {
 }
 
 type mirrorSink struct {
+	peerTLS tlsconfig.Peer
 	enabled bool
 
 	addr     string
@@ -288,6 +290,7 @@ func newMirrorSink(config *Config) *mirrorSink {
 		return m
 	}
 	m.addr = config.MirrorAddr
+	m.peerTLS = config.mirrorTLS()
 	m.username = config.MirrorUsername
 	m.password = config.MirrorPassword
 	m.mode = config.MirrorMode
@@ -870,6 +873,13 @@ func (mc *mirrorConn) connect() (net.Conn, *bufio2.Writer, *redis.Encoder, *redi
 		return nil, nil, nil, nil, nil
 	}
 	if err := m.checkPeer(sock); err != nil {
+		mc.closeConn()
+		mc.state.Store(mirrorStateDisconnected)
+		return nil, nil, nil, nil, err
+	}
+	// 先完成防回环对端检查，再做 TLS 握手，成功前不发送 AUTH。
+	sock, err = m.peerTLS.Handshake(m.ctx, sock, m.addr, m.dialTimeout)
+	if err != nil {
 		mc.closeConn()
 		mc.state.Store(mirrorStateDisconnected)
 		return nil, nil, nil, nil, err

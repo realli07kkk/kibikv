@@ -499,6 +499,7 @@ func syncReaderOptions(spec *Spec) *reader.SyncReaderOptions {
 	opts.Username = src.Username
 	opts.Password = src.Password
 	opts.Tls = src.TLS
+	opts.TlsConfig = src.clientTLS()
 	opts.SyncRdb = true
 	opts.SyncAof = spec.Mode == ModeSync
 	opts.PreferReplica = src.PreferReplica
@@ -529,6 +530,7 @@ func scanReaderOptions(spec *Spec) *reader.ScanReaderOptions {
 	opts.Username = src.Username
 	opts.Password = src.Password
 	opts.Tls = src.TLS
+	opts.TlsConfig = src.clientTLS()
 	opts.PreferReplica = src.PreferReplica
 	if spec.Advanced.ScanCount > 0 {
 		opts.Count = spec.Advanced.ScanCount
@@ -553,6 +555,7 @@ func buildWriter(ctx context.Context, spec *Spec, plan nodes) (writer.Writer, er
 		opts.Username = dst.Username
 		opts.Password = dst.Password
 		opts.Tls = dst.TLS
+		opts.TlsConfig = dst.clientTLS()
 		if writerParallel > 0 {
 			opts.WriterParallel = writerParallel
 		}
@@ -565,6 +568,7 @@ func buildWriter(ctx context.Context, spec *Spec, plan nodes) (writer.Writer, er
 	opts.Username = dst.Username
 	opts.Password = dst.Password
 	opts.Tls = dst.TLS
+	opts.TlsConfig = dst.clientTLS()
 	if writerParallel > 0 {
 		opts.WriterParallel = writerParallel
 	}
