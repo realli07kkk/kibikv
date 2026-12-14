@@ -90,6 +90,7 @@ type Topom struct {
 	qpsWriteMu     sync.Mutex
 	policyWriteMu  sync.Mutex
 	aclWriteMu     sync.Mutex
+	aclInspection  atomic.Pointer[aclInspection]
 	qpsProbe       struct {
 		sync.Mutex
 		snap   *topoSnapshot
@@ -489,6 +490,7 @@ func (s *Topom) Start(routines bool) error {
 		s.startPeriodic("backup schedule", 15*time.Second, func() { m.Tick(time.Now().Unix()) })
 	}
 	s.rewatchSentinels(ctx.sentinel.Servers)
+	s.startPeriodic("managed ACL inspection", time.Minute, s.refreshACLInspection)
 	s.startPeriodic("resume promotions", 5*time.Second, s.resumePromotions)
 	s.startPeriodic("migration pacing", 5*time.Second, s.refreshPace)
 	s.startPeriodic("replica routing samples", 3*time.Second, s.sendReplicaSamples)

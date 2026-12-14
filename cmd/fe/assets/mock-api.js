@@ -2367,6 +2367,10 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             ['PUT', '/api/topom/slots/assign/{xauth}/offline', function (p, body) { return assignSlots(state, body, true); }],
             ['PUT', '/api/topom/slots/assign/{xauth}', function (p, body) { return assignSlots(state, body, false); }],
 
+            ['GET','/api/topom/acl/inspect/{xauth}',()=>({revision:state.acl.revision,at:Math.floor(Date.now()/1000),baseline:true,distinct:state.aclFixed?1:2,topology:'mock',
+                nodes:[0,1].map(index=>({group:1,index,address:'127.0.0.1:'+(6379+index),status:'ok',run_id:'s'+index,digest:(index&&!state.aclFixed?'2':'1').repeat(64),drift:!!index&&!state.aclFixed,missing:index&&!state.aclFixed?1:0}))})],
+            ['GET','/api/topom/acl/log/{xauth}',()=>[{reason:'channel',context:'toplevel',at_ms:Date.now(),count:3}]],
+            ['PUT','/api/topom/acl/repair/{xauth}',(p,b)=>{if(b.index!==1||b.confirm!=='REPAIR'||b.expected_revision!==state.acl.revision)fail(409,'stale');state.aclFixed=true;return {status:'verified'};}],
             ['GET', '/api/topom/acl/{xauth}', function () { return aclView(state); }],
             ['PUT', '/api/topom/acl/{xauth}', function (p, body) { return replaceACL(state, body); }],
             ['PUT', '/api/topom/acl/sync/{xauth}', function () { state.acl.sync_status = 'ready'; return aclView(state); }],

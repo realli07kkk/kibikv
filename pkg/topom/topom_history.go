@@ -170,6 +170,17 @@ func (s *Topom) captureHistory(now time.Time) {
 	f.auditMetrics(clusterResource, s.audit.Status(), s.model.StartTime)
 	f.proxyMetrics(snap, stats, samples, max(3*s.statsRefreshPeriod(), 10*time.Second))
 	f.serverMetrics(snap, stats, max(3*s.statsRefreshPeriod(), 10*time.Second))
+	if v := s.currentACLInspection(f.Topology, snap.acl.Revision, f.At); v != nil {
+		for _, n := range v.Nodes {
+			if n.Status == "ok" || n.Drift {
+				value := 0.0
+				if n.Drift {
+					value = 1
+				}
+				f.Set("server/"+n.Address, "acl_managed_drift", value)
+			}
+		}
+	}
 	f.topologyMetrics(s, snap)
 	if len(f.diagnostics) > 0 {
 		f.Diagnostics, _ = json.Marshal(f.diagnostics)

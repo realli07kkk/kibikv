@@ -211,7 +211,10 @@ func (s *Topom) applyACL(ctx *context, acl *models.ACL, persist bool) (*ACLView,
 	failed, err := func() ([]string, error) {
 		s.mu.Unlock()
 		defer s.mu.Lock()
-		return s.syncACLToProxies(snap.newContext(), snap.acl)
+		failed, err := s.syncACLToProxies(snap.newContext(), snap.acl)
+		s.aclInspection.Store(nil)
+		s.rememberManagedACL(snap)
+		return failed, err
 	}()
 	results := make(map[string]aclProxyResult, len(snap.proxy))
 	now := time.Now()

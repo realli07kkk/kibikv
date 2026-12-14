@@ -1638,3 +1638,18 @@ test('Valkey 角色发布、绑定和频道规则',async({page})=>{
   await expect(p.getByText('成员 demo',{exact:true})).toBeVisible();
   await expect(p.getByText('删除角色',{exact:true})).toBeDisabled();
 });
+
+test('ACL 巡检查看脱敏拒绝记录并仅修复差异节点',async({page})=>{
+  await page.goto(mock+'security');
+  const p=page.locator('acl-inspection');
+  await p.getByText('巡检 ACL').click();
+  await expect(p.getByText('修复此节点')).toHaveCount(1);
+  await p.getByText('拒绝日志',{exact:true}).nth(1).click();
+  await expect(p).toContainText('channel · toplevel · 3 次');
+  await p.getByText('修复此节点').click();
+  const dialog=page.getByRole('alertdialog');
+  await expect(dialog).toContainText('127.0.0.1:6380');
+  await dialog.getByText('确认修复').click();
+  await expect(p.getByRole('status')).toContainText('已回读核对');
+  await expect(p.getByText('修复此节点')).toHaveCount(0);
+});

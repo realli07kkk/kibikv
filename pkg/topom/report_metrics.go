@@ -27,6 +27,18 @@ func (s *Topom) healthReport(now time.Time) (HealthReport, error) {
 	b.proxies(snap, st)
 	b.groups(snap, st)
 	b.slotInspection(s.slotWarnings.Load())
+	if v := s.currentACLInspection(b.Topology, snap.acl.Revision, b.At); v != nil {
+		if v.Distinct > 1 {
+			b.add("notice", "安全", "acl_digest", "Dashboard", "节点 ACL 摘要不一致", "全量摘要包含手工账号，请分别核对托管对象。")
+		}
+		for _, n := range v.Nodes {
+			if n.Drift {
+				b.add("critical", "安全", "acl_drift", n.Address, "托管 ACL 与已发布版本不同", "在访问控制中重新巡检并核对角色、账号和节点后修复。")
+			} else if n.Status != "ok" && n.Status != "unmanaged" {
+				b.add("unknown", "安全", "acl_unverified", n.Address, "未能确认托管 ACL", "检查节点权限、角色与已保存的发布基线。")
+			}
+		}
+	}
 	if s.model != nil {
 		b.certificate("Dashboard", s.model.TLS)
 	}

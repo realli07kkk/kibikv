@@ -15,6 +15,8 @@ history_period = "15s"
 
 数据迁移按 `migration/<任务 ID>` 采集。模板 `migration-failed` 包含失败和异常停止，`migration-lag` 监测运行中已接收未确认的积压，`migration-stale` 监测运行中持续采不到状态。事件模板 `migration-reconnect` 记录轮询发现新的重连尝试，`migration-check` 记录校验差异、失败或需复核。模板需要在告警中心保存为规则才生效。
 
+`acl-drift` 使用节点的 `acl_managed_drift`。仅受管对象缺失或与同版本基线不一致时为 1。全量摘要因未托管账号而不同时独立提示。详见 [ACL 巡检](kibikv_acl_zh.md#摘要巡检和定向修复)。
+
 ## 配置渠道
 
 将需要的 `[[alert_channels]]` 置于所有顶层参数之后，替换示例值，每个渠道一个表，最多 32 个。仅信任 Dashboard 本地管理员设置的目的地，限制配置文件权限，避免把凭据提交到代码库。接口仅返回名称。Webhook 会发送产品、资源、规则、级别、时刻和指标等信息。将通用 HTTP 地址仅用于受控的本地接收器，外部地址使用 HTTPS。

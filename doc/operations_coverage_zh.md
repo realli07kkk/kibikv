@@ -15,6 +15,7 @@
 | 控制台或部署任务 | 补充前 | 工程依据 | 用户指南 |
 | --- | --- | --- | --- |
 | FE 登录、产品角色、服务签名 | 已有步骤 | [管理分权](console_roles_zh.md) | [管理账号与角色](../site/content/docs/security/_index.md) |
+| ACL 摘要、漂移修复和拒绝日志 | 后续新增 | [巡检接口](kibikv_acl_zh.md#摘要巡检和定向修复) | [核对节点](../site/content/docs/operations/acl.md#核对节点授权) |
 | 原生角色、成员绑定与频道权限 | 后续新增 | [角色](kibikv_acl_zh.md#原生角色与频道授权) | [管理角色](../site/content/docs/operations/acl.md#复用角色和限制频道) |
 | 访问控制、改密、固定 DB、ACL 后端重推 | 仅概述 | [ACL](kibikv_acl_zh.md) | [ACL 用户与 DB 绑定](../site/content/docs/operations/acl.md) |
 | Proxy 总 QPS 与节点回执 | 缺指引 | [QPS](proxy_qps_rate_limit_zh.md) | [Proxy 限流](../site/content/docs/operations/proxy-qps.md) |

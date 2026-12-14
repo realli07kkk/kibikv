@@ -138,6 +138,18 @@ FE 会在打开编辑器时记录版本。提交时 Dashboard 在写锁内核对
 
 示例仅用于空产品。发布前使用 ACL ROLES 检查新增名称，遇到既有未托管角色时停止。以 `role:` 前缀在原待恢复记录中保存此前不存在的角色名，不保存凭据或规则。一个节点上按服务身份、ACL SETROLE、用户更新与移除、ACL DELROLE 顺序分阶段执行流水线。角色拒绝 reset，显式重置选择器、键、频道、DB 和命令后整量替换。移除旧角色前先解绑，存在其他手工成员时内核仍会拒绝删除。角色和用户都属于运行时配置。角色被外部引用会影响这些成员，不应把同一角色交给多个控制面维护。下发中断时以已提交版本重新同步。仅在新节点无同名角色时允许初次纳管。
 
+## 摘要巡检和定向修复
+
+管理员和受信 CLI 可使用以下入口。控制台的「节点 ACL 核对」按需请求，不轮询拒绝日志。
+
+- `GET /api/topom/acl/inspect/{xauth}` 按当前 Group 与组内序号查询每台节点，返回修订号、拓扑、进程、ACL DIGEST、受管对象是否缺失或漂移及角色成员数。内核全量摘要覆盖人工用户与服务身份，节点间摘要不同仅作提示。
+- `GET /api/topom/acl/log/{xauth}?group=1&index=0` 读取指定节点最近 32 条 ACL LOG，仅保留时间、聚合次数、白名单原因和上下文。无清空入口。
+- `PUT /api/topom/acl/repair/{xauth}` 需要 `group`、`index`、`run_id`、`digest`、`topology`、`expected_revision` 和 `confirm:"REPAIR"`。仅在同一版本基线可用、无待恢复发布且托管差异依旧存在时执行。先重放受管角色，再重放受管用户，重新读取指纹确认。不会替换服务账号、删除其他身份或推送 Proxy。失败可能部分生效，重新查询后再决定。
+
+[指纹计算](../pkg/topom/acl_fingerprint.go) 在后端和修订写入成功后或全量重推后，以一台可读取且全量摘要稳定的节点为规范化基线。逐批读取托管对象的 GETUSER、GETROLE，不保存原始值。基线绑定修订号，只有汇总指纹写入 `policies/acl-fingerprint`。角色的外部成员不参与托管指纹，成员授权按每个受管用户核对。旧版本或权限不足导致没有基线时保留原有发布结果，显示未确认。已有产品升级后需核对当前授权再主动重推以建立基线。
+
+[周期巡检](../pkg/topom/acl_inspection.go) 每分钟检查已托管产品，最多 4 路并发、整轮 8 秒。进程、拓扑、版本和全量摘要未变时复用上次数据。手工巡检强制重读。超过 150 秒或拓扑、修订改变后不使用旧结果。健康报告区分全量差异、受管漂移和无法确认。`server/<addr>` 的 `acl_managed_drift` 纳入历史、Prometheus 和告警模板。后台不自动恢复。
+
 ## Proxy 认证行为
 
 - `AUTH password` 映射到 `default` 用户；`AUTH username password` 映射到指定用户。认证成功返回 `OK`，session 保存 username、credential hash、短期明文 password、revision 和可选 ForcedDB；明文只用于后端重连，不写日志、stats、coordinator 或 API 响应。
@@ -192,7 +204,7 @@ Forced DB 是 proxy 的路由属性，不会渲染进 Redis `ACL SETUSER`；迁�
 
 ## 已知限制
 
-- **Redis 重启不自动恢复**：runtime ACL 没有接入 `aclfile` 持久化，也没有后台周期对账；必须显式执行 `--acl-sync` 恢复。Redis 重启后到同步完成前，proxy 侧认证与后端权限可能不一致。
+- **Redis 重启不自动恢复**：runtime ACL 没有接入 `aclfile` 持久化，后台对账只读，未配置自动修复；必须显式执行 `--acl-sync` 恢复。Redis 重启后到同步完成前，proxy 侧认证与后端权限可能不一致。
 - **补偿范围有限**。恢复只处理已提交的受管账号和有待核对记录的新增账号。发布前已有的同名非受管账号不会被自动删除，也无法恢复其旧规则。旧版本遗留账号、已离开产品的节点和手工修改仍需人工核对。恢复完成前避免复用节点地址或账号名。
 - **brute-force 可被规避**：guard 按来源 IP 计数，且任意成功 `AUTH` 会清空该 IP 的失败记录。持有有效账号的客户端可以用“失败 N-1 次 + 成功 1 次”的方式规避锁定；当前没有按 `(ip, username)` 维度计数或成功衰减机制。该能力只用于降低高频尝试风险，不是强认证防护。
 - **user-bound backend pool 不在 KeepAlive 周期内**：`Router.KeepAlive` 只保活 service pool，ACL 用户的空闲后端连接依赖请求路径上的 `BackendConn` 自动重连；当前也没有 user pool 容量上限或 idle 淘汰。

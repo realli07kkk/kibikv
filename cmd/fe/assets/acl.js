@@ -123,6 +123,7 @@ dashboard.component('securityPage', {
                         </p>
                     </div>
 
+                    <acl-inspection product="$ctrl.product" revision="$ctrl.acl.model.revision" blocked="$ctrl.acl.blocked()"></acl-inspection>
                     <section class="panel diag-stack" aria-label="Valkey 角色">
                         <header class="card-header"><div>
                             <h2 class="card-title">Valkey 角色</h2>

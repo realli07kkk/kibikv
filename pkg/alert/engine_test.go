@@ -361,3 +361,23 @@ func TestAlertReclaimsOnlyMissingTransientResourcesAtCapacity(t *testing.T) {
 	}
 	t.Fatal("未记录归档原因")
 }
+
+func TestManagedACLDriftAlert(t *testing.T) {
+	e := engine(t)
+	var rule Rule
+	for _, r := range templates() {
+		if r.ID == "acl-drift" {
+			rule = r
+			break
+		}
+	}
+	apply(t, e, Change{Op: "save", Rule: &rule})
+	for i, value := range []float64{1, 0} {
+		f := monitor.NewFrame(int64(10 + i))
+		f.Set("server/host:6379", "acl_managed_drift", value)
+		e.Observe(f)
+		if got := len(e.View().Active); got != int(value) {
+			t.Fatalf("active %d for drift %.0f", got, value)
+		}
+	}
+}

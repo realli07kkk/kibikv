@@ -59,6 +59,7 @@ func templates() []Rule {
 		{ID: "migration-stale", Severity: "critical", Scope: "migration", Metric: "stale", Op: "eq", Threshold: 1, For: 30, Repeat: 300},
 		{ID: "migration-reconnect", Severity: "warning", Event: "migration_reconnect"},
 		{ID: "migration-check", Severity: "warning", Event: "migration_check"},
+		{ID: "acl-drift", Severity: "critical", Scope: "server", Metric: "acl_managed_drift", Op: "eq", Threshold: 1, Repeat: 900},
 	}
 }
 func (r Rule) matches(v float64) bool {
