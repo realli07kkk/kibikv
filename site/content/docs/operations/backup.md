@@ -6,6 +6,17 @@ description: 配置定时归档，验证各组 RDB 与槽表，演练从备份�
 
 在「RDB 数据分析 → 备份归档」操作。启用控制台分权后使用 DBA 或管理员账号。Dashboard 把各组已有的 RDB 和采集时的拓扑保存成备份集。**快照生成和归档是两项工作**，仅开启定时归档可能每天保存同一份旧文件。
 
+## 按需生成快照或重写 AOF
+
+先按下方流程确认普通归档能读到各主库最新文件。目录来源须直接对应实际文件，推荐使用已验证的远程导出。检查磁盘和写时复制内存余量，避开迁槽、切主、PITR 和其他持久化任务。Dashboard 身份需要 INFO、CONFIG GET、LASTSAVE 和 BGSAVE 权限，重写另需 BGREWRITEAOF。
+
+1. 配置 `backup_snapshot_enabled = true`，按需设置 `backup_maintenance_window = "23:00-04:00"`。窗口按 UTC+8 计算，留空全天。默认一次只向一个组发起任务，`backup_maintenance_parallel` 可设 1 至 8。`backup_maintenance_timeout` 默认每组 30 分钟。重启 Dashboard。
+2. 在「备份归档」选择一个组，点「仅生成 RDB」，核对目标和负载后确认。检查回执中的保存计数和 LASTSAVE。单组操作不创建归档。确认演练通过后点「生成并归档全部组」。导出文件过旧、节点重启或期间又发生保存时，先核对来源及其他调度，不要把缺组记录当完整集使用。
+3. 需要定时生成时设置非零 `backup_interval` 和 `backup_scheduled_snapshot = true`。仅配置间隔仍会归档已有文件。恢复原行为时先关闭定时生成。窗口外不发起新的保存，运行中的任务会继续。
+4. 如需重写，单独启用 `backup_rewrite_enabled = true`。确认该主节点已开启 AOF 后选组并点「重写 AOF」。核对重写计数、写入状态和时长。可以配置 `persistence-failed` 告警。
+
+取消只会停止后续派发和等待。结果未知时先看[内核诊断](../../monitoring/latency/#查询-valkey-内核)和节点日志。不要重复触发。每组快照生成时间单独记录，业务若要求全局一致，需自行安排停写和校验。
+
 ## 先手工归档一套
 
 以下是 Dashboard 的目录模式示例。用独立的持久卷，确认容量至少能容纳现有保留集和新一轮，限制服务用户之外的访问。

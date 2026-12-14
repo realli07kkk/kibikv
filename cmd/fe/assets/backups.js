@@ -5,7 +5,7 @@ dashboard.component('backupSets',{
     template:`
     <section class="panel diag-stack" aria-label="备份归档">
         <header class="card-header">
-            <div><h2 class="card-title">备份归档</h2><p>逐组复制现有 RDB，保留采集时的分组和槽归属。不会触发后端生成新快照。</p></div>
+            <div><h2 class="card-title">备份归档</h2><p>常规归档只复制已有 RDB。主动持久化需要单独启用并确认。</p></div>
             <div class="card-actions">
                 <button class="button button-secondary" ng-disabled="$ctrl.busy" ng-click="$ctrl.load()">刷新备份</button>
                 <button class="button button-primary" ng-disabled="$ctrl.busy||!$ctrl.v.available||$ctrl.v.active" ng-click="$ctrl.change('collect')">立即归档</button>
@@ -14,6 +14,15 @@ dashboard.component('backupSets',{
         <p ng-if="$ctrl.error" role="alert" class="inline-alert inline-alert--error">{{$ctrl.error}}</p>
         <p ng-if="$ctrl.v.issue" role="status" class="inline-alert inline-alert--warning">{{$ctrl.reason($ctrl.v.issue)}}</p>
         <div class="diag-stack" ng-if="$ctrl.v.enabled&&$ctrl.v.source">
+            <div class="diag-stack" ng-if="$ctrl.v.snapshot_enabled||$ctrl.v.rewrite_enabled">
+                <div class="diag-controls">
+                    <button class="button button-primary" ng-if="$ctrl.v.snapshot_enabled" ng-disabled="$ctrl.busy||$ctrl.v.active||!$ctrl.v.available||!$ctrl.v.in_window" ng-click="$ctrl.persist('snapshot')">生成并归档全部组</button>
+                    <label class="form-label">单组维护<select class="form-control" ng-model="$ctrl.group" ng-options="g.id as ('G'+g.id+' · '+g.primary) for g in $ctrl.v.targets"><option value="">请选择主节点</option></select></label>
+                    <button class="button button-secondary" ng-if="$ctrl.v.snapshot_enabled" ng-disabled="$ctrl.busy||$ctrl.v.active||!$ctrl.v.in_window||!$ctrl.group" ng-click="$ctrl.persist('bgsave')">仅生成 RDB</button>
+                    <button class="button button-secondary" ng-if="$ctrl.v.rewrite_enabled" ng-disabled="$ctrl.busy||$ctrl.v.active||!$ctrl.v.in_window||!$ctrl.group" ng-click="$ctrl.persist('rewrite')">重写 AOF</button>
+                </div>
+                <p class="form-hint">维护窗口 {{$ctrl.v.window||'全天'}} (UTC+8) · 并发 {{$ctrl.v.parallel}} · {{$ctrl.v.in_window?'当前可发起':'窗口外暂停发起'}} · 定时任务{{$ctrl.v.scheduled_snapshot?'先生成快照':'仅归档已有文件'}}。单组维护不会创建归档。</p>
+            </div>
             <div class="diag-outcomes">
                 <span>来源 <b>{{$ctrl.v.source==='directory'?'指定目录':'主节点 HTTP 导出'}}</b></span>
                 <span>存储 <b>{{$ctrl.v.s3?'本地 + S3':'本地'}}</b></span>
@@ -35,8 +44,8 @@ dashboard.component('backupSets',{
                 <table class="diag-table" aria-label="备份集目录">
                     <thead><tr><th>采集开始</th><th>触发</th><th>状态</th><th>已归档组</th><th>文件大小</th><th>快照时间差</th><th>S3 已核验</th><th>操作</th></tr></thead>
                     <tbody><tr ng-repeat="s in $ctrl.pageRows track by s.id">
-                        <td>{{$ctrl.date(s.created_at)}}</td><td>{{s.scheduled?'定时':'手工'}}</td>
-                        <td>{{$ctrl.states[s.state]||s.state}}</td><td>{{s.collected}} / {{s.groups}}</td>
+                        <td>{{$ctrl.date(s.created_at)}}</td><td>{{s.scheduled?'定时':'手工'}} · {{$ctrl.ops[s.operation]}}</td>
+                        <td>{{$ctrl.states[s.state]||s.state}}</td><td>{{s.only_group?("维护 G"+s.only_group):(s.collected+" / "+s.groups)}}</td>
                         <td>{{$ctrl.size(s.bytes)}}</td><td>{{s.skew_seconds==null?'未知':s.skew_seconds+' 秒'}}</td>
                         <td>{{s.s3?(s.manifest?'含清单':s.uploaded+' / '+s.groups+' 组'):'—'}}</td>
                         <td><button class="text-button" ng-disabled="$ctrl.busy" ng-click="$ctrl.load(s.id)">查看详情</button></td>
@@ -55,13 +64,26 @@ dashboard.component('backupSets',{
             <div><h2 class="card-title">{{$ctrl.states[$ctrl.s.state]}} · {{$ctrl.ops[$ctrl.s.operation]}}</h2>
                 <p>{{$ctrl.s.id}} · 更新于 {{$ctrl.date($ctrl.s.updated_at)}}</p></div>
             <div class="card-actions">
-                <button class="button button-secondary" ng-disabled="$ctrl.busy||$ctrl.v.active" ng-click="$ctrl.change('verify')">重新校验</button>
+                <button class="button button-secondary" ng-if="!$ctrl.s.only_group" ng-disabled="$ctrl.busy||$ctrl.v.active" ng-click="$ctrl.change('verify')">重新校验</button>
                 <button class="button button-primary" ng-if="$ctrl.v.s3&&$ctrl.s.bytes" ng-disabled="$ctrl.busy||$ctrl.v.active" ng-click="$ctrl.change('upload')">上传至 S3</button>
                 <button class="button button-danger" ng-if="$ctrl.v.active===$ctrl.s.id" ng-disabled="$ctrl.busy" ng-click="$ctrl.change('cancel')">取消操作</button>
             </div>
         </header>
         <p ng-if="$ctrl.s.error" class="inline-alert inline-alert--error" role="alert">{{$ctrl.reason($ctrl.s.error)}}</p>
         <p ng-if="$ctrl.s.location" class="mono" style="overflow-wrap:anywhere">{{$ctrl.s.location}} · {{$ctrl.s.manifest?'远端清单已核验':'远端清单未确认'}}</p>
+        <div class="diag-scroll" ng-if="$ctrl.s.fresh||$ctrl.s.only_group">
+            <h3>持久化回执</h3>
+            <table class="diag-table" aria-label="持久化回执"><thead><tr><th>Group</th><th>结果</th><th>内核已接受</th><th>计数前后</th><th>上次 LASTSAVE</th><th>本次 LASTSAVE</th></tr></thead>
+                <tbody><tr ng-repeat="f in $ctrl.s.files" ng-if="!$ctrl.s.only_group||f.group===$ctrl.s.only_group">
+                    <td>{{f.group}}</td><td>{{$ctrl.reason(f.persistence.status||'not_started')}}</td><td>{{f.persistence.accepted?'是':'未确认'}}</td>
+                    <td>{{f.persistence.before}} → {{f.persistence.after}}</td>
+                    <td>{{$ctrl.date(f.persistence.previous_save)}}</td><td>{{$ctrl.date(f.persistence.last_save)}}</td>
+                </tr></tbody>
+            </table>
+            <p class="form-hint">取消只停止等待和后续派发。内核已接受或结果未知时，先在内核诊断中核对实际状态。</p>
+        </div>
+        <p ng-if="$ctrl.s.only_group">这是单组维护记录，没有备份文件。</p>
+        <div class="diag-stack" ng-if="!$ctrl.s.only_group">
         <h3 class="card-title">恢复前检查</h3>
         <p class="form-hint">依据归档时的文件和当前拓扑进行离线检查。请在隔离环境演练恢复，控制台不会加载数据或切换业务。</p>
         <div ng-if="$ctrl.s.issues.length" class="inline-alert inline-alert--warning" role="status">
@@ -85,6 +107,7 @@ dashboard.component('backupSets',{
                 </tr></tbody>
             </table>
         </div>
+        </div>
         <details>
             <summary>采集时拓扑与清单</summary>
             <button class="text-button" ng-click="$ctrl.save()">导出详情 JSON</button>
@@ -98,9 +121,9 @@ dashboard.component('backupSets',{
         const c=this,path='/api/topom/rdb-analysis/backups/{xauth}';
         let epoch=0;
         c.size=Format.bytes;
-        c.ops={collect:'归档',upload:'上传',verify:'核验',cancel:'取消'};
+        c.ops={bgsave:'生成 RDB',rewrite:'重写 AOF',snapshot:'生成并归档',collect:'归档',upload:'上传',verify:'核验',cancel:'取消'};
         c.states={done:'已完成',failed:'失败',partial:'部分完成',review:'待核对',canceled:'已取消',running:'执行中'};
-        const reasons={disabled:'备份未启用。请在 Dashboard 配置 backup_enabled 和文件来源。',
+        const reasons={persistence:'持久化未全部确认，见节点回执。',not_started:'未发起',ok:'已确认',checking:'正在核对',busy:'已有后台操作或状态不明',unknown:'结果未知',rejected:'命令被拒绝',failed:'内核报告失败',aof_disabled:'未启用 AOF',fork_policy:'需要 require-fork 及配置读取权限',stale_export:'导出文件与本次快照不符',changed:'节点或持久化状态已变化',clock:'节点时间异常',lastsave_unavailable:'无法确认上次保存时间',disabled:'备份未启用。请在 Dashboard 配置 backup_enabled 和文件来源。',
             storage:'归档目录或清单不可用，请检查本机磁盘和权限。',source:'来源不可用，检查文件目录或既有 RDB 导出配置。',
             catalog_full:'备份集目录已满，需核对保留期和未上传的文件。',topology:'拓扑缺失、正在变更或与采集时不同。',missing:'有 Group 缺少有效文件。',
             incomplete:'读取未完成',size_limit:'文件或归档总量达到上限',invalid_rdb:'RDB 格式或校验失败',corrupt:'文件缺失或校验失败',
@@ -133,6 +156,19 @@ dashboard.component('backupSets',{
                 });
             }).catch(e=>{if(seq===epoch){c.s=null;c.error=Api.errorMessage(e);}}).finally(()=>{if(seq===epoch)c.busy=false;});
         };
+        c.persist=action=>{
+            const seq=epoch, all=action==='snapshot',group=all?0:c.group;
+            const targets=c.v.targets.filter(g=>all||g.id===group);
+            const q={action,group,topology_digest:c.v.topology_digest,confirm:action.toUpperCase()};
+            if(!targets.length||c.busy||c.v.active)return;
+            c.busy=true;c.error='';
+            return Confirm.open({title:c.ops[action]+'？',danger:true,confirmText:'确认操作',
+                message:'操作会产生磁盘 I/O、fork 和写时复制开销。'+(all?'各组独立保存，随后归档。':'仅操作该主节点，不生成备份集。')+'取消不会终止内核任务。',
+                details:targets.map(g=>'G'+g.id+' · '+g.primary)}).then(()=>{
+                    if(seq!==epoch)return;
+                    return Api.request('PUT',c.product,path,q).then(v=>{if(seq===epoch){c.page=0;return c.load(v.id);}});
+                },angular.noop).catch(e=>{if(seq===epoch)c.error=Api.errorMessage(e);}).finally(()=>{if(seq===epoch)c.busy=false;});
+        };
         c.change=action=>{
             const seq=epoch;
             const q=action==='collect'?{action}:{action,id:c.s.id,revision:c.s.revision};
@@ -154,7 +190,7 @@ dashboard.component('backupSets',{
             const a=win.document.createElement('a');a.href=url;a.download='backup-'+c.s.id+'.json';a.click();
             win.setTimeout(()=>win.URL.revokeObjectURL(url),1000);
         };
-        c.$onChanges=()=>{c.page=0;c.s=c.v=null;c.load();};
+        c.$onChanges=()=>{c.group=null;c.page=0;c.s=c.v=null;c.load();};
         const timer=$interval(()=>{if(!c.busy&&(c.v?.active||c.s?.state==='running'))c.load();},3000);
         c.$onDestroy=()=>{epoch++;$interval.cancel(timer);};
     }]

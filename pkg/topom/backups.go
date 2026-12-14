@@ -21,7 +21,7 @@ func (s *Topom) backupTopology() (backup.Topology, error) {
 	if e != nil {
 		return backup.Topology{}, e
 	}
-	t := backup.Topology{Slots: make([]int, models.MaxSlotNum)}
+	t := backup.Topology{Unstable: s.pendingSlotCount.Load() != 0, Slots: make([]int, models.MaxSlotNum)}
 	for _, g := range models.SortGroup(snap.group) {
 		group := backup.Group{ID: g.Id}
 		for i, x := range g.Servers {
@@ -32,7 +32,7 @@ func (s *Topom) backupTopology() (backup.Topology, error) {
 			}
 		}
 		t.Groups = append(t.Groups, group)
-		t.Unstable = t.Unstable || g.Promoting.State != "" || g.OutOfSync
+		t.Unstable = t.Unstable || g.Promoting.State != "" || g.OutOfSync || g.PitrJobID != ""
 	}
 	for _, x := range snap.slots {
 		if x == nil || x.Id < 0 || x.Id >= len(t.Slots) {
@@ -45,11 +45,19 @@ func (s *Topom) backupTopology() (backup.Topology, error) {
 }
 
 func (s *Topom) openBackups() {
-	h := backup.Hooks{Topology: s.backupTopology, Slot: func(k string) int { return int(proxy.Hash([]byte(k)) % models.MaxSlotNum) },
+	h := backup.Hooks{Topology: s.backupTopology, Persist: s.runPersistence, ConfirmFresh: s.confirmFreshSnapshot, Slot: func(k string) int { return int(proxy.Hash([]byte(k)) % models.MaxSlotNum) },
 		Notify: func(v backup.Summary) {
 			kind := "backup_done"
 			if v.State != "done" {
 				kind = "backup_failed"
+			}
+			if v.OnlyGroup > 0 {
+				kind = "persistence_done"
+				if v.State != "done" {
+					kind = "persistence_failed"
+				}
+				s.recordEvent(kind, fmt.Sprintf("group/%d", v.OnlyGroup), v.Operation+" "+v.State)
+				return
 			}
 			s.recordEvent(kind, clusterResource, v.ID+" "+v.State)
 		}}
@@ -115,6 +123,9 @@ func (a *apiServer) Backups(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPut {
 		var q struct {
 			Action   string `json:"action"`
+			Group    int    `json:"group,omitempty"`
+			Topology string `json:"topology_digest,omitempty"`
+			Confirm  string `json:"confirm,omitempty"`
 			ID       string `json:"id,omitempty"`
 			Revision int64  `json:"revision,omitempty"`
 		}
@@ -124,7 +135,16 @@ func (a *apiServer) Backups(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var v backup.Summary
-		if q.Action == "collect" && q.ID == "" && q.Revision == 0 {
+		if q.Action == "snapshot" || q.Action == "bgsave" || q.Action == "rewrite" {
+			if q.ID != "" || q.Revision != 0 {
+				a.writeError(w, fmt.Errorf("unexpected backup set reference"))
+				return
+			}
+			v, e = m.StartPersistence(q.Action, q.Group, q.Topology, q.Confirm)
+		} else if q.Group != 0 || q.Topology != "" || q.Confirm != "" {
+			a.writeError(w, fmt.Errorf("unexpected persistence options"))
+			return
+		} else if q.Action == "collect" && q.ID == "" && q.Revision == 0 {
 			v, e = m.Collect(false)
 		} else {
 			v, e = m.Run(q.Action, q.ID, q.Revision)

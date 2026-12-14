@@ -77,7 +77,7 @@ rdb_analysis_remote_fetch_auth = ""
 rdb_analysis_remote_fetch_timeout = "30m"
 rdb_analysis_remote_fetch_max_concurrent = 1
 
-# 仅归档已有 RDB。源目录留空时复用已开启的远端 RDB 导出，目录模式按 <组号>/dump.rdb 读取。
+# 默认归档已有 RDB。源目录留空时复用已开启的远端 RDB 导出，目录模式按 <组号>/dump.rdb 读取。
 backup_enabled = false
 backup_directory = "data/backups"
 backup_source_directory = ""
@@ -85,6 +85,14 @@ backup_source_directory = ""
 backup_s3_config_file = ""
 # 0 表示仅手工采集。非零时最小 5 分钟，每个集群同时只运行一个备份操作。
 backup_interval = "0"
+# 主动生成 RDB 和重写 AOF 独立授权。仅 scheduled_snapshot 开启时定时归档才先生成快照。
+backup_snapshot_enabled = false
+backup_scheduled_snapshot = false
+backup_rewrite_enabled = false
+# 只限制新发起的持久化任务。窗口用 UTC+8，例如 23:00-04:00，空值表示全天。
+backup_maintenance_parallel = 1
+backup_maintenance_timeout = "30m"
+backup_maintenance_window = ""
 backup_stale_after = "36h"
 backup_retention_days = 7
 backup_max_file_bytes = "64gb"

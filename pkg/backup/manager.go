@@ -89,6 +89,15 @@ func (m *Manager) View(now int64) View {
 	c := m.cfg
 	v := View{Enabled: true, Source: "remote", S3: c.BackupS3ConfigFile != "", Active: m.active, Interval: int64(c.BackupInterval.Duration().Seconds()),
 		Next: m.nextLocked(), Retention: c.BackupRetentionDays, StaleAfter: int64(c.BackupStaleAfter.Duration().Seconds()), Budget: c.BackupMaxBytes.Int64()}
+	v.SnapshotEnabled = c.BackupSnapshotEnabled && m.hooks.Persist != nil
+	v.RewriteEnabled = c.BackupRewriteEnabled && m.hooks.Persist != nil
+	v.ScheduledSnapshot = c.BackupScheduledSnapshot
+	v.Window, v.Parallel = c.BackupMaintenanceWindow, c.BackupMaintenanceParallel
+	v.Topology = topo.digest()
+	v.InWindow = c.inWindow(time.Unix(now, 0))
+	if v.SnapshotEnabled || v.RewriteEnabled {
+		v.Targets = topo.Groups
+	}
 	if c.BackupSourceDirectory != "" {
 		v.Source = "directory"
 	}
@@ -199,6 +208,12 @@ func (m *Manager) readyLocked() error {
 	return nil
 }
 func (m *Manager) Collect(scheduled bool) (Summary, error) {
+	if scheduled && m.cfg.BackupScheduledSnapshot {
+		return m.startCollection("snapshot", 0, "", true)
+	}
+	return m.startCollection("collect", 0, "", scheduled)
+}
+func (m *Manager) startCollection(action string, gid int, expected string, scheduled bool) (Summary, error) {
 	topo, e := m.hooks.Topology()
 	if e != nil || !topo.valid() {
 		return Summary{}, fmt.Errorf("no current groups for backup")
@@ -215,8 +230,15 @@ func (m *Manager) Collect(scheduled bool) (Summary, error) {
 	if scheduled && (m.nextLocked() == 0 || m.nextLocked() > now) {
 		return Summary{}, fmt.Errorf("backup not due")
 	}
+	if action != "collect" {
+		if err := m.validatePersistence(action, gid, expected, scheduled, topo); err != nil {
+			return Summary{}, err
+		}
+	}
 	source := "directory"
-	if m.cfg.BackupSourceDirectory == "" {
+	if gid > 0 {
+		source = "maintenance"
+	} else if m.cfg.BackupSourceDirectory == "" {
 		if m.hooks.Remote == nil {
 			return Summary{}, fmt.Errorf("RDB export source unavailable")
 		}
@@ -226,7 +248,7 @@ func (m *Manager) Collect(scheduled bool) (Summary, error) {
 	if e != nil {
 		return Summary{}, fmt.Errorf("could not generate backup id")
 	}
-	s := &Set{Summary: Summary{ID: id.String(), Created: now, Scheduled: scheduled, Source: source, Operation: "collect", S3: m.cfg.BackupS3ConfigFile != ""}, Product: m.product, Topology: topo}
+	s := &Set{Summary: Summary{ID: id.String(), Created: now, Scheduled: scheduled, Source: source, Operation: action, Fresh: action == "snapshot", OnlyGroup: gid, S3: gid == 0 && m.cfg.BackupS3ConfigFile != ""}, Product: m.product, Topology: topo}
 	for _, g := range topo.Groups {
 		s.Files = append(s.Files, File{Group: g.ID})
 	}
@@ -249,6 +271,9 @@ func (m *Manager) Run(op, id string, revision int64) (Summary, error) {
 	}
 	if e := m.readyLocked(); e != nil {
 		return Summary{}, e
+	}
+	if old.OnlyGroup > 0 {
+		return Summary{}, fmt.Errorf("no archive for maintenance operation")
 	}
 	s := old.clone()
 	s.Operation = op
@@ -326,7 +351,7 @@ func (m *Manager) pruneLocked(now int64) {
 	for id, s := range m.sets {
 		// State 是最近一次操作的结果。取消复核不撤销此前成功的完整归档。
 		complete := s.State == "done" || s.State == "canceled" && s.Verified > 0 && s.Collected == s.Groups && (!s.S3 || s.Manifest)
-		if complete && id > keep {
+		if complete && s.OnlyGroup == 0 && id > keep {
 			keep = id
 		}
 	}

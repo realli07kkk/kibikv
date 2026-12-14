@@ -80,7 +80,17 @@ func (s *Topom) taskObservations(now int64) []ops.Observation {
 				n += v.Uploaded
 				count *= 2
 			}
-			rows = append(rows, ops.Observation{Kind: "backup", ID: v.ID, State: v.State, Created: v.Created, Updated: v.Updated, Progress: 100 * n / max(1, count), Terminal: v.State != "running", Detail: fmt.Sprintf("已采集 %d / %d 组，上传 %d 组", v.Collected, v.Groups, v.Uploaded)})
+			detail := fmt.Sprintf("已采集 %d / %d 组，上传 %d 组", v.Collected, v.Groups, v.Uploaded)
+			if v.Fresh {
+				n += v.Completed
+				count += v.Groups
+				detail = fmt.Sprintf("已生成快照 %d / %d 组，", v.Completed, v.Groups) + detail
+			}
+			if v.OnlyGroup > 0 {
+				n, count = v.Completed, 1
+				detail = fmt.Sprintf("Group %d · %s", v.OnlyGroup, v.Operation)
+			}
+			rows = append(rows, ops.Observation{Kind: "backup", ID: v.ID, State: v.State, Created: v.Created, Updated: v.Updated, Progress: 100 * n / max(1, count), Terminal: v.State != "running", Detail: detail})
 		}
 	}
 	if m := s.rdbAnalysis; m != nil {

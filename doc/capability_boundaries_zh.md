@@ -112,7 +112,7 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | RDB Analysis | dashboard 进程内异步分析 RDB，输出进度、summary、big/hot keys、prefix 与 flamegraph | 只分析已有 RDB 文件；不是在线 keyspace 订阅，不替代 `INFO`/stats，不自动生成 RDB；结果可能含 key 名，只经 dashboard `xauth` API 暴露，dashboard 重启后任务消失；默认只保留摘要与 top N，可按任务显式建立临时对比索引 |
 | [多组联合分析](rdb_analysis_zh.md) | 按组选取已完成任务，统计前缀、TTL、永久键、大键与最长子元素并导出报告 | 文件可能来自不同时间，手工归属不可验证，显示缺组和截断情况，不保证跨组一致 |
 | [历史对比](rdb_analysis_zh.md) | 2 至 16 期总量趋势、首尾两期新增消失及增减排名、跨组移动 | 按 DB 和键名比较，逐键结果要求完整索引，无值内容比对，进程退出后索引消失 |
-| [备份归档](backup_zh.md) | 采集已有远端或目录 RDB，定时归档、下载，按需上传 S3 并读回，保存采集拓扑 | 默认关闭，不生成快照，不保证全局一致，不自动恢复，已完成的 S3 对象保留期由桶策略管理 |
+| [备份归档](backup_zh.md) | 采集已有 RDB，可选定时或手工主动快照、单组 BGSAVE 与 AOF 重写，按需上传 S3 并读回，保存采集拓扑 | 默认关闭，不保证全局一致，不自动恢复，已完成的 S3 对象保留期由桶策略管理 |
 | Remote fetch | dashboard 从当前 product 内 kibikv-server 的固定 export 拉取已有 `dbfilename` 文件后建分析任务，export auth 取自 dashboard 本地持久化配置 | 只接受当前 product model 中精确匹配的 `server_addr`，不接受任意 URL、path、query 或跨 product server；不支持远端主动上传、tus、Range、断点续传或从 replication stream 抓 RDB |
 | RDB HTTP export | kibikv-server（Valkey 9.2.2）默认关闭；复用监听端口，只接受 `GET /codis/rdb/latest` 与 `X-Codis-RDB-Auth`，只导出 `VALKEY081` 文件头的最新 RDB | 只导出本机当前 `dbfilename` 的已有 RDB，不触发 `SAVE`/`BGSAVE`（需要新快照时由调用方先 `BGSAVE`）、不扫描其他 RDB；不支持客户端指定路径、Range、压缩、加密或独立端口；不替代网络隔离、TLS 与外层访问控制；`codis-rdb-export-enabled` 与 `codis-rdb-export-auth` 需重启生效 |
 | 导出限速 | `codis-rdb-export-rate-limit` 可运行期调整，0 表示不限速 | 只限制成功响应 body 的写出，多个 export 连接共享同一预算，不承诺 per-client fairness 或并发连接上限；不影响普通 Redis 命令执行线程模型，也不限制普通 reply |

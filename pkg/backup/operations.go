@@ -9,12 +9,34 @@ import (
 )
 
 func (m *Manager) execute(ctx context.Context, s *Set, budget int64) {
-	if s.Operation == "collect" {
+	if s.Operation == "snapshot" || s.OnlyGroup != 0 {
+		if !m.persist(ctx, s) {
+			return
+		}
+		if s.OnlyGroup != 0 {
+			m.finishMaintenance(ctx, s)
+			return
+		}
+	}
+	if s.Operation == "collect" || s.Operation == "snapshot" {
 		for i := range s.Files {
 			if ctx.Err() != nil {
 				break
 			}
+			p := s.Files[i].Persistence
+			if s.Fresh {
+				if p == nil || p.Status != "ok" {
+					continue
+				}
+				current, e := m.hooks.Topology()
+				if e != nil || s.Topology.digest() != current.digest() {
+					s.Changed = true
+					s.Files[i].Error = "topology"
+					continue
+				}
+			}
 			f := m.capture(ctx, s, i, budget)
+			f.Persistence = p
 			budget -= f.Size
 			s.Files[i] = f
 			if !m.progress(s) {
@@ -22,7 +44,7 @@ func (m *Manager) execute(ctx context.Context, s *Set, budget int64) {
 			}
 		}
 		current, e := m.hooks.Topology()
-		s.Changed = e != nil || s.Topology.digest() != current.digest()
+		s.Changed = s.Changed || e != nil || s.Topology.digest() != current.digest()
 		if !m.progress(s) {
 			return
 		}
@@ -53,7 +75,7 @@ func (m *Manager) execute(ctx context.Context, s *Set, budget int64) {
 			}
 		}
 	}
-	if s.S3 && ctx.Err() == nil && s.Bytes > 0 {
+	if s.S3 && ctx.Err() == nil && s.Bytes > 0 && !(s.Fresh && s.Changed) {
 		// 复核期间沿用已确认的清单，取消没有提供对象失效的证据。
 		if err := m.syncStore(ctx, s, s.Operation == "verify"); err != nil && ctx.Err() == nil {
 			s.Manifest = false
@@ -65,6 +87,9 @@ func (m *Manager) execute(ctx context.Context, s *Set, budget int64) {
 	case ctx.Err() != nil:
 		s.State = "canceled"
 		s.Error = "canceled"
+	case s.Fresh && s.Changed:
+		s.State = "failed"
+		s.Error = "topology"
 	case s.Collected != s.Groups:
 		s.State = "partial"
 		if s.Collected == 0 {

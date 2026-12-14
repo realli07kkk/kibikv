@@ -18,7 +18,7 @@ const (
 var nameRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$`)
 var metricRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,95}$`)
 var scopes = []string{"cluster", "proxy", "server", "group", "slot", "command", "rule", "error", "migration"}
-var events = []string{"offline", "recovered", "primary", "restart", "replication", "acl", "qps_limit", "policy", "slot_queue", "migration", "cache", "disconnect", "diagnostics", "auth_unlock", "task_result", "task_failed", "smart_balance", "migration_pace", "migration_reconnect", "migration_check", "backup_failed", "backup_done"}
+var events = []string{"offline", "recovered", "primary", "restart", "replication", "acl", "qps_limit", "policy", "slot_queue", "migration", "cache", "disconnect", "diagnostics", "auth_unlock", "task_result", "task_failed", "smart_balance", "migration_pace", "migration_reconnect", "migration_check", "backup_failed", "backup_done", "persistence_done", "persistence_failed"}
 
 type Rule struct {
 	ID        string   `json:"id"`
@@ -68,6 +68,7 @@ func templates() []Rule {
 		{ID: "fork-latency", Severity: "warning", Scope: "server", Metric: "latest_fork_usec", Op: "ge", Threshold: 100000, For: 0, Repeat: 900},
 		{ID: "script-evictions", Severity: "warning", Scope: "server", Metric: "script_evictions_per_second", Op: "gt", Threshold: 0, For: 60, Repeat: 900},
 		{ID: "priority-refused", Severity: "critical", Scope: "server", Metric: "priority_rejections_per_second", Op: "gt", Threshold: 0, For: 0, Repeat: 900},
+		{ID: "persistence-failed", Severity: "critical", Event: "persistence_failed"},
 		{ID: "fragmentation", Severity: "warning", Scope: "server", Metric: "mem_fragmentation_ratio", Op: "ge", Threshold: 1.5, For: 300, Repeat: 900},
 	}
 }

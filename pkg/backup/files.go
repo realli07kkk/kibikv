@@ -153,6 +153,12 @@ func (m *Manager) capture(ctx context.Context, s *Set, i int, budget int64) File
 	if !m.inspect(ctx, dst, &file, s.Topology) {
 		return fail("invalid_rdb")
 	}
+	if s.Fresh {
+		p := s.Files[i].Persistence
+		if !p.matches(file.Snapshot) || m.hooks.ConfirmFresh != nil && !m.hooks.ConfirmFresh(ctx, g, p) {
+			return fail("stale_export")
+		}
+	}
 	if dst.Close() != nil || m.root.Rename(tmp, name) != nil {
 		return fail("storage")
 	}
@@ -265,7 +271,7 @@ func (m *Manager) load() error {
 		if s.State == "running" {
 			s.State = "review"
 			s.Error = "interrupted"
-			if s.Operation == "collect" {
+			if s.Operation == "collect" || s.Operation == "snapshot" {
 				s.Changed = true
 			}
 			dirty = true
@@ -284,11 +290,14 @@ func (m *Manager) load() error {
 				if e != nil {
 					return e
 				}
-				candidate := File{Group: file.Group, Size: n, Collected: st.ModTime().Unix()}
+				candidate := File{Group: file.Group, Size: n, Collected: st.ModTime().Unix(), Persistence: file.Persistence}
 				valid := m.inspect(context.Background(), f, &candidate, s.Topology)
 				f.Close()
 				if !valid {
 					return fmt.Errorf("invalid interrupted backup")
+				}
+				if s.Fresh && !file.Persistence.matches(candidate.Snapshot) {
+					candidate.Error = "stale_export"
 				}
 				s.Files[i] = candidate
 				dirty = true

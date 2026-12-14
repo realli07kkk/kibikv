@@ -2037,7 +2037,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                 uploaded:files.filter(f=>f.uploaded).length,bytes:files.length*1048576,skew_seconds:120,s3:true,manifest:create,location:'s3://kibikv-test/demo/'+id+'/',
                 error:create?'':'S3 upload failed',files,issues:create?['skew']:['skew','s3_incomplete'],topology:{groups,slots:Array.from({length:1024},(_,i)=>i%3+1)}});
         }
-        return {enabled:true,available:true,interval_seconds:86400,next_at:now+3600,stale_after:129600,retention_days:7,source:'remote',s3:true,
+        return {enabled:true,available:true,snapshot_enabled:true,rewrite_enabled:true,topology_digest:'mock',parallel:2,in_window:true,targets:state.archives[0].topology.groups,interval_seconds:86400,next_at:now+3600,stale_after:129600,retention_days:7,source:'remote',s3:true,
             used:state.archives.reduce((n,s)=>n+s.bytes,0),budget:1099511627776,sets:state.archives};
     }
 
@@ -2504,6 +2504,14 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             ['GET', '/api/topom/rdb-analysis/backups/{xauth}/:id', p=>mockBackup(state).sets.find(s=>s.id===p.id)],
             ['PUT', '/api/topom/rdb-analysis/backups/{xauth}', (p,b)=>{
                 if(b.action==='collect')return mockBackup(state,true).sets[0];
+                if(['bgsave','rewrite','snapshot'].includes(b.action)){
+                    if(b.confirm!==b.action.toUpperCase()||b.topology_digest!=='mock')fail(400,'invalid confirmation');
+                    const s=mockBackup(state,true).sets[0];
+                    s.operation=b.action;s.fresh=b.action==='snapshot';s.only_group=b.group;
+                    if(b.group)Object.assign(s,{bytes:0,collected:0,s3:false,location:'',manifest:false,uploaded:0,issues:['maintenance_only']});
+                    for(const f of s.files)if(!b.group||b.group===f.group)f.persistence={status:'ok',accepted:true,before:2,after:3,last_save:s.created_at};
+                    return s;
+                }
                 const s=mockBackup(state).sets.find(x=>x.id===b.id);
                 if(!s||b.revision!==s.revision)fail(800,'backup set changed');
                 s.operation=b.action;s.revision++;

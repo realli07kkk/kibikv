@@ -1,4 +1,4 @@
-// Package backup 只采集和核验已存在的 RDB，按产品管理本地副本和可选的 S3 归档。
+// Package backup 管理已有 RDB 归档、可选的主动持久化和 S3 副本。
 package backup
 
 import (
@@ -16,20 +16,34 @@ import (
 )
 
 type Options struct {
-	BackupEnabled         bool              `toml:"backup_enabled" json:"backup_enabled"`
-	BackupDirectory       string            `toml:"backup_directory" json:"-"`
-	BackupSourceDirectory string            `toml:"backup_source_directory" json:"-"`
-	BackupS3ConfigFile    string            `toml:"backup_s3_config_file" json:"-"`
-	BackupInterval        timesize.Duration `toml:"backup_interval" json:"backup_interval"`
-	BackupStaleAfter      timesize.Duration `toml:"backup_stale_after" json:"backup_stale_after"`
-	BackupRetentionDays   int               `toml:"backup_retention_days" json:"backup_retention_days"`
-	BackupMaxFileBytes    bytesize.Int64    `toml:"backup_max_file_bytes" json:"backup_max_file_bytes"`
-	BackupMaxBytes        bytesize.Int64    `toml:"backup_max_bytes" json:"backup_max_bytes"`
+	BackupSnapshotEnabled     bool              `toml:"backup_snapshot_enabled" json:"backup_snapshot_enabled"`
+	BackupScheduledSnapshot   bool              `toml:"backup_scheduled_snapshot" json:"backup_scheduled_snapshot"`
+	BackupRewriteEnabled      bool              `toml:"backup_rewrite_enabled" json:"backup_rewrite_enabled"`
+	BackupMaintenanceParallel int               `toml:"backup_maintenance_parallel" json:"backup_maintenance_parallel"`
+	BackupMaintenanceTimeout  timesize.Duration `toml:"backup_maintenance_timeout" json:"backup_maintenance_timeout"`
+	BackupMaintenanceWindow   string            `toml:"backup_maintenance_window" json:"backup_maintenance_window"`
+	BackupEnabled             bool              `toml:"backup_enabled" json:"backup_enabled"`
+	BackupDirectory           string            `toml:"backup_directory" json:"-"`
+	BackupSourceDirectory     string            `toml:"backup_source_directory" json:"-"`
+	BackupS3ConfigFile        string            `toml:"backup_s3_config_file" json:"-"`
+	BackupInterval            timesize.Duration `toml:"backup_interval" json:"backup_interval"`
+	BackupStaleAfter          timesize.Duration `toml:"backup_stale_after" json:"backup_stale_after"`
+	BackupRetentionDays       int               `toml:"backup_retention_days" json:"backup_retention_days"`
+	BackupMaxFileBytes        bytesize.Int64    `toml:"backup_max_file_bytes" json:"backup_max_file_bytes"`
+	BackupMaxBytes            bytesize.Int64    `toml:"backup_max_bytes" json:"backup_max_bytes"`
 }
 
 func (s Options) Validate() error {
 	if !s.BackupEnabled {
 		return nil
+	}
+	if s.BackupScheduledSnapshot && (!s.BackupSnapshotEnabled || s.BackupInterval == 0) {
+		return fmt.Errorf("scheduled snapshots require explicit snapshot permission and interval")
+	}
+	if s.BackupSnapshotEnabled || s.BackupRewriteEnabled {
+		if s.BackupMaintenanceParallel < 1 || s.BackupMaintenanceParallel > 8 || s.BackupMaintenanceTimeout.Duration() < 5*time.Second || s.BackupMaintenanceTimeout.Duration() > 24*time.Hour || !validWindow(s.BackupMaintenanceWindow) {
+			return fmt.Errorf("invalid backup maintenance bounds or window")
+		}
 	}
 	if s.BackupDirectory == "" || s.BackupDirectory == s.BackupSourceDirectory || s.BackupRetentionDays < 1 || s.BackupRetentionDays > 3650 ||
 		s.BackupMaxFileBytes < 1 || s.BackupMaxBytes < s.BackupMaxFileBytes || s.BackupMaxBytes > 1<<60 ||
@@ -70,27 +84,33 @@ func (t Topology) valid() bool {
 }
 
 type Hooks struct {
-	Topology func() (Topology, error)
-	Remote   func(context.Context, Group) (io.ReadCloser, int64, error)
-	Notify   func(Summary)
-	Slot     func(string) int
+	ConfirmFresh func(context.Context, Group, *Persistence) bool
+	Persist      func(context.Context, string, Group, func() bool) Persistence
+	Topology     func() (Topology, error)
+	Remote       func(context.Context, Group) (io.ReadCloser, int64, error)
+	Notify       func(Summary)
+	Slot         func(string) int
 }
 
 type File struct {
-	Group       int    `json:"group"`
-	Size        int64  `json:"size"`
-	SHA256      string `json:"sha256,omitempty"`
-	Format      string `json:"format,omitempty"`
-	CRC         bool   `json:"crc"`
-	Keys        int64  `json:"keys"`
-	OffSlot     int64  `json:"off_slot"`
-	Snapshot    int64  `json:"snapshot_at,omitempty"`
-	Collected   int64  `json:"collected_at,omitempty"`
-	Error       string `json:"error,omitempty"`
-	Uploaded    bool   `json:"uploaded"`
-	UploadError string `json:"upload_error,omitempty"`
+	Persistence *Persistence `json:"persistence,omitempty"`
+	Group       int          `json:"group"`
+	Size        int64        `json:"size"`
+	SHA256      string       `json:"sha256,omitempty"`
+	Format      string       `json:"format,omitempty"`
+	CRC         bool         `json:"crc"`
+	Keys        int64        `json:"keys"`
+	OffSlot     int64        `json:"off_slot"`
+	Snapshot    int64        `json:"snapshot_at,omitempty"`
+	Collected   int64        `json:"collected_at,omitempty"`
+	Error       string       `json:"error,omitempty"`
+	Uploaded    bool         `json:"uploaded"`
+	UploadError string       `json:"upload_error,omitempty"`
 }
 type Summary struct {
+	Fresh     bool   `json:"fresh,omitempty"`
+	OnlyGroup int    `json:"only_group,omitempty"`
+	Completed int    `json:"completed,omitempty"`
 	ID        string `json:"id"`
 	Revision  int64  `json:"revision"`
 	State     string `json:"state"`
@@ -123,16 +143,26 @@ type Set struct {
 func (s *Set) clone() *Set {
 	n := *s
 	n.Files = slices.Clone(s.Files)
+	for i, f := range n.Files {
+		if f.Persistence != nil {
+			p := *f.Persistence
+			n.Files[i].Persistence = &p
+		}
+	}
 	n.Issues = slices.Clone(s.Issues)
 	return &n
 }
 func (s *Set) recalc() {
 	s.Groups = len(s.Files)
+	s.Completed = 0
 	s.Collected, s.Uploaded, s.Bytes = 0, 0, 0
 	var a, b int64
 	s.Skew = nil
 	known := true
 	for _, f := range s.Files {
+		if f.Persistence != nil && f.Persistence.Status == "ok" {
+			s.Completed++
+		}
 		if f.Uploaded {
 			s.Uploaded++
 		}
@@ -156,6 +186,9 @@ func (s *Set) recalc() {
 	}
 }
 func (s *Set) preflight(current Topology, now, stale int64) []string {
+	if s.OnlyGroup != 0 {
+		return []string{"maintenance_only"}
+	}
 	var problems []string
 	add := func(x string) {
 		if !slices.Contains(problems, x) {
@@ -223,21 +256,29 @@ func (s *Set) manifest() ([]byte, error) {
 }
 
 type View struct {
-	Download   bool      `json:"download"`
-	Enabled    bool      `json:"enabled"`
-	Source     string    `json:"source"`
-	Available  bool      `json:"available"`
-	S3         bool      `json:"s3"`
-	Active     string    `json:"active,omitempty"`
-	Issue      string    `json:"issue,omitempty"`
-	Interval   int64     `json:"interval_seconds"`
-	Next       int64     `json:"next_at,omitempty"`
-	Retention  int       `json:"retention_days"`
-	StaleAfter int64     `json:"stale_after"`
-	Missing    []int     `json:"missing"`
-	Stale      []int     `json:"stale"`
-	Unknown    []int     `json:"unknown"`
-	Used       int64     `json:"used"`
-	Budget     int64     `json:"budget"`
-	Sets       []Summary `json:"sets"`
+	SnapshotEnabled   bool      `json:"snapshot_enabled"`
+	RewriteEnabled    bool      `json:"rewrite_enabled"`
+	ScheduledSnapshot bool      `json:"scheduled_snapshot"`
+	Window            string    `json:"window,omitempty"`
+	InWindow          bool      `json:"in_window"`
+	Parallel          int       `json:"parallel"`
+	Topology          string    `json:"topology_digest"`
+	Targets           []Group   `json:"targets,omitempty"`
+	Download          bool      `json:"download"`
+	Enabled           bool      `json:"enabled"`
+	Source            string    `json:"source"`
+	Available         bool      `json:"available"`
+	S3                bool      `json:"s3"`
+	Active            string    `json:"active,omitempty"`
+	Issue             string    `json:"issue,omitempty"`
+	Interval          int64     `json:"interval_seconds"`
+	Next              int64     `json:"next_at,omitempty"`
+	Retention         int       `json:"retention_days"`
+	StaleAfter        int64     `json:"stale_after"`
+	Missing           []int     `json:"missing"`
+	Stale             []int     `json:"stale"`
+	Unknown           []int     `json:"unknown"`
+	Used              int64     `json:"used"`
+	Budget            int64     `json:"budget"`
+	Sets              []Summary `json:"sets"`
 }

@@ -1,6 +1,25 @@
-# 已有 RDB 归档与 S3 上传
+# RDB 快照、备份归档与持久化任务
 
-「RDB 数据分析 → 备份归档」按 Group 收集已有文件，保存采集时的主副本和槽归属，检查文件，按需上传到 S3 兼容的对象存储。默认关闭。由持有产品锁的 Dashboard 执行。不会生成新 RDB、修改引擎、执行在线恢复或切换流量。
+「RDB 数据分析 → 备份归档」按 Group 收集已有文件，保存采集时的主副本和槽归属，检查文件，按需上传到 S3 兼容的对象存储。默认关闭。由持有产品锁的 Dashboard 执行。常规归档不触发生成。可分别开启主动快照和单组 AOF 重写，不切换流量。
+
+## 主动快照与重写
+
+在 `backup_enabled=true` 的 Dashboard 按需启用以下配置。使用 [持久化调度](../pkg/backup/persistence.go) 和 [引擎回执](../pkg/topom/engine_persistence.go)，不从业务端口开放管理命令。
+
+```toml
+backup_snapshot_enabled = true
+backup_scheduled_snapshot = true
+backup_interval = "24h"
+backup_rewrite_enabled = false
+backup_maintenance_parallel = 1
+backup_maintenance_timeout = "30m"
+backup_maintenance_window = "23:00-04:00"
+```
+
+- 三个开关默认关闭。定时生成依赖主动快照和非零归档间隔。调度到期后如不在窗口则延后，窗口按 UTC+8，包含起点不含终点，允许跨午夜，空值全天。仅约束新发起的节点任务，不中断进行中的保存和文件传输。并发 1–8，单节点超时 5 秒至 24 小时。归档复制阶段仍串行，受文件与总量预算限制。
+- GET 目录返回 `topology_digest`、`targets`、`parallel`、`window`、`in_window` 和开关。PUT 原备份入口，传 `{"action":"snapshot","confirm":"SNAPSHOT","topology_digest":"<GET 返回值>"}` 对全部组执行 BGSAVE 并归档。单组操作加 `"group":1`，使用 `bgsave` 与 `BGSAVE`，或 `rewrite` 与 `REWRITE`。单组维护只保存回执，不生成备份集或替代保留期内的完整集。事件为 `persistence_done`、`persistence_failed`。
+- 单组只操作当前主节点。确认拓扑、角色、进程、后台任务及 forkless-policy=require-fork，记录 LASTSAVE，等待节点时钟跨过上次保存秒再发 BGSAVE。成功要求计数恰好递增一次、状态正常、LASTSAVE 更新，导出后再核对进程、保存计数和 RDB 内部 ctime。目录模式必须即时映射各主库实际 dump.rdb，普通的异步外部复制可能被判 `stale_export`。ctime 不能证明文件来源，目录和 HTTP 通道都需可信。
+- BGREWRITEAOF 需要已启用 AOF，核对 aof_rewrites、调度标记、完成状态和最近写入状态。取消、超时或重启不撤销已经发出的命令，不重放未知结果。遇到 `unknown` 或 `review` 先从诊断检查。外部独立调度可能造成计数冲突。各组单独保存，无法保证跨组同一时点。
 
 ## 选择来源
 

@@ -1670,3 +1670,20 @@ test('内核诊断按节点查看事件历史、直方图与指标',async({page}
   await p.getByLabel('筛选指标').fill('复制压缩');
   await expect(p.getByRole('table',{name:'内核指标'})).toContainText('repl_compression_saved_percent');
 });
+
+test('主动快照与单组 AOF 维护分开显示',async({page})=>{
+  await page.goto(mock+'analysis');
+  await page.getByRole('button',{name:'备份归档'}).click();
+  const p=page.locator('backup-sets'),dialog=page.getByRole('alertdialog');
+  await p.getByText('生成并归档全部组').click();
+  await expect(dialog).toContainText('各组独立保存');
+  await dialog.getByText('确认操作').click();
+  await expect(p.getByRole('table',{name:'持久化回执'})).toContainText('2 → 3');
+  await p.getByLabel('单组维护').selectOption({index:1});
+  await p.getByText('重写 AOF',{exact:true}).click();
+  await expect(dialog).toContainText('不生成备份集');
+  await dialog.getByText('确认操作').click();
+  await expect(p).toContainText('这是单组维护记录');
+  await expect(p.getByRole('table',{name:'持久化回执'}).locator('tbody tr')).toHaveCount(1);
+  await expect(p.getByText('重新校验')).toHaveCount(0);
+});
