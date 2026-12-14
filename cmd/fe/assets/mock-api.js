@@ -720,6 +720,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             enabled: state.acl.enabled,
             sync_status: state.acl.sync_status,
             users: state.acl.users,
+            roles: state.acl.roles||[],
             updated_at: state.acl.updated_at || ''
         };
     }
@@ -759,6 +760,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         });
         state.acl = {
             revision: state.acl.revision + 1,
+            roles: data.roles || state.acl.roles || [],
             enabled: !!data.enabled,
             sync_status: 'ready',
             users: users,

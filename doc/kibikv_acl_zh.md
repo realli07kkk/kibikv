@@ -50,6 +50,7 @@ ACL 模型：
 | --- | --- |
 | `revision` | ACL 单调版本号，每次成功写入 coordinator 时递增。Redis 逐条应用 ACL 命令，proxy 在目标 revision 写入后接收 snapshot。 |
 | `enabled` | 是否启用 ACL 认证。关闭后用户和规则仍保留，但 proxy 不再用 ACL 校验客户端。 |
+| `roles[]` | 可选角色定义。包含 `name` 与 `rules`。分配给用户时使用原生 `role=a,b` 规则。 |
 | `users[].name` / `enabled` | 用户名和启用状态；禁用用户认证统一返回 `WRONGPASS`。 |
 | `users[].password_hashes` | Redis ACL SHA-256 十六进制 hash 列表，不保存明文。 |
 | `users[].rules` / `db` | Redis ACL rule token 列表；`db` 为可选的固定 db 绑定，`nil` 表示未绑定。 |
@@ -73,7 +74,7 @@ proxy 不实现 Redis ACL 规则解释器，授权判断分两路：
 | 未绑定 db 的 `SELECT`、`CLIENT LIST`、`CLIENT INFO`、`CLUSTER` 发现、`READONLY`、`READWRITE` 与迁移包装 | service pool | 对原始命令执行 `ACL DRYRUN <username> <command> <args...>`，通过后本地返回或用服务身份执行包装命令。 |
 | `SLOTSMAPPING [slot]` | service pool | Valkey 未注册此 Proxy 专属命令。两种形式均用 `ACL DRYRUN <username> CLUSTER SLOTS` 检查拓扑读取权限，通过后由 Proxy 返回真实的 KibiKV 路由。 |
 
-**升级时请核对拓扑权限。** 已拥有 `CLUSTER SLOTS` 权限的用户可以通过 `SLOTSMAPPING` 看到后端和迁移源地址。最小授权为 `+cluster|slots`。若用户通过 `+@all` 等规则获得该权限，可在授权规则后追加 `-cluster|slots` 撤销。此检查独立于 `cluster_nodes_compat`。开启 `cluster_discovery_enabled` 后，`CLUSTER SLOTS` 会返回等价 Proxy 的逻辑拓扑。可选的 `SENTINEL get-master-addr-by-name` 也借用该拓扑权限，只返回匹配产品的当前 Proxy 入口。
+**升级时请核对拓扑权限。** 已拥有 `CLUSTER SLOTS` 权限的用户可以通过 `SLOTSMAPPING` 看到后端和迁移源地址。最小授权为 `+cluster|slots`。若用户通过 `+@all` 等规则获得该权限，可在授权规则后追加 `-cluster|slots` 撤销。此检查独立于 `cluster_nodes_compat`。开启 `cluster_discovery_enabled` 后，`CLUSTER SLOTS` 会返回等价 Proxy 的逻辑拓扑。可选的 `SENTINEL get-master-addr-by-name` 和 `get-primary-addr-by-name` 也借用该拓扑权限，只返回匹配产品的当前 Proxy 入口。
 
 无 key 的本地权限检查轮转选择主库，跳过锁定的 slot，优先选择稳定且队列未满的后端。收到拒绝后直接返回，不会换节点重试。Valkey 9.2.1 的 `ACL DRYRUN` 拒绝原因以 bulk string 返回，Proxy 将其转为单行 `NOPERM` 错误。只有 `+OK` 放行。
 
@@ -102,7 +103,7 @@ kibikv-admin --dashboard=ADDR --acl-set=FILE [--confirm]
 kibikv-admin --dashboard=ADDR --acl-sync
 ```
 
-`--acl-set` 不带 `--confirm` 时只打印 redacted 预览，密码和新密码字段会被清空；确认后再提交。`--acl-sync` 是幂等的重推操作，用于 Redis 重启、节点新增或 proxy 下发失败后的恢复。
+`--acl-set` 不带 `--confirm` 时只打印 redacted 预览，密码哈希、新密码和规则中的凭据标记会被遮盖；确认后再提交。`--acl-sync` 是幂等的重推操作，用于 Redis 重启、节点新增或 proxy 下发失败后的恢复。
 
 FE 入口位于 `安全与限流 / 访问控制` 页面，由 `cmd/fe/assets/index.html` 加载 `cmd/fe/assets/acl.js`。页面展示 revision、enabled、sync status 和用户表（用户名、状态、密码数量、规则、db 绑定），提交时整量提交用户列表；新密码只作为写入字段短暂存在，页面不会回显已保存的密码或完整 hash。ACL view 包含 `revision`、`enabled`、`sync_status`、`updated_at`（有记录时） 和每个用户的 `name`、`enabled`、`db`、`password_count`、`rules`、`last_error`（如有）。
 
@@ -126,6 +127,16 @@ FE 会在打开编辑器时记录版本。提交时 Dashboard 在写锁内核对
 - `proxy_sync_failed:<token,...>`：ACL 已写入 coordinator，但部分 proxy 下发失败；按 token 排查 proxy admin 连通性后重试。
 
 `sync_status` 只反映 proxy 下发结果，不表示每台 Redis Server 上不存在人工漂移用户。
+
+## 原生角色与频道授权
+
+在 [ACL 角色处理](../pkg/topom/acl_roles.go) 中，角色和用户使用同一修订号。PUT 更新时省略 `roles` 保留已有角色，传空数组表示全部移除。显式更新角色必须提供 `expected_revision`。角色名称采用用户名字符集，最多 96 字节，排除 default 和服务账号名。每个产品最多 128 个角色，每个角色 1 至 256 条命令、键、频道或 DB 授权。不接受密码、登录开关、嵌套角色或括号选择器。用户的 `role=` 用逗号列出全部角色。启用托管后禁止悬空或重复的成员引用。频道权限使用 `&模式`，还需相应命令权限。Proxy 不自行解释角色，实际授权由 Valkey 在用户连接及 ACL DRYRUN 上判定。
+
+```json
+{"expected_revision":0,"enabled":false,"roles":[{"name":"reader","rules":["+get","~orders:*","+subscribe","&orders:*"]}],"users":[]}
+```
+
+示例仅用于空产品。发布前使用 ACL ROLES 检查新增名称，遇到既有未托管角色时停止。以 `role:` 前缀在原待恢复记录中保存此前不存在的角色名，不保存凭据或规则。一个节点上按服务身份、ACL SETROLE、用户更新与移除、ACL DELROLE 顺序分阶段执行流水线。角色拒绝 reset，显式重置选择器、键、频道、DB 和命令后整量替换。移除旧角色前先解绑，存在其他手工成员时内核仍会拒绝删除。角色和用户都属于运行时配置。角色被外部引用会影响这些成员，不应把同一角色交给多个控制面维护。下发中断时以已提交版本重新同步。仅在新节点无同名角色时允许初次纳管。
 
 ## Proxy 认证行为
 

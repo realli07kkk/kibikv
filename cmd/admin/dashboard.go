@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/topom"
@@ -334,9 +335,29 @@ func redactACLUpdateRequest(req *topom.ACLUpdateRequest) *topom.ACLUpdateRequest
 	if req == nil {
 		return nil
 	}
+	redactRules := func(rules []string) []string {
+		out := slices.Clone(rules)
+		for i, rule := range out {
+			token := strings.TrimSpace(rule)
+			if token != "" && strings.ContainsAny(token[:1], "><!#") {
+				out[i] = "<redacted>"
+			}
+		}
+		return out
+	}
 	redacted := &topom.ACLUpdateRequest{
-		Enabled: req.Enabled,
-		Users:   make([]*topom.ACLUserUpdate, 0, len(req.Users)),
+		ExpectedRevision: req.ExpectedRevision,
+		Enabled:          req.Enabled,
+		Users:            make([]*topom.ACLUserUpdate, 0, len(req.Users)),
+	}
+	if req.Roles != nil {
+		roles := make([]*models.ACLRole, len(*req.Roles))
+		for i, role := range *req.Roles {
+			if role != nil {
+				roles[i] = &models.ACLRole{Name: role.Name, Rules: redactRules(role.Rules)}
+			}
+		}
+		redacted.Roles = &roles
 	}
 	for _, user := range req.Users {
 		if user == nil {
@@ -344,14 +365,16 @@ func redactACLUpdateRequest(req *topom.ACLUpdateRequest) *topom.ACLUpdateRequest
 			continue
 		}
 		dup := &topom.ACLUserUpdate{
-			Name:           user.Name,
-			Enabled:        user.Enabled,
-			PasswordHashes: append([]string(nil), user.PasswordHashes...),
-			Rules:          append([]string(nil), user.Rules...),
+			Name:    user.Name,
+			Enabled: user.Enabled,
+			Rules:   redactRules(user.Rules),
 		}
 		if user.DB != nil {
 			db := *user.DB
 			dup.DB = &db
+		}
+		for range user.PasswordHashes {
+			dup.PasswordHashes = append(dup.PasswordHashes, "<redacted>")
 		}
 		if user.NewPassword != "" {
 			dup.NewPassword = "<redacted>"

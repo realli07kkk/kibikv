@@ -42,17 +42,18 @@ type aclProxyResult struct {
 }
 
 type ACLView struct {
-	ProxyTotal     int             `json:"proxy_total"`
-	ProxySynced    int             `json:"proxy_synced"`
-	ProxyReported  int             `json:"proxy_reported"`
-	ProxyEnforcing int             `json:"proxy_enforcing"`
-	BackendPending bool            `json:"backend_pending,omitempty"`
-	LastApply      *ACLApplyStatus `json:"last_apply,omitempty"`
-	UpdatedAt      string          `json:"updated_at,omitempty"`
-	Revision       int64           `json:"revision"`
-	Enabled        bool            `json:"enabled"`
-	SyncStatus     string          `json:"sync_status"`
-	Users          []*ACLUserView  `json:"users"`
+	Roles          []*models.ACLRole `json:"roles,omitempty"`
+	ProxyTotal     int               `json:"proxy_total"`
+	ProxySynced    int               `json:"proxy_synced"`
+	ProxyReported  int               `json:"proxy_reported"`
+	ProxyEnforcing int               `json:"proxy_enforcing"`
+	BackendPending bool              `json:"backend_pending,omitempty"`
+	LastApply      *ACLApplyStatus   `json:"last_apply,omitempty"`
+	UpdatedAt      string            `json:"updated_at,omitempty"`
+	Revision       int64             `json:"revision"`
+	Enabled        bool              `json:"enabled"`
+	SyncStatus     string            `json:"sync_status"`
+	Users          []*ACLUserView    `json:"users"`
 }
 
 type ACLUserView struct {
@@ -66,6 +67,8 @@ type ACLUserView struct {
 }
 
 type ACLUpdateRequest struct {
+	// 省略保留已托管角色，显式空列表清除全部角色。
+	Roles *[]*models.ACLRole `json:"roles,omitempty"`
 	// 旧客户端省略时保留原行为。0 表示仅允许首次写入。
 	ExpectedRevision *int64           `json:"expected_revision,omitempty"`
 	Enabled          bool             `json:"enabled"`
@@ -232,12 +235,17 @@ func (s *Topom) applyACL(ctx *context, acl *models.ACL, persist bool) (*ACLView,
 }
 
 func shouldSyncACLRuntime(acl *models.ACL) bool {
-	return acl != nil && (acl.Revision != 0 || acl.Enabled || len(acl.Users) != 0)
+	return acl != nil && (acl.Revision != 0 || acl.Enabled || len(acl.Users) != 0 || len(acl.Roles) != 0)
 }
 
 func (s *Topom) syncACLToRedisAddr(addr string, acl *models.ACL) error {
 	if !shouldSyncACLRuntime(acl) {
 		return nil
+	}
+	if len(acl.Roles) > 0 {
+		if e := s.checkNewACLRoles(addr, roleNames(acl)); e != nil {
+			return e
+		}
 	}
 	return s.syncACLToRedisServer(addr, acl, nil)
 }
@@ -280,6 +288,10 @@ func (s *Topom) buildACL(current *models.ACL, req *ACLUpdateRequest) (*models.AC
 	slices.SortFunc(users, func(a, b *models.ACLUser) int {
 		return cmp.Compare(a.Name, b.Name)
 	})
+	roles, err := s.buildACLRoles(req, current, users)
+	if err != nil {
+		return nil, err
+	}
 	revision := int64(1)
 	if current != nil && current.Revision >= revision {
 		revision = current.Revision + 1
@@ -288,6 +300,7 @@ func (s *Topom) buildACL(current *models.ACL, req *ACLUpdateRequest) (*models.AC
 		Revision:  revision,
 		Enabled:   req.Enabled,
 		Users:     users,
+		Roles:     roles,
 		UpdatedAt: time.Now().Format(time.RFC3339Nano),
 	}, nil
 }
@@ -359,7 +372,7 @@ func normalizeACLRules(input []string) ([]string, []string, error) {
 		}
 		lower := strings.ToLower(token)
 		switch {
-		case strings.HasPrefix(token, ">"):
+		case strings.HasPrefix(token, ">") || strings.HasPrefix(token, "<") || strings.HasPrefix(token, "!"):
 			return nil, nil, errors.New("plain password token is not allowed")
 		case strings.HasPrefix(token, "#"):
 			hashes = append(hashes, token[1:])
@@ -395,7 +408,8 @@ func newACLView(acl *models.ACL, status string, last ACLApplyStatus) *ACLView {
 	view.Revision = acl.Revision
 	view.UpdatedAt = acl.UpdatedAt
 	view.Enabled = acl.Enabled
-	if acl.Revision == 0 && !acl.Enabled && len(acl.Users) == 0 {
+	view.Roles = cloneACLRoles(acl.Roles)
+	if acl.Revision == 0 && !acl.Enabled && len(acl.Users) == 0 && len(acl.Roles) == 0 {
 		view.SyncStatus = "not_configured"
 	}
 	for _, user := range acl.Users {
@@ -432,11 +446,7 @@ func (s *Topom) aclRedisPool() *redis.Pool {
 	return s.stats.redisp
 }
 
-// syncACLToRedisAddrs pushes acl to every addr with bounded concurrency. Each
-// node receives its whole command set as one pipeline. As soon as one node
-// fails no new node is started (in-flight ones are awaited), so the caller —
-// which persists the etcd revision only after this returns nil — never advances
-// the stored revision while a backend is known to have failed.
+// 限制节点并发。首个失败后停止启动新节点并等待已派发的操作。
 func (s *Topom) syncACLToRedisAddrs(addrs []string, acl, current *models.ACL, limit int) error {
 	return forACLServers(addrs, limit, func(_ int, addr string) error {
 		return s.syncACLToRedisServerPooled(s.aclRedisPool(), addr, acl, s.aclBeforePublish(addr, current))
@@ -515,10 +525,7 @@ type aclPipelineCommand struct {
 	desc string
 }
 
-// aclServerCommands builds the ordered command set for one backend Redis node:
-// the service identity first (so the dashboard/proxy account never loses
-// access), then ACL SETUSER for every target user, then ACL DELUSER for users
-// removed since current. The order matches the historical serial executor.
+// 先维护服务身份，再发布目标角色和用户，最后依次清理旧用户和旧角色。
 func (s *Topom) aclServerCommands(acl, current *models.ACL) []aclPipelineCommand {
 	var cmds []aclPipelineCommand
 	if s.config.BackendAuthUsername != "" && s.config.BackendAuthPassword != "" {
@@ -527,6 +534,9 @@ func (s *Topom) aclServerCommands(acl, current *models.ACL) []aclPipelineCommand
 			args: []string{"ACL", "SETUSER", s.config.BackendAuthUsername, "reset", "on", "#" + hash, "+@all", "~*"},
 			desc: "ACL SETUSER " + s.config.BackendAuthUsername,
 		})
+	}
+	for _, role := range acl.Roles {
+		cmds = append(cmds, aclSetRoleCommand(role))
 	}
 	for _, user := range acl.Users {
 		cmds = append(cmds, aclSetUserCommand(user))
@@ -543,6 +553,9 @@ func (s *Topom) aclServerCommands(acl, current *models.ACL) []aclPipelineCommand
 			args: []string{"ACL", "DELUSER", name},
 			desc: "ACL DELUSER " + name,
 		})
+	}
+	for _, name := range removedACLRoles(current, acl) {
+		cmds = append(cmds, aclPipelineCommand{args: []string{"ACL", "DELROLE", name}, desc: "ACL DELROLE " + name})
 	}
 	return cmds
 }
@@ -561,9 +574,7 @@ func aclSetUserCommand(user *models.ACLUser) aclPipelineCommand {
 	return aclPipelineCommand{args: args, desc: "ACL SETUSER " + user.Name}
 }
 
-// syncACLToRedisServerPooled syncs one node over a pooled connection in a
-// single pipeline round trip. The returned error carries the failing command
-// but no node prefix; the fan-out adds it.
+// 复用统计连接，按依赖分段下发，节点地址由上层汇总时补充。
 func (s *Topom) syncACLToRedisServerPooled(pool *redis.Pool, addr string, acl, current *models.ACL) error {
 	cmds := s.aclServerCommands(acl, current)
 	if len(cmds) == 0 {
@@ -592,11 +603,31 @@ func (s *Topom) syncACLToRedisServerPooled(pool *redis.Pool, addr string, acl, c
 	return nil
 }
 
-// executeACLPipeline sends every command, flushes once and verifies every reply
-// individually. flushed reports whether the batch was actually written (a
-// Flush error is a transport failure before any reply); roundTrips is 1 once a
-// batch was flushed.
-func executeACLPipeline(c *redis.Client, cmds []aclPipelineCommand) (roundTrips int, flushed bool, err error) {
+// 用户绑定前须确认角色，删除角色前须确认用户解绑。没有角色的旧流程仍只发一个流水线。
+func executeACLPipeline(c *redis.Client, cmds []aclPipelineCommand) (int, bool, error) {
+	phase := func(cmd aclPipelineCommand) string {
+		if len(cmd.args) >= 2 && (cmd.args[1] == "SETROLE" || cmd.args[1] == "DELROLE") {
+			return cmd.args[1]
+		}
+		return "user"
+	}
+	trips := 0
+	for len(cmds) > 0 {
+		i := 1
+		for i < len(cmds) && phase(cmds[i]) == phase(cmds[0]) {
+			i++
+		}
+		n, flushed, err := executeACLPhase(c, cmds[:i])
+		if err != nil {
+			return trips + n, trips > 0 || flushed, err
+		}
+		trips += n
+		cmds = cmds[i:]
+	}
+	return trips, true, nil
+}
+
+func executeACLPhase(c *redis.Client, cmds []aclPipelineCommand) (roundTrips int, flushed bool, err error) {
 	if len(cmds) == 0 {
 		return 0, true, nil
 	}

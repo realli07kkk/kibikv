@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/topom"
 )
 
@@ -63,5 +64,14 @@ func TestRedactACLUpdateRequestPreservesDB(t *testing.T) {
 	// Redaction must not mutate the original request's pointer target.
 	if req.Users[0].DB != &db3 {
 		t.Fatalf("redaction rebound original db pointer")
+	}
+}
+
+func TestACLRolePreview(t *testing.T) {
+	roles := []*models.ACLRole{{Name: "reader", Rules: []string{"+get", ">private"}}}
+	req := &topom.ACLUpdateRequest{Roles: &roles, Users: []*topom.ACLUserUpdate{{Name: "demo", PasswordHashes: []string{"private"}, Rules: []string{"role=reader", "#private"}}}}
+	raw, e := json.Marshal(redactACLUpdateRequest(req))
+	if e != nil || strings.Contains(string(raw), "private") || !strings.Contains(string(raw), "reader") || roles[0].Rules[1] != ">private" {
+		t.Fatal(e, string(raw))
 	}
 }

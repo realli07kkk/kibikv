@@ -3,6 +3,7 @@ package topom
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
@@ -29,35 +30,39 @@ func (s *Topom) loadPendingACL() error {
 }
 
 func (s *Topom) existingACLUsers(addr string) (map[string]bool, error) {
+	return s.existingACLNames(addr, "USERS")
+}
+
+func (s *Topom) existingACLNames(addr, sub string) (map[string]bool, error) {
 	pool := s.aclRedisPool()
 	c, err := pool.GetClient(addr)
 	if err != nil {
 		return nil, err
 	}
-	reply, err := c.Do("ACL", "USERS")
+	reply, err := c.Do("ACL", sub)
 	pool.PutClient(c)
 	if err != nil && !redis.IsRedisCommandError(err) {
 		// 设置复制关系或重启后，统计池里可能仍有已断开的连接。
 		// 仅在传输失败时用新连接重读一次，后端明确拒绝时直接终止发布。
 		fresh, dialErr := redis.NewClientWithAuthIdentity(addr, s.config.BackendAuthIdentity(), aclRedisSyncTimeout)
 		if dialErr != nil {
-			return nil, errors.Errorf("ACL USERS reconnect: %w", dialErr)
+			return nil, errors.Errorf("ACL %s reconnect: %w", sub, dialErr)
 		}
-		reply, err = fresh.Do("ACL", "USERS")
+		reply, err = fresh.Do("ACL", sub)
 		pool.PutClient(fresh)
 	}
 	if err != nil {
-		return nil, errors.Errorf("ACL USERS: %w", err)
+		return nil, errors.Errorf("ACL %s: %w", sub, err)
 	}
 	list, ok := reply.([]any)
 	if !ok {
-		return nil, errors.New("invalid ACL USERS response")
+		return nil, errors.New("invalid ACL " + sub + " response")
 	}
 	existing := make(map[string]bool, len(list))
 	for _, entry := range list {
 		name, ok := entry.(string)
 		if !ok {
-			return nil, errors.New("invalid ACL USERS entry")
+			return nil, errors.New("invalid ACL " + sub + " entry")
 		}
 		existing[name] = true
 	}
@@ -68,12 +73,22 @@ func (s *Topom) existingACLUsers(addr string) (map[string]bool, error) {
 func (s *Topom) prepareACLRecovery(ctx *context, next *models.ACL) error {
 	added := removedACLUsers(next, ctx.acl)
 	added = slices.DeleteFunc(added, func(name string) bool { return name == "default" || name == s.config.BackendAuthUsername })
-	if len(added) == 0 {
+	roles := removedACLRoles(next, ctx.acl)
+	if len(added) == 0 && len(roles) == 0 {
 		return nil
 	}
 	addrs := aclTargetServerAddrs(ctx)
 	absent := make([][]string, len(addrs))
 	err := forACLServers(addrs, aclPublishConcurrency, func(i int, addr string) error {
+		if e := s.checkNewACLRoles(addr, roles); e != nil {
+			return e
+		}
+		for _, name := range roles {
+			absent[i] = append(absent[i], pendingRolePrefix+name)
+		}
+		if len(added) == 0 {
+			return nil
+		}
 		users, err := s.existingACLUsers(addr)
 		if err != nil {
 			return err
@@ -125,6 +140,7 @@ func (s *Topom) aclBeforePublish(addr string, current *models.ACL) *models.ACL {
 	previous := &models.ACL{}
 	known := map[string]bool{"default": true, s.config.BackendAuthUsername: true}
 	if current != nil {
+		previous.Roles = slices.Clone(current.Roles)
 		previous.Users = slices.Clone(current.Users)
 		for _, u := range current.Users {
 			if u != nil {
@@ -133,6 +149,12 @@ func (s *Topom) aclBeforePublish(addr string, current *models.ACL) *models.ACL {
 		}
 	}
 	for _, name := range names {
+		if r, ok := strings.CutPrefix(name, pendingRolePrefix); ok {
+			if aclUserNameRe.MatchString(r) && !slices.Contains(roleNames(previous), r) {
+				previous.Roles = append(previous.Roles, &models.ACLRole{Name: r})
+			}
+			continue
+		}
 		if !known[name] && aclUserNameRe.MatchString(name) {
 			previous.Users = append(previous.Users, &models.ACLUser{Name: name})
 		}

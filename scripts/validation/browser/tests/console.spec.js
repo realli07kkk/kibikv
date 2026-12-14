@@ -1615,3 +1615,26 @@ test('Valkey 在线参数按从节点发布并回滚到原值',async({page})=>{
   await expect(p.getByRole('status')).toContainText('#2');
   await expect(nodes.getByRole('row').nth(2)).toContainText('20');
 });
+
+test('Valkey 角色发布、绑定和频道规则',async({page})=>{
+  await page.goto(mock+'security');
+  const p=page.locator('#security-panel-acl');
+  await p.getByText('新增角色',{exact:true}).click();
+  await p.getByLabel('角色名称').fill('reader');
+  await p.getByLabel('角色规则').fill('+get ~demo:*');
+  await p.getByText('保存角色').click();
+  await page.getByRole('alertdialog').getByText('确认角色变更').click();
+  await expect(p.getByText('编辑角色')).toBeVisible();
+  await p.getByRole('button',{name:'新增用户'}).first().click();
+  await page.locator('#acl-user-name').fill('demo');
+  await page.locator('#acl-user-password').fill('mock-only');
+  await expect(page.locator('#acl-user-name')).toHaveValue('demo');
+  await expect(page.locator('#acl-user-password')).toHaveValue('mock-only');
+  await page.getByLabel('绑定角色 reader').check();
+  await page.getByLabel('频道模式').fill('news:*');
+  await page.getByText('加入频道规则').click();
+  await expect(page.locator('#acl-user-rules')).toHaveValue('role=reader\n&news:*');
+  await page.getByText('保存用户').click();
+  await expect(p.getByText('成员 demo',{exact:true})).toBeVisible();
+  await expect(p.getByText('删除角色',{exact:true})).toBeDisabled();
+});

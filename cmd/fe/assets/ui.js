@@ -1184,6 +1184,10 @@
                     if (!dialog) {
                         return;
                     }
+                    // 打开后用户可能已经在其他输入框键入。此时不能把焦点抢回第一个字段。
+                    if (!active || !UiOverlayStack.isTop(token) || dialog.contains($document[0].activeElement)) {
+                        return;
+                    }
                     var body = dialog.querySelector('.resource-drawer__body');
                     var firstInput = body && focusable(body).filter(function (node) {
                         return /^(INPUT|SELECT|TEXTAREA)$/.test(node.tagName);

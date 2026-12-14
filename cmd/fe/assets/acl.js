@@ -123,6 +123,27 @@ dashboard.component('securityPage', {
                         </p>
                     </div>
 
+                    <section class="panel diag-stack" aria-label="Valkey 角色">
+                        <header class="card-header"><div>
+                            <h2 class="card-title">Valkey 角色</h2>
+                            <p>同一角色可授予多个用户。修改将立即影响所有成员，频道撤权可能断开订阅。</p>
+                        </div><button class="button button-secondary" ng-disabled="$ctrl.acl.blocked()||$ctrl.acl.roleDraft" ng-click="$ctrl.acl.editRole()">新增角色</button></header>
+                        <div class="diag-controls" ng-repeat="r in $ctrl.acl.model.roles track by r.name">
+                            <strong>{{r.name}}</strong><code>{{r.rules.join(' ')}}</code>
+                            <span>成员 {{$ctrl.acl.members(r.name).join('、')||'无'}}</span>
+                            <button class="button button-secondary" ng-disabled="$ctrl.acl.blocked()||$ctrl.acl.roleDraft" ng-click="$ctrl.acl.editRole(r)">编辑角色</button>
+                            <button class="button button-danger" ng-disabled="$ctrl.acl.blocked()||$ctrl.acl.roleDraft||$ctrl.acl.members(r.name).length" ng-click="$ctrl.acl.publishRole(r,true)">删除角色</button>
+                        </div>
+                        <div class="diag-stack" ng-if="$ctrl.acl.roleDraft">
+                            <label class="form-label">角色名称<input class="form-control" maxlength="96" ng-model="$ctrl.acl.roleDraft.name" ng-disabled="$ctrl.acl.roleDraft.editing||$ctrl.acl.submitting"></label>
+                            <label class="form-label">角色规则<textarea class="form-control" ng-model="$ctrl.acl.roleDraft.text" ng-disabled="$ctrl.acl.submitting" placeholder="+get ~orders:* +subscribe &amp;orders:*"></textarea></label>
+                            <p class="form-hint">用空格分隔命令、键和频道授权。角色不能设置密码或嵌套其他角色。</p>
+                            <div class="diag-controls">
+                                <button class="button button-primary" ng-disabled="$ctrl.acl.blocked()" ng-click="$ctrl.acl.publishRole($ctrl.acl.roleDraft)">保存角色</button>
+                                <button class="button button-secondary" ng-disabled="$ctrl.acl.submitting" ng-click="$ctrl.acl.roleDraft=null">取消角色编辑</button>
+                            </div>
+                        </div>
+                    </section>
                     <div class="panel acl-users-panel">
                         <div class="card-header">
                             <div>
@@ -205,6 +226,14 @@ dashboard.component('securityPage', {
                         </div>
 
                         <div class="form-group form-group--full" ng-class="{'has-error': $ctrl.acl.editorErrors.rules}">
+                            <div class="diag-controls">
+                                <label ng-repeat="r in $ctrl.acl.model.roles track by r.name"><input type="checkbox" ng-checked="$ctrl.acl.hasRole(r.name)" ng-click="$ctrl.acl.toggleRole(r.name)" ng-disabled="$ctrl.acl.submitting"> 绑定角色 {{r.name}}</label>
+                            </div>
+                            <div class="diag-controls">
+                                <label class="form-label">频道模式<input class="form-control" ng-model="$ctrl.acl.editor.channel" placeholder="orders:*" ng-disabled="$ctrl.acl.submitting"></label>
+                                <button class="button button-secondary" type="button" ng-click="$ctrl.acl.addChannel()" ng-disabled="$ctrl.acl.submitting||!$ctrl.acl.editor.channel">加入频道规则</button>
+                            </div>
+                            <p class="form-hint">在下方确认 role= 和 &amp; 模式，发布或订阅还需对应命令权限。删除授权请移除相应规则。</p>
                             <label class="form-label" for="acl-user-rules">ACL 规则</label>
                             <textarea id="acl-user-rules" class="form-control" rows="7"
                                 ng-model="$ctrl.acl.editor.rulesText" ng-disabled="$ctrl.acl.submitting"
@@ -367,6 +396,7 @@ dashboard.component('securityPage', {
                 return {
                     enabled: typeof data.enabled === 'boolean' ? data.enabled : null,
                     revision: hasValue(data.revision) ? data.revision : null,
+                    roles: angular.copy(data.roles||[]),
                     backendPending: data.backend_pending === true,
                     lastApply: data.last_apply || null,
                     proxyTotal: data.proxy_total,
@@ -696,6 +726,49 @@ dashboard.component('securityPage', {
                 return parts.filter(function (part) { return part !== ''; });
             }
 
+            const roleList=rules=>rules.filter(r=>/^role=/i.test(r)).flatMap(r=>r.slice(5).split(','));
+            acl.members=name=>acl.users.filter(u=>roleList(u.rules).includes(name)).map(u=>u.name);
+            acl.hasRole=name=>roleList(splitRules(acl.editor.rulesText)).includes(name);
+            acl.toggleRole=name=>{
+                const rules=splitRules(acl.editor.rulesText), names=new Set(roleList(rules));
+                if(names.has(name))names.delete(name);else names.add(name);
+                const next=rules.filter(r=>!/^role=/i.test(r)&&r.toLowerCase()!=='resetroles');
+                if(names.size)next.push('role='+[...names].join(','));
+                acl.editor.rulesText=next.join('\n');
+            };
+            acl.addChannel=()=>{
+                const v=(acl.editor.channel||'').trim().replace(/^&/,'');
+                if(!v||/\s/.test(v)){acl.drawerError='请输入单个非空频道模式。';return;}
+                const rules=splitRules(acl.editor.rulesText);
+                if(!rules.includes('&'+v))rules.push('&'+v);
+                acl.editor.rulesText=rules.join('\n');acl.editor.channel='';acl.drawerError='';
+            };
+            acl.editRole=r=>{
+                acl.operationError='';
+                acl.roleDraft={name:r?.name||'',text:r?.rules.join(' ')||'',editing:!!r,revision:acl.model.revision};
+            };
+            acl.publishRole=(draft,remove)=>{
+                if(acl.blocked()||destroyed)return;
+                const product=ctrl.product, revision=acl.model.revision, name=(draft.name||'').trim();
+                if(!remove&&revision!==draft.revision){acl.operationError='版本已变化，请取消角色编辑后重新核对。';return;}
+                const current=acl.model.roles||[], roles=current.filter(r=>r.name!==name);
+                if(!remove){
+                    const rules=splitRules(draft.text);
+                    if(!/^[A-Za-z0-9_][A-Za-z0-9_.@-]*$/.test(name)||(!draft.editing&&roles.length!==current.length)||!rules.length||rules.some(x=>/^[><#!]/.test(x))){
+                        acl.operationError='请核对角色名称和授权规则，不能使用密码或重复名称。';return;
+                    }
+                    roles.push({name,rules});
+                }
+                acl.confirming=true;
+                Confirm.open({title:remove?'删除角色？':'发布角色？',danger:true,confirmText:'确认角色变更',
+                    message:'将按版本 #'+revision+' 同步所有节点。角色 '+name+' 的变更会影响当前成员。',
+                    details:remove?[name]:[name+' · '+draft.text,'成员 '+(acl.members(name).join('、')||'无')]}).then(()=>{
+                    if(destroyed||product!==ctrl.product)return;
+                    acl.confirming=false;
+                    submitACL(cloneCurrentUsers(),{kind:'role',roles,revision,enabled:acl.model.enabled,successMessage:'角色配置已发布'});
+                },()=>{if(!destroyed&&product===ctrl.product)acl.confirming=false;});
+            };
+
             function parseOptionalDB(text) {
                 var raw = String(hasValue(text) ? text : '').trim();
                 if (raw === '') { return {present: false, value: null}; }
@@ -778,9 +851,11 @@ dashboard.component('securityPage', {
                 return Api.request('PUT', product, path, sync ? undefined : {
                     expected_revision: options.revision,
                     enabled: options.enabled === true,
-                    users: usersForRequest
+                    users: usersForRequest,
+                    roles: options.roles
                 }).then(function () {
                     if (destroyed || sequence !== mutationSequence || product !== ctrl.product) { return; }
+                    if(options.kind==='role')acl.roleDraft=null;
                     if (options.kind === 'user') {
                         acl.editorOpen = false;
                         acl.moreOpen = false;
@@ -959,6 +1034,7 @@ dashboard.component('securityPage', {
                 scrubEditor();
                 acl.syncUncertain = false;
                 acl.model = emptyModel();
+                acl.roleDraft=null;
                 acl.users = [];
                 acl.filteredRows = [];
                 acl.filters = {search: '', query: '', keyword: '', status: '', type: ''};

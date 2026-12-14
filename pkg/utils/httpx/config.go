@@ -21,6 +21,17 @@ func DecodeACLJSON(r io.Reader, dst any, required ...string) error {
 		if string(fields["expected_revision"]) == "null" {
 			return fmt.Errorf("invalid expected_revision")
 		}
+		if raw, ok := fields["roles"]; ok {
+			var roles []json.RawMessage
+			if json.Unmarshal(raw, &roles) != nil || roles == nil {
+				return fmt.Errorf("invalid ACL roles")
+			}
+			for i, r := range roles {
+				if _, e := configFields(r, []string{"name", "rules"}); e != nil {
+					return fmt.Errorf("invalid ACL role %d: %w", i, e)
+				}
+			}
+		}
 		var users []json.RawMessage
 		if err := json.Unmarshal(fields["users"], &users); err != nil {
 			return fmt.Errorf("invalid ACL users")

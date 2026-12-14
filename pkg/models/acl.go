@@ -8,7 +8,13 @@ import (
 	"encoding/hex"
 )
 
+type ACLRole struct {
+	Name  string   `json:"name"`
+	Rules []string `json:"rules"`
+}
+
 type ACL struct {
+	Roles     []*ACLRole `json:"roles,omitempty"`
 	Revision  int64      `json:"revision"`
 	Enabled   bool       `json:"enabled"`
 	Users     []*ACLUser `json:"users"`

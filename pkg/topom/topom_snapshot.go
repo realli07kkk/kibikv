@@ -267,6 +267,7 @@ func cloneSentinel(p *models.Sentinel) *models.Sentinel {
 
 func cloneACL(acl *models.ACL) *models.ACL {
 	cp := *acl
+	cp.Roles = cloneACLRoles(acl.Roles)
 	cp.Users = make([]*models.ACLUser, len(acl.Users))
 	for i, u := range acl.Users {
 		if u == nil {
