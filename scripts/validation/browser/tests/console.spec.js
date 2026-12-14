@@ -1752,3 +1752,45 @@ test('外连 TLS 核对客户端与服务端证书后单进程重载',async({pag
   await expect(p).toContainText('新连接使用当前证书');
   await expect(p.getByText('重载这条链路')).toHaveCount(0);
 });
+
+test('计划切换只发送预检票据并核对新主状态', async ({page})=>{
+  const group={id:1,servers:[{server:'node-a:6379'},{server:'node-b:6379'}]};
+  const calls=[];
+  await page.route('**/topom?*',r=>r.fulfill({json:{stats:{group:{models:[group]}}}}));
+  await page.route('**/api/topom/stats/**',r=>r.fulfill({json:{group:{models:[group]}}}));
+  await page.route('**/api/topom/group/failover/**',r=>{
+    const q=r.request().postDataJSON();
+    calls.push(q);
+    const info={group:1,mode:'direct',source:'node-a:6379',target:'node-b:6379',slots:12,proxies:2,replicas:1,offset:'1234'};
+    if(q.action==='check')return r.fulfill({json:{...info,status:'ready',ticket:'random-ticket'}});
+    if(q.action==='start'){
+      group.promoting={state:'prepared',index:-1,planned:{...info,submitted:true,id:'current-id'}};
+      return r.fulfill({json:{...info,status:'accepted',id:'current-id'}});
+    }
+    group.promoting={};
+    group.servers.reverse();
+    return r.fulfill({json:{...info,status:'switched'}});
+  });
+  await page.goto(real+'groups/1');
+  await page.getByRole('button',{name:'计划切换检查'}).click();
+  const dialog=page.getByRole('alertdialog');
+  await expect(dialog).toContainText('node-b:6379');
+  await expect(dialog).not.toContainText('random-ticket');
+  await dialog.locator('.confirm-accept').click();
+  const panel=page.locator('.planned-failover');
+  await expect(panel).toContainText('当前切换待核对');
+  await panel.getByRole('button',{name:'核对切换结果'}).click();
+  await expect(panel).toContainText('路由已核对');
+  expect(calls).toEqual([{group:1,action:'check',index:1},{group:1,action:'start',confirm:'FAILOVER',ticket:'random-ticket'},{group:1,action:'verify',id:'current-id'}]);
+});
+
+test('计划切换由 Sentinel 选举并支持保留原主',async({page})=>{
+  await page.goto(mock+'groups/1');
+  const panel=page.locator('.planned-failover');
+  await panel.getByRole('button',{name:'检查 Sentinel 协调切换'}).click();
+  await expect(page.getByRole('alertdialog')).toContainText('由 Sentinel 选举');
+  await page.locator('.confirm-accept').click();
+  await panel.getByRole('button',{name:'核实并保留原主'}).click();
+  await page.locator('.confirm-accept').click();
+  await expect(panel).toContainText('已核实原主');
+});

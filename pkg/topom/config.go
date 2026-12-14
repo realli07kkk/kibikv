@@ -182,6 +182,9 @@ migration_async_maxbytes = "32mb"
 migration_async_numkeys = 2000
 migration_timeout = "30s"
 
+# 默认保持普通提升，计划切换必须先核对复制历史并锁住全部相关 Proxy 槽。
+planned_failover_enabled = false
+
 # Set configs for redis sentinel.
 sentinel_client_timeout = "10s"
 sentinel_quorum = 2
@@ -271,6 +274,7 @@ type Config struct {
 	MigrationAsyncNumKeys  int               `toml:"migration_async_numkeys" json:"migration_async_numkeys"`
 	MigrationTimeout       timesize.Duration `toml:"migration_timeout" json:"migration_timeout"`
 
+	PlannedFailoverEnabled       bool              `toml:"planned_failover_enabled" json:"planned_failover_enabled"`
 	SentinelClientTimeout        timesize.Duration `toml:"sentinel_client_timeout" json:"sentinel_client_timeout"`
 	SentinelQuorum               int               `toml:"sentinel_quorum" json:"sentinel_quorum"`
 	SentinelParallelSyncs        int               `toml:"sentinel_parallel_syncs" json:"sentinel_parallel_syncs"`

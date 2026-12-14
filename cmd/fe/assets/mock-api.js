@@ -2361,6 +2361,30 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             ['PUT', '/api/topom/group/add/{xauth}/:gid/:address/:datacenter', function (p) { return addGroupServer(state, p.gid, p.address, p.datacenter); }],
             ['PUT', '/api/topom/group/add/{xauth}/:gid/:address', function (p) { return addGroupServer(state, p.gid, p.address, ''); }],
             ['PUT', '/api/topom/group/del/{xauth}/:gid/:address', function (p) { return deleteGroupServer(state, p.gid, p.address); }],
+            ['PUT', '/api/topom/group/failover/{xauth}', (_,q)=>{
+                const g=requireGroup(state,q.group), sentinel=state.sentinels.length>0;
+                const view={group:g.id,mode:sentinel?'sentinel':'direct',source:g.servers[0]?.server,
+                    replicas:g.servers.length-1,slots:state.slots.filter(m=>m.group_id===g.id).length,proxies:state.proxies.length,offset:'540120'};
+                const active=g.promoting?.planned;
+                if(q.action==='check'){
+                    if(active) return {...view,...active,status:'pending'};
+                    if(!sentinel && !g.servers[q.index]) fail(800,'请选择当前组的副本');
+                    state.plan={...view,target:sentinel?'':g.servers[q.index].server,ticket:'preview-'+Date.now(),status:'ready'};
+                    return state.plan;
+                }
+                if(q.action==='start' && state.plan?.ticket===q.ticket && state.plan?.group===q.group && q.confirm==='FAILOVER'){
+                    g.promoting={state:'prepared',index:-1,planned:{...view,target:state.plan.target,id:'plan-'+Date.now(),submitted:true}};
+                    state.plan=null;
+                    return {...g.promoting.planned,status:'accepted'};
+                }
+                if(active && q.id===active.id && (q.action==='keep'||q.action==='verify')){
+                    const keep=q.action==='keep';
+                    const destination=keep?active.source:active.target||g.servers[1].server;
+                    promoteGroupServer(state,g.id,destination);
+                    return {...view,target:destination,status:keep?'kept':'switched'};
+                }
+                fail(800,'切换预览或任务已变化，请刷新');
+            }],
             ['PUT', '/api/topom/group/promote/{xauth}/:gid/:address', function (p) { return promoteGroupServer(state, p.gid, p.address); }],
             ['PUT', '/api/topom/group/replica-groups/{xauth}/:gid/:address/:value', function (p) { return setReplicaGroup(state, p.gid, p.address, p.value); }],
             ['PUT', '/api/topom/group/replica-groups-all/{xauth}/:value', function (p) {

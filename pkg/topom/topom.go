@@ -73,11 +73,15 @@ type Topom struct {
 		syncing   bool
 		version   uint64
 	}
-	broadcast      broadcastQueue
-	trace          traceControl
-	traffic        trafficControl
-	pace           atomic.Pointer[paceState]
-	lastBalance    atomic.Pointer[balanceBaseline]
+	broadcast   broadcastQueue
+	trace       traceControl
+	traffic     trafficControl
+	pace        atomic.Pointer[paceState]
+	lastBalance atomic.Pointer[balanceBaseline]
+
+	failoverMu      sync.Mutex
+	failoverTickets map[int]*failoverTicket
+
 	balanceMu      sync.Mutex
 	balanceTickets map[string]*balanceTicket
 	serverLogMu    sync.Mutex

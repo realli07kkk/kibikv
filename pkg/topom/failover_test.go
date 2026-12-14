@@ -1,0 +1,239 @@
+package topom
+
+import (
+	stdcontext "context"
+	"fmt"
+	"net"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/proxy"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
+)
+
+func failoverFixture(t *testing.T, n int) (*Topom, []*migrationRedis) {
+	t.Helper()
+	bin := migrationServerBinary(t)
+	nodes := []*migrationRedis{startMigrationRedis(t, bin, "--codis-enabled", "yes")}
+	host, port, _ := net.SplitHostPort(nodes[0].addr)
+	nodes[0].do("SET", "switch-key", "before")
+	addrs := []string{nodes[0].addr}
+	for range n {
+		r := startMigrationRedis(t, bin, "--codis-enabled", "yes", "--replicaof", host, port)
+		waitMigrationCheck(t, func() bool {
+			m, e := r.c.Info()
+			return e == nil && m["master_link_status"] == "up" && r.get("switch-key") == "before"
+		})
+		nodes = append(nodes, r)
+		addrs = append(addrs, r.addr)
+	}
+	cfg := newStatsTestConfig()
+	cfg.ProductAuth = ""
+	cfg.SentinelQuorum = 2
+	cfg.PlannedFailoverEnabled = true
+	cfg.SentinelFailoverTimeout.Set(10 * time.Second)
+	s := openTopomWithConfig(t, cfg)
+	t.Cleanup(func() { s.Close() })
+	contextCreateGroup(t, s, statsTestGroup(1, addrs...))
+	contextUpdateSlotMapping(t, s, &models.SlotMapping{Id: int(proxy.Hash([]byte("switch-key")) % MaxSlotNum), GroupId: 1})
+	if _, e := s.newContext(); e != nil {
+		t.Fatal(e)
+	}
+	return s, nodes
+}
+
+func waitPlan(t *testing.T, s *Topom, q failoverRequest) *failoverResult {
+	t.Helper()
+	var e error
+	for deadline := time.Now().Add(22 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		var v *failoverResult
+		v, e = s.plannedFailover(stdcontext.Background(), q, "dba")
+		if e == nil {
+			return v
+		}
+	}
+	t.Fatalf("failed to %s plan: %v", q.Action, e)
+	return nil
+}
+
+func TestPlannedFailoverValkey(t *testing.T) {
+	s, nodes := failoverFixture(t, 2)
+	cfg := proxy.NewDefaultConfig()
+	cfg.ProductAuth, cfg.ProductName = "", s.config.ProductName
+	cfg.AdminAddr, cfg.ProxyAddr = "127.0.0.1:0", "127.0.0.1:0"
+	cfg.ProxyHeapPlaceholder, cfg.ProxyMaxOffheapBytes = 0, 0
+	p, e := proxy.New(cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer p.Close()
+	if e := s.CreateProxy(p.Model().AdminAddr); e != nil {
+		t.Fatal(e)
+	}
+	id := int(proxy.Hash([]byte("switch-key")) % MaxSlotNum)
+	c := dialCompatibility(t, p)
+	if v := c.do("GET", "switch-key"); string(v.Value) != "before" {
+		t.Fatal(v)
+	}
+	ctx := stdcontext.Background()
+	preview := waitPlan(t, s, failoverRequest{Group: 1, Action: "check", Index: 1})
+	if preview.Source != nodes[0].addr || preview.Target != nodes[1].addr || preview.Mode != "direct" || preview.Proxies != 1 || preview.Slots != 1 {
+		t.Fatal(preview)
+	}
+	q := failoverRequest{Group: 1, Action: "start", Ticket: preview.Ticket, Confirm: "FAILOVER"}
+	if _, e := s.plannedFailover(ctx, q, "not-dba"); e == nil {
+		t.Fatal("ticket reused by different user")
+	}
+	started, e := s.plannedFailover(ctx, q, "dba")
+	if e != nil || started.Status != "accepted" || started.ID == "" {
+		t.Fatalf("start %+v %v", started, e)
+	}
+	if !p.Slots()[id].Locked || !s.topo.Load().newContext().isGroupLocked(1) {
+		t.Fatal("slot unlocked before confirmation")
+	}
+	if _, e := s.plannedFailover(ctx, q, "dba"); e == nil {
+		t.Fatal("ticket replay")
+	}
+	if e := s.GroupPromoteServer(1, nodes[1].addr); e == nil {
+		t.Fatal("concurrent promotion")
+	}
+	if e := s.SlotCreateAction((id+1)%MaxSlotNum, 1); e == nil {
+		t.Fatal("new slot action during failover")
+	}
+	if e := s.ResyncSentinels(); e == nil {
+		t.Fatal("sentinel rewrite")
+	}
+	if _, e := s.plannedFailover(ctx, failoverRequest{Action: "keep", Group: 1, ID: started.ID, Confirm: "KEEP"}, "dba"); e == nil {
+		t.Fatal("early release")
+	}
+	result := waitPlan(t, s, failoverRequest{Group: 1, Action: "verify", ID: started.ID})
+	if result.Status != "switched" || result.Target != nodes[1].addr || p.Slots()[id].Locked || p.Slots()[id].BackendAddr != nodes[1].addr {
+		t.Fatal(result, p.Slots()[id])
+	}
+	g := s.topo.Load().group[1]
+	if g.Promoting.Planned != nil || g.Servers[0].Addr != nodes[1].addr || g.Servers[2].Action.State != models.ActionPending || g.Servers[2].Action.PreviousMaster != nodes[0].addr {
+		t.Fatal(string(g.Encode()))
+	}
+	c.do("SET", "switch-key", "after")
+	waitMigrationCheck(t, func() bool { return nodes[1].get("switch-key") == "after" && nodes[0].get("switch-key") == "after" })
+}
+
+func TestSentinelPlannedFailoverValkey(t *testing.T) {
+	s, nodes := failoverFixture(t, 1)
+	var members []*migrationRedis
+	for range 3 {
+		conf := t.TempDir() + "/sentinel.conf"
+		if e := os.WriteFile(conf, nil, 0600); e != nil {
+			t.Fatal(e)
+		}
+		sn := startMigrationRedisWithConfig(t, migrationServerBinary(t), conf, "--sentinel")
+		if e := s.AddSentinel(sn.addr); e != nil {
+			t.Fatal(e)
+		}
+		members = append(members, sn)
+	}
+	if e := s.ResyncSentinels(); e != nil {
+		t.Fatal(e)
+	}
+	ctx := stdcontext.Background()
+	if _, e := s.plannedFailover(ctx, failoverRequest{Group: 1, Action: "check", Index: 1}, "dba"); e == nil {
+		t.Fatal("explicit Sentinel target")
+	}
+	preview := waitPlan(t, s, failoverRequest{Group: 1, Action: "check"})
+	if preview.Mode != "sentinel" || preview.Target != "" {
+		t.Fatal(preview)
+	}
+	started, e := s.plannedFailover(ctx, failoverRequest{Group: 1, Action: "start", Ticket: preview.Ticket, Confirm: "FAILOVER"}, "dba")
+	if e != nil || started.Status != "accepted" {
+		t.Fatalf("start %+v %v", started, e)
+	}
+	result := waitPlan(t, s, failoverRequest{Group: 1, Action: "verify", ID: started.ID})
+	if result.Status != "switched" || result.Target != nodes[1].addr || s.topo.Load().group[1].Servers[0].Addr != nodes[1].addr {
+		t.Fatal(result)
+	}
+	for _, sn := range members {
+		a := sn.do("SENTINEL", "GET-PRIMARY-ADDR-BY-NAME", s.sentinelName(1)).([]any)
+		if net.JoinHostPort(fmt.Sprint(a[0]), fmt.Sprint(a[1])) != nodes[1].addr {
+			t.Fatal(a)
+		}
+	}
+}
+
+func TestPlannedFailoverGuard(t *testing.T) {
+	s, nodes := failoverFixture(t, 1)
+	c := newApiClient(s)
+	url := c.encodeURL("/api/topom/group/failover/%s", c.xauth)
+	for _, bad := range []any{map[string]any{"action": "check", "group": 1, "index": 1, "addr": nodes[0].addr}, failoverRequest{Group: 1, Action: "start", Confirm: "FAILOVER"}, failoverRequest{Group: 1, Action: "check", Index: -1}} {
+		if e := rpc.ApiPutJson(url, bad, nil); e == nil {
+			t.Fatal(bad)
+		}
+	}
+	var plan failoverResult
+	if e := rpc.ApiPutJson(url, failoverRequest{Action: "check", Group: 1, Index: 1}, &plan); e != nil || plan.Ticket == "" {
+		t.Fatal(e, plan)
+	}
+	if e := s.EnableReplicaGroups(1, nodes[1].addr, true); e != nil {
+		t.Fatal(e)
+	}
+	if e := rpc.ApiPutJson(url, failoverRequest{Action: "start", Group: 1, Confirm: "FAILOVER", Ticket: plan.Ticket}, nil); e == nil {
+		t.Fatal("stale topology")
+	}
+	if s.topo.Load().group[1].Promoting.State != "" {
+		t.Fatal("stale check locked the group")
+	}
+	if e := s.ResyncGroup(1); e != nil {
+		t.Fatal(e)
+	}
+	plan2 := waitPlan(t, s, failoverRequest{Group: 1, Action: "check", Index: 1})
+	s.topoWriteMu.Lock()
+	g, e := s.lockPlannedGroup(1, s.failoverTickets[1])
+	s.topoWriteMu.Unlock()
+	if e != nil {
+		t.Fatal(e)
+	}
+	p := g.Promoting.Planned
+	if p.ID == "" || p.Submitted || plan2.Ticket == "" {
+		t.Fatal(p)
+	}
+	s.resumePromotions()
+	snap := s.topo.Load()
+	if snap.group[1].Promoting.Planned == nil || !snap.newContext().isGroupLocked(1) || snap.group[1].Servers[0].Addr != nodes[0].addr {
+		t.Fatal("resumed by force")
+	}
+	q := failoverRequest{Action: "keep", Group: 1, ID: p.ID, Confirm: "KEEP"}
+	released, e := s.plannedFailover(stdcontext.Background(), q, "dba")
+	if e != nil || released.Status != "kept" || s.topo.Load().newContext().isGroupLocked(1) {
+		t.Fatal(e, released)
+	}
+	if _, e = s.plannedFailover(stdcontext.Background(), q, "dba"); e == nil {
+		t.Fatal("replayed release")
+	}
+}
+
+func TestPlannedFailoverOutcome(t *testing.T) {
+	p := &models.PlannedFailover{Submitted: true, Source: "old", Target: "new", Offset: 41, ReplID: "history", HoldUntil: 100, RunIDs: map[string]string{"old": "1", "new": "2"}}
+	v := &failoverInspection{primary: "new", ids: p.RunIDs, offset: 41, info: map[string]map[string]string{"new": {"master_replid": "next", "master_replid2": "history", "second_repl_offset": "42"}, "old": {"master_replid": "history"}}}
+	if e := checkFailoverOutcome(p, v, false, 80); e != nil {
+		t.Fatal(e)
+	}
+	for _, change := range []func(*models.PlannedFailover){
+		func(x *models.PlannedFailover) { x.Submitted = false },
+		func(x *models.PlannedFailover) { x.ReplID = "changed" },
+		func(x *models.PlannedFailover) { x.RunIDs = map[string]string{"new": "restarted"} },
+		func(x *models.PlannedFailover) { x.Offset = 42 },
+		func(x *models.PlannedFailover) { x.Target = "other" },
+		func(x *models.PlannedFailover) { x.Sentinels = []string{"sentinel"}; x.Epoch = 1 },
+	} {
+		bad := *p
+		change(&bad)
+		if checkFailoverOutcome(&bad, v, false, 120) == nil {
+			t.Fatal(bad)
+		}
+	}
+	v.primary = "old"
+	if checkFailoverOutcome(p, v, false, 150) == nil || checkFailoverOutcome(p, v, true, 80) == nil || checkFailoverOutcome(p, v, true, 120) != nil {
+		t.Fatal("unsafe release")
+	}
+}

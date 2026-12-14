@@ -48,6 +48,7 @@ func TestConsoleRoleMatrix(t *testing.T) {
 		{"PUT", "/api/topom/slots/smart-balance/key", []string{Admin, DBA, CLI}},
 		{"GET", "/api/topom/health/key", []string{Admin, Operator, Reader, Auditor, DBA, CLI, HA}},
 		{"PUT", "/api/topom/group/promote/key/1/node", []string{Admin, DBA, CLI, HA}},
+		{"PUT", "/api/topom/group/failover/key", []string{Admin, DBA, CLI}},
 		{"PUT", "/api/topom/proxy/online/key/node", []string{Admin, DBA, CLI, Proxy}},
 		{"PUT", "/api/topom/hot-key-cache/invalidate/key", []string{CLI, Proxy}},
 		{"PUT", "/api/topom/diagnostics/sessions/close/key", []string{Admin, CLI, Operator}},

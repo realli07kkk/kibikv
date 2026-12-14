@@ -28,6 +28,9 @@ func (s *Topom) AddSentinel(addr string) error {
 			return errors.New("PITR maintenance in progress")
 		}
 	}
+	if ctx.hasPlannedFailover() {
+		return errors.New("planned failover in progress")
+	}
 	if addr == "" {
 		return errors.Errorf("invalid sentinel address")
 	}
@@ -60,6 +63,9 @@ func (s *Topom) DelSentinel(addr string, force bool) error {
 		return err
 	}
 
+	if ctx.hasPlannedFailover() {
+		return errors.New("planned failover in progress")
+	}
 	if addr == "" {
 		return errors.Errorf("invalid sentinel address")
 	}
@@ -94,12 +100,19 @@ func (s *Topom) DelSentinel(addr string, force bool) error {
 }
 
 func (s *Topom) SwitchMasters(masters map[int]string) error {
+	return s.switchObservedMasters(masters, nil)
+}
+
+func (s *Topom) switchObservedMasters(masters map[int]string, source *redis.Sentinel) error {
 	s.topoWriteMu.Lock()
 	defer s.topoWriteMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return ErrClosedTopom
+	}
+	if source != nil && source != s.ha.monitor {
+		return nil
 	}
 	s.ha.masters = masters
 	s.publishStatsView()
@@ -173,7 +186,7 @@ func (s *Topom) rewatchSentinels(servers []string) {
 							log.WarnErrorf(err, "fetch group masters failed")
 						} else {
 							if !p.IsCanceled() {
-								s.SwitchMasters(masters)
+								s.switchObservedMasters(masters, p)
 							}
 							success += 1
 						}
@@ -194,6 +207,9 @@ func (s *Topom) ResyncSentinels() error {
 	ctx, err := s.newContext()
 	if err != nil {
 		return err
+	}
+	if ctx.hasPlannedFailover() {
+		return errors.New("planned failover in progress")
 	}
 	defer s.dirtySentinelCache()
 

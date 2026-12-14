@@ -329,6 +329,13 @@ func (s *Topom) resumePromotions() {
 		return
 	}
 	for gid, g := range snap.group {
+		if p := g.Promoting.Planned; p != nil {
+			// 不走普通提升，响应丢失或 Dashboard 重启后只核对物理角色和路由。
+			if p.Submitted || p.Resolved != "" {
+				s.resumePlanned(gid, p.ID)
+			}
+			continue
+		}
 		i := g.Promoting.Index
 		if g.Promoting.State == models.ActionNothing || i < 0 || i >= len(g.Servers) {
 			continue
@@ -362,6 +369,9 @@ func (s *Topom) promoteServer(gid int, addr, resumeState string, guard *promotio
 		return err
 	}
 
+	if g.Promoting.Planned != nil {
+		return errors.New("planned failover in progress")
+	}
 	if g.Promoting.State != models.ActionNothing {
 		if index != g.Promoting.Index {
 			return errors.Errorf("group-[%d] is promoting index = %d", g.Id, g.Promoting.Index)

@@ -4,6 +4,7 @@
 package topom
 
 import (
+	"maps"
 	"net"
 	"time"
 
@@ -243,6 +244,12 @@ func cloneSlotMapping(m *models.SlotMapping) *models.SlotMapping {
 
 func cloneGroup(g *models.Group) *models.Group {
 	cp := *g
+	if p := g.Promoting.Planned; p != nil {
+		x := *p
+		x.RunIDs = maps.Clone(p.RunIDs)
+		x.Sentinels = append([]string(nil), p.Sentinels...)
+		cp.Promoting.Planned = &x
+	}
 	cp.Servers = make([]*models.GroupServer, len(g.Servers))
 	for i, x := range g.Servers {
 		if x == nil {

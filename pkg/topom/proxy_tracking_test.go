@@ -72,6 +72,9 @@ func TestClientTrackingValkey(t *testing.T) {
 	for _, cmd := range [][]string{{"CLIENT", "TRACKING", "ON"}, {"SELECT", "1"}, {"BLPOP", a, "0"}, {"HELLO", "2"}, {"SUBSCRIBE", a}, {"AUTH", "pwd"}, {"MULTI"}} {
 		c.trackingReject(cmd...)
 	}
+	if err := p.SwitchMasters(map[int]string{1: nodes[0].addr, 2: nodes[1].addr}); err != nil {
+		t.Fatal(err)
+	}
 	if v := c.do3("GET", a); string(v.Value) != "fresh" {
 		t.Fatal("stale hot key", v)
 	}

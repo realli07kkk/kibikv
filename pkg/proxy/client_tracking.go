@@ -36,6 +36,23 @@ func (s *Session) prepareTracked(r *Request) bool {
 			return true
 		}
 	}
+	// Sentinel 重复发布相同主地址也会递增拓扑版本。实际换槽会撤销全部跟踪连接。
+	// 只有主库集合不变且原连接均未撤销，才允许沿用新的版本号。
+	t := s.tracking
+	if t.router.topoVersion.Load() != t.version {
+		plan, fail := t.router.planPrimaries()
+		if fail != nil || len(plan.nodes) != len(t.links) {
+			r.Resp = topologyRetry()
+			return false
+		}
+		for _, node := range plan.nodes {
+			if l := t.links[node.address]; l == nil || l.ctx.Err() != nil {
+				r.Resp = topologyRetry()
+				return false
+			}
+		}
+		t.version = plan.version
+	}
 	if !s.waitForPrevious(time.Now().Add(dedicatedIOTimeout)) {
 		r.Resp = redis.NewErrorf("TRYAGAIN earlier commands still pending")
 		return false

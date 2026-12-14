@@ -116,6 +116,32 @@
                         </dl>
                     </section>
 
+                    <section class="panel planned-failover" ng-if="$ctrl.kind === 'group' && $ctrl.resource.servers.length > 1">
+                        <div class="card-header">
+                            <div><h2 class="card-title">计划切换</h2>
+                                <p ng-if="!$ctrl.resource.promoting.planned">先停写并核对复制进度。切换期间本组槽会锁定，完成后请复核副本读配置。</p>
+                                <p ng-if="$ctrl.resource.promoting.planned">当前切换待核对。请保持停写，核对主库和各 Proxy 路由，避免重复提交。</p>
+                            </div>
+                            <div class="card-actions" ng-if="!$ctrl.resource.isPromoting">
+                                <button class="button button-secondary" type="button" ng-if="$ctrl.cluster.sentinels.length"
+                                    ng-click="$ctrl.previewFailover(0)" ng-disabled="$ctrl.busy()">检查 Sentinel 协调切换</button>
+                                <span class="form-hint" ng-if="!$ctrl.cluster.sentinels.length">在下方副本行选择「计划切换检查」</span>
+                            </div>
+                            <div class="card-actions" ng-if="$ctrl.resource.promoting.planned">
+                                <button class="button button-secondary" type="button" ng-click="$ctrl.reviewFailover(false)" ng-disabled="$ctrl.busy()">核对切换结果</button>
+                                <button class="button button-secondary" type="button" ng-if="!$ctrl.resource.promoting.planned.resolved"
+                                    ng-click="$ctrl.reviewFailover(true)" ng-disabled="$ctrl.busy()">核实并保留原主</button>
+                            </div>
+                        </div>
+                        <dl class="key-value-grid" ng-if="$ctrl.resource.promoting.planned">
+                            <div class="key-value-item"><dt>原主</dt><dd>{{$ctrl.resource.promoting.planned.source}}</dd></div>
+                            <div class="key-value-item"><dt>目标</dt><dd>{{$ctrl.resource.promoting.planned.resolved || $ctrl.resource.promoting.planned.target || '由 Sentinel 选举'}}</dd></div>
+                            <div class="key-value-item"><dt>进度</dt><dd>{{$ctrl.resource.promoting.planned.resolved ? '路由待确认' : $ctrl.resource.promoting.planned.submitted ? '已记录发送意图，待核实角色' : '锁定中，尚未发起'}}</dd></div>
+                            <div class="key-value-item" ng-if="$ctrl.resource.promoting.planned.hold_until"><dt>最早可核对保留原主</dt><dd>{{$ctrl.resource.promoting.planned.hold_until * 1000 | date:'yyyy-MM-dd HH:mm:ss'}}</dd></div>
+                        </dl>
+                        <p role="status" ng-if="$ctrl.failoverMessage">{{$ctrl.failoverMessage}}</p>
+                    </section>
+
                     <section class="panel" ng-if="$ctrl.kind === 'group'">
                         <div class="card-header">
                             <div><h2 class="card-title">Group Servers</h2><p>Logical master 位于第一位；全部 Server 操作均可在此完成。</p></div>
@@ -143,6 +169,8 @@
                                         <td><status-tag status="server.replica_group ? 'ENABLED' : 'DISABLED'" label="{{server.replica_group ? 'ENABLED' : 'DISABLED'}}"></status-tag></td>
                                         <td>
                                             <div class="table-actions">
+                                                <button class="table-action" type="button" ng-if="!$ctrl.cluster.sentinels.length && server.canPromote"
+                                                    ng-click="$ctrl.previewFailover($index)" ng-disabled="$ctrl.busy()">计划切换检查</button>
                                                 <button class="table-action" type="button" ng-click="$ctrl.promoteServer(server)"
                                                     ng-disabled="$ctrl.busy() || !server.canPromote" title="Promote 为 Logical Master">Promote</button>
                                                 <button class="table-action" type="button" ng-click="$ctrl.toggleReplica(server)" ng-disabled="$ctrl.busy()">
@@ -775,6 +803,61 @@
                         action: 'Remove Server ' + server.server, target: target(), successMessage: 'Server 已从 ' + target() + ' 移除', onSuccess: afterMutation
                     });
                 };
+                function callFailover(body, onResult) {
+                    const product = ctrl.product, id = ctrl.resourceId;
+                    if (ctrl.busy() || !ctrl.resource) { return; }
+                    ctrl.operationError = '';
+                    ctrl.submitting = true;
+                    ctrl.failoverMessage = body.action === 'check' ? '正在核对复制身份和拓扑…' : '正在核对切换状态…';
+                    body.group = ctrl.resource.id;
+                    return Api.request('PUT', product, '/api/topom/group/failover/{xauth}', body).then(function (v) {
+                        if (!ctrl.resourceContext(product, id)) { return; }
+                        ctrl.submitting = false;
+                        ctrl.failoverMessage = '';
+                        if (v.status === 'ready' && onResult) { return onResult(v); }
+                        const states = {
+                            accepted: '已受理，待核对实际角色和路由。稍后刷新。',
+                            unconfirmed: '命令回执未确认，请保持停写，核对结果。不要重新提交。',
+                            pending: '已有计划切换待核对，请保持停写。',
+                            switched: '主库及 Proxy 路由已核对，请检查其余副本和业务样本。',
+                            kept: '已核实原主并重新发布路由。'
+                        };
+                        ctrl.failoverMessage = states[v.status] || '请刷新并核对切换状态。';
+                        Activity.add(product, '计划切换', target(), v.status === 'unconfirmed' ? 'error' : 'success');
+                        ctrl.refresh(false);
+                    }, function (error) {
+                        if (!ctrl.resourceContext(product, id)) { return; }
+                        ctrl.submitting = false;
+                        ctrl.failoverMessage = '';
+                        ctrl.operationError = Api.errorMessage(error) + (body.action === 'check' ? '' : ' 请刷新并核对角色和路由，避免重复执行。');
+                        if (body.action !== 'check') { ctrl.refresh(false); }
+                    });
+                }
+                ctrl.previewFailover = function (index) {
+                    callFailover({action:'check', index:index}, function (plan) {
+                        const destination = plan.mode === 'sentinel' ? '由 Sentinel 选举' : plan.target;
+                        return ResourceActions.confirmCurrent(ctrl, ctrl.product, {
+                            title: '确认计划切换 Group-' + plan.group + '？',
+                            message: '请确认业务已停写。锁定槽后发起切换，收到回执后仍需核对实际角色和路由。检查结果 90 秒内有效。',
+                            details: {'原主':plan.source, '目标':destination, '副本数':plan.replicas, '复制偏移':plan.offset, '槽数':plan.slots, 'Proxy 数':plan.proxies},
+                            confirmText: '确认停写并切换', danger:true
+                        }).then(function (ok) {
+                            if (ok) { callFailover({action:'start', ticket:plan.ticket, confirm:'FAILOVER'}); }
+                        });
+                    });
+                };
+                ctrl.reviewFailover = function (keep) {
+                    const pending = ctrl.resource.promoting && ctrl.resource.promoting.planned;
+                    if (!pending || ctrl.busy()) { return; }
+                    if (!keep) { callFailover({action:'verify',id:pending.id}); return; }
+                    ResourceActions.confirmCurrent(ctrl, ctrl.product, {
+                        title: '核实并保留原主？',
+                        message: '仅当选举已结束、原主和全部副本仍在原复制历史上才恢复原路由。此操作不能中断进行中的切换。',
+                        details:pending.source, confirmText:'核实并恢复原路由', danger:true
+                    }).then(function (ok) {
+                        if (ok) { callFailover({action:'keep',id:pending.id,confirm:'KEEP'}); }
+                    });
+                };
                 ctrl.promoteServer = function (server) {
                     if (!server || ctrl.busy() || !server.canPromote) { return; }
                     var currentRealMaster = realMaster(ctrl.resource);
@@ -833,6 +916,7 @@
 
                 function activate() {
                     renderedAt = null;
+                    ctrl.failoverMessage = '';
                     contextSequence++;
                     ctrl._mutationSequence = (ctrl._mutationSequence || 0) + 1;
                     stopTimer();

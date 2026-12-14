@@ -224,6 +224,9 @@ func (s *Topom) refillCacheProxyQPSLimit(config *models.ProxyQPSLimit) (*models.
 
 func (s *Topom) checkSlotMaintenance(m *models.SlotMapping) error {
 	for _, gid := range []int{m.GroupId, m.Action.TargetId} {
+		if g := s.cache.group[gid]; g != nil && g.Promoting.Planned != nil {
+			return errors.Errorf("group-[%d] under planned failover", gid)
+		}
 		if g := s.cache.group[gid]; g != nil && g.PitrJobID != "" {
 			return errors.Errorf("group-[%d] under PITR maintenance", gid)
 		}

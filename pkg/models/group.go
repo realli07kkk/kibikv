@@ -10,9 +10,10 @@ type Group struct {
 	Servers []*GroupServer `json:"servers"`
 
 	Promoting struct {
-		RunID   string `json:"candidate_run_id,omitempty"`
-		MaxDown int    `json:"max_down,omitempty"`
-		ReplID  string `json:"repl_id,omitempty"`
+		Planned *PlannedFailover `json:"planned,omitempty"`
+		RunID   string           `json:"candidate_run_id,omitempty"`
+		MaxDown int              `json:"max_down,omitempty"`
+		ReplID  string           `json:"repl_id,omitempty"`
 
 		Index int    `json:"index,omitempty"`
 		State string `json:"state,omitempty"`
@@ -20,6 +21,22 @@ type Group struct {
 
 	PitrJobID string `json:"pitr_job_id,omitempty"`
 	OutOfSync bool   `json:"out_of_sync"`
+}
+
+// 计划切换的证据与路由锁一起持久化。Submitted 表示命令可能已送达，不能自动重发。
+type PlannedFailover struct {
+	ID        string            `json:"id"`
+	Source    string            `json:"source"`
+	Target    string            `json:"target,omitempty"`
+	RunIDs    map[string]string `json:"run_ids"`
+	ReplID    string            `json:"repl_id"`
+	Offset    int64             `json:"offset"`
+	Sentinels []string          `json:"sentinels,omitempty"`
+	Epoch     int64             `json:"epoch,omitempty"`
+	Started   int64             `json:"started"`
+	HoldUntil int64             `json:"hold_until,omitempty"`
+	Submitted bool              `json:"submitted,omitempty"`
+	Resolved  string            `json:"resolved,omitempty"`
 }
 
 type GroupServer struct {
