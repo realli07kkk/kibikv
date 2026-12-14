@@ -14,6 +14,15 @@ Dashboard 用各 Proxy 中最早和最晚的时间判断采样窗口是否对齐
 - 开启[历史监控](history_monitoring_zh.md)或告警后，还可使用最近一次扩展快照。快照超过三倍周期与 15 秒的较大值或拓扑摘要不一致时跳过。包括增量错误率和限流拒绝率达到 1%、主节点发生淘汰、广播和业务审计异常等线索。仅在槽数据稳定时引用各采样节点自己的热点记录，注明窗口、采样率、DB 和槽。最大响应超过 64 KiB 只提示核查回复大小。
 - 以上阈值用于初筛，业务告警需要单独配置。可选采样关闭时仍能检查拓扑与实时指标。实现见 [实时检查](../pkg/topom/health_report.go) 和 [扩展指标](../pkg/topom/report_metrics.go)。
 
+## 槽归属巡检与异步批次
+
+[巡检实现](../pkg/topom/slot_inspection.go) 在 DBA 或管理员的显式请求中运行。健康报告读取相同拓扑下五分钟内的最多 1024 条异常摘要，按 DB 和组分别更新。只报告发现的非归属键和确认失败的本地索引，没有结果不代表全库核对通过。
+
+- `PUT /api/topom/slots/inspect/{xauth}` 接受 `{"db":0,"group":1,"check_index":true}`。省略 group 查询全部组，每页 64 组，最多并行 8 台，6 秒预算。下一页传原 db、topology 和上一页 next 作为 after。拓扑变化时重新检查。只连接登记主库，校验角色和加载状态，执行 SELECT、SLOTSINFO、SLOTSMGRT-ASYNC-STATUS。只有指定单组并启用 check_index 才追加全量 SLOTSCHECK。错误只返回分类，未完成或跳过的检查不能按零键处理。
+- 按稳定槽表统计非归属键，不传输键值。每个主库最多展示 128 个错位槽，其余计入 omitted。迁移、未分配、切主和维护中的槽不作归属结论。不同组采样时间有偏差，不能作为自动修复依据。
+- `PUT /api/topom/slots/async/{xauth}` 传入 db、group、action（fence 或 cancel）、topology、run_id、target、last_use_ms 和 confirm=true。操作按源 DB 进行，last_use_ms 取自异步连接。再次检查主库和迁移状态。取消和手工恢复 Action 互斥，且要求手工停用 Action。状态复核和引擎命令之间不具备跨进程原子性，需先排除直连工具并发控制。同一 DB 只有一个异步连接。超时不重试。
+- 两个接口只向管理面开放，沿用 slots 的鉴权、分权和管理审计。控制台入口见[槽归属与异步批次](../site/content/docs/operations/slots.md#检查槽归属与异步批次)。
+
 ## 延迟与慢请求
 
 先用 1/100、5000 µs、300 秒采样。请求很少时再增加采样比例。全采样会增加时钟读取、分配与汇总开销。表中列出每个 Proxy 的状态、窗口、分母、样本数和丢弃数。重新开始或停止都会清空本轮记录。到期后 API 仍可读最后结果，常规监控会撤下已过期指标。

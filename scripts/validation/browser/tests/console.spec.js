@@ -1568,3 +1568,23 @@ test('真实产品保留原名和基于原名的签名', async ({ page }) => {
   const actual = await page.evaluate(product => genXAuth(product),product);
   expect(actual).toBe(expected);
 });
+
+test('槽归属巡检区分本地索引与错分片，复核异步批次', async ({page}) => {
+  await page.goto(mock+'slots');
+  await page.getByRole('button',{name:'槽归属巡检'}).click();
+  const view=page.getByRole('region',{name:'槽归属巡检'});
+  const check=view.getByLabel('完整检查单组本地索引');
+  await expect(check).toBeDisabled();
+  await view.getByRole('button',{name:'开始巡检'}).click();
+  await expect(view.getByText('槽 579 · 应属 Group 2 · 4 键')).toBeVisible();
+  await expect(view.getByRole('button',{name:'取消异步批次'})).toBeDisabled();
+  await view.getByLabel('Group 编号').fill('1');
+  await check.check();
+  await view.getByLabel('数据库编号').fill('1');
+  await view.getByRole('button',{name:'开始巡检'}).click();
+  await expect(view.locator('tbody tr')).toHaveCount(1);
+  await expect(view.getByText('非归属键 0',{exact:false})).toBeVisible();
+  await view.getByRole('button',{name:'等待批次结束'}).click();
+  await page.getByRole('button',{name:'确认等待'}).click();
+  await expect(view.getByText('当前批次已结束，请重新巡检。')).toBeVisible();
+});

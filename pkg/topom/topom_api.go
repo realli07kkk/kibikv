@@ -156,6 +156,8 @@ func newApiServer(t *Topom) http.Handler {
 	r.Get("/api/topom/monitor/balance-effect/{xauth}", api.BalanceEffect)
 	r.Get("/api/topom/monitor/migration-pace/{xauth}", api.MigrationPace)
 	r.Put("/api/topom/slots/migration-pace/{xauth}", api.MigrationPace)
+	r.Put("/api/topom/slots/inspect/{xauth}", api.InspectSlots)
+	r.Put("/api/topom/slots/async/{xauth}", api.ControlAsync)
 	r.Put("/api/topom/slots/action/interval/{xauth}/{value}", api.SetSlotActionInterval)
 	r.Put("/api/topom/slots/action/disabled/{xauth}/{value}", api.SetSlotActionDisabled)
 	r.Put("/api/topom/slots/assign/{xauth}", api.SlotsAssignGroup)

@@ -275,6 +275,9 @@ dashboard.component('slotsPage', {
                         <span class="slots-runtime__progress">Action 记录：{{$ctrl.actionRows.length}} 项</span>
                     </div>
                     <div class="card-actions">
+                        <button type="button" ng-if="$ctrl.mayInspect()" class="button button-secondary" ng-click="$ctrl.inspectOpen=!$ctrl.inspectOpen" aria-expanded="{{$ctrl.inspectOpen===true}}">
+                            {{$ctrl.inspectOpen?'收起巡检':'槽归属巡检'}}
+                        </button>
                         <button type="button" class="button button-secondary" ng-click="$ctrl.paceOpen=!$ctrl.paceOpen" aria-expanded="{{$ctrl.paceOpen===true}}">
                             {{$ctrl.paceOpen?'收起调速':'迁槽调速'}}
                         </button>
@@ -290,6 +293,7 @@ dashboard.component('slotsPage', {
                     </div>
                 </section>
 
+                <slot-inspection ng-if="$ctrl.inspectOpen && $ctrl.mayInspect()" product="$ctrl.product"></slot-inspection>
                 <migration-pace ng-if="$ctrl.paceOpen" product="$ctrl.product"></migration-pace>
                 <section class="panel slots-panel" aria-labelledby="slots-filter-title">
                     <div class="slots-filter-heading">
@@ -1805,6 +1809,7 @@ dashboard.component('slotsPage', {
                 loadInitial();
             }
 
+            ctrl.mayInspect = () => ['admin','dba'].includes(Api.role(ctrl.product));
             ctrl.$onInit = function () {
                 initializeProduct();
             };

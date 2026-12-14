@@ -28,6 +28,8 @@ func TestConsoleRoleMatrix(t *testing.T) {
 		{"GET", "/api/topom/diagnostics/latency/test", []string{Admin, Operator, DBA, Reader, CLI}},
 		{"GET", "/api/topom/audit/key", []string{Admin, Auditor, CLI}},
 		{"GET", "/api/topom/acl/key", []string{Admin, CLI}},
+		{"PUT", "/api/topom/slots/inspect/key", []string{Admin, DBA, CLI}},
+		{"PUT", "/api/topom/slots/async/key", []string{Admin, DBA, CLI}},
 		{"GET", "/api/topom/parameters/key", []string{Admin, DBA, Operator, CLI}},
 		{"PUT", "/api/topom/parameters/key", []string{Admin, CLI}},
 		{"GET", "/api/topom/tasks/key", []string{Admin, DBA, Operator, CLI}},

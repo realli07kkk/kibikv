@@ -2240,6 +2240,25 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             ['PUT', '/api/topom/alerts/{xauth}', (p, body) => mockAlerts(state,body)],
             ['GET','/api/topom/monitor/migration-pace/{xauth}',()=>mockPace(state)],
             ['PUT','/api/topom/slots/migration-pace/{xauth}',(p,body)=>mockPace(state,body)],
+            ['PUT','/api/topom/slots/inspect/{xauth}',(_,q)=>{
+                const groups=state.groups.filter(g=>!q.group||g.id===q.group);
+                if(!groups.length) fail(800,'没有匹配的 Group');
+                return {db:q.db,at:Math.floor(Date.now()/1000),topology:'mock-slots',paused:state.slotAction.disabled,
+                    nodes:groups.map(g=>{
+                        const show=g.id===1&&!state.asyncReleased;
+                        const misplaced=g.id===1&&q.db===0?4:0;
+                        return {group:g.id,address:g.servers[0]?.server,run_id:'mock-'+g.id,status:'ok',index:q.check_index?'ok':'not_checked',
+                            keys:1250,skipped:0,misplaced,rows:misplaced?[{slot:579,owner:2,keys:misplaced}]:[],async_status:show?'cached':'idle',
+                            async:show?{target:'10.20.2.20:6379',sending:0,blocked:0,timeout_ms:5000,idle_ms:43,last_use_ms:Date.now()}:null};
+                    })};
+            }],
+            ['PUT','/api/topom/slots/async/{xauth}',(_,q)=>{
+                if(!q.confirm||q.topology!=='mock-slots'||q.group!==1||state.asyncReleased) fail(800,'请重新巡检');
+                if(q.action==='fence') return {result:'fenced'};
+                if(!state.slotAction.disabled||q.action!=='cancel') fail(800,'请先停用 Action');
+                state.asyncReleased=true;
+                return {result:'cancelled'};
+            }],
             ['GET','/api/topom/monitor/balance-effect/{xauth}',()=>state.effect||{status:'missing'}],
             ['GET', '/api/topom/monitor/balance/{xauth}', () => mockBalance(query,state)],
             ['PUT', '/api/topom/slots/smart-balance/{xauth}', (p,body)=>{

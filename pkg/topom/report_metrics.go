@@ -26,6 +26,7 @@ func (s *Topom) healthReport(now time.Time) (HealthReport, error) {
 	b.Coverage.FreshSeconds = int64(max(3*s.statsRefreshPeriod(), 10*time.Second).Seconds())
 	b.proxies(snap, st)
 	b.groups(snap, st)
+	b.slotInspection(s.slotWarnings.Load())
 	if s.model != nil {
 		b.certificate("Dashboard", s.model.TLS)
 	}

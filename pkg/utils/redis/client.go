@@ -56,6 +56,11 @@ func NewClientWithAuthIdentity(addr string, auth RedisAuthIdentity, timeout time
 	return newClientWithContext(nil, addr, auth, timeout)
 }
 
+// NewClientWithContext 将单连接的所有请求绑定到调用方的取消和截止时间。
+func NewClientWithContext(parent context.Context, addr string, auth RedisAuthIdentity, timeout time.Duration) (*Client, error) {
+	return newClientWithContext(parent, addr, auth, timeout)
+}
+
 func newClientWithContext(parent context.Context, addr string, auth RedisAuthIdentity, timeout time.Duration) (*Client, error) {
 	if err := auth.Validate(); err != nil {
 		return nil, err
@@ -494,6 +499,9 @@ func (c *Client) SlotsInfo() (map[int]int, error) {
 			p, err := replyInts(info)
 			if err != nil || len(p) != 2 {
 				return nil, errors.Errorf("invalid response[%d] = %v", i, info)
+			}
+			if _, seen := slots[p[0]]; seen || p[0] < 0 || p[1] < 0 {
+				return nil, errors.New("invalid or duplicate slot count")
 			}
 			slots[p[0]] = p[1]
 		}

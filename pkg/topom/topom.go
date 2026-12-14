@@ -80,6 +80,9 @@ type Topom struct {
 	balanceMu      sync.Mutex
 	balanceTickets map[string]*balanceTicket
 	serverLogMu    sync.Mutex
+	slotInspectMu  sync.Mutex
+	slotControlMu  sync.Mutex
+	slotWarnings   atomic.Pointer[slotWarnings]
 	cacheRulesMu   sync.Mutex
 	cacheTicketKey [32]byte
 	latencyMu      sync.Mutex
@@ -811,6 +814,8 @@ func (s *Topom) recheckLegacyMigrations() error {
 }
 
 func (s *Topom) SetSlotActionDisabled(value bool) {
+	s.slotControlMu.Lock()
+	defer s.slotControlMu.Unlock()
 	if !value && s.action.disabled.IsTrue() {
 		if err := s.recheckLegacyMigrations(); err != nil {
 			log.WarnErrorf(err, "recheck legacy migrations failed")
