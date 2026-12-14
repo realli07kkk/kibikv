@@ -121,6 +121,7 @@ func newApiServer(t *Topom) http.Handler {
 	r.Put("/api/topom/diagnostics/traffic/memory/{xauth}", api.CheckMemory)
 	r.Put("/api/topom/diagnostics/traffic/{xauth}", api.Traffic)
 	r.Get("/api/topom/diagnostics/server-logs/{xauth}", api.ServerLogs)
+	r.Get("/api/topom/diagnostics/valkey/{xauth}", api.EngineDiagnostics)
 	r.Get("/api/topom/diagnostics/latency/{xauth}", api.Latency)
 	r.Put("/api/topom/diagnostics/latency/{xauth}", api.Latency)
 	r.Post("/api/topom/access-preview/{xauth}", api.AccessPreview)

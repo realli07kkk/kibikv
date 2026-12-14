@@ -62,6 +62,7 @@
 | etcd 预检、持久锁、拓扑导入导出 | 仅概述 | [协调器](etcd_3_7_implementation_record_zh.md) · [恢复手顺](tutorial_zh.md) | [元数据与锁](../site/content/docs/operations/metadata.md) |
 | 数据迁移模式、预检、逐键核对、停写切换 | 已有步骤 | [迁移](data_migration_zh.md) | [迁移流程](../site/content/docs/migration/_index.md) · [接口](../site/content/docs/migration/api.md) |
 | 迁移过滤、目标限速、断流恢复 | 仅概述 | [迁移调优](data_migration_zh.md) | [迁移高级选项](../site/content/docs/migration/tuning.md) |
+| Valkey 内核延迟、复制压缩与持久化指标 | 后续新增 | [内核诊断](online_diagnostics_zh.md#valkey-内核诊断) | [节点指标](../site/content/docs/monitoring/latency.md#查询-valkey-内核) |
 | 健康报告、延迟采样、慢请求 | 仅概述 | [在线诊断](online_diagnostics_zh.md) | [巡检](../site/content/docs/monitoring/health.md) · [延迟](../site/content/docs/monitoring/latency.md) |
 | 热力图、大小请求、候选内存与条件追踪 | 缺指引 | [在线诊断](online_diagnostics_zh.md) | [流量](../site/content/docs/monitoring/traffic.md) · [追踪](../site/content/docs/monitoring/trace.md) |
 | 会话分组、短连、独享连接和批量终止 | 缺指引 | [在线诊断](online_diagnostics_zh.md) | [客户端会话](../site/content/docs/monitoring/sessions.md) |

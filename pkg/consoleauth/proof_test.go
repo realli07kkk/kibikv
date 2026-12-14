@@ -25,6 +25,7 @@ func TestConsoleRoleMatrix(t *testing.T) {
 		granted      []string
 	}{
 		{"GET", "/topom", []string{Admin, DBA, Reader, Auditor, Operator, CLI}},
+		{"GET", "/api/topom/diagnostics/valkey/test", []string{Admin, Operator, DBA, Reader, CLI}},
 		{"GET", "/api/topom/diagnostics/latency/test", []string{Admin, Operator, DBA, Reader, CLI}},
 		{"GET", "/api/topom/audit/key", []string{Admin, Auditor, CLI}},
 		{"GET", "/api/topom/acl/key", []string{Admin, CLI}},

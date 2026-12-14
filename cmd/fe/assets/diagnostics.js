@@ -11,6 +11,7 @@ dashboard.component('diagnosticsPage', {
             <page-header title="在线诊断" description="对照请求延迟、槽负载和节点采样，定位影响集群的流量。"></page-header>
             <div class="tabs" aria-label="诊断视图">
                 <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'latency'}" ng-click="$ctrl.tab = 'latency'">请求延迟</button>
+                <button type="button" class="tab-button" ng-class="{active:$ctrl.tab==='engine'}" ng-click="$ctrl.tab='engine'">内核诊断</button>
                 <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'trace'}" ng-click="$ctrl.tab = 'trace'">条件追踪</button>
                 <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'traffic'}" ng-click="$ctrl.tab = 'traffic'">热点与流量</button>
                 <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'cache'}" ng-click="$ctrl.openCache(null)">限时热键缓存</button>
@@ -18,6 +19,7 @@ dashboard.component('diagnosticsPage', {
                 <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'logs'}" ng-click="$ctrl.tab = 'logs'">Server 日志</button>
                 <button type="button" class="tab-button" ng-class="{active:$ctrl.tab==='report'}" ng-click="$ctrl.tab='report'">健康诊断报告</button>
             </div>
+            <engine-diagnostics ng-if="$ctrl.tab==='engine'" product="$ctrl.product"></engine-diagnostics>
             <health-report ng-if="$ctrl.tab==='report'" product="$ctrl.product"></health-report>
             <server-logs-panel ng-if="$ctrl.tab === 'logs'" product="$ctrl.product"></server-logs-panel>
             <sessions-panel ng-if="$ctrl.tab === 'sessions'" product="$ctrl.product"></sessions-panel>

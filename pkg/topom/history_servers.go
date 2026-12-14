@@ -69,6 +69,12 @@ func (f *frameBuilder) serverMetrics(snap *topoSnapshot, stats *statsSnapshot, f
 			}
 			f.ratio(key, "memory_percent", "used_bytes", "capacity_bytes")
 			counters := make(map[string]float64)
+			for metric, n := range collectEngineMetrics(m) {
+				f.Set(key, metric, n)
+				if rate, ok := engineRates[metric]; ok {
+					counters[rate] = n
+				}
+			}
 			for field, metric := range map[string]string{"evicted_keys": "evictions_per_second", "expired_keys": "expirations_per_second",
 				"keyspace_hits": "hits_per_second", "keyspace_misses": "misses_per_second"} {
 				if n, ok := infoNumber(m, field); ok {

@@ -1653,3 +1653,20 @@ test('ACL 巡检查看脱敏拒绝记录并仅修复差异节点',async({page})=
   await expect(p.getByRole('status')).toContainText('已回读核对');
   await expect(p.getByText('修复此节点')).toHaveCount(0);
 });
+
+test('内核诊断按节点查看事件历史、直方图与指标',async({page})=>{
+  await page.goto(mock+'diagnostics');
+  await page.getByRole('button',{name:'内核诊断'}).click();
+  const p=page.locator('engine-diagnostics');
+  await expect(p.getByRole('table',{name:'内核命令直方图'})).toContainText('100.00%');
+  await p.getByRole('button',{name:'fork'}).click();
+  await p.getByText('fork · 事件历史 (2)').click();
+  await expect(p).toContainText('20 ms');
+  await p.getByLabel('引擎节点').selectOption({index:1});
+  await p.getByLabel('直方图命令').fill('set');
+  await p.getByText('查询内核').click();
+  await expect(p).toContainText('doctor · 权限不足');
+  await expect(p).toContainText('set · 120 次');
+  await p.getByLabel('筛选指标').fill('复制压缩');
+  await expect(p.getByRole('table',{name:'内核指标'})).toContainText('repl_compression_saved_percent');
+});

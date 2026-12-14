@@ -17,6 +17,8 @@ history_period = "15s"
 
 `acl-drift` 使用节点的 `acl_managed_drift`。仅受管对象缺失或与同版本基线不一致时为 1。全量摘要因未托管账号而不同时独立提示。详见 [ACL 巡检](kibikv_acl_zh.md#摘要巡检和定向修复)。
 
+内核模板 `rdb-save`、`aof-write`、`aof-rewrite` 分别监测最近一轮状态，`rdb-duration`、`aof-duration` 监测当前操作达到 600 秒。`fork-latency` 监测最近一次 fork 至少 100 ms，直到出现新值才更新判断。`fragmentation` 只按碎片率持续 300 秒判断，健康报告另有绝对字节门槛。`priority-refused`、`script-evictions` 使用两次采样之间的速率。模板需保存后才生效。
+
 ## 配置渠道
 
 将需要的 `[[alert_channels]]` 置于所有顶层参数之后，替换示例值，每个渠道一个表，最多 32 个。仅信任 Dashboard 本地管理员设置的目的地，限制配置文件权限，避免把凭据提交到代码库。接口仅返回名称。Webhook 会发送产品、资源、规则、级别、时刻和指标等信息。将通用 HTTP 地址仅用于受控的本地接收器，外部地址使用 HTTPS。

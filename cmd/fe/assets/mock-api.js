@@ -2393,6 +2393,14 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                     return {token, id, status: stale ? 'stale' : 'requested'};
                 });
             }],
+            ['GET','/api/topom/diagnostics/valkey/{xauth}',()=>{
+                const nodes=['primary','replica'].map((role,index)=>({group:1,index,role,address:'127.0.0.1:'+(6379+index)}));
+                const selected=nodes[+query.get('index')||0],at=Math.floor(Date.now()/1000),command=query.get('command')||'get',event=query.get('event')||'command';
+                return {nodes,selected,command,event,at,status:{node:'ok',histogram:'ok',doctor:selected.index?'denied':'ok',history:'ok',latest:'ok'},
+                    doctor:selected.index?undefined:'spikes',tips:['fork'],latest:[{name:'fork',at,latest_ms:12,max_ms:20,total_ms:32,count:2}],
+                    history:event==='fork'?[[at-10,20],[at,12]]:[],histograms:[{name:command,calls:120,buckets_us:[[1,20],[4,98],[16,120]]}],
+                    metrics:{latest_fork_usec:12400,mem_fragmentation_ratio:1.08,used_memory_scripts:9437,io_threads_active:1,repl_compression_saved_percent:54,connected_priority_clients:3,rdb_save_failed:0,aof_write_failed:0}};
+            }],
             ['GET', '/api/topom/diagnostics/server-logs/{xauth}', () => {
                 const kind = query.get('kind');
                 const at = Math.floor(Date.now()/1000);

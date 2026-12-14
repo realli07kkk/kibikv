@@ -226,6 +226,7 @@ func (b *reportBuilder) groups(snap *topoSnapshot, st *statsSnapshot) {
 				continue
 			}
 			b.Coverage.ServerSamples++
+			b.engineHealth(id, x.Stats)
 			m := x.Stats
 			if m["loading"] == "1" {
 				b.add("warning", "可用性", "loading", id, "节点仍在加载数据", "观察加载进度和磁盘吞吐，待恢复后复核。")

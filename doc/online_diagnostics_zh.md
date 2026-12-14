@@ -23,6 +23,15 @@ Dashboard 用各 Proxy 中最早和最晚的时间判断采样窗口是否对齐
 - `PUT /api/topom/slots/async/{xauth}` 传入 db、group、action（fence 或 cancel）、topology、run_id、target、last_use_ms 和 confirm=true。操作按源 DB 进行，last_use_ms 取自异步连接。再次检查主库和迁移状态。取消和手工恢复 Action 互斥，且要求手工停用 Action。状态复核和引擎命令之间不具备跨进程原子性，需先排除直连工具并发控制。同一 DB 只有一个异步连接。超时不重试。
 - 两个接口只向管理面开放，沿用 slots 的鉴权、分权和管理审计。控制台入口见[槽归属与异步批次](../site/content/docs/operations/slots.md#检查槽归属与异步批次)。
 
+## Valkey 内核诊断
+
+`GET /api/topom/diagnostics/valkey/{xauth}?group=1&index=0&command=get&event=command` 默认选择首台登记节点，`group` 与 `index` 必须成对指定。使用 Dashboard 服务身份在同一条连接读取 INFO 和四项 LATENCY 结果，共用 4 秒预算。只有主从角色符合拓扑时才读取。逐项返回状态。实现见 [延迟查询](../pkg/topom/engine_latency.go) 和 [指标提取](../pkg/topom/engine_metrics.go)。
+
+- HISTOGRAM 按一个命令查询，容器命令可能包含子命令。每次至多 64 条直方图，每条最多 128 个桶，上界单位微秒，次数为累积值。结果不是 Proxy 采样窗口内的分布。
+- LATEST 只显示内置事件。9.2.2 的后两项分别是累计耗时和计数，缺失时不推算。HISTORY 最多 160 个样本，同一秒取峰值。两者耗时均为毫秒。
+- DOCTOR 只提取固定状态和建议类别。空样本、无权限、格式不符和关闭监控分别展示。查询不启用采集，也不执行 RESET。`latency-monitor-threshold`、热点和 COMMANDLOG 的采集设置见[参数中心](parameters_zh.md)。
+- 健康报告对 RDB 保存、AOF 写入或重写失败提示严重问题。后台持久化至少 600 秒、内存碎片率达到 1.5 且额外占用至少 64 MiB 时提示警告。最近一次 fork 至少 100 ms 时提示复查发生时刻。连续监测另见[历史指标](history_monitoring_zh.md)与[告警](alerts_zh.md)。
+
 ## 延迟与慢请求
 
 先用 1/100、5000 µs、300 秒采样。请求很少时再增加采样比例。全采样会增加时钟读取、分配与汇总开销。表中列出每个 Proxy 的状态、窗口、分母、样本数和丢弃数。重新开始或停止都会清空本轮记录。到期后 API 仍可读最后结果，常规监控会撤下已过期指标。

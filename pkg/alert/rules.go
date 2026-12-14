@@ -60,6 +60,15 @@ func templates() []Rule {
 		{ID: "migration-reconnect", Severity: "warning", Event: "migration_reconnect"},
 		{ID: "migration-check", Severity: "warning", Event: "migration_check"},
 		{ID: "acl-drift", Severity: "critical", Scope: "server", Metric: "acl_managed_drift", Op: "eq", Threshold: 1, Repeat: 900},
+		{ID: "rdb-save", Severity: "critical", Scope: "server", Metric: "rdb_save_failed", Op: "eq", Threshold: 1, For: 0, Repeat: 900},
+		{ID: "aof-write", Severity: "critical", Scope: "server", Metric: "aof_write_failed", Op: "eq", Threshold: 1, For: 0, Repeat: 900},
+		{ID: "aof-rewrite", Severity: "critical", Scope: "server", Metric: "aof_rewrite_failed", Op: "eq", Threshold: 1, For: 0, Repeat: 900},
+		{ID: "aof-duration", Severity: "warning", Scope: "server", Metric: "aof_current_rewrite_time_sec", Op: "ge", Threshold: 600, For: 0, Repeat: 900},
+		{ID: "rdb-duration", Severity: "warning", Scope: "server", Metric: "rdb_current_bgsave_time_sec", Op: "ge", Threshold: 600, For: 0, Repeat: 900},
+		{ID: "fork-latency", Severity: "warning", Scope: "server", Metric: "latest_fork_usec", Op: "ge", Threshold: 100000, For: 0, Repeat: 900},
+		{ID: "script-evictions", Severity: "warning", Scope: "server", Metric: "script_evictions_per_second", Op: "gt", Threshold: 0, For: 60, Repeat: 900},
+		{ID: "priority-refused", Severity: "critical", Scope: "server", Metric: "priority_rejections_per_second", Op: "gt", Threshold: 0, For: 0, Repeat: 900},
+		{ID: "fragmentation", Severity: "warning", Scope: "server", Metric: "mem_fragmentation_ratio", Op: "ge", Threshold: 1.5, For: 300, Repeat: 900},
 	}
 }
 func (r Rule) matches(v float64) bool {

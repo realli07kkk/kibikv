@@ -82,7 +82,7 @@ dashboard.component('historyPanel', {
                 </div>
             </section>
         </div>`,
-    controller: ['Api', 'Format', '$scope', '$window', function (Api, Format, $scope, win) {
+    controller: ['Api', 'Format', '$scope', '$window','EngineMetricLabels', function (Api, Format, $scope, win,engineLabels) {
         const c = this;
         const base = '/api/topom/monitor/';
         let epoch = 0;
@@ -104,7 +104,7 @@ dashboard.component('historyPanel', {
         };
         c.kinds = {cache:'缓存规则', diagnostics:'诊断采样', disconnect:'连接控制', auth_unlock:'手动解锁', offline:'探测失败', recovered:'恢复', restart:'重启', primary:'主节点切换', replication:'复制状态',
             policy:'策略版本', acl:'ACL 版本', qps_limit:'限流变更', slot_queue:'迁槽队列', migration:'迁移状态'};
-        c.label = key => labels[key] || key;
+        c.label = key => labels[key] || engineLabels[key] || key;
         c.size = Format.bytes;
         c.date = sec => sec ? new Date(sec * 1000).toLocaleString() : '—';
         const selected = () => Object.keys(c.target).filter(t => c.target[t]);
