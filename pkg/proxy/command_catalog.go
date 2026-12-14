@@ -49,7 +49,7 @@ func (v commandCatalog) visible(name string) bool {
 		case "INFO", "LIST":
 			return true
 		case "UNBLOCK":
-			return v.config.ClientExtensionsEnabled && v.config.ClientUnblockEnabled && v.config.BlockingCommandsEnabled
+			return v.config.ClientExtensionsEnabled && v.config.ClientUnblockEnabled && (v.config.BlockingCommandsEnabled || v.config.writeBarriers())
 		case "KILL":
 			return v.config.ClientExtensionsEnabled && v.config.ClientKillEnabled
 		default:

@@ -157,7 +157,11 @@ func (d *Router) stablePrimary(id int) (string, uint64, bool) {
 
 // 只在收发命令期间持有在途计数。fillSlot 在等待计数前先关闭该槽的独享连接。
 func (l *dedicatedConn) pin(d *Router, r *Request, v uint64) *slotStripe {
-	st, stripe, ok := d.slots[l.slot].tryAcquireRoutingSnapshot(r)
+	return l.pinAt(d, r, v, l.slot)
+}
+
+func (l *dedicatedConn) pinAt(d *Router, r *Request, v uint64, id int) *slotStripe {
+	st, stripe, ok := d.slots[id].tryAcquireRoutingSnapshot(r)
 	if !ok {
 		return nil
 	}
@@ -166,13 +170,13 @@ func (l *dedicatedConn) pin(d *Router, r *Request, v uint64) *slotStripe {
 		return nil
 	}
 	if r.latency != nil {
-		r.latency.slot = l.slot
+		r.latency.slot = id
 	}
 	return stripe
 }
 
 // 等待期间本会话不解码后续帧。只观察 TCP 断连信号，既不消费 pipeline 字节，也不触碰 TLS 明文。
-func (s *Session) watchClient(l *dedicatedConn) {
+func (s *Session) watchClient(l *dedicatedConn, done <-chan struct{}) {
 	if s.Conn == nil {
 		return
 	}
@@ -193,6 +197,8 @@ func (s *Session) watchClient(l *dedicatedConn) {
 	defer tick.Stop()
 	for {
 		select {
+		case <-done:
+			return
 		case <-l.ctx.Done():
 			return
 		case <-tick.C:
@@ -239,12 +245,20 @@ func (s *Session) blockOnPrimary(d *Router, r *Request, p waitingPlan) *redis.Re
 	if !ok {
 		return topologyRetry()
 	}
-	l, e := d.openDedicated(r, addr, id, v, dedicatedBlocking, deadline)
+	var l *dedicatedConn
+	var e *redis.Resp
+	if r.writes != nil && !r.IsReadOnly() {
+		l, e = r.writes.connection(r, addr, id, v, deadline)
+	} else {
+		l, e = d.openDedicated(r, addr, id, v, dedicatedBlocking, deadline)
+	}
 	if e != nil {
 		return e
 	}
-	defer l.close()
-	stripe := l.pin(d, r, v)
+	if l.purpose != dedicatedWriter {
+		defer l.close()
+	}
+	stripe := l.pinAt(d, r, v, id)
 	if stripe == nil {
 		return topologyRetry()
 	}
@@ -254,13 +268,16 @@ func (s *Session) blockOnPrimary(d *Router, r *Request, p waitingPlan) *redis.Re
 		until = time.Now().Add(p.timeout + dedicatedIOTimeout)
 	}
 	// 写命令本身仍受建连时的写截止时间约束。只有等回复可以使用无限超时。
-	if s.stopping() || l.wire.conn.SetReadDeadline(until) != nil {
+	if s.stopping() || l.wire.conn.SetWriteDeadline(deadline) != nil || l.wire.conn.SetReadDeadline(until) != nil {
 		return topologyRetry()
 	}
-	l.setWaiting(true)
+	if l.purpose == dedicatedWriter {
+		r.writes.dirty[addr] = true
+	}
+	finish := s.startWaiting(l)
+	defer finish()
 	s.blocked.Store(true)
 	defer s.blocked.Store(false)
-	go s.watchClient(l)
 	budget := dedicatedReplyBudget
 	reply, err := l.call(r.Multi, &budget)
 	if !r.IsReadOnly() && d.hotKeyCacheEnabled() {

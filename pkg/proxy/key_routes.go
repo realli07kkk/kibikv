@@ -80,9 +80,13 @@ func registerKeyRoutes(table map[string]OpInfo) {
 	table["FUNCTION"] = OpInfo{"FUNCTION", FlagNotAllow | FlagMasterOnly}
 	rawExcludedOps["FUNCTION"] = struct{}{}
 	reactorSlowOps["FUNCTION"] = struct{}{}
-	// 共享后端连接不承载复制屏障。
+	// 仅允许在同一会话持有的写连接上等待，不能进入共享池。
+	for _, n := range []string{"WAIT", "WAITAOF"} {
+		table[n] = OpInfo{n, FlagNotAllow | FlagMasterOnly}
+		rawExcludedOps[n] = struct{}{}
+		reactorSlowOps[n] = struct{}{}
+	}
 	for _, n := range []string{
-		"WAITAOF",
 		"CLUSTERSCAN", "REPLICAOF", "FAILOVER", "SWAPDB", "MODULE", "SENTINEL",
 		"COMMANDLOG", "HOTKEYS", "SLOTSMGRTONE-ASYNC-DUMP", "SLOTSMGRTTAGONE-ASYNC-DUMP",
 		"SLOTSRESTORE-ASYNC-AUTH2", "SLOTSRESTORE-ASYNC-SELECT",

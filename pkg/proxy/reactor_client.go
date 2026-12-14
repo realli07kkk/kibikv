@@ -210,7 +210,7 @@ func (rt *reactor) execute(c *reactorClient, r *Request, idx int, opstr string, 
 // keeps the byte-exact legacy execution path on the slow-path pool.
 func (rt *reactor) nativeEligible(r *Request, hkey []byte) bool {
 	opstr := r.OpStr
-	if len(hkey) == 0 {
+	if len(hkey) == 0 || rt.config.writeBarriers() && !r.IsReadOnly() {
 		return false
 	}
 	if _, ok := reactorSlowOps[opstr]; ok {
@@ -560,7 +560,7 @@ func (rt *reactor) submitSlow(job *slowJob) {
 	// RESP3 订阅期间也能执行普通阻塞命令。与未订阅会话共用独立等待配额，
 	// 防止无限等待占满普通慢路径。RESP2 订阅态和事务仍由各自的状态检查拒绝。
 	canBlock := c.session.tx == nil && (c.session.subscriptions == nil || c.session.resp3.Load())
-	if canBlock && rt.config.BlockingCommandsEnabled && mayWait(opstr, r.Multi) {
+	if canBlock && (rt.config.BlockingCommandsEnabled && mayWait(opstr, r.Multi) || (opstr == "WAIT" || opstr == "WAITAOF") && rt.router.optionalCommand(opstr)) {
 		c.waiting = rt.engine.slow.submitWaiting(job, rt.config.DedicatedMaxConnections)
 		if !c.waiting {
 			c.slowInFlight = false

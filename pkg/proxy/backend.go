@@ -312,6 +312,11 @@ func (bc *BackendConn) IsConnected() bool {
 }
 
 func (bc *BackendConn) PushBack(r *Request) {
+	if r.writes != nil && !r.IsReadOnly() {
+		// 已经经过原有键布局、ACL、主库和多键分组选择，保留原请求的槽屏障。
+		r.writes.forward(bc, r)
+		return
+	}
 	if r.resp3 && !bc.resp3 {
 		if child := bc.protocol3(); child != nil {
 			child.PushBack(r)

@@ -95,6 +95,10 @@ func (s *Session) hello(r *Request, d *Router) *redis.Resp {
 	if acl != d.aclAuthEnabled() || acl && !d.aclIdentityCurrent(r.ACLIdentity) {
 		return redis.NewErrorf("NOAUTH Authentication required")
 	}
+	if s.writes != nil && (user != nil || r.resp3 != (version == 3)) {
+		s.writes.close()
+		s.writes = nil
+	}
 	s.setACLIdentity(r.ACLIdentity)
 	s.setDatabase(r.Database)
 	s.setAuthorized(true)

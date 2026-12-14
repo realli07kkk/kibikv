@@ -59,7 +59,7 @@ session_auth = ""
 
 # 客户端名称与 ID 兼容。协议和管理端连接终止分别授权。
 client_extensions_enabled = false
-# RESET 清理当前会话。解除阻塞还需 CLIENT 扩展和阻塞命令开关。
+# RESET 清理当前会话。解除阻塞还需 CLIENT 扩展和阻塞或等待开关。
 session_reset_enabled = false
 client_unblock_enabled = false
 client_kill_enabled = false
@@ -84,6 +84,9 @@ pubsub_enabled = false
 
 # 仅允许同一迁移单元的 List、ZSet 和 Stream 阻塞命令，独占一条主库连接。
 blocking_commands_enabled = false
+# 任一确认开关开启后，写入会话按主库保留独享连接，受下方配额及空闲时间约束。
+wait_enabled = false
+waitaof_enabled = false
 
 # 独享后端连接配额。只在显式启用的功能实际使用时建连。
 dedicated_max_connections = 256
@@ -462,6 +465,8 @@ type Config struct {
 	CrossSlotConcurrency  int               `toml:"cross_slot_concurrency" json:"cross_slot_concurrency"`
 
 	BlockingCommandsEnabled bool `toml:"blocking_commands_enabled" json:"blocking_commands_enabled"`
+	WaitEnabled             bool `toml:"wait_enabled" json:"wait_enabled"`
+	WaitAOFEnabled          bool `toml:"waitaof_enabled" json:"waitaof_enabled"`
 
 	PubSubEnabled bool `toml:"pubsub_enabled" json:"pubsub_enabled"`
 
@@ -680,8 +685,8 @@ func (c *Config) adminTLSFiles() tlsconfig.Files {
 }
 
 func (c *Config) Validate() error {
-	if c.ClientUnblockEnabled && (!c.ClientExtensionsEnabled || !c.BlockingCommandsEnabled) {
-		return errors.New("client_unblock_enabled requires client extensions and blocking commands")
+	if c.ClientUnblockEnabled && (!c.ClientExtensionsEnabled || !c.BlockingCommandsEnabled && !c.writeBarriers()) {
+		return errors.New("client_unblock_enabled requires client extensions and blocking or wait commands")
 	}
 	if err := c.mirrorTLS().Validate(); err != nil {
 		return err

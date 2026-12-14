@@ -55,7 +55,7 @@ KibiKV Proxy returns a Redis error for rejected commands. With the default
 |                  | SLOWLOG          |
 |                  | SYNC             |
 |                  | TIME (unless proxy_time_enabled) |
-|                  | WAIT             |
+|                  | WAIT and WAITAOF (unless the corresponding [write barrier](proxy_stateful_zh.md#复制和落盘确认) is enabled) |
 |                  |                  |
 |   Redis Cluster  | ASKING           |
 |                  | READONLY (unless cluster_discovery_enabled) |
@@ -124,7 +124,7 @@ attached to the current proxy instance. `client_extensions_enabled` adds ID,
 SETNAME, GETNAME and SETINFO. KILL requires both this and `client_kill_enabled`
 and accepts an exact ID or address. An additional `client_kill_filter_enabled`
 permits combined LIST filters for KILL, always excluding the calling connection.
-UNBLOCK requires client extensions, blocking commands and `client_unblock_enabled`.
+UNBLOCK requires client extensions, `client_unblock_enabled` and either blocking commands or a write barrier.
 It only targets a blocked dedicated connection on this Proxy.
 Other subcommands remain disallowed.
 
@@ -163,7 +163,7 @@ and `PHPATHSCAN` stay on the primary like `HSCAN` / `SSCAN` / `ZSCAN`; the other
 read commands may go to a replica. Path Hash payloads use the Valkey syntax
 `PHSET key path FIELDS n field value ...`.
 
-Proxy also rejects `WAITAOF`, `REPLICAOF`, `FAILOVER`, `SWAPDB`,
+Proxy also rejects `REPLICAOF`, `FAILOVER`, `SWAPDB`,
 `MODULE`, other `SENTINEL` operations, `COMMANDLOG`, `HOTKEYS` and internal async
 migration DUMP, AUTH2 and SELECT operations. Shared backend connections cannot
 safely block or carry per-client replication barriers. `MSETEX` requires `same_tag_writes_enabled`.

@@ -28,6 +28,6 @@ description: 按来源、账号和积压找出异常连接，排查独享连接�
 
 两个开关均在 Proxy 配置中设置，默认关闭，修改后重启。先在单个离线或灰度节点检查。
 
-- 要解除独享 List、ZSet 或 Stream 等待，同时开启 `client_extensions_enabled`、`blocking_commands_enabled` 和 `client_unblock_enabled`。服务账号须可执行 INFO SERVER 和 CLIENT ID，控制账号须有 CLIENT UNBLOCK 权限。给控制操作预留一个独享连接。未使用统一 ACL 时，所有可调用的客户端都可能影响其他会话，先限制入口。
+- 要解除独享 List、ZSet 或 Stream 等待，同时开启 `client_extensions_enabled`、`blocking_commands_enabled` 和 `client_unblock_enabled`。服务账号须可执行 INFO SERVER 和 CLIENT ID，控制账号须有 CLIENT UNBLOCK 权限。[复制和落盘等待](../../operations/proxy-tuning/#确认复制和落盘)也可解除，此时可用对应的等待开关代替阻塞开关。给控制操作预留一个独享连接。未使用统一 ACL 时，所有可调用的客户端都可能影响其他会话，先限制入口。
 - 在同一台 Proxy 用 CLIENT ID 或「客户端会话」核对目标 ID。从第二个连接发 `CLIENT UNBLOCK 123 TIMEOUT`，返回 1 表示原等待按超时结束。改用 ERROR，原调用会收到 `UNBLOCKED`。返回 0 时确认是否已结束或连错代理。权限不足、配额满或状态不明时不要自动重试数据操作。
 - 连接池归还前可按需启用 `session_reset_enabled`，发送 `RESET`，等到 `+RESET` 后再复用。未提交的事务和订阅会撤销，数据库恢复 0，协议回到 RESP2，名称和登录身份清空。原 ID、驱动名称和版本保留。按应用要求重新认证、选择 DB 和协商协议。

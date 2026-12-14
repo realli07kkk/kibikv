@@ -12,6 +12,7 @@ import (
 type transaction struct {
 	multi, started, failed bool
 	version                uint64
+	slot                   int
 	policy                 *commandPolicy
 	user                   *SessionACLIdentity
 	db                     int32
@@ -250,7 +251,14 @@ func (t *transaction) bind(d *Router, r *Request, k requestKeys, deadline time.T
 	if !ok || v != t.version {
 		return topologyRetry()
 	}
-	l, e := d.openDedicated(r, addr, id, v, dedicatedTransaction, deadline)
+	t.slot = id
+	var l *dedicatedConn
+	var e *redis.Resp
+	if r.writes != nil {
+		l, e = r.writes.connection(r, addr, id, v, deadline)
+	} else {
+		l, e = d.openDedicated(r, addr, id, v, dedicatedTransaction, deadline)
+	}
 	if e != nil {
 		return e
 	}
@@ -269,7 +277,7 @@ func (t *transaction) run(d *Router, r *Request, k requestKeys) *redis.Resp {
 		return e
 	}
 	l := t.lease
-	stripe := l.pin(d, r, t.version)
+	stripe := l.pinAt(d, r, t.version, t.slot)
 	if stripe == nil {
 		t.fail()
 		return topologyRetry()
@@ -304,7 +312,14 @@ func (t *transaction) run(d *Router, r *Request, k requestKeys) *redis.Resp {
 		}
 		t.pending = nil
 	}
+	if l.purpose == dedicatedWriter && (r.OpStr == "EXEC" && len(t.changed) > 0 || !t.multi && !r.IsReadOnly() && !transactionControl(r.OpStr)) {
+		r.writes.dirty[l.address] = true
+	}
 	v, e := l.call(r.Multi, &budget)
+	if l.purpose == dedicatedWriter && e == nil && !v.IsError() && (r.OpStr == "EXEC" || r.OpStr == "DISCARD" || r.OpStr == "UNWATCH" && !t.multi) {
+		// 已正常离开事务，保留同一连接及其复制偏移。其他结束路径仍会销毁事务连接。
+		t.lease = nil
+	}
 	if r.OpStr == "EXEC" {
 		// EXEC 可在部分子命令报错时完成其余写。结果未知时也必须清本地缓存。
 		uncertain := e != nil || !v.IsError() && v.Type != redis.TypeNull && (!v.IsArray() || v.Array != nil && len(v.Array) != t.queued)
@@ -314,6 +329,7 @@ func (t *transaction) run(d *Router, r *Request, k requestKeys) *redis.Resp {
 			t.invalidate(d, r, v)
 		}
 		if uncertain {
+			l.stop("failed")
 			t.fail()
 			return redis.NewErrorf("ERR EXEC interrupted, outcome unknown")
 		}

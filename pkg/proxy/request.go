@@ -27,6 +27,7 @@ type Request struct {
 	// slot stripe whose in-flight counter accounts for this request while it
 	// holds a routing snapshot.
 	SessionID int64
+	writes    *sessionWrites
 
 	// SlotStripe is the stripe this request is accounted on while it uses a
 	// slot routing snapshot. Routing arms it right before the request is
@@ -238,6 +239,7 @@ func (r *Request) MakeSubRequest(n int) []Request {
 		x.UnixNano = r.UnixNano
 		x.resp3 = r.resp3
 		x.SessionID = r.SessionID
+		x.writes = r.writes
 		x.latency = r.latency.child()
 		// Keep each subrequest idempotent while spreading children over
 		// backend connections, as the old per-address seeds did.

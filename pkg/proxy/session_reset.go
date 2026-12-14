@@ -39,6 +39,7 @@ func (s *Session) resetConnection(r *Request, d *Router) error {
 		s.feed.discardPending()
 	}
 	s.endTransaction()
+	s.writes = nil
 	s.releaseDedicated()
 	s.clearACLAuthorization()
 	s.setDatabase(0)
@@ -59,7 +60,7 @@ const dedicatedUnblock = "unblock"
 // 切换到实际业务用户且验证成功后才能发送业务命令，不要求被阻塞的账号具有 INFO 权限。
 func (l *dedicatedConn) setupIdentity(d *Router, r *Request, auth RedisAuthIdentity) bool {
 	w := l.wire
-	if !d.config.ClientUnblockEnabled || l.purpose != dedicatedBlocking && l.purpose != dedicatedUnblock {
+	if !d.config.ClientUnblockEnabled || l.purpose != dedicatedBlocking && l.purpose != dedicatedWriter && l.purpose != dedicatedUnblock {
 		return w.initialize(l.db, auth) == nil
 	}
 	if w.initialize(0, d.config.BackendAuthIdentity()) != nil {
@@ -79,7 +80,7 @@ func (l *dedicatedConn) setupIdentity(d *Router, r *Request, auth RedisAuthIdent
 	if len(l.runID) != 40 {
 		return false
 	}
-	if l.purpose == dedicatedBlocking {
+	if l.purpose == dedicatedBlocking || l.purpose == dedicatedWriter {
 		v, e := w.call(queryArgs("CLIENT", "ID"), &budget)
 		if e != nil || !v.IsInt() {
 			return false
@@ -97,16 +98,38 @@ func (l *dedicatedConn) setupIdentity(d *Router, r *Request, auth RedisAuthIdent
 	return w.initialize(l.db, auth) == nil
 }
 
+type interruptibleWait struct{ link *dedicatedConn }
+
+// 阻塞请求有单独的生命周期。复用连接时每次都登记新的等待，停止对应的断连监测。
+func (s *Session) startWaiting(l *dedicatedConn) func() {
+	l.setWaiting(true)
+	done := make(chan struct{})
+	l.pool.mu.Lock()
+	l.interrupt = &interruptibleWait{link: l}
+	l.pool.mu.Unlock()
+	go s.watchClient(l, done)
+	return func() {
+		close(done)
+		l.interruptMu.Lock()
+		l.pool.mu.Lock()
+		l.interrupt = nil
+		l.pool.mu.Unlock()
+		l.interruptMu.Unlock()
+		l.setWaiting(false)
+	}
+}
+
 // entries 只属于当前 Router，用户传入的 ID 永远不直接发送到 Valkey。
-func (p *dedicatedPool) blockedSession(id int64) *dedicatedConn {
+func (p *dedicatedPool) blockedSessions(id int64) []*interruptibleWait {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	var active []*interruptibleWait
 	for l := range p.entries {
-		if l.session == id && l.waiting && l.purpose == dedicatedBlocking && l.backendID > 0 {
-			return l
+		if l.session == id && l.interrupt != nil && l.backendID > 0 {
+			active = append(active, l.interrupt)
 		}
 	}
-	return nil
+	return active
 }
 
 func (d *Router) unblockClient(r *Request) *redis.Resp {
@@ -131,10 +154,22 @@ func (d *Router) unblockClient(r *Request) *redis.Resp {
 	if id <= 0 || id == r.SessionID {
 		return intReply(0)
 	}
-	target := d.dedicated.blockedSession(id)
-	if target == nil {
-		return intReply(0)
+	var unblocked bool
+	for _, wait := range d.dedicated.blockedSessions(id) {
+		v := d.unblockWait(r, wait, reason)
+		if v.IsError() {
+			return v
+		}
+		unblocked = unblocked || string(v.Value) == "1"
 	}
+	if unblocked {
+		return intReply(1)
+	}
+	return intReply(0)
+}
+
+func (d *Router) unblockWait(r *Request, wait *interruptibleWait, reason string) *redis.Resp {
+	target := wait.link
 	addr, version, ok := d.stablePrimary(target.slot)
 	if !ok || addr != target.address {
 		return topologyRetry()
@@ -152,7 +187,13 @@ func (d *Router) unblockClient(r *Request) *redis.Resp {
 		return topologyRetry()
 	}
 	defer stripe.inflight.Add(-1)
-	if d.dedicated.blockedSession(id) != target || target.ctx.Err() != nil {
+	// 复用写连接时，上一轮迟到的控制命令绝不能落到下一轮等待。
+	target.interruptMu.Lock()
+	defer target.interruptMu.Unlock()
+	target.pool.mu.Lock()
+	current := target.interrupt == wait
+	target.pool.mu.Unlock()
+	if !current || target.ctx.Err() != nil {
 		return intReply(0)
 	}
 	budget := 16 << 10

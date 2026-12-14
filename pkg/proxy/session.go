@@ -37,6 +37,7 @@ const sessionWriteBatchSize = 128
 // a plain field would need a mutex again, and a plain read of one of these
 // fields would race with loopReader.
 type Session struct {
+	writes          *sessionWrites
 	lastWriteMS     atomic.Int64
 	params          *runtimeParameters
 	peerIP          netip.Addr
@@ -854,6 +855,7 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 			return nil
 		}
 		s.releaseDedicated()
+		s.writes = nil
 		return s.handleAuth(r, d)
 	}
 
@@ -881,6 +883,28 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 		s.rejectTransaction(opstr)
 		return nil
 	}
+	if d.config.writeBarriers() {
+		if opstr == "WAIT" || opstr == "WAITAOF" {
+			if s.tx != nil {
+				s.rejectTransaction(opstr)
+				r.Resp = redis.NewErrorf("ERR replication barrier not available during WATCH or MULTI")
+				return nil
+			}
+			r.Resp = s.waitForWrites(d, r)
+			return nil
+		}
+		if !r.IsReadOnly() || s.tx != nil || transactionControl(opstr) {
+			if s.writes == nil {
+				s.writes = &sessionWrites{router: d}
+			}
+			r.writes = s.writes
+			r.writes.rejected = false
+			if s.tx == nil && !transactionControl(opstr) && !s.waitForPrevious(time.Now().Add(dedicatedIOTimeout)) {
+				r.Resp = redis.NewErrorf("TRYAGAIN earlier commands still pending")
+				return nil
+			}
+		}
+	}
 	if s.tx != nil || transactionControl(opstr) {
 		d.beginCacheWrite(r)
 		d.startTraffic(r)
@@ -895,7 +919,7 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 	d.beginCacheWrite(r)
 	d.startTraffic(r)
 	err := s.handleRequestRoute(r, d)
-	if err == nil && r.mirrorRouted {
+	if err == nil && r.mirrorRouted && (r.writes == nil || !r.writes.rejected) {
 		// The command passed every local check and was really handed to a
 		// backend. Locally answered commands (SELECT, SLOTSMAPPING, hot key
 		// cache hits, arity errors, ...) never set mirrorRouted and therefore
@@ -1089,7 +1113,7 @@ func (s *Session) rawFrameInfo(d *Router, frame redis.ScannedFrame) (string, OpF
 		return "", 0, false
 	}
 	opstr, flag, ok := lookupOpInfo(frame.Op)
-	if !ok || flag.IsNotAllowed() {
+	if !ok || flag.IsNotAllowed() || d.config.writeBarriers() && !flag.IsReadOnly() {
 		return "", 0, false
 	}
 	if _, excluded := rawExcludedOps[opstr]; excluded || isStreamCommand(opstr) {
@@ -1843,6 +1867,7 @@ func (s *Session) getDatabase() int32 {
 
 func (s *Session) setDatabase(database int32) {
 	if s.database.Swap(database) != database {
+		s.writes = nil
 		s.releaseDedicated()
 	}
 }

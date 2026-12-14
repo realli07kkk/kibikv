@@ -41,12 +41,14 @@ type dedicatedConn struct {
 	opened                 time.Time
 	idle                   time.Duration
 	// 连接只由预约者使用。池锁保护其发布、撤销、计时和诊断快照。
-	wire      *queryWire
-	last      time.Time
-	timer     *time.Timer
-	waiting   bool
-	backendID int64
-	runID     string
+	wire        *queryWire
+	last        time.Time
+	timer       *time.Timer
+	waiting     bool
+	backendID   int64
+	interruptMu sync.Mutex
+	interrupt   *interruptibleWait
+	runID       string
 }
 
 type DedicatedStats struct {
@@ -170,7 +172,7 @@ func (d *Router) openDedicated(r *Request, addr string, slot int, version uint64
 		l.stop("failed")
 		return nil, redis.NewErrorf("ERR dedicated connection initialization failed")
 	}
-	if r.resp3 && (purpose == dedicatedTransaction || purpose == dedicatedBlocking || purpose == dedicatedFunctions) {
+	if r.resp3 && (purpose == dedicatedTransaction || purpose == dedicatedBlocking || purpose == dedicatedWriter || purpose == dedicatedFunctions) {
 		if err := negotiateRESP3(w.enc, w.dec); err != nil {
 			l.stop("failed")
 			return nil, redis.NewErrorf("ERR dedicated RESP3 negotiation failed")
@@ -311,7 +313,7 @@ func (p *dedicatedPool) shutdown()      { p.revoke(nil, true) }
 func (p *dedicatedPool) invalidateACL() { p.revoke(nil, false) }
 func (p *dedicatedPool) invalidateSlot(slot int) {
 	p.revoke(func(l *dedicatedConn) bool {
-		return l.slot == dedicatedAllSlots || l.slot == slot && l.purpose != dedicatedTransaction
+		return l.purpose == dedicatedWriter || l.slot == dedicatedAllSlots || l.slot == slot && l.purpose != dedicatedTransaction
 	}, false)
 }
 func (s *Session) releaseDedicated() {

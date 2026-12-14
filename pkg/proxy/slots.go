@@ -205,6 +205,10 @@ func (s *Slot) forward(r *Request, hkey []byte) error {
 	if st == nil {
 		return errSlotLocked
 	}
+	if st.migrateBC != nil && r.writes != nil && !r.IsReadOnly() {
+		stripe.inflight.Add(-1)
+		return errSlotLocked
+	}
 	// Arm the stripe so the backend response path releases it exactly once.
 	r.SlotStripe = stripe
 	queued, err := st.method.forward(s, st, r, hkey)

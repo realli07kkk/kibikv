@@ -24,6 +24,8 @@ printf 'GET\nSINTER\nKEYS\n' | python3 scripts/validation/proxy/check_commands.p
 
 ## 在线查证
 
+应用需要确认写入复制或落盘时，先看 [WAIT、WAITAOF 的会话和配额要求](../../operations/proxy-tuning/#确认复制和落盘)。
+
 连接池如需归还前清理连接或解除等待，先确认 [RESET 和 CLIENT UNBLOCK](../../monitoring/sessions/#解除等待或重置会话) 已分别开启。
 
 先用 `COMMAND INFO GET CLIENT|LIST CONFIG|SET` 核对可见范围。第三项应为空。用 `COMMAND LIST FILTERBY PATTERN 'client|*'` 观察当前代理开关。命令发现不代替权限和同标签检查。`PING hello` 可回显消息，`INFO server memory` 查一台后端。形如主机加端口的首参保留按地址探测语义。

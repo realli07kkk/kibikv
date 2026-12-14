@@ -1,6 +1,6 @@
 # Proxy 独享连接和有状态命令
 
-普通命令沿用共享后端连接池。需要独立响应流、固定身份或专用截止时间的操作通过 [dedicatedPool](../pkg/proxy/dedicated.go) 预约连接。每条连接只有一个业务会话使用，归还时关闭套接字，不放回共享池。仅设置配额不会自动开启任何命令。
+默认普通命令沿用共享后端连接池。需要独立响应流、固定身份或专用截止时间的操作通过 [dedicatedPool](../pkg/proxy/dedicated.go) 预约连接。每条连接只有一个业务会话使用，归还时关闭套接字，不放回共享池。仅设置配额不会自动开启任何命令。
 
 ## 连接上限
 
@@ -110,5 +110,13 @@ HELLO 2
 两个特性分别启用，默认关闭。[会话处理](../pkg/proxy/session_reset.go)配合[独享连接池](../pkg/proxy/dedicated.go)实现。命令发现按开关过滤，命令策略支持 RESET、CLIENT|UNBLOCK。
 
 - `session_reset_enabled=true` 允许无参 RESET。遵循内核 NO_AUTH 语义，已有 ACL 身份时进行权限校验。先等同会话前序请求完成，关闭事务和订阅、撤销专属连接、清除账号、DB、名称、最近写入时间与 RESP3 状态。保留连接 ID、客户端库名和版本、限流与连接保护记录。响应 `+RESET`。已发送的操作仍可能生效；同一连接处于阻塞中时先从其他会话解除等待。
-- `client_unblock_enabled=true` 还需启用 `client_extensions_enabled` 和 `blocking_commands_enabled`。后端服务账号要有 INFO SERVER 和 CLIENT ID 权限，使用原独享连接记录 run_id 与后端 ID，再以实际业务账号执行命令。启用前核对权限，否则阻塞命令初始化失败。
+- `client_unblock_enabled=true` 还需启用 `client_extensions_enabled` 以及 `blocking_commands_enabled`、`wait_enabled`、`waitaof_enabled` 中的至少一项。后端服务账号要有 INFO SERVER 和 CLIENT ID 权限，使用原独享连接记录 run_id 与后端 ID，再以实际业务账号执行命令。启用前核对权限，否则阻塞或保留写连接初始化失败。
 - `CLIENT UNBLOCK id [TIMEOUT|ERROR]` 仅在当前 Proxy 的活动独享等待中查找会话 ID。命中后按目标槽和代际复核，另用一条独享控制连接以调用者身份发送，仍受配额限制。无效或已结束的等待返回 0。成功返回 1，原调用得到对应命令的超时回复或 `UNBLOCKED`。不接受用户直接指定内核 client id 或地址，不跨 Proxy，断线后不重放。
+
+## 复制和落盘确认
+
+`wait_enabled` 与 `waitaof_enabled` 独立配置，默认关闭。任一启用时，[写入与等待](../pkg/proxy/session_wait.go)按会话和主库复用同一条独享连接，作用于所有可能写入的业务会话。保留内核按连接维护的 `woff`，禁止使用共享连接、按地址新建的连接或 INFO 中其他连接产生的复制偏移代替。普通读仍按原策略转发。写入禁用原始帧和 Reactor 快路径，先排空前序请求，沿用主库路由与多键分组，写入在有序读循环中完成。每次独享写和前序排空各有 5 秒预算。单帧解码上限 64 MiB。
+
+- `WAIT numreplicas timeout-ms` 返回各已写主库确认数的最小值。`WAITAOF numlocal numreplicas timeout-ms` 对本地和副本落盘数分别取最小值。`numlocal` 只能为 0 或 1，副本数 0 到 2147483647，超时为 0 到 2147483647000 的十进制整数毫秒，0 表示无限等待。等待阶段并行，非零超时另留 5 秒网络余量。任一组异常都不返回聚合成功。内核拒绝或结果不确定时，可能需重建会话。没有跨组原子性或固定副本集合保证。
+- 作用域包括同会话上已下发的单键、多键、分组写、可写脚本及函数、独享阻塞写、已执行的事务。事务使用相同的写连接，排队前与 EXEC 后才可发等待命令。迁移中的写入不回退到共享池。ACL、DB、认证、协议、拓扑、专属连接生命周期按照当前会话复核。没有保留的写入时返回 TRYAGAIN，连接失效不自动重建等待依据。先核对实际结果再 RESET 或重连，禁止据此自动重放。
+- 若同时配置 CLIENT UNBLOCK，每次等待有独立登记，复用的写连接在一次解除操作结束前不能进入下次阻塞。多组等待按当前活动连接分别解除，不对外暴露真实后端客户端 ID。中断、超时或不足额 ACK 均不表示写入已回滚。
