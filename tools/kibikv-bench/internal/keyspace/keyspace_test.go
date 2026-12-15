@@ -129,3 +129,29 @@ func TestZipfSelectorSkew(t *testing.T) {
 		t.Fatalf("expected zipf hot-100 hits >= %d, got %d", total/4, hotHits)
 	}
 }
+
+func TestBatchesSpreadAcrossInterleavedGroups(t *testing.T) {
+	var owners [MaxSlotNum]int
+	for i := range owners {
+		owners[i] = 7 + i%2
+	}
+	sm := NewShardMapFromSlots([]ShardInfo{{ID: 7}, {ID: 8}}, owners)
+	table := BuildCrossSlotTable("cb:", 8192)
+	for _, size := range []int{2, 4, 32, 100} {
+		if err := table.Arrange(sm, size); err != nil {
+			t.Fatal(err)
+		}
+		ids := make([]uint64, size)
+		for off := 0; off < MaxSlotNum; off += 37 {
+			unique := table.FillBatch(ids, off, 1)
+			groups := map[int]bool{}
+			for _, id := range ids {
+				groups[sm.SlotToShard[Slot([]byte(KeyString("cb:", id)))]] = true
+			}
+			if unique != size || len(groups) != 2 {
+				t.Errorf("size=%d slots=%d groups=%d", size, unique, len(groups))
+				break
+			}
+		}
+	}
+}

@@ -130,4 +130,4 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 - [../third_party/rdb/README.md](../third_party/rdb/README.md) 说明 RDB 解析器对 Valkey v81 与 Redis v13 文件的支持。
 - [../cmd/fe/assets/README.md](../cmd/fe/assets/README.md) KibiKV Console 前端结构、部署、内置 Mock、监控、图表依赖和截图生成。
 - [../scripts/validation/README.md](../scripts/validation/README.md)：真机验证脚本总索引（环境搭建 / 采集 / 清理、各能力场景脚本、Playwright 浏览器用例、证据约定）
-- [../tools/kibikv-bench/README.md](../tools/kibikv-bench/README.md)：独立 Go 性能压测组件（`kibikv-bench`）：零依赖跨平台编译、1024-slot 覆盖自证、噪声与持久化干扰检测、11 个测量项与 ABAB 交替对比
+- [../tools/kibikv-bench/README.md](../tools/kibikv-bench/README.md)：独立 Go 性能压测组件（`kibikv-bench`）：拓扑预检、按实际槽归属直连、多 Proxy 读路由与缓存计数、独立认证和 TLS、11 个测量项与 ABAB 交替对比

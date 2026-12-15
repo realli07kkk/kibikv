@@ -3,6 +3,7 @@ package resp
 import (
 	"bufio"
 	"bytes"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -54,13 +55,39 @@ func KindOf(err error) ErrorKind {
 	return ErrKindIO
 }
 
+// ServerClass 只输出已知类别，避免记录服务端原文中的键、账号或任意高基数字符串。
+func ServerClass(err error) string {
+	var op *OpError
+	if !errors.As(err, &op) || op.Kind != ErrKindServer {
+		return ""
+	}
+	msg := op.Err.Error()
+	switch msg {
+	case "ERR proxy qps limit exceeded":
+		return "qps_limit"
+	case "ERR proxy rate limit exceeded":
+		return "rate_limit"
+	case "NOPERM command denied by proxy policy":
+		return "command_control"
+	case "AUTH failed":
+		return "auth"
+	}
+	code, _, _ := strings.Cut(msg, " ")
+	switch code {
+	case "NOAUTH", "WRONGPASS", "NOPERM", "TRYAGAIN", "READONLY", "LOADING", "MASTERDOWN", "CLUSTERDOWN", "OOM", "CROSSSLOT", "WRONGTYPE", "BUSY":
+		return code
+	}
+	return "other"
+}
+
 // Options configures a RESP2 TCP connection.
 type Options struct {
 	DialTimeout  time.Duration
 	ReadTimeout  time.Duration
 	WriteTimeout time.Duration
 	Username     string
-	Password     string
+	Password     string      `json:"-"`
+	TLS          *tls.Config `json:"-"`
 	DB           int
 	ReadBufSize  int
 	WriteBufSize int
@@ -119,7 +146,14 @@ type Client struct {
 // Dial connects to addr and performs optional AUTH / SELECT handshakes.
 func Dial(addr string, opts Options) (*Client, error) {
 	opts = opts.withDefaults()
-	conn, err := net.DialTimeout("tcp", addr, opts.DialTimeout)
+	dialer := &net.Dialer{Timeout: opts.DialTimeout}
+	var conn net.Conn
+	var err error
+	if opts.TLS != nil {
+		conn, err = tls.DialWithDialer(dialer, "tcp", addr, opts.TLS)
+	} else {
+		conn, err = dialer.Dial("tcp", addr)
+	}
 	if err != nil {
 		return nil, &OpError{Kind: ErrKindConnect, Err: err}
 	}
@@ -141,13 +175,13 @@ func Dial(addr string, opts Options) (*Client, error) {
 		} else {
 			authArgs = []string{"AUTH", opts.Password}
 		}
-		if _, err := c.Do(authArgs...); err != nil {
+		if err := c.expectOK(authArgs...); err != nil {
 			_ = c.Close()
 			return nil, err
 		}
 	}
 	if opts.DB > 0 {
-		if _, err := c.Do("SELECT", strconv.Itoa(opts.DB)); err != nil {
+		if err := c.expectOK("SELECT", strconv.Itoa(opts.DB)); err != nil {
 			_ = c.Close()
 			return nil, err
 		}
@@ -352,42 +386,53 @@ func (c *Client) ReadExpectBulk(allowNil bool) (int, error) {
 
 // ReadExpectArrayBulk reads a RESP2 array of expectedLen bulk strings (for MGET).
 func (c *Client) ReadExpectArrayBulk(expectedLen int, allowNil bool) error {
+	_, err := c.ReadArrayBulk(expectedLen, allowNil)
+	return err
+}
+
+// ReadArrayBulk 按键计数空值，区分整批成功和部分键未命中。
+func (c *Client) ReadArrayBulk(expectedLen int, allowNil bool) (uint64, error) {
+	var misses uint64
 	line, err := c.readLine()
 	if err != nil {
-		return err
+		return misses, err
 	}
 	if len(line) == 0 {
-		return &OpError{Kind: ErrKindProtocol, Err: errors.New("empty RESP line")}
+		return misses, &OpError{Kind: ErrKindProtocol, Err: errors.New("empty RESP line")}
 	}
 	switch line[0] {
 	case '*':
 		n, err := parseIntBytes(line[1:])
 		if err != nil {
-			return &OpError{Kind: ErrKindProtocol, Err: fmt.Errorf("invalid array length %q", string(line[1:]))}
+			return misses, &OpError{Kind: ErrKindProtocol, Err: fmt.Errorf("invalid array length %q", string(line[1:]))}
 		}
 		if n < 0 {
-			return &OpError{Kind: ErrKindUnexpected, Err: errors.New("unexpected nil array reply")}
+			return misses, &OpError{Kind: ErrKindUnexpected, Err: errors.New("unexpected nil array reply")}
 		}
 		var firstErr error
 		for i := 0; i < int(n); i++ {
-			if _, err := c.ReadExpectBulk(allowNil); err != nil && firstErr == nil {
+			size, err := c.ReadExpectBulk(allowNil)
+			if size == -1 {
+				misses++
+			}
+			if err != nil && firstErr == nil {
 				firstErr = err
 			}
 		}
 		if firstErr != nil {
-			return firstErr
+			return misses, firstErr
 		}
 		if int(n) != expectedLen {
-			return &OpError{Kind: ErrKindUnexpected, Err: fmt.Errorf("expected array len %d, got %d", expectedLen, n)}
+			return misses, &OpError{Kind: ErrKindUnexpected, Err: fmt.Errorf("expected array len %d, got %d", expectedLen, n)}
 		}
-		return nil
+		return misses, nil
 	case '-':
-		return &OpError{Kind: ErrKindServer, Err: errors.New(string(line[1:]))}
+		return misses, &OpError{Kind: ErrKindServer, Err: errors.New(string(line[1:]))}
 	default:
 		if err := c.discardRestOfFrame(line); err != nil {
-			return err
+			return misses, err
 		}
-		return &OpError{Kind: ErrKindUnexpected, Err: fmt.Errorf("expected array reply, got type %q", line[0])}
+		return misses, &OpError{Kind: ErrKindUnexpected, Err: fmt.Errorf("expected array reply, got type %q", line[0])}
 	}
 }
 
@@ -436,12 +481,19 @@ func (c *Client) DBSize() (int64, error) {
 
 // FlushAll deletes all keys in all databases on the target server.
 func (c *Client) FlushAll() error {
-	rep, err := c.Do("FLUSHALL")
+	return c.expectOK("FLUSHALL")
+}
+
+func (c *Client) expectOK(args ...string) error {
+	rep, err := c.Do(args...)
 	if err != nil {
+		if args[0] == "AUTH" {
+			return &OpError{Kind: KindOf(err), Err: errors.New("AUTH failed")}
+		}
 		return err
 	}
 	if rep.Type != TypeSimpleString || rep.Str != "OK" {
-		return &OpError{Kind: ErrKindUnexpected, Err: fmt.Errorf("FLUSHALL returned %q", rep.Str)}
+		return &OpError{Kind: ErrKindUnexpected, Err: fmt.Errorf("%s expected +OK", args[0])}
 	}
 	return nil
 }
@@ -457,6 +509,9 @@ func (c *Client) Info(section string) (map[string]string, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	if rep.Type != TypeBulkString || rep.Null {
+		return nil, &OpError{Kind: ErrKindUnexpected, Err: errors.New("expected INFO bulk reply")}
 	}
 	out := make(map[string]string, 64)
 	for _, rawLine := range strings.Split(rep.Str, "\n") {
@@ -477,16 +532,15 @@ func (c *Client) ConfigGet(param string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if rep.Type != TypeArray || len(rep.Array) < 2 {
-		return "", &OpError{Kind: ErrKindUnexpected, Err: fmt.Errorf("CONFIG GET %s returned %d elements", param, len(rep.Array))}
+	if rep.Type != TypeArray || len(rep.Array) != 2 || !strings.EqualFold(rep.Array[0].Str, param) || rep.Array[1].Type != TypeBulkString || rep.Array[1].Null {
+		return "", &OpError{Kind: ErrKindUnexpected, Err: fmt.Errorf("invalid CONFIG GET %s response", param)}
 	}
 	return rep.Array[1].Str, nil
 }
 
 // ConfigSet sets a server config parameter via CONFIG SET.
 func (c *Client) ConfigSet(param, val string) error {
-	_, err := c.Do("CONFIG", "SET", param, val)
-	return err
+	return c.expectOK("CONFIG", "SET", param, val)
 }
 
 // SlotsInfo queries KibiKV Server's SLOTSINFO <start> <count> command.
@@ -501,11 +555,14 @@ func (c *Client) SlotsInfo(start, count int) (map[int]int64, error) {
 	}
 	out := make(map[int]int64, len(rep.Array))
 	for _, item := range rep.Array {
-		if item.Type == TypeArray && len(item.Array) >= 2 {
-			slotID := int(item.Array[0].Int)
-			cnt := item.Array[1].Int
-			out[slotID] = cnt
+		if item.Type != TypeArray || len(item.Array) != 2 || item.Array[0].Type != TypeInteger || item.Array[1].Type != TypeInteger {
+			return nil, &OpError{Kind: ErrKindUnexpected, Err: errors.New("invalid SLOTSINFO entry")}
 		}
+		id, cnt := int(item.Array[0].Int), item.Array[1].Int
+		if _, dup := out[id]; dup || id < start || id >= start+count || cnt < 0 {
+			return nil, &OpError{Kind: ErrKindUnexpected, Err: fmt.Errorf("invalid or duplicate SLOTSINFO slot %d", id)}
+		}
+		out[id] = cnt
 	}
 	return out, nil
 }

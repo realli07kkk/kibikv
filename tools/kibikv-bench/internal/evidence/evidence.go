@@ -208,6 +208,9 @@ func (d *Document) SummaryText() string {
 	fmt.Fprintf(&b, "=== KibiKV Benchmark Summary (status=%s, exit=%d) ===\n", d.Status, d.ExitCode())
 	fmt.Fprintf(&b, "Generated: %s | Host: %s (%s, %d logical CPUs, affinity=%s)\n",
 		d.GeneratedAt, d.Host.Hostname, d.Host.Platform, d.Host.LogicalCPUs, d.Host.Affinity.EffectiveList)
+	if d.Error != nil {
+		fmt.Fprintf(&b, "Error: %s\n", *d.Error)
+	}
 	if d.Head != nil && d.Head.Commit != "" {
 		dirtyStr := "clean"
 		if d.Head.Dirty != nil && *d.Head.Dirty {

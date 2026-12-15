@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -24,6 +25,7 @@ type Spec struct {
 	Repo        string           `json:"repo,omitempty"`
 	Coordinator *CoordinatorSpec `json:"coordinator,omitempty"`
 	Dashboard   *DashboardSpec   `json:"dashboard,omitempty"`
+	Slots       []slotRow        `json:"slots,omitempty"`
 	Groups      []GroupSpec      `json:"groups"`
 	Proxies     []ProxySpec      `json:"proxies"`
 
@@ -113,6 +115,17 @@ func (p ProxySpec) ConnectAdminAddr() string {
 	return ""
 }
 
+// Local 仅将明确指向本机回环的业务和管理地址视为可操作的本机进程。
+func (p ProxySpec) Local() bool {
+	for _, addr := range []string{p.ConnectAddr(), p.ConnectAdminAddr()} {
+		host, _, err := net.SplitHostPort(addr)
+		if err != nil || !net.ParseIP(host).IsLoopback() {
+			return false
+		}
+	}
+	return true
+}
+
 // XAuthFor computes the dashboard xauth token matching vlib.xauth_for(product).
 func XAuthFor(product string) string {
 	sum := sha256.Sum256([]byte(fmt.Sprintf("Codis-XAuth-[%s]", product)))
@@ -146,7 +159,9 @@ func Load(path string) (*Spec, error) {
 		return nil, fmt.Errorf("parse cluster file %s: %w", path, err)
 	}
 	var raw map[string]any
-	if err := json.Unmarshal(rawBytes, &raw); err == nil {
+	dec := json.NewDecoder(bytes.NewReader(rawBytes))
+	dec.UseNumber() // etcd cluster_id 等 64 位整数在更新 PID 时不能变成浮点数。
+	if err := dec.Decode(&raw); err == nil {
 		spec.Raw = raw
 	}
 	if spec.XAuth == "" && spec.Product != "" {
