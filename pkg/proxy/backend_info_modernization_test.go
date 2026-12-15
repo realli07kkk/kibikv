@@ -45,7 +45,10 @@ func TestParseKeepAliveInfoMatchesLegacyParse(t *testing.T) {
 	for name, payload := range payloads {
 		t.Run(name, func(t *testing.T) {
 			legacy := legacyParseInfo([]byte(payload))
-			linkStatus, loading := parseKeepAliveInfo([]byte(payload))
+			linkStatus, loading, role := parseKeepAliveInfo([]byte(payload))
+			if got, want := string(role), legacy["role"]; got != want {
+				t.Fatalf("role = %q, want %q", got, want)
+			}
 			if got, want := linkStatus, legacy["master_link_status"]; got != want {
 				t.Fatalf("master_link_status = %q, want %q", got, want)
 			}
@@ -67,7 +70,7 @@ func TestParseKeepAliveInfoCompleteInfoPayload(t *testing.T) {
 		"loading:1\r\n" +
 		"async_loading:0\r\n")
 
-	linkStatus, loading := parseKeepAliveInfo(payload)
+	linkStatus, loading, _ := parseKeepAliveInfo(payload)
 	if linkStatus != "down" {
 		t.Fatalf("master_link_status = %q, want down", linkStatus)
 	}
@@ -77,14 +80,14 @@ func TestParseKeepAliveInfoCompleteInfoPayload(t *testing.T) {
 }
 
 func TestParseKeepAliveInfoMissingKeysStayEmpty(t *testing.T) {
-	linkStatus, loading := parseKeepAliveInfo([]byte("role:slave\r\nconnected_slaves:0\r\n"))
+	linkStatus, loading, _ := parseKeepAliveInfo([]byte("role:slave\r\nconnected_slaves:0\r\n"))
 	if linkStatus != "" {
 		t.Fatalf("master_link_status = %q, want empty", linkStatus)
 	}
 	if loading != "" {
 		t.Fatalf("loading = %q, want empty", loading)
 	}
-	if linkStatus, loading := parseKeepAliveInfo(nil); linkStatus != "" || loading != "" {
+	if linkStatus, loading, _ := parseKeepAliveInfo(nil); linkStatus != "" || loading != "" {
 		t.Fatalf("parseKeepAliveInfo(nil) = (%q, %q), want empty values", linkStatus, loading)
 	}
 }
@@ -97,7 +100,7 @@ func TestParseKeepAliveInfoAllocationFree(t *testing.T) {
 		"master_repl_offset:1234\r\nused_memory_human:1.5M\r\n")
 
 	allocs := testing.AllocsPerRun(1000, func() {
-		linkStatus, loading := parseKeepAliveInfo(payload)
+		linkStatus, loading, _ := parseKeepAliveInfo(payload)
 		if linkStatus != "" || loading != "" {
 			panic("unexpected keepalive fields")
 		}
@@ -124,7 +127,7 @@ func BenchmarkParseKeepAliveInfo(b *testing.B) {
 	payload := keepAliveInfoBenchPayload
 	b.ReportAllocs()
 	for b.Loop() {
-		linkStatus, loading := parseKeepAliveInfo(payload)
+		linkStatus, loading, _ := parseKeepAliveInfo(payload)
 		keepAliveInfoSink = linkStatus + loading
 	}
 }

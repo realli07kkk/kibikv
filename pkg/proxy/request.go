@@ -51,6 +51,7 @@ type Request struct {
 	done uint32
 
 	resp3                      bool // 按请求冻结，不由 writer 查询可变会话状态。
+	keepAliveInfo              bool // 内部恢复探测，收到回复后再提交回调。
 	dedicatedReply             bool
 	cacheGeneration            uint64
 	limitOutput, observeOutput *rateRule

@@ -176,6 +176,10 @@ type BackendConn struct {
 		delay Delay
 	}
 	state atomic2.Int64
+	probe struct {
+		sync.Mutex
+		pending *Request
+	}
 
 	config *Config
 	auth   RedisAuthIdentity
@@ -355,12 +359,8 @@ func (bc *BackendConn) PushBack(r *Request) {
 	}
 }
 
-// parseKeepAliveInfo extracts the two INFO fields that decide whether a stale
-// backend connection may go back to Connected. It walks the bulk payload as
-// bytes instead of splitting it into a map of strings, and keeps the last value
-// of duplicated keys like the map-based parse it replaces. Missing keys and
-// keys with an empty name are ignored.
-func parseKeepAliveInfo(value []byte) (linkStatus, loading string) {
+// 只取恢复判断需要的字段，重复字段沿用最后一个值。role 直接引用当前回复。
+func parseKeepAliveInfo(value []byte) (linkStatus, loading string, role []byte) {
 	for len(value) != 0 {
 		var line []byte
 		if i := bytes.IndexByte(value, '\n'); i >= 0 {
@@ -377,9 +377,11 @@ func parseKeepAliveInfo(value []byte) (linkStatus, loading string) {
 			linkStatus = string(bytes.TrimSpace(raw))
 		case "loading":
 			loading = string(bytes.TrimSpace(raw))
+		case "role":
+			role = bytes.TrimSpace(raw)
 		}
 	}
-	return linkStatus, loading
+	return linkStatus, loading, role
 }
 
 func (bc *BackendConn) KeepAlive() bool {
@@ -399,51 +401,65 @@ func (bc *BackendConn) KeepAlive() bool {
 		bc.PushBack(m)
 
 	case stateDataStale:
-		m := newRequest()
-		m.Multi = []*redis.Resp{
-			redis.NewBulkBytes([]byte("INFO")),
+		bc.probe.Lock()
+		if bc.probe.pending != nil || bc.state.Int64() != stateDataStale || bc.isClosed() {
+			bc.probe.Unlock()
+			return false
 		}
+		m := &Request{keepAliveInfo: true, Multi: queryArgs("INFO")}
+		bc.probe.pending = m
+		bc.probe.Unlock()
 		bc.PushBack(m)
-
-		keepAliveCallbacks.value.dispatch(func() {
-			m.Batch.Wait()
-			var err = func() error {
-				if err := m.Err; err != nil {
-					return err
-				}
-				switch resp := m.Resp; {
-				case resp == nil:
-					return ErrRespIsRequired
-				case resp.IsError():
-					return fmt.Errorf("bad info resp: %s", resp.Value)
-				case resp.IsBulkBytes() || resp.Type == redis.TypeVerbatim:
-					body := resp.Value
-					if resp.Type == redis.TypeVerbatim {
-						body = bytes.TrimPrefix(body, []byte("txt:"))
-					}
-					linkStatus, loading := parseKeepAliveInfo(body)
-					if linkStatus == "down" {
-						return nil
-					}
-					if loading == "1" {
-						return nil
-					}
-					if bc.state.CompareAndSwap(stateDataStale, stateConnected) {
-						log.Warnf("backend conn [%p] to %s, db-%d state = Connected (keepalive)",
-							bc, bc.addr, bc.database)
-					}
-					return nil
-				default:
-					return fmt.Errorf("bad info resp: should be string, but got %s", resp.Type)
-				}
-			}()
-			if err != nil && !bc.isClosed() {
-				log.WarnErrorf(err, "backend conn [%p] to %s, db-%d recover from DataStale failed",
-					bc, bc.addr, bc.database)
-			}
-		})
 	}
 	return true
+}
+
+func keepAliveReady(resp *redis.Resp) (bool, error) {
+	switch {
+	case resp == nil:
+		return false, ErrRespIsRequired
+	case resp.IsError():
+		return false, fmt.Errorf("bad info resp: %s", resp.Value)
+	case resp.IsBulkBytes() || resp.Type == redis.TypeVerbatim:
+		body := resp.Value
+		if resp.Type == redis.TypeVerbatim {
+			body = bytes.TrimPrefix(body, []byte("txt:"))
+		}
+		link, loading, role := parseKeepAliveInfo(body)
+		if loading != "0" {
+			return false, nil
+		}
+		switch string(role) {
+		case "master", "primary":
+			return link == "" || link == "up", nil
+		case "slave", "replica", "":
+			// 兼容只包含链路和加载状态的精简 INFO。
+			return link == "up", nil
+		}
+		return false, nil
+	default:
+		return false, fmt.Errorf("bad info resp: should be string, but got %s", resp.Type)
+	}
+}
+
+func (bc *BackendConn) finishKeepAlive(m *Request) {
+	ready, err := false, m.Err
+	if err == nil {
+		ready, err = keepAliveReady(m.Resp)
+	}
+	bc.probe.Lock()
+	if bc.probe.pending != m {
+		bc.probe.Unlock()
+		return
+	}
+	bc.probe.pending = nil
+	recovered := ready && !bc.isClosed() && bc.state.CompareAndSwap(stateDataStale, stateConnected)
+	bc.probe.Unlock()
+	if recovered {
+		log.Warnf("backend conn [%p] to %s, db-%d state = Connected (keepalive)", bc, bc.addr, bc.database)
+	} else if err != nil && !bc.isClosed() {
+		log.WarnErrorf(err, "backend conn [%p] to %s, db-%d recover from DataStale failed", bc, bc.addr, bc.database)
+	}
 }
 
 // keepAliveDispatcher runs the INFO callbacks that move a stale backend
@@ -464,7 +480,7 @@ type keepAliveDispatcher struct {
 }
 
 func newKeepAliveDispatcher() *keepAliveDispatcher {
-	return &keepAliveDispatcher{queue: make(chan func(), 128)}
+	return &keepAliveDispatcher{}
 }
 
 // Start runs the dispatcher loop. It is a no-op while the loop is running.
@@ -476,6 +492,7 @@ func (d *keepAliveDispatcher) Start() {
 	}
 	stop := make(chan struct{})
 	d.stop = stop
+	d.queue = make(chan func(), 128)
 	d.dead.Set(false)
 
 	d.wg.Add(1)
@@ -510,6 +527,7 @@ func (d *keepAliveDispatcher) Close() {
 		close(d.stop)
 		d.stop = nil
 		d.wg.Wait()
+		d.queue = nil
 	}
 	d.mu.Unlock()
 }
@@ -520,21 +538,18 @@ func (d *keepAliveDispatcher) Close() {
 // transition keeps working and no producer is left blocking on a queue that
 // nobody drains.
 func (d *keepAliveDispatcher) dispatch(fn func()) {
-	if d.dead.IsTrue() {
-		fn()
-		return
-	}
 	d.mu.Lock()
-	stop := d.stop
+	if d.stop != nil && !d.dead.IsTrue() {
+		select {
+		case d.queue <- fn:
+			d.mu.Unlock()
+			return
+		default:
+		}
+	}
 	d.mu.Unlock()
-	if stop == nil {
-		fn()
-		return
-	}
-	select {
-	case d.queue <- fn:
-	case <-stop:
-	}
+	// 回复已经就绪。队列满或调度器停止时就地处理，不阻塞后端读协程等空位。
+	fn()
 }
 
 var keepAliveCallbacks = newSharedWorker(newKeepAliveDispatcher(),
@@ -586,19 +601,7 @@ func (bc *BackendConn) verifyAuthIdentity(c *redis.Conn, auth RedisAuthIdentity)
 		return err
 	}
 
-	resp, err := c.Decode()
-	switch {
-	case err != nil:
-		return err
-	case resp == nil:
-		return ErrRespIsRequired
-	case resp.IsError():
-		return fmt.Errorf("error resp: %s", resp.Value)
-	case resp.IsString():
-		return nil
-	default:
-		return fmt.Errorf("error resp: should be string, but got %s", resp.Type)
-	}
+	return checkBackendOK(c, "AUTH")
 }
 
 func (bc *BackendConn) selectDatabase(c *redis.Conn, database int) error {
@@ -615,6 +618,10 @@ func (bc *BackendConn) selectDatabase(c *redis.Conn, database int) error {
 		return err
 	}
 
+	return checkBackendOK(c, "SELECT")
+}
+
+func checkBackendOK(c *redis.Conn, command string) error {
 	resp, err := c.Decode()
 	switch {
 	case err != nil:
@@ -623,10 +630,10 @@ func (bc *BackendConn) selectDatabase(c *redis.Conn, database int) error {
 		return ErrRespIsRequired
 	case resp.IsError():
 		return fmt.Errorf("error resp: %s", resp.Value)
-	case resp.IsString():
+	case resp.IsString() && string(resp.Value) == "OK":
 		return nil
 	default:
-		return fmt.Errorf("error resp: should be string, but got %s", resp.Type)
+		return fmt.Errorf("backend %s did not return OK", command)
 	}
 }
 
@@ -640,6 +647,10 @@ func (bc *BackendConn) setResponse(r *Request, resp *redis.Resp, err error) erro
 		r.observeReplica(resp, nil, err)
 	}
 	r.Resp, r.Err = resp, err
+	if r.keepAliveInfo {
+		// 回调只处理已经收齐的回复，不占用共享调度器等待网络 I/O。
+		keepAliveCallbacks.value.dispatch(func() { bc.finishKeepAlive(r) })
+	}
 	r.latency.reply(bc.addr, err)
 	r.markDone()
 	if stripe := r.SlotStripe; stripe != nil {
@@ -720,17 +731,22 @@ var (
 // observeErrorFrame keeps the P1/MASTERDOWN state machine identical for the AST
 // and the raw reply paths.
 func (bc *BackendConn) observeErrorFrame(value []byte) {
+	var reason string
 	switch {
 	case bytes.HasPrefix(value, errRespMasterDown):
-		if bc.state.CompareAndSwap(stateConnected, stateDataStale) {
-			log.Warnf("backend conn [%p] to %s, db-%d state = DataStale, caused by 'MASTERDOWN'",
-				bc, bc.addr, bc.database)
-		}
+		reason = "MASTERDOWN"
 	case bytes.HasPrefix(value, errRespLoading):
-		if bc.state.CompareAndSwap(stateConnected, stateDataStale) {
-			log.Warnf("backend conn [%p] to %s, db-%d state = DataStale, caused by 'LOADING'",
-				bc, bc.addr, bc.database)
-		}
+		reason = "LOADING"
+	default:
+		return
+	}
+	// 即使已经处于 DataStale，新的失败也要作废先前的成功探测。
+	bc.probe.Lock()
+	bc.probe.pending = nil
+	changed := bc.state.CompareAndSwap(stateConnected, stateDataStale)
+	bc.probe.Unlock()
+	if changed {
+		log.Warnf("backend conn [%p] to %s, db-%d state = DataStale, caused by '%s'", bc, bc.addr, bc.database, reason)
 	}
 }
 
