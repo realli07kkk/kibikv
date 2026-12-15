@@ -7,19 +7,6 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
-// 明确列出可直接按第一个参数转发的命令。内核元数据变化只触发检查，
-// 不会自动让新命令获得业务面权限。
-var modernSingleKey = map[string]OpFlag{
-	"HEXPIRE": FlagWrite, "HPEXPIRE": FlagWrite,
-	"HEXPIREAT": FlagWrite, "HPEXPIREAT": FlagWrite, "HPERSIST": FlagWrite,
-	"HSETEX": FlagWrite, "HGETEX": FlagWrite, "HGETDEL": FlagWrite,
-	"HEXPIRETIME": 0, "HPEXPIRETIME": 0, "HTTL": 0, "HPTTL": 0, "HRANDFIELD": 0,
-	"EXPIRETIME": 0, "PEXPIRETIME": 0, "GETDEL": FlagWrite, "GETEX": FlagWrite, "DELEX": FlagWrite,
-	"BITFIELD_RO": 0, "LPOS": 0, "SMISMEMBER": 0,
-	"ZPOPMAX": FlagWrite, "ZPOPMIN": FlagWrite, "ZMSCORE": 0, "ZRANDMEMBER": 0,
-	"GEOSEARCH": 0, "GEORADIUS_RO": 0, "GEORADIUSBYMEMBER_RO": 0,
-}
-
 type keyLayout uint8
 
 const (
@@ -67,24 +54,20 @@ func registerKeyRoutes(table map[string]OpInfo) {
 		table[n] = OpInfo{n, spec.flag}
 		// 原始帧和 Reactor 都不能跳过完整参数校验。
 		rawExcludedOps[n] = struct{}{}
-		reactorSlowOps[n] = struct{}{}
 	}
 	for _, name := range []string{"BLMOVE", "BLMPOP", "BLPOP", "BRPOP", "BRPOPLPUSH", "BZMPOP", "BZPOPMAX", "BZPOPMIN"} {
 		table[name] = OpInfo{name, FlagWrite | FlagNotAllow}
 		conditionalCommands[name] = func(c *Config) bool { return c.BlockingCommandsEnabled }
 		rawExcludedOps[name] = struct{}{}
-		reactorSlowOps[name] = struct{}{}
 		mirrorDeniedOps = append(mirrorDeniedOps, name)
 	}
 	table["UNLINK"] = OpInfo{"UNLINK", FlagWrite}
 	table["FUNCTION"] = OpInfo{"FUNCTION", FlagNotAllow | FlagMasterOnly}
 	rawExcludedOps["FUNCTION"] = struct{}{}
-	reactorSlowOps["FUNCTION"] = struct{}{}
 	// 仅允许在同一会话持有的写连接上等待，不能进入共享池。
 	for _, n := range []string{"WAIT", "WAITAOF"} {
 		table[n] = OpInfo{n, FlagNotAllow | FlagMasterOnly}
 		rawExcludedOps[n] = struct{}{}
-		reactorSlowOps[n] = struct{}{}
 	}
 	for _, n := range []string{
 		"CLUSTERSCAN", "REPLICAOF", "FAILOVER", "SWAPDB", "MODULE", "SENTINEL",
@@ -194,7 +177,8 @@ func (spec checkedCommand) resolve(name string, a []*redis.Resp) (checkedKeys, *
 }
 
 func (s *Session) handleChecked(r *Request, d *Router, spec checkedCommand) error {
-	keys, resp := spec.resolve(r.OpStr, r.Multi)
+	plan := r.commandPlan()
+	keys, resp := plan.checked(), plan.err
 	if resp != nil {
 		r.Resp = resp
 		return nil

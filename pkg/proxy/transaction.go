@@ -75,7 +75,7 @@ func (s *Session) rejectTransaction(op string) {
 }
 
 func (t *transaction) current(d *Router, r *Request) bool {
-	return t.db == r.Database && t.user == r.ACLIdentity && d.commands.Load() == t.policy && d.queryCurrent(r, t.version) && (t.lease == nil || t.lease.ctx.Err() == nil)
+	return t.db == r.Database && t.user == r.ACLIdentity && d.commands.Load() == t.policy && d.identityCurrent(r) && (t.lease == nil || t.lease.ctx.Err() == nil && d.samePrimary(t.slot, t.lease.address, t.version))
 }
 
 func (s *Session) transactionCommand(d *Router, r *Request) *redis.Resp {
@@ -97,7 +97,12 @@ func (s *Session) transactionCommand(d *Router, r *Request) *redis.Resp {
 			}
 			return t.run(d, r, requestKeys{})
 		}
-		if t.failed || !t.current(d, r) {
+		if t.failed {
+			d.failures.execPriorError.Add(1)
+			return txAborted()
+		}
+		if !t.current(d, r) {
+			d.failures.execInvalidated.Add(1)
 			return txAborted()
 		}
 		if t.bytes+r.inputSize() > maxTransactionBytes {
@@ -132,7 +137,7 @@ func (s *Session) transactionCommand(d *Router, r *Request) *redis.Resp {
 			}
 			return redis.NewErrorf("TRYAGAIN earlier commands still pending")
 		}
-		t = &transaction{version: d.topoVersion.Load(), policy: d.commands.Load(), db: r.Database, user: r.ACLIdentity}
+		t = &transaction{policy: d.commands.Load(), db: r.Database, user: r.ACLIdentity}
 		s.tx = t
 	}
 	if op == "MULTI" {
@@ -238,7 +243,7 @@ func (t *transaction) bind(d *Router, r *Request, k requestKeys, deadline time.T
 	if id < 0 {
 		// 没有任何键的空事务或仅含无键命令的事务也由原生 EXEC 生成结果。
 		for i := range d.slots {
-			if _, _, ok := d.stablePrimary(i); ok {
+			if _, _, ok := d.localPrimary(i); ok {
 				id = i
 				break
 			}
@@ -247,11 +252,11 @@ func (t *transaction) bind(d *Router, r *Request, k requestKeys, deadline time.T
 			return topologyRetry()
 		}
 	}
-	addr, v, ok := d.stablePrimary(id)
-	if !ok || v != t.version {
+	addr, v, ok := d.localPrimary(id)
+	if !ok {
 		return topologyRetry()
 	}
-	t.slot = id
+	t.slot, t.version = id, v
 	var l *dedicatedConn
 	var e *redis.Resp
 	if r.writes != nil {
@@ -261,6 +266,9 @@ func (t *transaction) bind(d *Router, r *Request, k requestKeys, deadline time.T
 	}
 	if e != nil {
 		return e
+	}
+	if l.writes != nil && !l.bindTransaction(d, id, v) {
+		return topologyRetry()
 	}
 	t.lease = l
 	return nil
@@ -313,11 +321,16 @@ func (t *transaction) run(d *Router, r *Request, k requestKeys) *redis.Resp {
 		t.pending = nil
 	}
 	if l.purpose == dedicatedWriter && (r.OpStr == "EXEC" && len(t.changed) > 0 || !t.multi && !r.IsReadOnly() && !transactionControl(r.OpStr)) {
+		if !l.rememberWrite(d, t.slot, nil) {
+			t.fail()
+			return barrierLost()
+		}
 		r.writes.dirty[l.address] = true
 	}
 	v, e := l.call(r.Multi, &budget)
 	if l.purpose == dedicatedWriter && e == nil && !v.IsError() && (r.OpStr == "EXEC" || r.OpStr == "DISCARD" || r.OpStr == "UNWATCH" && !t.multi) {
 		// 已正常离开事务，保留同一连接及其复制偏移。其他结束路径仍会销毁事务连接。
+		l.unbindTransaction()
 		t.lease = nil
 	}
 	if r.OpStr == "EXEC" {
@@ -329,6 +342,7 @@ func (t *transaction) run(d *Router, r *Request, k requestKeys) *redis.Resp {
 			t.invalidate(d, r, v)
 		}
 		if uncertain {
+			d.failures.execUnknown.Add(1)
 			l.stop("failed")
 			t.fail()
 			return redis.NewErrorf("ERR EXEC interrupted, outcome unknown")

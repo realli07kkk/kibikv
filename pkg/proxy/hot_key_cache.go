@@ -957,12 +957,25 @@ func (s *Session) handleRequestMGetWithHotKeyCache(r *Request, d *Router) error 
 				return s.handleRequestMGet(r, d)
 			}
 		}
+		var cachedBytes int64
 		for i, resp := range values {
 			if resp == nil {
 				continue
 			}
 			r.traffic.hit(i)
 			d.hotKeyCache.served(hits[i].entry)
+			if r.account != nil {
+				cachedBytes += mirrorRespSize(resp)
+			}
+		}
+		// 命中的部分不会走后端回调，完整数组在 writer 合并时才生成。
+		if r.account != nil {
+			if len(missed) == 0 {
+				cachedBytes += int64(3 + mirrorDigits(nkeys))
+			}
+			if !r.account.reply(cachedBytes) {
+				return errPipelineBytes
+			}
 		}
 	}
 	if len(missed) == 0 {
@@ -1078,8 +1091,8 @@ func (s *Router) hotKeyCacheInvalidationPlanForRequest(r *Request) hotKeyCacheIn
 		return hotKeyCacheInvalidationPlan{}
 	case "FCALL", "EVAL", "EVALSHA":
 		plan.clearDB = true
-		if keys, err := checkedCommands[r.OpStr].resolve(r.OpStr, r.Multi); err == nil {
-			for _, a := range keys.args {
+		if parsed := r.commandPlan(); parsed.valid {
+			for _, a := range parsed.keys.args {
 				plan.keys = append(plan.keys, a.Value)
 			}
 		}

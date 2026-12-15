@@ -103,6 +103,8 @@ Valkey 默认 `hotkeys-top-k=0`。Dashboard 通过 `CONFIG GET` 读取 top-k、�
 实现见 [会话快照](../pkg/proxy/session_view.go)、[多节点查询](../pkg/topom/topom_sessions.go) 和 [会话控制台](../cmd/fe/assets/sessions.js)。
 会话页可用 `sort=qps|bytes|pending` 按上一完整秒的命令数、连接存续期的累计收发字节或等待按序交付的请求数降序排列。分组按当前仍在线的匹配连接求和，连接关闭后其累计值移出。字节数为客户端连接读写计数，可包含尚未解码的数据。积压不包含已经交给输出缓冲区的回复。并发快照只反映采集时的近似状态。
 
+`rows` 与 `groups` 增加可省略的 `receiving_bytes`、`request_bytes`、`backend_bytes`、`reply_bytes`。依次对应尚未切分的输入、已受理请求的输入、其中仍在共享后端排队或等待回复的部分、待交付的回复。后端占用以父请求为单位，按第一个分片入队和最后一个回复配对更新，同一请求不按分片数重复累计。详见[资源的持有者](runtime_and_recovery_zh.md#资源的持有者)。
+
 每节点新建连接统计覆盖最近 10 个完整秒，独立于筛选条件，包含已经离开的短连接。每秒前 1024 个不同 IP 独立计数，其余进入 `(other)`。可设置页面建连提醒阈值。IP 备注保存在本机浏览器。
 
 展开节点下的「独享后端连接」可按会话 ID 核对用途、后端地址、账号和剩余配额。汇总口径及回收条件见[独享连接](proxy_stateful_zh.md)。

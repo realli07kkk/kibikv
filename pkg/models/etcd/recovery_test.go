@@ -265,3 +265,50 @@ func TestIntegrationConcurrentRestoreAndCorruptLock(t *testing.T) {
 	}
 	checkCoordinator(t, store.RemoveLock(rev))
 }
+
+// 同一任期并发修改和接管后的迟到写分别由 MVCC 与锁创建 revision 拒绝。
+// 两个接管键必须同时保留业务版本单调性。
+func TestIntegrationRecoveryRecordsFenced(t *testing.T) {
+	srv := startEtcd(t, "http")
+	srv.waitReady(t, nil)
+	cfg := &Config{Endpoints: []string{srv.endpoint}}
+	a, b := newTestClient(t, cfg), newTestClient(t, cfg)
+	const product = "receipt"
+	sa, sb := models.NewStore(a, product), models.NewStore(b, product)
+	first, err := sa.AcquireLock(&models.Topom{ProductName: product})
+	checkCoordinator(t, err)
+	a.BindDashboard(product, first.CreateRevision)
+	keys := []string{models.RouteJournalPath(product), models.OperationsPath(product)}
+	v1, v2 := []byte(`{"revision":1}`), []byte(`{"revision":2}`)
+	for _, k := range keys {
+		checkCoordinator(t, a.Update(k, v1))
+		for _, payload := range [][]byte{v1, []byte(`{"revision":3}`)} {
+			if err := a.Update(k, payload); Classify(err) != KindRejected {
+				t.Fatalf("业务版本 %s %s %v", k, payload, err)
+			}
+		}
+		cond, err := a.updateConditions(k, v2)
+		checkCoordinator(t, err)
+		// 数据内容相同也产生新的 ModRevision。
+		checkCoordinator(t, b.Update(k, v1))
+		if err := a.writeTxn(cond, clientv3.OpPut(k, string(v2))); Classify(err) != KindRejected {
+			t.Fatalf("旧 MVCC 提交 %s %v", k, err)
+		}
+	}
+	checkCoordinator(t, sa.ReleaseLock(first))
+	second, err := sb.AcquireLock(&models.Topom{ProductName: product})
+	checkCoordinator(t, err)
+	b.BindDashboard(product, second.CreateRevision)
+	for _, k := range keys {
+		if err := a.Update(k, v2); Classify(err) != KindRejected {
+			t.Fatalf("旧任期提交 %s %v", k, err)
+		}
+		checkCoordinator(t, b.Update(k, v2))
+		got, err := a.Read(k, true)
+		checkCoordinator(t, err)
+		if string(got) != string(v2) {
+			t.Fatalf("接管后内容 %s %s", k, got)
+		}
+	}
+	checkCoordinator(t, sb.ReleaseLock(second))
+}

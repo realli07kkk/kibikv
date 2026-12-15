@@ -110,17 +110,26 @@ void codisTagIndexDelete(serverDb *db, sds key) {
     if (item) orderedIndexDelete(db->codis_tagged_keys, item);
 }
 
-/* 待确认记录可比原键活得久，不能在 DEL 或过期时丢掉整个 tag 的归属。 */
+/* 待确认记录可比原键活得久。重试按键读取 codis_pending，路由只查完整
+ * CRC32 是否存在。按标签计数，不为每个已发送的键再复制一份名字和有序索引。 */
 void codisIndexPendingTag(serverDb *db, robj *key, int add) {
     sds name = objectGetVal(key);
     codisHashInfo info = codisHashInfoForKey(name, sdslen(name));
     if (!info.has_tag) return;
-    if (add) {
-        if (!db->codis_pending_tags) db->codis_pending_tags = orderedIndexCreate();
-        orderedIndexInsert(db->codis_pending_tags, (double)info.crc, name, sdslen(name));
+    unsigned char *crc = (unsigned char *)&info.crc;
+    void *old = NULL;
+    if (!db->codis_pending_tags) {
+        serverAssert(add);
+        db->codis_pending_tags = raxNew();
+    }
+    raxFind(db->codis_pending_tags, crc, sizeof(info.crc), &old);
+    uintptr_t count = (uintptr_t)old;
+    serverAssert(add || count > 0);
+    if (!add && count == 1) {
+        raxRemove(db->codis_pending_tags, crc, sizeof(info.crc), NULL);
     } else {
-        OrderedIndexItem *item = codisTagIndexFind(db->codis_pending_tags, name, info.crc);
-        if (item) orderedIndexDelete(db->codis_pending_tags, item);
+        count = add ? count + 1 : count - 1;
+        raxInsert(db->codis_pending_tags, crc, sizeof(info.crc), (void *)count, NULL);
     }
 }
 
@@ -141,7 +150,8 @@ static int codisOwnsRoute(serverDb *db, robj *key) {
     sds name = objectGetVal(key);
     codisHashInfo info = codisHashInfoForKey(name, sdslen(name));
     return info.has_tag && (codisTagPresent(db->codis_tagged_keys, info.crc) ||
-                            codisTagPresent(db->codis_pending_tags, info.crc));
+                            (db->codis_pending_tags && raxFind(db->codis_pending_tags,
+                                (unsigned char *)&info.crc, sizeof(info.crc), NULL)));
 }
 
 void codisTagIndexRebuild(serverDb *db) {

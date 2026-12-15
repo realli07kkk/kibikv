@@ -87,7 +87,9 @@ func (s *Topom) cachedQPSStatus(snap *topoSnapshot) string {
 
 // 每轮最多 8 个并行请求，超出总预算的实例按未确认处理。
 func proxyFanout(tokens []string, budget time.Duration, call func(string, time.Duration) bool) []string {
-	deadline := time.Now().Add(budget)
+	return proxyFanoutWithin(tokens, time.Now().Add(budget), time.Second, call)
+}
+func proxyFanoutWithin(tokens []string, deadline time.Time, perProxy time.Duration, call func(string, time.Duration) bool) []string {
 	work := make(chan int, len(tokens))
 	for i := range tokens {
 		work <- i
@@ -102,7 +104,7 @@ func proxyFanout(tokens []string, budget time.Duration, call func(string, time.D
 				if left <= 0 {
 					return
 				}
-				ok[i] = call(tokens[i], min(left, time.Second))
+				ok[i] = call(tokens[i], min(left, perProxy))
 			}
 		})
 	}

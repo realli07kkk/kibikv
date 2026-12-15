@@ -28,23 +28,10 @@ type streamCommandSpec struct {
 }
 
 var streamCommandSpecs = map[string]streamCommandSpec{
-	"XACK":       {flag: FlagWrite, kind: streamRouteSingleKey},
-	"XACKDEL":    {flag: FlagWrite, kind: streamRouteSingleKey},
-	"XADD":       {flag: FlagWrite, kind: streamRouteSingleKey},
-	"XAUTOCLAIM": {flag: FlagWrite, kind: streamRouteSingleKey},
-	"XCLAIM":     {flag: FlagWrite, kind: streamRouteSingleKey},
-	"XDEL":       {flag: FlagWrite, kind: streamRouteSingleKey},
-	"XDELEX":     {flag: FlagWrite, kind: streamRouteSingleKey},
 	"XGROUP":     {flag: FlagWrite, kind: streamRouteXGroup},
 	"XINFO":      {flag: 0, kind: streamRouteXInfo},
-	"XLEN":       {flag: 0, kind: streamRouteSingleKey},
-	"XPENDING":   {flag: 0, kind: streamRouteSingleKey},
-	"XRANGE":     {flag: 0, kind: streamRouteSingleKey},
 	"XREAD":      {flag: 0, kind: streamRouteXRead},
 	"XREADGROUP": {flag: FlagWrite, kind: streamRouteXReadGroup},
-	"XREVRANGE":  {flag: 0, kind: streamRouteSingleKey},
-	"XSETID":     {flag: FlagWrite, kind: streamRouteSingleKey},
-	"XTRIM":      {flag: FlagWrite, kind: streamRouteSingleKey},
 }
 
 var streamXGroupSubcommands = []string{
@@ -67,6 +54,9 @@ func isStreamCommand(opstr string) bool {
 }
 
 func registerStreamCommandOps(table map[string]OpInfo) {
+	for n, f := range streamSingleKey {
+		streamCommandSpecs[n] = streamCommandSpec{flag: f, kind: streamRouteSingleKey}
+	}
 	for name, spec := range streamCommandSpecs {
 		table[name] = OpInfo{Name: name, Flag: spec.flag}
 	}
@@ -111,6 +101,9 @@ func resolveStreamReadRoute(multi []*redis.Resp, opstr string) (streamRoute, *re
 	if err != nil {
 		return streamRoute{}, err
 	}
+	return streamReadRoute(opstr, p)
+}
+func streamReadRoute(opstr string, p waitingPlan) (streamRoute, *redis.Resp) {
 	if p.block {
 		return streamRoute{}, redis.NewErrorf("ERR unsupported blocking Stream command '%s'", opstr)
 	}
@@ -167,7 +160,7 @@ func streamSubcommandSupported(value []byte, supported []string) bool {
 }
 
 func (s *Router) handleRequestStream(r *Request) error {
-	route, resp := resolveStreamRoute(r.Multi, r.OpStr)
+	route, resp := r.streamRoute()
 	if resp != nil {
 		r.Resp = resp
 		return nil

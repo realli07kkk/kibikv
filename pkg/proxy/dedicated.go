@@ -38,6 +38,7 @@ type dedicatedConn struct {
 	db                     int32
 	user, address, purpose string
 	slot                   int
+	writes                 *writeSlots
 	opened                 time.Time
 	idle                   time.Duration
 	// 连接只由预约者使用。池锁保护其发布、撤销、计时和诊断快照。
@@ -111,7 +112,7 @@ func (d *Router) reserveDedicated(r *Request, addr string, slot int, version uin
 	p, c := &d.dedicated, d.config
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.stopped || !d.queryCurrent(r, version) {
+	if p.stopped || !d.dedicatedCurrent(r, addr, slot, version, purpose) {
 		return nil, topologyRetry()
 	}
 	user := r.trafficUser()
@@ -127,6 +128,9 @@ func (d *Router) reserveDedicated(r *Request, addr string, slot int, version uin
 	ctx, cancel := context.WithCancel(context.Background())
 	now := time.Now()
 	l := &dedicatedConn{pool: p, ctx: ctx, cancel: cancel, session: r.SessionID, db: r.Database, user: user, address: addr, slot: slot, purpose: purpose, idle: c.DedicatedIdleTimeout.Duration(), opened: now, last: now}
+	if purpose == dedicatedWriter {
+		l.writes = &writeSlots{transaction: -1}
+	}
 	p.users[user]++
 	p.nodes[addr]++
 	p.entries[l] = struct{}{}
@@ -140,7 +144,7 @@ func (d *Router) openDedicated(r *Request, addr string, slot int, version uint64
 	if fail != nil {
 		return nil, fail
 	}
-	if !d.queryCurrent(r, version) {
+	if !d.dedicatedCurrent(r, addr, slot, version, purpose) {
 		l.close()
 		return nil, topologyRetry()
 	}
@@ -180,7 +184,7 @@ func (d *Router) openDedicated(r *Request, addr string, slot int, version uint64
 		w.resp3 = true
 	}
 	p.mu.Lock()
-	if _, ok := p.entries[l]; !ok || !d.queryCurrent(r, version) {
+	if _, ok := p.entries[l]; !ok || !d.dedicatedCurrent(r, addr, slot, version, purpose) {
 		p.mu.Unlock()
 		l.stop("revoked")
 		return nil, topologyRetry()
@@ -313,7 +317,13 @@ func (p *dedicatedPool) shutdown()      { p.revoke(nil, true) }
 func (p *dedicatedPool) invalidateACL() { p.revoke(nil, false) }
 func (p *dedicatedPool) invalidateSlot(slot int) {
 	p.revoke(func(l *dedicatedConn) bool {
-		return l.purpose == dedicatedWriter || l.slot == dedicatedAllSlots || l.slot == slot && l.purpose != dedicatedTransaction
+		if l.writes != nil {
+			if l.writes.transaction == slot {
+				return false
+			}
+			return l.dependsOn(slot) || l.timer == nil && l.slot == slot
+		}
+		return l.slot == dedicatedAllSlots || l.slot == slot && l.purpose != dedicatedTransaction
 	}, false)
 }
 func (s *Session) releaseDedicated() {

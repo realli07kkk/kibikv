@@ -85,7 +85,9 @@ type adminConfig struct {
 	DashboardList cli.Bool
 
 	// ExpectedRevision is the create_revision --remove-lock must delete.
-	ExpectedRevision int64Option
+	ExpectedRevision           int64Option
+	RecoveryAck                cli.String
+	RecordEpoch, RecordVersion int64Option
 
 	SlotsAssign cli.Bool
 	SlotsStatus cli.Bool
@@ -193,6 +195,9 @@ func newAdminFlagSet(cfg *adminConfig) *flag.FlagSet {
 	fs.Var(&cfg.ResetStats, "reset-stats", "reset proxy stats")
 	fs.Var(&cfg.ForceGC, "forcegc", "force GC")
 	fs.Var(&cfg.EtcdPreflight, "etcd-preflight", "verify endpoints and optionally count product keys")
+	fs.Var(&cfg.RecoveryAck, "recovery-ack", "acknowledge an interrupted operation after manual verification")
+	fs.Var(&cfg.RecordEpoch, "record-epoch", "operation owner epoch")
+	fs.Var(&cfg.RecordVersion, "record-version", "operation version")
 	fs.Var(&cfg.ShowLock, "show-lock", "show the product lock")
 	fs.Var(&cfg.RemoveLock, "remove-lock", "remove the product lock with the expected revision")
 	fs.Var(&cfg.ExpectedRevision, "expected-revision", "create_revision the lock to remove must have")
@@ -343,6 +348,7 @@ func parseAdminProxyMode(cfg *adminConfig, parsed *cli.Args, positional string) 
 }
 
 var adminDashboardCommands = []string{
+	"recovery-ack",
 	"shutdown", "reload", "log-level",
 	"slots-assign", "slots-status",
 	"create-proxy", "online-proxy", "remove-proxy", "reinit-proxy", "proxy-status",
@@ -357,7 +363,7 @@ var adminDashboardCommands = []string{
 
 func parseAdminDashboardMode(cfg *adminConfig, parsed *cli.Args, positional string) error {
 	switch positional {
-	case "", "config", "model", "stats", "slots", "group", "proxy":
+	case "", "config", "model", "stats", "slots", "group", "proxy", "recovery":
 		cfg.Command = positional
 	default:
 		return fmt.Errorf("unknown command %q for --dashboard", positional)
@@ -404,7 +410,7 @@ func parseAdminDashboardMode(cfg *adminConfig, parsed *cli.Args, positional stri
 	}
 
 	switch cfg.Command {
-	case "", "config", "model", "stats", "slots", "group", "proxy", "list-group", "list-proxy":
+	case "", "config", "model", "stats", "slots", "group", "proxy", "recovery", "list-group", "list-proxy":
 		// overview
 	case "shutdown":
 		allowed = append(allowed, "shutdown")
@@ -412,6 +418,11 @@ func parseAdminDashboardMode(cfg *adminConfig, parsed *cli.Args, positional stri
 		allowed = append(allowed, "reload")
 	case "log-level":
 		allowed = append(allowed, "log-level")
+	case "recovery-ack":
+		allowed = append(allowed, "recovery-ack", "record-epoch", "record-version", "confirm")
+		if cfg.RecoveryAck.Value == "" || cfg.RecordEpoch.Value <= 0 || cfg.RecordVersion.Value <= 0 || !cfg.Confirm.Value {
+			return fmt.Errorf("--recovery-ack requires an operation ID, --record-epoch, --record-version and --confirm")
+		}
 	case "slots-status":
 		allowed = append(allowed, "slots-status")
 	case "slots-assign":

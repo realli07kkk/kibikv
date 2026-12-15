@@ -1,4 +1,4 @@
-{{- /* 只输出列举的布尔值和整数。未知字段或类型变化时中止，避免误发凭据。 */ -}}
+{{- /* 只列举布尔值、整数和经过格式校验的非敏感字符串。未知字段或类型变化时中止，避免误发凭据。 */ -}}
 {{- $fields := dict
   "proxy" (slice
     "resp3_enabled" "client_extensions_enabled" "transactions_enabled"
@@ -6,7 +6,9 @@
     "global_scan_enabled" "global_dbsize_enabled" "global_info_enabled"
     "cluster_discovery_enabled" "sentinel_discovery_enabled" "etcd_register_online"
     "dedicated_max_connections" "dedicated_max_per_user" "dedicated_max_per_node"
-    "proxy_max_clients" "proxy_qps_limit" "session_max_pipeline"
+    "acl_backend_max_connections" "acl_backend_max_per_user" "acl_backend_max_per_node"
+    "proxy_max_clients" "proxy_qps_limit" "session_max_pipeline" "backend_max_pipeline"
+    "backend_primary_parallel" "backend_replica_parallel" "wait_enabled" "waitaof_enabled"
     "codis_acl_enabled" "session_auth_bruteforce_enabled" "session_auth_bruteforce_admin"
     "session_admin_kill_enabled" "client_kill_enabled" "diagnostics_sample_every"
     "hot_key_cache_enabled" "hot_key_cache_broadcast_enabled" "mirror_enabled"
@@ -30,5 +32,21 @@
     {{- errorf "%s.toml 的字段 %s 缺失或类型变化" $name . -}}
   {{- end -}}
   {{- $lines = $lines | append (printf "%s = %v" . $value) -}}
+{{- end -}}
+{{- if eq $name "proxy" -}}
+  {{- $formats := dict
+    "acl_backend_idle_timeout" "^[0-9]+(ms|s|m|h)?$"
+    "session_pipeline_bytes" "^[0-9]+(b|kb|mb|gb)?$"
+    "proxy_pipeline_bytes" "^[0-9]+(b|kb|mb|gb)?$"
+    "proxy_memory_mode" "^(legacy|runtime)$"
+    "proxy_unknown_commands" "^(legacy|reject)$" -}}
+  {{- range $key, $pattern := $formats -}}
+    {{- $value := index $config $key -}}
+    {{- if or (ne (printf "%T" $value) "string") (not (findRE $pattern $value)) -}}
+      {{- errorf "%s.toml 的字段 %s 缺失或格式变化" $name $key -}}
+    {{- else -}}
+      {{- $lines = $lines | append (printf "%s = %q" $key $value) -}}
+    {{- end -}}
+  {{- end -}}
 {{- end -}}
 {{- printf "```toml\n%s\n```" (delimit $lines "\n") | safeHTML -}}

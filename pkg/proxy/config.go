@@ -155,6 +155,13 @@ session_auth_bruteforce_admin = false
 # Enable KibiKV-managed Valkey ACL for client sessions. Disabled by default.
 codis_acl_enabled = false
 
+# ACL 业务用户共享连接。额度跨所有 DB、主副池和协议，0 为不限。
+# 空闲期从最后一条回复起算，设为 0 关闭回收。
+acl_backend_max_connections = 0
+acl_backend_max_per_user = 0
+acl_backend_max_per_node = 0
+acl_backend_idle_timeout = "5m"
+
 # Set backend service auth. Empty values keep using product_auth.
 backend_auth_username = ""
 backend_auth_password = ""
@@ -197,6 +204,15 @@ proxy_engine_experimental = false
 
 # 允许受控滚动升级临时拒绝新连接。默认不启用，既有会话不强制断开。
 proxy_rollout_enabled = false
+
+# 选填，沿用被替换实例的 32 位小写十六进制 token。每个入口必须唯一。
+# 留空保持原有算法。必须先隔离原实例，禁止两台在线进程共用。
+proxy_token = ""
+
+# 默认保留未登记命令的历史兼容转发。reject 仅接受内置命令和下方显式登记的扩展。
+# 扩展必须只有一个键且位于首个参数，其他参数不得为键。仍按可能写入和 @UNKNOWN 处理。
+proxy_unknown_commands = "legacy"
+proxy_single_key_extensions = []
 
 # Enable limited CLUSTER NODES compatibility for cluster-mode SDK bootstrap.
 # Allowed values: "disabled", "self", "all".
@@ -258,6 +274,10 @@ proxy_raw_passthrough = true
 # mirror behavior.
 proxy_multikey_aggregate = false
 
+# legacy 使用下方的堆占位和堆外额度。runtime 关闭这两项，由 Go 管理连接缓冲。
+# 两种模式均支持 proxy_memory_limit，未设置软限制时沿用 GOMEMLIMIT。
+proxy_memory_mode = "legacy"
+
 # Set max offheap memory size. (0 to disable)
 proxy_max_offheap_size = "1024mb"
 
@@ -306,6 +326,12 @@ session_send_timeout = "30s"
 # Make sure this is higher than the max number of requests for each pipeline request, or your client may be blocked.
 # Set session pipeline buffer size.
 session_max_pipeline = 10000
+
+# 每个连接中待完成请求和回复的字节高水位。降至一半恢复读取。
+# 在途回复超过两倍水位时隔离该客户端，允许单条大回复独占额度。
+# Proxy 总额度还包括正在接收的请求。两项分别设为 0 可关闭对应限制。
+session_pipeline_bytes = "16mb"
+proxy_pipeline_bytes = "1gb"
 
 # Set session tcp keepalive period. (0 to disable)
 session_keepalive_period = "75s"
@@ -405,8 +431,11 @@ type Config struct {
 	// the experimental reactor engine. proxy_engine = "reactor" is rejected by
 	// Validate unless this is true, so the engine cannot be enabled by
 	// accident or by copying a config that only flips one field.
-	ProxyEngineExperimental bool `toml:"proxy_engine_experimental" json:"proxy_engine_experimental"`
-	ProxyRolloutEnabled     bool `toml:"proxy_rollout_enabled" json:"proxy_rollout_enabled"`
+	ProxyEngineExperimental  bool     `toml:"proxy_engine_experimental" json:"proxy_engine_experimental"`
+	ProxyUnknownCommands     string   `toml:"proxy_unknown_commands" json:"proxy_unknown_commands,omitempty"`
+	ProxySingleKeyExtensions []string `toml:"proxy_single_key_extensions" json:"proxy_single_key_extensions,omitempty"`
+	ProxyToken               string   `toml:"proxy_token" json:"proxy_token,omitempty"`
+	ProxyRolloutEnabled      bool     `toml:"proxy_rollout_enabled" json:"proxy_rollout_enabled"`
 
 	HostProxy string `toml:"-" json:"-"`
 	HostAdmin string `toml:"-" json:"-"`
@@ -488,9 +517,13 @@ type Config struct {
 	SessionAuthBruteforceMaxFailures  int               `toml:"session_auth_bruteforce_max_failures" json:"session_auth_bruteforce_max_failures"`
 	SessionAuthBruteforceLockDuration timesize.Duration `toml:"session_auth_bruteforce_lock_duration" json:"session_auth_bruteforce_lock_duration"`
 
-	CodisACLEnabled     bool   `toml:"codis_acl_enabled" json:"codis_acl_enabled"`
-	BackendAuthUsername string `toml:"backend_auth_username" json:"backend_auth_username"`
-	BackendAuthPassword string `toml:"backend_auth_password" json:"-"`
+	CodisACLEnabled          bool              `toml:"codis_acl_enabled" json:"codis_acl_enabled"`
+	ACLBackendMaxConnections int               `toml:"acl_backend_max_connections" json:"acl_backend_max_connections"`
+	ACLBackendMaxPerUser     int               `toml:"acl_backend_max_per_user" json:"acl_backend_max_per_user"`
+	ACLBackendMaxPerNode     int               `toml:"acl_backend_max_per_node" json:"acl_backend_max_per_node"`
+	ACLBackendIdleTimeout    timesize.Duration `toml:"acl_backend_idle_timeout" json:"acl_backend_idle_timeout"`
+	BackendAuthUsername      string            `toml:"backend_auth_username" json:"backend_auth_username"`
+	BackendAuthPassword      string            `toml:"backend_auth_password" json:"-"`
 
 	ProxyDataCenter        string         `toml:"proxy_datacenter" json:"proxy_datacenter"`
 	ProxyMaxClients        int            `toml:"proxy_max_clients" json:"proxy_max_clients"`
@@ -500,6 +533,7 @@ type Config struct {
 	ProxyRawPassthrough    bool           `toml:"proxy_raw_passthrough" json:"proxy_raw_passthrough"`
 	ProxyMultiKeyAggregate bool           `toml:"proxy_multikey_aggregate" json:"proxy_multikey_aggregate"`
 	ProxyMaxOffheapBytes   bytesize.Int64 `toml:"proxy_max_offheap_size" json:"proxy_max_offheap_size"`
+	ProxyMemoryMode        string         `toml:"proxy_memory_mode" json:"proxy_memory_mode"`
 	ProxyHeapPlaceholder   bytesize.Int64 `toml:"proxy_heap_placeholder" json:"proxy_heap_placeholder"`
 	ProxyMemoryLimit       bytesize.Int64 `toml:"proxy_memory_limit" json:"proxy_memory_limit"`
 
@@ -520,6 +554,8 @@ type Config struct {
 	SessionSendBufsize     bytesize.Int64    `toml:"session_send_bufsize" json:"session_send_bufsize"`
 	SessionSendTimeout     timesize.Duration `toml:"session_send_timeout" json:"session_send_timeout"`
 	SessionMaxPipeline     int               `toml:"session_max_pipeline" json:"session_max_pipeline"`
+	SessionPipelineBytes   bytesize.Int64    `toml:"session_pipeline_bytes" json:"session_pipeline_bytes"`
+	ProxyPipelineBytes     bytesize.Int64    `toml:"proxy_pipeline_bytes" json:"proxy_pipeline_bytes"`
 	SessionKeepAlivePeriod timesize.Duration `toml:"session_keepalive_period" json:"session_keepalive_period"`
 	SessionBreakOnFailure  bool              `toml:"session_break_on_failure" json:"session_break_on_failure"`
 
@@ -690,6 +726,14 @@ func (c *Config) adminTLSFiles() tlsconfig.Files {
 }
 
 func (c *Config) Validate() error {
+	if _, err := c.extensionTable(); err != nil {
+		return err
+	}
+	if token := c.ProxyToken; token != "" {
+		if len(token) != 32 || strings.Trim(token, "0123456789abcdef") != "" {
+			return errors.New("proxy_token must be 32 lowercase hexadecimal digits")
+		}
+	}
 	if c.ClientTrackingEnabled && !c.RESP3Enabled {
 		return errors.New("client_tracking_enabled requires resp3_enabled")
 	}
@@ -754,6 +798,12 @@ func (c *Config) Validate() error {
 	case ClusterNodesCompatDisabled, ClusterNodesCompatSelf, ClusterNodesCompatAll:
 	}
 	// 旧文件也可能直接解码到零值 Config。
+	if c.ACLBackendMaxConnections < 0 || c.ACLBackendMaxPerUser < 0 || c.ACLBackendMaxPerNode < 0 {
+		return errors.New("invalid acl_backend connection limit")
+	}
+	if timeout := c.ACLBackendIdleTimeout.Duration(); timeout < 0 || timeout > 0 && timeout < time.Second {
+		return errors.New("invalid acl_backend_idle_timeout")
+	}
 	if c.DedicatedMaxConnections == 0 && c.DedicatedMaxPerUser == 0 && c.DedicatedMaxPerNode == 0 && c.DedicatedIdleTimeout == 0 {
 		c.DedicatedMaxConnections, c.DedicatedMaxPerUser, c.DedicatedMaxPerNode = 256, 64, 128
 		c.DedicatedIdleTimeout.Set(2 * time.Minute)
@@ -814,6 +864,9 @@ func (c *Config) Validate() error {
 
 	const MaxInt = bytesize.Int64(math.MaxInt)
 
+	if c.ProxyMemoryMode != "" && c.ProxyMemoryMode != "legacy" && c.ProxyMemoryMode != "runtime" {
+		return errors.New("invalid proxy_memory_mode")
+	}
 	if d := c.ProxyMaxOffheapBytes; d < 0 || d > MaxInt {
 		return errors.New("invalid proxy_max_offheap_size")
 	}
@@ -866,6 +919,12 @@ func (c *Config) Validate() error {
 	}
 	if c.SessionSendTimeout < 0 {
 		return errors.New("invalid session_send_timeout")
+	}
+	if c.SessionPipelineBytes < 0 || c.SessionPipelineBytes > 1<<60 {
+		return errors.New("invalid session_pipeline_bytes")
+	}
+	if c.ProxyPipelineBytes < 0 || c.ProxyPipelineBytes > 1<<60 {
+		return errors.New("invalid proxy_pipeline_bytes")
 	}
 	if c.SessionMaxPipeline < 0 {
 		return errors.New("invalid session_max_pipeline")

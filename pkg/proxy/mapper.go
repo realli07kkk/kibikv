@@ -4,10 +4,8 @@
 package proxy
 
 import (
-	"bytes"
-	"hash/crc32"
-
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
+	"github.com/realli07kkk/kibikv/pkg/sharding"
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 )
 
@@ -59,79 +57,37 @@ const (
 	FlagMirrorDeny
 )
 
+//go:generate go run ./internal/commandgen
+
 var opTable = make(map[string]OpInfo, 256)
+var rawOps map[string]OpInfo
 
 func init() {
 	for _, i := range []OpInfo{
 		{"ACL", 0},
-		{"APPEND", FlagWrite},
 		{"ASKING", FlagNotAllow},
 		{"AUTH", 0},
 		{"BGREWRITEAOF", FlagNotAllow},
 		{"BGSAVE", FlagNotAllow},
-		{"BITCOUNT", 0},
-		{"BITFIELD", FlagWrite},
 		{"BITOP", FlagWrite | FlagNotAllow},
-		{"BITPOS", 0},
 		{"CLIENT", 0},
 		{"CLUSTER", 0},
 		{"COMMAND", 0},
 		{"CONFIG", FlagNotAllow},
 		{"DBSIZE", FlagMasterOnly | FlagNotAllow},
 		{"DEBUG", FlagNotAllow},
-		{"DECR", FlagWrite},
-		{"DECRBY", FlagWrite},
 		{"DEL", FlagWrite},
-		{"DUMP", 0},
 		{"ECHO", 0},
 		{"EXISTS", 0},
-		{"EXPIRE", FlagWrite},
-		{"EXPIREAT", FlagWrite},
 		{"FLUSHALL", FlagWrite | FlagNotAllow},
 		{"FLUSHDB", FlagWrite | FlagNotAllow},
-		{"GEOADD", FlagWrite},
-		{"GEODIST", 0},
-		{"GEOHASH", 0},
-		{"GEOPOS", 0},
-		{"GET", 0},
-		{"GETBIT", 0},
-		{"GETRANGE", 0},
-		{"GETSET", FlagWrite},
-		{"HDEL", FlagWrite},
 		{"HELLO", FlagNotAllow},
-		{"HEXISTS", 0},
-		{"HGET", 0},
-		{"HGETALL", 0},
-		{"HINCRBY", FlagWrite},
-		{"HINCRBYFLOAT", FlagWrite},
-		{"HKEYS", 0},
-		{"HLEN", 0},
-		{"HMGET", 0},
-		{"HMSET", FlagWrite},
 		{"HOST:", FlagNotAllow},
-		{"HSCAN", FlagMasterOnly},
-		{"HSET", FlagWrite},
-		{"HSETNX", FlagWrite},
-		{"HSTRLEN", 0},
-		{"HVALS", 0},
-		{"INCR", FlagWrite},
-		{"INCRBY", FlagWrite},
-		{"INCRBYFLOAT", FlagWrite},
 		{"INFO", 0},
 		{"KEYS", FlagNotAllow},
 		{"LASTSAVE", FlagNotAllow},
 		{"LATENCY", FlagNotAllow},
-		{"LINDEX", 0},
-		{"LINSERT", FlagWrite},
-		{"LLEN", 0},
 		{"LOLWUT", FlagMasterOnly},
-		{"LPOP", FlagWrite},
-		{"LPUSH", FlagWrite},
-		{"LPUSHX", FlagWrite},
-		{"LRANGE", 0},
-		{"LREM", FlagWrite},
-		{"LSET", FlagWrite},
-		{"LTRIM", FlagWrite},
 		{"MGET", 0},
 		{"MIGRATE", FlagWrite | FlagNotAllow},
 		{"MONITOR", FlagNotAllow},
@@ -139,16 +95,10 @@ func init() {
 		{"MSET", FlagWrite},
 		{"MSETNX", FlagWrite | FlagNotAllow},
 		{"MSETEX", FlagWrite | FlagNotAllow},
-		{"PERSIST", FlagWrite},
-		{"PEXPIRE", FlagWrite},
-		{"PEXPIREAT", FlagWrite},
-		{"PFADD", FlagWrite},
 		{"PFSELFTEST", 0},
 		{"PING", 0},
 		{"POST", FlagNotAllow},
-		{"PSETEX", FlagWrite},
 		{"PSYNC", FlagNotAllow},
-		{"PTTL", 0},
 		{"PUBSUB", 0},
 		{"QUIT", 0},
 		{"RANDOMKEY", FlagNotAllow | FlagMasterOnly},
@@ -161,22 +111,11 @@ func init() {
 		{"RESTORE", FlagWrite | FlagNotAllow},
 		{"RESTORE-ASKING", FlagWrite | FlagNotAllow},
 		{"ROLE", 0},
-		{"RPOP", FlagWrite},
-		{"RPUSH", FlagWrite},
-		{"RPUSHX", FlagWrite},
-		{"SADD", FlagWrite},
 		{"SAVE", FlagNotAllow},
 		{"SCAN", FlagMasterOnly | FlagNotAllow},
-		{"SCARD", 0},
 		{"SCRIPT", FlagWrite | FlagNotAllow},
 		{"SELECT", 0},
-		{"SET", FlagWrite},
-		{"SETBIT", FlagWrite},
-		{"SETEX", FlagWrite},
-		{"SETNX", FlagWrite},
-		{"SETRANGE", FlagWrite},
 		{"SHUTDOWN", FlagNotAllow},
-		{"SISMEMBER", 0},
 		{"SLAVEOF", FlagNotAllow},
 		{"SLOTSCHECK", FlagNotAllow},
 		{"SLOTSDEL", FlagWrite | FlagNotAllow},
@@ -201,39 +140,14 @@ func init() {
 		{"SLOTSRESTORE-ASYNC-ACK", FlagWrite | FlagNotAllow},
 		{"SLOTSSCAN", FlagMasterOnly},
 		{"SLOWLOG", FlagNotAllow},
-		{"SMEMBERS", 0},
-		{"SPOP", FlagWrite},
-		{"SRANDMEMBER", 0},
-		{"SREM", FlagWrite},
-		{"SSCAN", FlagMasterOnly},
-		{"STRLEN", 0},
-		{"SUBSTR", 0},
 		{"SYNC", FlagNotAllow},
 		{"TIME", FlagNotAllow},
-		{"TTL", 0},
-		{"TYPE", 0},
 		{"WAIT", FlagNotAllow},
-		{"ZADD", FlagWrite},
-		{"ZCARD", 0},
-		{"ZCOUNT", 0},
-		{"ZINCRBY", FlagWrite},
-		{"ZLEXCOUNT", 0},
-		{"ZRANGE", 0},
-		{"ZRANGEBYLEX", 0},
-		{"ZRANGEBYSCORE", 0},
-		{"ZRANK", 0},
-		{"ZREM", FlagWrite},
-		{"ZREMRANGEBYLEX", FlagWrite},
-		{"ZREMRANGEBYRANK", FlagWrite},
-		{"ZREMRANGEBYSCORE", FlagWrite},
-		{"ZREVRANGE", 0},
-		{"ZREVRANGEBYLEX", 0},
-		{"ZREVRANGEBYSCORE", 0},
-		{"ZREVRANK", 0},
-		{"ZSCAN", FlagMasterOnly},
-		{"ZSCORE", 0},
 	} {
 		opTable[i.Name] = i
+	}
+	for name, flag := range classicSingleKey {
+		opTable[name] = OpInfo{name, flag}
 	}
 	registerStreamCommandOps(opTable)
 	registerValkeyCommandOps(opTable)
@@ -243,6 +157,15 @@ func init() {
 	// Freeze the mirror's per-command tables once opTable is complete: the
 	// FlagMirrorDeny bits and the fixed stats-counter slots.
 	initMirrorOpTables()
+
+	// 所有动态布局、连接状态和镜像标记登记完毕后，再冻结两套引擎共用的原始帧资格。
+	// 热路径只查询一次。运行期仍逐请求检查协议、事务、缓存和镜像等条件。
+	rawOps = make(map[string]OpInfo, len(opTable))
+	for name, info := range opTable {
+		if _, slow := rawExcludedOps[name]; !slow && !info.Flag.IsNotAllowed() && !isStreamCommand(name) {
+			rawOps[name] = info
+		}
+	}
 }
 
 var (
@@ -288,27 +211,15 @@ func getOpInfo(multi []*redis.Resp) (string, OpFlag, error) {
 	return string(op), FlagMayWrite, nil
 }
 
-func Hash(key []byte) uint32 {
-	return crc32.ChecksumIEEE(hashTagOrKey(key))
-}
+// Hash 保留对外 API，CRC32 和标签语义由分片包统一维护。
+func Hash(key []byte) uint32 { return sharding.Hash(key) }
 
 func hashTagOrKey(key []byte) []byte {
-	hkey, _ := hashTagOrKeyWithTag(key)
-	return hkey
+	part, _ := sharding.Tag(key)
+	return part
 }
 
-func hashTagOrKeyWithTag(key []byte) ([]byte, bool) {
-	const (
-		TagBeg = '{'
-		TagEnd = '}'
-	)
-	if beg := bytes.IndexByte(key, TagBeg); beg >= 0 {
-		if end := bytes.IndexByte(key[beg+1:], TagEnd); end >= 0 {
-			return key[beg+1 : beg+1+end], true
-		}
-	}
-	return key, false
-}
+func hashTagOrKeyWithTag(key []byte) ([]byte, bool) { return sharding.Tag(key) }
 
 func getHashKey(multi []*redis.Resp, opstr string) []byte {
 	var index = 1

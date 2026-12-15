@@ -167,7 +167,7 @@ func (s *apiServer) Disconnect(w http.ResponseWriter, req *http.Request) {
 		if !d.config.SessionAdminKillEnabled {
 			state = "disabled"
 		} else if x.Token == s.proxy.model.Token && x.Boot == d.sessions.boot {
-			for _, c := range clientSessions.snapshotByIDs([]int64{x.ID}) {
+			for _, c := range d.sessions.registry.snapshotByIDs([]int64{x.ID}) {
 				if c.owner != d {
 					continue
 				}

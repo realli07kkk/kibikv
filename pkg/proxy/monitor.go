@@ -68,15 +68,15 @@ func (v *MonitorSnapshot) pool(p *sharedBackendConnPool) {
 
 func (d *Router) monitorConnections(v *MonitorSnapshot, now time.Time) {
 	// 在一把锁下同时取得已退出连接的累计值与仍在线的指针，避免关闭时双计。
-	clientSessions.RLock()
+	d.sessions.registry.RLock()
 	v.Input, v.Output = d.sessions.closedIn, d.sessions.closedOut
-	active := make([]*Session, 0, len(clientSessions.sessions))
-	for _, s := range clientSessions.sessions {
+	active := make([]*Session, 0, len(d.sessions.registry.sessions))
+	for _, s := range d.sessions.registry.sessions {
 		if s.owner == d {
 			active = append(active, s)
 		}
 	}
-	clientSessions.RUnlock()
+	d.sessions.registry.RUnlock()
 	for _, s := range active {
 		v.Input += s.flow.io.In.Load()
 		v.Output += s.flow.io.Out.Load()

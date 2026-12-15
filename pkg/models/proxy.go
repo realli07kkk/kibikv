@@ -11,6 +11,7 @@ type Proxy struct {
 	ReinitRequired bool              `json:"reinit_required,omitempty"`
 	Id             int               `json:"id,omitempty"`
 	Token          string            `json:"token"`
+	TokenPinned    bool              `json:"token_pinned,omitempty"`
 	StartTime      string            `json:"start_time"`
 	AdminAddr      string            `json:"admin_addr"`
 

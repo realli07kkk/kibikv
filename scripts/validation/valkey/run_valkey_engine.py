@@ -994,6 +994,100 @@ def check_async_refill(source, target, relay, worker, migrate, key):
         require(batch.result() == [1, 0] and target.get(key) == b"after", "retry did not send latest value")
 
 
+def check_pending_tag_lifetime(source, target, relay, worker):
+    """按单键分别重试。同组最后一条记录完成之前不得切换归属。"""
+    wrapper = "SLOTSMGRT-EXEC-WRAPPER"
+    host, port = relay.getsockname()
+    keys = ["{pending}:a", "{pending}:b", "untagged"]
+    sibling = "{pending}:missing"
+    for key in keys:
+        source.set(key, "value")
+        command = ("SLOTSMGRTONE-ASYNC", host, port, 5000, 10, 1024, key)
+        with accept_migration(relay, source, worker, command) as (batch, conn, frame):
+            require(frame[1] == b"object" and target.execute_command(*frame)[1] == b"0", "restore failed")
+        expect_redis_error(batch.result, "connection closed", "pending tag lost ACK")
+    require(source.delete(*keys) == len(keys), "pending source keys missing")
+    for i, key in enumerate(keys):
+        command = ("SLOTSMGRTONE-ASYNC", host, port, 5000, 10, 1024, key)
+        with accept_migration(relay, source, worker, command) as (batch, conn, frame):
+            require(frame == [b"SLOTSRESTORE-ASYNC", b"delete", key.encode()], "unexpected repair key")
+            require(target.execute_command(*frame)[1] == b"0", "target delete failed")
+            conn.sendall(b"+OK\r\n")
+            require(batch.result() == 0, "retry moved a missing key")
+        status = source.execute_command(wrapper, sibling, "GET", sibling)[0]
+        require(status == (2 if i == 0 else 0), "wrong pending tag lifetime after {}".format(key))
+    require("db3" not in source.info("keyspace"), "pending tag leaked after last repair")
+
+
+def check_async_source_exit(ctx, workdir, dst, recovery):
+    """只终止本用例启动的源进程。在目标写入之后、源还没有收到 ACK 或 EOF 时退出。"""
+    src = ValkeyInstance(ctx["bin_dir"], workdir, "exit-" + recovery, aof=recovery == "aof")
+    replica = ValkeyInstance(ctx["bin_dir"], workdir, "exit-replica-" + recovery)
+    key = "{exit-" + recovery + "}:item"
+    sibling = "{exit-" + recovery + "}:other"
+    wrapper = "SLOTSMGRT-EXEC-WRAPPER"
+    try:
+        src.start()
+        with src.client(db=3) as source, dst.client(db=3, decode_responses=False) as target, \
+                socket.create_server(("127.0.0.1", 0)) as relay, ThreadPoolExecutor(max_workers=1) as worker:
+            relay.settimeout(5)
+            host, port = relay.getsockname()
+            migrate = ("SLOTSMGRTTAGSLOT-ASYNC", host, port, 10000, 1, 1024, codis_hash_slot(key), 10)
+            source.set(key, "old")
+            with src.client(db=4) as other:
+                other.set(key, "another-db")
+            if recovery == "replica":
+                replica.start()
+                with replica.client(db=3) as follower:
+                    follower.replicaof(host, src.port)
+                    deadline = time.monotonic() + 15
+                    while time.monotonic() < deadline and follower.info("replication").get("master_link_status") != "up":
+                        time.sleep(0.05)
+                    require(follower.get(key) == "old", "initial sync failed")
+            with accept_migration(relay, source, worker, migrate) as (batch, conn, frame):
+                require(frame[1] == b"object" and frame[2] == key.encode(), "wrong pending object")
+                require(target.execute_command(*frame)[1] == b"0" and target.get(key) == b"old", "target did not apply")
+                if recovery == "rdb":
+                    require(source.save(), "in-flight RDB save failed")
+                elif recovery == "replica":
+                    # 等待已发送记录之前的复制流抵达候选，避免把未复制的数据作为测试前提。
+                    with src.client(db=4) as other:
+                        other.set("progress", "checkpoint")
+                        require(other.wait(1, 5000) == 1, "replica did not reach the checkpoint")
+                src.kill()
+            try:
+                batch.result(timeout=15)
+            except (redis.RedisError, OSError):
+                pass
+            else:
+                raise vlib.ValidationError("lost source reported success with no acknowledgement")
+            if recovery == "replica":
+                recovered = replica
+                with replica.client() as follower:
+                    follower.execute_command("REPLICAOF", "NO", "ONE")
+            else:
+                recovered = src.start()
+            with recovered.client(db=4) as other:
+                require(other.get(key) == "another-db", "another DB was changed")
+            with recovered.client(db=3) as current:
+                require(current.delete(key) == 1, "recovered source lost its key")
+                require(current.execute_command(wrapper, key, "GET", key) == [2, None],
+                        "{} exposed a stale target after an in-flight source exit".format(recovery))
+                require(current.execute_command(wrapper, sibling, "GET", sibling) == [2, None],
+                        "{} lost pending tag protection".format(recovery))
+                expect_redis_error(lambda: current.execute_command(migrate[0], host, dst.port, *migrate[3:]),
+                                   "original target", "changed destination after source exit")
+                with accept_migration(relay, current, worker, migrate) as (retry, conn, frame):
+                    require(frame == [b"SLOTSRESTORE-ASYNC", b"delete", key.encode()], "missing retry delete")
+                    require(target.execute_command(*frame)[1] == b"0", "target did not apply delete")
+                    conn.sendall(b"+OK\r\n")
+                    require(retry.result() == [0, 0], "retry count mismatch")
+                require(target.get(key) is None and "db3" not in current.info("keyspace"), "retry left stale state")
+    finally:
+        replica.stop()
+        src.stop()
+
+
 def case_a3_async_retry(evidence, ctx):
     with evidence.case("valkey-a3-async-retry", "A3: split ACK, lost final ACK and retry after deletion") as case:
         workdir = ctx["workdir"] / "a3-retry"
@@ -1076,6 +1170,21 @@ def case_a3_async_retry(evidence, ctx):
                 require("db3" not in follower.info("keyspace"), "replica retained pending delete")
                 follower.close()
                 check_async_refill(source, target, relay, worker, migrate, key)
+                check_pending_tag_lifetime(source, target, relay, worker)
+
+            # 正常完成两批，第二批复用已经握手的连接，在命令内部就开始送键。
+            # 重启时只能重放 pending 和 DEL，不能再执行迁移或留下待确认标记。
+            source.execute_command("SLOTSMGRT-ASYNC-CANCEL")
+            cached = None
+            for tag in ["warm", "reuse"]:
+                keys = ["{{{}}}:{}".format(tag, i) for i in range(8)]
+                source.mset(dict.fromkeys(keys, tag))
+                require(source.execute_command("SLOTSMGRTTAGONE-ASYNC", host, dst.port, 5000, 3, 1024,
+                                               keys[0]) == len(keys), "cached migration incomplete")
+                require(target.mget(keys) == [tag.encode()] * len(keys), "cached migration lost values")
+                ids = [c["id"] for c in target.client_list() if c["cmd"].lower() == "slotsrestore-async"]
+                require(len(ids) == 1 and (cached is None or cached == ids), "migration did not reuse the connection")
+                cached = ids
             source.close()
             src.stop()
             src.start()
@@ -1089,7 +1198,11 @@ def case_a3_async_retry(evidence, ctx):
             target = dst.client(db=3)
             require(target.get(key) == "after", "target AOF replay lost the updated value")
             target.close()
-            case.set(lost_ack_repaired=True, split_ack=True, transaction_guard=True, recovery_reloaded=True,
+            for recovery in ("aof", "rdb", "replica"):
+                check_async_source_exit(ctx, workdir, dst, recovery)
+            case.set(inflight_exit_recovery=["aof", "rdb", "replica"], cached_connection_replayed=True,
+                     pending_tag_lifetime=True,
+                     lost_ack_repaired=True, split_ack=True, transaction_guard=True, recovery_reloaded=True,
                      lazy_expiry=True, pause_repaired=True, surplus_ack_rejected=True)
         finally:
             replica.stop()

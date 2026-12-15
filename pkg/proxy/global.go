@@ -98,7 +98,11 @@ func (d *Router) stableVersion() (uint64, bool) {
 }
 
 func (d *Router) queryCurrent(r *Request, version uint64) bool {
-	if r.IsBroken() || d.topoVersion.Load() != version {
+	return d.topoVersion.Load() == version && d.identityCurrent(r)
+}
+
+func (d *Router) identityCurrent(r *Request) bool {
+	if r.IsBroken() || d.backendCtx != nil && d.backendCtx.Err() != nil {
 		return false
 	}
 	if r.ACLIdentity == nil {
@@ -125,7 +129,7 @@ func (d *Router) primaryQuery(r *Request, id int, version uint64) (*primaryQuery
 		stripe.inflight.Add(-1)
 		return nil, topologyRetry()
 	}
-	conn := (&forwardHelper{}).pickBackend(slot, st, r.Database, r.Seed16(), r.ACLIdentity, true)
+	conn := slot.primaryBackend(st, r)
 	if conn == nil {
 		stripe.inflight.Add(-1)
 		return nil, redis.NewErrorf("TRYAGAIN primary connection unavailable")

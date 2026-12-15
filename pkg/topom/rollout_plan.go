@@ -15,6 +15,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/ops"
 	"github.com/realli07kkk/kibikv/pkg/proxy"
+	"github.com/realli07kkk/kibikv/pkg/route"
 )
 
 type rolloutNode struct {
@@ -49,7 +50,8 @@ func rolloutHash(values ...any) string {
 	return hex.EncodeToString(h[:])
 }
 
-func rolloutShape(snap *topoSnapshot) string {
+func rolloutShape(snap *topoSnapshot) string { return rolloutShapeDuringInit(snap, "") }
+func rolloutShapeDuringInit(snap *topoSnapshot, initializing string) string {
 	if len(snap.slots) != models.MaxSlotNum || snap.acl == nil || snap.aclPending || snap.sentinel == nil || snap.sentinel.OutOfSync || len(snap.proxy) < 2 || len(snap.proxy) > 128 {
 		return ""
 	}
@@ -59,7 +61,7 @@ func rolloutShape(snap *topoSnapshot) string {
 		}
 	}
 	for _, g := range snap.group {
-		if g.OutOfSync || g.PitrJobID != "" || g.Promoting.State != "" {
+		if g.OutOfSync || g.MasterPending || g.Election != nil || g.PitrJobID != "" || g.Promoting.State != "" {
 			return ""
 		}
 		for _, server := range g.Servers {
@@ -70,7 +72,7 @@ func rolloutShape(snap *topoSnapshot) string {
 	}
 	nodes := map[string][]string{}
 	for token, p := range snap.proxy {
-		if p.ReinitRequired || p.Token != token || len(token) != 32 {
+		if p.ReinitRequired && token != initializing || p.Token != token || len(token) != 32 {
 			return ""
 		}
 		if _, e := hex.DecodeString(token); e != nil {
@@ -87,7 +89,7 @@ func rolloutShape(snap *topoSnapshot) string {
 	return rolloutHash(nodes, snap.slots, snap.group, snap.sentinel, snap.forwardMethod, snap.acl.Revision, snap.acl.Enabled, snap.proxyQPSLimit, versions)
 }
 
-func rolloutStatus(snap *topoSnapshot, p *models.Proxy, v *proxy.RolloutStatus) string {
+func rolloutStatus(ctx stdcontext.Context, snap *topoSnapshot, p *models.Proxy, v *proxy.RolloutStatus) string {
 	if v == nil || v.Boot == "" || v.Start == "" || v.Token != p.Token || v.Start != p.StartTime {
 		return "unknown"
 	}
@@ -104,7 +106,11 @@ func rolloutStatus(snap *topoSnapshot, p *models.Proxy, v *proxy.RolloutStatus) 
 	if v.Clients < 0 || v.InFlight < 0 {
 		return "unknown"
 	}
-	if v.Routes == "" || v.Routes != proxy.RouteDigest(snap.toSlotSlice(p), v.PrimaryOnly) {
+	slots, err := snap.newContext().toSlotSliceWithin(ctx, snap.slots, p)
+	if err != nil {
+		return "unknown"
+	}
+	if v.NeedsReconcile || v.Routes == "" || v.Routes != route.StableDigest(slots, v.PrimaryOnly) {
 		return "routes"
 	}
 	if v.ACLRevision != snap.acl.Revision || v.ACLEnabled != snap.acl.Enabled {
@@ -124,7 +130,7 @@ func rolloutStatus(snap *topoSnapshot, p *models.Proxy, v *proxy.RolloutStatus) 
 	return "ready"
 }
 
-func (s *Topom) rolloutProbe(snap *topoSnapshot, token string, change *proxy.Drain) rolloutNode {
+func (s *Topom) rolloutProbe(parent stdcontext.Context, snap *topoSnapshot, token string, change *proxy.Drain) rolloutNode {
 	p := snap.proxy[token]
 	n := rolloutNode{Token: token, Status: "unknown"}
 	if p == nil || !s.IsOnline() {
@@ -132,12 +138,13 @@ func (s *Topom) rolloutProbe(snap *topoSnapshot, token string, change *proxy.Dra
 	}
 	n.Address = p.ProxyAddr
 	c := s.newProxyClient(p)
-	c.SetTimeout(2 * time.Second)
-	v, err := c.Rollout(change)
+	ctx, cancel := stdcontext.WithTimeout(parent, 2*time.Second)
+	defer cancel()
+	v, err := c.RolloutContext(ctx, change)
 	if err != nil {
 		return n
 	}
-	n.Status = rolloutStatus(snap, p, v)
+	n.Status = rolloutStatus(ctx, snap, p, v)
 	n.boot, n.start, n.primaryOnly, n.registered = v.Boot, v.Start, v.PrimaryOnly, v.Registered
 	n.Artifact, n.Version, n.Clients, n.InFlight = v.Artifact, v.Version, v.Clients, v.InFlight
 	return n
@@ -172,7 +179,7 @@ func (s *Topom) rolloutPreview(ctx stdcontext.Context) (*rolloutPlan, error) {
 		sema <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-sema }()
-			x.Nodes[i] = s.rolloutProbe(snap, key, nil)
+			x.Nodes[i] = s.rolloutProbe(ctx, snap, key, nil)
 		})
 	}
 	wg.Wait()

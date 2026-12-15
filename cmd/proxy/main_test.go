@@ -488,3 +488,12 @@ func TestProxyDefaultConfigFileLoads(t *testing.T) {
 		t.Fatalf("cluster_nodes_compat = %q, want %q", c.ClusterNodesCompat, proxy.ClusterNodesCompatDisabled)
 	}
 }
+func TestProxyRuntimeCPU(t *testing.T) {
+	cfg, help, err := parseProxyArgs([]string{"--ncpu=auto"})
+	if err != nil || help || cfg.NCPU.Value != "auto" || !strings.Contains(proxyUsage, "--ncpu=auto") {
+		t.Fatal("runtime policy", err)
+	}
+	if _, _, err := parseProxyArgs([]string{"--ncpu=auto", "--max-ncpu=8"}); err == nil {
+		t.Fatal("自动策略与旧调节器互斥")
+	}
+}

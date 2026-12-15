@@ -99,6 +99,33 @@ func (f *frameBuilder) proxyBase(id string, v *proxy.MonitorSnapshot, extended b
 	}
 	counters := map[string]float64{"calls_per_second": float64(x.Ops.Total), "errors_per_second": float64(x.Ops.Fails + x.Ops.Redis.Errors),
 		"new_connections_per_second": float64(x.Sessions.Total)}
+	// 老版本缺少这一组计数时保留缺测，不能把缺字段当成零或参与速率计算。
+	if sf := x.SessionFailures; sf != nil {
+		f.Set(id, "pipeline_pending_bytes", float64(x.Pipeline.Live))
+		f.Set(id, "pipeline_peak_bytes", float64(x.Pipeline.Peak))
+		f.Set(id, "acl_backend_connections", float64(x.ACLPool.Active))
+		counters["pipeline_rejected_per_second"] = float64(x.Pipeline.Rejected)
+		counters["pipeline_slow_clients_per_second"] = float64(x.Pipeline.Disconnected)
+		counters["acl_backend_rejected_per_second"] = float64(x.ACLPool.Rejected)
+		counters["acl_backend_reconnects_per_second"] = float64(x.ACLPool.Reconnects)
+		counters["acl_backend_evicted_per_second"] = float64(x.ACLPool.Evicted)
+		counters["exec_prior_error_per_second"] = float64(sf.ExecPriorError)
+		counters["exec_invalidated_per_second"] = float64(sf.ExecInvalidated)
+		counters["exec_unknown_per_second"] = float64(sf.ExecUnknown)
+		counters["wait_lost_per_second"] = float64(sf.WaitLost)
+		counters["wait_reply_error_per_second"] = float64(sf.WaitReplyError)
+		counters["wait_no_writes_per_second"] = float64(sf.WaitNoWrites)
+		counters["wait_pending_per_second"] = float64(sf.WaitPending)
+		var pending, oldest int64
+		for _, group := range x.Sentinels.Routes {
+			if group.Since > 0 {
+				pending++
+				oldest = max(oldest, f.At-group.Since)
+			}
+		}
+		f.Set(id, "master_pending_groups", float64(pending))
+		f.Set(id, "master_oldest_pending_seconds", float64(oldest))
+	}
 	if extended {
 		counters["input_bps"] = float64(v.Input)
 		counters["output_bps"] = float64(v.Output)

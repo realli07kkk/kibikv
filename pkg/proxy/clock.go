@@ -63,15 +63,20 @@ func (c *coarseClock) Start() {
 		defer utils.Recover("proxy coarse clock")
 		ticker := time.NewTicker(coarseClockPeriod)
 		defer ticker.Stop()
-		for {
-			select {
-			case <-stop:
-				return
-			case now := <-ticker.C:
-				sample.Set(now)
-			}
-		}
+		publishTicks(sample, ticker.C, stop)
 	}()
+}
+
+func publishTicks(sample *redis.CoarseClockSample, ticks <-chan time.Time, stop <-chan struct{}) {
+	for {
+		select {
+		case <-stop:
+			return
+		case <-ticks:
+			// CPU 配额或调度暂停会使 ticker 带来旧的计划时刻。只在发布端重新采样。
+			sample.Set(time.Now())
+		}
+	}
 }
 
 // Close stops the ticker loop and waits for it to exit. It is safe to call

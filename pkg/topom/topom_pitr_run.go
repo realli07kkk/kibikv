@@ -48,6 +48,16 @@ func (m *PitrManager) run(ctx stdcontext.Context, job *PitrJob, deps PitrDeps) {
 	start := time.Now()
 	log.Warnf("pitr job-[%s] start server=%s ts=%d", job.ID, job.ServerAddr, job.TruncateTs)
 
+	if d, ok := deps.(*topomPitrDeps); ok {
+		defer func() {
+			current := job.Snapshot()
+			if l := d.topom.operations.Load(); l != nil && l.Entries[current.ID].ID != "" {
+				if err := d.topom.recordPitr(current, "", true); err != nil {
+					log.WarnErrorf(err, "PITR %s result unconfirmed", current.ID)
+				}
+			}
+		}()
+	}
 	err := m.runSteps(ctx, job, deps)
 
 	// Decide the terminal state. A step error takes precedence over a cancelled
@@ -99,6 +109,14 @@ func (m *PitrManager) runSteps(ctx stdcontext.Context, job *PitrJob, deps PitrDe
 		}
 		var stepErr error
 		if rerr := job.step(s.name, func() error {
+			if d, ok := deps.(*topomPitrDeps); ok && s.name != "validate" && s.name != "prereq" && s.name != "feasibility" {
+				if err := d.topom.confirmOwnershipContext(ctx); err != nil {
+					return err
+				}
+				if err := d.topom.recordPitr(job.Snapshot(), s.name, false); err != nil {
+					return err
+				}
+			}
 			stepErr = s.fn(ctx, job, deps)
 			return stepErr
 		}); rerr != nil {

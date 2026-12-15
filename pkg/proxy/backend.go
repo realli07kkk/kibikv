@@ -143,6 +143,7 @@ func (q *backendQueue) full() bool {
 }
 
 type BackendConn struct {
+	lane   *aclLane
 	resp3  bool
 	twinMu sync.Mutex
 	twin   atomic.Pointer[BackendConn]
@@ -204,7 +205,11 @@ func NewBackendConnWithAuth(addr string, database int, config *Config, auth Redi
 }
 
 func newProtocolBackend(parent context.Context, addr string, database int, config *Config, auth RedisAuthIdentity, mirror *mirrorSink, resp3 bool) *BackendConn {
-	bc := &BackendConn{resp3: resp3,
+	return newLeasedBackend(parent, addr, database, config, auth, mirror, resp3, nil)
+}
+
+func newLeasedBackend(parent context.Context, addr string, database int, config *Config, auth RedisAuthIdentity, mirror *mirrorSink, resp3 bool, lane *aclLane) *BackendConn {
+	bc := &BackendConn{resp3: resp3, lane: lane,
 		addr: addr, config: config, auth: auth, database: database, mirror: mirror,
 	}
 	bc.ctx, bc.cancel = context.WithCancel(parent)
@@ -325,11 +330,28 @@ func (bc *BackendConn) PushBack(r *Request) {
 		r.tracking.forward(bc, r)
 		return
 	}
-	if r.resp3 && !bc.resp3 {
-		if child := bc.protocol3(); child != nil {
+	if r.resp3 != bc.resp3 {
+		if child := bc.forProtocol(r.resp3); child != nil {
 			child.PushBack(r)
 			return
 		}
+		if r.Batch != nil {
+			r.Batch.Add(1)
+		}
+		if bc.isClosed() {
+			bc.setResponse(r, nil, ErrBackendConnReset)
+		} else {
+			bc.setResponse(r, redis.NewErrorf("%s", errACLPoolFull), nil)
+		}
+		return
+	}
+	if bc.lane != nil {
+		bc.lane.refs.Add(1)
+		r.aclQueued = true
+	}
+	if r.account != nil {
+		r.pipelineQueued = true
+		r.account.enqueue()
 	}
 	r.latency.enqueue()
 	if r.Batch != nil {
@@ -394,7 +416,7 @@ func (bc *BackendConn) KeepAlive() bool {
 	switch bc.state.Int64() {
 	default:
 		// PING needs no join, so Batch stays nil and PushBack does not track it.
-		m := &Request{}
+		m := &Request{resp3: bc.resp3}
 		m.Multi = []*redis.Resp{
 			redis.NewBulkBytes([]byte("PING")),
 		}
@@ -406,7 +428,7 @@ func (bc *BackendConn) KeepAlive() bool {
 			bc.probe.Unlock()
 			return false
 		}
-		m := &Request{keepAliveInfo: true, Multi: queryArgs("INFO")}
+		m := &Request{resp3: bc.resp3, keepAliveInfo: true, Multi: queryArgs("INFO")}
 		bc.probe.pending = m
 		bc.probe.Unlock()
 		bc.PushBack(m)
@@ -646,6 +668,9 @@ func (bc *BackendConn) setResponse(r *Request, resp *redis.Resp, err error) erro
 	if r.readHealth != nil {
 		r.observeReplica(resp, nil, err)
 	}
+	if !r.accountResponse(resp) {
+		resp, err = nil, errPipelineBytes
+	}
 	r.Resp, r.Err = resp, err
 	if r.keepAliveInfo {
 		// 回调只处理已经收齐的回复，不占用共享调度器等待网络 I/O。
@@ -661,6 +686,12 @@ func (bc *BackendConn) setResponse(r *Request, resp *redis.Resp, err error) erro
 		stripe.inflight.Add(-1)
 	}
 	r.releaseAggFences()
+	if r.aclQueued {
+		bc.lane.release()
+	}
+	if r.pipelineQueued {
+		r.account.backendDone()
+	}
 	if r.Batch != nil {
 		r.Batch.Done()
 	}
@@ -675,7 +706,12 @@ func (bc *BackendConn) setRawResponse(r *Request, raw *redis.RawBuffer, err erro
 		r.observeReplica(nil, raw, err)
 	}
 	if raw != nil {
-		r.RawResp.Store(raw)
+		if r.account != nil && !r.account.reply(int64(raw.Len())) {
+			raw.Release()
+			raw, err = nil, errPipelineBytes
+		} else {
+			r.RawResp.Store(raw)
+		}
 	}
 	r.releaseRawReq()
 	r.Err = err
@@ -691,6 +727,12 @@ func (bc *BackendConn) setRawResponse(r *Request, raw *redis.RawBuffer, err erro
 		stripe.inflight.Add(-1)
 	}
 	r.releaseAggFences()
+	if r.aclQueued {
+		bc.lane.release()
+	}
+	if r.pipelineQueued {
+		r.account.backendDone()
+	}
 	if r.Batch != nil {
 		r.Batch.Done()
 	}
@@ -703,11 +745,17 @@ var (
 )
 
 func (bc *BackendConn) run() {
+	if bc.lane != nil {
+		defer bc.lane.quota.release(bc.auth.Username, bc.addr)
+	}
 	defer bc.Close()
 	defer utils.Recover("backend conn")
 	log.Warnf("backend conn [%p] to %s, db-%d start service",
 		bc, bc.addr, bc.database)
 	for round := 0; bc.ctx.Err() == nil; round++ {
+		if round > 0 && bc.lane != nil {
+			bc.lane.quota.reconnects.Add(1)
+		}
 		log.Warnf("backend conn [%p] to %s, db-%d round-[%d]",
 			bc, bc.addr, bc.database, round)
 		func() {
@@ -1036,6 +1084,9 @@ func (s *sharedBackendConn) closeAll() {
 	for i := range s.conns {
 		if p := s.conns[i].Load(); p != nil {
 			for _, bc := range *p {
+				if bc == nil {
+					continue
+				}
 				bc.Close()
 			}
 		}
@@ -1081,9 +1132,29 @@ func (s *sharedBackendConn) KeepAlive() {
 	for i := range s.conns {
 		if parallel := s.conns[i].Load(); parallel != nil {
 			for _, bc := range *parallel {
+				if bc == nil {
+					continue
+				}
 				bc.KeepAlive()
 			}
 		}
+	}
+}
+
+// 主库的同一会话在同一 DB 固定使用一个 FIFO。连接正在握手或重连时，
+// 仍然向该队列提交，由原连接负责完成或明确失败，不能改走另一队列抢先执行。
+func (s *sharedBackendConn) primaryConn(database int32, session uint) *BackendConn {
+	if s == nil {
+		return nil
+	}
+	lanes := s.dbConns(database)
+	switch len(lanes) {
+	case 0:
+		return nil
+	case 1:
+		return lanes[0]
+	default:
+		return lanes[session%uint(len(lanes))]
 	}
 }
 
@@ -1118,6 +1189,8 @@ func (s *sharedBackendConn) BackendConn(database int32, seed uint, must bool) *B
 }
 
 type sharedBackendConnPool struct {
+	quota    *aclPoolQuota
+	retired  atomic.Bool
 	ctx      context.Context
 	mu       sync.Mutex
 	config   *Config

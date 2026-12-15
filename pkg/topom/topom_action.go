@@ -6,6 +6,8 @@ package topom
 import (
 	stderrors "errors"
 	"fmt"
+	"maps"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -168,10 +170,7 @@ type slotActionMigration struct {
 	method int
 	option *redis.MigrateSlotAsyncOption
 
-	// topo is the published topology the action was entered against. The batch
-	// loop stops as soon as a topology write publishes a different snapshot, so
-	// the action is re-read (and the admission re-checked) instead of migrating
-	// on a stale mapping.
+	// 由单个执行器持有。仅快照指针变化时核对本动作的依赖。
 	topo *topoSnapshot
 
 	finished bool
@@ -302,14 +301,31 @@ func (m *slotActionMigration) close() {
 	}
 }
 
-// cancelled reports whether the migration must stop this entry. It only reads
-// atomics: the user's cancel switch, and the topology version, which changes on
-// every committed topology write.
 func (m *slotActionMigration) cancelled() bool {
-	if m.s.action.disabled.IsTrue() || m.s.autoPaused() {
+	if m.s.action.disabled.IsTrue() || m.s.autoPaused() || m.s.closedFlag.Load() {
 		return true
 	}
-	return m.s.topo.Load() != m.topo
+	cur, prev := m.s.topo.Load(), m.topo
+	if cur == prev {
+		return false
+	}
+	if cur == nil || prev == nil || cur.slots[m.sid] != prev.slots[m.sid] || cur.forwardMethod != prev.forwardMethod ||
+		!maps.Equal(cur.dashboardParameters, prev.dashboardParameters) || !reflect.DeepEqual(cur.sentinel, prev.sentinel) {
+		return true
+	}
+	for _, gid := range m.groups {
+		if cur.groupVersion[gid] != prev.groupVersion[gid] || !reflect.DeepEqual(cur.group[gid], prev.group[gid]) {
+			return true
+		}
+	}
+	for _, p := range cur.proxy {
+		if p.ReinitRequired {
+			return true
+		}
+	}
+	// 无关组、采样和 QPS 更新不重开迁移连接，也不重扫已确认的 DB。
+	m.topo = cur
+	return false
 }
 
 // run executes migration batches until the slot is drained, the action is
@@ -331,7 +347,15 @@ func (m *slotActionMigration) run(db *int) (bool, error) {
 		defer m.s.action.redisp.PutClient(c)
 	}
 
+	// 后端不识别任期。进场和长批次间隔复核持锁者，避免每批都访问协调器。
+	var checked time.Time
 	for m.s.IsOnline() {
+		if time.Since(checked) >= time.Second {
+			if err := m.s.confirmOwnership(); err != nil {
+				return false, err
+			}
+			checked = time.Now()
+		}
 		if m.cancelled() {
 			return false, nil
 		}
@@ -344,6 +368,12 @@ func (m *slotActionMigration) run(db *int) (bool, error) {
 		log.Debugf("slot-[%d] action executor %d", m.sid, n)
 
 		if n == 0 && nextdb == -1 {
+			if m.cancelled() {
+				return false, nil
+			}
+			if err := m.s.confirmOwnership(); err != nil {
+				return false, err
+			}
 			return true, nil
 		}
 		status := fmt.Sprintf("[OK] Slot[%04d]@DB[%d]=%d", m.sid, *db, n)

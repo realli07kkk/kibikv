@@ -4,6 +4,8 @@
 
 ## 常用命令
 
+更新内嵌命令元数据时，先审核 [静态单键清单](../pkg/proxy/internal/commandgen/reviewed.go)，再运行 `go generate -mod=readonly ./pkg/proxy`，核对 `single_key_gen.go` 和命令兼容测试。普通构建使用已提交的生成表。验证分片还需在 `tools/kibikv-bench` 内执行 `go test -mod=readonly ./...`。有新引擎产物时，用 `KIBIKV_TEST_KIBIKV_SERVER` 指定本次构建的绝对路径以运行真实进程测试。参考[故障场景](runtime_and_recovery_zh.md)。
+
 `make` 的默认目标是 `build-all`。本机构建包含 `kibikv-server`、`kibikv-dashboard`、`kibikv-proxy`、`kibikv-admin`、`kibikv-ha`、`kibikv-fe`、`kibikv-shake` 和 `kibikv-bench`。完整产物包含兼容命令与许可文件。旧的 `make codis-<组件>` 和 `make codis-deps` 转到对应的新目标，详见[兼容入口和升级说明](kibikv_rename_migration_zh.md)。
 
 | 命令 | 作用 |

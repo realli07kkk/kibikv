@@ -6,6 +6,7 @@ package proxy
 import (
 	"context"
 	"reflect"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -14,17 +15,20 @@ import (
 	proxyredis "github.com/realli07kkk/kibikv/pkg/proxy/redis"
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 	"github.com/realli07kkk/kibikv/pkg/utils/log"
-	"github.com/realli07kkk/kibikv/pkg/utils/redis"
 	"github.com/realli07kkk/kibikv/pkg/utils/sync2/atomic2"
 )
 
 const MaxSlotNum = models.MaxSlotNum
 
 type Router struct {
+	extensions     map[string]struct{}
 	backendCtx     context.Context
 	cancelBackends context.CancelFunc
 
 	dedicated     dedicatedPool
+	pipeline      pipelineBudget
+	failures      sessionFailures
+	aclPools      aclPoolQuota
 	scans         scanCursors
 	globalActive  atomic.Int32
 	crossActive   atomic.Int32
@@ -55,6 +59,9 @@ type Router struct {
 	// only advanced by the versioned Dashboard path; the sentinel-driven
 	// SwitchMasters path never changes it. Guarded by mu.
 	proxyMaxEpoch int64
+
+	// 仅控制面持 mu 读取。业务请求仍只读槽快照。
+	masters map[int]MasterRoute
 
 	// topoVersion is bumped under mu by every topology mutation that can change
 	// the no-argument SLOTSMAPPING reply; slotsMappingCache is nilled in the
@@ -87,7 +94,8 @@ type Router struct {
 }
 
 func NewRouter(config *Config) *Router {
-	s := &Router{config: config, sessions: newSessionMonitor()}
+	s := &Router{config: config, sessions: newSessionMonitor(), masters: make(map[int]MasterRoute)}
+	s.extensions, _ = config.extensionTable()
 	s.backendCtx, s.cancelBackends = context.WithCancel(context.Background())
 	s.pool.primary = newSharedBackendConnPool(s.backendCtx, config, config.BackendPrimaryParallel, config.BackendAuthIdentity())
 	s.pool.replica = newSharedBackendConnPool(s.backendCtx, config, config.BackendReplicaParallel, config.BackendAuthIdentity())
@@ -107,6 +115,9 @@ func NewRouter(config *Config) *Router {
 	for i := range s.slots {
 		s.slots[i].router = s
 		s.slots[i].id = i
+		for j := range s.slots[i].stripes {
+			s.slots[i].stripes[j].slotID = uint16(i)
+		}
 		s.slots[i].state.Store(&slotState{id: i, method: &forwardSync{}})
 	}
 	return s
@@ -283,11 +294,7 @@ func (s *Router) SetACL(acl *models.ACL) error {
 
 	if old == nil || old.Revision != next.Revision || old.Enabled != next.Enabled {
 		s.dedicated.invalidateACL()
-		if next.Enabled {
-			clientSessions.markACLStale(s.config, next.Revision)
-		} else {
-			clientSessions.clearACLAuthorization(s.config)
-		}
+		s.sessions.registry.updateACL(next.Enabled, next.Revision)
 		s.closeUserBackendPools()
 	}
 	return nil
@@ -401,6 +408,10 @@ func userBackendKey(identity *SessionACLIdentity) userBackendPoolKey {
 }
 
 func (s *Router) userBackendConn(addr string, database int32, seed uint, replica bool, identity *SessionACLIdentity, must bool) *BackendConn {
+	return s.selectUserBackend(addr, database, seed, replica, identity, must, false, nil)
+}
+
+func (s *Router) selectUserBackend(addr string, database int32, seed uint, replica bool, identity *SessionACLIdentity, must, resp3 bool, borrow *aclBorrows) *BackendConn {
 	if identity == nil {
 		return nil
 	}
@@ -408,11 +419,16 @@ func (s *Router) userBackendConn(addr string, database int32, seed uint, replica
 	if pool == nil {
 		return nil
 	}
-	bc := pool.GetOrCreate(addr)
-	if bc == nil {
-		return nil
+	conn := pool.userConn(addr, database, seed, replica, must, resp3, borrow)
+	if conn == nil && pool.retired.Load() {
+		// 与空池摘除交错。等新快照发布后重新验证凭据，没有发送过任何命令。
+		s.userPools.mu.Lock()
+		s.userPools.mu.Unlock()
+		if p := s.userBackendPool(replica, identity); p != nil && p != pool {
+			return p.userConn(addr, database, seed, replica, must, resp3, borrow)
+		}
 	}
-	return bc.BackendConn(database, seed, must)
+	return conn
 }
 
 func (s *Router) userBackendPool(replica bool, identity *SessionACLIdentity) *sharedBackendConnPool {
@@ -448,6 +464,7 @@ func (s *Router) userBackendPool(replica bool, identity *SessionACLIdentity) *sh
 	}
 	pool := newSharedBackendConnPool(s.backendCtx, s.config, parallel, auth)
 	pool.mirror = s.mirror
+	pool.quota = &s.aclPools
 
 	next := make(map[userBackendPoolKey]*sharedBackendConnPool, len(pools)+1)
 	for k, v := range pools {
@@ -516,20 +533,13 @@ func (s *Router) FillSlot(m *models.Slot) error {
 // another batch.
 //
 // Validation is two-level (doc/performance_10x_optimization_design_zh.md §5 D4):
-//   - Level 1 (proxy tenure, re-evaluated per slot against the live watermark):
-//     a slot carrying an epoch older than proxyMaxEpoch, or an unversioned slot
-//     once proxyMaxEpoch is already non-zero, is rejected as stale_epoch.
-//     proxyMaxEpoch advances as earlier slots of the same batch are applied, so
-//     a mixed-epoch batch such as [slot0(epoch=10), slot1(epoch=5)] applies
-//     slot0 and rejects slot1 instead of letting the newer slot lower the fence
-//     for the older one. A batch made only of stale slots is therefore still
-//     rejected in full.
+//   - Level 1 在应用前检查整个批次。低任期或混合任期均整批拒绝。
 //   - Level 2 (per slot, same tenure): a lower DispatchSeq is rejected for
 //     that slot as stale_seq, an equal pair is idempotent when the normalized
 //     routing payload matches and a dispatch_conflict otherwise, and a higher
 //     version is accepted and advances that slot's watermark.
 //
-// A slot rejected by level 1 or level 2 does not prevent other slots in the
+// A slot rejected by level 2 or the master evidence check does not prevent other slots in the
 // batch from being applied; the first rejection is returned after the batch.
 func (s *Router) FillSlots(slots []*models.Slot) error {
 	s.mu.Lock()
@@ -565,6 +575,8 @@ func (s *Router) FillSlots(slots []*models.Slot) error {
 		return err
 	}
 
+	updated := make(map[int]string)
+	defer func() { s.finishMasterUpdate(updated) }()
 	var firstErr error
 	for _, m := range slots {
 		var method forwardMethod
@@ -589,7 +601,12 @@ func (s *Router) FillSlots(slots []*models.Slot) error {
 			// a sentinel failover since) and do not touch the watermarks.
 			continue
 		}
-		s.fillSlot(m, false, method)
+		if err := s.applyDashboardSlot(m, method, updated); err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
 		s.recordDispatch(m)
 	}
 	return firstErr
@@ -670,7 +687,10 @@ func (s *Router) recordDispatch(m *models.Slot) {
 	slot.lastEpoch = m.DispatchEpoch
 	slot.lastSeq = m.DispatchSeq
 	last := *m
-	last.ReplicaGroups = append([][]string(nil), m.ReplicaGroups...)
+	last.ReplicaGroups = slices.Clone(m.ReplicaGroups)
+	for i, group := range last.ReplicaGroups {
+		last.ReplicaGroups[i] = slices.Clone(group)
+	}
 	slot.lastDispatch = &last
 }
 
@@ -679,6 +699,7 @@ func (s *Router) recordDispatch(m *models.Slot) {
 func sameRoutingPayload(a, b *models.Slot) bool {
 	if a.Id != b.Id ||
 		a.Locked != b.Locked ||
+		a.BackendMaster != b.BackendMaster || a.MigrateMaster != b.MigrateMaster ||
 		a.BackendAddr != b.BackendAddr ||
 		a.BackendAddrGroupId != b.BackendAddrGroupId ||
 		a.MigrateFrom != b.MigrateFrom ||
@@ -725,13 +746,9 @@ func (s *Router) dispatch(r *Request) error {
 }
 
 func (s *Router) dispatchByHashKey(r *Request, hkey []byte) error {
-	return s.dispatchOrdered(r, hkey, nil)
-}
-
-func (s *Router) dispatchOrdered(r *Request, hkey []byte, order msetOrder) error {
 	var id = Hash(hkey) % MaxSlotNum
 	slot := &s.slots[id]
-	err := slot.forwardOrdered(r, hkey, order)
+	err := slot.forward(r, hkey)
 	if err == nil {
 		r.mirrorRouted = true
 	}
@@ -774,9 +791,12 @@ func (s *Router) backendByAddr(r *Request, addr string) *BackendConn {
 		return nil
 	}
 	if r.ACLIdentity != nil {
-		return s.userBackendConn(addr, r.Database, r.Seed16(), replica, r.ACLIdentity, true)
+		return s.selectUserBackend(addr, r.Database, uint(r.SessionID), replica, r.ACLIdentity, true, r.resp3, r.borrows)
 	}
 	// 指定地址时没有其他候选。允许首次请求排队等待该 DB 的惰性建连。
+	if !replica {
+		return shared.primaryConn(r.Database, uint(r.SessionID))
+	}
 	return shared.BackendConn(r.Database, r.Seed16(), true)
 }
 
@@ -785,7 +805,6 @@ func (s *Router) fillSlot(m *models.Slot, switched bool, method forwardMethod) {
 	// already applied before a mid-batch FillSlots failure), so bump the
 	// version and drop the cached reply while still holding the write lock.
 	s.bumpTopoVersion()
-	s.dedicated.invalidateSlot(m.Id)
 
 	slot := &s.slots[m.Id]
 	// The fence: publish a locked snapshot and wait for every request that
@@ -793,7 +812,9 @@ func (s *Router) fillSlot(m *models.Slot, switched bool, method forwardMethod) {
 	// returns may the backend connections below be released.
 	slot.blockAndWait()
 	// EXEC 可能已经送达，等已持有槽的短命令退出后再关事务连接。空闲事务从不占用槽屏障。
-	s.dedicated.revoke(func(l *dedicatedConn) bool { return l.slot == m.Id && l.purpose == dedicatedTransaction }, false)
+	s.dedicated.revoke(func(l *dedicatedConn) bool {
+		return l.purpose == dedicatedTransaction && l.slot == m.Id || l.dependsOn(m.Id)
+	}, false)
 	s.mirror.protectSlot(m)
 	// Bump the slot version here, while the slot is still locked and before
 	// the unblock below publishes the new backend. Every cached hot key entry
@@ -813,10 +834,11 @@ func (s *Router) fillSlot(m *models.Slot, switched bool, method forwardMethod) {
 	}
 
 	next := &slotState{
-		id:       slot.id,
-		locked:   m.Locked,
-		switched: switched,
-		method:   old.method,
+		generation: old.generation + 1,
+		id:         slot.id,
+		locked:     m.Locked,
+		switched:   switched,
+		method:     old.method,
 	}
 
 	if addr := m.BackendAddr; len(addr) != 0 {
@@ -868,57 +890,5 @@ func (s *Router) fillSlot(m *models.Slot, switched bool, method forwardMethod) {
 					slot.id, next.backendBC.Addr(), next.locked)
 			}
 		}
-	}
-}
-
-func (s *Router) SwitchMasters(masters map[int]string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	defer s.pruneUserBackendPools()
-	if s.closed {
-		return ErrClosedRouter
-	}
-	// A sentinel-driven master switch can change any slot's backend, so treat
-	// every SwitchMasters call as a topology change even when no slot moves.
-	s.bumpTopoVersion()
-	cache := &redis.InfoCache{
-		AuthIdentity: s.config.BackendAuthIdentity(), Timeout: time.Millisecond * 100,
-	}
-	// The moved slots are invalidated as a batch, like every other topology
-	// entry point: one cache scan for the whole switch instead of one per
-	// moved slot.
-	batch := s.hotKeyCacheBeginSlotsBatch()
-	defer s.hotKeyCacheEndSlotsBatch(batch)
-	for i := range s.slots {
-		s.trySwitchMaster(i, masters, cache)
-	}
-	return nil
-}
-
-func (s *Router) trySwitchMaster(id int, masters map[int]string, cache *redis.InfoCache) {
-	var switched bool
-	var m = s.slots[id].snapshot()
-
-	hasSameRunId := func(addr1, addr2 string) bool {
-		if addr1 != addr2 {
-			rid1 := cache.GetRunId(addr1)
-			rid2 := cache.GetRunId(addr2)
-			return rid1 != "" && rid1 == rid2
-		}
-		return true
-	}
-
-	if addr := masters[m.BackendAddrGroupId]; addr != "" {
-		if !hasSameRunId(addr, m.BackendAddr) {
-			m.BackendAddr, switched = addr, true
-		}
-	}
-	if addr := masters[m.MigrateFromGroupId]; addr != "" {
-		if !hasSameRunId(addr, m.MigrateFrom) {
-			m.MigrateFrom, switched = addr, true
-		}
-	}
-	if switched {
-		s.fillSlot(m, true, nil)
 	}
 }

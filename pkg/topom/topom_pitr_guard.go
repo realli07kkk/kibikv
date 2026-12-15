@@ -67,6 +67,9 @@ func (d *topomPitrDeps) checkMaintenance(parent stdcontext.Context, job *PitrJob
 		return err
 	}
 	defer s.dirtyGroupCache(gid)
+	job.mu.Lock()
+	job.maintenanceAttempted = true
+	job.mu.Unlock()
 	g.PitrJobID = job.ID
 	if err := s.storeUpdateGroup(g); err != nil {
 		return err
@@ -89,8 +92,9 @@ func (s *Topom) endPitrMaintenance(id string, orphan bool) error {
 			continue
 		}
 		defer s.dirtyGroupCache(gid)
+		g = cloneGroup(g)
 		g.PitrJobID = ""
-		if err := s.resyncSlotMappingsByGroupId(ctx, gid); err != nil {
+		if err := s.resyncSlotMappingsByGroupId(ctx.withGroup(g), gid); err != nil {
 			g.PitrJobID = id
 			_ = s.resyncSlotMappingsByGroupId(ctx, gid)
 			return err
@@ -109,6 +113,9 @@ func (s *Topom) endPitrMaintenance(id string, orphan bool) error {
 }
 
 func (d *topomPitrDeps) verifyGroup(job *PitrJob) error {
+	if err := d.topom.confirmOwnership(); err != nil {
+		return err
+	}
 	s := d.topom
 	s.mu.Lock()
 	defer s.mu.Unlock()

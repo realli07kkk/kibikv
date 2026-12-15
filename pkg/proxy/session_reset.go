@@ -99,14 +99,24 @@ func (l *dedicatedConn) setupIdentity(d *Router, r *Request, auth RedisAuthIdent
 	return w.initialize(l.db, auth) == nil
 }
 
-type interruptibleWait struct{ link *dedicatedConn }
+type interruptibleWait struct {
+	link *dedicatedConn
+	slot int
+}
 
 // 阻塞请求有单独的生命周期。复用连接时每次都登记新的等待，停止对应的断连监测。
 func (s *Session) startWaiting(l *dedicatedConn) func() {
 	l.setWaiting(true)
 	done := make(chan struct{})
 	l.pool.mu.Lock()
-	l.interrupt = &interruptibleWait{link: l}
+	id := l.slot
+	if l.writes != nil {
+		for slot := range l.writes.each {
+			id = slot
+			break
+		}
+	}
+	l.interrupt = &interruptibleWait{link: l, slot: id}
 	l.pool.mu.Unlock()
 	go s.watchClient(l, done)
 	return func() {
@@ -171,11 +181,11 @@ func (d *Router) unblockClient(r *Request) *redis.Resp {
 
 func (d *Router) unblockWait(r *Request, wait *interruptibleWait, reason string) *redis.Resp {
 	target := wait.link
-	addr, version, ok := d.stablePrimary(target.slot)
+	addr, version, ok := d.stablePrimary(wait.slot)
 	if !ok || addr != target.address {
 		return topologyRetry()
 	}
-	ctrl, fail := d.openDedicated(r, addr, target.slot, version, dedicatedUnblock, time.Now().Add(dedicatedIOTimeout))
+	ctrl, fail := d.openDedicated(r, addr, wait.slot, version, dedicatedUnblock, time.Now().Add(dedicatedIOTimeout))
 	if fail != nil {
 		return fail
 	}

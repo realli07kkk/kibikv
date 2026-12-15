@@ -4,8 +4,10 @@
 package topom
 
 import (
+	stdcontext "context"
 	stderrors "errors"
 	"net"
+	"reflect"
 	"syscall"
 	"time"
 
@@ -13,87 +15,95 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/proxy"
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 	"github.com/realli07kkk/kibikv/pkg/utils/log"
-	"github.com/realli07kkk/kibikv/pkg/utils/sync2"
 )
 
-func (s *Topom) CreateProxy(addr string) error {
-	s.topoWriteMu.Lock()
-	defer s.topoWriteMu.Unlock()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	ctx, err := s.newContext()
-	if err != nil {
-		return err
+// 显式标识不能把别的入口改绑到现有记录，也不能给原地址重复计入容量。
+func (ctx *context) checkProxyIdentity(p *models.Proxy) error {
+	for _, cur := range ctx.proxy {
+		if !p.TokenPinned && !cur.TokenPinned {
+			continue
+		}
+		if cur.Token == p.Token && (cur.AdminAddr != p.AdminAddr || cur.ProxyAddr != p.ProxyAddr) ||
+			cur.Token != p.Token && (cur.AdminAddr == p.AdminAddr || cur.ProxyAddr == p.ProxyAddr) {
+			return errors.New("conflicting proxy identity or endpoint")
+		}
 	}
-
-	api := proxy.NewApiClient(addr)
-	api.SetTimeout(3 * time.Second)
-	p, err := api.Model()
-	if err != nil {
-		return errors.Errorf("proxy@%s fetch model failed, %s", addr, err)
-	}
-	c := s.newProxyClient(p)
-
-	if err := c.XPing(); err != nil {
-		return errors.Errorf("proxy@%s check xauth failed, %s", addr, err)
-	}
-	if ctx.proxy[p.Token] != nil {
-		return errors.Errorf("proxy-[%s] already exists", p.Token)
-	} else {
-		p.Id = ctx.maxProxyId() + 1
-	}
-	defer s.dirtyProxyCache(p.Token)
-
-	if err := s.storeCreateProxy(p); err != nil {
-		return err
-	} else {
-		return s.reinitProxy(ctx, p, c)
-	}
+	return nil
 }
 
-func (s *Topom) OnlineProxy(addr string) error {
-	return s.onlineProxy(addr, "")
+// 生命周期操作保持拓扑写入串行，释放状态锁后只使用独立输入。Close 在释放持锁权前等待归还。
+func (s *Topom) proxyIO(fn func() error) error {
+	if s.closed {
+		return ErrClosedTopom
+	}
+	s.bg.Add(1)
+	s.mu.Unlock()
+	defer func() { s.mu.Lock(); s.bg.Done() }()
+	return fn()
 }
+
+func (s *Topom) CreateProxy(addr string) error { return s.registerProxy(addr, "", true) }
+
+func (s *Topom) OnlineProxy(addr string) error { return s.onlineProxy(addr, "") }
 
 func (s *Topom) onlineProxy(addr, expectedToken string) error {
+	return s.registerProxy(addr, expectedToken, false)
+}
+
+func (s *Topom) registerProxy(addr, expectedToken string, create bool) error {
 	s.topoWriteMu.Lock()
 	defer s.topoWriteMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !s.online {
+		return ErrNotOnline
+	}
+	var p *models.Proxy
+	var c *proxy.ApiClient
+	err := s.proxyIO(func() error {
+		api := proxy.NewApiClient(addr)
+		api.SetTimeout(3 * time.Second)
+		var err error
+		p, err = api.Model()
+		if err != nil || p.Token == "" || p.AdminAddr == "" {
+			return errors.Errorf("proxy@%s fetch model failed", addr)
+		}
+		c = s.newProxyClient(p)
+		if err := c.XPing(); err != nil {
+			return errors.Errorf("proxy@%s check xauth failed", addr)
+		}
+		return s.confirmOwnership()
+	})
+	if err != nil {
+		return err
+	}
 	ctx, err := s.newContext()
 	if err != nil {
 		return err
 	}
-
-	api := proxy.NewApiClient(addr)
-	api.SetTimeout(3 * time.Second)
-	p, err := api.Model()
-	if err != nil {
-		return errors.Errorf("proxy@%s fetch model failed", addr)
+	if err := ctx.checkProxyIdentity(p); err != nil {
+		return err
 	}
-	c := s.newProxyClient(p)
-
-	if err := c.XPing(); err != nil {
-		return errors.Errorf("proxy@%s check xauth failed", addr)
-	}
-	defer s.dirtyProxyCache(p.Token)
-
-	if expectedToken != "" && (p.Token != expectedToken || ctx.proxy[p.Token] == nil || ctx.proxy[p.Token].AdminAddr != addr) {
+	old := ctx.proxy[p.Token]
+	if expectedToken != "" && (p.Token != expectedToken || old == nil || old.AdminAddr != addr) {
 		return errors.New("stale proxy sample")
 	}
-	if d := ctx.proxy[p.Token]; d != nil {
-		p.ReinitRequired = d.ReinitRequired
-		p.Id = d.Id
-		if err := s.storeUpdateProxy(p); err != nil {
-			return err
-		}
-	} else {
-		p.Id = ctx.maxProxyId() + 1
-		if err := s.storeCreateProxy(p); err != nil {
-			return err
-		}
+	if old != nil && create {
+		return errors.Errorf("proxy-[%s] already exists", p.Token)
 	}
-	return s.reinitProxy(ctx, p, c)
+	defer s.dirtyProxyCache(p.Token)
+	p.ReinitRequired = true
+	if old == nil {
+		p.Id = ctx.maxProxyId() + 1
+		err = s.storeCreateProxy(p)
+	} else {
+		p.Id = old.Id
+		err = s.storeUpdateProxy(p)
+	}
+	if err != nil {
+		return err
+	}
+	return s.reinitProxy(p, c)
 }
 
 func (s *Topom) RemoveProxy(token string, force bool) error {
@@ -113,18 +123,31 @@ func (s *Topom) RemoveProxy(token string, force bool) error {
 	c := s.newProxyClient(p)
 	c.SetTimeout(3 * time.Second)
 
-	if err := c.Shutdown(); err != nil {
-		log.WarnErrorf(err, "proxy-[%s] shutdown failed, force remove = %t", token, force)
-		if !force || !proxyListenersStopped(p) {
-			if !p.ReinitRequired {
-				cp := *p
-				cp.ReinitRequired = true
-				if e := s.storeUpdateProxy(&cp); e != nil {
-					return e
-				}
-			}
-			return errors.Errorf("proxy-[%s] shutdown unconfirmed, retained until full reinitialization", p.Token)
+	// 明确记录可能已送达的关闭请求，网络不明时仍把入口纳入拓扑。
+	p = cloneProxy(p)
+	if !p.ReinitRequired {
+		p.ReinitRequired = true
+		if err := s.storeUpdateProxy(p); err != nil {
+			return err
 		}
+	}
+	err = s.proxyIO(func() error {
+		if err := s.confirmOwnership(); err != nil {
+			return err
+		}
+		if err := c.Shutdown(); err != nil {
+			log.WarnErrorf(err, "proxy-[%s] shutdown failed, force remove = %t", token, force)
+			if !force || !proxyListenersStopped(p) {
+				return errors.Errorf("proxy-[%s] shutdown unconfirmed, retained until full reinitialization", token)
+			}
+		}
+		return s.confirmOwnership()
+	})
+	if err != nil {
+		return err
+	}
+	if s.closed {
+		return ErrClosedTopom
 	}
 	defer s.dirtyProxyCache(p.Token)
 
@@ -147,6 +170,8 @@ func proxyListenersStopped(p *models.Proxy) bool {
 }
 
 func (s *Topom) ReinitProxy(token string) error {
+	s.topoWriteMu.Lock()
+	defer s.topoWriteMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ctx, err := s.newContext()
@@ -160,7 +185,15 @@ func (s *Topom) ReinitProxy(token string) error {
 	}
 	c := s.newProxyClient(p)
 
-	return s.reinitProxy(ctx, p, c)
+	p = cloneProxy(p)
+	if !p.ReinitRequired {
+		p.ReinitRequired = true
+		if err := s.storeUpdateProxy(p); err != nil {
+			return err
+		}
+	}
+	defer s.dirtyProxyCache(p.Token)
+	return s.reinitProxy(p, c)
 }
 
 func (s *Topom) newProxyClient(p *models.Proxy) *proxy.ApiClient {
@@ -195,42 +228,106 @@ func stampDispatchVersion(slots []*models.Slot, epoch, seq int64) {
 	}
 }
 
-func (s *Topom) reinitProxy(ctx *context, p *models.Proxy, c *proxy.ApiClient) error {
-	log.Warnf("proxy-[%s] reinit:\n%s", p.Token, p.Encode())
+func (s *Topom) reinitProxy(p *models.Proxy, c *proxy.ApiClient) error {
+	snap := s.topo.Load()
+	if snap == nil || snap.proxy[p.Token] == nil {
+		return errors.New("missing proxy initialization snapshot")
+	}
 	epoch, seq := s.nextDispatchVersion()
-	slots := ctx.toSlotSlice(ctx.slots, p)
-	stampDispatchVersion(slots, epoch, seq)
-	if err := c.FillSlots(slots...); err != nil {
-		log.ErrorErrorf(err, "proxy-[%s] fillslots failed", p.Token)
-		return errors.Errorf("proxy-[%s] fillslots failed", p.Token)
-	}
-	if err := c.SetACL(ctx.acl); err != nil {
-		log.ErrorErrorf(err, "proxy-[%s] set acl failed", p.Token)
-		return errors.Errorf("proxy-[%s] set acl failed", p.Token)
-	}
-	if shouldSyncProxyQPSLimit(ctx.proxyQPSLimit) {
-		if err := c.SetQPSLimit(ctx.proxyQPSLimit.Revision, ctx.proxyQPSLimit.Limit); err != nil {
-			log.ErrorErrorf(err, "proxy-[%s] set qps limit failed", p.Token)
-			return errors.Errorf("proxy-[%s] set qps limit failed", p.Token)
+	current := func() bool {
+		now := s.topo.Load()
+		if now == snap {
+			return true
 		}
+		return now != nil && reflect.DeepEqual(snap.proxy[p.Token], now.proxy[p.Token]) && reflect.DeepEqual(snap.acl, now.acl) &&
+			reflect.DeepEqual(snap.policies, now.policies) && reflect.DeepEqual(snap.proxyQPSLimit, now.proxyQPSLimit) &&
+			snap.forwardMethod == now.forwardMethod && reflect.DeepEqual(snap.group, now.group) && reflect.DeepEqual(snap.slots, now.slots) &&
+			reflect.DeepEqual(snap.sentinel, now.sentinel)
 	}
-	if err := s.restorePolicies(c, p.Token); err != nil {
+	err := s.proxyIO(func() error {
+		ctx, cancel := stdcontext.WithTimeout(stdcontext.Background(), 10*time.Second)
+		defer cancel()
+		deadline, _ := ctx.Deadline()
+		budget := func() error {
+			remaining := time.Until(deadline)
+			if remaining <= 0 {
+				return stdcontext.DeadlineExceeded
+			}
+			if s.closedFlag.Load() {
+				return ErrClosedTopom
+			}
+			c.SetTimeout(min(remaining, 5*time.Second))
+			return nil
+		}
+		if err := s.confirmOwnershipContext(ctx); err != nil {
+			return err
+		}
+		slots, err := snap.newContext().toSlotSliceWithin(ctx, snap.slots, p)
+		if err != nil {
+			return err
+		}
+		stampDispatchVersion(slots, epoch, seq)
+		if err := budget(); err != nil {
+			return err
+		}
+		receipt, err := c.ApplySlots(slots)
+		if err != nil || len(receipt.Pending) != 0 {
+			return errors.Errorf("proxy-[%s] fillslots unconfirmed", p.Token)
+		}
+		if err := budget(); err != nil {
+			return err
+		}
+		if err := c.SetACL(snap.acl); err != nil {
+			return errors.Errorf("proxy-[%s] set acl failed", p.Token)
+		}
+		if q := snap.proxyQPSLimit; shouldSyncProxyQPSLimit(q) {
+			if err := budget(); err != nil {
+				return err
+			}
+			if err := c.SetQPSLimit(q.Revision, q.Limit); err != nil {
+				return errors.Errorf("proxy-[%s] set qps limit failed", p.Token)
+			}
+		}
+		if err := restorePolicies(c, p.Token, snap.policies, budget); err != nil {
+			return err
+		}
+		if err := budget(); err != nil {
+			return err
+		}
+		if err := c.SetSentinels(snap.sentinel); err != nil {
+			return errors.Errorf("proxy-[%s] set sentinels failed", p.Token)
+		}
+		if err := budget(); err != nil {
+			return err
+		}
+		actual, err := c.Model()
+		if err != nil || actual.Token != p.Token || actual.StartTime != p.StartTime || actual.AdminAddr != p.AdminAddr ||
+			actual.ProxyAddr != p.ProxyAddr || !current() {
+			return errors.Errorf("proxy-[%s] process or configuration changed", p.Token)
+		}
+		if err := s.confirmOwnershipContext(ctx); err != nil {
+			return err
+		}
+		if err := budget(); err != nil {
+			return err
+		}
+		if err := c.StartWithDashboard(s.model.AdminAddr); err != nil {
+			return errors.Errorf("proxy-[%s] start failed", p.Token)
+		}
+		return s.confirmOwnershipContext(ctx)
+	})
+	if err != nil {
 		return err
 	}
-	if err := c.StartWithDashboard(s.model.AdminAddr); err != nil {
-		log.ErrorErrorf(err, "proxy-[%s] start failed", p.Token)
-		return errors.Errorf("proxy-[%s] start failed", p.Token)
+	if s.closed {
+		return ErrClosedTopom
 	}
-	if err := c.SetSentinels(ctx.sentinel); err != nil {
-		log.ErrorErrorf(err, "proxy-[%s] set sentinels failed", p.Token)
-		return errors.Errorf("proxy-[%s] set sentinels failed", p.Token)
+	if !current() {
+		return errors.New("configuration changed during proxy initialization")
 	}
-	if p.ReinitRequired {
-		cp := *p
-		cp.ReinitRequired = false
-		return s.storeUpdateProxy(&cp)
-	}
-	return nil
+	cp := *p
+	cp.ReinitRequired = false
+	return s.storeUpdateProxy(&cp)
 }
 
 // 仍可能持有旧路由的实例恢复管理连接后，必须先完成全量路由下发。
@@ -245,38 +342,6 @@ func (ctx *context) checkProxyRouting() error {
 
 func (s *Topom) resyncSlotMappingsByGroupId(ctx *context, gid int) error {
 	return s.resyncSlotMappings(ctx, ctx.getSlotMappingsByGroupId(gid)...)
-}
-
-func (s *Topom) resyncSlotMappings(ctx *context, slots ...*models.SlotMapping) error {
-	if len(slots) == 0 {
-		return nil
-	}
-	// One dispatch intent for the whole batch, fanned out to every proxy with
-	// the same version so a proxy that missed an earlier push can use the
-	// per-slot (epoch, seq) watermarks to reject a late replay.
-	epoch, seq := s.nextDispatchVersion()
-	var fut sync2.Future
-	for _, p := range ctx.proxy {
-		fut.Add()
-		go func(p *models.Proxy) {
-			push := ctx.toSlotSlice(slots, p)
-			stampDispatchVersion(push, epoch, seq)
-			err := s.newProxyClient(p).FillSlots(push...)
-			if err != nil {
-				log.ErrorErrorf(err, "proxy-[%s] resync slots failed", p.Token)
-			}
-			fut.Done(p.Token, err)
-		}(p)
-	}
-	for t, v := range fut.Wait() {
-		switch err := v.(type) {
-		case error:
-			if err != nil {
-				return errors.Errorf("proxy-[%s] resync slots failed", t)
-			}
-		}
-	}
-	return nil
 }
 
 // 以实际生效版本为准。未上报 ACL 或回调地址的老 Proxy 仍走原纳管流程。

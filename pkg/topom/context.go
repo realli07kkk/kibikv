@@ -4,12 +4,13 @@
 package topom
 
 import (
+	stdcontext "context"
 	"net"
+	"net/netip"
 	"sync"
 	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/models"
-	"github.com/realli07kkk/kibikv/pkg/utils"
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 	"github.com/realli07kkk/kibikv/pkg/utils/log"
 )
@@ -28,7 +29,8 @@ type context struct {
 
 	hosts struct {
 		sync.Mutex
-		m map[string]net.IP
+		m      map[string]net.IP
+		lookup func(stdcontext.Context, string) ([]net.IPAddr, error)
 	}
 	method int
 	// 只在本次已确认主角色的分发中解锁。磁盘上的旧 finished 不证明已升主。
@@ -82,7 +84,7 @@ func (ctx *context) isSlotLocked(m *models.SlotMapping) bool {
 	return false
 }
 
-func (ctx *context) toSlot(m *models.SlotMapping, p *models.Proxy) *models.Slot {
+func (ctx *context) toSlot(parent stdcontext.Context, m *models.SlotMapping, p *models.Proxy) *models.Slot {
 	slot := &models.Slot{
 		Id:     m.Id,
 		Locked: ctx.isSlotLocked(m),
@@ -93,7 +95,7 @@ func (ctx *context) toSlot(m *models.SlotMapping, p *models.Proxy) *models.Slot 
 	case models.ActionNothing, models.ActionPending:
 		slot.BackendAddr = ctx.getGroupMaster(m.GroupId)
 		slot.BackendAddrGroupId = m.GroupId
-		slot.ReplicaGroups = ctx.toReplicaGroups(m.GroupId, p)
+		slot.ReplicaGroups = ctx.toReplicaGroups(parent, m.GroupId, p)
 	case models.ActionPreparing:
 		slot.BackendAddr = ctx.getGroupMaster(m.GroupId)
 		slot.BackendAddrGroupId = m.GroupId
@@ -110,26 +112,72 @@ func (ctx *context) toSlot(m *models.SlotMapping, p *models.Proxy) *models.Slot 
 	default:
 		log.Panicf("slot-[%d] action state is invalid:\n%s", m.Id, m.Encode())
 	}
+	if g := ctx.group[slot.BackendAddrGroupId]; g != nil {
+		slot.BackendMaster = g.Master
+	}
+	if g := ctx.group[slot.MigrateFromGroupId]; g != nil {
+		slot.MigrateMaster = g.Master
+	}
 	return slot
 }
 
-func (ctx *context) lookupIPAddr(addr string) net.IP {
+// 主机缓存以单次拓扑视图为界。解析时不持锁，其他 Proxy 的字面量地址和缓存命中可直接返回。
+// 并发解析同一名称时以最先发布的值为准，不能把调用方已取消的结果发布给其他入口。
+func (ctx *context) lookupIPAddr(parent stdcontext.Context, addr string) net.IP {
+	if parent.Err() != nil {
+		return nil
+	}
+	ctx.hosts.Lock()
+	ip, ok := ctx.hosts.m[addr]
+	ctx.hosts.Unlock()
+	if ok {
+		return ip
+	}
+
+	ip = ctx.resolveRouteIP(parent, addr)
+	if parent.Err() != nil {
+		return nil
+	}
 	ctx.hosts.Lock()
 	defer ctx.hosts.Unlock()
-	ip, ok := ctx.hosts.m[addr]
-	if !ok {
-		if tcpAddr := utils.ResolveTCPAddrTimeout(addr, 50*time.Millisecond); tcpAddr != nil {
-			ctx.hosts.m[addr] = tcpAddr.IP
-			return tcpAddr.IP
-		} else {
-			ctx.hosts.m[addr] = nil
-			return nil
-		}
+	if prev, ok := ctx.hosts.m[addr]; ok {
+		return prev
 	}
+	ctx.hosts.m[addr] = ip
 	return ip
 }
 
-func (ctx *context) toReplicaGroups(gid int, p *models.Proxy) [][]string {
+func (ctx *context) resolveRouteIP(parent stdcontext.Context, addr string) net.IP {
+	if ap, err := netip.ParseAddrPort(addr); err == nil {
+		return ap.Addr().AsSlice()
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || host == "" {
+		return nil
+	}
+	budget, cancel := stdcontext.WithTimeout(parent, 50*time.Millisecond)
+	defer cancel()
+	if _, err := net.DefaultResolver.LookupPort(budget, "tcp", port); err != nil {
+		return nil
+	}
+	lookup := ctx.hosts.lookup
+	if lookup == nil {
+		lookup = net.DefaultResolver.LookupIPAddr
+	}
+	ips, err := lookup(budget, host)
+	if err != nil || len(ips) == 0 {
+		return nil
+	}
+	// 与原来 ResolveTCPAddr("tcp", ...) 对普通双栈主机名的选择一致。
+	for _, entry := range ips {
+		if entry.IP.To4() != nil {
+			return entry.IP
+		}
+	}
+	return ips[0].IP
+}
+
+func (ctx *context) toReplicaGroups(parent stdcontext.Context, gid int, p *models.Proxy) [][]string {
 	g := ctx.group[gid]
 	switch {
 	case g == nil:
@@ -143,13 +191,13 @@ func (ctx *context) toReplicaGroups(gid int, p *models.Proxy) [][]string {
 	var ip net.IP
 	if p != nil {
 		dc = p.DataCenter
-		ip = ctx.lookupIPAddr(p.AdminAddr)
+		ip = ctx.lookupIPAddr(parent, p.AdminAddr)
 	}
 	getPriority := func(s *models.GroupServer) int {
 		if ip == nil || dc != s.DataCenter {
 			return 2
 		}
-		if ip.Equal(ctx.lookupIPAddr(s.Addr)) {
+		if ip.Equal(ctx.lookupIPAddr(parent, s.Addr)) {
 			return 0
 		} else {
 			return 1
@@ -172,11 +220,22 @@ func (ctx *context) toReplicaGroups(gid int, p *models.Proxy) [][]string {
 }
 
 func (ctx *context) toSlotSlice(slots []*models.SlotMapping, p *models.Proxy) []*models.Slot {
-	var slice = make([]*models.Slot, len(slots))
-	for i, m := range slots {
-		slice[i] = ctx.toSlot(m, p)
-	}
+	slice, _ := ctx.toSlotSliceWithin(stdcontext.Background(), slots, p)
 	return slice
+}
+
+func (ctx *context) toSlotSliceWithin(parent stdcontext.Context, slots []*models.SlotMapping, p *models.Proxy) ([]*models.Slot, error) {
+	slice := make([]*models.Slot, len(slots))
+	for i, m := range slots {
+		if err := parent.Err(); err != nil {
+			return nil, err
+		}
+		slice[i] = ctx.toSlot(parent, m, p)
+	}
+	if err := parent.Err(); err != nil {
+		return nil, err
+	}
+	return slice, nil
 }
 
 func (ctx *context) getGroup(gid int) (*models.Group, error) {

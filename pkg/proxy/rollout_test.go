@@ -3,12 +3,18 @@ package proxy
 import (
 	"bufio"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 func TestRolloutDrainPreservesSessions(t *testing.T) {
@@ -97,5 +103,74 @@ func TestRolloutDisabledAndRouteProof(t *testing.T) {
 	slots[0].Locked = true
 	if RouteDigest(slots, false) != "" {
 		t.Fatal("locked routes")
+	}
+}
+func TestProxyTokenCompatibility(t *testing.T) {
+	c := newProxyConfig()
+	c.ProxyAddr = "127.0.0.1:0"
+	p, err := New(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	m := p.Model()
+	if m.TokenPinned || m.Token != rpc.NewToken(c.ProductName, m.ProxyAddr, m.AdminAddr) {
+		t.Fatal("默认 token 算法发生变化")
+	}
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	c.ProxyToken = "0123456789abcdef0123456789abcdef"
+	q, err := New(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	if !q.Model().TokenPinned || q.Model().Token != c.ProxyToken {
+		t.Fatal("未固定入口身份")
+	}
+	for _, v := range []string{"bad", "0123456789abcdef0123456789abcdeF", "0123456789abcdef0123456789abcde/"} {
+		c.ProxyToken = v
+		if c.Validate() == nil {
+			t.Error("接受了无效入口标识")
+		}
+	}
+}
+
+func TestObserveRoutesLegacyRestart(t *testing.T) {
+	for _, change := range []string{"stable", "restart", "drift", "upgrade"} {
+		t.Run(change, func(t *testing.T) {
+			var read atomic.Bool
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				status := RolloutStatus{Token: "same", Boot: "first", Start: "time", Ready: true}
+				if strings.Contains(r.URL.Path, "/slots/") {
+					read.Store(true)
+					json.NewEncoder(w).Encode([]*models.Slot{{Id: 3}})
+					return
+				}
+				if read.Load() {
+					switch change {
+					case "restart":
+						status.Boot = "another"
+					case "drift":
+						status.Routes = "changed"
+					case "upgrade":
+						status.Slots = []*models.Slot{{Id: 7}}
+					}
+				}
+				json.NewEncoder(w).Encode(status)
+			}))
+			defer srv.Close()
+			c := NewApiClient(strings.TrimPrefix(srv.URL, "http://"))
+			c.SetXAuth("a", "b", "c")
+			v, old, e := c.ObserveRoutes(t.Context())
+			if change == "stable" {
+				if e != nil || !old || len(v.Slots) != 1 || v.Slots[0].Id != 3 {
+					t.Fatal(v, old, e)
+				}
+			} else if e == nil {
+				t.Fatal("旧版两次采样跨越换代或路由变更，仍被接受", change)
+			}
+		})
 	}
 }

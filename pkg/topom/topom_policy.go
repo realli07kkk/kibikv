@@ -209,10 +209,13 @@ func (s *apiServer) Policies(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, v)
 }
 
-func (s *Topom) restorePolicies(c *proxy.ApiClient, token string) error {
-	for kind, h := range s.cache.policies {
+func restorePolicies(c *proxy.ApiClient, token string, book policyBook, budget func() error) error {
+	for kind, h := range book {
 		if h.Revision == 0 {
 			continue
+		}
+		if err := budget(); err != nil {
+			return err
 		}
 		if v, err := c.Policy(kind, &h.Policy); err != nil || v.Revision != h.Revision || v.Digest != h.Digest() {
 			// 仅当旧 Proxy 无需执行任何规则且本身不支持该类策略时才允许跳过。
@@ -236,6 +239,9 @@ func (s *Topom) restorePolicies(c *proxy.ApiClient, token string) error {
 					(len(scope.Targets) == 0 || slices.Contains(scope.Targets, token)) {
 					return fmt.Errorf("proxy %s did not confirm %s", token, kind)
 				}
+			}
+			if err := budget(); err != nil {
+				return err
 			}
 			st, e := c.Stats(0)
 			if e != nil {

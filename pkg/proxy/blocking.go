@@ -165,7 +165,7 @@ func (l *dedicatedConn) pinAt(d *Router, r *Request, v uint64, id int) *slotStri
 	if !ok {
 		return nil
 	}
-	if st.backendBC == nil || st.migrateBC != nil || st.backendBC.Addr() != l.address || !d.queryCurrent(r, v) || l.ctx.Err() != nil {
+	if st.backendBC == nil || st.migrateBC != nil || st.backendBC.Addr() != l.address || !d.dedicatedCurrent(r, l.address, id, v, l.purpose) || l.ctx.Err() != nil {
 		stripe.inflight.Add(-1)
 		return nil
 	}
@@ -212,7 +212,8 @@ func (s *Session) watchClient(l *dedicatedConn, done <-chan struct{}) {
 }
 
 func (s *Session) waitingCommand(r *Request, d *Router) error {
-	p, e := parseWaiting(r.OpStr, r.Multi)
+	plan := r.commandPlan()
+	p, e := plan.waitingPlan, plan.err
 	if e != nil {
 		r.Resp = e
 		return nil
@@ -241,7 +242,7 @@ func (s *Session) blockOnPrimary(d *Router, r *Request, p waitingPlan) *redis.Re
 		return redis.NewErrorf("TRYAGAIN earlier commands still pending")
 	}
 	id := int(Hash(p.keys.at(0)) % MaxSlotNum)
-	addr, v, ok := d.stablePrimary(id)
+	addr, v, ok := d.localPrimary(id)
 	if !ok {
 		return topologyRetry()
 	}
@@ -272,6 +273,9 @@ func (s *Session) blockOnPrimary(d *Router, r *Request, p waitingPlan) *redis.Re
 		return topologyRetry()
 	}
 	if l.purpose == dedicatedWriter {
+		if !l.rememberWrite(d, id, nil) {
+			return barrierLost()
+		}
 		r.writes.dirty[addr] = true
 	}
 	finish := s.startWaiting(l)

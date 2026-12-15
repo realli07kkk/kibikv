@@ -13,18 +13,8 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/utils/log"
 )
 
-// reactorSlowOps are the commands the reactor never executes on its own fast
-// path. They either answer locally from router state, split over several
-// backends, use stream blocking semantics, or run a synchronous backend-side
-// check; all of them are handed to the slow-path pool, where the unmodified
-// Session logic runs (doc §4.2 P8 item 5).
-var reactorSlowOps = map[string]struct{}{
-	"SELECT": {}, "COMMAND": {}, "PING": {}, "INFO": {}, "CLIENT": {}, "CLUSTER": {}, "READONLY": {}, "READWRITE": {}, "SENTINEL": {},
-	"HELLO": {}, "RESET": {}, "QUIT": {}, "AUTH": {}, "ACL": {},
-	"RENAME": {}, "RENAMENX": {}, "MSETNX": {}, "MSETEX": {}, "SLOTSRESTORE": {}, "LOLWUT": {}, "BITOP": {}, "RESTORE": {},
-	"MGET": {}, "MSET": {}, "DEL": {}, "UNLINK": {}, "EXISTS": {},
-	"SCRIPT": {}, "TIME": {}, "RANDOMKEY": {}, "DBSIZE": {}, "SCAN": {}, "SLOTSINFO": {}, "SLOTSSCAN": {}, "SLOTSMAPPING": {},
-}
+// 两种引擎共用一份需要解析完整帧的命令表。
+var reactorSlowOps = rawExcludedOps
 
 // readClient drains one socket read into the client's input buffer and then
 // dispatches whatever complete commands it holds.
@@ -35,6 +25,10 @@ func (rt *reactor) readClient(c *reactorClient) {
 	n, err := c.conn.Read(rt.readBuf)
 	if n > 0 {
 		c.session.flow.io.In.Add(int64(n))
+		if e := c.session.pipeline.receive(n); e != nil {
+			rt.closeClient(c, e)
+			return
+		}
 		c.in = append(c.in, rt.readBuf[:n]...)
 	}
 	switch {
@@ -84,6 +78,11 @@ func (rt *reactor) processClientInput(c *reactorClient) {
 		c.inOff += cmd.n
 		if !cmd.empty {
 			rt.dispatchCommand(c, sess, d, cmd, frame)
+		} else {
+			sess.pipeline.discardInput(len(c.in) - c.inOff)
+		}
+		if f := &sess.pipeline; f.high > 0 && f.pending() >= f.high {
+			rt.updateInterest(c)
 		}
 		dispatched++
 		if dispatched >= reactorMaxCommandsPerPass && len(c.in)-c.inOff > 0 {
@@ -119,6 +118,7 @@ func (rt *reactor) dispatchCommand(c *reactorClient, sess *Session, d *Router, c
 	sess.recordOperationStart(now)
 
 	r := newRequest()
+	sess.trackInput(r, len(c.in)-c.inOff)
 	r.seed = sess.nextSeed()
 	r.Database = sess.getDatabase()
 	r.UnixNano = now
@@ -170,7 +170,11 @@ func (rt *reactor) dispatchCommand(c *reactorClient, sess *Session, d *Router, c
 	}
 	r.Multi = multi
 	idx := c.reserveSlot(r)
-	rt.execute(c, r, idx, opstr, flag, getHashKey(multi, opstr))
+	var hkey []byte
+	if !flag.IsNotAllowed() && flag&FlagMayWrite == 0 {
+		hkey = getHashKey(multi, opstr)
+	}
+	rt.execute(c, r, idx, opstr, flag, hkey)
 }
 
 // execute picks the fast path or the slow path for one command. The decision is
@@ -210,7 +214,7 @@ func (rt *reactor) execute(c *reactorClient, r *Request, idx int, opstr string, 
 // keeps the byte-exact legacy execution path on the slow-path pool.
 func (rt *reactor) nativeEligible(r *Request, hkey []byte) bool {
 	opstr := r.OpStr
-	if len(hkey) == 0 || rt.config.writeBarriers() && !r.IsReadOnly() {
+	if len(hkey) == 0 || r.OpFlag&FlagMayWrite != 0 || rt.config.writeBarriers() && !r.IsReadOnly() {
 		return false
 	}
 	if _, ok := reactorSlowOps[opstr]; ok {
@@ -368,6 +372,14 @@ func (rt *reactor) deliverSlot(c *reactorClient, idx int, out []byte, typ redis.
 	if s.state != slotInflight {
 		log.Panicf("reactor: reply for slot %d (abs %d) in state %d", idx&c.ringMask(), idx, s.state)
 	}
+	if f := &c.session.pipeline; !f.chargeReply(int64(len(out))) {
+		s.state = slotReady
+		if f.evicted.CompareAndSwap(false, true) {
+			f.shared.disconnected.Add(1)
+		}
+		rt.closeClient(c, errPipelineBytes)
+		return
+	}
 	s.out = out
 	s.typ = typ
 	s.resp = resp
@@ -437,6 +449,15 @@ type deferredStat struct {
 	typ redis.RespType
 }
 
+// 慢命令的回复也可能触发同步关闭。完成和关停路径都要消费延后的统计并退还输入额度。
+func (rt *reactor) flushDeferred(c *reactorClient) {
+	for _, stat := range c.deferred {
+		rt.applyStat(c, stat)
+		releaseRequest(stat.req)
+	}
+	c.deferred = nil
+}
+
 func (rt *reactor) applyStat(c *reactorClient, stat deferredStat) {
 	sess := c.session
 	sess.incrOpStats(stat.req, stat.typ)
@@ -452,9 +473,13 @@ func (rt *reactor) updateInterest(c *reactorClient) {
 		return
 	}
 	level := c.level()
-	if level >= c.writeHighWater {
+	f := &c.session.pipeline
+	if level >= c.writeHighWater || f.high > 0 && f.pending() >= f.high {
+		if !c.writePaused && f.shared != nil {
+			f.shared.pauses.Add(1)
+		}
 		c.writePaused = true
-	} else if c.writePaused && level <= c.writeHighWater/2 {
+	} else if c.writePaused && level <= c.writeHighWater/2 && (f.high == 0 || f.pending() <= f.high/2) {
 		c.writePaused = false
 	}
 	if c.count >= c.ringMax {
@@ -492,6 +517,7 @@ func (rt *reactor) flushClient(c *reactorClient) bool {
 		n, err := c.conn.Write(c.out[c.outOff:])
 		if n > 0 {
 			c.session.flow.io.Out.Add(int64(n))
+			c.session.pipeline.written(n)
 			c.outOff += n
 			c.latency.flush(n, false)
 			progressed = true
@@ -540,7 +566,7 @@ func (rt *reactor) execSlow(c *reactorClient, r *Request, idx int, opstr string,
 	// 快路径与共享池使用不同的后端连接。切换前让旧连接先完成，
 	// 否则后续的 MGET、DEL 等即使按序写回，也可能先于 SET 执行。
 	// 自带前序排空和超时的会话命令仍使用各自的等待预算。
-	if idx != c.head && opstr != "HELLO" && !transactionControl(opstr) && !subscriptionControl(opstr) && !mayWait(opstr, r.Multi) {
+	if idx != c.head && opstr != "HELLO" && !transactionControl(opstr) && !subscriptionControl(opstr) && !r.mayBlock() {
 		c.queuedSlow = job
 		rt.updateInterest(c)
 		return
@@ -560,7 +586,7 @@ func (rt *reactor) submitSlow(job *slowJob) {
 	// RESP3 订阅期间也能执行普通阻塞命令。与未订阅会话共用独立等待配额，
 	// 防止无限等待占满普通慢路径。RESP2 订阅态和事务仍由各自的状态检查拒绝。
 	canBlock := c.session.tx == nil && (c.session.subscriptions == nil || c.session.resp3.Load())
-	if canBlock && (rt.config.BlockingCommandsEnabled && mayWait(opstr, r.Multi) || (opstr == "WAIT" || opstr == "WAITAOF") && rt.router.optionalCommand(opstr)) {
+	if canBlock && (rt.config.BlockingCommandsEnabled && r.mayBlock() || (opstr == "WAIT" || opstr == "WAITAOF") && rt.router.optionalCommand(opstr)) {
 		c.waiting = rt.engine.slow.submitWaiting(job, rt.config.DedicatedMaxConnections)
 		if !c.waiting {
 			c.slowInFlight = false
@@ -601,11 +627,7 @@ func (rt *reactor) onSlowDone(res *slowResult) {
 	if res.req != nil {
 		rt.deliverSlot(c, res.idx, res.out, res.typ, res.resp)
 	}
-	for i := range c.deferred {
-		rt.applyStat(c, c.deferred[i])
-		releaseRequest(c.deferred[i].req)
-	}
-	c.deferred = nil
+	rt.flushDeferred(c)
 	if c.closePending {
 		rt.closeClient(c, c.closeCause)
 		return

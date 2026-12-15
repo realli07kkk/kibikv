@@ -7,19 +7,18 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/realli07kkk/kibikv/pkg/models"
-	"github.com/realli07kkk/kibikv/pkg/proxy"
 	"github.com/realli07kkk/kibikv/pkg/shake/entry"
 	"github.com/realli07kkk/kibikv/pkg/shake/log"
 	"github.com/realli07kkk/kibikv/pkg/shake/reader"
 	"github.com/realli07kkk/kibikv/pkg/shake/writer"
+	"github.com/realli07kkk/kibikv/pkg/sharding"
 )
 
 // CodisSlot returns the KibiKV slot (crc32 of the hash tag or key modulo 1024)
 // exactly the way pkg/proxy routes commands. It is the routing key of the
 // static cluster writer.
 func CodisSlot(key string) int {
-	return int(proxy.Hash([]byte(key)) % models.MaxSlotNum)
+	return sharding.Slot([]byte(key))
 }
 
 // staticClusterReader fans out to one standalone reader per shard address and

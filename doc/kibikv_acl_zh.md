@@ -2,6 +2,8 @@
 
 KibiKV 支持由 dashboard/topom 统一管理 Valkey 的 ACL 用户与规则，并让客户端继续连接 `kibikv-proxy`、使用多账号认证（`AUTH password` 或 `AUTH username password`）。该能力默认关闭；未启用时沿用 `session_auth` 单密码行为。
 
+业务共享连接按身份、地址、DB、并行序号和实际使用的协议创建。`acl_backend_max_connections`、`acl_backend_max_per_user`、`acl_backend_max_per_node` 默认为 0，不限制该维度。`acl_backend_idle_timeout` 回收空闲连接，0 禁用。占用、拒绝及回收见 `stats.acl_pool`。`last_used_unix` 记录该 Proxy 的 ACL 共享连接最近释放借用或配对回复的 Unix 秒，按进程内本实例聚合。详见[额度归属](runtime_and_recovery_zh.md)及[调优步骤](../site/content/docs/operations/proxy-tuning.md)。
+
 ## 配置
 
 proxy 与 dashboard 的配置项：

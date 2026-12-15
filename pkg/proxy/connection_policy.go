@@ -110,8 +110,8 @@ func (r *connectionRule) tier() int {
 
 // 连接准入、当前在线计数与额度一起由会话注册锁保护。热更新不驱逐在线连接。
 func (p *connectionPolicy) install(d *Router, token string) {
-	clientSessions.Lock()
-	defer clientSessions.Unlock()
+	d.sessions.registry.Lock()
+	defer d.sessions.registry.Unlock()
 	old := make(map[string]*connectionRule)
 	if previous := d.sessions.limits; previous != nil {
 		for _, r := range previous.rules {
@@ -137,8 +137,6 @@ func (p *connectionPolicy) install(d *Router, token string) {
 }
 
 func (p *connectionPolicy) counters() []RuleCounters {
-	clientSessions.RLock()
-	defer clientSessions.RUnlock()
 	out := make([]RuleCounters, 0, len(p.rules))
 	for _, r := range p.rules {
 		out = append(out, r.stats)

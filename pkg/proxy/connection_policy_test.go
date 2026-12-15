@@ -84,9 +84,9 @@ func TestConnectionPolicyEngines(t *testing.T) {
 			a.c.Close()
 			ip := netip.MustParseAddr("127.0.0.1")
 			for deadline := time.Now().Add(2 * time.Second); ; {
-				clientSessions.RLock()
+				d.sessions.registry.RLock()
 				n := d.sessions.online[ip]
-				clientSessions.RUnlock()
+				d.sessions.registry.RUnlock()
 				if n == 0 {
 					break
 				}

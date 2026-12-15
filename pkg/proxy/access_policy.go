@@ -100,8 +100,8 @@ func compileAccessPolicy(data []byte) (*accessPolicy, error) {
 	return p, nil
 }
 func (p *accessPolicy) install(d *Router, token string) {
-	clientSessions.Lock()
-	defer clientSessions.Unlock()
+	d.sessions.registry.Lock()
+	defer d.sessions.registry.Unlock()
 	previous := map[string]*accessRule{}
 	if old := d.sessions.access; old != nil {
 		for _, r := range old.rules {
@@ -125,8 +125,6 @@ func (p *accessPolicy) install(d *Router, token string) {
 	}
 }
 func (p *accessPolicy) counters() []RuleCounters {
-	clientSessions.RLock()
-	defer clientSessions.RUnlock()
 	out := make([]RuleCounters, 0, len(p.rules))
 	for _, r := range p.rules {
 		out = append(out, r.stats)

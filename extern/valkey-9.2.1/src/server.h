@@ -1025,7 +1025,7 @@ typedef struct serverDb {
      * the key as element; NULL when codis mode is disabled. It follows the
      * keyspace on every flush/swap/load path and is discarded with the DB. */
     OrderedIndex *codis_tagged_keys;
-    OrderedIndex *codis_pending_tags; /* 包含已删除但待确认的 tag。 */
+    rax *codis_pending_tags; /* 每个完整 CRC32 的待确认键数。 */
     dict *codis_pending; /* 本库已发送但尚未确认提交的键，失败时按需分配。 */
 
     int id;                               /* Database ID */

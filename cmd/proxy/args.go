@@ -46,7 +46,7 @@ func newProxyFlagSet(cfg *proxyConfig) *flag.FlagSet {
 	fs := flag.NewFlagSet("kibikv-proxy", flag.ContinueOnError)
 	fs.Var(&cfg.DefaultConfig, "default-config", "print the default configuration")
 	fs.Var(&cfg.Version, "version", "print version")
-	fs.Var(&cfg.NCPU, "ncpu", "set runtime.GOMAXPROCS to N")
+	fs.Var(&cfg.NCPU, "ncpu", "set runtime.GOMAXPROCS to N or use auto")
 	fs.Var(&cfg.MaxNCPU, "max-ncpu", "maximum GOMAXPROCS")
 	fs.Var(&cfg.Config, "config", "run with the specific configuration")
 	fs.Var(&cfg.Log, "log", "set path/name of daily rotated log file")
@@ -95,6 +95,9 @@ func parseProxyArgs(args []string) (*proxyConfig, bool, error) {
 		return nil, false, fmt.Errorf("option --max-ncpu requires --ncpu")
 	}
 
+	if cfg.NCPU.Value == "auto" && cfg.MaxNCPU.Provided {
+		return nil, false, fmt.Errorf("option --max-ncpu requires numeric --ncpu")
+	}
 	etcd, _, err := cfg.Coordinator.Parse()
 	if err != nil {
 		return nil, false, err

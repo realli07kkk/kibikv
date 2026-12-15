@@ -421,6 +421,8 @@ pending → starting → running → succeeded | failed | stopped
 
 ## 安全默认值与边界
 
+[接管记录](runtime_and_recovery_zh.md)保存已登记任务的目标指纹、任期、worker PID、阶段、进度检查点和停止原因。worker 的运行资格依赖持有者复核，检查点允许滞后，PID 只在原机器和对应进程生命周期内有意义。切换 Dashboard 前还需隔离旧 worker。不能从检查点自动续写或据此判定数据一致。
+
 | 项 | 值 | 说明 |
 | --- | --- | --- |
 | `block_command` | 表单默认 `FLUSHALL,FLUSHDB` | 显式过滤的命令跳过。其余 `FLUSHALL`、`FLUSHDB`、`SWAPDB` 只有在两端均为 standalone、没有 DB 或前缀限制且 `allow_command` 明确列出时才可执行，否则终止任务 |

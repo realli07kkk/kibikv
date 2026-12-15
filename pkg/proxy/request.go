@@ -60,6 +60,7 @@ type Request struct {
 	ACLIdentity                *SessionACLIdentity
 	SkipRedisErrorStats        bool
 	commandBlocked             bool
+	extension                  bool
 	readRule                   *readRule
 	readHealth                 *replicaHealth
 	stickPrimary               bool
@@ -119,7 +120,11 @@ type Request struct {
 	// alloc is the pooled allocation this Request belongs to. It is nil for
 	// Requests that are not pooled (MGET/MSET/DEL subrequests, tests,
 	// internal backend requests).
-	alloc *requestAlloc
+	alloc          *requestAlloc
+	account        *pipelineRequest
+	pipelineQueued bool
+	borrows        *aclBorrows
+	aclQueued      bool
 }
 
 func (r *Request) encodedReply(resp *redis.Resp) []byte {
@@ -141,8 +146,10 @@ func (r *Request) slotsMappingCachedRaw(resp *redis.Resp) []byte {
 // only ever hold a pointer into the allocation and Batch points at the
 // embedded WaitGroup.
 type requestAlloc struct {
-	r  Request
-	wg sync.WaitGroup
+	r      Request
+	wg     sync.WaitGroup
+	charge pipelineRequest
+	plan   *commandPlan
 }
 
 // requestPool recycles session Requests (P7 item 1). A Request is only put
@@ -170,6 +177,15 @@ func releaseRequest(r *Request) {
 	if a == nil {
 		return
 	}
+	if r.account != nil {
+		r.account.finish()
+	}
+	if a.plan != nil {
+		*a.plan = commandPlan{}
+		commandPlans.Put(a.plan)
+		a.plan = nil
+	}
+	a.charge = pipelineRequest{}
 	*r = Request{}
 	r.alloc = a
 	r.Batch = &a.wg
@@ -236,6 +252,8 @@ func (r *Request) MakeSubRequest(n int) []Request {
 	for i := range sub {
 		x := &sub[i]
 		x.Batch = r.Batch
+		x.account = r.account
+		x.borrows = r.borrows
 		x.OpStr = r.OpStr
 		x.OpFlag = r.OpFlag
 		x.Broken = r.Broken
@@ -246,8 +264,7 @@ func (r *Request) MakeSubRequest(n int) []Request {
 		x.writes = r.writes
 		x.tracking, x.cacheNext = r.tracking, r.cacheNext
 		x.latency = r.latency.child()
-		// Keep each subrequest idempotent while spreading children over
-		// backend connections, as the old per-address seeds did.
+		// 子请求可分散副本读，主库连接仍由原 SessionID 决定。
 		x.seed = r.seed + uint32(i)
 		x.ACLIdentity = r.ACLIdentity
 		x.readRule, x.stickPrimary = r.readRule, r.stickPrimary

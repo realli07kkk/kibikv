@@ -111,6 +111,10 @@ func (rt *reactor) reactorFeed(c *reactorClient) *pushFeed {
 				rt.closeClient(c, errReactorSlowClient)
 				return
 			}
+			if !c.session.pipeline.chargeReply(int64(len(data))) {
+				rt.closeClient(c, errPipelineBytes)
+				return
+			}
 			c.appendOutput(data)
 			rt.markClientDirty(c)
 			rt.updateInterest(c)

@@ -1,13 +1,15 @@
 | 能力 | 支持 | 明确不支持或限制 |
 | --- | --- | --- |
 | 普通 Redis 命令 | `GET`、`SET` 等按键所在槽路由，普通客户端可用 RESP2 连接 | 拒绝 `KEYS`、`MIGRATE`、`MOVE`、`PSYNC`、`CONFIG`、`FLUSHDB`、`FLUSHALL` 等命令 |
+| Pipeline 顺序 | 稳定主库上，同一会话、身份、协议和 DB 的共享请求按队列执行，包括拆分后发往该主库的子请求 | 不保证副本读到最新写入。慢读或总字节额度耗尽可能断开连接，先核对未确认的写入 |
+| 未知扩展 | `proxy_unknown_commands` 可选 `legacy` 兼容转发或 `reject` 严格模式。`proxy_single_key_extensions` 显式登记首参数单键扩展 | 仍按可能写入和 `@UNKNOWN` 处理，不支持多键声明、事务和客户端跟踪。扩展必须已在后端实现 |
 | 拆分请求 | 普通会话中的 `MGET`、`MSET`、`DEL`、`EXISTS`、`UNLINK` 可以按键拆分 | 跨分片没有原子性。事务内要求同一迁移单元 |
 | 单键与多键命令 | Hash 字段 TTL、GETDEL、DELEX、UNLINK、同 tag 集合与有序集合运算等，支持离线预检 | 默认要求集合运算、STORE 和脚本的声明键（含目标）在同一迁移单元。SORT、SORT_RO 的 BY 和 GET 动态模式要在首个星号前写完整的相同标签 |
 | 协议协商 | `resp3_enabled` 支持 HELLO 2/3、原生 RESP3 后端回复、订阅 Push 和本地聚合类型 | 不支持流式帧。普通连接单帧解码预算 64 MiB，默认 RESP2 |
 | 客户端缓存 | 可选 `CLIENT TRACKING ON/OFF`、`CACHING YES/NO`、`TRACKINGINFO` 和 `GETREDIR`，支持 OPTIN、OPTOUT、NOLOOP，另行启用 BCAST 与 PREFIX | 仅 RESP3 同连接失效推送。无 REDIRECT，不与事务、订阅或阻塞读取混用，连接中断须清空客户端缓存 |
 | 同迁移单元事务 | `transactions_enabled` 支持 WATCH、UNWATCH、MULTI、DISCARD、条件及普通 EXEC，按当前用户和 DB 由主库执行 | 不支持跨单元事务。绑定变更后不重连或重放。运行时子命令错误不回滚其他子命令 |
 | 发布订阅 | `pubsub_enabled` 支持普通、模式与分片频道订阅、发布、各主库 PUBSUB 查询 | 不按 DB 隔离，不持久化或补发。拓扑变化后需重订，频道权限由后端实际账号决定 |
-| 复制与落盘确认 | `wait_enabled`、`waitaof_enabled` 按主库保留当前会话写连接。多主库同时等待，各项取最小确认数 | 无保留写入、连接失效或拓扑改变时拒绝确认。事务内不支持，没有跨组原子性 |
+| 复制与落盘确认 | `wait_enabled`、`waitaof_enabled` 按主库保留当前会话写连接。多主库同时等待，各项取最小确认数 | 无保留写入、原连接失效或所写槽实际变更时拒绝确认。事务内不支持，没有跨组原子性 |
 | 会话重置与解除阻塞 | 可选 `RESET` 恢复新会话状态，`CLIENT UNBLOCK id [TIMEOUT\|ERROR]` 解除同 Proxy 的独享阻塞操作 | 仅支持本机活动等待。重置保留 ID 和 SDK 信息，需重新认证 |
 | 阻塞命令 | `blocking_commands_enabled` 支持同迁移单元的 List、ZSet、Stream 阻塞操作，独占主库连接 | 默认关闭。迁槽或切主会撤销等待，结果不确定时不重放 |
 | 独享连接 | 进程、账号及后端三级配额，空闲回收、会话诊断及路由和 ACL 变化撤销 | 不复用带状态的套接字，不提供跨进程全局配额，断连后不重放已发操作 |

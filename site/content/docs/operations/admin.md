@@ -11,18 +11,20 @@ linkTitle: 管理命令速查
 
 ```sh
 ./bin/kibikv-admin --dashboard=127.0.0.1:18080 model
+./bin/kibikv-admin --dashboard=127.0.0.1:18080 recovery
 ./bin/kibikv-admin --dashboard=127.0.0.1:18080 --group-status
 ./bin/kibikv-admin --dashboard=127.0.0.1:18080 --proxy-status
 ./bin/kibikv-admin --dashboard=127.0.0.1:18080 --slots-status
 ./bin/kibikv-admin --proxy=127.0.0.1:11080 stats
 ```
 
-`--dashboard=ADDR` 和 `--proxy=ADDR` 都指定管理地址。二者都能查 `config`、`model`、`stats`、`slots`。Dashboard 还能查 `group`、`proxy`。开启分权时用[Admin 子密钥](/docs/security/)签名。直连 Proxy 时核对产品认证，保护 `--auth`、配置输出及调试日志。
+`--dashboard=ADDR` 和 `--proxy=ADDR` 都指定管理地址。二者都能查 `config`、`model`、`stats`、`slots`。Dashboard 还能查 `group`、`proxy` 和 [`recovery`](../recovery/)。开启分权时用[Admin 子密钥](/docs/security/)签名。直连 Proxy 时核对产品认证，保护 `--auth`、配置输出及调试日志。
 
 ## 通过 Dashboard 执行
 
 | 操作对象 | 命令入口 |
 | --- | --- |
+| [接管后归档](../recovery/) | `--recovery-ack` 需同时指定原记录的 `--record-epoch`、`--record-version` 与 `--confirm`。先核对目标实际状态 |
 | [代理纳管](../proxies/) | `--list-proxy`、`--create-proxy`、`--online-proxy`、`--reinit-proxy`、`--remove-proxy` |
 | [存储组和复制](../groups/) | `--list-group`、`--create-group`、`--group-add`、`--sync-action`、`--resync-group`、`--replica-groups`、`--group-del`、`--remove-group` |
 | [切主与高可用](../ha/) | `--promote-server`、`--sentinel-add`、`--sentinel-del`、`--sentinel-resync` |

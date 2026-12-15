@@ -137,9 +137,9 @@ func TestClientListBackpressure(t *testing.T) {
 			if tc.disconnect {
 				client.Close()
 				waitUntil(t, func() bool {
-					clientSessions.RLock()
-					defer clientSessions.RUnlock()
-					return clientSessions.sessions[s.Id] == nil
+					d.sessions.registry.RLock()
+					defer d.sessions.registry.RUnlock()
+					return d.sessions.registry.sessions[s.Id] == nil
 				})
 				return
 			}
@@ -337,20 +337,20 @@ func TestSessionRegistry(t *testing.T) {
 	defer s.Close()
 
 	baseAlive := SessionsAlive()
-	baseRegistry := clientSessions.count()
+	baseRegistry := s.router.sessions.registry.count()
 
 	c1 := dialProxy(t, addr)
 	c2 := dialProxy(t, addr)
 
 	assertEventually(t, func() bool {
-		return SessionsAlive() == baseAlive+2 && clientSessions.count() == baseRegistry+2
+		return SessionsAlive() == baseAlive+2 && s.router.sessions.registry.count() == baseRegistry+2
 	})
 
 	assert.MustNoError(t, c1.Close())
 	assert.MustNoError(t, c2.Close())
 
 	assertEventually(t, func() bool {
-		return SessionsAlive() == baseAlive && clientSessions.count() == baseRegistry
+		return SessionsAlive() == baseAlive && s.router.sessions.registry.count() == baseRegistry
 	})
 }
 
@@ -370,5 +370,43 @@ func TestClientIPIgnoresIPv6Zone(t *testing.T) {
 	s := &Session{Conn: &redis.Conn{Sock: c}}
 	if clientIP(s).String() != "fe80::1" || authBruteforceClientIP(c.remote.String()) != "fe80::1" {
 		t.Fatal("客户端 IP 必须去掉区域标识")
+	}
+}
+
+func TestClientLimitPerProxy(t *testing.T) {
+	open := func() (*Proxy, string) {
+		cfg := newProxyConfig()
+		cfg.ProxyMaxClients = 1
+		p, addr := openStartedProxy(t, cfg)
+		t.Cleanup(func() { p.Close() })
+		return p, addr
+	}
+	p, pa := open()
+	q, qa := open()
+	use := func(addr string) string {
+		c := dialProxy(t, addr)
+		t.Cleanup(func() { c.Close() })
+		resp := proxyCall(t, c, "CLIENT", "LIST")
+		if !resp.IsBulkBytes() {
+			t.Fatalf("首个会话被其他实例占用额度 %q", resp.Value)
+		}
+		rows := parseClientList(resp.Value)
+		if len(rows) != 1 {
+			t.Fatalf("实例间会话混杂 %+v", rows)
+		}
+		return rows[0]["id"]
+	}
+	if use(pa) == use(qa) {
+		t.Fatal("同进程会话 ID 重复")
+	}
+	for _, s := range []*Proxy{p, q} {
+		if got := s.Stats(0).Sessions; got.Alive != 1 || got.Total != 1 {
+			t.Fatalf("会话统计混杂 %+v", got)
+		}
+	}
+	c := dialProxy(t, pa)
+	defer c.Close()
+	if reply, err := c.Decode(); err != nil || !reply.IsError() || string(reply.Value) != "ERR max number of clients reached" {
+		t.Fatalf("单实例限额失效 %v %v", reply, err)
 	}
 }

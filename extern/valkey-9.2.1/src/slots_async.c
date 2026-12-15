@@ -52,6 +52,8 @@ struct batchedObjectIterator {
     rax *tags; /* 每批只展开一次完整 CRC32，同时用于同 tag 围栏。 */
     dictIterator *di;
     list *removed_keys;
+    /* 每批复用交接命令的固定参数。离线 -DUMP 不分配这些对象。 */
+    robj *pending_cmd, *pending_subcmd, *pending_target, *pending_clear;
     long long timeout;
     long long maxbulks;
     long long maxbytes;
@@ -90,6 +92,12 @@ static void freeBatchedObjectIterator(batchedObjectIterator *it) {
     if (it->keys != NULL) dictRelease(it->keys);
     raxFree(it->tags);
     if (it->removed_keys != NULL) listRelease(it->removed_keys);
+    if (it->pending_target) {
+        decrRefCount(it->pending_cmd);
+        decrRefCount(it->pending_subcmd);
+        decrRefCount(it->pending_target);
+        decrRefCount(it->pending_clear);
+    }
     zfree(it);
 }
 
@@ -208,55 +216,33 @@ int codisMigrationPending(serverDb *db, robj *key) {
 /* 缺失也是需要保留的状态。空目标表示该键已经核对完毕。 */
 int codisSetMigrationPending(serverDb *db, robj *key, const char *target) {
     if (!*target) {
-        if (!codisMigrationPending(db, key)) return 0;
-        codisIndexPendingTag(db, key, 0);
-        dictDelete(db->codis_pending, key);
+        if (!db->codis_pending || dictDelete(db->codis_pending, key) != DICT_OK) return 0;
         if (dictIsEmpty(db->codis_pending)) {
-            codisTagIndexFree(db->codis_pending_tags);
+            if (db->codis_pending_tags) raxFree(db->codis_pending_tags);
             db->codis_pending_tags = NULL;
             dictRelease(db->codis_pending);
             db->codis_pending = NULL;
+        } else {
+            codisIndexPendingTag(db, key, 0);
         }
     } else {
-        if (codisMigrationPending(db, key)) return 0;
         if (!db->codis_pending) db->codis_pending = dictCreate(&objectKeyHeapPointerValueDictType);
+        dictEntry *entry = dictAddRaw(db->codis_pending, key, NULL);
+        if (!entry) return 0;
         incrRefCount(key);
-        dictAdd(db->codis_pending, key, zstrdup(target));
+        dictSetVal(db->codis_pending, entry, zstrdup(target));
         codisIndexPendingTag(db, key, 1);
     }
     return 1;
 }
 
-/* 仅失败批次及其重试需要记录恢复状态。和数据变更在同一执行单元传播，
+/* 交接意图在发送之前传播，成功 ACK 后与 DEL 一起撤销。
  * 重放时只修改本地元数据，绝不发起网络请求。 */
-static void updateMigrationPending(serverDb *db, robj *key, const char *target) {
-    if (!codisSetMigrationPending(db, key, target)) return;
-    robj *argv[] = {createStringObject("SLOTSRESTORE-ASYNC", 18), createStringObject("pending", 7),
-                    key, createStringObject(target, strlen(target))};
+static void updateMigrationPending(serverDb *db, batchedObjectIterator *it, robj *key, robj *target) {
+    if (!codisSetMigrationPending(db, key, objectGetVal(target))) return;
+    robj *argv[] = {it->pending_cmd, it->pending_subcmd, key, target};
     alsoPropagate(db->id, argv, 4, PROPAGATE_AOF | PROPAGATE_REPL, -1);
-    decrRefCount(argv[0]);
-    decrRefCount(argv[1]);
-    decrRefCount(argv[3]);
-    /* 在 CLIENT KILL 等命令的清理路径中不能让外层命令被自动传播。 */
-    if (!server.in_call) server.dirty++;
-}
-
-/* 只记录可能已经写到目标的键。握手失败和未发送的键不产生补删任务。 */
-static void rememberUnconfirmedKeys(slotsmgrtAsyncClient *ac) {
-    batchedObjectIterator *it = ac->batched_iter;
-    if (!it || !listLength(it->removed_keys)) return;
-
-    enterExecutionUnit(1, 0);
-    sds target = sdscatprintf(sdsempty(), "%s:%d", ac->host, ac->port);
-    listIter li;
-    listNode *ln;
-    listRewind(it->removed_keys, &li);
-    while ((ln = listNext(&li)) != NULL) {
-        updateMigrationPending(ac->c->db, listNodeValue(ln), target);
-    }
-    sdsfree(target);
-    exitExecutionUnit();
-    postExecutionUnitOperations();
+    server.dirty++;
 }
 
 /* 删除或过期的键已经不在 keyspace/tag 索引中。重试时连同这些键一起
@@ -307,6 +293,9 @@ static int batchedObjectIteratorNext(client *c, batchedObjectIterator *it) {
             if (it->emit_delete || !codisMigrationPending(c->db, key)) continue;
             addReplySlotsrestoreAsyncDeleteCommand(c, key);
         } else {
+            /* 握手完成且确实将发送时才登记。此时尚未写出目标帧，即使源端没机会
+             * 处理断连，AOF、复制和此后的 RDB 快照也能恢复原目标与待确认键。 */
+            if (it->pending_target) updateMigrationPending(c->db, it, key, it->pending_target);
             if (it->emit_delete) addReplySlotsrestoreAsyncDeleteCommand(c, key);
             addReplySlotsrestoreAsyncObjectCommand(c, key, val);
         }
@@ -377,7 +366,6 @@ static void notifySlotsmgrtAsyncClient(slotsmgrtAsyncClient *ac, const char *err
 }
 
 static void unlinkSlotsmgrtAsyncClient(slotsmgrtAsyncClient *ac, const char *errmsg) {
-    rememberUnconfirmedKeys(ac);
     notifySlotsmgrtAsyncClient(ac, errmsg);
 
     serverLog(LL_WARNING,
@@ -405,14 +393,12 @@ static int releaseSlotsmgrtAsyncClient(int db, const char *errmsg) {
 }
 
 /* 主从切换、全量同步和清库时，旧连接的 ACK 不能再生效。
- * 被替换的数据集无需创建恢复记录。 */
+ * 恢复记录随各自的数据集替换，不在连接清理时修改。 */
 void slotsmgrtAsyncReset(int dbid) {
     if (!server.codis_enabled || !server.slotsmgrt_cached_clients) return;
     int first = dbid < 0 ? 0 : dbid;
     int end = dbid < 0 ? server.dbnum : dbid + 1;
     for (int i = first; i < end; i++) {
-        slotsmgrtAsyncClient *ac = getSlotsmgrtAsyncClient(i);
-        if (ac->batched_iter) listEmpty(ac->batched_iter->removed_keys);
         releaseSlotsmgrtAsyncClient(i, "interrupted: database replaced");
     }
 }
@@ -1102,7 +1088,15 @@ static void slotsmgrtAsyncGenericCommand(client *c, int usetag, int usekey) {
     serverAssert(ac->batched_iter == NULL);
     ac->timeout = timeout;
     ac->lastuse = mstime();
+    sds target = sdscatprintf(sdsempty(), "%s:%d", ac->host, ac->port);
+    it->pending_target = createStringObjectFromSds(target);
+    sdsfree(target);
+    it->pending_cmd = createStringObject("SLOTSRESTORE-ASYNC", 18);
+    it->pending_subcmd = createStringObject("pending", 7);
+    it->pending_clear = createStringObject("", 0);
     ac->batched_iter = it;
+    /* 缓存连接可以在此命令内立即开始发送。只传播内部记录，不重放迁移命令。 */
+    preventCommandPropagation(c);
     if (ac->c) ac->sending_msgs = slotsmgrtAsyncNextMessagesMicroseconds(ac, 3, 500);
 
     int ret = getSlotsmgrtAsyncClientMigrationStatusOrBlock(c, NULL, 1, 1);
@@ -1571,7 +1565,7 @@ static void slotsmgrtAsyncDeleteSourceKeys(client *c, batchedObjectIterator *it)
     while (listLength(it->removed_keys) != 0) {
         listNode *head = listFirst(it->removed_keys);
         robj *key = listNodeValue(head);
-        if (c->db->codis_pending) updateMigrationPending(c->db, key, "");
+        updateMigrationPending(c->db, it, key, it->pending_clear);
         if (dbSyncDelete(c->db, key)) {
             signalModifiedKey(c, c->db, key);
             server.dirty++;
@@ -1618,6 +1612,7 @@ static int slotsrestoreAsyncAckHandle(client *c) {
     }
 
     /* Codis: the same accounting core the dedicated ACK reader uses. */
+    preventCommandPropagation(c);
     slotsmgrtAsyncAckSuccess(c, ac);
     if (ac->sending_msgs == 0) slotsmgrtAsyncComplete(ac);
     return C_OK;

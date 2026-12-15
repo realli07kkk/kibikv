@@ -4,6 +4,7 @@
 package models
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -31,6 +32,14 @@ func ProductDir(product string) string {
 
 func LockPath(product string) string {
 	return filepath.Join(CodisDir, product, "topom")
+}
+
+func OperationsPath(product string) string {
+	return filepath.Join(ProductDir(product), "operations")
+}
+
+func RouteJournalPath(product string) string {
+	return filepath.Join(ProductDir(product), "route-journal")
 }
 
 func PendingSlotsPath(product string) string {
@@ -205,7 +214,20 @@ func (s *Store) lockClient() (LockClient, error) {
 // client's request timeout. A missing key returns (nil, nil); callers must
 // never read a failure as "the lock is free".
 func (s *Store) readLock(c LockClient, path string) (*lockRecord, error) {
-	data, createRevision, modRevision, lease, err := c.ReadWithRevision(path)
+	return s.readLockContext(context.Background(), c, path)
+}
+
+func (s *Store) readLockContext(ctx context.Context, c LockClient, path string) (*lockRecord, error) {
+	read := c.ReadWithRevision
+	if reader, ok := c.(interface {
+		ReadWithRevisionContext(context.Context, string) ([]byte, int64, int64, int64, error)
+	}); ok {
+		read = func(key string) ([]byte, int64, int64, int64, error) { return reader.ReadWithRevisionContext(ctx, key) }
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	data, createRevision, modRevision, lease, err := read(path)
 	if err != nil {
 		return nil, err
 	}
@@ -387,11 +409,15 @@ func (s *Store) conditionFailed(c LockClient, op, path string, expected int64) e
 
 // ShowLock returns the current lock, or (nil, nil) when there is none.
 func (s *Store) ShowLock() (*LockInfo, error) {
+	return s.ShowLockContext(context.Background())
+}
+
+func (s *Store) ShowLockContext(ctx context.Context) (*LockInfo, error) {
 	c, err := s.lockClient()
 	if err != nil {
 		return nil, err
 	}
-	record, err := s.readLock(c, s.LockPath())
+	record, err := s.readLockContext(ctx, c, s.LockPath())
 	if err != nil {
 		return nil, errors.Trace(err)
 	}
@@ -810,6 +836,9 @@ func (s *Store) decodeGroup(path string, b []byte) (*Group, error) {
 			return nil, errors.Errorf("invalid server at %s index %d", path, i)
 		}
 	}
+	if !g.ValidMasterState() {
+		return nil, errors.Errorf("invalid master evidence at %s", path)
+	}
 	switch g.Promoting.State {
 	case ActionNothing, ActionPreparing, ActionPrepared, ActionFinished:
 	default:
@@ -819,6 +848,9 @@ func (s *Store) decodeGroup(path string, b []byte) (*Group, error) {
 }
 
 func (s *Store) UpdateGroup(g *Group) error {
+	if !g.ValidMasterState() {
+		return errors.Errorf("invalid master evidence for group %d", g.Id)
+	}
 	return s.client.Update(s.GroupPath(g.Id), g.Encode())
 }
 

@@ -22,6 +22,19 @@ printf 'GET\nSINTER\nKEYS\n' | python3 scripts/validation/proxy/check_commands.p
 
 检查实际清单时，用 `python3 scripts/validation/proxy/check_commands.py --strict commandstats.txt`。普通模式遇到未知或拒绝项返回 1，严格模式还会对待复核项返回 1。输入为空或格式错误返回 2。
 
+## 未知扩展如何处理
+
+旧配置继续按首个参数尝试路由未知命令。上线前从应用收集实际命令，逐项核对后端实现与键位置。若要拒绝未登记命令，可在一台已摘流的 Proxy 上配置以下模式并重启。
+
+```toml
+proxy_unknown_commands = "reject"
+proxy_single_key_extensions = []
+```
+
+确认扩展只访问一个键且该键是首个参数后，才把命令名加入列表。最多 256 项，名称忽略大小写，不能重复或覆盖内置命令。登记不会安装扩展或授予权限，仍按可能写入和 `@UNKNOWN` 处理，不能用于事务或客户端跟踪。无键、多个键或动态选键的扩展不能这样声明。
+
+验证已知读写、拒绝未登记命令的 `ERR unregistered extension command` 和实际目标键。离线表不读取实例自己的登记列表。回退时恢复原配置，`proxy_unknown_commands = "legacy"` 恢复旧兼容方式。
+
 ## 在线查证
 
 客户端需要 `CLIENT TRACKING` 或 `CLIENT CACHING` 时，先检查[失效推送与连接预算](../../operations/proxy-tuning/#启用客户端缓存失效)。

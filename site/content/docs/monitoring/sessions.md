@@ -12,6 +12,14 @@ description: 按来源、账号和积压找出异常连接，排查独享连接�
 - 按 QPS 看上一完整秒，按字节看连接整个存续期的累计收发量，按积压看等待按序返回的请求。高累计量不一定表示当前仍有高流量。
 - 展开「独享后端连接」，核对会话、账号、用途、后端和配额。阻塞命令、订阅和事务可能长时间占用。遇到 `BUSY`，同时核对[进程、账号和节点三个上限](/docs/operations/proxy-tuning/)。
 
+管理接口的会话行及分组会分别统计以下字节数。零值可能省略。
+
+- `receiving_bytes` 表示已收到、尚未交给请求的输入，包含半包。
+- `request_bytes` 表示已受理、尚未释放的请求输入。`backend_bytes` 是其中已进入共享后端队列或仍在等待后端回复的部分，同一请求的多个分片只算一份输入。两列不能相加。
+- `reply_bytes` 表示待交付回复的计费字节。
+
+结合该台 Proxy 的 [Pipeline 水位与拒绝计数](/docs/operations/proxy-tuning/#用字节控制积压) 判断是否存在慢读。不要把总流量当作当前积压。
+
 ## 必须断开时
 
 优先修复异常客户端，或先实施[新连接保护](/docs/operations/connection-limit/)，避免断开后集中重连。操作需要管理权限，并在相应 Proxy 的启动配置开启 `session_admin_kill_enabled`。该授权和 Redis 协议的 `CLIENT KILL` 分开。

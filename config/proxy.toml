@@ -115,6 +115,13 @@ session_auth_bruteforce_admin = false
 # Enable KibiKV-managed Valkey ACL for client sessions. Disabled by default.
 codis_acl_enabled = false
 
+# ACL 业务用户共享连接。额度跨所有 DB、主副池和协议，0 为不限。
+# 空闲期从最后一条回复起算，设为 0 关闭回收。
+acl_backend_max_connections = 0
+acl_backend_max_per_user = 0
+acl_backend_max_per_node = 0
+acl_backend_idle_timeout = "5m"
+
 # Set backend service auth. Empty values keep using product_auth.
 backend_auth_username = ""
 backend_auth_password = ""
@@ -157,6 +164,15 @@ proxy_engine_experimental = false
 
 # 允许受控滚动升级临时拒绝新连接。默认不启用，既有会话不强制断开。
 proxy_rollout_enabled = false
+
+# 选填，沿用被替换实例的 32 位小写十六进制 token。每个入口必须唯一。
+# 留空保持原有算法。必须先隔离原实例，禁止两台在线进程共用。
+proxy_token = ""
+
+# 默认保留未登记命令的历史兼容转发。reject 仅接受内置命令和下方显式登记的扩展。
+# 扩展必须只有一个键且位于首个参数，其他参数不得为键。仍按可能写入和 @UNKNOWN 处理。
+proxy_unknown_commands = "legacy"
+proxy_single_key_extensions = []
 
 # Enable limited CLUSTER NODES compatibility for cluster-mode SDK bootstrap.
 # Allowed values: "disabled", "self", "all".
@@ -218,6 +234,10 @@ proxy_raw_passthrough = true
 # mirror behavior.
 proxy_multikey_aggregate = false
 
+# legacy 使用下方的堆占位和堆外额度。runtime 关闭这两项，由 Go 管理连接缓冲。
+# 两种模式均支持 proxy_memory_limit，未设置软限制时沿用 GOMEMLIMIT。
+proxy_memory_mode = "legacy"
+
 # Set max offheap memory size. (0 to disable)
 proxy_max_offheap_size = "1024mb"
 
@@ -266,6 +286,12 @@ session_send_timeout = "30s"
 # Make sure this is higher than the max number of requests for each pipeline request, or your client may be blocked.
 # Set session pipeline buffer size.
 session_max_pipeline = 10000
+
+# 每个连接中待完成请求和回复的字节高水位。降至一半恢复读取。
+# 在途回复超过两倍水位时隔离该客户端，允许单条大回复独占额度。
+# Proxy 总额度还包括正在接收的请求。两项分别设为 0 可关闭对应限制。
+session_pipeline_bytes = "16mb"
+proxy_pipeline_bytes = "1gb"
 
 # Set session tcp keepalive period. (0 to disable)
 session_keepalive_period = "75s"

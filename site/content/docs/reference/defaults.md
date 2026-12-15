@@ -10,7 +10,7 @@ description: 查阅当前版本的协议、连接、ACL、限流、监控、任�
 
 {{% defaults "proxy" %}}
 
-开启有状态命令时，同时检查进程、账号和后端节点三个维度的独享连接上限。先达到的上限生效。具体适用条件见[命令兼容性](../commands/)。
+字节预算、ACL 共享连接、后端并行度和运行时模式见[连接配额与 Pipeline](/docs/operations/proxy-tuning/)。未知扩展见[命令参考](../commands/)。开启有状态命令时，同时检查进程、账号和后端节点三个维度的独享连接上限。先达到的上限生效。具体适用条件见[命令兼容性](../commands/)。
 
 在控制台发布的[限流目标](/docs/operations/proxy-qps/)和[参数组](/docs/operations/parameters/)会影响运行值。判断是否生效，请查看目标节点的回执和实际读数。
 

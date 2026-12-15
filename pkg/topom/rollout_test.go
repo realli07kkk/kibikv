@@ -126,6 +126,8 @@ func TestRolloutRealProxy(t *testing.T) {
 			t.Fatal(e)
 		}
 		cp := *c
+		// 部署程序使用收到的原 token。新进程可能处于不同的网卡命名空间。
+		cp.ProxyToken = p.Model().Token
 		cp.AdminAddr, cp.ProxyAddr = p.Model().AdminAddr, p.Model().ProxyAddr
 		return p, &cp
 	}
@@ -251,5 +253,23 @@ func TestRolloutQuorumAtMinimum(t *testing.T) {
 	x.Nodes[0].boot = "changed"
 	if x.hasQuorum(node, beforeRestore, nil) {
 		t.Fatal("不能恢复未确认的进程")
+	}
+}
+func TestRolloutRejectsPinnedProxyCollision(t *testing.T) {
+	p := &models.Proxy{Token: "token", AdminAddr: "a", ProxyAddr: "b"}
+	ctx := &context{proxy: map[string]*models.Proxy{"token": p}}
+	next := *p
+	next.TokenPinned = true
+	if err := ctx.checkProxyIdentity(&next); err != nil {
+		t.Fatal(err)
+	}
+	next.Token = "other"
+	if ctx.checkProxyIdentity(&next) == nil {
+		t.Fatal("同一入口重复计数")
+	}
+	next.Token = p.Token
+	next.AdminAddr = "other"
+	if ctx.checkProxyIdentity(&next) == nil {
+		t.Fatal("复用其他实例的身份")
 	}
 }

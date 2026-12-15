@@ -104,6 +104,10 @@ func (s *Topom) SwitchMasters(masters map[int]string) error {
 }
 
 func (s *Topom) switchObservedMasters(masters map[int]string, source *redis.Sentinel) error {
+	return s.switchMasterEpochs(masters, nil, source)
+}
+
+func (s *Topom) switchMasterEpochs(masters map[int]string, epochs map[int]int64, source *redis.Sentinel) error {
 	s.topoWriteMu.Lock()
 	defer s.topoWriteMu.Unlock()
 	s.mu.Lock()
@@ -114,25 +118,109 @@ func (s *Topom) switchObservedMasters(masters map[int]string, source *redis.Sent
 	if source != nil && source != s.ha.monitor {
 		return nil
 	}
-	s.ha.masters = masters
-	s.publishStatsView()
-
-	if len(masters) != 0 {
-		cache := &redis.InfoCache{
-			AuthIdentity: s.config.BackendAuthIdentity(), Timeout: time.Millisecond * 100,
+	accepted := make(map[int]string, len(masters))
+	var first error
+	cache := &redis.InfoCache{AuthIdentity: s.config.BackendAuthIdentity(), Timeout: time.Millisecond * 100}
+	for gid, master := range masters {
+		epoch, observed := epochs[gid]
+		if err := s.trySwitchGroupMaster(gid, master, epoch, observed, cache); err != nil {
+			log.WarnErrorf(err, "sentinel switch group master failed")
+			if first == nil {
+				first = err
+			}
 		}
-		var first error
-		for gid, master := range masters {
-			if err := s.trySwitchGroupMaster(gid, master, cache); err != nil {
-				log.WarnErrorf(err, "sentinel switch group master failed")
-				if first == nil {
-					first = err
+		if snap := s.topo.Load(); snap != nil {
+			if g := snap.group[gid]; g != nil && len(g.Servers) > 0 {
+				accepted[gid] = g.Servers[0].Addr
+				if g.Election != nil {
+					accepted[gid] = g.Election.Addr
 				}
 			}
 		}
-		return first
+	}
+	s.ha.masters = accepted
+	s.publishStatsView()
+	if len(epochs) > 0 {
+		if err := s.publishMasterChanges(); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
+func (s *Topom) checkGroupForResync(g *models.Group) error {
+	if g.Election != nil {
+		return errors.Errorf("group-[%d] master change pending", g.Id)
+	}
+	return s.checkGroupIdle(g.Id)
+}
+
+// 所有选举更新已写入协调器后，一次下发受影响的槽。持有 topoWriteMu 和 mu。
+// 不更改人工标记的其他组，也不重放数据库命令。
+func (s *Topom) publishMasterChanges() error {
+	snap := s.topo.Load()
+	if snap == nil {
+		return nil
+	}
+	var pending []int
+	for gid, g := range snap.group {
+		if g.MasterPending && g.Promoting.State == models.ActionNothing && s.checkGroupForResync(g) == nil {
+			pending = append(pending, gid)
+		}
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+	ctx, err := s.newContext()
+	if err != nil {
+		return err
+	}
+	groups := make(map[int]bool, len(pending))
+	for _, gid := range pending {
+		groups[gid] = true
+	}
+	var slots []*models.SlotMapping
+	for _, m := range ctx.slots {
+		if groups[m.GroupId] || groups[m.Action.TargetId] {
+			slots = append(slots, m)
+		}
+	}
+	if err := s.resyncSlotMappings(ctx, slots...); err != nil {
+		return err
+	}
+	for _, gid := range pending {
+		g, err := ctx.getGroup(gid)
+		if err != nil {
+			return err
+		}
+		next := cloneGroup(g)
+		next.OutOfSync, next.MasterPending = false, false
+		if err := s.storeUpdateGroup(next); err != nil {
+			s.dirtyGroupCache(gid)
+			return err
+		}
 	}
 	return nil
+}
+
+// 先排空旧的迁移执行器，再提交已持久化的 Sentinel 候选。地址变更始终校验候选仍在组内。
+func (s *Topom) resumeMasterChanges() error {
+	snap := s.topo.Load()
+	if snap == nil {
+		return nil
+	}
+	for gid, g := range snap.group {
+		if e := g.Election; e != nil && s.checkGroupIdle(gid) == nil {
+			if e.Addr == "" || e.Evidence.Source != models.MasterSentinel || !e.Evidence.Supersedes(g.Master) ||
+				e.Evidence.Generation != g.Master.Generation {
+				return errors.Errorf("group-[%d] invalid pending election", gid)
+			}
+			if err := s.trySwitchGroupMaster(gid, e.Addr, e.Evidence.Epoch, true, &redis.InfoCache{AuthIdentity: s.config.BackendAuthIdentity(), Timeout: 100 * time.Millisecond}); err != nil {
+				return err
+			}
+		}
+	}
+	return s.publishMasterChanges()
 }
 
 func (s *Topom) rewatchSentinels(servers []string) {
@@ -181,14 +269,17 @@ func (s *Topom) rewatchSentinels(servers []string) {
 					var success int
 					for i := 0; i != 10 && !p.IsCanceled() && success != 2; i++ {
 						timeout := time.Second * 5
-						masters, err := p.Masters(servers, timeout)
+						masters, epochs, err := p.MastersWithEpoch(servers, timeout)
 						if err != nil {
 							log.WarnErrorf(err, "fetch group masters failed")
 						} else {
 							if !p.IsCanceled() {
-								s.switchObservedMasters(masters, p)
+								if err := s.switchMasterEpochs(masters, epochs, p); err != nil {
+									log.WarnErrorf(err, "publish sentinel masters failed")
+								} else {
+									success++
+								}
 							}
-							success += 1
 						}
 						delayUntil(time.Now().Add(time.Second * 5))
 					}

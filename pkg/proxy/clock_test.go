@@ -123,3 +123,17 @@ func TestProxyLifecycleOwnsCoarseClock(t *testing.T) {
 		t.Fatalf("NowUnixNano() after Proxy.Close() is %v away from time.Now()", d)
 	}
 }
+func TestCoarseClockLateTick(t *testing.T) {
+	sample := &redis.CoarseClockSample{}
+	redis.PublishCoarseClock(sample)
+	defer redis.PublishCoarseClock(nil)
+	ticks, stop, done := make(chan time.Time), make(chan struct{}), make(chan struct{})
+	go func() { defer close(done); publishTicks(sample, ticks, stop) }()
+	before := time.Now()
+	ticks <- before.Add(-time.Hour)
+	close(stop)
+	<-done
+	if got := redis.NowUnixNano(); got < before.UnixNano() || got > time.Now().UnixNano() {
+		t.Fatal("expired scheduled time was published", got)
+	}
+}

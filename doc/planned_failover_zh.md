@@ -1,6 +1,6 @@
 # 计划切换与切换结果复核
 
-业务操作见[切换指南](../site/content/docs/operations/ha.md#发起计划切换)。Dashboard `planned_failover_enabled` 默认关闭。旧的手动提升、HA 故障复探与 Sentinel 自动切换保持原入口。Proxy 禁止业务客户端发起 FAILOVER 和 SENTINEL FAILOVER。
+业务操作见[切换指南](../site/content/docs/operations/ha.md#发起计划切换)。Dashboard `planned_failover_enabled` 默认关闭。旧的手动提升、HA 故障复探与 Sentinel 自动切换保持原入口。锁槽前还要检查该组有无待应用选举、待确认的主库下发或有效的主库冲突。成功复核后随组保存 Sentinel 实际配置代际或已核实的人工提升代次，详见[主库裁决](runtime_and_recovery_zh.md)。Proxy 禁止业务客户端发起 FAILOVER 和 SENTINEL FAILOVER。
 
 ## 请求和执行
 

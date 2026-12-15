@@ -16,7 +16,6 @@ func (c *Config) writeBarriers() bool { return c != nil && (c.WaitEnabled || c.W
 // 不能在共享池或重连后使用别人的偏移。只有会话的有序 reader 访问此表。
 type sessionWrites struct {
 	router   *Router
-	version  uint64
 	links    map[string]*dedicatedConn
 	dirty    map[string]bool
 	rejected bool // 本次转发至少一个写没有送出，禁止镜像原命令。
@@ -38,20 +37,8 @@ func (w *sessionWrites) connection(r *Request, addr string, id int, version uint
 		w.links = make(map[string]*dedicatedConn)
 		w.dirty = make(map[string]bool)
 	}
-	if len(w.dirty) == 0 && w.version != version {
-		w.close()
-		clear(w.links)
-	}
-	if len(w.links) == 0 {
-		w.version = version
-	}
-	if w.version != version || !d.queryCurrent(r, version) {
+	if !w.current(r) || !d.samePrimary(id, addr, version) {
 		return nil, barrierLost()
-	}
-	for dirty := range w.dirty {
-		if w.links[dirty].ctx.Err() != nil {
-			return nil, barrierLost()
-		}
 	}
 	if l := w.links[addr]; l != nil {
 		if l.ctx.Err() == nil && l.db == r.Database && l.wire.resp3 == r.resp3 {
@@ -62,20 +49,6 @@ func (w *sessionWrites) connection(r *Request, addr string, id int, version uint
 		}
 		l.close()
 		delete(w.links, addr)
-	}
-	// 合并的 MSET、DEL 已经持有每个键的在途计数。选取该主库的稳定槽
-	// 仅作为后续 WAIT 的连接锚点，等待时还要核对整个拓扑代际。
-	if id < 0 {
-		for i := range d.slots {
-			st := d.slots[i].state.Load()
-			if st != nil && !st.locked && st.migrateBC == nil && st.backendBC != nil && st.backendBC.Addr() == addr {
-				id = i
-				break
-			}
-		}
-	}
-	if id < 0 {
-		return nil, topologyRetry()
 	}
 	l, fail := d.openDedicated(r, addr, id, version, dedicatedWriter, deadline)
 	if fail != nil {
@@ -93,13 +66,24 @@ func (w *sessionWrites) forward(bc *BackendConn, r *Request) {
 		r.Batch.Add(1)
 	}
 	deadline := time.Now().Add(dedicatedIOTimeout)
-	l, fail := w.connection(r, bc.addr, -1, w.router.topoVersion.Load(), deadline)
+	stripe := r.SlotStripe
+	if stripe == nil && len(r.aggFences) > 0 {
+		stripe = r.aggFences[0]
+	}
+	if stripe == nil {
+		w.rejected = true
+		bc.setResponse(r, topologyRetry(), nil)
+		return
+	}
+	id := int(stripe.slotID)
+	_, version, _ := w.router.localPrimary(id)
+	l, fail := w.connection(r, bc.addr, id, version, deadline)
 	if fail != nil {
 		w.rejected = true
 		bc.setResponse(r, fail, nil)
 		return
 	}
-	if l.wire.conn.SetDeadline(deadline) != nil || !w.router.queryCurrent(r, w.version) {
+	if l.wire.conn.SetDeadline(deadline) != nil || !w.current(r) || !l.rememberWrite(w.router, id, r.aggFences) {
 		l.stop("failed")
 		w.rejected = true
 		bc.setResponse(r, barrierLost(), nil)
@@ -171,23 +155,38 @@ func readWaitCounts(v *redis.Resp, aof bool) (waitCounts, bool) {
 	return out, ok
 }
 
+// 整个等待只计一次失败，按最先返回的原因归类，其他组被动撤销不重复计算。
+func (d *Router) waitLost() *redis.Resp {
+	d.failures.waitLost.Add(1)
+	return barrierLost()
+}
+
 func (s *Session) waitForWrites(d *Router, r *Request) *redis.Resp {
 	timeout, ok := parseWait(r)
 	if !ok {
 		return redis.NewErrorf("ERR invalid replication wait arguments")
 	}
 	if !s.waitForPrevious(time.Now().Add(dedicatedIOTimeout)) {
+		d.failures.waitPending.Add(1)
 		return redis.NewErrorf("TRYAGAIN earlier commands still pending")
 	}
 	w := s.writes
 	if w == nil || len(w.dirty) == 0 {
+		d.failures.waitNoWrites.Add(1)
 		return redis.NewErrorf("TRYAGAIN no retained write connection in this session")
 	}
-	if !d.queryCurrent(r, w.version) {
-		return barrierLost()
+	if !w.current(r) {
+		return d.waitLost()
 	}
 	// 先固定全部槽和连接。预检失败时没有任何一组开始等待。
 	leases := make([]*dedicatedConn, 0, len(w.dirty))
+	var small [8]*slotStripe
+	pinned := small[:0]
+	defer func() {
+		for _, stripe := range pinned {
+			stripe.inflight.Add(-1)
+		}
+	}()
 	var until time.Time
 	if timeout > 0 {
 		until = time.Now().Add(timeout + dedicatedIOTimeout)
@@ -195,42 +194,53 @@ func (s *Session) waitForWrites(d *Router, r *Request) *redis.Resp {
 	deadline := time.Now().Add(dedicatedIOTimeout)
 	for addr := range w.dirty {
 		l := w.links[addr]
-		stripe := l.pin(d, r, w.version)
-		if stripe == nil {
-			return barrierLost()
+		for id := range l.writes.each {
+			st, stripe, ok := d.slots[id].tryAcquireRoutingSnapshot(r)
+			if !ok {
+				return d.waitLost()
+			}
+			pinned = append(pinned, stripe)
+			if st.backendBC.Addr() != addr || st.migrateBC != nil || l.ctx.Err() != nil {
+				return d.waitLost()
+			}
 		}
-		defer stripe.inflight.Add(-1)
 		if l.wire.conn.SetWriteDeadline(deadline) != nil || l.wire.conn.SetReadDeadline(until) != nil {
-			return barrierLost()
+			return d.waitLost()
 		}
 		leases = append(leases, l)
 	}
 	s.blocked.Store(true)
 	defer s.blocked.Store(false)
-	replies := make(chan *redis.Resp, len(leases))
+	type waitResult struct {
+		reply *redis.Resp
+		lost  bool
+	}
+	replies := make(chan waitResult, len(leases))
 	for _, l := range leases {
 		go func() {
 			finish := s.startWaiting(l)
 			budget := 16 << 10
 			reply, e := l.call(r.Multi, &budget)
 			finish()
-			if e != nil {
-				reply = barrierLost()
-			}
-			replies <- reply
+			replies <- waitResult{reply: reply, lost: e != nil}
 		}()
 	}
 	aof := r.OpStr == "WAITAOF"
 	counts := waitCounts{local: 1, replicas: math.MaxInt32}
 	var fail *redis.Resp
 	for range leases {
-		v := <-replies
+		res := <-replies
 		if fail != nil {
 			continue
 		}
-		if v != nil && v.IsError() {
+		v := res.reply
+		if res.lost {
+			fail = d.waitLost()
+		} else if v != nil && v.IsError() {
+			d.failures.waitReplyError.Add(1)
 			fail = v
 		} else if current, ok := readWaitCounts(v, aof); !ok {
+			d.failures.waitReplyError.Add(1)
 			fail = redis.NewErrorf("ERR invalid replication wait reply")
 		} else {
 			counts.local = min(counts.local, current.local)
@@ -244,8 +254,8 @@ func (s *Session) waitForWrites(d *Router, r *Request) *redis.Resp {
 	if fail != nil {
 		return fail
 	}
-	if !d.queryCurrent(r, w.version) {
-		return barrierLost()
+	if !w.current(r) {
+		return d.waitLost()
 	}
 	if aof {
 		return arrayReply(intReply(counts.local), intReply(counts.replicas))

@@ -1,3 +1,4 @@
 !Makefile
 bin/
 *.json
+!internal/keyspace/testdata/slots.json

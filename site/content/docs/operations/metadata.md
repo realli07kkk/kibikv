@@ -22,7 +22,7 @@ PRODUCT=orders-test
 1. 记录 `admin_addr`、`owner_id`、`create_revision`。确认是否重复部署、正在升级或网络分区。能正常停止的实例先正常停机，再回读。
 2. 只有确认旧实例已退出、已隔离且不会被拉起，才处理遗留锁。在现场重新读取并核对上述三项。持有者变更时停止，不要追着新版本删锁。
 3. 对确认失效的锁，保留产品名和连接文件，将查询命令中的 `--show-lock` 换成 `--remove-lock --expected-revision=原锁创建版本 --confirm`。使用 **create_revision**，不填其他 revision。结果未知或版本冲突时先重新调查，禁止循环重试。
-4. 确认状态后只启动一个 Dashboard。复查新持有者、组、槽、代理及未完成动作。拓扑意外为空时先排查连错环境，避免初始化。
+4. 确认状态后只启动一个 Dashboard。按[接管核对](../recovery/)复查持有者、组、槽、各入口实际路由和未完成动作。拓扑意外为空时先排查连错环境，避免初始化。
 
 ## Dashboard 无法加载拓扑
 
@@ -32,7 +32,7 @@ PRODUCT=orders-test
 
 ## 导出拓扑和预演恢复
 
-冻结拓扑变更，在新的私有目录执行。导出在一次只读事务中取得组、槽和 Proxy，不含业务数据、ACL、QPS、Sentinel 和在线租约。保留单独的 etcd 和[业务备份](../backup/)。
+冻结拓扑变更，在新的私有目录执行。导出在一次只读事务中取得组、槽和 Proxy，不含业务数据、ACL、QPS、Sentinel、在线租约、路由下发记录和任务接管记录。保留单独的 etcd 和[业务备份](../backup/)。
 
 ```sh
 umask 077
@@ -40,7 +40,7 @@ umask 077
 ./bin/kibikv-admin --etcd-config="$ETCD_CONFIG" --product="$PRODUCT" --config-restore=topology.json
 ```
 
-第二条命令缺少 `--confirm`，只校验并打印。检查输出和源文件完整性。`--config-convert=FILE` 仅用于旧文件离线转换，不能搬运业务数据。
+第二条命令缺少 `--confirm`，只校验并打印。组内已确认的主库代际保留。遇到 `invalid or unresolved master evidence` 时回到原集群检查是否仍有未完成选举或待确认的主库下发。先核实并完成同步，再重新导出。不要手工删除代际字段。检查输出和源文件完整性。`--config-convert=FILE` 仅用于旧文件离线转换，不能搬运业务数据。
 
 ## 在空目标恢复
 

@@ -25,13 +25,15 @@ const slotLockWait = 3 * time.Second
 // line so two sessions on different stripes never bounce the same line.
 type slotStripe struct {
 	inflight atomic.Int64
-	_        [56]byte
+	slotID   uint16
+	_        [54]byte
 }
 
 // slotState is the immutable routing snapshot of one slot. A new snapshot is
 // built on the cold path and published with one atomic store; readers only
 // ever load it, so every field may be read without a lock.
 type slotState struct {
+	generation    uint64
 	id            int
 	locked        bool
 	switched      bool
@@ -85,6 +87,8 @@ func (s *Slot) snapshot() *models.Slot {
 		MigrateFromGroupId: st.migrateID,
 		ForwardMethod:      st.method.GetId(),
 
+		BackendMaster: s.router.masters[st.backendID].Evidence,
+		MigrateMaster: s.router.masters[st.migrateID].Evidence,
 		DispatchEpoch: s.lastEpoch,
 		DispatchSeq:   s.lastSeq,
 	}
@@ -185,6 +189,10 @@ func (s *Slot) blockAndWait() {
 		ch := make(chan struct{})
 		s.unlockC.Store(&ch)
 	}
+	// 先阻止新请求取得旧快照，再撤销无限等待。登记写依赖与撤销共用池锁。
+	if s.router != nil {
+		s.router.dedicated.invalidateSlot(s.id)
+	}
 	s.waitInflightDrained()
 }
 
@@ -204,10 +212,6 @@ func (s *Slot) unblock(next *slotState) {
 }
 
 func (s *Slot) forward(r *Request, hkey []byte) error {
-	return s.forwardOrdered(r, hkey, nil)
-}
-
-func (s *Slot) forwardOrdered(r *Request, hkey []byte, order msetOrder) error {
 	st, stripe := s.acquireRoutingSnapshot(r)
 	if st == nil {
 		return errSlotLocked
@@ -218,7 +222,7 @@ func (s *Slot) forwardOrdered(r *Request, hkey []byte, order msetOrder) error {
 	}
 	// Arm the stripe so the backend response path releases it exactly once.
 	r.SlotStripe = stripe
-	queued, err := st.method.forward(s, st, r, hkey, order)
+	queued, err := st.method.forward(s, st, r, hkey)
 	if !queued {
 		// The request never reached a backend queue (routing error, or a
 		// migration wrapper that answered inline): setResponse will not run

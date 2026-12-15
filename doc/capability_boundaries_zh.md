@@ -6,6 +6,7 @@ KibiKV 通过 Proxy 将 Redis 协议请求分发到定制 Valkey 服务器。下
 
 | 能力 | 支持 | 明确不支持或限制 |
 | --- | --- | --- |
+| [主库顺序](runtime_and_recovery_zh.md) | 稳定地址、身份、DB 和协议下，同会话主库共享请求按队列执行。多连接仍可分摊不同会话 | 不承诺跨会话或跨主库顺序。缓存和副本读另有可见性边界，断线后不重放结果未知的写 |
 | [读写分离](read_routing_zh.md) | 按账号或命令选主库、优先副本、严格副本、主副本权重、同机房优先，支持有键只读脚本、写后读主窗口、副本失败降权及按新样本逐步恢复 | 不改变复制关系或权限，不承诺强一致，严格副本不可用时拒绝，未配策略保留原路由 |
 | 分片 | 固定 1024 slot，key 取第一个 `{...}` 作 hash tag 后按 CRC32 落到 slot | 不是 Redis Cluster：没有 cluster bus、gossip、`MOVED`/`ASK`、cluster failover；1024 与 16384 是两套独立 slot 空间 |
 | 拓扑变更 | 经 dashboard/topom 增删 KibiKV Server、迁移 slot、重新均衡容量 | 直接访问 coordinator 的运维入口仅用于元数据导出、导入和锁恢复等场景，见 [架构总览](architecture_zh.md)；拓扑锁是持久锁，异常退出后需按 `--show-lock` 观察到的 revision 人工解锁 |
@@ -124,6 +125,7 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | --- | --- | --- |
 | PITR / 数据闪回 | 默认关闭；对当前 product 内单台 kibikv-server（Valkey 9.2.2）做 AOF 时间点截断恢复，复用 `aof-timestamp-enabled` 与 `valkey-check-aof --truncate-to-timestamp`，不修改 Valkey C 源码 | 不做跨 group 全局一致性恢复、不做指定 key 子集恢复；不自动开启 AOF 或 `aof-timestamp-enabled`；不做 AOF 保留策略、轮转、备份管理或跨机文件操作；不编排 proxy 只读切换；不在业务协议路径暴露命令；job 不进 coordinator；精度为秒级 |
 | PITR 运行前提 | Dashboard 与主库同机、共享 PID 命名空间，AOF 目录可读写。外部进程管理器负责拉起主库 | 配有 Sentinel、存在冲突操作或无法证明停机时拒绝执行。维护状态持续到显式 Remove，见 [恢复流程](pitr_flashback_zh.md) |
+| [接管核对](runtime_and_recovery_zh.md) | 保留逐入口下发结果及发布、滚动升级、数据迁移、PITR 的有限操作记录，读取实际路由和主副角色 | 多点采样没有一致快照。持久锁需人工隔离后处理。操作归档不续写任务、不释放维护锁、不恢复本地文件 |
 | [计划切换](planned_failover_zh.md) | 可选内核 FAILOVER TO 或 Sentinel COORDINATED，经预检后锁槽并复核复制历史、角色和路由 | 需要停写、健康复制及一致拓扑。无 FORCE，不在响应未知时重放或自动恢复原主。跨组没有原子切换保证 |
 | HA | `kibikv-ha` 定向复探，按正确上游、断链时间和同一复制历史中的偏移量选择候选。已启用 Sentinel 时由 Sentinel 负责选举 | 不自动移除 Proxy、副本或关闭故障实例。异步复制仍可能丢失尚未复制的写入，需要外部隔离旧主并核对数据 |
 

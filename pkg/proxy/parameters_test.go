@@ -38,7 +38,7 @@ func TestParameterEnginesAndRollback(t *testing.T) {
 				if got := c.replyValue(); got != "OK" {
 					t.Fatal(got)
 				}
-				for _, s := range clientSessions.snapshot() {
+				for _, s := range d.sessions.registry.snapshot() {
 					if s.owner == d && s.Conn.RemoteAddr() == c.remoteAddr() {
 						return s
 					}

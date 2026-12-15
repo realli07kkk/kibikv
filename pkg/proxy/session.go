@@ -58,8 +58,9 @@ type Session struct {
 	Id              int64
 	Conn            *redis.Conn
 
-	Ops  atomic.Int64
-	flow connectionFlow
+	Ops      atomic.Int64
+	flow     connectionFlow
+	pipeline pipelineFlow
 	// Legacy 的写循环按序处理回复，只需要跟踪最近一次尚未完成缓存失效的写。
 	pendingCacheWrite atomic.Pointer[Request]
 
@@ -116,6 +117,7 @@ type Session struct {
 
 	authorized  atomic.Bool
 	aclIdentity *SessionACLIdentity
+	aclBorrows  aclBorrows
 
 	// frameDecoder decodes an AST out of an already scanned frame. Only
 	// loopReader uses it; replyDecoder is the loopWriter counterpart for a
@@ -153,7 +155,7 @@ func NewSessionWithAuthBruteforceGuard(sock net.Conn, config *Config, guard *Aut
 	c.SetKeepAlivePeriod(config.SessionKeepAlivePeriod.Duration())
 
 	s := &Session{
-		Id:             clientSessions.nextID(),
+		Id:             clientSessionID.Incr(),
 		Conn:           c,
 		config:         config,
 		authBruteforce: guard,
@@ -245,7 +247,7 @@ func (s *Session) Start(d *Router) {
 		}
 		incrSessions()
 
-		if err := clientSessions.register(s, s.maxClients()); err != nil {
+		if err := d.sessions.registry.register(s, s.maxClients()); err != nil {
 			go func() {
 				if d.handshakes == nil {
 					s.Conn.Encode(redis.NewErrorf("%s", clientRejectMessage(err)), true)
@@ -258,7 +260,7 @@ func (s *Session) Start(d *Router) {
 		}
 
 		if !d.isOnline() {
-			clientSessions.unregister(s)
+			d.sessions.registry.unregister(s)
 			go func() {
 				if d.handshakes == nil {
 					s.Conn.Encode(redis.NewErrorf("ERR router is not online"), true)
@@ -285,7 +287,7 @@ func (s *Session) Start(d *Router) {
 		s.Conn.BeginReader()
 
 		go func() {
-			defer clientSessions.unregister(s)
+			defer d.sessions.registry.unregister(s)
 			defer utils.Recover("session writer")
 			s.loopWriter(tasks, d)
 		}()
@@ -318,6 +320,11 @@ func (s *Session) Start(d *Router) {
 // path. With proxy_raw_passthrough = false the scanner is not even created and
 // the loop decodes the AST straight from the connection, exactly as before P6.
 func (s *Session) loopReader(tasks *RequestChan, d *Router) (err error) {
+	s.initPipeline(d)
+	if s.pipeline.shared != nil {
+		s.Conn.AdmitInput = s.pipeline.receive
+		defer s.pipeline.discardInput(0)
+	}
 	defer func() {
 		s.CloseReaderWithError(err)
 		// This goroutine is the only reader: its buffer can go back now.
@@ -341,6 +348,9 @@ func (s *Session) loopReader(tasks *RequestChan, d *Router) (err error) {
 	}
 
 	for !s.quit {
+		if !s.waitForPipeline() {
+			return errSessionClosed
+		}
 		var (
 			frame redis.ScannedFrame
 			multi []*redis.Resp
@@ -352,6 +362,7 @@ func (s *Session) loopReader(tasks *RequestChan, d *Router) (err error) {
 				return err
 			}
 			if frame.NArgs == 0 {
+				s.pipeline.discardInput(s.Conn.BufferedInput())
 				frame.Raw.Release()
 				continue
 			}
@@ -364,8 +375,16 @@ func (s *Session) loopReader(tasks *RequestChan, d *Router) (err error) {
 				return err
 			}
 			if len(multi) == 0 {
+				s.pipeline.discardInput(s.Conn.BufferedInput())
 				continue
 			}
+		}
+		// 后端可以在扫描下一条命令期间补齐上一批大回复，分发前再查一次。
+		if !s.waitForPipeline() {
+			if rawEnabled {
+				frame.Raw.Release()
+			}
+			return errSessionClosed
 		}
 		s.incrOpTotal()
 
@@ -383,6 +402,9 @@ func (s *Session) loopReader(tasks *RequestChan, d *Router) (err error) {
 		s.recordOperationStart(now)
 
 		r := newRequest()
+		if s.pipeline.shared != nil {
+			s.trackInput(r, s.Conn.BufferedInput())
+		}
 		r.seed = s.nextSeed()
 		r.Database = s.getDatabase()
 		r.UnixNano = now
@@ -403,6 +425,7 @@ func (s *Session) loopReader(tasks *RequestChan, d *Router) (err error) {
 				m, derr := s.frameDecoder.DecodeMultiBulk(frame.Raw.Bytes())
 				frame.Raw.Release()
 				if derr != nil {
+					releaseRequest(r)
 					return derr
 				}
 				r.Multi = m
@@ -479,6 +502,7 @@ func (r *Request) localReplyBytes() int {
 
 func (s *Session) enqueueResponse(tasks *RequestChan, r *Request) bool {
 	n := r.localReplyBytes()
+	r.accountLocal(n)
 	if n == 0 {
 		return s.enqueueTask(tasks, r)
 	}
@@ -609,6 +633,7 @@ func (s *Session) abandonRequest(r *Request) {
 // whose failure was already recorded.
 func (s *Session) releaseAbandoned(r *Request) {
 	r.abandoned.Store(true)
+	r.releasePipeline()
 	// 已入队的原始帧仍可能被后端 writer 读取，只有发送完成或后端清队列时
 	// 才能归还。会话只负责尚未交给后端的请求帧。
 	if !r.rawReplyPending.Load() {
@@ -786,7 +811,7 @@ func (s *Session) handleResponse(r *Request) (*redis.Resp, error) {
 }
 
 func requestErrorResponse(err error) *redis.Resp {
-	if err == errSlotLocked {
+	if err == errSlotLocked || err == errACLPoolFull {
 		return redis.NewErrorf("%s", err)
 	}
 	return redis.NewErrorf("ERR handle request, %s", err)
@@ -824,7 +849,7 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 	if t := s.tracking; t != nil {
 		// CACHING 只作用于下一条前端请求，拒绝或本地作答也会消耗它。
 		r.cacheNext, t.next = t.next, ""
-		if transactionControl(opstr) || subscriptionControl(opstr) || mayWait(opstr, r.Multi) || opstr == "AUTH" || opstr == "SELECT" || opstr == "HELLO" {
+		if transactionControl(opstr) || subscriptionControl(opstr) || r.mayBlock() || opstr == "AUTH" || opstr == "SELECT" || opstr == "HELLO" {
 			r.Resp = redis.NewErrorf("ERR disable CLIENT TRACKING before changing session or blocking")
 			return nil
 		}
@@ -872,6 +897,10 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 			r.Resp = redis.NewErrorf("ERR cannot change identity during WATCH or MULTI")
 			return nil
 		}
+		if s.getACLIdentity() != nil && !s.waitForPrevious(time.Now().Add(dedicatedIOTimeout)) {
+			r.Resp = redis.NewErrorf("TRYAGAIN earlier commands still pending")
+			return nil
+		}
 		s.releaseDedicated()
 		s.writes = nil
 		return s.handleAuth(r, d)
@@ -892,6 +921,13 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 		s.setAuthorized(true)
 	}
 
+	if flag&FlagMayWrite != 0 {
+		if e := d.checkExtension(r); e != nil {
+			s.rejectTransaction(opstr)
+			r.Resp = e
+			return nil
+		}
+	}
 	if !d.allowRequest(s, r) {
 		if opstr == "MULTI" && s.tx == nil {
 			s.failedMulti()
@@ -954,6 +990,10 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 // that used to live in handleRequest; handleRequest wraps it to hook the
 // mirror on the forwarded path only.
 func (s *Session) handleRequestRoute(r *Request, d *Router) error {
+	if r.ACLIdentity != nil {
+		r.borrows = &s.aclBorrows
+		defer s.aclBorrows.release()
+	}
 	err := s.dispatchAuthorized(r, d)
 	if err == errNoReplica {
 		// 这是可重试的路由拒绝。走普通响应路径等待已发出的读子请求，不中断会话。
@@ -1012,7 +1052,7 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 			r.Resp = d.unblockClient(r)
 			return nil
 		}
-		return clientSessions.handleRequestClient(s, r)
+		return d.sessions.registry.handleRequestClient(s, r)
 	case "READONLY", "READWRITE", "SENTINEL":
 		if err := d.aclDryRunLocal(r); err != nil || r.Resp != nil {
 			return err
@@ -1136,11 +1176,8 @@ func (s *Session) rawFrameInfo(d *Router, frame redis.ScannedFrame) (string, OpF
 	if !frame.Canonical || len(frame.Op) == 0 {
 		return "", 0, false
 	}
-	opstr, flag, ok := lookupOpInfo(frame.Op)
-	if !ok || flag.IsNotAllowed() || d.config.writeBarriers() && !flag.IsReadOnly() {
-		return "", 0, false
-	}
-	if _, excluded := rawExcludedOps[opstr]; excluded || isStreamCommand(opstr) {
+	opstr, flag, ok := lookupRawOpInfo(frame.Op)
+	if !ok || d.config.writeBarriers() && !flag.IsReadOnly() {
 		return "", 0, false
 	}
 	if d.cacheNeedsDecode(s.getDatabase(), opstr, flag, frame.HashKey) {
@@ -1172,10 +1209,8 @@ func disableRawPassthroughStats() { rawStats.enabled.Store(false) }
 
 func rawPassthroughDecisions() int64 { return rawStats.decided.Load() }
 
-// lookupOpInfo is the raw-path twin of getOpInfo: it upper-cases the command
-// name into a stack buffer and returns the interned table entry, so it neither
-// allocates nor accepts a name the AST path would treat as unknown.
-func lookupOpInfo(op []byte) (string, OpFlag, bool) {
+// lookupRawOpInfo 只接受已登记的原始帧命令，不保留借用的命令名。
+func lookupRawOpInfo(op []byte) (string, OpFlag, bool) {
 	var upper [MaxOpStrLen]byte
 	if len(op) == 0 || len(op) > len(upper) {
 		return "", 0, false
@@ -1187,7 +1222,7 @@ func lookupOpInfo(op []byte) (string, OpFlag, bool) {
 		}
 		upper[i] = c
 	}
-	if info, ok := opTable[string(upper[:len(op)])]; ok {
+	if info, ok := rawOps[string(upper[:len(op)])]; ok {
 		return info.Name, info.Flag, true
 	}
 	return "", 0, false
@@ -1218,7 +1253,7 @@ func (s *Session) dispatchRaw(r *Request, d *Router) error {
 		hkey = getHashKey(multi, r.OpStr)
 	}
 	r.SlotStripe = stripe
-	queued, err := st.method.forward(slot, st, r, hkey, nil)
+	queued, err := st.method.forward(slot, st, r, hkey)
 	if !queued {
 		r.SlotStripe = nil
 		stripe.inflight.Add(-1)
@@ -1573,10 +1608,6 @@ func (s *Session) handleRequestMSet(r *Request, d *Router) error {
 			return nil
 		}
 	}
-	var order msetOrder
-	if d.pool.primary.parallel > 1 {
-		order = make(msetOrder)
-	}
 	sub := r.MakeSubRequest(npairs)
 	for i := range sub {
 		sub[i].Multi = []*redis.Resp{
@@ -1584,7 +1615,7 @@ func (s *Session) handleRequestMSet(r *Request, d *Router) error {
 			r.Multi[i*2+1],
 			r.Multi[i*2+2],
 		}
-		if err := d.dispatchOrdered(&sub[i], sub[i].Multi[1].Value, order); err != nil {
+		if err := d.dispatchByHashKey(&sub[i], sub[i].Multi[1].Value); err != nil {
 			return err
 		}
 	}

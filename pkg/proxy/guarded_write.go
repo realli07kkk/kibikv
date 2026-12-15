@@ -77,7 +77,8 @@ func validateRestore(a []*redis.Resp, allowReplace bool) *redis.Resp {
 }
 
 func (d *Router) guardedWrite(r *Request) error {
-	keys, ok := guardedWriteKeys(r.OpStr, r.Multi)
+	p := r.commandPlan()
+	keys, ok := p.keys, p.valid
 	switch {
 	case !ok:
 		r.Resp = redis.NewErrorf("ERR invalid arguments for '%s' command", r.OpStr)

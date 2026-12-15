@@ -4,7 +4,10 @@
 package topom
 
 import (
+	stdcontext "context"
+	"net"
 	"testing"
+	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/utils/assert"
@@ -37,7 +40,7 @@ func TestSlotState(x *testing.T) {
 		assert.Must(x, ctx.getGroupMaster(gid2) == server2)
 
 		ctx.confirmedMasterGroup = confirmed
-		slot := ctx.toSlot(m, nil)
+		slot := ctx.toSlot(x.Context(), m, nil)
 		// prepared 始终锁定。finished 只对本次已核实主角色的组解锁。
 		locked1 := g1.Promoting.State == models.ActionPrepared || (g1.Promoting.State == models.ActionFinished && confirmed != gid1)
 		locked2 := g2.Promoting.State == models.ActionPrepared || (g2.Promoting.State == models.ActionFinished && confirmed != gid2)
@@ -121,5 +124,60 @@ func TestSlotState(x *testing.T) {
 				check(gid2)
 			}
 		}
+	}
+}
+
+// 同一组的多个副本共用下发时限，取消后不能继续解析新地址或返回部分槽表。
+func TestRouteResolutionHonorsBudget(t *testing.T) {
+	v := (&topoSnapshot{group: map[int]*models.Group{1: statsTestGroup(1, "127.0.0.1:6000", "first.invalid:6001", "second.invalid:6002")}}).newContext()
+	for _, s := range v.group[1].Servers[1:] {
+		s.ReplicaGroup = true
+	}
+	slots := []*models.SlotMapping{{Id: 1, GroupId: 1}, {Id: 2, GroupId: 1}}
+	p := &models.Proxy{AdminAddr: "127.0.0.1:9000"}
+	parent, cancel := stdcontext.WithCancel(t.Context())
+	defer cancel()
+	calls := 0
+	v.hosts.lookup = func(budget stdcontext.Context, name string) ([]net.IPAddr, error) {
+		calls++
+		if end, ok := budget.Deadline(); !ok || time.Until(end) > 50*time.Millisecond {
+			t.Fatal("missing address budget")
+		}
+		if calls == 1 {
+			cancel()
+			if budget.Err() == nil {
+				t.Fatal("lookup outlived parent")
+			}
+			return nil, budget.Err()
+		}
+		return []net.IPAddr{{IP: net.ParseIP("::1")}, {IP: net.ParseIP("127.0.0.1")}}, nil
+	}
+	if out, err := v.toSlotSliceWithin(parent, slots, p); err != stdcontext.Canceled || out != nil || calls != 1 {
+		t.Fatalf("got %v %v calls=%d", out, err, calls)
+	}
+	out, err := v.toSlotSliceWithin(t.Context(), slots, p)
+	if err != nil || len(out) != 2 || calls != 3 || len(out[0].ReplicaGroups) != 1 || len(out[0].ReplicaGroups[0]) != 2 {
+		t.Fatalf("incomplete after cancellation: %v, calls=%d, err=%v", out, calls, err)
+	}
+	if got := v.lookupIPAddr(t.Context(), "first.invalid:6001"); !got.Equal(net.IPv4(127, 0, 0, 1)) {
+		t.Fatalf("dual-stack host: %s", got)
+	}
+	if got := v.lookupIPAddr(t.Context(), "[::1]:6001"); !got.Equal(net.IPv6loopback) || calls != 3 {
+		t.Fatalf("literal: %s, lookups=%d", got, calls)
+	}
+}
+
+// 缓存锁不能串行化不同入口的 DNS 或阻挡已知字面量地址。
+func TestRouteResolutionReleasesCacheLock(t *testing.T) {
+	v := (&topoSnapshot{}).newContext()
+	v.hosts.lookup = func(_ stdcontext.Context, _ string) ([]net.IPAddr, error) {
+		if !v.hosts.TryLock() {
+			t.Fatal("held cache lock while resolving")
+		}
+		v.hosts.Unlock()
+		return []net.IPAddr{{IP: net.IPv6loopback}}, nil
+	}
+	if got := v.lookupIPAddr(t.Context(), "example.invalid:9000"); !got.Equal(net.IPv6loopback) {
+		t.Fatal(got)
 	}
 }

@@ -84,7 +84,7 @@ func seedDumpSource(t *testing.T, store *models.Store) {
 	if err := store.UpdateGroup(&models.Group{Id: 1, Servers: []*models.GroupServer{{Addr: "s1:6379"}}}); err != nil {
 		t.Fatalf("seed group 1: %v", err)
 	}
-	if err := store.UpdateGroup(&models.Group{Id: 2, Servers: []*models.GroupServer{{Addr: "s2:6379"}}}); err != nil {
+	if err := store.UpdateGroup(&models.Group{Id: 2, Master: models.MasterEvidence{Source: models.MasterSentinel, Epoch: 7}, Servers: []*models.GroupServer{{Addr: "s2:6379"}}}); err != nil {
 		t.Fatalf("seed group 2: %v", err)
 	}
 	if err := store.UpdateProxy(&models.Proxy{Token: "p1", AdminAddr: "a1:11080", ProxyAddr: "p1:11080"}); err != nil {
@@ -621,5 +621,27 @@ func TestDashboardListFallsBackOnBatchError(t *testing.T) {
 	}
 	if len(entries) != 1 || entries[0].Name != "alpha" || entries[0].Dashboard != "" {
 		t.Fatalf("entries = %+v, want the single alpha product without a dashboard", entries)
+	}
+}
+
+// 导出的稳定组可以携带新代际，缺少原组回执的未决选举绝不能在新环境启动。
+func TestConfigRestoreRequiresConfirmedMaster(t *testing.T) {
+	g := &models.Group{Id: 1, Servers: []*models.GroupServer{{Addr: "primary"}, {Addr: "replica"}}}
+	if err := checkRestoreMaster(g); err != nil {
+		t.Fatal(err)
+	}
+	g.Master = g.Master.Election(7)
+	g.MasterPending = true
+	if checkRestoreMaster(g) == nil {
+		t.Fatal("未确认的下发越过恢复检查")
+	}
+	g.MasterPending = false
+	g.Election = &models.MasterCandidate{Addr: "replica", Evidence: g.Master.Election(8)}
+	if !g.ValidMasterState() || checkRestoreMaster(g) == nil {
+		t.Fatal("源集群未决的选举不应在新集群自动恢复")
+	}
+	g.Election = nil
+	if err := checkRestoreMaster(g); err != nil {
+		t.Fatal(err)
 	}
 }

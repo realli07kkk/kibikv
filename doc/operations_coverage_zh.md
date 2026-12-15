@@ -58,6 +58,7 @@
 | 参数差异、动态覆盖、模板与回滚 | 缺指引 | [参数管理](parameters_zh.md) | [参数组](../site/content/docs/operations/parameters.md) |
 | 定时任务、批量探测、配置补发、通知及待核对 | 缺指引 | [任务](tasks_zh.md) | [任务中心](../site/content/docs/operations/tasks.md) |
 | 同代升级、受控排空与异常处置 | 缺指引 | [升级](kibikv_rename_migration_zh.md) · [发布](tasks_zh.md) | [同代升级](../site/content/docs/deployment/upgrade.md) · [滚动升级](../site/content/docs/operations/rollout.md) |
+| 接管核对、未完成记录与确认归档 | 后续新增 | [路由和接管](runtime_and_recovery_zh.md) · [Admin](../cmd/admin/dashboard.go) | [接管核对](../site/content/docs/operations/recovery.md) |
 | 管理端查询、日志级别、统计重置、拓扑刷新与进程控制 | 仅概述 | [Admin](../cmd/admin/main.go) | [命令速查](../site/content/docs/operations/admin.md) |
 
 ## 数据保护与诊断

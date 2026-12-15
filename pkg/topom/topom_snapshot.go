@@ -24,6 +24,7 @@ import (
 // The snapshot is derived state. The cache it is copied from stays guarded by
 // Topom.mu; see the lock-ordering comment on the Topom type.
 type topoSnapshot struct {
+	groupVersion        map[int]uint64
 	dashboardParameters map[string]int64
 	members             map[string]*statsMember
 	publishedUnix       int64
@@ -94,17 +95,27 @@ func (s *Topom) publishTopoSnapshot() {
 		return
 	}
 
+	old := s.topo.Load()
 	slots := make([]*models.SlotMapping, len(s.cache.slots))
 	for i, m := range s.cache.slots {
 		if m == nil {
 			return
 		}
-		slots[i] = cloneSlotMapping(m)
+		// 复用内容相同的不可变槽，变更后再恢复原值也会得到新指针。
+		if old != nil && i < len(old.slots) && old.slots[i] != nil && *old.slots[i] == *m {
+			slots[i] = old.slots[i]
+		} else {
+			slots[i] = cloneSlotMapping(m)
+		}
 	}
+	versions := make(map[int]uint64, len(s.cache.group))
 	group := make(map[int]*models.Group, len(s.cache.group))
 	for gid, g := range s.cache.group {
 		if g == nil {
 			return
+		}
+		if gid >= 0 && gid < len(s.groupOps) {
+			versions[gid] = s.groupOps[gid].version
 		}
 		group[gid] = cloneGroup(g)
 	}
@@ -118,7 +129,6 @@ func (s *Topom) publishTopoSnapshot() {
 
 	// 地址离开后再次加入应视作新成员，不能沿用上次借出的连接或采样。
 	members := make(map[string]*statsMember)
-	old := s.topo.Load()
 	for gid, g := range group {
 		for _, server := range g.Servers {
 			if server == nil {
@@ -157,6 +167,7 @@ func (s *Topom) publishTopoSnapshot() {
 	method, _ := models.ParseForwardMethod(s.config.MigrationMethod)
 	s.topo.Store(&topoSnapshot{
 		publishedUnix:       time.Now().Unix(),
+		groupVersion:        versions,
 		dashboardParameters: dashboardOverrides(s.cache.policies),
 		members:             members,
 		slots:               slots,
@@ -244,6 +255,10 @@ func cloneSlotMapping(m *models.SlotMapping) *models.SlotMapping {
 
 func cloneGroup(g *models.Group) *models.Group {
 	cp := *g
+	if e := g.Election; e != nil {
+		x := *e
+		cp.Election = &x
+	}
 	if p := g.Promoting.Planned; p != nil {
 		x := *p
 		x.RunIDs = maps.Clone(p.RunIDs)

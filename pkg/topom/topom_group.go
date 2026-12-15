@@ -76,16 +76,17 @@ func (s *Topom) ResyncGroup(gid int) error {
 		return err
 	}
 
-	if err := s.checkGroupAvailable(g.Id); err != nil {
+	if err := s.checkGroupForResync(g); err != nil {
 		return err
 	}
-	if err := s.resyncSlotMappingsByGroupId(ctx, gid); err != nil {
+	if err := s.dispatchSlots(ctx, ctx.getSlotMappingsByGroupId(gid), true); err != nil {
 		log.Warnf("group-[%d] resync-group failed", g.Id)
 		return err
 	}
 	defer s.dirtyGroupCache(gid)
 
-	g.OutOfSync = false
+	g.OutOfSync = s.pendingRoutes(gid)
+	g.MasterPending = g.MasterPending && g.OutOfSync
 	return s.storeUpdateGroup(g)
 }
 
@@ -100,18 +101,23 @@ func (s *Topom) ResyncGroupAll() error {
 	}
 
 	for _, g := range ctx.group {
-		if err := s.checkGroupAvailable(g.Id); err != nil {
+		if err := s.checkGroupForResync(g); err != nil {
 			return err
 		}
 	}
-	for _, g := range ctx.group {
-		if err := s.resyncSlotMappingsByGroupId(ctx, g.Id); err != nil {
-			log.Warnf("group-[%d] resync-group failed", g.Id)
-			return err
+	var slots []*models.SlotMapping
+	for _, m := range ctx.slots {
+		if m.GroupId != 0 || m.Action.TargetId != 0 {
+			slots = append(slots, m)
 		}
+	}
+	if err := s.dispatchSlots(ctx, slots, true); err != nil {
+		return err
+	}
+	for _, g := range ctx.group {
 		defer s.dirtyGroupCache(g.Id)
-
-		g.OutOfSync = false
+		g.OutOfSync = s.pendingRoutes(g.Id)
+		g.MasterPending = g.MasterPending && g.OutOfSync
 		if err := s.storeUpdateGroup(g); err != nil {
 			return err
 		}
@@ -293,6 +299,9 @@ func (s *Topom) ensureGroupMaster(addr, expectedID string) error {
 	default:
 		return errors.Errorf("unexpected role %q of %s", role, addr)
 	}
+	if err := s.confirmOwnership(); err != nil {
+		return err
+	}
 	if err := c.SetMaster("NO:ONE"); err != nil {
 		return errors.Errorf("promote %s: %w", addr, err)
 	}
@@ -307,6 +316,16 @@ func (s *Topom) ensureGroupMaster(addr, expectedID string) error {
 }
 
 func (s *Topom) checkGroupAvailable(gid int) error {
+	if err := s.checkGroupIdle(gid); err != nil {
+		return err
+	}
+	if g := s.cache.group[gid]; g != nil && (g.Election != nil || g.MasterPending || s.masterConflict(gid)) {
+		return errors.Errorf("group-[%d] master reconciliation pending", gid)
+	}
+	return nil
+}
+
+func (s *Topom) checkGroupIdle(gid int) error {
 	if gid < 0 || gid > models.MaxGroupId {
 		return errors.Errorf("invalid group %d", gid)
 	}
@@ -314,6 +333,8 @@ func (s *Topom) checkGroupAvailable(gid int) error {
 	switch {
 	case s.cache.group[gid] != nil && s.cache.group[gid].PitrJobID != "":
 		return errors.Errorf("group-[%d] under PITR maintenance", gid)
+	case op.publishing:
+		return errors.Errorf("group-[%d] route update in progress", gid)
 	case op.syncing:
 		return errors.Errorf("group-[%d] replication change in progress", gid)
 	case op.migrating.Load() != 0:
@@ -431,11 +452,12 @@ func (s *Topom) promoteServer(gid int, addr, resumeState string, guard *promotio
 
 		slots := ctx.getSlotMappingsByGroupId(g.Id)
 
+		g = cloneGroup(g)
 		g.Promoting.State = models.ActionPrepared
-		if err := s.resyncSlotMappings(ctx, slots...); err != nil {
+		if err := s.resyncSlotMappings(ctx.withGroup(g), slots...); err != nil {
 			log.Warnf("group-[%d] resync-rollback to preparing", g.Id)
 			g.Promoting.State = models.ActionPreparing
-			s.resyncSlotMappings(ctx, slots...)
+			s.resyncSlotMappings(ctx.withGroup(g), slots...)
 			log.Warnf("group-[%d] resync-rollback to preparing, done", g.Id)
 			return err
 		}
@@ -504,6 +526,7 @@ func (s *Topom) promoteServer(gid int, addr, resumeState string, guard *promotio
 		}
 
 		g.Servers = slice
+		g.Master = g.Master.Promotion()
 		g.Promoting.Index = 0
 		g.Promoting.State = models.ActionFinished
 		if err := s.storeUpdateGroup(g); err != nil {
@@ -537,6 +560,7 @@ func (s *Topom) promoteServer(gid int, addr, resumeState string, guard *promotio
 		defer s.dirtyGroupCache(g.Id)
 
 		g = &models.Group{
+			Master:  g.Master,
 			Id:      g.Id,
 			Servers: g.Servers,
 		}
@@ -549,7 +573,7 @@ func (s *Topom) promoteServer(gid int, addr, resumeState string, guard *promotio
 	}
 }
 
-func (s *Topom) trySwitchGroupMaster(gid int, master string, cache *redis.InfoCache) error {
+func (s *Topom) trySwitchGroupMaster(gid int, master string, epoch int64, observed bool, cache *redis.InfoCache) error {
 	ctx, err := s.newContext()
 	if err != nil {
 		return err
@@ -559,6 +583,18 @@ func (s *Topom) trySwitchGroupMaster(gid int, master string, cache *redis.InfoCa
 		return err
 	}
 
+	next := g.Master
+	if g.Election != nil && (!observed || epoch < g.Election.Evidence.Epoch || epoch == g.Election.Evidence.Epoch && master != g.Election.Addr) {
+		return nil
+	}
+	if observed {
+		next = g.Master.Election(epoch)
+		if !next.Supersedes(g.Master) {
+			return nil
+		}
+	} else if g.Master.Source != "" {
+		return nil
+	}
 	var index = func() int {
 		for i, x := range g.Servers {
 			if x.Addr == master {
@@ -577,23 +613,46 @@ func (s *Topom) trySwitchGroupMaster(gid int, master string, cache *redis.InfoCa
 	if index == -1 {
 		return errors.Errorf("group-[%d] doesn't have server %s with runid = '%s'", g.Id, master, cache.GetRunId(master))
 	}
-	if index == 0 {
+	if index == 0 && next == g.Master {
 		return nil
 	}
 	defer s.dirtyGroupCache(g.Id)
+	if index == 0 {
+		if g.Promoting.State != models.ActionNothing {
+			return nil
+		}
+		nextGroup := cloneGroup(g)
+		nextGroup.Master = next
+		nextGroup.Election = nil
+		nextGroup.MasterPending = observed && len(ctx.proxy) > 0 && ctx.isGroupInUse(gid)
+		return s.storeUpdateGroup(nextGroup)
+	}
 
 	log.Warnf("group-[%d] will switch master to server[%d] = %s", g.Id, index, g.Servers[index].Addr)
 
-	if err := s.checkGroupAvailable(gid); err != nil {
+	if err := s.checkGroupIdle(gid); err != nil {
+		if observed && s.groupOps[gid].migrating.Load() > 0 && g.Promoting.State == models.ActionNothing && g.PitrJobID == "" {
+			candidate := models.MasterCandidate{Addr: g.Servers[index].Addr, Evidence: next}
+			if g.Election != nil && *g.Election == candidate {
+				return nil
+			}
+			pending := cloneGroup(g)
+			pending.Election = &candidate
+			return s.storeUpdateGroup(pending)
+		}
 		return err
 	}
 	if g.Promoting.State != models.ActionNothing {
 		return errors.Errorf("group-[%d] is promoting", gid)
 	}
+	g = cloneGroup(g)
+	g.Election = nil
+	g.MasterPending = observed && len(ctx.proxy) > 0 && ctx.isGroupInUse(gid)
 	for _, server := range g.Servers {
 		clearSyncAction(server)
 	}
 	g.Servers[0], g.Servers[index] = g.Servers[index], g.Servers[0]
+	g.Master = next
 	g.OutOfSync = true
 	return s.storeUpdateGroup(g)
 }
@@ -930,6 +989,9 @@ func (s *Topom) syncExecutor(addr string, generation *syncGeneration) (func() er
 				info["master_replid"] != action.ReplID || net.JoinHostPort(info["master_host"], info["master_port"]) != action.PreviousMaster {
 				return errors.New("replica no longer follows original master")
 			}
+		}
+		if err := s.confirmOwnership(); err != nil {
+			return err
 		}
 		if err := c.SetMaster(master); err != nil {
 			log.WarnErrorf(err, "redis %s set master to %s failed", addr, master)

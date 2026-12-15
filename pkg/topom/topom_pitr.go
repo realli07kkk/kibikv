@@ -72,9 +72,7 @@ type pitrFileStat struct {
 	Mtime time.Time
 }
 
-// PitrJob is the in-process record of one point-in-time recovery attempt. It
-// lives only in the dashboard process memory (never in the coordinator) and is
-// indexed by a UUID v7 id, mirroring RDBAnalysisJob.
+// PitrJob 只在本机保存完整任务。协调器另存组维护标记和有限的阶段证据。
 type PitrJob struct {
 	ID          string `json:"id"`
 	ProductName string `json:"product_name"`
@@ -106,8 +104,10 @@ type PitrJob struct {
 	UpdatedAt time.Time  `json:"updated_at"`
 	Error     string     `json:"error,omitempty"`
 
-	mu     *sync.Mutex
-	cancel stdcontext.CancelFunc
+	// 一旦尝试持久化维护标记，不能再因 Remove 清除了组状态而推断从未执行。
+	maintenanceAttempted bool
+	mu                   *sync.Mutex
+	cancel               stdcontext.CancelFunc
 }
 
 func (j *PitrJob) Snapshot() *PitrJob {

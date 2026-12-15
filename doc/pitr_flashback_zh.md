@@ -1,6 +1,8 @@
 # PITR 数据闪回
 
-Dashboard 支持编排单台 KibiKV Server（Valkey 9.2.1）的 AOF 时间点截断恢复（PITR / 数据闪回）：把 keyspace 恢复到指定 unix 秒时间点，用于误删、误改、误 `FLUSH` 后的快速回滚。该能力默认关闭，复用 Valkey 原生的 `aof-timestamp-enabled` 和 `valkey-check-aof --truncate-to-timestamp`，不修改 Valkey C 源码。
+Dashboard 支持编排单台 KibiKV Server（Valkey 9.2.2）的 AOF 时间点截断恢复（PITR / 数据闪回）：把 keyspace 恢复到指定 unix 秒时间点，用于误删、误改、误 `FLUSH` 后的快速回滚。该能力默认关闭，复用 Valkey 原生的 `aof-timestamp-enabled` 和 `valkey-check-aof --truncate-to-timestamp`，不修改 Valkey C 源码。
+
+涉及实际修改的步骤会写入[接管记录](runtime_and_recovery_zh.md)。原任务详情、PID 校验、快照及执行仍在本机。重启后先比对组内 `pitr_job_id` 和原目录，禁止凭进度直接重放截断。维护尚未解除时，旧任期的接管记录不能单独确认关闭。
 
 ## 配置
 
@@ -85,7 +87,7 @@ Dashboard 在内存中保存任务详情、步骤记录和单实例任务锁。v
 - 只支持同机操作。远程主机或无法确认 PID 的环境会在停机前中止。
 - 不编排 proxy 只读切换，不迁移 slot；恢复期间该 group 的写入失败由业务自行承担。
 - 不在业务 Redis 协议路径暴露 PITR 命令；只能通过 dashboard API、FE 或 `kibikv-admin` 触发。
-- 不把 job 或截断产物写入 coordinator；job 只在 dashboard 进程内，重启后消失。
+- 完整 job 只在 Dashboard 进程内，重启后消失。协调器保留组维护 ID，并在进入关机阶段前写入[操作记录](runtime_and_recovery_zh.md#运维记录)。记录包含目标摘要、阶段与有限的结果信息，不包含 AOF 内容或快照。已尝试登记维护或进入后续步骤的失败任务会保留为 `review / unknown`，即使解除维护先于结果写回也不能推断关机或截断从未发生。
 - 不 fork `valkey-server`，不读 `CONFIG GET port/bind/*file` 拼启动命令；进程生命周期交给外部进程管理器。
 - snapshot 只复制 manifest 和最后一个 segment 文件，不复制整个 AOF 目录。
 - truncate 失败后不自动重启：AOF 可能损坏，`down + 大声告警` 优于 `up + 悄悄错`。
@@ -126,7 +128,7 @@ cancel 只是停止后续步骤并终止 `valkey-check-aof` 子进程的信号�
 ## 已知限制
 
 - **S16：副本重同步未闭环**。`stepResync` 发送 `SLAVEOF` 后即进入收尾，同步进度与数据一致性需按运维手顺核对。
-- **S17：truncate 中取消的语义未定稿**。cancel 落在 truncate 期间时，当前结果是 `failed`（server down、snapshot 保留），而设计语义期望 `cancelled`；当前实现遵循“AOF 状态不确定绝不静默标 cancelled”。该语义仍需定稿。
+- **S17：truncate 中取消的语义未定稿**。cancel 落在 truncate 期间时，当前结果是 `failed`（server down、snapshot 保留），而设计语义期望 `cancelled`；当前实现遵循“AOF 状态不确定绝不静默标 cancelled”。该语义仍需定稿。`TestPitrCancelDuringTruncatePreservesEvidence` 使用受控子进程核对当前保守行为，覆盖停在截断步骤、保留快照及阻止再次提交。
 - **cancel 跨 step 的终态**。cancel 在 step 之间会终止为 `cancelled`；如果 cancel 落在会响应 ctx 的步骤中（如 truncate/restart/wait-load），该步骤以错误结束，job 为 `failed`；如果当前步骤正常完成，`runSteps` 会在下一步前以 `cancelled` 终止。如果 API 长时间停在某个非终态且 `steps` 中没有 failed，应按状态机未收尾处理。cancel 不是回滚。
 - **`--fix` 与 `--truncate-to-timestamp` 互斥**。Valkey 9.2.1 的 `valkey-check-aof` 不能同时接受这两个参数；同时传 `--fix` 会打印 usage 并退出，不会截断。实现只传 `--truncate-to-timestamp`，运维手工排障时也不要把两者合并。
 - **停机确认**依赖系统进程状态及监听端口。PID 重用、权限不足或进程自动重启都会阻止继续。

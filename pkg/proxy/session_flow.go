@@ -37,10 +37,14 @@ func (f *connectionFlow) qps(now int64) int64 {
 }
 
 type SessionMetrics struct {
-	QPS     int64 `json:"qps"`
-	Input   int64 `json:"input"`
-	Output  int64 `json:"output"`
-	Pending int64 `json:"pending"`
+	QPS            int64 `json:"qps"`
+	Input          int64 `json:"input"`
+	Output         int64 `json:"output"`
+	Pending        int64 `json:"pending"`
+	ReceivingBytes int64 `json:"receiving_bytes,omitempty"`
+	RequestBytes   int64 `json:"request_bytes,omitempty"`
+	BackendBytes   int64 `json:"backend_bytes,omitempty"`
+	ReplyBytes     int64 `json:"reply_bytes,omitempty"`
 }
 
 func (m *SessionMetrics) add(x SessionMetrics) {
@@ -48,9 +52,19 @@ func (m *SessionMetrics) add(x SessionMetrics) {
 	m.Input += x.Input
 	m.Output += x.Output
 	m.Pending += x.Pending
+	m.ReceivingBytes += x.ReceivingBytes
+	m.RequestBytes += x.RequestBytes
+	m.BackendBytes += x.BackendBytes
+	m.ReplyBytes += x.ReplyBytes
 }
 func (s *Session) metrics(now int64, requests int64) SessionMetrics {
-	return SessionMetrics{QPS: s.flow.qps(now), Input: s.flow.io.In.Load(), Output: s.flow.io.Out.Load(), Pending: max(0, requests-s.flow.finished.Load())}
+	input := s.pipeline.input.Load()
+	return SessionMetrics{
+		ReceivingBytes: s.pipeline.receiving.Load(), RequestBytes: input,
+		BackendBytes: min(input, max(0, s.pipeline.backend.Load())), ReplyBytes: s.pipeline.output.Load(),
+		QPS: s.flow.qps(now), Input: s.flow.io.In.Load(), Output: s.flow.io.Out.Load(),
+		Pending: max(0, requests-s.flow.finished.Load()),
+	}
 }
 func (m SessionMetrics) by(sort string) int64 {
 	switch sort {

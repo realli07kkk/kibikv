@@ -359,7 +359,7 @@ func incrOpStats(e *opStats) {
 }
 
 var sessions struct {
-	total atomic2.Int64
+	total, alive atomic2.Int64
 }
 
 func incrSessions() {
@@ -371,7 +371,7 @@ func SessionsTotal() int64 {
 }
 
 func SessionsAlive() int64 {
-	return clientSessions.count()
+	return sessions.alive.Int64()
 }
 
 type SysUsage struct {

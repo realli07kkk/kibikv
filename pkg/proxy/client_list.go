@@ -19,22 +19,30 @@ import (
 type clientSessionRegistry struct {
 	sync.RWMutex
 
-	next     atomic2.Int64
+	total    int64
 	sessions map[int64]*Session
 }
 
-var clientSessions = &clientSessionRegistry{
-	sessions: make(map[int64]*Session),
+// ID 在进程内仍唯一。连接上限、查询、策略和排空都属于单个 Router。
+var clientSessionID atomic2.Int64
+
+func (r *clientSessionRegistry) counts() (int64, int64) {
+	r.RLock()
+	defer r.RUnlock()
+	return r.total, int64(len(r.sessions))
 }
 
-func (r *clientSessionRegistry) nextID() int64 {
-	return r.next.Incr()
+func (r *clientSessionRegistry) resetTotal() {
+	r.Lock()
+	defer r.Unlock()
+	r.total = int64(len(r.sessions))
 }
 
 func (r *clientSessionRegistry) register(s *Session, maxClients int) error {
 	ip := clientIP(s)
 	r.Lock()
 	defer r.Unlock()
+	r.total++
 	if s.owner != nil && s.owner.sessions.drain.active(time.Now()) {
 		return errProxyDraining
 	}
@@ -55,7 +63,13 @@ func (r *clientSessionRegistry) register(s *Session, maxClients int) error {
 		m.online[ip]++
 		s.peerIP = ip
 	}
+	if r.sessions == nil {
+		r.sessions = make(map[int64]*Session)
+	}
 	r.sessions[s.Id] = s
+	if s.owner != nil {
+		sessions.alive.Incr()
+	}
 	return nil
 }
 
@@ -67,6 +81,7 @@ func (r *clientSessionRegistry) unregister(s *Session) {
 	}
 	delete(r.sessions, s.Id)
 	if s.owner != nil {
+		sessions.alive.Decr()
 		s.owner.sessions.closedIn += s.flow.io.In.Load()
 		s.owner.sessions.closedOut += s.flow.io.Out.Load()
 	}
@@ -86,33 +101,20 @@ func (r *clientSessionRegistry) count() int64 {
 	return int64(len(r.sessions))
 }
 
-func (r *clientSessionRegistry) markACLStale(config *Config, revision int64) {
+// 更新 ACL 时按实例选中所有会话，包括使用配置副本创建的会话。
+func (r *clientSessionRegistry) updateACL(enabled bool, revision int64) {
 	r.RLock()
-	sessions := make([]*Session, 0, len(r.sessions))
+	active := make([]*Session, 0, len(r.sessions))
 	for _, s := range r.sessions {
-		if s.config == config {
-			sessions = append(sessions, s)
-		}
+		active = append(active, s)
 	}
 	r.RUnlock()
-
-	for _, s := range sessions {
-		s.markACLStale(revision)
-	}
-}
-
-func (r *clientSessionRegistry) clearACLAuthorization(config *Config) {
-	r.RLock()
-	sessions := make([]*Session, 0, len(r.sessions))
-	for _, s := range r.sessions {
-		if s.config == config {
-			sessions = append(sessions, s)
+	for _, s := range active {
+		if enabled {
+			s.markACLStale(revision)
+		} else {
+			s.clearACLAuthorization()
 		}
-	}
-	r.RUnlock()
-
-	for _, s := range sessions {
-		s.clearACLAuthorization()
 	}
 }
 

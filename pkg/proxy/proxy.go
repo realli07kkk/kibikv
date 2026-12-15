@@ -118,6 +118,12 @@ func New(config *Config, opts ...Option) (*Proxy, error) {
 		return nil, errors.Trace(err)
 	}
 
+	if config.ProxyMemoryMode == "runtime" {
+		// 不改变调用方持有的启动配置。运行中的 Config 和诊断输出展示实际值。
+		effective := *config
+		effective.ProxyHeapPlaceholder, effective.ProxyMaxOffheapBytes = 0, 0
+		config = &effective
+	}
 	if config.BackendTLS().Enabled() || config.SentinelTLS().Enabled() || config.mirrorTLS().Enabled() {
 		copy := *config
 		if err := copy.Outbound.Prepare(); err != nil {
@@ -149,7 +155,6 @@ func New(config *Config, opts ...Option) (*Proxy, error) {
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.router = NewRouter(config)
 	s.ignore = make([]byte, config.ProxyHeapPlaceholder.Int64())
-	applyProxyMemoryLimit(config)
 	s.authBruteforce = newAuthBruteforceGuard(config)
 
 	s.model = &models.Proxy{
@@ -174,6 +179,7 @@ func New(config *Config, opts ...Option) (*Proxy, error) {
 	s.router.audit.init(config, s.model.ProxyAddr)
 	log.Warnf("[%p] create new proxy:\n%s", s, s.model.Encode())
 
+	applyProxyMemoryLimit(config)
 	unsafe2.SetMaxOffheapBytes(config.ProxyMaxOffheapBytes.Int64())
 
 	s.releases = append(s.releases,
@@ -246,11 +252,12 @@ func (s *Proxy) setup(config *Config) error {
 		s.model.AdminAddr = x
 	}
 
-	s.model.Token = rpc.NewToken(
-		config.ProductName,
-		s.lproxy.Addr().String(),
-		s.ladmin.Addr().String(),
-	)
+	if config.ProxyToken != "" {
+		s.model.Token = config.ProxyToken
+		s.model.TokenPinned = true
+	} else {
+		s.model.Token = rpc.NewToken(config.ProductName, s.lproxy.Addr().String(), s.ladmin.Addr().String())
+	}
 	s.xauth = rpc.NewXAuth(
 		config.ProductName,
 		config.ProductAuth,
@@ -550,6 +557,7 @@ func (s *Proxy) SetQPSLimit(config *QPSLimitConfig) error {
 func (s *Proxy) ResetStats() {
 	ResetStats()
 	if s.router != nil {
+		s.router.sessions.registry.resetTotal()
 		s.router.qpsLimiter.ResetStats()
 		if s.router.mirror != nil {
 			s.router.mirror.ResetStats()
@@ -633,6 +641,10 @@ func (s *Proxy) SwitchMasters(masters map[int]string) error {
 }
 
 func (s *Proxy) switchObservedMasters(masters map[int]string, source *redis.Sentinel) error {
+	return s.switchMasterEpochs(masters, nil, source)
+}
+
+func (s *Proxy) switchMasterEpochs(masters map[int]string, epochs map[int]int64, source *redis.Sentinel) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -642,11 +654,20 @@ func (s *Proxy) switchObservedMasters(masters map[int]string, source *redis.Sent
 	if source != nil && source != s.ha.monitor {
 		return nil
 	}
-	s.ha.masters = masters
-
 	if len(masters) != 0 {
-		s.router.SwitchMasters(masters)
+		if err := s.router.observeMasters(masters, epochs); err != nil {
+			return err
+		}
 	}
+	accepted := make(map[int]string, len(masters))
+	routes := s.router.masterRoutes()
+	for gid, addr := range masters {
+		if r, ok := routes[gid]; ok {
+			addr = r.Addr
+		}
+		accepted[gid] = addr
+	}
+	s.ha.masters = accepted
 	return nil
 }
 
@@ -758,12 +779,12 @@ func (s *Proxy) watchSentinels(p *redis.Sentinel, servers []string) {
 			var success int
 			for i := 0; i != 10 && !p.IsCanceled() && success != 2; i++ {
 				timeout := time.Second * 5
-				masters, err := p.Masters(servers, timeout)
+				masters, epochs, err := p.MastersWithEpoch(servers, timeout)
 				if err != nil {
 					log.WarnErrorf(err, "[%p] fetch group masters failed", s)
 				} else {
 					if !p.IsCanceled() {
-						s.switchObservedMasters(masters, p)
+						s.switchMasterEpochs(masters, epochs, p)
 					}
 					success += 1
 				}
@@ -849,6 +870,9 @@ func (s *Proxy) serveProxy() {
 		eh <- s.acceptLoop(s.lproxy)
 	})
 
+	if idle := s.config.ACLBackendIdleTimeout.Duration(); idle > 0 && s.config.CodisACLEnabled {
+		s.startBackground("ACL connection cleanup", func() { s.sweepACLConnections(idle) })
+	}
 	if d := s.config.BackendPingPeriod.Duration(); d != 0 {
 		s.startBackground("backend keepalive", func() {
 			s.keepAlive(d)
@@ -950,14 +974,18 @@ type Overview struct {
 }
 
 type Stats struct {
-	Registration *models.OnlineStats `json:"etcd_registration,omitempty"`
-	Online       bool                `json:"online"`
-	Closed       bool                `json:"closed"`
+	SessionFailures *SessionFailures    `json:"session_failures,omitempty"`
+	ACLPool         ACLPoolStats        `json:"acl_pool"`
+	Pipeline        PipelineStats       `json:"pipeline"`
+	Registration    *models.OnlineStats `json:"etcd_registration,omitempty"`
+	Online          bool                `json:"online"`
+	Closed          bool                `json:"closed"`
 
 	Sentinels struct {
-		Servers  []string          `json:"servers,omitempty"`
-		Masters  map[string]string `json:"masters,omitempty"`
-		Switched bool              `json:"switched,omitempty"`
+		Servers  []string            `json:"servers,omitempty"`
+		Masters  map[string]string   `json:"masters,omitempty"`
+		Switched bool                `json:"switched,omitempty"`
+		Routes   map[int]MasterRoute `json:"routes,omitempty"`
 	} `json:"sentinels"`
 
 	Ops struct {
@@ -1078,6 +1106,11 @@ func (s *Proxy) Stats(flags StatsFlags) *Stats {
 		}
 	}
 	stats.Sentinels.Switched = s.HasSwitched()
+	stats.Sentinels.Routes = s.router.masterRoutes()
+	failures := s.router.failures.snapshot()
+	stats.SessionFailures = &failures
+	stats.Pipeline = s.router.pipeline.snapshot(s.router.config)
+	stats.ACLPool = s.router.aclPools.stats(s.router.config)
 
 	stats.Ops.Total = OpTotal()
 	stats.Ops.Fails = OpFails()
@@ -1091,8 +1124,7 @@ func (s *Proxy) Stats(flags StatsFlags) *Stats {
 		stats.Ops.Cmd = GetOpStatsAll()
 	}
 
-	stats.Sessions.Total = SessionsTotal()
-	stats.Sessions.Alive = SessionsAlive()
+	stats.Sessions.Total, stats.Sessions.Alive = s.router.sessions.registry.counts()
 
 	if u := GetSysUsage(); u != nil {
 		stats.Rusage.Now = u.Now.String()

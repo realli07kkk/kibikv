@@ -4,6 +4,7 @@
 package etcd
 
 import (
+	"context"
 	"strings"
 
 	clientv3 "go.etcd.io/etcd/client/v3"
@@ -53,10 +54,14 @@ func (c *Client) CreateWithRevision(path string, data []byte) (bool, int64, erro
 // ReadWithRevision implements models.LockClient. The read is linearizable and
 // bounded by the client's request timeout; a missing key returns zero values.
 func (c *Client) ReadWithRevision(path string) ([]byte, int64, int64, int64, error) {
+	return c.ReadWithRevisionContext(context.Background(), path)
+}
+
+func (c *Client) ReadWithRevisionContext(parent context.Context, path string) ([]byte, int64, int64, int64, error) {
 	if err := c.checkOpen(); err != nil {
 		return nil, 0, 0, 0, err
 	}
-	ctx, cancel := c.newContext()
+	ctx, cancel := context.WithTimeout(parent, c.requestTimeout)
 	defer cancel()
 	resp, err := c.client.Get(ctx, path)
 	if err != nil {

@@ -7,12 +7,18 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/realli07kkk/kibikv/pkg/internal/testslots"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis/redistest"
 )
 
 func TestClusterDiscoveryLogicalSlots(t *testing.T) {
+	for _, v := range testslots.Vectors(t) {
+		if got := logicalKeySlot(v.Key); got != v.Logical || Hash(v.Key) != v.Hash {
+			t.Fatalf("logical/physical slot contract changed %q", v.Key)
+		}
+	}
 	for k, want := range map[string]int64{"": 0, "foo": 12182, "123456789": 12739, "{}": 15257, "foo{}bar{abc}": 12623, "\x00\xff": 7920, "x{\x00\xff}a": 7920, "{abc": 444, "{": 4092, "😄": 2827, "{foo}bar": 12182} {
 		if got := logicalKeySlot([]byte(k)); got != want {
 			t.Errorf("%q got %d want %d", k, got, want)

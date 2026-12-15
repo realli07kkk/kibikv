@@ -26,6 +26,22 @@ func (t *cmdDashboard) Main(cfg *adminConfig) {
 	t.addr = argumentMust(cfg.Dashboard, "--dashboard")
 
 	switch cfg.Command {
+	case "recovery":
+		v, err := t.newTopomClient().Recovery()
+		if err != nil {
+			log.PanicErrorf(err, "recovery inspection failed")
+		}
+		b, err := json.MarshalIndent(v, "", "    ")
+		if err != nil {
+			log.PanicErrorf(err, "encode recovery view")
+		}
+		fmt.Println(string(b))
+	case "recovery-ack":
+		req := topom.RecoveryAck{ID: cfg.RecoveryAck.Value, Epoch: cfg.RecordEpoch.Value, Version: cfg.RecordVersion.Value}
+		if err := t.newTopomClient().AckRecovery(req); err != nil {
+			log.PanicErrorf(err, "acknowledge recovery record failed")
+		}
+		fmt.Println("OK")
 	case "shutdown":
 		t.handleShutdown(cfg)
 	case "reload":

@@ -720,7 +720,7 @@ func (rt *reactor) addClient(nc net.Conn) {
 		reactorStopping: &rt.stopping,
 		owner:           rt.router,
 		params:          rt.router.parameters.Load(),
-		Id:              clientSessions.nextID(),
+		Id:              clientSessionID.Incr(),
 		Conn:            &redis.Conn{Sock: nc},
 		config:          rt.config,
 		authBruteforce:  rt.engine.authBruteforce,
@@ -731,12 +731,13 @@ func (rt *reactor) addClient(nc net.Conn) {
 	sess.frameDecoder = redis.NewFrameDecoder(8192)
 	sess.replyDecoder = redis.NewFrameDecoder(8192)
 	incrSessions()
+	sess.initPipeline(rt.router)
 	c := newReactorClient(rt, sess, rc)
 	if rt.config.PubSubEnabled || rt.config.ClientTrackingEnabled {
 		sess.feed = rt.reactorFeed(c)
 	}
 	sess.reactorClose = func() { rt.postCall(func() { rt.closeClient(c, errSessionClosed) }) }
-	if err := clientSessions.register(sess, sess.maxClients()); err != nil {
+	if err := rt.router.sessions.registry.register(sess, sess.maxClients()); err != nil {
 		rt.rejectClient(c, redis.NewErrorf("%s", clientRejectMessage(err)), err)
 		return
 	}
@@ -772,7 +773,7 @@ func (rt *reactor) rejectClient(c *reactorClient, resp *redis.Resp, err error) {
 		}
 	}
 	if c.registered {
-		clientSessions.unregister(c.session)
+		rt.router.sessions.registry.unregister(c.session)
 		c.registered = false
 	}
 	c.session.incrOpFails(nil, nil)
@@ -842,7 +843,7 @@ func (rt *reactor) closeClient(c *reactorClient, err error) {
 	}
 	if c.registered {
 		rt.poller.Del(c.conn)
-		clientSessions.unregister(c.session)
+		rt.router.sessions.registry.unregister(c.session)
 		c.registered = false
 	}
 	c.conn.Close()
@@ -859,10 +860,7 @@ func (rt *reactor) closeClient(c *reactorClient, err error) {
 
 	sess := c.session
 	sess.clearACLIdentity()
-	for i := range c.deferred {
-		rt.applyStat(c, c.deferred[i])
-	}
-	c.deferred = nil
+	rt.flushDeferred(c)
 	mask := len(c.slots) - 1
 	for i := 0; i < c.count; i++ {
 		s := &c.slots[(c.head+i)&mask]
@@ -882,6 +880,8 @@ func (rt *reactor) closeClient(c *reactorClient, err error) {
 		}
 		*s = pendingSlot{}
 	}
+	sess.pipeline.discardInput(0)
+	sess.pipeline.written(c.level())
 	c.count, c.head, c.tail = 0, 0, 0
 	c.out, c.outOff = nil, 0
 	c.in, c.inOff = nil, 0

@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/realli07kkk/kibikv/cmd/internal/cli"
 	coordarg "github.com/realli07kkk/kibikv/cmd/internal/coordinator"
 	"github.com/realli07kkk/kibikv/pkg/consoleauth"
 	"github.com/realli07kkk/kibikv/pkg/models"
@@ -39,6 +40,8 @@ Usage:
 
 Options:
 	--ncpu=N                    set runtime.GOMAXPROCS to N, default is runtime.NumCPU().
+                                Use --ncpu=auto to keep the Go runtime CPU policy.
+    --max-ncpu=MAX              upper bound for numeric --ncpu only.
 	-c CONF, --config=CONF      run with the specific configuration.
 	-l FILE, --log=FILE         set path/name of daliy rotated log file.
 	--log-level=LEVEL           set the log-level, should be INFO,WARN,DEBUG or ERROR, default is INFO.
@@ -119,32 +122,25 @@ func main() {
 		}
 	}
 
-	var ncpu int
-	if cfg.NCPU.Provided {
-		n, err := strconv.Atoi(cfg.NCPU.Value)
-		if err != nil {
-			log.PanicErrorf(err, "option --ncpu isn't a valid integer")
-		}
-		ncpu = n
-	} else {
-		ncpu = defaultNCPU()
+	ncpu, automatic, err := cli.ConfigureCPU(cfg.NCPU, defaultNCPU())
+	if err != nil {
+		log.PanicError(err, "configure runtime CPU")
 	}
-	runtime.GOMAXPROCS(ncpu)
-
-	var maxncpu int
-	if cfg.MaxNCPU.Provided {
-		n, err := strconv.Atoi(cfg.MaxNCPU.Value)
-		if err != nil {
-			log.PanicErrorf(err, "option --max-ncpu isn't a valid integer")
-		}
-		maxncpu = max(ncpu, n)
+	if automatic {
+		log.Warnf("runtime CPU policy, initial GOMAXPROCS = %d", ncpu)
 	} else {
-		maxncpu = max(ncpu, runtime.NumCPU())
-	}
-	log.Warnf("set ncpu = %d, max-ncpu = %d", ncpu, maxncpu)
-
-	if ncpu < maxncpu {
-		go AutoGOMAXPROCS(ncpu, maxncpu)
+		maxncpu := max(ncpu, runtime.NumCPU())
+		if cfg.MaxNCPU.Provided {
+			n, err := strconv.Atoi(cfg.MaxNCPU.Value)
+			if err != nil {
+				log.PanicErrorf(err, "option --max-ncpu isn't a valid integer")
+			}
+			maxncpu = max(ncpu, n)
+		}
+		log.Warnf("set ncpu = %d, max-ncpu = %d", ncpu, maxncpu)
+		if ncpu < maxncpu {
+			go AutoGOMAXPROCS(ncpu, maxncpu)
+		}
 	}
 
 	config := proxy.NewDefaultConfig()

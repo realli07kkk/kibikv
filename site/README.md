@@ -18,7 +18,7 @@
 | 存储与高可用 | [Group 与复制同步](content/docs/operations/groups.md) · [Server 兼容性、准入与持久化](content/docs/operations/server.md) · [Sentinel、计划切换与故障提升](content/docs/operations/ha.md) · [全局扫描与内存排查](content/docs/operations/inspection.md) |
 | 迁槽与容量 | [迁槽与 Action 队列](content/docs/operations/slots.md) · [容量预测与评估](content/docs/operations/capacity.md) · [智能均衡](content/docs/operations/balance.md) · [迁槽调速与暂停](content/docs/operations/migration-pace.md) · [扩缩容与 Rebalance](content/docs/operations/scale.md) · [压测与容量基线](content/docs/operations/benchmark.md) |
 | 配置与任务 | [参数、模板与回滚](content/docs/operations/parameters.md) · [任务中心与定时调度](content/docs/operations/tasks.md) · [Proxy 滚动升级](content/docs/operations/rollout.md) · [管理命令速查](content/docs/operations/admin.md) |
-| 数据保护 | [RDB 分析与历史对比](content/docs/operations/rdb.md) · [备份归档、协调快照与恢复演练](content/docs/operations/backup.md) · [S3 异地备份与校验](content/docs/operations/s3.md) · [PITR 数据闪回](content/docs/operations/pitr.md) · [etcd 元数据与锁恢复](content/docs/operations/metadata.md) |
+| 数据保护 | [RDB 分析与历史对比](content/docs/operations/rdb.md) · [备份归档、协调快照与恢复演练](content/docs/operations/backup.md) · [S3 异地备份与校验](content/docs/operations/s3.md) · [PITR 数据闪回](content/docs/operations/pitr.md) · [etcd 元数据与锁恢复](content/docs/operations/metadata.md) · [接管核对](content/docs/operations/recovery.md) |
 | 安全管理 | [安全管理](content/docs/security/_index.md) · [入口 TLS、双向认证与证书轮换](content/docs/security/tls.md) · [管理与业务审计日志](content/docs/security/audit.md) |
 | 监控与诊断 | [监控与诊断](content/docs/monitoring/_index.md) · [健康诊断报告与日常巡检](content/docs/monitoring/health.md) · [请求延迟与慢请求采样](content/docs/monitoring/latency.md) · [热点与流量分析](content/docs/monitoring/traffic.md) · [条件追踪与错误码](content/docs/monitoring/trace.md) |
 | 会话、日志与通知 | [客户端会话与连接终止](content/docs/monitoring/sessions.md) · [Server 慢日志与大请求](content/docs/monitoring/server-logs.md) · [历史趋势、快照与指标导出](content/docs/monitoring/history.md) · [告警规则、静默与通知](content/docs/monitoring/alerts.md) |
@@ -70,6 +70,6 @@ hugo --environment production --minify --panicOnWarning --printPathWarnings \
 - **运维覆盖**。按照[运维功能清单](../doc/operations_coverage_zh.md)核对控制台菜单与命令行。集群运维、安全管理和监控与诊断的栏目页手工组织任务入口，每个子页都要从所属栏目正文直接可达。跨栏目复用同一操作页。新增入口后运行 `python3 site/check.py`，再从站内搜索核对功能名称和报错。
 - **首页**。[content/_index.md](content/_index.md) 提供摘要和 Markdown 入口，[data/home.yaml](data/home.yaml) 提供 OINK 首页区块与按钮。调整推荐路径时一起检查。
 - **共享表格**。只把经过审阅、可单独阅读的片段放在 [doc/shared](../doc/shared/)。在工程文档与索引中链接原文件，在 [hugo.yaml](hugo.yaml) 把单个文件挂到 `assets/shared/`，用户页用 `{{< include file="shared/proxy_commands_zh.md" >}}`。共享片段避免依赖仓库相对链接、脚注或图片，相关链接放在各自的外层文档。
-- **配置**。以对应组件生成的 `config/proxy.toml`、`config/dashboard.toml` 为输入。通过 [defaults.html](layouts/_shortcodes/defaults.html) 单独列举可公开的布尔与整数项，用 `{{% defaults "proxy" %}}` 展开。构建前确认输入是仓库示例，不使用生产配置。不要直接发布 TOML 或在正文重复维护默认值表。
+- **配置**。以对应组件生成的 `config/proxy.toml`、`config/dashboard.toml` 为输入。通过 [defaults.html](layouts/_shortcodes/defaults.html) 单独列举可公开的布尔、整数和带完整格式校验的时长、字节数与模式值，用 `{{% defaults "proxy" %}}` 展开。构建前确认输入是仓库示例，不使用生产配置。不要直接发布 TOML 或在正文重复维护默认值表。
 - **链接与图片**。正文链接到站内页面，如 `[快速开始](/docs/quick-start/)`。只将指定截图挂载到 `assets/images/`，用 `![示例]({{% image-url "console-overview.png" %}})`，让网页和 Markdown 都能随部署前缀解析。图标由[品牌生成脚本](../assets/brand/README.md)同步。新页面不要引用工作区绝对路径或工程相对路径。
 - **发布范围**。只接收面向用户的正文。保留设计、历史、内部路径、日志与真机证据在工程库中。不要将整个工程目录挂载为 `content` 或 `static`，也不要用 `search_exclude` 代替发布控制。更新主题时只改站点模块的版本与校验文件，复查上表所有输出。

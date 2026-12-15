@@ -25,6 +25,12 @@ Proxy 收到 Sentinel 的新主地址后，受影响槽的普通读取暂时回�
 
 HA 日志中的 `[T]` 表示采样超时。定向复探时，每个节点的建连、握手和 `INFO` 共用 200 毫秒，整次管理请求还需等待结果发布。遇到连续超时，先从 Dashboard 所在主机检查网络往返、TLS 握手和后端响应耗时。超时不能证明旧主已经隔离。对比多次检查时，按采样发起时间 `sampled_at` 判断先后。
 
+## 主库信息不一致时
+
+同一组中，Dashboard 的下发序号和 Sentinel 的 `config-epoch` 分开比较。Proxy 若先发现新主，会暂停相关副本读。普通重同步即使返回成功，也可能只推进了下发序号。遇到 `master_conflict`，先查[接管视图](../recovery/)和各 Sentinel 主地址、代际，核对复制历史并隔离旧主。Dashboard 观察到可信的新代际后会向相关入口更新路由。再次确认该组已同步、各入口实际主库一致。
+
+只重建订阅不会清除组内已保存的代际。整套 Sentinel 更换或恢复旧快照后若代际倒退，先暂停相关变更、保留现场并核对监控历史。不要靠反复重启入口或提升另一台副本解除冲突。
+
 ## 发起计划切换
 
 计划维护时可在 Dashboard 配置中启用 `planned_failover_enabled = true` 后滚动更新。默认关闭。启用分权时需要产品 DBA 或管理员权限。先确认所有节点支持计划切换，后端服务账号可读取 INFO、COMMAND INFO 和执行 FAILOVER。使用 Sentinel 时还需要各台的 COMMAND DOCS、MYID、SENTINELS、CKQUORUM、MASTER、REPLICAS 查询权限及协调切换权限。先在独立环境验证复制认证、TLS 和选举。

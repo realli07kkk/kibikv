@@ -18,7 +18,8 @@ import (
 
 // 启动标识与 Proxy token 分开。即使重用地址和 ID，旧页面也不能选中新进程的连接。
 type sessionMonitor struct {
-	drain               drainLease // 与连接注册共用 clientSessions 锁。
+	registry            clientSessionRegistry
+	drain               drainLease // 与连接注册共用 registry 锁。
 	closedIn, closedOut int64
 	access              *accessPolicy
 	limits              *connectionPolicy
@@ -138,7 +139,7 @@ func (d *Router) sessionPage(q SessionQuery) SessionPage {
 	first := (q.Page - 1) * q.Size
 	now := time.Now()
 	v.NewConnections, v.Sources = d.sessions.admissions.snapshot(now.Unix())
-	for _, s := range clientSessions.snapshot() {
+	for _, s := range d.sessions.registry.snapshot() {
 		if s.owner != d {
 			continue
 		}

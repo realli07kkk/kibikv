@@ -27,15 +27,18 @@ func (k requestKeys) at(i int) []byte {
 }
 
 func (r *Request) keysForPolicy() requestKeys {
-	if _, known := opTable[r.OpStr]; !known {
-		return requestKeys{}
+	// 两套引擎只在 rawFrameInfo 已查过内置表后才设置 rawRequest。
+	// 原始帧仍须排除 ECHO 等无键命令，不能把参数当作策略键。
+	if !r.rawRequest && !r.extension {
+		if _, known := opTable[r.OpStr]; !known {
+			return requestKeys{}
+		}
 	}
 	switch r.OpStr {
 	case "MULTI", "DISCARD", "UNWATCH":
 		return requestKeys{}
 	case "EXEC":
-		keys, _ := execConditions(r.Multi)
-		return keys
+		return r.commandPlan().keys
 	case "PUBLISH", "SPUBLISH", "SUBSCRIBE", "UNSUBSCRIBE", "PSUBSCRIBE", "PUNSUBSCRIBE", "SSUBSCRIBE", "SUNSUBSCRIBE":
 		return requestKeys{}
 	case "HELLO", "AUTH", "QUIT", "RESET", "WAIT", "WAITAOF", "SELECT", "PING", "INFO", "ECHO", "CLIENT", "CLUSTER", "READONLY", "READWRITE", "SENTINEL", "ACL", "COMMAND", "PUBSUB", "ROLE",
@@ -53,11 +56,9 @@ func (r *Request) keysForPolicy() requestKeys {
 	}
 	switch r.OpStr {
 	case "BLMOVE", "BLMPOP", "BLPOP", "BRPOP", "BRPOPLPUSH", "BZMPOP", "BZPOPMAX", "BZPOPMIN", "XREAD", "XREADGROUP":
-		plan, _ := parseWaiting(r.OpStr, r.Multi)
-		return plan.keys
+		fallthrough
 	case "RENAME", "RENAMENX", "MSETNX", "MSETEX", "SLOTSRESTORE", "BITOP", "RESTORE":
-		k, _ := guardedWriteKeys(r.OpStr, r.Multi)
-		return k
+		return r.commandPlan().keys
 	case "MSET":
 		if len(r.Multi)%2 == 0 {
 			return requestKeys{}
@@ -66,19 +67,12 @@ func (r *Request) keysForPolicy() requestKeys {
 	case "WATCH", "MGET", "UNLINK", "DEL", "EXISTS":
 		return requestKeys{args: r.Multi[1:], stride: 1, n: len(r.Multi) - 1}
 	}
-	if spec, ok := checkedCommands[r.OpStr]; ok {
-		k, err := spec.resolve(r.OpStr, r.Multi)
-		if err != nil {
+	if _, ok := checkedCommands[r.OpStr]; ok || isStreamCommand(r.OpStr) {
+		p := r.commandPlan()
+		if !p.valid {
 			return requestKeys{}
 		}
-		return k.policyKeys()
-	}
-	if isStreamCommand(r.OpStr) {
-		route, err := resolveStreamRoute(r.Multi, r.OpStr)
-		if err != nil {
-			return requestKeys{}
-		}
-		return requestKeys{stream: route.keys, n: len(route.keys)}
+		return p.keys
 	}
 	return requestKeys{args: r.Multi[1:2], stride: 1, n: 1}
 }

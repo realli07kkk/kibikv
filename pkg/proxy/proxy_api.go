@@ -15,6 +15,7 @@ import (
 	_ "net/http/pprof"
 
 	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/route"
 	"github.com/realli07kkk/kibikv/pkg/utils"
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
@@ -248,6 +249,15 @@ func (s *apiServer) FillSlots(w http.ResponseWriter, req *http.Request) {
 		s.writeError(w, err)
 		return
 	}
+	if req.URL.Query().Get("receipt") == "1" && len(slots) > 0 {
+		receipt, err := s.proxy.router.routeReceipt(slots)
+		if err != nil {
+			s.writeError(w, err)
+			return
+		}
+		s.writeJSON(w, receipt)
+		return
+	}
 	s.writeJSON(w, "OK")
 }
 
@@ -457,7 +467,7 @@ func (c *ApiClient) XPing() error {
 func (c *ApiClient) StatsSimple() (*Stats, error) {
 	url := c.encodeURL("/api/proxy/stats/%s", c.xauth)
 	stats := &Stats{}
-	if err := rpc.ApiGetJson(url, stats); err != nil {
+	if err := rpc.ApiGetJsonWithTimeout(url, stats, c.timeout); err != nil {
 		return nil, err
 	}
 	return stats, nil
@@ -466,7 +476,7 @@ func (c *ApiClient) StatsSimple() (*Stats, error) {
 func (c *ApiClient) Stats(flags StatsFlags) (*Stats, error) {
 	url := c.encodeURL("/api/proxy/stats/%s/%d", c.xauth, flags)
 	stats := &Stats{}
-	if err := rpc.ApiGetJson(url, stats); err != nil {
+	if err := rpc.ApiGetJsonWithTimeout(url, stats, c.timeout); err != nil {
 		return nil, err
 	}
 	return stats, nil
@@ -475,7 +485,7 @@ func (c *ApiClient) Stats(flags StatsFlags) (*Stats, error) {
 func (c *ApiClient) Slots() ([]*models.Slot, error) {
 	url := c.encodeURL("/api/proxy/slots/%s", c.xauth)
 	slots := []*models.Slot{}
-	if err := rpc.ApiGetJson(url, &slots); err != nil {
+	if err := rpc.ApiGetJsonWithTimeout(url, &slots, c.timeout); err != nil {
 		return nil, err
 	}
 	return slots, nil
@@ -516,6 +526,16 @@ func (c *ApiClient) Shutdown() error {
 func (c *ApiClient) FillSlots(slots ...*models.Slot) error {
 	url := c.encodeURL("/api/proxy/fillslots/%s", c.xauth)
 	return rpc.ApiPutJsonWithTimeout(url, slots, nil, c.timeout)
+}
+
+// ApplySlots 请求带任期与实际路由摘要的回执。旧 Proxy 原有的 "OK" 可明确识别。
+func (c *ApiClient) ApplySlots(slots []*models.Slot) (*route.Receipt, error) {
+	u := c.encodeURL("/api/proxy/fillslots/%s", c.xauth) + "?receipt=1"
+	var receipt route.Receipt
+	if err := rpc.ApiPutJsonWithTimeout(u, slots, &receipt, c.timeout); err != nil {
+		return nil, err
+	}
+	return &receipt, receipt.Check(slots)
 }
 
 func (c *ApiClient) SetSentinels(sentinel *models.Sentinel) error {

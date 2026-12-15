@@ -117,8 +117,15 @@ func (s *Topom) runTaskTarget(ctx stdcontext.Context, x ops.Spec, token string) 
 		}
 		return ops.Result{State: ops.Succeeded, Message: "探测正常"}
 	}
+	if s.confirmOwnershipContext(ctx) != nil {
+		return ops.Result{State: ops.Review, Message: "无法确认 Dashboard 任期，停止下发"}
+	}
+	if err := s.recordTaskStep(ctx, x.Kind, token, "publish", x.Digest, false); err != nil || ctx.Err() != nil {
+		return ops.Result{State: ops.Review, Message: "下发前未能记录意图，停止后续操作"}
+	}
 	v, e := c.Policy(x.Policy, &snap.policies[x.Policy].Policy)
-	if e != nil || v == nil || v.Revision != x.Revision || v.Digest != x.Digest {
+	if e != nil || v == nil || v.Revision != x.Revision || v.Digest != x.Digest ||
+		s.recordTaskStep(ctx, x.Kind, token, "published", x.Digest, true) != nil {
 		return ops.Result{State: ops.Review, Message: "配置回执不明确，需核对运行版本"}
 	}
 	return ops.Result{State: ops.Succeeded, Message: "已确认版本和摘要"}

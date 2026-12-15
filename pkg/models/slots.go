@@ -3,18 +3,24 @@
 
 package models
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/realli07kkk/kibikv/pkg/sharding"
+)
 
 const (
 	ForwardSync = iota
 	ForwardSemiAsync
 )
 
-const MaxSlotNum = 1024
+const MaxSlotNum = sharding.SlotCount
 
 type Slot struct {
-	Id     int  `json:"id"`
-	Locked bool `json:"locked,omitempty"`
+	BackendMaster MasterEvidence `json:"backend_master,omitzero"`
+	MigrateMaster MasterEvidence `json:"migrate_master,omitzero"`
+	Id            int            `json:"id"`
+	Locked        bool           `json:"locked,omitempty"`
 
 	BackendAddr        string `json:"backend_addr,omitempty"`
 	BackendAddrGroupId int    `json:"backend_addr_group_id,omitempty"`

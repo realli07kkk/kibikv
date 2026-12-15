@@ -1,6 +1,7 @@
 package topom
 
 import (
+	stdcontext "context"
 	"strings"
 
 	"github.com/realli07kkk/kibikv/pkg/models"
@@ -56,7 +57,7 @@ func (s *Topom) verifyPromotion(g *models.Group, addr string, allowPromoted bool
 		servers = append(servers, x.Addr)
 	}
 	h := make(map[string]*ServerHealth, len(servers))
-	for a, st := range s.collectProbeStats(servers) {
+	for a, st := range s.collectProbeStats(stdcontext.Background(), servers) {
 		h[a] = newServerHealth(st)
 	}
 	candidate := h[addr]

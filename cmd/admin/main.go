@@ -26,7 +26,8 @@ Usage:
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH]  --fillslots=FILE [--locked]
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH]  --reset-stats
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH]  --forcegc
-	kibikv-admin [-v] --dashboard=ADDR           [config|model|stats|slots|group|proxy]
+	kibikv-admin [-v] --dashboard=ADDR           [config|model|stats|slots|group|proxy|recovery]
+	kibikv-admin [-v] --dashboard=ADDR            --recovery-ack=ID --record-epoch=N --record-version=N --confirm
 	kibikv-admin [-v] --dashboard=ADDR            --shutdown
 	kibikv-admin [-v] --dashboard=ADDR            --reload
 	kibikv-admin [-v] --dashboard=ADDR            --log-level=LEVEL

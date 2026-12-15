@@ -25,6 +25,12 @@ Prometheus 读取最近一帧。历史和告警均未启用，或尚未采到数
 
 管理接口需要鉴权。开启管理分权后核实调用身份和签名，保护采集配置及访问日志。Proxy 主动上报使用各自的启动配置和周期，变更后按节点重启、核对接收端，避免把完整运行概览发往未授权地址。
 
+## 对照入口积压与切主
+
+查看每台 Proxy 的 `pipeline_pending_bytes`、`pipeline_peak_bytes` 及 `acl_backend_connections`，结合[连接预算](../../operations/proxy-tuning/)定位总额拒绝与慢读断连。`master_pending_groups` 记录尚待核对的组数，`master_oldest_pending_seconds` 表示最久等待秒数。持续不为零时按[接管核对](../../operations/recovery/)查组号和冲突地址。
+
+`exec_invalidated_per_second` 上升时查绑定槽、身份和命令策略的变化。`exec_unknown_per_second` 表示已发送 EXEC 后无法确认结果，先查业务数据。`wait_lost_per_second` 表示写入确认失去原连接或依赖，`wait_reply_error_per_second` 表示后端拒绝或回包无效。WAIT 正常返回较小的确认数仍要由应用处理。旧节点可能没有这些指标，不能按零处理。
+
 ## 观察 Valkey 节点
 
 选择 Server 资源。先核对 `io_threads_active` 和线程处理速率，再判断是否值得增加线程。脚本频繁淘汰时一起看 `evicted_scripts`、`script_evictions_per_second` 和脚本缓存占用。优先连接拒绝持续增加时核对网段和连接预留。

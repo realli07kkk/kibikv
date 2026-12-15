@@ -65,6 +65,7 @@ flowchart LR
 
 - 启动与会话：`Proxy.New` 创建 router、启动 admin/proxy 服务与 metrics reporter，`Proxy.setup` 填入两个 listener 的 model；`serveProxy` accept 后为每个连接创建 `Session`，reader 解码 Redis multi bulk 生成 `Request` 交给 router，writer 等待后端响应后按原序写回。活动 session 注册进进程内 `clientSessionRegistry`，只服务 `CLIENT LIST` 与 `SessionsAlive()`，不进 coordinator、不跨 proxy 同步。
 - 命令分流：`Session.handleRequest` 先处理 `QUIT`、`AUTH` 与鉴权状态，再执行可选 QPS 检查，然后处理 `SELECT`、`CLIENT LIST`、`ACL WHOAMI`、启用后的 `CLUSTER NODES` 等本地命令，`GET`/`MGET`/`MSET`/`DEL`/`UNLINK`/`EXISTS`/`SLOTSINFO`/`SLOTSSCAN`/`SLOTSMAPPING` 走特殊处理，其余命令走 `Router.dispatch`。
+- [主库顺序与预算](runtime_and_recovery_zh.md)由 Router 及会话持有。共享主库按会话选择写队列，副本候选仍按请求选择。按实际输入和待写回复计费，ACL 连接按 DB、并行序号和协议按需创建。物理分片见 [pkg/sharding](../pkg/sharding/)，与客户端发现使用的 CRC16 分开。
 - [独享连接](proxy_stateful_zh.md)由 `pkg/proxy/dedicated.go` 在单进程内按会话、用户和后端地址跟踪。限时跨槽查询使用专用的有界解码链路。连接撤销不复用带状态的套接字，普通命令继续走共享池。
 - 转发与迁移：`Router.dispatchByHashKey` 用 hash key 计算 slot 并调用 `Slot.forward`；迁移中的 slot 由 `forwardSync`/`forwardSemiAsync` 包装，`SLOTSMGRT-EXEC-WRAPPER` 由 `forwardHelper.slotsmgrtExecWrapper` 解析。
 - 默认关闭的本地能力：Hot key cache、QPS limit、brute-force guard、`CLUSTER NODES` 兼容、ACL 多账号，均只影响单个 proxy 进程；观测面是 `/api/proxy/...` 的 stats/model/slots API 与 JSON、InfluxDB、StatsD 上报。
@@ -91,7 +92,7 @@ flowchart LR
 - `kibikv-fe` 的 `StaticLoader` 读取 dashboard 列表文件，`DynamicLoader` 通过 coordinator 发现 dashboard。`ReverseProxy` 按 product 转发管理请求，包括 ACL、QPS Limit、RDB Analysis、PITR 和数据迁移。
 - `kibikv-admin` 的常规管理命令通过 proxy 或 dashboard API 执行。直接访问元数据的 `--dashboard-list`、`--config-dump`、`--config-restore`（带 `--confirm`）、`--show-lock`、`--remove-lock`（带 `--expected-revision` 与 `--confirm`）要求至少给出一个共享参数（`--etcd`/`--etcd-config`）；`--config-convert` 是纯文件转换。
 - `kibikv-ha` 周期读取 Dashboard 的 `Health`，仅在定向复探确认故障后请求升主。Dashboard 在持有组写入权限时复核候选实例、复制历史和旧主状态。检查失败时保留现状，不会自动删除 Proxy、删除副本或直接连接后端关机。
-- Dashboard 与 Proxy 的 Sentinel 监控在多数成员响应后，逐组比较本轮最高 `config-epoch`。同代际地址冲突或低于本次监控已见代际的组不发布，其他组独立处理。此处多数指响应数，不要求多数成员同时报告最新代际。代际只在当前监控实例内有效，重建监控或进程重启后重新采集。持锁应用前复核监控实例，防止旧订阅的迟到结果撤销新路由。见 [Sentinel.Masters](../pkg/utils/redis/sentinel.go) 与[切换指南](../site/content/docs/operations/ha.md)。
+- Dashboard 与 Proxy 的 Sentinel 监控在多数成员响应后，逐组比较本轮最高 `config-epoch`。同代际地址冲突或低于本次监控已见代际的组不发布，其他组独立处理。此处多数指响应数，不要求多数成员同时报告最新代际。监控会话重建后重新采集。Dashboard 把已接受代际保存在组记录中，Proxy 在任一槽仍引用该组时保留进程内的代际下界。普通重同步即使序号更高，也不能覆盖冲突的新主。持锁应用前复核监控实例，防止旧订阅的迟到结果撤销新路由。见[路由顺序和接管](runtime_and_recovery_zh.md)、[Sentinel.MastersWithEpoch](../pkg/utils/redis/sentinel.go) 与[切换指南](../site/content/docs/operations/ha.md)。
 - 同步任务在发送复制指令前核对组版本，迁槽从准入到末批完成期间预留源组与目标组。切主状态持久化，Dashboard 每 5 秒按原候选重试。Proxy 等待锁槽超过 3 秒返回 `TRYAGAIN`，不会自行解锁。切主、PITR、未补发的槽和待重新纳管的 Proxy 都会阻止 Shake 使用不稳定的自动拓扑。
 - [SetMaster](../pkg/utils/redis/client.go) 先确认 `MULTI`，再将复制身份、`SLAVEOF`、配置落盘和清理普通连接一起入队。每条都确认 `QUEUED` 后才发送 `EXEC`，逐项检查结果，异常时丢弃连接。执行期出错可能已有部分变更生效。升主和同步动作仍要回读真实角色或上游。
 - [复制调度器](../pkg/topom/topom_action.go) 按原序选择当前可执行组的 `pending` 动作。准备或结束时遇到存储异常，只回读并按原组版本补记结果。新任期启动后台调度前，将旧任期的 `syncing` 记为 `synced_failed`，保留复制身份信息，避免重复发送变更。保存失败时放弃本次接管，回归见 [sync_recovery_test.go](../pkg/topom/sync_recovery_test.go)。
@@ -99,7 +100,7 @@ flowchart LR
 
 ### 构建与发布层
 
-- `go.mod` 声明 `go 1.26.1` 和 `toolchain go1.27.4`。Go 组件的构建与测试都使用 Go modules，`cgo_jemalloc` 启用 `internal/jemalloc` 中的 CGO 绑定，直接编译仓库内的 jemalloc 5.2.1 C 源文件。
+- `go.mod` 声明 `go 1.26.1` 和 `toolchain go1.27.5`。Go 组件的构建与测试都使用 Go modules，`cgo_jemalloc` 启用 `internal/jemalloc` 中的 CGO 绑定，直接编译仓库内的 jemalloc 5.2.1 C 源文件。
 - `make` 构建上述八个组件和五个 `valkey-*` 工具，打包 FE 资源、兼容链接和许可文件，刷新 `config/` 中四份默认配置。`kibikv-server` 从 `extern/valkey-9.2.1` 中的 Valkey 9.2.2 源码编译。独立压测工具有自己的 Go Module。详见[构建与发布](build_and_release_zh.md)。
 - 显式平台矩阵：`make build-platforms` / `make release-platforms`，默认 `TARGET_PLATFORMS` 为 `darwin/arm64 linux/amd64 linux/arm64`，产物落在 `bin/<os>-<arch>/`；`build-platform-artifact` 先做 target allowlist、unsafe label 校验与 C/cgo cross toolchain guard，非 host full build 缺少 `ALLOW_CROSS_FULL_BUILD=1` 与对应 `PLATFORM_CC_<os>_<arch>` 时 fail-fast。`build-no-redis-platform` 只产出 `bin/<os>-<arch>-no-redis/` 下的 Go 入口、FE assets 和配置副本，不构建 KibiKV Server 与 Valkey 工具，可设置 `CGO_ENABLED=0` 构建纯 Go 组件。
 - 版本元数据由 `pkg/utils/version.go` 提供 clean checkout 兜底，`version` 脚本生成 `bin/version` 与 `bin/version.ldflags`，Makefile 通过 `-ldflags -X` 注入；本地示例入口为 `example/server.py`。
@@ -116,6 +117,7 @@ flowchart LR
 | `/codis3/{product}/create-some` | 源组、目标组、数量及原始槽号 | 固定按数量建迁移任务的失败重试范围 |
 | `/codis3/{product}/slots/slot-XXXX` | `models.SlotMapping` | dashboard；`Action` 记录迁移状态与 target group |
 | `/codis3/{product}/group/group-XXXX` | `models.Group` / `GroupServer` | dashboard；master 为 group 内第一台 |
+| `/codis3/{product}/route-journal`、`/codis3/{product}/operations` | [逐入口回执](../pkg/route/journal.go)和[最小操作记录](../pkg/ops/evidence.go) | 受 Dashboard 任期和版本保护，接管时按[核对流程](runtime_and_recovery_zh.md)读取 |
 | `/codis3/{product}/proxy/proxy-{token}`、`/codis3/{product}/sentinel` | `models.Proxy` / `models.Sentinel` | dashboard 注册、状态维护与 sentinel 配置同步 |
 | `/codis3/{product}/acl` | `models.ACL` | dashboard 提交的 ACL 目标 revision，只存 password hash |
 | `/codis3/{product}/proxy_qps_limit` | `models.ProxyQPSLimit` | dashboard 提交的 QPS limit 目标 revision |
@@ -142,7 +144,7 @@ flowchart LR
 
 ### 状态归属与收敛
 
-[Store](../pkg/models/store.go) 在单键读取、全量加载和局部刷新时核对槽 ID、分组 ID、Proxy token 和记录路径，并检查迁槽状态、升主状态及组内各成员的地址。缺失槽仍表示未分配。身份错位、空字节或顶层 `null` 会导致读取失败，锁、ACL、Sentinel 和 QPS 配置也拒绝空记录。Dashboard 重载失败时保留上一份已发布快照。覆盖见 [store_integrity_test.go](../pkg/models/store_integrity_test.go) 和 [coordinator_recovery_test.go](../pkg/topom/coordinator_recovery_test.go)。
+[Store](../pkg/models/store.go) 在单键读取、全量加载和局部刷新时核对槽 ID、分组 ID、Proxy token 和记录路径，并检查迁槽状态、升主状态、主库证据、候选成员及组内各成员的地址。缺失槽仍表示未分配。身份错位、空字节或顶层 `null` 会导致读取失败，锁、ACL、Sentinel 和 QPS 配置也拒绝空记录。Dashboard 重载失败时保留上一份已发布快照。覆盖见 [store_integrity_test.go](../pkg/models/store_integrity_test.go) 和 [coordinator_recovery_test.go](../pkg/topom/coordinator_recovery_test.go)。
 
 | 状态 | 归属 | 传播 / 收敛方式 |
 |---|---|---|

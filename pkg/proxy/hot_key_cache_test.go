@@ -411,9 +411,9 @@ func TestHotKeyCacheAbandonedWrite(t *testing.T) {
 			waitUntil(t, writer.session.broken.IsTrue)
 			release()
 			waitUntil(t, func() bool {
-				clientSessions.RLock()
-				defer clientSessions.RUnlock()
-				return clientSessions.sessions[writer.session.Id] == nil
+				d.sessions.registry.RLock()
+				defer d.sessions.registry.RUnlock()
+				return d.sessions.registry.sessions[writer.session.Id] == nil
 			})
 			// 同一后端连接上的下一条命令完成后，该写已执行且已经收到后端响应。
 			if got := string(reader.roundTrip(rawRespCommand("EXISTS", "hot"))); got != ":1\r\n" {

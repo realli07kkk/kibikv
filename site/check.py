@@ -108,6 +108,11 @@ def check(out):
 
     for route, marker in (("reference/commands", "global_scan_enabled"),
                           ("reference/defaults", "dedicated_max_connections"),
+                          ("reference/defaults", "session_pipeline_bytes"),
+                          ("reference/defaults", "acl_backend_max_per_user"),
+                          ("operations/recovery", "recovery-ack"),
+                          ("operations/proxy-tuning", "proxy_memory_mode"),
+                          ("reference/commands", "proxy_unknown_commands"),
                           ("operations/acl", "proxy_enforcing"),
                           ("operations/benchmark", "avg_unique_shards_per_batch"),
                           ("operations/proxy-qps", "ERR proxy qps limit exceeded"),

@@ -1,0 +1,138 @@
+[
+  {
+    "key": "",
+    "part": "",
+    "tagged": false,
+    "hash": 0,
+    "slot": 0,
+    "logical": 0
+  },
+  {
+    "key": "aw==",
+    "part": "aw==",
+    "tagged": false,
+    "hash": 140662621,
+    "slot": 861,
+    "logical": 7629
+  },
+  {
+    "key": "dXNlcjox",
+    "part": "dXNlcjox",
+    "tagged": false,
+    "hash": 2074460802,
+    "slot": 642,
+    "logical": 10778
+  },
+  {
+    "key": "eHt9",
+    "part": "",
+    "tagged": true,
+    "hash": 0,
+    "slot": 0,
+    "logical": 2608
+  },
+  {
+    "key": "e30=",
+    "part": "",
+    "tagged": true,
+    "hash": 0,
+    "slot": 0,
+    "logical": 15257
+  },
+  {
+    "key": "e314ezF9",
+    "part": "",
+    "tagged": true,
+    "hash": 0,
+    "slot": 0,
+    "logical": 3091
+  },
+  {
+    "key": "e2FscGhhfQ==",
+    "part": "YWxwaGE=",
+    "tagged": true,
+    "hash": 3504355690,
+    "slot": 362,
+    "logical": 865
+  },
+  {
+    "key": "dXNlcjp7YWxwaGF9Ong=",
+    "part": "YWxwaGE=",
+    "tagged": true,
+    "hash": 3504355690,
+    "slot": 362,
+    "logical": 865
+  },
+  {
+    "key": "cHJle2FscGhhfXtvdGhlcn0=",
+    "part": "YWxwaGE=",
+    "tagged": true,
+    "hash": 3504355690,
+    "slot": 362,
+    "logical": 865
+  },
+  {
+    "key": "YnJva2Vuew==",
+    "part": "YnJva2Vuew==",
+    "tagged": false,
+    "hash": 1113545136,
+    "slot": 432,
+    "logical": 12687
+  },
+  {
+    "key": "fW9wZW57YQ==",
+    "part": "fW9wZW57YQ==",
+    "tagged": false,
+    "hash": 2825659197,
+    "slot": 829,
+    "logical": 9263
+  },
+  {
+    "key": "e3thfX0=",
+    "part": "e2E=",
+    "tagged": true,
+    "hash": 3081233164,
+    "slot": 780,
+    "logical": 10276
+  },
+  {
+    "key": "YX1ie3RhZ31j",
+    "part": "dGFn",
+    "tagged": true,
+    "hash": 59357059,
+    "slot": 899,
+    "logical": 8338
+  },
+  {
+    "key": "YmluYXJ5Ov97AIB9DQo=",
+    "part": "AIA=",
+    "tagged": true,
+    "hash": 2892075487,
+    "slot": 479,
+    "logical": 4488
+  },
+  {
+    "key": "eAB7//59",
+    "part": "//4=",
+    "tagged": true,
+    "hash": 2297966742,
+    "slot": 150,
+    "logical": 3374
+  },
+  {
+    "key": "emVybwByYXcA/w==",
+    "part": "emVybwByYXcA/w==",
+    "tagged": false,
+    "hash": 4222263740,
+    "slot": 444,
+    "logical": 14331
+  },
+  {
+    "key": "5Lit5paHOnvliIbniYd9",
+    "part": "5YiG54mH",
+    "tagged": true,
+    "hash": 2346699394,
+    "slot": 642,
+    "logical": 14251
+  }
+]

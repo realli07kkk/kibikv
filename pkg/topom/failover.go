@@ -219,6 +219,9 @@ func (s *Topom) startPlanned(ctx stdcontext.Context, gid int, t *failoverTicket)
 	if err != nil {
 		return nil, err
 	}
+	if err := s.confirmOwnershipContext(ctx); err != nil {
+		return nil, err
+	}
 	reply, e := c.Do(cmd, args...)
 	status := "accepted"
 	if e != nil || reply != "OK" {

@@ -665,7 +665,7 @@ long long emptyDbStructure(serverDb **dbarray, int dbnum, int async, void(callba
     for (int j = startdb; j <= enddb; j++) {
         if (!dbarray[j]) continue;
         if (dbarray[j]->codis_pending) {
-            codisTagIndexFree(dbarray[j]->codis_pending_tags);
+            if (dbarray[j]->codis_pending_tags) raxFree(dbarray[j]->codis_pending_tags);
             dbarray[j]->codis_pending_tags = NULL;
             dictRelease(dbarray[j]->codis_pending);
             dbarray[j]->codis_pending = NULL;

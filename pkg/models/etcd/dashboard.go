@@ -47,7 +47,7 @@ func (c *Client) updateConditions(key string, data []byte) ([]clientv3.Cmp, erro
 		return c.markerConditions(owner, key)
 	}
 	cond := owner.fence()
-	if owner == nil || (key != models.ACLPath(owner.product) && key != models.ProxyQPSLimitPath(owner.product)) {
+	if owner == nil || (key != models.ACLPath(owner.product) && key != models.ProxyQPSLimitPath(owner.product) && key != models.RouteJournalPath(owner.product) && key != models.OperationsPath(owner.product)) {
 		return cond, nil
 	}
 	raw, _, mod, _, err := c.ReadWithRevision(key)

@@ -6,9 +6,14 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
-// 同一地址、认证、DB 和并行序号对应两条独立协议的连接。按首次 RESP3 访问
-// 延迟建立，随原连接关闭，绝不在已有流水线中发 HELLO 切换协议。
-func (bc *BackendConn) protocol3() *BackendConn {
+// 两种协议走独立连接，随原连接一起关闭，不在已有流水线中发 HELLO 切换协议。
+func (bc *BackendConn) protocol3() *BackendConn { return bc.forProtocol(true) }
+
+// 服务池仍从 RESP2 开始。ACL 槽位按首次实际请求建连，只有混用两种协议时才占第二份额度。
+func (bc *BackendConn) forProtocol(resp3 bool) *BackendConn {
+	if bc.resp3 == resp3 {
+		return bc
+	}
 	if child := bc.twin.Load(); child != nil {
 		return child
 	}
@@ -20,7 +25,10 @@ func (bc *BackendConn) protocol3() *BackendConn {
 	if bc.isClosed() {
 		return nil
 	}
-	child := newProtocolBackend(bc.ctx, bc.addr, bc.database, bc.config, bc.auth, bc.mirror, true)
+	if bc.lane != nil && !bc.lane.quota.reserve(bc.config, bc.auth.Username, bc.addr) {
+		return nil
+	}
+	child := newLeasedBackend(bc.ctx, bc.addr, bc.database, bc.config, bc.auth, bc.mirror, resp3, bc.lane)
 	bc.twin.Store(child)
 	return child
 }

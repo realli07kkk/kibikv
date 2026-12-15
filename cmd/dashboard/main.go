@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/realli07kkk/kibikv/cmd/internal/cli"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/topom"
 	"github.com/realli07kkk/kibikv/pkg/utils"
@@ -32,6 +33,7 @@ Usage:
 
 Options:
 	--ncpu=N                    set runtime.GOMAXPROCS to N, default is runtime.NumCPU().
+                                Use --ncpu=auto to keep the Go runtime CPU policy.
 	-c CONF, --config=CONF      run with the specific configuration.
 	-l FILE, --log=FILE         set path/name of daliy rotated log file.
 	--log-level=LEVEL           set the log-level, should be INFO,WARN,DEBUG or ERROR, default is INFO.
@@ -88,14 +90,8 @@ func main() {
 		}
 	}
 
-	if cfg.NCPU.Provided {
-		n, err := strconv.Atoi(cfg.NCPU.Value)
-		if err != nil {
-			log.PanicErrorf(err, "option --ncpu isn't a valid integer")
-		}
-		runtime.GOMAXPROCS(n)
-	} else {
-		runtime.GOMAXPROCS(runtime.NumCPU())
+	if _, _, err := cli.ConfigureCPU(cfg.NCPU, runtime.NumCPU()); err != nil {
+		log.PanicError(err, "configure runtime CPU")
 	}
 	log.Warnf("set ncpu = %d", runtime.GOMAXPROCS(0))
 

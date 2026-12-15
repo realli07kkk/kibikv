@@ -19,6 +19,12 @@ history_max_bytes = "256mb"
 - 数据仅存在当前 Dashboard 的本地目录，不在 etcd 写时序点。切换到使用不同目录的主机后历史不连续。需要长期统一存储时推荐外部 Prometheus 定时抓取。
 - 诊断快照每轮最多保存 16 台代理，每台最多 16 条脱敏慢请求、16 个带盐键指纹及主要调用方。关闭流量与延迟采集不清除已落盘快照。管理 API 和目录都应按敏感运维数据保护。
 
+## Proxy 路由与资源
+
+[Proxy 指标采集](../pkg/topom/history_proxy.go)按入口记录 `pipeline_pending_bytes`、`pipeline_peak_bytes`、`acl_backend_connections`、`master_pending_groups` 和 `master_oldest_pending_seconds`。待核对时长从首次偏离开始，以采样时间和入口时钟计算，跨机需校时。历史版本未上报时保留缺测。
+
+`pipeline_rejected_per_second` 表示总额度拒绝速率，`pipeline_slow_clients_per_second` 表示回复超额导致的断开速率，`acl_backend_rejected_per_second` 统计共享名额申请未获准。`acl_backend_reconnects_per_second` 统计首次连接之后的重连尝试，`acl_backend_evicted_per_second` 统计因空闲超时摘除的共享连接。多次连接尝试可能对应同一个前端请求。`exec_*_per_second` 和 `wait_*_per_second` 对应[会话异常计数](runtime_and_recovery_zh.md)。速率要求同一启动标识的连续样本，采用原 Prometheus 命名规则，不以用户名、键名或客户端标识分组。
+
 ## 内核指标
 
 `server/<addr>` 按 [INFO 字段表](../pkg/topom/engine_metrics.go) 采集 fork、写时复制、脚本与函数内存、I/O 线程、连接优先级、内存碎片及 RDB/AOF 状态。累计值和速率分开，计数器回退或进程变化时不补速率。不可用的负时长忽略，确认后台任务未运行时当前耗时为 0。Prometheus 沿用 `codis_` 前缀。

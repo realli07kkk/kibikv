@@ -912,3 +912,26 @@ func TestAdminHelp(t *testing.T) {
 		t.Fatalf("cfg = %+v, help = %v; want nil, true", cfg, help)
 	}
 }
+func TestAdminRecoveryParsing(t *testing.T) {
+	const d = "--dashboard=127.0.0.1:18080"
+	if c := parseAdminUsage(t, d, "recovery"); c.Command != "recovery" {
+		t.Fatal(c.Command)
+	}
+	opts := []string{d, "--recovery-ack=job-0001", "--record-epoch=11", "--record-version=2", "--confirm"}
+	if c := parseAdminUsage(t, opts...); c.Command != "recovery-ack" || c.RecordEpoch.Value != 11 || c.RecordVersion.Value != 2 || c.RecoveryAck.Value != "job-0001" {
+		t.Fatal(c)
+	}
+	for i := 1; i < len(opts); i++ {
+		bad := append([]string{}, opts[:i]...)
+		bad = append(bad, opts[i+1:]...)
+		if err := parseAdminUsageError(t, bad...); err == nil {
+			t.Error("unexpectedly accepted invalid recovery arguments")
+		}
+	}
+	if err := parseAdminUsageError(t, d, "recovery", "--confirm"); err == nil {
+		t.Error("unexpectedly accepted invalid recovery arguments")
+	}
+	if err := parseAdminUsageError(t, "--proxy=localhost:1", "recovery"); err == nil {
+		t.Error("unexpectedly accepted invalid recovery arguments")
+	}
+}

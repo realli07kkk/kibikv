@@ -88,6 +88,11 @@ func (s *Topom) finishPlanned(ctx stdcontext.Context, gid int, id string, keep b
 	if p.Resolved == "" {
 		p.Resolved = v.primary
 		g.Servers[0], g.Servers[idx] = g.Servers[idx], g.Servers[0]
+		if len(p.Sentinels) > 0 {
+			g.Master = g.Master.Election(v.epoch)
+		} else if v.primary != p.Source {
+			g.Master = g.Master.Promotion()
+		}
 		g.Promoting.State = models.ActionFinished
 		if v.primary != p.Source {
 			for _, x := range g.Servers {
@@ -99,7 +104,7 @@ func (s *Topom) finishPlanned(ctx stdcontext.Context, gid int, id string, keep b
 			return nil, err
 		}
 	}
-	next := &models.Group{Id: gid, Servers: cloneGroup(g).Servers}
+	next := &models.Group{Id: gid, Servers: cloneGroup(g).Servers, Master: g.Master}
 	order := c.maxSyncActionIndex() + 1
 	for _, x := range next.Servers {
 		if v.cascaded[x.Addr] {

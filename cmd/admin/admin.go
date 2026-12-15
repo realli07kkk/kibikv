@@ -346,6 +346,14 @@ func (t *cmdAdmin) handleConfigConvert(cfg *adminConfig) {
 	fmt.Println(string(b))
 }
 
+// 导出文件不含原集群的下发记录。不能在空目标自动接管尚未完成的选举。
+func checkRestoreMaster(g *models.Group) error {
+	if !g.ValidMasterState() || g.Election != nil || g.MasterPending {
+		return fmt.Errorf("group-%04d has invalid or unresolved master evidence", g.Id)
+	}
+	return nil
+}
+
 func (t *cmdAdmin) loadJsonConfigV3(file string) *ConfigV3 {
 	b, err := os.ReadFile(file)
 	if err != nil {
@@ -382,6 +390,9 @@ func (t *cmdAdmin) loadJsonConfigV3(file string) *ConfigV3 {
 		}
 		if g.Promoting.State != models.ActionNothing {
 			log.Panicf("gorup-%04d is promoting", g.Id)
+		}
+		if err := checkRestoreMaster(g); err != nil {
+			log.PanicErrorf(err, "group-%04d cannot be restored", g.Id)
 		}
 		for _, x := range g.Servers {
 			if x == nil || x.Addr == "" {
@@ -440,6 +451,11 @@ func (t *cmdAdmin) handleConfigRestore(cfg *adminConfig) {
 }
 
 func (t *cmdAdmin) restoreConfigV3(store *models.Store, config *ConfigV3) (err error) {
+	for _, g := range config.Group {
+		if err := checkRestoreMaster(g); err != nil {
+			return err
+		}
+	}
 	client := store.Client()
 	if writer, ok := client.(interface {
 		RestoreTopology(string, map[string][]byte) error

@@ -53,6 +53,10 @@ key_file = "tls/client-key.pem"
 
 确认连接的是预期集群。新产品的 `namespace_keys` 应为 0。已有数据时停止初始化并查明归属。为各角色分别准备凭据，Dashboard 使用 `--etcd-config`，Proxy 可以通过 `--dashboard` 上线，FE 可选静态清单以缩小发现权限。
 
+## CPU 与内存配额
+
+受 CPU 配额限制的环境可在 Dashboard、Proxy 和 FE 的启动参数中使用 `--ncpu=auto`。Proxy 另可选择 `proxy_memory_mode = "runtime"`。先核对运行时环境和[连接、积压与内存预算](/docs/operations/proxy-tuning/)，预留系统及其他进程的容量。
+
 ## 开放流量前
 
 1. 按[安全管理](/docs/security/)配置管理登录、业务认证和 TLS，测试成功与拒绝两条路径。

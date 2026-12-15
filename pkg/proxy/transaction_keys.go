@@ -20,7 +20,6 @@ func registerTransactions(table map[string]OpInfo) {
 		table[op] = OpInfo{op, flag | FlagNotAllow}
 		conditionalCommands[op] = func(c *Config) bool { return c.TransactionsEnabled }
 		rawExcludedOps[op] = struct{}{}
-		reactorSlowOps[op] = struct{}{}
 		mirrorDeniedOps = append(mirrorDeniedOps, op)
 	}
 }
@@ -73,14 +72,16 @@ func transactionKeys(c *Config, r *Request) (requestKeys, *redis.Resp) {
 		}
 		return k, nil
 	case "EXEC":
-		k, ok := execConditions(a)
-		if !ok {
+		p := r.commandPlan()
+		k := p.keys
+		if !p.valid {
 			return requestKeys{}, redis.NewErrorf("EXECABORT invalid check condition syntax")
 		}
 		return k, nil
 	case "RENAME", "RENAMENX", "BITOP", "MSETNX", "MSETEX", "RESTORE":
-		k, ok := guardedWriteKeys(op, a)
-		if !ok {
+		p := r.commandPlan()
+		k := p.keys
+		if !p.valid {
 			return invalid()
 		}
 		if op == "RESTORE" {
@@ -89,11 +90,11 @@ func transactionKeys(c *Config, r *Request) (requestKeys, *redis.Resp) {
 		return k, nil
 	}
 	if spec, ok := checkedCommands[op]; ok && spec.layout != keysFromScript && spec.layout != keysPFDebug && spec.layout != keysOrdered {
-		k, e := spec.resolve(op, a)
-		return k.policyKeys(), e
+		p := r.commandPlan()
+		return p.keys, p.err
 	}
 	if isStreamCommand(op) {
-		route, e := resolveStreamRoute(a, op)
+		route, e := r.streamRoute()
 		return requestKeys{stream: route.keys, n: len(route.keys)}, e
 	}
 	// 只使用已经过内核 key_specs 合同测试的单键路由。禁止未知、脚本、管理、

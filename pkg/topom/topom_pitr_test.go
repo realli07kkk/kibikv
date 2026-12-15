@@ -1149,11 +1149,13 @@ func TestPitrRechecksGroupBeforeMaintenance(t *testing.T) {
 		t.Fatal("changed topology accepted")
 	}
 	assert.Must(t, s.topo.Load().group[1].PitrJobID == "")
+	assert.Must(t, !job.Snapshot().maintenanceAttempted)
 	assert.MustNoError(t, m.stepValidate(ctx, job, deps))
 	assert.MustNoError(t, deps.checkMaintenance(ctx, job, true))
 	assert.MustNoError(t, deps.verifyGroup(job))
 	assert.Must(t, s.topo.Load().group[1].PitrJobID == job.ID)
 	assert.MustNoError(t, s.endPitrMaintenance(job.ID, false))
+	assert.Must(t, job.Snapshot().maintenanceAttempted)
 }
 
 func TestPitrReadErrors(t *testing.T) {
@@ -1161,4 +1163,56 @@ func TestPitrReadErrors(t *testing.T) {
 	if _, _, err := readPitrTimestamps(stdcontext.Background(), bufio.NewReader(r)); err == nil || !strings.Contains(err.Error(), io.ErrClosedPipe.Error()) {
 		t.Fatalf("lost I/O error: %v", err)
 	}
+}
+
+// 以子进程实际进入截断为同步点，覆盖在命令执行中而非步骤之间取消的窗口。
+// 未知的 AOF 修改不能被描述为干净取消，也不能自动启动或清理快照。
+func TestPitrCancelDuringTruncatePreservesEvidence(t *testing.T) {
+	m := newTestPitrManager(t, true)
+	aofDir, _, segment := setupAofDir(t, 1000)
+	bin := filepath.Join(t.TempDir(), "check-aof")
+	assert.MustNoError(t, os.WriteFile(bin, []byte("#!/bin/sh\n: > \"$0.started\"\nexec sleep 30\n"), 0755))
+	m.redisCheckBin = bin
+	config := map[string]string{"appendonly": "yes", "aof-timestamp-enabled": "yes", "dir": filepath.Dir(aofDir), "appendfilename": "appendonly.aof", "appenddirname": "appendonlydir"}
+	deps := fakePitrDeps{
+		groupOfServer: func(string) (int, bool, error) { return 3, true, nil },
+		configGet: func(_, pattern string) (map[string]string, error) {
+			return map[string]string{pattern: config[pattern]}, nil
+		},
+		shutdown: func(string) error { return nil },
+	}
+	j, err := m.Create("prod", "127.0.0.1:6379", 1000, deps)
+	assert.MustNoError(t, err)
+	defer m.Cancel(j.ID)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(bin + ".started"); err == nil {
+			break
+		}
+		now, err := m.Get(j.ID)
+		assert.MustNoError(t, err)
+		if pitrStateIsTerminal(now.State) || time.Now().After(deadline) {
+			t.Fatalf("did not start truncate: %+v", now)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	assert.MustNoError(t, m.Cancel(j.ID))
+	if state := waitForTerminal(t, m, j.ID, 5*time.Second); state != PitrStateFailed {
+		t.Fatalf("unexpected state %s", state)
+	}
+	got, err := m.Get(j.ID)
+	assert.MustNoError(t, err)
+	last := got.Steps[len(got.Steps)-1]
+	if last.Name != "truncate" || last.Status != pitrStepStatusFailed || got.RestartKicked || got.SnapshotDir == "" || !strings.Contains(got.Error, "AOF state uncertain") || !strings.Contains(got.Error, got.SnapshotDir) {
+		t.Fatalf("lost truncation evidence: %+v", got)
+	}
+	for _, name := range []string{segment, filepath.Base(got.AofManifest)} {
+		if _, err := os.Stat(filepath.Join(got.SnapshotDir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := m.Create("prod", got.ServerAddr, 1000, deps); err == nil || !strings.Contains(err.Error(), "locked") {
+		t.Fatalf("must block subsequent job until Remove, got %v", err)
+	}
+	assert.MustNoError(t, m.Remove(j.ID))
 }

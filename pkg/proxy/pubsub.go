@@ -24,11 +24,9 @@ func registerPubSub(table map[string]OpInfo) {
 		table[name] = OpInfo{name, flag | FlagNotAllow}
 		conditionalCommands[name] = func(c *Config) bool { return c.PubSubEnabled }
 		rawExcludedOps[name] = struct{}{}
-		reactorSlowOps[name] = struct{}{}
 		mirrorDeniedOps = append(mirrorDeniedOps, name)
 	}
 	rawExcludedOps["PUBSUB"] = struct{}{}
-	reactorSlowOps["PUBSUB"] = struct{}{}
 }
 
 func subscriptionControl(op string) bool {

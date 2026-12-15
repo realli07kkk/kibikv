@@ -395,6 +395,13 @@ type SentinelMaster struct {
 }
 
 func (s *Sentinel) Masters(sentinels []string, timeout time.Duration) (map[int]string, error) {
+	masters, _, err := s.MastersWithEpoch(sentinels, timeout)
+	return masters, err
+}
+
+// MastersWithEpoch 从同一轮已通过多数响应与冲突检查的结果中返回地址和代际。
+// 不能在返回地址后再查询下一轮可能已经覆盖的 observed。
+func (s *Sentinel) MastersWithEpoch(sentinels []string, timeout time.Duration) (map[int]string, map[int]int64, error) {
 	cntx, cancel := context.WithTimeout(s.Context, timeout)
 	defer cancel()
 
@@ -439,15 +446,20 @@ collect:
 		}
 	}
 	if err := cntx.Err(); err != nil && err != context.DeadlineExceeded {
-		return nil, errors.Trace(err)
+		return nil, nil, errors.Trace(err)
 	}
 	if voted != len(sentinels) {
 		s.printf("sentinel masters voted = (%d/%d) masters = %d (%v)", voted, len(sentinels), len(current), cntx.Err())
 	}
 	if voted < majority {
-		return nil, errors.Errorf("lost majority (%d/%d)", voted, len(sentinels))
+		return nil, nil, errors.Errorf("lost majority (%d/%d)", voted, len(sentinels))
 	}
-	return s.acceptMasters(current), nil
+	accepted := s.acceptMasters(current)
+	epochs := make(map[int]int64, len(accepted))
+	for gid := range accepted {
+		epochs[gid] = current[gid].epoch
+	}
+	return accepted, epochs, nil
 }
 
 // 仅达到多数响应的轮次可推进代际。缺少新主报告时不重发历史地址，

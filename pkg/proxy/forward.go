@@ -31,23 +31,7 @@ type forwardMethod interface {
 	// queued=true exactly when r was handed to a BackendConn with PushBack;
 	// in that case the caller keeps r.SlotStripe armed so setResponse
 	// releases the routing snapshot, otherwise the caller releases it.
-	forward(s *Slot, st *slotState, r *Request, hkey []byte, order msetOrder) (queued bool, err error)
-}
-
-// 同一条 MSET 中重复的键必须按参数顺序执行。即使并行连接在派发期间
-// 恢复，也继续使用本次槽快照首次选中的连接。换槽会先排空旧请求，
-// 新快照重新选址。这里只记录选择，不额外持有槽的在途计数。
-type msetOrder map[*slotState]*BackendConn
-
-func (order msetOrder) bind(st *slotState, bc *BackendConn) *BackendConn {
-	if order == nil {
-		return bc
-	}
-	if prev := order[st]; prev != nil {
-		return prev
-	}
-	order[st] = bc
-	return bc
+	forward(s *Slot, st *slotState, r *Request, hkey []byte) (queued bool, err error)
 }
 
 var (
@@ -63,7 +47,7 @@ func (d *forwardSync) GetId() int {
 	return models.ForwardSync
 }
 
-func (d *forwardSync) forward(s *Slot, st *slotState, r *Request, hkey []byte, order msetOrder) (bool, error) {
+func (d *forwardSync) forward(s *Slot, st *slotState, r *Request, hkey []byte) (bool, error) {
 	if r.latency != nil {
 		r.latency.slot = s.id
 	}
@@ -71,7 +55,7 @@ func (d *forwardSync) forward(s *Slot, st *slotState, r *Request, hkey []byte, o
 	if err != nil {
 		return false, err
 	}
-	order.bind(st, bc).PushBack(r)
+	bc.PushBack(r)
 	return true, nil
 }
 
@@ -103,7 +87,7 @@ func (d *forwardSemiAsync) GetId() int {
 	return models.ForwardSemiAsync
 }
 
-func (d *forwardSemiAsync) forward(s *Slot, st *slotState, r *Request, hkey []byte, order msetOrder) (bool, error) {
+func (d *forwardSemiAsync) forward(s *Slot, st *slotState, r *Request, hkey []byte) (bool, error) {
 	if r.latency != nil {
 		r.latency.slot = s.id
 	}
@@ -117,7 +101,7 @@ func (d *forwardSemiAsync) forward(s *Slot, st *slotState, r *Request, hkey []by
 			return false, err
 		case !retry:
 			if bc != nil {
-				order.bind(st, bc).PushBack(r)
+				bc.PushBack(r)
 				return true, nil
 			}
 			return false, nil
@@ -169,6 +153,10 @@ func (d *forwardSemiAsync) process(s *Slot, st *slotState, r *Request, hkey []by
 		case !moved:
 			switch {
 			case resp != nil:
+				// 源端已经完成命令，目标不会再触发 BackendConn.setResponse。
+				if !r.accountResponse(resp) {
+					return nil, false, errPipelineBytes
+				}
 				r.Resp = resp
 				return nil, false, nil
 			}
@@ -281,6 +269,9 @@ func (d *forwardHelper) forward2(s *Slot, st *slotState, r *Request) (*BackendCo
 			r.readRule.rejected.Add(1)
 			return nil, errNoReplica
 		}
+		if r.borrows != nil && r.borrows.denied.Load() {
+			return nil, errACLPoolFull
+		}
 		return nil, ErrSlotIsNotReady
 	}
 	x.commit(r)
@@ -288,15 +279,20 @@ func (d *forwardHelper) forward2(s *Slot, st *slotState, r *Request) (*BackendCo
 }
 
 // pickBackend 保留未命中读策略时的连接选择，也用于强制回主。
-func (d *forwardHelper) pickBackend(s *Slot, st *slotState, database int32, seed uint, identity *SessionACLIdentity, masterOnly bool) *BackendConn {
+func (d *forwardHelper) pickBackend(s *Slot, st *slotState, r *Request, seed uint, masterOnly bool) *BackendConn {
+	database, identity := r.Database, r.ACLIdentity
 	// Sentinel 只确认主库。切换前的副本列表等 Dashboard 重新下发后才能使用。
 	if st.migrateBC == nil && !st.switched && !masterOnly && len(st.replicaGroups) != 0 {
 		for _, group := range st.replicaGroups {
 			var i = seed
 			for range group {
 				i = (i + 1) % uint(len(group))
+				// 主库也可能列在 ReplicaGroup 中。该地址仍须沿用写入队列。
+				if group[i].Addr() == st.backendBC.Addr() {
+					return s.primaryBackend(st, r)
+				}
 				if identity != nil && s.router != nil {
-					if bc := s.router.userBackendConn(group[i].Addr(), database, seed, true, identity, false); bc != nil {
+					if bc := s.router.selectUserBackend(group[i].Addr(), database, seed, true, identity, false, r.resp3, r.borrows); bc != nil {
 						return bc
 					}
 					continue
@@ -307,10 +303,15 @@ func (d *forwardHelper) pickBackend(s *Slot, st *slotState, database int32, seed
 			}
 		}
 	}
-	if identity != nil && s.router != nil {
-		return s.router.userBackendConn(st.backendBC.Addr(), database, seed, false, identity, true)
+	return s.primaryBackend(st, r)
+}
+
+// SessionID 对普通请求和拆分出的子请求一致。副本权重和分布仍使用每条请求独立的 Seed16。
+func (s *Slot) primaryBackend(st *slotState, r *Request) *BackendConn {
+	if r.ACLIdentity != nil && s.router != nil {
+		return s.router.selectUserBackend(st.backendBC.Addr(), r.Database, uint(r.SessionID), false, r.ACLIdentity, true, r.resp3, r.borrows)
 	}
-	return st.backendBC.BackendConn(database, seed, true)
+	return st.backendBC.primaryConn(r.Database, uint(r.SessionID))
 }
 
 // multikeyAggregateEnabled reports whether P4 aggregation is switched on. It is
@@ -356,16 +357,13 @@ func (s *Slot) tryAcquireRoutingSnapshot(r *Request) (*slotState, *slotStripe, b
 // is migrating (those keys have to go through slotsmgrt / slotsmgrtExecWrapper
 // one by one), or a backend that cannot be reached.
 //
-// seed is the rotation seed used for the resolution. Every unit of one plan is
-// resolved with the same seed, so keys of one backend collapse onto one
-// *BackendConn even when BackendPrimaryParallel > 1, and a merged group is
-// pushed on exactly the connection returned here (see multiKeyPlan.dispatch).
+// 副本选择共享计划的轮转种子，主库按会话固定连接。
 //
 // The account is what keeps the P2 fence honest for an aggregated key: it is
 // incremented before the snapshot is read and released by setResponse exactly
 // once, so a concurrent blockAndWait sees the merged command in flight and
 // cannot release the backend connections it is using.
-func (s *Router) aggregateTarget(r *Request, seed uint, hkey []byte, order msetOrder) (*BackendConn, *slotStripe, readDecision, bool) {
+func (s *Router) aggregateTarget(r *Request, seed uint, hkey []byte) (*BackendConn, *slotStripe, readDecision, bool) {
 	if len(hkey) == 0 {
 		return nil, nil, readDecision{}, false
 	}
@@ -384,7 +382,7 @@ func (s *Router) aggregateTarget(r *Request, seed uint, hkey []byte, order msetO
 		stripe.inflight.Add(-1)
 		return nil, nil, readDecision{}, false
 	}
-	return order.bind(st, bc), stripe, decision, true
+	return bc, stripe, decision, true
 }
 
 // multiKeyGroup is one backend target of a multi-key command together with the
@@ -400,16 +398,10 @@ type multiKeyGroup struct {
 // (one key, or one key/value pair for MSET) lands either in exactly one group
 // or in failed, which means "dispatch it through the ordinary per-key path".
 //
-// seed is the rotation seed shared by every unit, so grouping and dispatch
-// resolve connections identically (see aggregateTarget). With several parallel
-// connections per backend the merged group therefore uses one of them, chosen
-// by this seed: a merged command is a single command on a single connection,
-// and every parallel connection of a shard reaches the same backend and
-// database, so the client-visible result does not depend on the choice.
+// 同一会话和同一主库复用相同连接，分片回退也遵守同一顺序。
 type multiKeyPlan struct {
 	d      *Router
 	seed   uint
-	order  msetOrder
 	groups []*multiKeyGroup
 	byBC   map[*BackendConn]*multiKeyGroup
 	failed []int
@@ -423,10 +415,7 @@ func newMultiKeyPlan(d *Router, seed uint) *multiKeyPlan {
 // the routing identity of the whole command (database, ACL identity, master
 // only); it is not the request that is dispatched for the unit.
 func (p *multiKeyPlan) add(i int, parent *Request, hkey []byte) {
-	if p.order == nil && parent.OpStr == "MSET" && p.d.pool.primary.parallel > 1 {
-		p.order = make(msetOrder)
-	}
-	bc, fence, decision, ok := p.d.aggregateTarget(parent, p.seed, hkey, p.order)
+	bc, fence, decision, ok := p.d.aggregateTarget(parent, p.seed, hkey)
 	if !ok {
 		p.failed = append(p.failed, i)
 		return

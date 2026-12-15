@@ -204,14 +204,25 @@ func (r *Request) requiresReplica() bool {
 
 func (d *forwardHelper) resolve(s *Slot, st *slotState, r *Request, seed uint) (*BackendConn, readDecision) {
 	rule := r.readRule
+	if r.ACLIdentity != nil && !r.IsMasterOnly() && len(st.replicaGroups) > 0 && st.migrateBC == nil && !st.switched &&
+		!r.requiresReplica() && s.router != nil {
+		c := s.router.config
+		if c.ACLBackendMaxConnections > 0 || c.ACLBackendMaxPerUser > 0 {
+			// 首次读会尝试异步预热副本。先为可回退的读保留主库队列，避免副本耗尽最后一个名额。
+			primary := s.primaryBackend(st, r)
+			if primary != nil && (c.ACLBackendMaxConnections == 1 || c.ACLBackendMaxPerUser == 1) {
+				return primary, readDecision{rule: rule, fallback: rule != nil && rule.Route != "primary_only"}
+			}
+		}
+	}
 	if r.tracking != nil {
 		if r.requiresReplica() {
 			return nil, readDecision{rule: rule}
 		}
-		return d.pickBackend(s, st, r.Database, seed, r.ACLIdentity, true), readDecision{rule: rule}
+		return s.primaryBackend(st, r), readDecision{rule: rule}
 	}
 	if rule == nil {
-		return d.pickBackend(s, st, r.Database, seed, r.ACLIdentity, r.IsMasterOnly()), readDecision{}
+		return d.pickBackend(s, st, r, seed, r.IsMasterOnly()), readDecision{}
 	}
 	decision := readDecision{rule: rule}
 	primary := rule.Route == "primary_only" || r.stickPrimary
@@ -229,7 +240,7 @@ func (d *forwardHelper) resolve(s *Slot, st *slotState, r *Request, seed uint) (
 		}
 		decision.fallback = true
 	}
-	return d.pickBackend(s, st, r.Database, seed, r.ACLIdentity, true), decision
+	return s.primaryBackend(st, r), decision
 }
 
 // 副本候选必须同时存在于槽快照和当前进程的有效采样中。ReplicaGroup 可能包含主节点。
@@ -264,7 +275,7 @@ func (rule *readRule) chooseReplica(s *Slot, st *slotState, r *Request, seed uin
 				}
 				var bc *BackendConn
 				if r.ACLIdentity != nil {
-					bc = s.router.userBackendConn(addr, r.Database, seed, true, r.ACLIdentity, false)
+					bc = s.router.selectUserBackend(addr, r.Database, seed, true, r.ACLIdentity, false, r.resp3, r.borrows)
 				} else {
 					bc = shared.BackendConn(r.Database, seed, false)
 				}

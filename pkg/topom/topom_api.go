@@ -65,6 +65,8 @@ func newApiServer(t *Topom) http.Handler {
 	r.Get("/api/topom/monitor/metrics/{xauth}", api.MonitorMetrics)
 	r.Get("/api/topom/topology/{xauth}", api.Topology)
 	r.Get("/api/topom/health/{xauth}", api.Health)
+	r.Get("/api/topom/recovery/{xauth}", api.Recovery)
+	r.Put("/api/topom/recovery/ack/{xauth}", api.AckRecovery)
 	r.Get("/api/topom/slots/{xauth}", api.Slots)
 	r.Put("/api/topom/reload/{xauth}", api.Reload)
 	r.Put("/api/topom/shutdown/{xauth}", api.Shutdown)
@@ -524,7 +526,7 @@ func (s *apiServer) Health(w http.ResponseWriter, req *http.Request) {
 		s.writeError(w, err)
 		return
 	}
-	h, err := s.topom.Health(gids, req.URL.Query().Get("probe") == "1")
+	h, err := s.topom.health(req.Context(), gids, req.URL.Query().Get("probe") == "1")
 	if err != nil {
 		s.writeError(w, err)
 		return

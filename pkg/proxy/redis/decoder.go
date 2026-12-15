@@ -61,6 +61,9 @@ func Btoi64(b []byte) (int64, error) {
 	}
 }
 
+// BufferedInput 在完整帧边界区分当前命令和预读的下一条命令。
+func (d *Decoder) BufferedInput() int { return d.br.Buffered() }
+
 type Decoder struct {
 	br *bufio2.Reader
 
@@ -270,8 +273,9 @@ func (d *Decoder) decodeMultiBulk() ([]*Resp, error) {
 	case n > MaxArrayLen:
 		return nil, errors.Trace(ErrBadArrayLenTooLong)
 	}
-	multi := make([]*Resp, n)
-	for i := range multi {
+	// 先收到参数再按需扩容，避免只读到数组头就分配整张参数表。
+	multi := make([]*Resp, 0, min(n, 1024))
+	for range n {
 		r, err := d.decodeResp()
 		if err != nil {
 			return nil, err
@@ -279,7 +283,7 @@ func (d *Decoder) decodeMultiBulk() ([]*Resp, error) {
 		if r.Type != TypeBulkBytes {
 			return nil, errors.Trace(ErrBadMultiBulkContent)
 		}
-		multi[i] = r
+		multi = append(multi, r)
 	}
 	return multi, nil
 }

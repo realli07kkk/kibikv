@@ -13,6 +13,8 @@ keywords: [ACL, 访问控制, AUTH, 用户权限, DB 绑定, 改密]
 - 核对各 Proxy 的 `backend_number_databases` 和各 Server 的 DB 数量。核对迁槽连接的 `codis-migration-auth-user` 和 `codis-migration-auth-pass`。先演练重启后如何恢复服务账号。
 - 盘点使用单参数 `AUTH` 的旧客户端和 `default` 用户。预先准备原来的授权清单、可用凭据和回退入口。控制台不能读回原密码。
 
+业务用户共享连接按实际使用的 DB、主副池、协议和并行序号创建。灰度前按[共享 ACL 配额](../proxy-tuning/#共享-acl-连接)估算每个用户和节点的峰值。改密期间新旧凭据共用用户名额度。
+
 ## 复用角色和限制频道
 
 1. 使用管理员权限打开「安全与限流 → 访问控制」。在「Valkey 角色」点「新增角色」。例如 `reader` 的规则可填 `+get ~orders:* +subscribe &orders:*`。不要把密码、启用状态或其他角色写进角色规则。

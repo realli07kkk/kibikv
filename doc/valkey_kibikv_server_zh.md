@@ -180,9 +180,9 @@ SLOTSMGRT-ASYNC-STATUS                                                   -> 18 �
 - **握手状态机 INIT → AUTH(/AUTH2) → SELECT → READY**（`slots_async.c:50-55`）：每一步只排队一条消息并等回复，READY 之后才允许批次字节，任何一步失败都在第一次 restore 之前中止。
 - `slotsmgrtAsyncReadHandler()` 仅接受三元素 `SLOTSRESTORE-ASYNC-ACK` 数组、`+OK` 和错误行。跨多次读取保留未完成的帧，按读事件开始时的在途数量核对 ACK。最后一个 ACK 同一缓冲区中还有多余字节时中止批次。补发引发的惰性过期与本次事件的删除一起传播。
 - 在线迁移对存在的键只发送 `object`，目标校验后覆盖旧值。离线 `-DUMP` 仍输出 `delete` + `object`。同一批次对每个 tag CRC32 只展开一次，跨事件遍历用安全迭代器。
-- **确认与重试**。全部 ACK 到齐后源端才删除本批键并传播 `DEL`，随后更新等待者的复制偏移量，供 `WAIT` 使用。断连、超时、错误回复、取消或源端暂停复制时，源端保留数据并记录已发送但未完成交接的键。握手失败不产生恢复记录。
-- **待确认的键仍由源端回答**。删除或过期后，wrapper 的 `GET` 返回 `[2, nil]`。向原 `host:port` 重试异步迁移时，按源端现状补发 `object` 或 `delete`，收到全部 ACK 后才清除记录。目标地址变化或对同一 slot 切换为同步迁移会报错。即使该 DB 已为空，`INFO keyspace` 也会保留 `keys=0` 的行，供 Dashboard 继续调度。
-- **恢复与升级**。RDB 用 `codis-pending` AUX 字段保存待确认键。复制和 AOF 用仅供内部重放的 `SLOTSRESTORE-ASYNC pending` 更新记录。主从都升级后再开启迁移。回退旧版本前先完成重试并重写 AOF。源端在识别失败、持久化恢复记录前宕机，仍需核对两端数据。
+- **确认与重试**。全部 ACK 到齐后源端才删除本批键并传播 `DEL`，随后更新等待者的复制偏移量，供 `WAIT` 使用。握手完成后、每个在线对象进入发送缓冲前登记原目标和键。断连、超时、错误回复、取消或源端暂停复制不撤销待确认记录。握手失败、尚未发送的键及离线导出不产生新记录。成功后与源端删除在同一执行单元撤销记录。
+- **待确认的键仍由源端回答**。恢复记录逐键保存，额外按完整标签 CRC32 计数。逐键重试时，只有最后一个同标签待确认键完成后才解除这条标签保护。删除或过期后，wrapper 的 `GET` 返回 `[2, nil]`。向原 `host:port` 重试异步迁移时，按源端现状补发 `object` 或 `delete`，收到全部 ACK 后才清除记录。目标地址变化或对同一 slot 切换为同步迁移会报错。即使该 DB 已为空，`INFO keyspace` 也会保留 `keys=0` 的行，供 Dashboard 继续调度。
+- **恢复与升级**。RDB 用 `codis-pending` AUX 字段保存待确认键。复制和 AOF 用仅供内部重放的 `SLOTSRESTORE-ASYNC pending` 更新记录。主从都升级后再开启迁移。回退旧版本前先完成重试并重写 AOF。发送前登记会增加源端 AOF 和复制字节，`appendfsync always` 也可能增加同步等待。已落盘、已进入快照或已复制到被提升副本的记录可在未收到断连通知时恢复。快照过旧、异步刷盘丢失、候选复制滞后或目标自身丢失数据时仍需人工核对，不能据此保证零丢失。
 - **写围栏**。路由键或内层命令声明的任一键命中本批键或同 tag CRC32 时，写命令及可能写入的 Lua 脚本返回 status `1`，只读命令及无关写入可以继续。`SWAPDB` 拒绝交换有在途批次或待确认记录的库。清库、切换主库、全量同步替换数据集时会断开旧连接，迟到的 ACK 无法删除新库数据。
 - 四条在线 `SLOTSMGRT*-ASYNC` 和 `SLOTSMGRT-ASYNC-FENCE` 不能在 `MULTI` 中排队，也不能在禁止阻塞的执行环境中启动。
 - **回包类型**：发起者（`CLIENT_SLOTSMGRT_ASYNC_INITIATOR`）收 `[migrated]` 或 `[migrated, remaining]`，`SLOTSMGRT-ASYNC-FENCE` 等待者收 `+OK`，已断开的等待者在 `freeClient()` 时先解链、不再回包（`notifySlotsmgrtAsyncClient()`）。
@@ -295,6 +295,7 @@ Dashboard 侧配置键（`rdb_analysis_remote_fetch_enabled` / `_auth` / `_timeo
   # 仅跑单机引擎项（A0–A6，即使传入清单也不接入集群，跳过 A7/A8）
   python3 scripts/validation/valkey/run_valkey_engine.py --standalone-only
   ```
+- A3 重试还覆盖目标写入后源端在 ACK 前退出，分别用 AOF、在途 RDB 和已追平副本恢复，检查同标签缺失键、跨 DB、目标变更、原目标补删与复用连接的成功批次。
 - A7 需要至少一个 Proxy 和两个 Group。槽迁入目标组后，即使读值断言失败也会尝试迁回原组并同步拓扑。
 - 当前 11 项用例包括 `valkey-a0-config-and-guards`、`valkey-a1-slot-hash-and-tagindex`、`valkey-a1-replication-swapdb`、`valkey-a2-sync-migration-wrapper`、`valkey-a3-async-migration-fence`、`valkey-a3-async-retry`、`valkey-a4-slotsrestore-types-ttl`、`valkey-a5-mixed-rdb-export-parse`、`valkey-a6-iothreads-coexistence`、`valkey-a7-proxy-valkey-commands`、`valkey-a8-node-admission`。
 

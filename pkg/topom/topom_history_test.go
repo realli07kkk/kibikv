@@ -251,3 +251,41 @@ func TestHistoryUnknownProcessHasNoDelta(t *testing.T) {
 		t.Fatal("不能只依靠规则版本确定代理未重启")
 	}
 }
+
+func TestHistoryProxySessionMetrics(t *testing.T) {
+	h := new(historyCollector)
+	v := &proxy.MonitorSnapshot{Stats: &proxy.Stats{Online: true}, Boot: "one"}
+	now := time.Unix(200, 0)
+	const id = "proxy/example"
+	sample := func() map[string]float64 {
+		f := h.frame(now)
+		f.proxyBase(id, v, false)
+		h.previous = f.counters
+		now = now.Add(5 * time.Second)
+		return f.Values[id]
+	}
+	if _, ok := sample()["pipeline_pending_bytes"]; ok {
+		t.Fatal("旧版本没有报告字节数")
+	}
+	v.Stats.SessionFailures = &proxy.SessionFailures{ExecInvalidated: 15, WaitLost: 1}
+	v.Stats.Pipeline.Live = 700
+	v.Stats.ACLPool.Active = 7
+	v.Stats.Sentinels.Routes = map[int]proxy.MasterRoute{1: {Since: 180}, 2: {}}
+	a := sample()
+	if _, ok := a["wait_lost_per_second"]; ok || a["master_pending_groups"] != 1 || a["master_oldest_pending_seconds"] != 25 || a["pipeline_pending_bytes"] != 700 || a["acl_backend_connections"] != 7 {
+		t.Fatal(a)
+	}
+	v.Stats.SessionFailures.ExecInvalidated += 5
+	v.Stats.SessionFailures.WaitLost += 10
+	v.Stats.Pipeline.Disconnected = 15
+	v.Stats.ACLPool.Reconnects = 20
+	v.Stats.ACLPool.Evicted = 25
+	b := sample()
+	if b["wait_lost_per_second"] != 2 || b["exec_invalidated_per_second"] != 1 || b["pipeline_slow_clients_per_second"] != 3 || b["acl_backend_reconnects_per_second"] != 4 || b["acl_backend_evicted_per_second"] != 5 {
+		t.Fatal(b)
+	}
+	v.Boot = "two"
+	if _, ok := sample()["wait_lost_per_second"]; ok {
+		t.Fatal("进程变化后不得计算增量")
+	}
+}

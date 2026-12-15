@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/realli07kkk/kibikv/pkg/ops"
 	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
 )
 
@@ -94,8 +95,19 @@ func (s *Topom) rolloutHook(ctx stdcontext.Context, m rolloutManifest, phase, to
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "LANG=C"}
 	cmd.Dir = filepath.Dir(m.Hook)
 	cmd.WaitDelay = time.Second
-	if cmd.Run() != nil || ctx.Err() != nil || !s.IsOnline() {
+	if err := s.confirmOwnershipContext(ctx); err != nil {
+		return err
+	}
+	if phase != "prepare" {
+		if err := s.recordTaskStep(ctx, ops.Rollout, token, phase, rolloutHash(boot, m.SHA256), false); err != nil {
+			return err
+		}
+	}
+	if cmd.Run() != nil || ctx.Err() != nil || !s.IsOnline() || s.confirmOwnershipContext(ctx) != nil {
 		return fmt.Errorf("deployment not confirmed")
+	}
+	if phase != "prepare" {
+		return s.recordTaskStep(ctx, ops.Rollout, token, phase, rolloutHash(boot, m.SHA256), true)
 	}
 	return nil
 }

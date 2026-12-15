@@ -738,7 +738,16 @@ func (m *DataMigrationManager) Create(req *DataMigrationCreateRequest) (*DataMig
 	cmd.Dir = jobDir
 	cmd.Stdout = console
 	cmd.Stderr = console
+	if m.topom != nil {
+		if err := m.topom.confirmOwnership(); err != nil {
+			return abort(err, console)
+		}
+		if err := m.recordWorker(job, ""); err != nil {
+			return abort(err, console)
+		}
+	}
 	if err := cmd.Start(); err != nil {
+		m.saveWorker(job, "not_started")
 		return abort(errors.Errorf("start %s failed: %v", m.shakeBin, err), console)
 	}
 	job.PID = cmd.Process.Pid
@@ -979,6 +988,10 @@ func (m *DataMigrationManager) supervise(t *dataMigrationTask) {
 	go func() { waitCh <- t.cmd.Wait() }()
 	ticker := time.NewTicker(m.pollInterval)
 	defer ticker.Stop()
+	m.saveWorker(t.snapshot(), "")
+	checked := time.Now()
+	written := checked
+	lost := false
 	startDeadline := time.Now().Add(m.startTimeout)
 	var diskLow bool
 	for {
@@ -987,6 +1000,20 @@ func (m *DataMigrationManager) supervise(t *dataMigrationTask) {
 			m.finalize(t, err)
 			return
 		case <-ticker.C:
+			if m.topom != nil && !lost && time.Since(checked) >= 3*time.Second {
+				checked = time.Now()
+				if err := m.topom.confirmOwnership(); err != nil {
+					// 旧租用者停止本机 worker。新持锁者不接管 PID，也不重放已写入的数据。
+					lost = true
+					t.mu.Lock()
+					t.topologyError = "Dashboard ownership unconfirmed"
+					t.mu.Unlock()
+					go m.stopTask(t, m.stopGrace)
+				} else if time.Since(written) >= 15*time.Second {
+					m.saveWorker(t.snapshot(), "")
+					written = time.Now()
+				}
+			}
 			m.pollStatus(t)
 			if free, err := freeDisk(m.workspace); err == nil {
 				if free < 1<<30 && !diskLow {
@@ -1309,6 +1336,8 @@ func cleanupMigrationSpool(dir string) {
 }
 
 func (m *DataMigrationManager) finalize(t *dataMigrationTask, waitErr error) {
+	var reason string
+	defer func() { m.saveWorker(t.snapshot(), reason) }()
 	cleanupMigrationSpool(t.job.Dir)
 	complete := m.applyFinalStatus(t)
 	changed := m.topologyChanged(t)
@@ -1370,6 +1399,23 @@ func (m *DataMigrationManager) finalize(t *dataMigrationTask, waitErr error) {
 		_ = t.console.Close()
 	}
 	id, state := job.ID, job.State
+	switch {
+	case t.shutdown:
+		reason = "shutdown"
+	case t.topologyError == "Dashboard ownership unconfirmed":
+		reason = "owner_unconfirmed"
+		job.Error = t.topologyError
+	case changed || t.topologyError != "":
+		reason = "topology_changed"
+	case t.stopRequested:
+		reason = "stop_requested"
+	case !complete:
+		reason = "progress_unconfirmed"
+	case exitCode != 0:
+		reason = "worker_failed"
+	default:
+		reason = "exited"
+	}
 	m.persistRegistryLocked(t)
 	t.mu.Unlock()
 	log.Warnf("data migration job %s finished: state=%s exit=%d", id, state, exitCode)

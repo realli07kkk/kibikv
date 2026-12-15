@@ -17,7 +17,7 @@ description: 将 Redis 单机、Redis Cluster 或另一个 KibiKV 集群的数�
 - 确认 FE、Dashboard 和 worker 版本匹配，Dashboard 主机可执行 `kibikv-shake`，能直连所有节点并有足够的工作区空间。
 - 优先使用空目标并保留可恢复的备份。冻结拓扑，暂停迁槽、提升和 Dashboard 重启。手工拓扑和外部集群需要人工监控。
 - 保护任务目录。其中的 `spec.json` 含明文凭据，报告可能含键名。需要复核时先保留任务，删除终态任务会尝试清理目录。
-- 任务结束后，Dashboard 会先尝试保存历史，再显示终态。重启前检查工作区是否可写以及日志中有无 `data migration store` 写入警告。重启只恢复已保存的历史，运行中的任务需要重新创建。
+- 任务结束后，Dashboard 会先尝试保存历史，再显示终态。重启前检查工作区是否可写以及日志中有无 `data migration store` 写入警告。重启恢复已保存的历史。先用[接管核对](/docs/operations/recovery/)查看最后记录的进度与停止原因，核实旧进程已结束，再对账并决定是否重建任务。记录可能滞后，不能把写入计数当作可续传的位置。
 
 > [!WARNING]
 > 全量默认按 `rewrite` 覆盖同名键。不要在共享目标上启用 `empty_db_before_sync`，它会对所有目标分片执行 `FLUSHALL`，连过滤范围以外的数据也会删除。

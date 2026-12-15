@@ -71,7 +71,10 @@ func (s *Topom) rolloutDrain(ctx stdcontext.Context, plan *rolloutPlan, old roll
 		if e != nil || rolloutShape(snap) != plan.shape {
 			return false
 		}
-		n := s.rolloutProbe(snap, old.Token, d)
+		if s.confirmOwnershipContext(ctx) != nil {
+			return false
+		}
+		n := s.rolloutProbe(ctx, snap, old.Token, d)
 		if !sameProcess(n, old) || n.Status != "draining" {
 			return false
 		}
@@ -95,11 +98,11 @@ func (s *Topom) rolloutNew(ctx stdcontext.Context, plan *rolloutPlan, old rollou
 	defer cancel()
 	for ctx.Err() == nil {
 		snap, e := s.readTopoSnapshot()
-		if e != nil || rolloutShape(snap) != plan.shape {
+		if e != nil || rolloutShapeDuringInit(snap, old.Token) != plan.shape {
 			break
 		}
-		n := s.rolloutProbe(snap, old.Token, nil)
-		if n.Status == "ready" && n.boot != old.boot && n.start != old.start {
+		n := s.rolloutProbe(ctx, snap, old.Token, nil)
+		if !snap.proxy[old.Token].ReinitRequired && n.Status == "ready" && n.boot != old.boot && n.start != old.start {
 			return n, n.Artifact == plan.Digest && n.registered == old.registered && n.primaryOnly == old.primaryOnly && ctx.Err() == nil
 		}
 		select {
@@ -137,7 +140,7 @@ func (s *Topom) runRollout(ctx stdcontext.Context, x ops.Spec, report ops.Report
 		}
 		d := &proxy.Drain{Boot: old.boot, Lease: rand.Text()}
 		step(1, "已摘流，等待会话和在途请求归零")
-		if !s.rolloutDrain(ctx, plan, old, d) || !s.rolloutQuorum(ctx, plan, old, afterDrain, done) {
+		if s.recordTaskStep(ctx, x.Kind, token, "drain", rolloutHash(old.boot), false) != nil || !s.rolloutDrain(ctx, plan, old, d) || !s.rolloutQuorum(ctx, plan, old, afterDrain, done) {
 			return stop("排空或容量未确认，未调用安装")
 		}
 		// 外部动作有副作用。超时、取消或退出码不明时不能推断是否已替换，也不能自动再执行。
@@ -165,13 +168,16 @@ func (s *Topom) runRollout(ctx stdcontext.Context, x ops.Spec, report ops.Report
 			if e != nil || rolloutShape(snap) != plan.shape {
 				return stop("观察期间拓扑已变化")
 			}
-			n := s.rolloutProbe(snap, token, nil)
+			n := s.rolloutProbe(ctx, snap, token, nil)
 			if !sameProcess(n, next) || n.Status != "ready" {
 				return stop("观察期间健康检查失败")
 			}
 		}
 		if !s.rolloutQuorum(ctx, plan, next, afterRestore, done) {
 			return stop("观察后未满足可用性要求")
+		}
+		if err := s.recordTaskStep(ctx, x.Kind, token, "verified", rolloutHash(next.boot, next.Artifact), true); err != nil {
+			return stop("结果记录不明确")
 		}
 		done = append(done, next)
 		step(5, "新构建和入口已确认")

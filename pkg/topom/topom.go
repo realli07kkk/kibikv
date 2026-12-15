@@ -25,6 +25,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/consoleauth"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/ops"
+	"github.com/realli07kkk/kibikv/pkg/route"
 	"github.com/realli07kkk/kibikv/pkg/utils"
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 	"github.com/realli07kkk/kibikv/pkg/utils/log"
@@ -46,9 +47,9 @@ import (
 // topology write never blocks those and they never serialize behind it.
 //
 // mu is the state mutex of the object: it guards the mutable cache, the stats
-// maps, ha.masters, aclSync, online/closed and every store call. It is held for
-// the whole body of a write method (which is what makes a write-then-publish
-// sequence linearizable), and no other lock may be acquired while holding it.
+// maps, ha.masters, aclSync, online/closed and topology publication. Route
+// dispatch keeps topoWriteMu and reserves the affected groups while releasing
+// mu for journal writes and network I/O. Recheck the snapshot before commit.
 //
 // The per-context ctx.hosts mutex (context.go) is leaf-level and is never held
 // while acquiring either Topom mutex.
@@ -75,9 +76,10 @@ type Topom struct {
 	}
 	// 登记与检查均持有 mu，迁移批次退出时可无锁归还计数。
 	groupOps [models.MaxGroupId + 1]struct {
-		migrating atomic.Int32
-		syncing   bool
-		version   uint64
+		migrating  atomic.Int32
+		syncing    bool
+		publishing bool
+		version    uint64
 	}
 	broadcast   broadcastQueue
 	trace       traceControl
@@ -141,12 +143,18 @@ type Topom struct {
 	// timeout rollback to Preparing, Migrating, Finished and the group-only
 	// GroupPromote resync) and guarded by mu. It starts at 0; the first
 	// stamped intent is 1.
-	dispatchSeq        int64
-	lockRevision       atomic.Int64
-	pendingSlotCount   atomic.Int64
-	pendingSlots       []int
-	slotBatchUncertain bool
-	cache              struct {
+	dispatchSeq         int64
+	lockRevision        atomic.Int64
+	pendingSlotCount    atomic.Int64
+	recoveryBusy        atomic.Bool
+	operationMu         sync.Mutex
+	operations          atomic.Pointer[ops.Ledger]
+	operationsUncertain atomic.Bool
+	routeJournal        atomic.Pointer[route.Journal]
+	journalUncertain    atomic.Bool
+	pendingSlots        []int
+	slotBatchUncertain  bool
+	cache               struct {
 		hooks list.List
 		slots []*models.SlotMapping
 		group map[int]*models.Group
@@ -192,10 +200,16 @@ type Topom struct {
 	}
 
 	stats struct {
-		poolMu  sync.Mutex
-		live    map[string]*statsMember
-		retired map[string]bool
-		redisp  *redis.Pool
+		publishProbes  chan struct{}
+		deferredProbes atomic.Uint64
+		skippedProbes  atomic.Uint64
+		probeBatches   atomic.Uint64
+		probeNetworkNS atomic.Uint64
+		probePublishNS atomic.Uint64
+		poolMu         sync.Mutex
+		live           map[string]*statsMember
+		retired        map[string]bool
+		redisp         *redis.Pool
 
 		servers map[string]*RedisStats
 		proxies map[string]*ProxyStats
@@ -282,6 +296,7 @@ func New(client models.Client, config *Config) (*Topom, error) {
 	s.stats.collecting = make(map[string]bool)
 	s.stats.retired = make(map[string]bool)
 	s.stats.clients = make(map[string]*redis.Client)
+	s.stats.publishProbes = make(chan struct{}, 4)
 	// Publish the empty stats view so Stats() never has to fall back to a nil
 	// view (its JSON shape must stay "{}" instead of "null").
 	s.publishStatsView()
@@ -454,6 +469,12 @@ func (s *Topom) Start(routines bool) error {
 	// 即使调用方自行调度后台任务，也需要恢复上一任期的待同步槽。
 	err := s.loadPendingSlots()
 	if err == nil {
+		err = s.loadRouteJournal()
+	}
+	if err == nil {
+		err = s.loadOperations()
+	}
+	if err == nil {
 		err = s.loadPendingACL()
 	}
 	if err == nil {
@@ -487,6 +508,7 @@ func (s *Topom) Start(routines bool) error {
 		if e != nil {
 			log.Warnf("task store unavailable, check local storage and configuration")
 		} else {
+			q.SetRecorder(s.recordTask)
 			s.tasks.Store(q)
 		}
 	}
@@ -513,6 +535,7 @@ func (s *Topom) Start(routines bool) error {
 	s.startPeriodic("replica routing samples", 3*time.Second, s.sendReplicaSamples)
 	s.startPeriodic("automatic cache leases", 3*time.Second, s.renewAutoCache)
 	s.startPeriodic("reconcile slot assignments", time.Second, s.retryPendingSlots)
+	s.startPeriodic("reconcile stable routes", 5*time.Second, s.reconcileRoutes)
 
 	period := s.statsRefreshPeriod()
 	timeout := s.statsCollectTimeout()
@@ -698,6 +721,13 @@ func (s *Topom) Stats() (*Stats, error) {
 	stats.Coordinator.LockRevision = s.lockRevision.Load()
 	stats.Coordinator.SnapshotUnix = snap.publishedUnix
 	stats.Coordinator.PendingSlots = s.pendingSlotCount.Load()
+	stats.Coordinator.PendingDispatches = s.routeJournal.Load().PendingCount()
+	stats.Coordinator.JournalUncertain = s.journalUncertain.Load()
+	stats.Coordinator.DeferredProbes = s.stats.deferredProbes.Load()
+	stats.Coordinator.SkippedProbes = s.stats.skippedProbes.Load()
+	stats.Coordinator.ProbeBatches = s.stats.probeBatches.Load()
+	stats.Coordinator.ProbeNetworkNS = s.stats.probeNetworkNS.Load()
+	stats.Coordinator.ProbePublishNS = s.stats.probePublishNS.Load()
 	if c, ok := s.store.Client().(models.CoordinatorReporter); ok {
 		stats.Coordinator.RPC = c.CoordinatorStats()
 	}
@@ -738,10 +768,17 @@ func (s *Topom) Stats() (*Stats, error) {
 
 type Stats struct {
 	Coordinator struct {
-		LockRevision int64                    `json:"lock_create_revision"`
-		SnapshotUnix int64                    `json:"snapshot_unix"`
-		PendingSlots int64                    `json:"pending_slots"`
-		RPC          *models.CoordinatorStats `json:"rpc,omitempty"`
+		LockRevision      int64                    `json:"lock_create_revision"`
+		SnapshotUnix      int64                    `json:"snapshot_unix"`
+		PendingSlots      int64                    `json:"pending_slots"`
+		PendingDispatches int                      `json:"pending_dispatches"`
+		JournalUncertain  bool                     `json:"journal_uncertain"`
+		DeferredProbes    uint64                   `json:"deferred_probes"`
+		SkippedProbes     uint64                   `json:"skipped_probes"`
+		ProbeBatches      uint64                   `json:"probe_batches"`
+		ProbeNetworkNS    uint64                   `json:"probe_network_ns"`
+		ProbePublishNS    uint64                   `json:"probe_publish_ns"`
+		RPC               *models.CoordinatorStats `json:"rpc,omitempty"`
 	} `json:"coordinator"`
 	Closed bool `json:"closed"`
 

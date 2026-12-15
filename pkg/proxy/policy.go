@@ -192,6 +192,11 @@ func (d *Router) policyStatus(kind string) *PolicyStatus {
 	}
 	d.policies.mu.Unlock()
 	if p.runtimePolicy != nil {
+		// 准入规则的计数由本实例的连接注册锁保护。
+		if kind == AccessPolicy || kind == ConnectionPolicy {
+			d.sessions.registry.RLock()
+			defer d.sessions.registry.RUnlock()
+		}
 		result.Counters = p.counters()
 	}
 	return result

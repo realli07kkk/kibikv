@@ -615,6 +615,13 @@ func newServerHealth(stats *RedisStats) *ServerHealth {
 // lock; only the in-memory republication does. Servers it did not probe keep
 // their cached data.
 func (s *Topom) Health(gids []int, probe bool) (*Health, error) {
+	return s.health(stdcontext.Background(), gids, probe)
+}
+
+func (s *Topom) health(ctx stdcontext.Context, gids []int, probe bool) (*Health, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	snap, err := s.readTopoSnapshot()
 	if err != nil {
 		return nil, err
@@ -623,8 +630,18 @@ func (s *Topom) Health(gids []int, probe bool) (*Health, error) {
 		return buildHealth(snap, s.readStatsView()), nil
 	}
 	addrs := healthProbeAddrs(snap.newContext(), gids)
-	results := s.collectProbeStats(addrs)
-	if err := s.publishProbeStats(snap, results); err != nil {
+	// 只计定向复探调用方实际等待的时间。后台迟到的统计合并不重复计算。
+	started := time.Now()
+	results := s.collectProbeStats(ctx, addrs)
+	received := time.Now()
+	s.stats.probeNetworkNS.Add(uint64(received.Sub(started)))
+	s.stats.probeBatches.Add(1)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	err = s.submitProbeStats(ctx, snap, results)
+	s.stats.probePublishNS.Add(uint64(time.Since(received)))
+	if err != nil {
 		return nil, err
 	}
 	h := buildHealth(snap, s.readStatsView())
@@ -725,12 +742,12 @@ func healthProbeAddrs(ctx *context, gids []int) []string {
 // It takes no Topom.mu: the probe path must not queue behind a topology write,
 // and it needs nothing from the mutable cache. maxmemory is merged from the
 // cache when the result is published, not read here.
-func (s *Topom) collectProbeStats(addrs []string) map[string]*RedisStats {
+func (s *Topom) collectProbeStats(ctx stdcontext.Context, addrs []string) map[string]*RedisStats {
 	var fut sync2.Future
 	for _, addr := range addrs {
 		fut.Add()
 		go func(addr string) {
-			stats := s.newRedisStats(stdcontext.Background(), addr, statsProbeTimeout, s.probeRedisStats)
+			stats := s.newRedisStats(ctx, addr, statsProbeTimeout, s.probeRedisStats)
 			fut.Done(addr, stats)
 		}(addr)
 	}
@@ -741,23 +758,61 @@ func (s *Topom) collectProbeStats(addrs []string) map[string]*RedisStats {
 	return results
 }
 
-// publishProbeStats writes the probe results into the stats cache and
-// republishes the immutable view in a single critical section. Readers see
-// either the previous complete view or the new one. The section is pure
-// in-memory work, so a held Topom.mu delays it but never turns a probe into a
-// long lock hold.
+// 正常情况下同步发布。长写操作占用 mu 时，复探返回自身核对过的样本，
+// 共享视图按采样时间异步合并。等待发布最多四批，占满只跳过缓存写回。
+func (s *Topom) submitProbeStats(ctx stdcontext.Context, snap *topoSnapshot, results map[string]*RedisStats) error {
+	if s.mu.TryLock() {
+		defer s.mu.Unlock()
+		return s.mergeProbeStats(snap, results)
+	}
+	select {
+	case s.stats.publishProbes <- struct{}{}:
+	default:
+		s.stats.skippedProbes.Add(1)
+		return s.validateProbe(snap, results)
+	}
+	done := make(chan error, 1)
+	go func() {
+		defer func() { <-s.stats.publishProbes }()
+		done <- s.publishProbeStats(snap, results)
+	}()
+	timer := time.NewTimer(50 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-s.exit.C:
+		return ErrClosedTopom
+	case <-timer.C:
+		s.stats.deferredProbes.Add(1)
+		return s.validateProbe(snap, results)
+	}
+}
+
 func (s *Topom) publishProbeStats(snap *topoSnapshot, results map[string]*RedisStats) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// 用锁内的当前成员身份核对复探结果，禁止把旧地址的样本发布给新实例。
+	return s.mergeProbeStats(snap, results)
+}
+
+func (s *Topom) validateProbe(snap *topoSnapshot, results map[string]*RedisStats) error {
+	// 用已发布的成员身份核对结果。延后发布时在锁内重做这一步，避免旧地址污染新实例。
 	cur := s.topo.Load()
-	if s.closed || cur == nil || !reflect.DeepEqual(cur.sentinel, snap.sentinel) {
+	if s.closedFlag.Load() || cur == nil || !reflect.DeepEqual(cur.sentinel, snap.sentinel) {
 		return errors.New("topology changed during health probe")
 	}
 	for addr := range results {
 		if prev := snap.members[addr]; prev == nil || cur.members[addr] != prev || !reflect.DeepEqual(cur.group[prev.gid], snap.group[prev.gid]) {
 			return errors.New("group changed during health probe")
 		}
+	}
+	return nil
+}
+func (s *Topom) mergeProbeStats(snap *topoSnapshot, results map[string]*RedisStats) error {
+	if err := s.validateProbe(snap, results); err != nil {
+		return err
 	}
 	for addr, stats := range results {
 		// 本次请求仍返回亲自复探的结果，不能把周期采样标成 Probe。

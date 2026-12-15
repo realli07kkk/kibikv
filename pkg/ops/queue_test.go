@@ -248,3 +248,85 @@ func TestTaskFailClosed(t *testing.T) {
 		t.Fatal("leak")
 	}
 }
+func TestTaskRecoveredQueueSkipsConflictingIntents(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now().Unix()
+	run := func(ctx context.Context, x Spec, report Report) Result {
+		if x.Kind != Health && x.Targets[0] != "legacy" {
+			t.Errorf("unexpected execution: %v", x.Targets)
+		}
+		return Result{Succeeded, "ok"}
+	}
+	open := func() *Queue {
+		q, e := Open(dir, "demo", 2, run, nil)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return q
+	}
+	create := func(q *Queue, id, node string) {
+		s := Spec{Kind: Health}
+		if node != "" {
+			s = Spec{Kind: Publish, Policy: "parameters", Revision: 1, Digest: strings.Repeat("a", 64), Targets: []string{node}}
+		}
+		if e := q.Apply(Change{Action: "create", ID: id, Spec: &s}, "ops", now); e != nil {
+			t.Fatal(e)
+		}
+	}
+	old := open()
+	create(old, "task-003", "legacy")
+	old.SetRecorder(func(Task) error { return nil })
+	create(old, "task-000", "closed")
+	create(old, "task-001", "busy")
+	create(old, "task-002", "")
+	old.Stop()
+	q := open()
+	defer q.Stop()
+	q.SetRecorder(func(x Task) error {
+		if x.State != Running {
+			return nil
+		}
+		switch x.ID {
+		case "task-000", "task-001":
+			if !x.Recorded {
+				t.Errorf("lost persisted registration for %s", x.ID)
+			}
+			if x.ID == "task-000" {
+				return ErrIntentMismatch
+			}
+			return ErrTargetBusy
+		case "task-003":
+			if x.Recorded {
+				t.Error("legacy task already marked recorded")
+			}
+		}
+		return nil
+	})
+	q.Tick(now)
+	if gone := await(t, q, "task-000", Review); gone.Attempt != 0 {
+		t.Fatal(gone)
+	}
+	if busy := stateOf(q, "task-001"); busy.State != Queued || busy.Attempt != 0 {
+		t.Fatal(busy)
+	}
+	await(t, q, "task-002", Succeeded)
+	if legacy := await(t, q, "task-003", Succeeded); legacy.Attempt != 1 || !legacy.Recorded {
+		t.Fatal(legacy)
+	}
+}
+
+func TestTaskLedgerConflictsAcrossHosts(t *testing.T) {
+	l := &Ledger{Entries: map[string]Operation{"a": {Kind: Rollout, Targets: []string{"A"}, State: Review, Outcome: Unknown}}}
+	run := func(kind, target string) bool {
+		return l.Conflicts(Task{ID: "b", Spec: Spec{Kind: kind, Targets: []string{target}}})
+	}
+	if !run(Rollout, "B") || !run(Publish, "A") || run(Publish, "B") {
+		t.Fatal("wrong protected target")
+	}
+	r := l.Entries["a"]
+	r.State = Closed
+	l.Entries["a"] = r
+	if run(Rollout, "B") || run(Publish, "A") {
+		t.Fatal("closed operation still holds target")
+	}
+}

@@ -26,6 +26,13 @@ func (v commandCatalog) visible(name string) bool {
 	op, sub, child := strings.Cut(upperASCII(name), "|")
 	info, ok := opTable[op]
 	if !ok {
+		if !child && v.config != nil {
+			for _, name := range v.config.ProxySingleKeyExtensions {
+				if op == upperASCII(name) {
+					return true
+				}
+			}
+		}
 		return false
 	}
 	if info.Flag.IsNotAllowed() {

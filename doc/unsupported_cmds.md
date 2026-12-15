@@ -1,5 +1,9 @@
 # KibiKV Proxy command compatibility
 
+## Unregistered commands
+
+`proxy_unknown_commands = "legacy"` keeps the historical first-argument routing rule for unknown commands. Use `"reject"` to reject unregistered names. `proxy_single_key_extensions` accepts explicitly reviewed commands whose only key is the first argument. They retain the potentially-writing classification and the `@UNKNOWN` policy category. Registration does not grant backend permissions, enable transactions or extend command discovery.
+
 ## Rejected commands
 
 KibiKV Proxy returns a Redis error for rejected commands. With the default

@@ -60,6 +60,9 @@ func (b *Reader) fill() error {
 	return b.err
 }
 
+// Buffered 返回已从底层读入、尚未交给解码器的字节数。
+func (b *Reader) Buffered() int { return b.buffered() }
+
 func (b *Reader) buffered() int {
 	return b.wpos - b.rpos
 }

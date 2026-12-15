@@ -3,34 +3,7 @@
 
 package proxy
 
-// valkeyCommandSpecs lists the Valkey 9.2 commands accepted by the proxy.
-// Every command listed here takes its single key as argv[1], so the default
-// getHashKey index routes them without any extra handling. Write flags are
-// taken from the WRITE/READONLY command flags of the server's command JSON.
-var valkeyCommandSpecs = map[string]OpFlag{
-	// string
-	"DELIFEQ": FlagWrite,
-	"INCREX":  FlagWrite,
-
-	// Path Hash write commands
-	"PHDEL":     FlagWrite,
-	"PHMSET":    FlagWrite,
-	"PHPATHDEL": FlagWrite,
-	"PHSET":     FlagWrite,
-
-	// Path Hash read commands. The SCAN-family commands are cursor-based
-	// (iterator state lives on the server), so they must stay on the primary
-	// like HSCAN/SSCAN/ZSCAN.
-	"PHGET":        0,
-	"PHGETALL":     0,
-	"PHMGET":       0,
-	"PHPATHCOUNT":  0,
-	"PHPATHEXISTS": 0,
-	"PHPATHSCAN":   FlagMasterOnly,
-	"PHPREFIXES":   0,
-	"PHSCAN":       FlagMasterOnly,
-}
-
+// 单键访问标记由 commandgen 从实际内核定义生成。
 func registerValkeyCommandOps(table map[string]OpInfo) {
 	for name, flag := range valkeyCommandSpecs {
 		table[name] = OpInfo{Name: name, Flag: flag}

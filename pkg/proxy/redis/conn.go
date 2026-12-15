@@ -50,7 +50,7 @@ func CoarseClockRunning() bool {
 
 // NowUnixNano returns the coarse clock in nanoseconds. It is the hot-path
 // replacement for time.Now().UnixNano(): one atomic load instead of a clock
-// read. The value lags real time by at most one tick (1ms).
+// read. The 1ms ticker may be delayed by process suspension or CPU pressure.
 func NowUnixNano() int64 {
 	if s := coarseClockSample.Load(); s != nil {
 		return s.nowUnixNano.Load()
@@ -81,6 +81,7 @@ type SocketBytes struct{ In, Out atomic.Int64 }
 
 type Conn struct {
 	ClientBytes *SocketBytes
+	AdmitInput  func(int) error
 	Sock        net.Conn
 
 	*Decoder
@@ -380,6 +381,11 @@ func (r *connReader) Read(b []byte) (int, error) {
 	n, err := r.Sock.Read(b)
 	if r.ClientBytes != nil && n > 0 {
 		r.ClientBytes.In.Add(int64(n))
+		if r.AdmitInput != nil {
+			if e := r.AdmitInput(n); e != nil {
+				return 0, e
+			}
+		}
 	}
 	if err != nil {
 		err = errors.Trace(err)

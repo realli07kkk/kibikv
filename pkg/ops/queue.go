@@ -66,6 +66,7 @@ type Task struct {
 	Updated  int64   `json:"updated"`
 	Due      int64   `json:"due"`
 	Attempt  int     `json:"attempt"`
+	Recorded bool    `json:"recorded,omitempty"`
 	Progress int     `json:"progress"`
 	Log      []Entry `json:"log"`
 }
@@ -94,6 +95,7 @@ type Queue struct {
 	cancels         map[string]context.CancelFunc
 	runner          Runner
 	notify          Notify
+	record          func(Task) error
 	broken, stopped bool
 }
 
@@ -209,6 +211,19 @@ func (q *Queue) replace(t Task) error {
 		}
 		delete(next.Tasks, last.ID)
 	}
+	if q.record != nil && (t.Kind == Publish || t.Kind == Rollout) {
+		if old, ok := q.data.Tasks[t.ID]; !ok || old.State != t.State || old.Attempt != t.Attempt {
+			if err := q.record(t); err != nil {
+				// 取消信号不能因协调器不可达而被拦下。此前的在途标记仍会保留。
+				if t.State != Canceling && t.State != Canceled {
+					return err
+				}
+			} else {
+				// 旧 tasks.json 可在首次启动时补登记。已登记任务缺失证据则不得自动重放。
+				t.Recorded = true
+			}
+		}
+	}
 	next.Tasks[t.ID] = t
 	if e := q.save(next); e != nil {
 		return e
@@ -316,17 +331,21 @@ func (q *Queue) conflict(t Task) bool {
 		} else if a.State != Running && a.State != Canceling {
 			continue
 		}
-		// 同一产品最多一批升级。串行执行，防止两个独立批次同时耗尽可用节点。
-		if a.Kind == Rollout && t.Kind == Rollout {
+		if conflictTargets(a.Kind, a.Targets, t) {
 			return true
 		}
-		if len(a.Targets) == 0 && a.Kind == t.Kind {
+	}
+	return false
+}
+
+// 同一产品最多一批升级，其他任务检查实际目标是否交叠。
+func conflictTargets(kind string, targets []string, t Task) bool {
+	if kind == t.Kind && (kind == Rollout || len(targets) == 0) {
+		return true
+	}
+	for _, id := range t.Targets {
+		if slices.Contains(targets, id) {
 			return true
-		}
-		for _, id := range t.Targets {
-			if slices.Contains(a.Targets, id) {
-				return true
-			}
 		}
 	}
 	return false
@@ -359,7 +378,24 @@ func (q *Queue) Tick(now int64) {
 		t.Progress = 0
 		t.note(now, fmt.Sprintf("开始第 %d 次执行", t.Attempt))
 		// 先持久化运行态，落盘失败时绝不启动操作。
-		if q.replace(t) != nil {
+		switch q.replace(t) {
+		case nil:
+		case ErrTargetBusy:
+			continue
+		case ErrIntentMismatch:
+			// 旧目录中的排队项已失去执行资格。只更新本地文件，不覆盖另一任期的回执。
+			held := q.data.Tasks[t.ID]
+			held.State = Review
+			held.note(now, "本机任务与接管记录不一致，未启动。请核对原任务和目标状态")
+			next := q.data
+			next.Tasks = maps.Clone(next.Tasks)
+			next.Tasks[t.ID] = held
+			if q.save(next) != nil {
+				return
+			}
+			q.event(held.Kind, held.ID, held.State)
+			continue
+		default:
 			return
 		}
 		timeout := 5 * time.Minute
@@ -398,7 +434,7 @@ func (q *Queue) execute(ctx context.Context, job Task) {
 	result := Result{Review, "执行异常，需核对结果"}
 	func() {
 		defer func() { _ = recover() }()
-		result = q.runner(ctx, job.Spec, func(p int, m string) { q.progress(job.ID, p, m) })
+		result = q.runner(context.WithValue(ctx, executionKey{}, job.ID), job.Spec, func(p int, m string) { q.progress(job.ID, p, m) })
 	}()
 	q.mu.Lock()
 	defer q.mu.Unlock()

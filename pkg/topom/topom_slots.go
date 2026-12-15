@@ -311,6 +311,8 @@ func (s *Topom) SlotActionPrepareFilter(accept, update func(m *models.SlotMappin
 		return 0, false, nil
 	}
 
+	// 下一状态只用于待确认的下发意图，不能在等待期间泄漏到共享缓存。
+	m = cloneSlotMapping(m)
 	switch state {
 
 	case models.ActionPending:
@@ -397,6 +399,11 @@ func (s *Topom) SlotActionComplete(sid int) error {
 	if migrationSuspended(ctx, m) {
 		return errors.New(m.Action.Blocked)
 	}
+	for _, gid := range [...]int{m.GroupId, m.Action.TargetId} {
+		if g := ctx.group[gid]; g != nil && (g.Election != nil || g.MasterPending) {
+			return errors.Errorf("slot-[%d] master reconciliation pending", sid)
+		}
+	}
 	if err := ctx.checkMigrationEndpoints(m); err != nil {
 		return err
 	}
@@ -460,6 +467,12 @@ func (s *Topom) newSlotActionExecutor(sid int) (func(db int) (remains int, nextd
 			return 0, -1, err
 		}
 		defer s.action.redisp.PutClient(c)
+		if err := s.confirmOwnership(); err != nil {
+			return 0, -1, err
+		}
+		if m.cancelled() {
+			return 0, -1, errors.New("migration topology changed")
+		}
 		return m.exec(c, db)
 	}, nil
 }

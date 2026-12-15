@@ -1,9 +1,9 @@
 package proxy
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/route"
 	"github.com/realli07kkk/kibikv/pkg/utils"
 	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
 	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
@@ -34,23 +35,29 @@ type Drain struct {
 }
 
 type RolloutStatus struct {
-	Token       string                   `json:"token"`
-	Boot        string                   `json:"boot"`
-	Start       string                   `json:"start"`
-	Artifact    string                   `json:"artifact"`
-	Version     string                   `json:"version"`
-	Routes      string                   `json:"routes"`
-	Ready       bool                     `json:"ready"`
-	PrimaryOnly bool                     `json:"primary_only"`
-	Registered  bool                     `json:"registered"`
-	ACLEnabled  bool                     `json:"acl_enabled"`
-	ACLRevision int64                    `json:"acl_revision"`
-	QPS         *QPSLimitStats           `json:"qps,omitempty"`
-	Policies    map[string]PolicyVersion `json:"policies,omitempty"`
-	Clients     int                      `json:"clients"`
-	InFlight    int64                    `json:"in_flight"`
-	Draining    bool                     `json:"draining"`
-	Expires     int64                    `json:"expires,omitempty"`
+	// 仅在显式申请接管核对时回传同一轮使用的实际路由。
+	Slots          []*models.Slot           `json:"slots,omitempty"`
+	Accepting      bool                     `json:"accepting"`
+	Token          string                   `json:"token"`
+	Boot           string                   `json:"boot"`
+	Start          string                   `json:"start"`
+	Artifact       string                   `json:"artifact"`
+	Version        string                   `json:"version"`
+	Routes         string                   `json:"routes"`
+	Alive          bool                     `json:"alive"`
+	Serving        bool                     `json:"serving"`
+	NeedsReconcile bool                     `json:"needs_reconcile"`
+	Ready          bool                     `json:"ready"`
+	PrimaryOnly    bool                     `json:"primary_only"`
+	Registered     bool                     `json:"registered"`
+	ACLEnabled     bool                     `json:"acl_enabled"`
+	ACLRevision    int64                    `json:"acl_revision"`
+	QPS            *QPSLimitStats           `json:"qps,omitempty"`
+	Policies       map[string]PolicyVersion `json:"policies,omitempty"`
+	Clients        int                      `json:"clients"`
+	InFlight       int64                    `json:"in_flight"`
+	Draining       bool                     `json:"draining"`
+	Expires        int64                    `json:"expires,omitempty"`
 }
 
 // 只在启用升级的进程启动时计算一次。运行时磁盘上的路径可能已指向下一版本。
@@ -73,33 +80,14 @@ func executableSHA() (string, error) {
 
 // RouteDigest 对比实际生效的路由。每轮下发的水位不参与摘要。
 func RouteDigest(slots []*models.Slot, primaryOnly bool) string {
-	if len(slots) != MaxSlotNum {
-		return ""
-	}
-	h := sha256.New()
-	enc := json.NewEncoder(h)
-	for i, s := range slots {
-		if s == nil || s.Id != i || s.Locked || s.MigrateFrom != "" || s.BackendAddr == "" || s.BackendAddrGroupId <= 0 {
-			return ""
-		}
-		v := *s
-		v.DispatchEpoch = 0
-		v.DispatchSeq = 0
-		if primaryOnly {
-			v.ReplicaGroups = nil
-		}
-		if enc.Encode(v) != nil {
-			return ""
-		}
-	}
-	return hex.EncodeToString(h.Sum(nil))
+	return route.StableDigest(slots, primaryOnly)
 }
 
 func (p *Proxy) drain(d *Drain, now time.Time) (RolloutStatus, error) {
 	m := &p.router.sessions
 	v := RolloutStatus{Token: p.model.Token, Boot: m.boot, Start: p.model.StartTime, Artifact: p.artifactSHA, Version: utils.Version}
-	clientSessions.Lock()
-	defer clientSessions.Unlock()
+	m.registry.Lock()
+	defer m.registry.Unlock()
 	if d != nil {
 		if v.Artifact == "" || d.Boot != m.boot || !leaseID.MatchString(d.Lease) ||
 			m.drain.active(now) && m.drain.id != d.Lease {
@@ -116,11 +104,7 @@ func (p *Proxy) drain(d *Drain, now time.Time) (RolloutStatus, error) {
 		v.Draining = true
 		v.Expires = m.drain.until.Unix()
 	}
-	for _, s := range clientSessions.sessions {
-		if s.owner == p.router {
-			v.Clients++
-		}
-	}
+	v.Clients = len(m.registry.sessions)
 	return v, nil
 }
 
@@ -150,7 +134,22 @@ func (a *apiServer) Rollout(w http.ResponseWriter, r *http.Request) {
 	v.Ready = stats.Online && !stats.Closed && !stats.Sentinels.Switched &&
 		(!v.Registered || stats.Registration != nil && stats.Registration.Registered && stats.Registration.EstimatedTTL > 0)
 	v.PrimaryOnly = stats.Backend.PrimaryOnly
-	v.Routes = RouteDigest(p.Slots(), v.PrimaryOnly)
+	slots := p.Slots()
+	v.Routes = RouteDigest(slots, v.PrimaryOnly)
+	if r.Method == http.MethodGet && r.URL.Query().Get("slots") == "1" {
+		v.Slots = slots
+	}
+	v.Accepting = stats.Online && !stats.Closed && !v.Draining
+	v.Alive = !stats.Closed
+	v.NeedsReconcile = v.Routes == "" || stats.Sentinels.Switched
+	for _, state := range stats.Sentinels.Routes {
+		if state.Since != 0 || state.Conflict != "" {
+			v.NeedsReconcile = true
+			break
+		}
+	}
+	// 保留旧 Ready 语义，排空中的进程仍能被原升级器探活。
+	v.Serving = v.Ready && !v.Draining && !v.NeedsReconcile
 	v.ACLRevision = *stats.ACLRevision
 	v.ACLEnabled = *stats.ACLAuthEnabled
 	v.Policies = stats.Policies
@@ -162,10 +161,46 @@ func (a *apiServer) Rollout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *ApiClient) Rollout(d *Drain) (*RolloutStatus, error) {
+	return c.RolloutContext(context.Background(), d)
+}
+
+func (c *ApiClient) RolloutContext(ctx context.Context, d *Drain) (*RolloutStatus, error) {
+	if c.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.timeout)
+		defer cancel()
+	}
 	url := c.encodeURL("/api/proxy/rollout/%s", c.xauth)
 	v := new(RolloutStatus)
 	if d != nil {
-		return v, rpc.ApiPutJsonWithTimeout(url, d, v, c.timeout)
+		return v, rpc.ApiPutJsonWithContext(ctx, url, d, v)
 	}
-	return v, rpc.ApiGetJsonWithTimeout(url, v, c.timeout)
+	return v, rpc.ApiGetJsonWithContext(ctx, url, v)
+}
+
+// ObserveRoutes 使用调用方的总时限。旧版不返回槽列表，单独回读时不能假定进程未换代。
+func (c *ApiClient) ObserveRoutes(ctx context.Context) (*RolloutStatus, bool, error) {
+	v := new(RolloutStatus)
+	url := c.encodeURL("/api/proxy/rollout/%s", c.xauth) + "?slots=1"
+	if err := rpc.ApiGetJsonWithContext(ctx, url, v); err != nil {
+		return nil, false, err
+	}
+	if v.Slots != nil {
+		return v, false, nil
+	}
+	if err := rpc.ApiGetJsonWithContext(ctx, c.encodeURL("/api/proxy/slots/%s", c.xauth), &v.Slots); err != nil {
+		return nil, true, err
+	}
+	// 旧版的两次 HTTP 读取可能落在同一 token 的不同进程，或者正好跨过一次下发。
+	// 使用同一截止时间再读标识和摘要，不把新槽表归到旧启动实例。
+	var after RolloutStatus
+	if err := rpc.ApiGetJsonWithContext(ctx, url, &after); err != nil {
+		return nil, true, err
+	}
+	if after.Slots != nil || v.Token != after.Token || v.Boot != after.Boot || v.Start != after.Start ||
+		v.PrimaryOnly != after.PrimaryOnly || v.Routes != after.Routes || v.Routes != RouteDigest(v.Slots, v.PrimaryOnly) ||
+		v.Ready != after.Ready || v.Draining != after.Draining {
+		return nil, true, errors.New("legacy proxy changed during route inspection")
+	}
+	return v, true, nil
 }

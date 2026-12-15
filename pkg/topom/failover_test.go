@@ -11,6 +11,7 @@ import (
 
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/proxy"
+	"github.com/realli07kkk/kibikv/pkg/utils/redis"
 	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
@@ -121,8 +122,8 @@ func TestPlannedFailoverValkey(t *testing.T) {
 	waitMigrationCheck(t, func() bool { return nodes[1].get("switch-key") == "after" && nodes[0].get("switch-key") == "after" })
 }
 
-func TestSentinelPlannedFailoverValkey(t *testing.T) {
-	s, nodes := failoverFixture(t, 1)
+func startElectionMembers(t *testing.T, s *Topom) []*migrationRedis {
+	t.Helper()
 	var members []*migrationRedis
 	for range 3 {
 		conf := t.TempDir() + "/sentinel.conf"
@@ -154,6 +155,12 @@ func TestSentinelPlannedFailoverValkey(t *testing.T) {
 	if e := s.ResyncSentinels(); e != nil {
 		t.Fatal(e)
 	}
+	return members
+}
+
+func TestSentinelPlannedFailoverValkey(t *testing.T) {
+	s, nodes := failoverFixture(t, 1)
+	members := startElectionMembers(t, s)
 	ctx := stdcontext.Background()
 	if _, e := s.plannedFailover(ctx, failoverRequest{Group: 1, Action: "check", Index: 1}, "dba"); e == nil {
 		t.Fatal("explicit Sentinel target")
@@ -290,4 +297,78 @@ func TestSentinelVoterReadiness(t *testing.T) {
 	if !v.matchesPlan(p, []string{"a", "b", "c"}) || v.matchesPlan(p, []string{"a", "c", "b"}) || v.matchesPlan(p, []string{"a", "b", "d"}) {
 		t.Fatal("preview must bind each Sentinel identity to its registered address")
 	}
+}
+
+// 只暂停 Dashboard 的订阅。主从复制、Sentinel 选举和 Proxy 监听都走真实进程及 TCP。
+func TestSentinelElectionRoutesValkey(t *testing.T) {
+	s, nodes := failoverFixture(t, 1)
+	cfg := proxy.NewDefaultConfig()
+	cfg.ProductName, cfg.ProductAuth = s.config.ProductName, ""
+	cfg.AdminAddr, cfg.ProxyAddr = "127.0.0.1:0", "127.0.0.1:0"
+	cfg.ProxyHeapPlaceholder, cfg.ProxyMaxOffheapBytes = 0, 0
+	p, err := proxy.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { p.Close() })
+	if err := s.CreateProxy(p.Model().AdminAddr); err != nil {
+		t.Fatal(err)
+	}
+	members := startElectionMembers(t, s)
+	id := int(proxy.Hash([]byte("switch-key")) % MaxSlotNum)
+	waitPlan(t, s, failoverRequest{Action: "check", Group: 1})
+	waitMigrationCheck(t, func() bool {
+		g := s.topo.Load().group[1]
+		return g.Master.Source == models.MasterSentinel && !g.MasterPending && p.Slots()[id].BackendMaster == g.Master
+	})
+	initial := s.topo.Load().group[1].Master
+	watch := func(enabled bool) {
+		s.topoWriteMu.Lock()
+		defer s.topoWriteMu.Unlock()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		var servers []string
+		if enabled {
+			servers = s.topo.Load().sentinel.Servers
+		}
+		s.rewatchSentinels(servers)
+	}
+	watch(false)
+	members[0].do("SENTINEL", "FAILOVER", s.sentinelName(1))
+	waitMigrationCheck(t, func() bool { return p.HasSwitched() && p.Slots()[id].BackendAddr == nodes[1].addr })
+	proof := p.Slots()[id].BackendMaster
+	if !proof.Supersedes(initial) || s.topo.Load().group[1].Servers[0].Addr != nodes[0].addr {
+		t.Fatalf("未形成先行选举窗口 %v → %v", initial, proof)
+	}
+	if err := s.ResyncGroup(1); err != nil {
+		t.Fatal(err)
+	}
+	if !p.HasSwitched() || !s.masterConflict(1) || p.Slots()[id].BackendAddr != nodes[1].addr {
+		t.Fatal("旧主覆盖真实选举")
+	}
+	c := dialCompatibility(t, p)
+	if reply := c.do("SET", "switch-key", "after"); string(reply.Value) != "OK" {
+		t.Fatalf("写入未到新主 %v", reply)
+	}
+	// Sentinel 切换复制角色时会断开原有普通连接。用新连接独立核对角色和写入。
+	check, err := redis.NewClientNoAuth(nodes[1].addr, 3*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer check.Close()
+	if info, err := check.Info(); err != nil || info["role"] != "master" {
+		t.Fatalf("候选角色 %s %v", info["role"], err)
+	}
+	if got, err := check.Do("GET", "switch-key"); err != nil || fmt.Sprint(got) != "after" {
+		t.Fatalf("新主读回 %v %v", got, err)
+	}
+	watch(true)
+	waitMigrationCheck(t, func() bool {
+		g := s.topo.Load().group[1]
+		return g.Servers[0].Addr == nodes[1].addr && g.Master == proof && !g.MasterPending && !g.OutOfSync && !p.HasSwitched() && !s.pendingRoutes(1)
+	})
+	if route := p.Slots()[id]; route.BackendAddr != nodes[1].addr || route.BackendMaster != proof {
+		t.Fatal(route)
+	}
+	t.Logf("Sentinel config-epoch %d → %d, Dashboard 旧路由未回退，重订阅后全组确认", initial.Epoch, proof.Epoch)
 }

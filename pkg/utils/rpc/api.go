@@ -267,6 +267,10 @@ func ApiPutJson(url string, args, reply any) error {
 	return apiRequestJson(MethodPut, url, args, reply)
 }
 
+func ApiPutJsonWithContext(ctx context.Context, url string, args, reply any) error {
+	return apiRequestJsonContext(ctx, client, MethodPut, url, args, reply)
+}
+
 func ApiPutJsonWithTimeout(url string, args, reply any, timeout time.Duration) error {
 	if timeout <= 0 {
 		return ApiPutJson(url, args, reply)
