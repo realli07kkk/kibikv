@@ -229,6 +229,27 @@ func TestRawBufferRefcount(t *testing.T) {
 	}
 }
 
+func TestRawBufferTrackingLateRelease(t *testing.T) {
+	EnableRawBufferTracking()
+	t.Cleanup(DisableRawBufferTracking)
+	old := NewRawBuffer([]byte("previous"))
+	DisableRawBufferTracking()
+	untracked := NewRawBuffer([]byte("disabled"))
+
+	// 上次会话的后端仍可能在回收缓冲区，新一轮的存活数和峰值只统计本轮。
+	EnableRawBufferTracking()
+	current := NewRawBuffer([]byte("current"))
+	old.Release()
+	untracked.Release()
+	if live, peak := RawBuffersLive(), RawBuffersPeak(); live != 1 || peak != 1 {
+		t.Errorf("late release changed current counters: live=%d peak=%d, want 1/1", live, peak)
+	}
+	current.Release()
+	if live := RawBuffersLive(); live != 0 {
+		t.Fatalf("live after releasing the current buffer = %d, want 0", live)
+	}
+}
+
 func TestRawBufferReleaseBelowZero(t *testing.T) {
 	b := NewRawBuffer(make([]byte, 8))
 	b.Release()

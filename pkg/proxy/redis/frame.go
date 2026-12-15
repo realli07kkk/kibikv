@@ -47,39 +47,54 @@ var (
 	// Optional diagnostics used by the P7 tests to prove the refcount always
 	// returns to zero. The branch is one predictable atomic load on the buffer
 	// creation/release paths only; it is off in production.
-	rawBufferTrack atomic.Bool
-	rawBufferLive  atomic.Int64
-	rawBufferPeak  atomic.Int64
+	rawBufferTrack atomic.Pointer[rawBufferCounters]
 )
+
+// 每次开启诊断使用独立的计数器。异步释放只能扣减创建缓冲区时所属的那一轮。
+type rawBufferCounters struct {
+	live     atomic.Int64
+	peak     atomic.Int64
+	disabled atomic.Bool
+}
 
 // EnableRawBufferTracking turns on the live-buffer counter used by tests and
 // resets it.
 func EnableRawBufferTracking() {
-	rawBufferLive.Store(0)
-	rawBufferPeak.Store(0)
-	rawBufferTrack.Store(true)
+	rawBufferTrack.Store(new(rawBufferCounters))
 }
 
 // DisableRawBufferTracking turns the counter off.
-func DisableRawBufferTracking() { rawBufferTrack.Store(false) }
+func DisableRawBufferTracking() {
+	if counters := rawBufferTrack.Load(); counters != nil {
+		counters.disabled.Store(true)
+	}
+}
 
 // RawBuffersLive reports how many RawBuffers currently hold a reference. It is
 // only meaningful while tracking is enabled.
-func RawBuffersLive() int64 { return rawBufferLive.Load() }
+func RawBuffersLive() int64 {
+	if counters := rawBufferTrack.Load(); counters != nil {
+		return counters.live.Load()
+	}
+	return 0
+}
 
 // RawBuffersPeak reports the highest live count observed since tracking was
 // enabled.
-func RawBuffersPeak() int64 { return rawBufferPeak.Load() }
+func RawBuffersPeak() int64 {
+	if counters := rawBufferTrack.Load(); counters != nil {
+		return counters.peak.Load()
+	}
+	return 0
+}
 
 func trackBufferCreated(rb *RawBuffer) {
-	if rawBufferTrack.Load() {
-		// The buffer crosses goroutines (reader -> backend writer), so the
-		// tracking flag it carries must be atomic too.
-		rb.tracked.Store(true)
-		n := rawBufferLive.Add(1)
+	if counters := rawBufferTrack.Load(); counters != nil && !counters.disabled.Load() {
+		rb.tracked.Store(counters)
+		n := counters.live.Add(1)
 		for {
-			peak := rawBufferPeak.Load()
-			if n <= peak || rawBufferPeak.CompareAndSwap(peak, n) {
+			peak := counters.peak.Load()
+			if n <= peak || counters.peak.CompareAndSwap(peak, n) {
 				break
 			}
 		}
@@ -87,9 +102,9 @@ func trackBufferCreated(rb *RawBuffer) {
 }
 
 func trackBufferReleased(rb *RawBuffer) {
-	if rb.tracked.Load() {
-		rb.tracked.Store(false)
-		rawBufferLive.Add(-1)
+	if counters := rb.tracked.Load(); counters != nil {
+		rb.tracked.Store(nil)
+		counters.live.Add(-1)
 	}
 }
 
@@ -118,9 +133,8 @@ type RawBuffer struct {
 	// that outgrew it. Keeping the pool pointer (not the slice) is what makes
 	// the release side allocation free.
 	slab *[]byte
-	// tracked marks a buffer that the optional P7 diagnostics counted at
-	// creation; its Release decrements the same counter.
-	tracked atomic.Bool
+	// 只在开启诊断时记录本帧所属的计数器，归还对象池前清空。
+	tracked atomic.Pointer[rawBufferCounters]
 }
 
 // NewRawBuffer returns a buffer with the given content, ready to use with a
