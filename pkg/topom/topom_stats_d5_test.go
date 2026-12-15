@@ -223,9 +223,7 @@ func TestRedisStatsPerCycleSendsOnlyInfo(t *testing.T) {
 	}
 
 	// Once the 30s maxmemory cache is due, the second round trip returns.
-	tm.mu.Lock()
-	tm.stats.maxmemory.at[server.Addr()] = time.Now().Add(-2 * statsMaxmemoryPeriod)
-	tm.mu.Unlock()
+	expireMaxmemorySample(tm, server.Addr())
 
 	configBefore = server.CountCommand("CONFIG")
 	third := refreshRedisStats(t, tm, server.Addr())
@@ -234,6 +232,95 @@ func TestRedisStatsPerCycleSendsOnlyInfo(t *testing.T) {
 	}
 	if !reflect.DeepEqual(third.Stats, second.Stats) {
 		t.Fatalf("stats changed after the maxmemory refresh:\n%v\n%v", second.Stats, third.Stats)
+	}
+}
+
+func expireMaxmemorySample(tm *Topom, addr string) {
+	tm.stats.poolMu.Lock()
+	defer tm.stats.poolMu.Unlock()
+	v := tm.stats.maxmemory[addr]
+	v.at = time.Now().Add(-2 * statsMaxmemoryPeriod)
+	tm.stats.maxmemory[addr] = v
+}
+
+func TestRedisStatsUsesLiveMaxmemory(t *testing.T) {
+	c := reviewServer(t)
+	tm := openTopomWithConfig(t, newStatsTestConfig())
+	defer tm.Close()
+	g := statsTestGroup(1, c.Addr)
+	contextCreateGroup(t, tm, g)
+	for _, limit := range []int64{256 << 20, 128 << 20, 0} {
+		reviewDo(t, c, "CONFIG", "SET", "maxmemory", limit)
+		st := refreshRedisStats(t, tm, c.Addr)
+		if st.Error != nil || st.Timeout || st.Stats["maxmemory"] != strconv.FormatInt(limit, 10) {
+			t.Errorf("CONFIG SET maxmemory %d, got %q, error=%v timeout=%t", limit, st.Stats["maxmemory"], st.Error, st.Timeout)
+		}
+		v := groupCapacity(g, tm.readStatsView(), time.Now().Unix(), 30)
+		if limit == 0 {
+			if v.Limit != nil || v.Status != "unlimited" {
+				t.Errorf("capacity retained old positive limit after removal: %+v", v)
+			}
+		} else if v.Limit == nil || *v.Limit != float64(limit) {
+			t.Errorf("capacity did not observe new limit %d: %+v", limit, v)
+		}
+	}
+}
+
+func TestRedisStatsMaxmemoryFollowsProcess(t *testing.T) {
+	var restarted atomic.Bool
+	server := redistest.NewServer(t, func(args []string) *redistest.Resp {
+		run, limit := "old", "1000"
+		if restarted.Load() {
+			run, limit = "new", "2000"
+		}
+		switch strings.ToUpper(args[0]) {
+		case "INFO":
+			return redistest.Bulk("run_id:" + run + "\r\nrole:master\r\nloading:0\r\nused_memory:750\r\n")
+		case "CONFIG":
+			return redistest.Array(redistest.Bulk("maxmemory"), redistest.Bulk(limit))
+		}
+		return redistest.OK()
+	})
+	tm := openTopomWithConfig(t, newStatsTestConfig())
+	defer tm.Close()
+	addr := server.Addr()
+	contextCreateGroup(t, tm, statsTestGroup(1, addr))
+	if st := refreshRedisStats(t, tm, addr); st.Stats["maxmemory"] != "1000" {
+		t.Fatalf("missing initial limit: %+v", st)
+	}
+	restarted.Store(true)
+	// 精简 INFO 中没有上限时，先保留空缺，下一轮再向新进程查询。
+	st := refreshRedisStats(t, tm, addr)
+	if _, ok := st.Stats["maxmemory"]; ok || st.Stats["run_id"] != "new" {
+		t.Errorf("old limit survived process change: %+v", st)
+	}
+	if _, ok := tm.readStatsView().servers[addr].Stats["maxmemory"]; ok {
+		t.Error("the published sample reused the old limit")
+	}
+	for range 2 {
+		if st := refreshRedisStats(t, tm, addr); st.Stats["maxmemory"] != "2000" {
+			t.Errorf("new limit not available: %+v", st)
+		}
+	}
+	if n := server.CountCommand("CONFIG"); n != 2 {
+		t.Errorf("got %d CONFIG calls, want one for each process", n)
+	}
+}
+
+func TestMaxmemoryFallbackDoesNotExtendConfigInterval(t *testing.T) {
+	tm := &Topom{}
+	tm.statsStoreMaxmemory("a", map[string]string{"run_id": "p", "maxmemory": "1000"})
+	at := tm.stats.maxmemory["a"].at
+	tm.mergeCachedMaxmemory("a", map[string]string{"run_id": "p", "maxmemory": "0"})
+	info := map[string]string{"run_id": "p"}
+	tm.mergeCachedMaxmemory("a", info)
+	if info["maxmemory"] != "0" || tm.stats.maxmemory["a"].at != at {
+		t.Fatalf("fallback after live update: %+v, cache: %+v", info, tm.stats.maxmemory)
+	}
+	unknown := map[string]string{}
+	tm.mergeCachedMaxmemory("a", unknown)
+	if _, ok := unknown["maxmemory"]; ok || !tm.statsMaxmemoryDue("a") {
+		t.Fatal("missing run_id kept the earlier identified process's limit")
 	}
 }
 

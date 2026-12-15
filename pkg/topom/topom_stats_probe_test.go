@@ -289,9 +289,7 @@ func TestHealthProbeSendsInfoOnly(t *testing.T) {
 	// Force the maxmemory cache due: this is the state in which the periodic
 	// path (readRedisStats, the probe path before ITEM 1) sends INFO plus
 	// CONFIG GET. The probe must not pay that second round trip.
-	tm.mu.Lock()
-	tm.stats.maxmemory.at[server.Addr()] = time.Now().Add(-2 * statsMaxmemoryPeriod)
-	tm.mu.Unlock()
+	expireMaxmemorySample(tm, server.Addr())
 
 	infoBefore := server.CountCommand("INFO")
 	configBefore := server.CountCommand("CONFIG")

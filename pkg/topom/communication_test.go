@@ -59,8 +59,8 @@ func TestCommunicationRetiredStats(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("servers in refresh=%d removed addresses with working stats connection=%d maxmemory cache=%d", len(f.Wait()), alive, len(tm.stats.maxmemory.at))
-	if alive != 0 || len(tm.stats.clients) != 0 || len(tm.stats.maxmemory.at) != 0 {
+	t.Logf("servers in refresh=%d removed addresses with working stats connection=%d maxmemory cache=%d", len(f.Wait()), alive, len(tm.stats.maxmemory))
+	if alive != 0 || len(tm.stats.clients) != 0 || len(tm.stats.maxmemory) != 0 {
 		t.Fatal("unexpected communication state")
 	}
 }
@@ -819,7 +819,7 @@ func TestCommunicationLateStatsRetired(t *testing.T) {
 	w.Wait()
 	tm.stats.poolMu.Lock()
 	defer tm.stats.poolMu.Unlock()
-	if len(tm.stats.clients) != 0 || len(tm.stats.maxmemory.val) != 0 {
+	if len(tm.stats.clients) != 0 || len(tm.stats.maxmemory) != 0 {
 		t.Fatal("retired sample was returned to pool")
 	}
 }

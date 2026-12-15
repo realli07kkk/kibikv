@@ -200,13 +200,8 @@ type Topom struct {
 		servers map[string]*RedisStats
 		proxies map[string]*ProxyStats
 
-		// maxmemory caches the CONFIG GET maxmemory value of every server so
-		// the periodic refresh pays that second round trip at most once per
-		// statsMaxmemoryPeriod. Guarded by stats.poolMu.
-		maxmemory struct {
-			at  map[string]time.Time
-			val map[string]string
-		}
+		// 精简 INFO 省略内存上限时才使用，进程身份和取样时间一起受 poolMu 保护。
+		maxmemory map[string]maxmemorySample
 
 		// collecting marks the servers whose collection from an earlier cycle
 		// is still running, so a hung node cannot stack one goroutine per
@@ -283,8 +278,7 @@ func New(client models.Client, config *Config) (*Topom, error) {
 	s.stats.redisp = redis.NewPoolWithAuthIdentity(config.BackendAuthIdentity(), time.Second*5)
 	s.stats.servers = make(map[string]*RedisStats)
 	s.stats.proxies = make(map[string]*ProxyStats)
-	s.stats.maxmemory.at = make(map[string]time.Time)
-	s.stats.maxmemory.val = make(map[string]string)
+	s.stats.maxmemory = make(map[string]maxmemorySample)
 	s.stats.collecting = make(map[string]bool)
 	s.stats.retired = make(map[string]bool)
 	s.stats.clients = make(map[string]*redis.Client)

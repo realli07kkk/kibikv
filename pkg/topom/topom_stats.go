@@ -22,10 +22,14 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/utils/sync2"
 )
 
-// statsMaxmemoryPeriod bounds how often the stats refresh pays the second
-// round trip (CONFIG GET maxmemory). The every-cycle path sends only INFO and
-// merges maxmemory from this cache in between.
+// 同一进程通常每 30 秒用 CONFIG GET 核对一次上限，期间只读 INFO。
 const statsMaxmemoryPeriod = 30 * time.Second
+
+type maxmemorySample struct {
+	at    time.Time
+	runID string
+	value string
+}
 
 // statsProbeTimeout bounds the on-demand liveness re-probe kibikv-ha triggers
 // through /api/topom/health?probe=1, so a confirmed-down master can be
@@ -130,11 +134,8 @@ func (s *Topom) endStatsCollection(addr string) {
 	s.stats.poolMu.Unlock()
 }
 
-// collectRedisStats gathers the periodic stats of one group server. The
-// per-cycle path is a single INFO; CONFIG GET maxmemory is refreshed at most
-// once per statsMaxmemoryPeriod. Every previously exposed field keeps its
-// meaning: master_addr is derived from master_host/master_port exactly like
-// InfoFull does, and maxmemory comes from the last CONFIG GET.
+// 采集单节点统计。普通周期只发 INFO，首次采集、缓存到期或进程变更
+// 后的下一轮通过 InfoFull 同时查询 CONFIG GET maxmemory。
 func (s *Topom) collectRedisStats(req *statsRequest, addr string) (*RedisStats, error) {
 	if !s.beginStatsCollection(addr, req.member) {
 		return nil, errStatsCollectionInFlight
@@ -229,9 +230,7 @@ func (s *Topom) readRedisStats(req *statsRequest, addr string, c *redis.Client) 
 	if host, port := m["master_host"], m["master_port"]; host != "" || port != "" {
 		m["master_addr"] = net.JoinHostPort(host, port)
 	}
-	if v, ok := s.statsCachedMaxmemory(addr); ok {
-		m["maxmemory"] = v
-	}
+	s.mergeCachedMaxmemory(addr, m)
 	return newRedisStatsFromInfo(m), nil
 }
 
@@ -270,8 +269,8 @@ func mergeRedisStats(prev, sample *RedisStats) *RedisStats {
 func (s *Topom) statsMaxmemoryDue(addr string) bool {
 	s.stats.poolMu.Lock()
 	defer s.stats.poolMu.Unlock()
-	at, ok := s.stats.maxmemory.at[addr]
-	return !ok || time.Since(at) >= statsMaxmemoryPeriod
+	prev, ok := s.stats.maxmemory[addr]
+	return !ok || time.Since(prev.at) >= statsMaxmemoryPeriod
 }
 
 func (s *Topom) statsStoreMaxmemory(addr string, info map[string]string) {
@@ -284,19 +283,32 @@ func (s *Topom) statsStoreMaxmemory(addr string, info map[string]string) {
 	if s.stats.retired[addr] || s.closedFlag.Load() {
 		return
 	}
-	if s.stats.maxmemory.at == nil {
-		s.stats.maxmemory.at = make(map[string]time.Time)
-		s.stats.maxmemory.val = make(map[string]string)
+	if s.stats.maxmemory == nil {
+		s.stats.maxmemory = make(map[string]maxmemorySample)
 	}
-	s.stats.maxmemory.at[addr] = time.Now()
-	s.stats.maxmemory.val[addr] = v
+	s.stats.maxmemory[addr] = maxmemorySample{at: time.Now(), runID: info["run_id"], value: v}
 }
 
-func (s *Topom) statsCachedMaxmemory(addr string) (string, bool) {
+func (s *Topom) mergeCachedMaxmemory(addr string, info map[string]string) {
 	s.stats.poolMu.Lock()
 	defer s.stats.poolMu.Unlock()
-	v, ok := s.stats.maxmemory.val[addr]
-	return v, ok
+	prev, ok := s.stats.maxmemory[addr]
+	if !ok {
+		return
+	}
+	if prev.runID != info["run_id"] {
+		delete(s.stats.maxmemory, addr)
+		return
+	}
+	if current, present := info["maxmemory"]; present {
+		// 0 也是有效的配置变更。保留上次 CONFIG 的时间，避免推迟定期核对。
+		if current != prev.value {
+			prev.value = current
+			s.stats.maxmemory[addr] = prev
+		}
+		return
+	}
+	info["maxmemory"] = prev.value
 }
 
 // 退役时在同一把锁下摘除空闲连接、缓存和在途借用资格。
@@ -304,8 +316,7 @@ func (s *Topom) retireStats(addr string) {
 	s.stats.poolMu.Lock()
 	c := s.stats.clients[addr]
 	delete(s.stats.clients, addr)
-	delete(s.stats.maxmemory.at, addr)
-	delete(s.stats.maxmemory.val, addr)
+	delete(s.stats.maxmemory, addr)
 	if s.stats.collecting[addr] {
 		s.stats.retired[addr] = true
 	}
