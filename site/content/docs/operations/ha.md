@@ -23,6 +23,8 @@ Proxy 收到 Sentinel 的新主地址后，受影响槽的普通读取暂时回�
 
 确认管理签名、复探链路和故障隔离流程后再决定是否去掉 `--no-maintains`。启用 Sentinel 时 HA 不会同时选主。HA 缺样会复探，候选必须复制自旧主，复制历史可比，断链时长在允许范围内，且没有加载或全量同步。仍有副本连着旧主、候选不明或组在维护中都可能阻止切换。
 
+HA 日志中的 `[T]` 表示采样超时。定向复探时，每个节点的建连、握手和 `INFO` 共用 200 毫秒，整次管理请求还需等待结果发布。遇到连续超时，先从 Dashboard 所在主机检查网络往返、TLS 握手和后端响应耗时。超时不能证明旧主已经隔离。对比多次检查时，按采样发起时间 `sampled_at` 判断先后。
+
 ## 发起计划切换
 
 计划维护时可在 Dashboard 配置中启用 `planned_failover_enabled = true` 后滚动更新。默认关闭。启用分权时需要产品 DBA 或管理员权限。先确认所有节点支持计划切换，后端服务账号可读取 INFO、COMMAND INFO 和执行 FAILOVER。使用 Sentinel 时还需要各台的 COMMAND DOCS、MYID、SENTINELS、CKQUORUM、MASTER、REPLICAS 查询权限及协调切换权限。先在独立环境验证复制认证、TLS 和选举。

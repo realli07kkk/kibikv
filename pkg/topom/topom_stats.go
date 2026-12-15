@@ -5,6 +5,8 @@ package topom
 
 import (
 	stdcontext "context"
+	stderrors "errors"
+	"maps"
 	"net"
 	"reflect"
 	"slices"
@@ -60,10 +62,20 @@ type statsRequest struct {
 	budget time.Duration
 }
 
+// 连接自己的截止时间可能先于外层计时器触发。按错误类型分类，
+// 避免把含有 timeout 字样的服务端命令错误当成节点失联。
+func statsTimedOut(ctx stdcontext.Context, err error) bool {
+	var e net.Error
+	return stderrors.As(err, &e) && e.Timeout() ||
+		ctx.Err() != nil && stderrors.Is(err, net.ErrClosed)
+}
+
 // newRedisStats runs one redis stats collection under a hard deadline. The
 // same budget bounds every command of the client the collection uses, so a hung
 // request is canceled by the deadline instead of outliving it.
 func (s *Topom) newRedisStats(parent stdcontext.Context, addr string, timeout time.Duration, do func(*statsRequest, string) (*RedisStats, error)) *RedisStats {
+	// INFO 之后可能还要等 CONFIG 或其他节点，不能用迟到的完成时间刷新样本。
+	started := time.Now()
 	ctx, cancel := stdcontext.WithTimeout(parent, timeout)
 	defer cancel()
 	req := &statsRequest{ctx: ctx, budget: timeout}
@@ -76,9 +88,7 @@ func (s *Topom) newRedisStats(parent stdcontext.Context, addr string, timeout ti
 		case err == nil:
 			stats.Stats, stats.Sentinel = p.Stats, p.Sentinel
 			stats.RedisVersion, stats.ValkeyVersion = p.RedisVersion, p.ValkeyVersion
-		case err == errStatsCollectionInFlight:
-			// The previous cycle is still stuck on this address: report it as
-			// a timeout instead of an error, and let that goroutine finish.
+		case err == errStatsCollectionInFlight || statsTimedOut(ctx, err):
 			stats.Timeout = true
 		default:
 			stats.commandError = redis.IsRedisCommandError(err)
@@ -87,12 +97,15 @@ func (s *Topom) newRedisStats(parent stdcontext.Context, addr string, timeout ti
 		ch <- stats
 	}()
 
+	var stats *RedisStats
 	select {
-	case stats := <-ch:
-		return stats
+	case stats = <-ch:
 	case <-ctx.Done():
-		return &RedisStats{Timeout: true}
+		stats = &RedisStats{Timeout: true}
 	}
+	stats.sampled = started
+	stats.UnixTime = started.Unix()
+	return stats
 }
 
 // errStatsCollectionInFlight reports that the previous collection of the same
@@ -230,6 +243,30 @@ func newRedisStatsFromInfo(m map[string]string) *RedisStats {
 	}
 }
 
+// 周期采集与复探按发起时间合并，避免慢 CONFIG 或同批其他节点拖晚发布。
+// 复探没有 CONFIG。只补同一实例缺少的 maxmemory，不修改已发布的快照。
+func mergeRedisStats(prev, sample *RedisStats) *RedisStats {
+	if prev == nil {
+		return sample
+	}
+	if prev.sampled.After(sample.sampled) {
+		prev, sample = sample, prev
+	}
+	if sample.Stats == nil || prev.Stats == nil || sample.Stats["run_id"] != prev.Stats["run_id"] {
+		return sample
+	}
+	if _, exists := sample.Stats["maxmemory"]; exists {
+		return sample
+	}
+	if value, ok := prev.Stats["maxmemory"]; ok {
+		merged := *sample
+		merged.Stats = maps.Clone(sample.Stats)
+		merged.Stats["maxmemory"] = value
+		return &merged
+	}
+	return sample
+}
+
 func (s *Topom) statsMaxmemoryDue(addr string) bool {
 	s.stats.poolMu.Lock()
 	defer s.stats.poolMu.Unlock()
@@ -292,8 +329,6 @@ func (s *Topom) RefreshRedisStats(timeout time.Duration) (*sync2.Future, error) 
 		fut.Add()
 		go func() {
 			stats := s.newRedisStats(stdcontext.Background(), addr, timeout, do)
-			stats.sampled = time.Now()
-			stats.UnixTime = stats.sampled.Unix()
 			fut.Done(addr, stats)
 		}()
 	}
@@ -326,23 +361,23 @@ func (s *Topom) RefreshRedisStats(timeout time.Duration) (*sync2.Future, error) 
 		})
 	}
 	return fut.Then(func(values map[string]any) {
-		stats := make(map[string]*RedisStats)
-		for k, v := range values {
-			stats[k] = v.(*RedisStats)
-		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		cur := s.topo.Load()
-		for addr, v := range stats {
-			if (snap.members[addr] != nil && snap.members[addr] != cur.members[addr]) || (snap.members[addr] == nil && !slices.Contains(cur.sentinel.Servers, addr)) {
-				delete(stats, addr)
-				continue
-			}
-			if old := s.stats.servers[addr]; old != nil && old.sampled.After(v.sampled) {
-				stats[addr] = old
+		// 旧批次只合并同一成员的更新样本，不能清掉采集中途新加入成员的复探结果。
+		// 组成员退役由 retireStats 处理，另清理已移除的 Sentinel。
+		for addr := range s.stats.servers {
+			if cur.members[addr] == nil && !slices.Contains(cur.sentinel.Servers, addr) {
+				delete(s.stats.servers, addr)
 			}
 		}
-		s.stats.servers = stats
+		for addr, value := range values {
+			member := snap.members[addr]
+			if member != cur.members[addr] || member == nil && !slices.Contains(cur.sentinel.Servers, addr) {
+				continue
+			}
+			s.stats.servers[addr] = mergeRedisStats(s.stats.servers[addr], value.(*RedisStats))
+		}
 		s.publishStatsView()
 	}), nil
 }
@@ -369,10 +404,13 @@ func (s *Topom) newProxyStatsContext(parent stdcontext.Context, p *models.Proxy,
 	go func() {
 		stats := &ProxyStats{}
 		x, err := s.fetchProxyStats(ctx, p)
-		if err != nil {
-			stats.Error = rpc.NewRemoteError(err)
-		} else {
+		switch {
+		case err == nil:
 			stats.Stats = x
+		case statsTimedOut(ctx, err):
+			stats.Timeout = true
+		default:
+			stats.Error = rpc.NewRemoteError(err)
 		}
 		ch <- stats
 	}()
@@ -431,22 +469,20 @@ func (s *Topom) RefreshProxyStats(timeout time.Duration) (*sync2.Future, error) 
 		}(p)
 	}
 	return fut.Then(func(values map[string]any) {
-		stats := make(map[string]*ProxyStats)
-		for k, v := range values {
-			stats[k] = v.(*ProxyStats)
-		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		for token, st := range stats {
-			if cur := s.topo.Load().proxy[token]; cur == nil || cur.AdminAddr != snap.proxy[token].AdminAddr || cur.StartTime != snap.proxy[token].StartTime {
-				delete(stats, token)
+		// 拓扑发布时会摘除退役实例。此处只更新本轮采集的实例。
+		current := s.topo.Load().proxy
+		for token, value := range values {
+			if cur := current[token]; cur == nil || cur.AdminAddr != snap.proxy[token].AdminAddr || cur.StartTime != snap.proxy[token].StartTime {
 				continue
 			}
+			st := value.(*ProxyStats)
 			if old := s.stats.proxies[token]; old != nil && old.sampled.After(st.sampled) {
-				stats[token] = old
+				continue
 			}
+			s.stats.proxies[token] = st
 		}
-		s.stats.proxies = stats
 		s.publishStatsView()
 	}), nil
 }
@@ -684,8 +720,6 @@ func (s *Topom) collectProbeStats(addrs []string) map[string]*RedisStats {
 		fut.Add()
 		go func(addr string) {
 			stats := s.newRedisStats(stdcontext.Background(), addr, statsProbeTimeout, s.probeRedisStats)
-			stats.sampled = time.Now()
-			stats.UnixTime = stats.sampled.Unix()
 			fut.Done(addr, stats)
 		}(addr)
 	}
@@ -715,17 +749,8 @@ func (s *Topom) publishProbeStats(snap *topoSnapshot, results map[string]*RedisS
 		}
 	}
 	for addr, stats := range results {
-		// A probe sends INFO only, so keep the cached CONFIG GET maxmemory
-		// value: the field must not disappear from Stats() between full
-		// refreshes.
-		if prev := s.stats.servers[addr]; prev != nil && prev.Stats != nil && stats.Stats != nil {
-			if value, ok := prev.Stats["maxmemory"]; ok {
-				if _, has := stats.Stats["maxmemory"]; !has {
-					stats.Stats["maxmemory"] = value
-				}
-			}
-		}
-		s.stats.servers[addr] = stats
+		// 本次请求仍返回亲自复探的结果，不能把周期采样标成 Probe。
+		s.stats.servers[addr] = mergeRedisStats(s.stats.servers[addr], stats)
 	}
 	s.publishStatsView()
 	return nil
@@ -739,7 +764,8 @@ func (s *Topom) probeRedisStats(req *statsRequest, addr string) (*RedisStats, er
 	if err := req.ctx.Err(); err != nil {
 		return nil, err
 	}
-	c, err := s.newStatsClient(req, addr)
+	// 复探连接不入池。握手和 INFO 必须共享同一个总预算。
+	c, err := redis.NewClientWithContext(req.ctx, addr, s.config.BackendAuthIdentity(), req.budget)
 	if err != nil {
 		return nil, err
 	}

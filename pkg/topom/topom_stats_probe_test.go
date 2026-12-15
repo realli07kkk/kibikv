@@ -4,13 +4,210 @@
 package topom
 
 import (
+	stdcontext "context"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis/redistest"
+	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 )
+
+func TestStatsTimeoutFromTransport(t *testing.T) {
+	// 强制 I/O 先于外层计时器返回，避免依赖两个截止时间的调度顺序。
+	tm := &Topom{}
+	for _, tc := range []struct {
+		err     error
+		timeout bool
+	}{
+		{errors.Trace(&net.OpError{Op: "read", Net: "tcp", Err: os.ErrDeadlineExceeded}), true},
+		{fmt.Errorf("dial: %w", stdcontext.DeadlineExceeded), true},
+		{errors.Trace(net.ErrClosed), false},
+		{errors.New("ERR i/o timeout"), false},
+	} {
+		got := tm.newRedisStats(t.Context(), "node", time.Second, func(*statsRequest, string) (*RedisStats, error) {
+			return nil, tc.err
+		})
+		if got.Timeout != tc.timeout || (got.Error == nil) != tc.timeout {
+			t.Errorf("%v produced timeout=%t error=%v, want timeout=%t", tc.err, got.Timeout, got.Error, tc.timeout)
+		}
+	}
+}
+
+func TestHealthProbeCancelClosesInFlightInfo(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	server := redistest.NewServer(t, func(args []string) *redistest.Resp {
+		if strings.EqualFold(args[0], "INFO") {
+			close(started)
+			<-release
+		}
+		return statsTestHandler(args)
+	})
+	tm := &Topom{config: newStatsTestConfig()}
+	ctx, cancel := stdcontext.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := tm.probeRedisStats(&statsRequest{ctx: ctx, budget: 10 * time.Second}, server.Addr())
+		done <- err
+	}()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("probe did not reach INFO")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("canceled probe unexpectedly succeeded")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("probe still waiting for its own network deadline after cancellation")
+	}
+}
+
+func TestPeriodicStatsCannotDropNewProxy(t *testing.T) {
+	tm := openTopomWithConfig(t, newStatsTestConfig())
+	defer tm.Close()
+	started, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	serve := func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"closed":true}`)
+	}
+	var startedOnce atomic.Bool
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !startedOnce.Swap(true) {
+			close(started)
+			<-release
+		}
+		serve(w, r)
+	}))
+	defer slow.Close()
+	defer unblock()
+	contextCreateProxy(t, tm, &models.Proxy{Token: "slow", AdminAddr: strings.TrimPrefix(slow.URL, "http://")})
+	w, err := tm.RefreshProxyStats(3 * time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("old proxy request did not start")
+	}
+	added := httptest.NewServer(http.HandlerFunc(serve))
+	defer added.Close()
+	contextCreateProxy(t, tm, &models.Proxy{Token: "added", AdminAddr: strings.TrimPrefix(added.URL, "http://")})
+	refreshProxyStats(t, tm)
+	sample := tm.readStatsView().proxies["added"]
+	if sample == nil || sample.Stats == nil || !sample.Stats.Closed {
+		t.Fatalf("new proxy was not sampled: %+v", sample)
+	}
+	unblock()
+	w.Wait()
+	if got := tm.readStatsView().proxies["added"]; got != sample {
+		t.Fatalf("late batch removed new proxy stats: %+v", got)
+	}
+}
+
+func TestHealthProbeDoesNotOverwriteNewerSample(t *testing.T) {
+	tm := openTopomWithConfig(t, newStatsTestConfig())
+	defer tm.Close()
+	server := redistest.NewServer(t, statsTestHandler)
+	addr := server.Addr()
+	contextCreateGroup(t, tm, statsTestGroup(1, addr))
+	// 同一地址的复探已超时，整批等待其他节点期间，周期采样确认该节点已恢复。
+	late := &RedisStats{sampled: time.Now(), Timeout: true}
+	newer := refreshRedisStats(t, tm, addr)
+	if newer.Stats == nil || !newer.sampled.After(late.sampled) {
+		t.Fatalf("expected a healthy, newer sample, got %+v", newer)
+	}
+	if err := tm.publishProbeStats(tm.topo.Load(), map[string]*RedisStats{addr: late}); err != nil {
+		t.Fatal(err)
+	}
+	if got := tm.readStatsView().servers[addr]; got != newer {
+		t.Fatalf("late probe replaced the recovery sample: %+v", got)
+	}
+}
+
+func TestMergeRedisStatsDoesNotMixInstances(t *testing.T) {
+	prev := &RedisStats{Stats: map[string]string{"run_id": "old", "maxmemory": "1048576"}}
+	now := &RedisStats{sampled: time.Now(), Stats: map[string]string{"run_id": "new"}}
+	for _, got := range []*RedisStats{mergeRedisStats(prev, now), mergeRedisStats(now, prev)} {
+		if got != now || got.Stats["maxmemory"] != "" {
+			t.Fatalf("mixed configuration across a restart: %+v", got)
+		}
+	}
+}
+
+func TestPeriodicStatsCannotOverwriteNewerProbe(t *testing.T) {
+	tm := openTopomWithConfig(t, newStatsTestConfig())
+	defer tm.Close()
+	started, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	state := &probeTestServer{role: "master"}
+	server := redistest.NewServer(t, func(args []string) *redistest.Resp {
+		if strings.EqualFold(args[0], "CONFIG") {
+			// INFO 已返回旧角色，但周期采样还在等同一管线里的 CONFIG。
+			close(started)
+			<-release
+		}
+		return state.handler(args)
+	})
+	addr := server.Addr()
+	contextCreateGroup(t, tm, statsTestGroup(1, addr))
+	w, err := tm.RefreshRedisStats(3 * time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("periodic INFO did not finish")
+	}
+	added := redistest.NewServer(t, statsTestHandler).Addr()
+	contextCreateGroup(t, tm, statsTestGroup(2, added))
+	tm.mu.Lock()
+	_, err = tm.newContext()
+	tm.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.set("slave", "127.0.0.1", "6390")
+	h, err := tm.HealthProbe([]int{1, 2})
+	if err != nil || h.Servers[addr] == nil || !h.Servers[addr].Probe || h.Servers[addr].Role != "slave" {
+		t.Fatalf("expected new replica role in the probe: %+v, %v", h, err)
+	}
+	if st := h.Servers[added]; st == nil || !st.Probe || st.Role != "slave" {
+		t.Fatalf("expected a fresh sample for the new group: %+v", st)
+	}
+	probed := tm.readStatsView().servers[addr]
+	unblock()
+	if got := w.Wait()[addr].(*RedisStats); got.Stats["role"] != "master" {
+		t.Fatalf("expected old primary in the delayed reply: %+v", got)
+	}
+	if got := tm.readStatsView().servers[addr]; got == nil || got.Stats["role"] != "slave" {
+		t.Errorf("late periodic reply replaced the probed role: %+v", got)
+	} else if got.Stats["maxmemory"] != "1048576" || got.sampled != probed.sampled {
+		t.Errorf("expected CONFIG to fill maxmemory without refreshing INFO: %+v", got)
+	}
+	if _, ok := probed.Stats["maxmemory"]; ok {
+		t.Error("published probe snapshot was modified in place")
+	}
+	if got := tm.readStatsView().servers[added]; got == nil || got.Stats["role"] != "slave" {
+		t.Errorf("late periodic batch lost the new group's sample: %+v", got)
+	}
+}
 
 // probeTestServer is a mutable fake kibikv-server: the INFO text it returns
 // follows the role / master fields the test sets afterwards, so a probe can be
