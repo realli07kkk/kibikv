@@ -90,7 +90,12 @@ func TestSlotRemoveAction(x *testing.T) {
 
 	m := &models.SlotMapping{Id: sid}
 	for _, m.Action.State = range sstates {
+		// pending 同时覆盖旧的无目标记录，进入准备阶段后必须有合法目标。
+		if m.Action.State != models.ActionNothing && m.Action.State != models.ActionPending {
+			m.Action.TargetId = 200
+		}
 		contextUpdateSlotMapping(x, t, m)
+		assert.Must(x, getSlotMapping(x, t, sid).Action.State == m.Action.State)
 		if m.Action.State == models.ActionPending {
 			assert.MustNoError(x, t.SlotRemoveAction(sid))
 		} else {

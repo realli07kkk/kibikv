@@ -469,7 +469,7 @@ func (c *Client) ReadContext(parent context.Context, path string, must bool) ([]
 	}
 	for _, kv := range resp.Kvs {
 		if string(kv.Key) == path {
-			return kv.Value, nil
+			return storedBytes(kv.Value), nil
 		}
 	}
 	if !must {
@@ -549,11 +549,6 @@ func (c *Client) ChangedDashboardsContext(parent context.Context, after int64) (
 // own but does have deeper nested keys is reported with a nil value, so the
 // caller can detect that the directory entry is missing while nested content
 // exists instead of reading the directory as empty.
-//
-// etcd encodes an empty stored value as a nil Value too, so a nil entry also
-// covers an existing child with an empty value. Callers that need the old
-// must-read semantics fall back to List + Read for any nil entry, which
-// reproduces them for both cases.
 func (c *Client) ReadPrefix(prefix string) (map[string][]byte, error) {
 	if err := c.checkOpen(); err != nil {
 		return nil, err
@@ -573,7 +568,7 @@ func (c *Client) ReadPrefix(prefix string) (map[string][]byte, error) {
 			continue
 		}
 		if key == child {
-			results[child] = kv.Value
+			results[child] = storedBytes(kv.Value)
 			continue
 		}
 		// A deep key was seen without its direct child key so far. Keep the
@@ -583,6 +578,15 @@ func (c *Client) ReadPrefix(prefix string) (map[string][]byte, error) {
 		}
 	}
 	return results, nil
+}
+
+// protobuf 将零字节值解码为 nil。Read 和 ReadPrefix 保留 nil 表示键不存在，
+// 让解码层能拒绝空记录。ReadBatch 已用 map 的存在性区分两者。
+func storedBytes(value []byte) []byte {
+	if value == nil {
+		return []byte{}
+	}
+	return value
 }
 
 // directChild returns the direct child path of key under dir, or "" when key

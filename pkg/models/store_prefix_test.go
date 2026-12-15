@@ -242,12 +242,12 @@ func TestBadJSONErrorsMatchSerialPath(t *testing.T) {
 	}
 }
 
-func TestEmptyValueChildFallsBackToMustRead(t *testing.T) {
+func TestEmptyValueChildFailsLikeMustRead(t *testing.T) {
 	state := modelstest.NewState()
 	store, client := newPrefixStore(t, state, prefixProduct)
 	fallback := newPlainStore(t, state, prefixProduct)
 
-	// An existing group key with an empty value also surfaces as a nil entry.
+	// 明确存在的空分组记录在两条读取路径上都必须报错。
 	if err := client.Update(store.GroupPath(1), nil); err != nil {
 		t.Fatalf("write an empty group value: %v", err)
 	}

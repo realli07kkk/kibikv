@@ -21,6 +21,28 @@ func checkCoordinator(t *testing.T, err error) {
 	}
 }
 
+func TestIntegrationEmptySlotIsNotMissing(t *testing.T) {
+	srv := startEtcd(t, "http")
+	srv.waitReady(t, nil)
+	c := newTestClient(t, &Config{Endpoints: []string{srv.endpoint}})
+	store := models.NewStore(c, "empty_slot")
+	key := store.SlotPath(0)
+	checkCoordinator(t, c.Update(key, nil))
+	if _, err := store.LoadSlotMapping(0, false); err == nil {
+		t.Error("单键读取将空值当作缺失")
+	}
+	if _, err := store.SlotMappings(); err == nil {
+		t.Error("全量前缀读取将空值当作缺失")
+	}
+	checkCoordinator(t, c.Delete(key))
+	checkCoordinator(t, c.Update(key+"/legacy", []byte("nested")))
+	slots, err := store.SlotMappings()
+	checkCoordinator(t, err)
+	if slots[0].Id != 0 || slots[0].GroupId != 0 {
+		t.Fatalf("缺失槽的兼容语义发生变化 %+v", slots[0])
+	}
+}
+
 func TestIntegrationRestoreAndFence(t *testing.T) {
 	srv := startEtcd(t, "http")
 	srv.waitReady(t, nil)

@@ -260,7 +260,7 @@ func (c *Client) Read(path string, must bool) ([]byte, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if b, ok := s.data[key]; ok {
-		return append([]byte(nil), b...), nil
+		return append([]byte{}, b...), nil
 	}
 	if must {
 		return nil, errors.Trace(ErrNotExist)
@@ -343,7 +343,7 @@ func (c *Client) ReadPrefix(prefix string) (map[string][]byte, error) {
 			child = k[:len(childPrefix)+i]
 		}
 		if child == k {
-			values[child] = append([]byte(nil), b...)
+			values[child] = append([]byte{}, b...)
 			continue
 		}
 		if _, ok := values[child]; !ok {

@@ -101,6 +101,46 @@ func TestDashboardReloadFailure(t *testing.T) {
 	assert.MustNoError(t, s.Reload())
 }
 
+func TestDashboardRejectsCorruptStartupAndReleasesLock(t *testing.T) {
+	c := newDiskClient(t)
+	store := models.NewStore(newForkClient(t, c), config.ProductName)
+	defer store.Close()
+	s, err := New(c, config)
+	assert.MustNoError(t, err)
+	defer s.Close()
+	assert.MustNoError(t, store.Client().Update(store.SlotPath(0), []byte("null")))
+	if err := s.Start(true); !errors.Is(err, ErrInitialization) || s.IsOnline() || s.topo.Load() != nil {
+		t.Fatalf("损坏拓扑未阻止启动 err=%v", err)
+	}
+	lock, err := store.AcquireLock(&models.Topom{})
+	assert.MustNoError(t, err)
+	assert.MustNoError(t, store.UpdateSlotMapping(&models.SlotMapping{Id: 0}))
+	assert.MustNoError(t, store.ReleaseLock(lock))
+	assert.MustNoError(t, s.Start(true))
+	if !s.IsOnline() || s.topo.Load() == nil {
+		t.Fatal("修复拓扑后未成功接管")
+	}
+}
+
+func TestDashboardReloadRejectsMisplacedRecords(t *testing.T) {
+	c := newDiskClient(t)
+	s := openTopomOn(t, c)
+	seedGroup(t, s.store, 1, "old:6379")
+	assert.MustNoError(t, s.store.UpdateSlotMapping(&models.SlotMapping{Id: 0, GroupId: 1}))
+	assert.MustNoError(t, s.Reload())
+	prev := s.topo.Load()
+	assert.MustNoError(t, c.Update(s.store.GroupPath(2), (&models.Group{Id: 1, Servers: []*models.GroupServer{{Addr: "wrong:6379"}}}).Encode()))
+	if err := s.Reload(); err == nil || s.topo.Load() != prev {
+		t.Fatalf("错位分组不应覆盖当前路由，err=%v", err)
+	}
+	assert.MustNoError(t, c.Delete(s.store.GroupPath(2)))
+	assert.MustNoError(t, s.store.UpdateGroup(&models.Group{Id: 1, Servers: []*models.GroupServer{{Addr: "new:6379"}}}))
+	assert.MustNoError(t, s.Reload())
+	if got := s.topo.Load().newContext().getGroupMaster(1); got != "new:6379" {
+		t.Fatalf("修复后未发布新路由 %q", got)
+	}
+}
+
 func TestDashboardUnknownTargetCommit(t *testing.T) {
 	c := &interruptedStore{Client: newDiskClient(t)}
 	s := openTopomOn(t, c)

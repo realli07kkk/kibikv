@@ -82,6 +82,7 @@ func TestMigrationRejectsMissingOrSameMaster(t *testing.T) {
 	for _, tc := range []struct{ name, state string }{
 		{"missing_source", models.ActionMigrating},
 		{"empty_source", models.ActionMigrating},
+		{"null_source", models.ActionMigrating},
 		{"missing_target", models.ActionPending},
 		{"same_master", models.ActionPrepared},
 		{"finished_without_target", models.ActionFinished},
@@ -92,11 +93,13 @@ func TestMigrationRejectsMissingOrSameMaster(t *testing.T) {
 			node := newAdmissionFakeServer(t, "valkey", "one")
 			defer node.Close()
 			if tc.name == "empty_source" {
+				contextCreateGroup(t, s, &models.Group{Id: 200})
+			} else if tc.name == "null_source" {
 				contextCreateGroup(t, s, &models.Group{Id: 200, Servers: []*models.GroupServer{nil}})
 			} else if tc.name != "missing_source" {
 				contextCreateGroup(t, s, statsTestGroup(200, node.Addr))
 			}
-			if tc.name == "missing_source" || tc.name == "empty_source" || tc.name == "same_master" {
+			if tc.name == "missing_source" || tc.name == "empty_source" || tc.name == "null_source" || tc.name == "same_master" {
 				contextCreateGroup(t, s, statsTestGroup(300, node.Addr))
 			}
 			m := &models.SlotMapping{Id: 100, GroupId: 200}
@@ -108,7 +111,11 @@ func TestMigrationRejectsMissingOrSameMaster(t *testing.T) {
 			} else {
 				_, _, err = s.SlotActionPrepare()
 			}
-			got := getSlotMapping(t, s, 100)
+			// 分组记录损坏时无法构建完整上下文，直接回读持久化的槽状态。
+			got, readErr := s.store.LoadSlotMapping(100, true)
+			if readErr != nil || got == nil || got.Id != 100 {
+				t.Fatalf("无法核对持久化槽记录 %v, err = %v", got, readErr)
+			}
 			if err == nil || got.Action.State != tc.state || got.GroupId != 200 || node.batchRPCs.Load() != 0 {
 				t.Fatalf("主库不完整时推进了迁槽 %s, err = %v", got.Encode(), err)
 			}

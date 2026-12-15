@@ -4,6 +4,7 @@
 package models
 
 import (
+	"bytes"
 	"encoding/json"
 
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
@@ -19,6 +20,10 @@ func jsonEncode(v any) []byte {
 }
 
 func jsonDecode(v any, b []byte) error {
+	// Store 的持久记录均为对象。解码 null 到结构体会保留原值且不报错。
+	if bytes.Equal(bytes.TrimSpace(b), []byte("null")) {
+		return errors.New("unexpected null metadata record")
+	}
 	if err := json.Unmarshal(b, v); err != nil {
 		return errors.Trace(err)
 	}

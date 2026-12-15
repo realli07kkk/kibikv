@@ -139,6 +139,8 @@ flowchart LR
 
 ### 状态归属与收敛
 
+[Store](../pkg/models/store.go) 在单键读取、全量加载和局部刷新时核对槽 ID、分组 ID、Proxy token 和记录路径，并检查迁槽状态、升主状态及组内各成员的地址。缺失槽仍表示未分配。身份错位、空字节或顶层 `null` 会导致读取失败，锁、ACL、Sentinel 和 QPS 配置也拒绝空记录。Dashboard 重载失败时保留上一份已发布快照。覆盖见 [store_integrity_test.go](../pkg/models/store_integrity_test.go) 和 [coordinator_recovery_test.go](../pkg/topom/coordinator_recovery_test.go)。
+
 | 状态 | 归属 | 传播 / 收敛方式 |
 |---|---|---|
 | slot 映射、group、proxy、sentinel | coordinator | dashboard 写，proxy 通过 admin API 接收下发 |

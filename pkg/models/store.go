@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -87,7 +88,7 @@ func LoadTopom(client Client, product string, must bool) (*Topom, error) {
 	}
 	t := &Topom{}
 	if err := jsonDecode(t, b); err != nil {
-		return nil, err
+		return nil, errors.Errorf("decode %s: %w", LockPath(product), err)
 	}
 	return t, nil
 }
@@ -452,7 +453,7 @@ func (s *Store) LoadACL(must bool) (*ACL, error) {
 	}
 	acl := &ACL{}
 	if err := jsonDecode(acl, b); err != nil {
-		return nil, err
+		return nil, errors.Errorf("decode %s: %w", s.ACLPath(), err)
 	}
 	return acl, nil
 }
@@ -468,7 +469,7 @@ func (s *Store) LoadProxyQPSLimit(must bool) (*ProxyQPSLimit, error) {
 	}
 	config := &ProxyQPSLimit{}
 	if err := jsonDecode(config, b); err != nil {
-		return nil, err
+		return nil, errors.Errorf("decode %s: %w", s.ProxyQPSLimitPath(), err)
 	}
 	return config, nil
 }
@@ -478,40 +479,9 @@ func (s *Store) UpdateProxyQPSLimit(config *ProxyQPSLimit) error {
 }
 
 func (s *Store) SlotMappings() ([]*SlotMapping, error) {
-	if r, supported := s.client.(PrefixReader); supported {
-		values, err := r.ReadPrefix(s.SlotDir())
-		if err != nil {
-			return nil, err
-		}
-		slots := make([]*SlotMapping, MaxSlotNum)
-		for i := range slots {
-			slots[i] = &SlotMapping{Id: i}
-			b, exists := values[s.SlotPath(i)]
-			// A missing key, or the nil marker for a slot directory that only
-			// has nested keys, keeps the zero mapping returned by
-			// LoadSlotMapping(i, false).
-			if !exists || b == nil {
-				continue
-			}
-			m := &SlotMapping{}
-			if err := jsonDecode(m, b); err != nil {
-				return nil, err
-			}
-			slots[i] = m
-		}
-		return slots, nil
-	}
 	slots := make([]*SlotMapping, MaxSlotNum)
-	for i := range slots {
-		m, err := s.LoadSlotMapping(i, false)
-		if err != nil {
-			return nil, err
-		}
-		if m != nil {
-			slots[i] = m
-		} else {
-			slots[i] = &SlotMapping{Id: i}
-		}
+	if err := s.LoadSlotMappingsInto(slots); err != nil {
+		return nil, err
 	}
 	return slots, nil
 }
@@ -521,9 +491,28 @@ func (s *Store) LoadSlotMapping(sid int, must bool) (*SlotMapping, error) {
 	if err != nil || b == nil {
 		return nil, err
 	}
-	m := &SlotMapping{}
+	return decodeSlotMapping(sid, b)
+}
+
+func decodeSlotMapping(sid int, b []byte) (*SlotMapping, error) {
+	// 槽 0 和未分配组 0 都合法。用负值区分字段缺失、null 和显式的零。
+	m := &SlotMapping{Id: -1, GroupId: -1}
 	if err := jsonDecode(m, b); err != nil {
-		return nil, err
+		return nil, errors.Errorf("decode slot-%04d: %w", sid, err)
+	}
+	if m.Id != sid || sid < 0 || sid >= MaxSlotNum || m.GroupId < 0 || m.GroupId > MaxGroupId {
+		return nil, errors.Errorf("invalid slot-%04d mapping: id=%d group_id=%d", sid, m.Id, m.GroupId)
+	}
+	switch m.Action.State {
+	case ActionNothing:
+	case ActionPending, ActionPreparing, ActionPrepared, ActionMigrating, ActionFinished:
+		// 旧的 pending 记录即使没有目标也应允许取消，执行前仍须通过主库准入。
+		target := m.Action.TargetId
+		if target < 0 || target > MaxGroupId || target == 0 && m.Action.State != ActionPending {
+			return nil, errors.Errorf("invalid slot-%04d target group %d", sid, m.Action.TargetId)
+		}
+	default:
+		return nil, errors.Errorf("invalid slot-%04d action state", sid)
 	}
 	return m, nil
 }
@@ -599,8 +588,8 @@ func (s *Store) LoadSlotMappingsInto(slots []*SlotMapping) error {
 				slots[sid] = &SlotMapping{Id: sid}
 				continue
 			}
-			m := &SlotMapping{}
-			if err := jsonDecode(m, b); err != nil {
+			m, err := decodeSlotMapping(sid, b)
+			if err != nil {
 				return err
 			}
 			slots[sid] = m
@@ -649,13 +638,14 @@ func (s *Store) LoadGroupsInto(group map[int]*Group) error {
 			return err
 		}
 		for _, gid := range dirty {
-			b := values[s.GroupPath(gid)]
+			path := s.GroupPath(gid)
+			b := values[path]
 			if b == nil {
 				delete(group, gid)
 				continue
 			}
-			g := &Group{}
-			if err := jsonDecode(g, b); err != nil {
+			g, err := s.decodeGroup(path, b)
+			if err != nil {
 				return err
 			}
 			group[gid] = g
@@ -701,13 +691,14 @@ func (s *Store) LoadProxiesInto(proxy map[string]*Proxy) error {
 			return err
 		}
 		for _, token := range dirty {
-			b := values[s.ProxyPath(token)]
+			path := s.ProxyPath(token)
+			b := values[path]
 			if b == nil {
 				delete(proxy, token)
 				continue
 			}
-			p := &Proxy{}
-			if err := jsonDecode(p, b); err != nil {
+			p, err := s.decodeProxy(path, b)
+			if err != nil {
 				return err
 			}
 			proxy[token] = p
@@ -732,9 +723,7 @@ func (s *Store) LoadProxiesInto(proxy map[string]*Proxy) error {
 // optional PrefixReader. ok is false when the client has no PrefixReader, or
 // when a direct child key is missing while deeper nested keys exist (a nil
 // value in the map): the caller must then use the List + Read(..., true) path
-// so that the original ErrNotExist is reproduced exactly. A nil marker also
-// covers an existing child with an empty stored value, for which the same
-// fallback still reproduces the old read behavior. A non-nil err is a
+// so that the original ErrNotExist is reproduced exactly. A non-nil err is a
 // coordinator failure and must be returned unchanged.
 func (s *Store) readPrefixValues(dir string) (values map[string][]byte, ok bool, err error) {
 	r, supported := s.client.(PrefixReader)
@@ -754,8 +743,7 @@ func (s *Store) readPrefixValues(dir string) (values map[string][]byte, ok bool,
 }
 
 // sortedPrefixKeys returns the direct child paths in the same sorted order
-// List reports them, so decode errors and duplicate-id overwrites behave
-// exactly like the List + Read path.
+// List reports them, so decode errors match the List + Read path.
 func sortedPrefixKeys(values map[string][]byte) []string {
 	keys := make([]string, 0, len(values))
 	for k := range values {
@@ -773,8 +761,8 @@ func (s *Store) ListGroup() (map[int]*Group, error) {
 	if ok {
 		group := make(map[int]*Group, len(values))
 		for _, path := range sortedPrefixKeys(values) {
-			g := &Group{}
-			if err := jsonDecode(g, values[path]); err != nil {
+			g, err := s.decodeGroup(path, values[path])
+			if err != nil {
 				return nil, err
 			}
 			group[g.Id] = g
@@ -791,8 +779,8 @@ func (s *Store) ListGroup() (map[int]*Group, error) {
 		if err != nil {
 			return nil, err
 		}
-		g := &Group{}
-		if err := jsonDecode(g, b); err != nil {
+		g, err := s.decodeGroup(path, b)
+		if err != nil {
 			return nil, err
 		}
 		group[g.Id] = g
@@ -801,13 +789,31 @@ func (s *Store) ListGroup() (map[int]*Group, error) {
 }
 
 func (s *Store) LoadGroup(gid int, must bool) (*Group, error) {
-	b, err := s.client.Read(s.GroupPath(gid), must)
+	path := s.GroupPath(gid)
+	b, err := s.client.Read(path, must)
 	if err != nil || b == nil {
 		return nil, err
 	}
+	return s.decodeGroup(path, b)
+}
+
+func (s *Store) decodeGroup(path string, b []byte) (*Group, error) {
 	g := &Group{}
 	if err := jsonDecode(g, b); err != nil {
-		return nil, err
+		return nil, errors.Errorf("decode %s: %w", path, err)
+	}
+	if g.Id <= 0 || g.Id > MaxGroupId || s.GroupPath(g.Id) != path {
+		return nil, errors.Errorf("invalid group id %d at %s", g.Id, path)
+	}
+	for i, server := range g.Servers {
+		if server == nil || strings.TrimSpace(server.Addr) == "" {
+			return nil, errors.Errorf("invalid server at %s index %d", path, i)
+		}
+	}
+	switch g.Promoting.State {
+	case ActionNothing, ActionPreparing, ActionPrepared, ActionFinished:
+	default:
+		return nil, errors.Errorf("invalid promotion state at %s", path)
 	}
 	return g, nil
 }
@@ -828,8 +834,8 @@ func (s *Store) ListProxy() (map[string]*Proxy, error) {
 	if ok {
 		proxy := make(map[string]*Proxy, len(values))
 		for _, path := range sortedPrefixKeys(values) {
-			p := &Proxy{}
-			if err := jsonDecode(p, values[path]); err != nil {
+			p, err := s.decodeProxy(path, values[path])
+			if err != nil {
 				return nil, err
 			}
 			proxy[p.Token] = p
@@ -846,8 +852,8 @@ func (s *Store) ListProxy() (map[string]*Proxy, error) {
 		if err != nil {
 			return nil, err
 		}
-		p := &Proxy{}
-		if err := jsonDecode(p, b); err != nil {
+		p, err := s.decodeProxy(path, b)
+		if err != nil {
 			return nil, err
 		}
 		proxy[p.Token] = p
@@ -856,13 +862,21 @@ func (s *Store) ListProxy() (map[string]*Proxy, error) {
 }
 
 func (s *Store) LoadProxy(token string, must bool) (*Proxy, error) {
-	b, err := s.client.Read(s.ProxyPath(token), must)
+	path := s.ProxyPath(token)
+	b, err := s.client.Read(path, must)
 	if err != nil || b == nil {
 		return nil, err
 	}
+	return s.decodeProxy(path, b)
+}
+
+func (s *Store) decodeProxy(path string, b []byte) (*Proxy, error) {
 	p := &Proxy{}
 	if err := jsonDecode(p, b); err != nil {
-		return nil, err
+		return nil, errors.Errorf("decode %s: %w", path, err)
+	}
+	if p.Token == "" || strings.Contains(p.Token, "/") || s.ProxyPath(p.Token) != path {
+		return nil, errors.Errorf("invalid proxy token at %s", path)
 	}
 	return p, nil
 }
@@ -882,7 +896,7 @@ func (s *Store) LoadSentinel(must bool) (*Sentinel, error) {
 	}
 	p := &Sentinel{}
 	if err := jsonDecode(p, b); err != nil {
-		return nil, err
+		return nil, errors.Errorf("decode %s: %w", s.SentinelPath(), err)
 	}
 	return p, nil
 }

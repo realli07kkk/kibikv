@@ -15,6 +15,7 @@ type Client interface {
 	Update(path string, data []byte) error
 	Delete(path string) error
 
+	// 缺失键在 must=false 时返回 nil，存在但值为空时返回非 nil 空切片。
 	Read(path string, must bool) ([]byte, error)
 	List(path string, must bool) ([]string, error)
 
