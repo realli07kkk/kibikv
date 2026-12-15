@@ -263,6 +263,8 @@ Stream 支持是 proxy 的**受控路由子集**：命令属性写进 `pkg/proxy
 
 `pkg/proxy/key_routes.go` 显式登记了 Hash 字段 TTL、`GETEX`、`GETDEL`、`DELEX`、`LPOS`、`SMISMEMBER`、`ZMSCORE`、`BITFIELD_RO` 等单键命令。读写分类同时决定读副本、写镜像与缓存失效。`HGETEX` 即使本次不带过期参数，仍按写命令走主库。`UNLINK` 沿用 `DEL` 的拆分聚合路径，跨分片不提供原子性。
 
+当 `backend_primary_parallel > 1` 时，一条 `MSET` 内的相同槽快照复用首次选定的主库连接，避免重复键的前值晚于后值执行。逐键拆分、按连接聚合及迁槽回退均保留参数顺序。换槽先等待旧路由的在途计数归零，新快照独立选址。此约束不跨请求，不提供跨槽原子性。回归见 [TestParallelMSetDuplicateOrder](../pkg/proxy/multikey_aggregate_test.go)。
+
 `SINTERCARD`、`ZINTER[STORE]`、`ZINTERCARD`、`ZDIFF[STORE]`、`ZUNION[STORE]`、`LMPOP`、`ZMPOP` 等先验证键数量和实际参数，再按首个输入键转发。除显式开启的[跨槽运算](#跨槽只读运算与-touch)外，集合运算、列表移动、带目标的 STORE 和脚本的所有声明键（含目标）都要属于同一迁移单元。不同键必须使用同一 hash tag，未打标签时只能重复同一原始键。不同 tag 即使恰巧同槽也返回 `CROSSSLOT`。原始帧和 Reactor 路径都要经过检查。无键脚本保留原路由，脚本内访问未声明的键仍由调用方负责。`MEMORY` 默认只提供 `USAGE`，`COPY` 只允许当前 DB。
 
 **升级影响**　历史上某些多键调用将数量当作键，或依赖不同键暂时在同一个后端。请给同一业务单元的键增加一致的标签并迁移原数据，或将独立操作在客户端显式拆开。以前可能透传的阻塞、管理和未完整支持的函数命令默认拒绝，见 [命令清单](unsupported_cmds.md)。自定义扩展命令仍使用 `FlagMayWrite` 和第一个参数，不保证模块语义。升级前核对已开启同标签写的账号是否应获得 MSETEX 权限。

@@ -411,6 +411,88 @@ func TestMultiKeyAggregateDuplicateKeys(t *testing.T) {
 	}
 }
 
+// 用两条受控后端队列模拟连接间乱序。先执行第二个键值对原本选中的队列，
+// 同一连接内仍严格按入队顺序处理。
+func parallelMSetRouter(t *testing.T, key string, migrating bool) (*Router, []*BackendConn) {
+	t.Helper()
+	cfg := newProxyConfig()
+	cfg.BackendPrimaryParallel = 2
+	cfg.ProxyMultiKeyAggregate = migrating
+	router := NewRouter(cfg)
+	t.Cleanup(router.Close)
+	slot := &models.Slot{BackendAddr: "127.0.0.1:6379", Id: aggSlot(key)}
+	if migrating {
+		slot.MigrateFrom = migrWrapBackend(t).Addr()
+		slot.ForwardMethod = models.ForwardSemiAsync
+	}
+	if err := router.FillSlot(slot); err != nil {
+		t.Fatal(err)
+	}
+	conns := []*BackendConn{{}, {}}
+	for _, bc := range conns {
+		bc.initQueue()
+		bc.state.Set(stateConnected)
+	}
+	router.pool.primary.Get(slot.BackendAddr).conns[0].Store(&conns)
+	return router, conns
+}
+
+func TestParallelMSetDuplicateOrder(t *testing.T) {
+	for _, migrating := range []bool{false, true} {
+		t.Run(fmt.Sprintf("migration=%v", migrating), func(t *testing.T) {
+			const key = "{key}\x00"
+			router, conns := parallelMSetRouter(t, key, migrating)
+			s := &Session{config: router.config}
+			r := newRequest()
+			r.Multi = redisMultiBulk("MSET", key, "first", key, "last")
+			if err := s.handleRequest(r, router); err != nil {
+				t.Fatal(err)
+			}
+			store := newKVBackend()
+			var writes int
+			for _, bc := range conns {
+				for {
+					sub, ok := bc.queue.tryDequeue()
+					if !ok {
+						break
+					}
+					args := make([]string, len(sub.Multi))
+					for i, a := range sub.Multi {
+						args[i] = string(a.Value)
+					}
+					bc.setResponse(sub, store.handle(args), nil)
+					writes++
+				}
+			}
+			if resp, err := s.handleResponse(r); err != nil || !resp.IsString() || writes != 2 {
+				t.Fatalf("MSET = %v, err = %v, writes = %d", resp, err, writes)
+			}
+			if got := store.value[key]; got != "last" {
+				t.Fatalf("MSET 乱序执行后值为 %q，预期最后一对生效", got)
+			}
+			if n := router.slots[aggSlot(key)].inflightTotal(); n != 0 {
+				t.Fatalf("槽仍有 %d 个在途请求", n)
+			}
+		})
+	}
+}
+
+func TestParallelMSetConnectionBecomesReadyDuringPlan(t *testing.T) {
+	const key = "k"
+	router, conns := parallelMSetRouter(t, key, false)
+	router.config.ProxyMultiKeyAggregate = true
+	r := &Request{OpStr: "MSET", OpFlag: FlagWrite}
+	plan := newMultiKeyPlan(router, r.Seed16())
+	defer plan.release()
+	conns[1].state.Set(0)
+	plan.add(0, r, []byte(key))
+	conns[1].state.Set(stateConnected)
+	plan.add(1, r, []byte(key))
+	if len(plan.groups) != 1 || plan.groups[0].bc != conns[0] || len(plan.groups[0].idx) != 2 {
+		t.Fatalf("同一槽的重复键在建连期间拆到了 %d 个后端组", len(plan.groups))
+	}
+}
+
 // ---------------------------------------------------------------------------
 // (c) migration fence
 // ---------------------------------------------------------------------------

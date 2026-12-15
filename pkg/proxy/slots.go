@@ -201,6 +201,10 @@ func (s *Slot) unblock(next *slotState) {
 }
 
 func (s *Slot) forward(r *Request, hkey []byte) error {
+	return s.forwardOrdered(r, hkey, nil)
+}
+
+func (s *Slot) forwardOrdered(r *Request, hkey []byte, order msetOrder) error {
 	st, stripe := s.acquireRoutingSnapshot(r)
 	if st == nil {
 		return errSlotLocked
@@ -211,7 +215,7 @@ func (s *Slot) forward(r *Request, hkey []byte) error {
 	}
 	// Arm the stripe so the backend response path releases it exactly once.
 	r.SlotStripe = stripe
-	queued, err := st.method.forward(s, st, r, hkey)
+	queued, err := st.method.forward(s, st, r, hkey, order)
 	if !queued {
 		// The request never reached a backend queue (routing error, or a
 		// migration wrapper that answered inline): setResponse will not run

@@ -1218,7 +1218,7 @@ func (s *Session) dispatchRaw(r *Request, d *Router) error {
 		hkey = getHashKey(multi, r.OpStr)
 	}
 	r.SlotStripe = stripe
-	queued, err := st.method.forward(slot, st, r, hkey)
+	queued, err := st.method.forward(slot, st, r, hkey, nil)
 	if !queued {
 		r.SlotStripe = nil
 		stripe.inflight.Add(-1)
@@ -1573,6 +1573,10 @@ func (s *Session) handleRequestMSet(r *Request, d *Router) error {
 			return nil
 		}
 	}
+	var order msetOrder
+	if d.pool.primary.parallel > 1 {
+		order = make(msetOrder)
+	}
 	sub := r.MakeSubRequest(npairs)
 	for i := range sub {
 		sub[i].Multi = []*redis.Resp{
@@ -1580,7 +1584,7 @@ func (s *Session) handleRequestMSet(r *Request, d *Router) error {
 			r.Multi[i*2+1],
 			r.Multi[i*2+2],
 		}
-		if err := d.dispatch(&sub[i]); err != nil {
+		if err := d.dispatchOrdered(&sub[i], sub[i].Multi[1].Value, order); err != nil {
 			return err
 		}
 	}

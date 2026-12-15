@@ -31,7 +31,23 @@ type forwardMethod interface {
 	// queued=true exactly when r was handed to a BackendConn with PushBack;
 	// in that case the caller keeps r.SlotStripe armed so setResponse
 	// releases the routing snapshot, otherwise the caller releases it.
-	forward(s *Slot, st *slotState, r *Request, hkey []byte) (queued bool, err error)
+	forward(s *Slot, st *slotState, r *Request, hkey []byte, order msetOrder) (queued bool, err error)
+}
+
+// 同一条 MSET 中重复的键必须按参数顺序执行。即使并行连接在派发期间
+// 恢复，也继续使用本次槽快照首次选中的连接。换槽会先排空旧请求，
+// 新快照重新选址。这里只记录选择，不额外持有槽的在途计数。
+type msetOrder map[*slotState]*BackendConn
+
+func (order msetOrder) bind(st *slotState, bc *BackendConn) *BackendConn {
+	if order == nil {
+		return bc
+	}
+	if prev := order[st]; prev != nil {
+		return prev
+	}
+	order[st] = bc
+	return bc
 }
 
 var (
@@ -47,7 +63,7 @@ func (d *forwardSync) GetId() int {
 	return models.ForwardSync
 }
 
-func (d *forwardSync) forward(s *Slot, st *slotState, r *Request, hkey []byte) (bool, error) {
+func (d *forwardSync) forward(s *Slot, st *slotState, r *Request, hkey []byte, order msetOrder) (bool, error) {
 	if r.latency != nil {
 		r.latency.slot = s.id
 	}
@@ -55,7 +71,7 @@ func (d *forwardSync) forward(s *Slot, st *slotState, r *Request, hkey []byte) (
 	if err != nil {
 		return false, err
 	}
-	bc.PushBack(r)
+	order.bind(st, bc).PushBack(r)
 	return true, nil
 }
 
@@ -87,7 +103,7 @@ func (d *forwardSemiAsync) GetId() int {
 	return models.ForwardSemiAsync
 }
 
-func (d *forwardSemiAsync) forward(s *Slot, st *slotState, r *Request, hkey []byte) (bool, error) {
+func (d *forwardSemiAsync) forward(s *Slot, st *slotState, r *Request, hkey []byte, order msetOrder) (bool, error) {
 	if r.latency != nil {
 		r.latency.slot = s.id
 	}
@@ -100,7 +116,7 @@ func (d *forwardSemiAsync) forward(s *Slot, st *slotState, r *Request, hkey []by
 			return false, err
 		case !retry:
 			if bc != nil {
-				bc.PushBack(r)
+				order.bind(st, bc).PushBack(r)
 				return true, nil
 			}
 			return false, nil
@@ -337,7 +353,7 @@ func (s *Slot) tryAcquireRoutingSnapshot(r *Request) (*slotState, *slotStripe, b
 // incremented before the snapshot is read and released by setResponse exactly
 // once, so a concurrent blockAndWait sees the merged command in flight and
 // cannot release the backend connections it is using.
-func (s *Router) aggregateTarget(r *Request, seed uint, hkey []byte) (*BackendConn, *slotStripe, readDecision, bool) {
+func (s *Router) aggregateTarget(r *Request, seed uint, hkey []byte, order msetOrder) (*BackendConn, *slotStripe, readDecision, bool) {
 	if len(hkey) == 0 {
 		return nil, nil, readDecision{}, false
 	}
@@ -356,7 +372,7 @@ func (s *Router) aggregateTarget(r *Request, seed uint, hkey []byte) (*BackendCo
 		stripe.inflight.Add(-1)
 		return nil, nil, readDecision{}, false
 	}
-	return bc, stripe, decision, true
+	return order.bind(st, bc), stripe, decision, true
 }
 
 // multiKeyGroup is one backend target of a multi-key command together with the
@@ -381,6 +397,7 @@ type multiKeyGroup struct {
 type multiKeyPlan struct {
 	d      *Router
 	seed   uint
+	order  msetOrder
 	groups []*multiKeyGroup
 	byBC   map[*BackendConn]*multiKeyGroup
 	failed []int
@@ -394,7 +411,10 @@ func newMultiKeyPlan(d *Router, seed uint) *multiKeyPlan {
 // the routing identity of the whole command (database, ACL identity, master
 // only); it is not the request that is dispatched for the unit.
 func (p *multiKeyPlan) add(i int, parent *Request, hkey []byte) {
-	bc, fence, decision, ok := p.d.aggregateTarget(parent, p.seed, hkey)
+	if p.order == nil && parent.OpStr == "MSET" && p.d.pool.primary.parallel > 1 {
+		p.order = make(msetOrder)
+	}
+	bc, fence, decision, ok := p.d.aggregateTarget(parent, p.seed, hkey, p.order)
 	if !ok {
 		p.failed = append(p.failed, i)
 		return

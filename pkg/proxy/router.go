@@ -725,9 +725,13 @@ func (s *Router) dispatch(r *Request) error {
 }
 
 func (s *Router) dispatchByHashKey(r *Request, hkey []byte) error {
+	return s.dispatchOrdered(r, hkey, nil)
+}
+
+func (s *Router) dispatchOrdered(r *Request, hkey []byte, order msetOrder) error {
 	var id = Hash(hkey) % MaxSlotNum
 	slot := &s.slots[id]
-	err := slot.forward(r, hkey)
+	err := slot.forwardOrdered(r, hkey, order)
 	if err == nil {
 		r.mirrorRouted = true
 	}
