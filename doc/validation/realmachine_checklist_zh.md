@@ -1,10 +1,10 @@
-# Codis 真机脚本验证清单与执行顺序
+# ENV-03 真机脚本验证清单（2026-12-04 历史归档）
 
-> **更名前的历史资料**　原版本的命令、环境和验收范围按当时记录保留。KibiKV 当前验证流程见[验证索引](README.md)和[脚本说明](../../scripts/validation/README.md)。
+> **历史资料**　按当轮版本保留命令、环境和结果。执行新任务请使用 [Linux 真机功能验证 SOP](linux_validation_sop_zh.md)。
 
-> **执行状态**：本清单已于 **2026-12-04 在 ENV-03 执行完毕**（Valkey 9.2.1 + Proxy 命令镜像一期，4 轮收敛）。结果：单机套件 105 passed / 1 failed（既有 Linux flaky `TestACLDBUnboundUserSelectTakesEffect`）/ 4 skipped，`valkey` 10/10、`mirror` 6/6，FE 远端直连 10 passed / 4 `@serverOnly` skipped。完整记录见 [functional_regression_zh.md §6.7](functional_regression_zh.md#67-linux-2026-12-04-env-03valkey-921--proxy-命令镜像一期全量回归4-轮收敛)、[valkey9_codis_server_zh.md](valkey9_codis_server_zh.md) 与 [proxy_mirror_zh.md](proxy_mirror_zh.md)。本文保留为可重复执行的清单与命令参考；性能测试、Mirror 延迟对比、A6 30 分钟长稳按当轮要求未执行。
+> **执行状态**：本清单已于 **2026-12-04 在 ENV-03 执行完毕**（Valkey 9.2.1 + Proxy 命令镜像一期，4 轮收敛）。结果：单机套件 105 passed / 1 failed（既有 Linux flaky `TestACLDBUnboundUserSelectTakesEffect`）/ 4 skipped，`valkey` 10/10、`mirror` 6/6，FE 远端直连 10 passed / 4 `@serverOnly` skipped。完整记录见 [functional_regression_zh.md §6.7](functional_regression_zh.md#67-linux-2026-12-04-env-03valkey-921--proxy-命令镜像一期全量回归4-轮收敛)、[valkey9_codis_server_zh.md](valkey9_codis_server_zh.md) 与 [proxy_mirror_zh.md](proxy_mirror_zh.md)。性能测试、Mirror 延迟对比、A6 30 分钟长稳按当轮要求未执行。
 
-本文整理当前仓库（基线 `master`，含 **Valkey 9.2.1 引擎切换** 与 **Proxy 命令镜像 Mirror 一期**）的真机脚本验证范围，并给出单次真机验证的推荐执行顺序与可直接执行的命令。
+本文整理当时的仓库（基线 `master`，含 **Valkey 9.2.1 引擎切换** 与 **Proxy 命令镜像 Mirror 一期**）的真机脚本验证范围，并给出单次真机验证的执行顺序与当时使用的命令。
 
 > **本次明确排除范围**：
 > 1. **性能测试全部跳过**：不跑 `perf/run_benchmark.py`、不做 Mirror P50/P99 延迟对比、不做 A6 30 分钟长稳压测；
@@ -114,7 +114,7 @@ PATH="$HOME/go/bin:$PATH" python3 scripts/validation/suite/run_suite.py --skip b
 
 ### Phase 2：FE 浏览器远端直连验证（本地 Playwright → `EIP:端口`，约 3 分钟）
 
-按 [functional_regression_zh.md §2.5](functional_regression_zh.md#25-浏览器验证本地-playwright-直连远端真实地址) 规则：**禁止在服务器装 Playwright 或做 SSH 端口转发**，从本机直连服务器 EIP：
+按当轮手册 §2.5 规则（现见 [SOP](linux_validation_sop_zh.md#远端浏览器)）：**禁止在服务器装 Playwright 或做 SSH 端口转发**，从本机直连服务器 EIP：
 
 1. **Linux 真机**：拉起对外监听的临时集群（保留不拆）：
    ```bash

@@ -1,8 +1,8 @@
-# KibiKV 真机验证脚本索引
+# KibiKV 验证脚本开发索引
 
-`scripts/validation/` 存放 KibiKV 真机验证的可执行部分：环境采集、单机验证集群的搭建与清理、各能力场景脚本、Playwright 浏览器用例。它们与 [真机验证进度索引](../../doc/validation/README.md) 配套使用：脚本负责跑场景、留证据，结论和遗留项仍写回 `doc/validation/`。开机前按[真机验证部署契约](../../doc/validation/deployment_contract_zh.md)选择单机或三机。
+**执行 Linux 真机验证请直接使用[统一 SOP](../../doc/validation/linux_validation_sop_zh.md)。** 本文供维护脚本时查接口、用例和实现差异。环境状态登记在[进度索引](../../doc/validation/README.md)，验证事实归档到[回归记录](../../doc/validation/functional_regression_zh.md)。
 
-约束：Python 3.10+ 兼容，Linux 真机（Ubuntu 22.04）与本地 macOS 都能直接运行，不修改被测代码。既有脚本仅依赖 Python 标准库；新增脚本（`valkey/run_valkey_engine.py`、`mirror/run_mirror.py`）按需使用官方 Python Redis SDK（`requirements.txt`：`pip3 install -r scripts/validation/requirements.txt`），缺失时以 `blocked`（退出码 2）显式提示安装命令。
+保留 Python 3.10+ 兼容性。`valkey/run_valkey_engine.py` 和 `mirror/run_mirror.py` 按需使用 `requirements.txt` 中的 redis-py，缺失时记录 `blocked`。
 
 ## 用途与边界
 
@@ -77,7 +77,7 @@ scripts/validation/
 
 浏览器目录有 9 个 spec，含 76 个离线用例和 17 个集群用例。`vlib.py` 为 Python 脚本提供进程管理、RESP 客户端、HTTP、证据和配置生成能力。
 
-## 快速开始
+## 开发自测
 
 当前构建默认提供 `kibikv-*` 及相对路径的旧命令链接。场景脚本会在标准文件缺失时查找同目录的旧名称。构建契约仍要求实际提供新产物、兼容命令及许可文件。验证环境变量优先使用非空的 `KIBIKV_*`，保留对应的 `CODIS_*` 作为回退。历史证据字段、迁移类型 `codis` 与 `/codis3/` 不变。详见[改名说明](../../doc/kibikv_rename_migration_zh.md)。
 
@@ -85,7 +85,7 @@ scripts/validation/
 
 仅传 `--etcd-endpoints` 时为全部组件生成统一地址文件。仅传 `--etcd-config` 时使用文件中的外部地址。若两者同时给出，文件中的非空地址必须与命令行一致。文件仅含认证或证书时，配合 `--etcd-endpoints` 使用，此时 Proxy 用 `--etcd` 上线，需要读本 product 的 `topom`。优先在连接文件中配置账号，临时预检身份可由环境变量 `KIBIKV_ETCDCTL_USER` 提供。避免在命令行中传入密码。
 
-前置：Python ≥ 3.10、git、Go 工具链与 make（`make build-all`）、`gcc`、`govulncheck` 在 `PATH`（本机实测在 `~/go/bin`，用 `PATH=$HOME/go/bin:$PATH`）；etcd 3.7.x 可通过 `--etcd-bin` / `ETCD_BIN` / `PATH` / `.runtime/tools/etcd-v3.7.x-linux-<arch>/etcd` 自动发现。浏览器用例另需 Node.js 20+（Playwright 1.65.1 的 `engines` 要求）与 Chromium。审计需要 npm 和官方漏洞库的网络访问。功能套件另需安装 `scripts/validation/requirements.txt`。
+完整依赖见 SOP 的[环境准备](../../doc/validation/linux_validation_sop_zh.md#准备环境)和[本地 runner](../../doc/validation/linux_validation_sop_zh.md#本地-runner-执行)。脚本可通过 `--etcd-bin`、`ETCD_BIN`、`PATH` 或 `.runtime/tools/etcd-v3.7.x-linux-<arch>/etcd` 查找 etcd 3.7.x。
 
 准备好仓库源码后，可以先运行与 CI 相同的脚本单测。它们覆盖清单与进程归属、异常退出、协议断言、计量和报告校验。
 
@@ -93,82 +93,22 @@ scripts/validation/
 python3 -B -m unittest -b scripts/validation/*/test_*.py
 ```
 
-### 一键套件（推荐）
+套件参数和计划可以离线检查。
 
 ```bash
-cd <repo>
-PATH=$HOME/go/bin:$PATH python3 scripts/validation/suite/run_suite.py
+python3 -B scripts/validation/suite/run_suite.py --help
+python3 -B scripts/validation/suite/run_suite.py --list
 ```
-
-先完成独立运维验证，再自建共用的一次性集群（product `kibikv-validation-suite`，2 group × 1 master + 1 replica、2 proxy、带 FE），按固定顺序跑全部场景脚本，最后自动拆集群，产物 `.runtime/realmachine/suite-<run-id>.json` 与 `suite-<run-id>.md`。常用开关：`--fast`、`--with-tls`、`--with-browser`、`--with-benchmark`、`--with-gotest`、`--skip/--only <step>`、`--stop-on-failure`、`--cluster <cluster.json>`、`--keep-cluster`、`--etcd-endpoints`/`--etcd-config`、`--no-fe`、`--list`。步骤顺序、参数与结果解读见[真机整体功能回归手册](../../doc/validation/functional_regression_zh.md)第 4 节。
-
-- `--only browser`、`--only benchmark` 和 `--only tls` 启用相应步骤。只选环境采集 `env-host`、构建、功能 gate、安全审计或独立运维步骤时省去共用集群。gate 和运维场景会分别启动本地 etcd。
-- `--cluster` 只接受 `ready` 清单。套件不会拆除外部集群，场景仍会改写数据、重启进程和触发故障切换。请始终使用一次性环境。
-- `setup_cluster.py --workdir` 需使用新目录或空目录。建群时逐个记录 PID，清单先标为 `starting`，就绪后改为 `ready`。保留 `.kibikv-validation` 标记以便按清单拆除。停机失败或端口未释放时保留现场。旧版清单缺少标记时仅停止匹配实例，保留目录供核对。
-
-#### Valkey 功能 gate
-
-`gate-artifacts` 检查 `bin/kibikv-server`、`bin/valkey-cli`、`bin/valkey-benchmark` 和 `config/valkey.conf`，缺项会失败。`run_suite.py --list` 只打印计划、产物和命令。套件仍接受 `--gate valkey`，省略它即可。Redis 8 基线和对应的 Tcl 步骤已停用。
 
 ### 独立运维验证
 
-[运维入口](operations/run_operations.py)用独立单成员 etcd 和随机产品串行运行各组场景。默认套件执行 `operations` 的 26 项。使用 `--with-tls` 或 `--only tls` 追加 3 项加密后端验证。具体操作、断言及未覆盖分支见[任务对照表](../../doc/validation/script_coverage_zh.md)。
+[独立入口](operations/run_operations.py)按 profile 分组选取用例。构建 TLS 内核、准备本机依赖和选择子集见 [SOP 的独立运维验证](../../doc/validation/linux_validation_sop_zh.md#独立运维验证)。各断言和缺口见[任务对照表](../../doc/validation/script_coverage_zh.md)。
 
-先在仓库根目录执行 `make build-all`，准备本机 etcd 3.7.x、Python 3.10 以上和 `openssl`。升级用例会用 Go 工具链从相同源码编译不同构建 ID 的临时 Proxy，Linux 需要已配置的 jemalloc。证书验证不改系统信任库。TLS 内核需从仓库内嵌的同一版本单独构建，参考[构建依赖](../../doc/build_and_release_zh.md)。例如在备有 OpenSSL 开发包的 Linux 上可用以下命令准备 HEAD 版本，未提交的内核补丁须另行同步。
+### 本地 macOS 冒烟
 
-```bash
-mkdir -p .runtime
-tls_dir=$(mktemp -d "$PWD/.runtime/tls-validation.XXXXXXXX")
-git archive HEAD:extern/valkey-9.2.1 | tar -x -C "$tls_dir"
-make -C "$tls_dir" -j4 PYTHON=python3 BUILD_TLS=yes
-export KIBIKV_TEST_TLS_SERVER="$tls_dir/src/valkey-server"
+使用同平台二进制和一次性集群。`make build-all` 生成 darwin 产物，etcd 选用 darwin 版本。开发机结果只计本地回归。浏览器调试见[用例开发说明](browser/README.md)，Linux 远端验证见 [SOP](../../doc/validation/linux_validation_sop_zh.md#远端浏览器)。
 
-# 只跑这 29 项。可给套件加 --etcd-bin /absolute/path/to/etcd
-python3 scripts/validation/suite/run_suite.py --only operations --only tls
-
-# 独立执行时可按用例 ID 反复传 --only 或 --skip
-python3 scripts/validation/operations/run_operations.py --only ops-restore --only ops-archive
-python3 scripts/validation/operations/run_operations.py --only tls-reload
-```
-
-- 独立脚本不传筛选条件时选择全部 29 项。传 `--profile operations` 或 `--profile tls` 可只跑一组。可用 `--tls-server` 指定内核文件，套件指定该参数会启用 TLS 步骤。缺本地 etcd、缺相应的 OpenSSL 命令或未提供可执行的 TLS 内核会记录 `blocked`。提供了不支持 TLS 的普通二进制会在启动或握手时失败。
-- 上述步骤只监听回环地址，不接收 `--cluster`、外部协调器或业务凭据。套件的 `--product`、`--groups`、`--no-fe` 与 `--keep-cluster` 等共用集群选项不改变它们。每组从单机双组、每组一主一副本和双 Proxy 开始，按需增加 Sentinel、迁移端点、镜像与新组。恢复目标是另一个空产品，不接入 Proxy、副本或 Sentinel。
-- 独立脚本忽略宿主机的 Dashboard 签名和 TLS 身份、Proxy 管理身份、etcd 服务配置及 etcdctl 凭据。保留 `ETCD_BIN` 和 `KIBIKV_TEST_TLS_SERVER`，为回环地址绕过 HTTP 代理。共用集群仍按各自的参数和环境运行。
-- 数据和进程只属于本轮。用例会切主、停写、替换进程、生成私有证书及账号，完成后检查端口和工作目录。套件遇到步骤超时或 Ctrl-C 时先中断独立脚本，最多等待 120 秒让它回收资源。中断、超时或清理失败都会使步骤失败，按日志中的路径复核遗留进程，保留的目录含临时密钥。TLS 编译目录由执行者管理，可在验证完成后单独清理。
-- 归档通过真实 Dashboard 访问本机 S3 小对象接收器，核对条件写、Content-MD5、SHA-256、清单和损坏拒绝。保留期仅调整归档副本的创建时间。通知与 JSON 指标仅发到回环接收器，滚动升级通过临时本地钩子模拟外部入口。未覆盖云厂商、外部负载均衡及跨机部署。
-
-### 真机（Linux），分步执行
-
-```bash
-cd <repo>
-make build-all   # 产出 bin/kibikv-*、bin/valkey-cli、bin/valkey-check-aof；Linux 构建依赖见 doc/build_and_release_zh.md
-
-python3 scripts/validation/env/collect_env.py
-python3 scripts/validation/env/setup_cluster.py --groups 2 --replicas 1 --proxies 2 --fe
-# setup_cluster.py 在 stderr 打印 cluster.json 路径，例如
-#   /path/to/kibikv/.runtime/realmachine/20261124T120000Z/cluster.json
-
-python3 scripts/validation/valkey/run_valkey_engine.py    --cluster <cluster.json>
-python3 scripts/validation/cluster/run_cluster_functions.py --cluster <cluster.json>
-python3 scripts/validation/proxy/run_proxy_functions.py   --cluster <cluster.json>
-python3 scripts/validation/acl/run_acl.py                 --cluster <cluster.json>
-python3 scripts/validation/qps/run_qps_limit.py           --cluster <cluster.json>
-python3 scripts/validation/mirror/run_mirror.py           --cluster <cluster.json>
-python3 scripts/validation/pitr/run_pitr.py               --cluster <cluster.json>
-python3 scripts/validation/rdb/run_rdb_analysis.py        --cluster <cluster.json>
-python3 scripts/validation/migration/run_migration.py     --cluster <cluster.json>
-
-# 性能基线：默认只跑 4 个基础 case；--extended 追加 V0-Pre/V3 矩阵
-# （会临时开关 ACL / QPS、重启 proxy 0 注入 HotKeyCache / Mirror 配置，故放在功能步骤之后、ha 之前）
-python3 scripts/validation/perf/run_benchmark.py          --cluster <cluster.json>
-python3 scripts/validation/perf/run_benchmark.py          --cluster <cluster.json> --extended --pprof-seconds 30
-
-python3 scripts/validation/ha/run_ha.py                   --cluster <cluster.json>   # 必须最后
-
-python3 scripts/validation/env/teardown_cluster.py --cluster <cluster.json>
-```
-
-不依赖验证集群、可以单独执行的脚本：
+### 单脚本示例
 
 ```bash
 python3 scripts/validation/build/run_build_contract.py      # build-all / 二进制版本 / 默认配置 / CLI 契约
@@ -178,24 +118,12 @@ python3 scripts/validation/security/run_dependency_audit.py # govulncheck / go b
 
 `run_functional_gate.py` 顺序执行 `make build-all`、`make gotest`、产物检查和 [本地迁移验证](../valkey9_local_validation.py)。使用 `--skip-build` 可复用已构建的产物，`--only e2e` 仅检查产物并验证半异步和同步迁移。每个场景会启动独立的单成员 etcd。通过 `--etcd-bin` 指定本地 etcd 3.7.x。gate 为 `make gotest` 传入实际 Valkey 和可用的 etcd 路径，按顶层测试记录通过数和跳过、失败列表。可用 `KIBIKV_TEST_TLS_SERVER` 提供单独构建、启用 TLS 的同版本 Valkey。复核 `gotest` 的 `data.top_level_tests` 时请留意环境相关跳过项。
 
-### 本地 macOS 冒烟
-
-命令与上面完全一致（etcd 用 darwin 包，放 `PATH` 或 `.runtime/tools/` 即可）。`make build-all` 在 macOS 产出 darwin 二进制，e2e 与各场景脚本同样可跑；但按[口径](../../doc/validation/README.md#口径)，macOS 结果只是本地回归，不能计入真机验证结论。2026-11-28 的本地记录见[手册第 6 节](../../doc/validation/functional_regression_zh.md#6-验证记录长期追加)。
-
-### 浏览器用例（Playwright）
-
-规则：浏览器验证一律从**本地开发机**用 Playwright 发起，直连集群的真实地址（远端真机用 `EIP:端口`，安全组对本机 `/32` 开放 FE 与 dashboard 端口），**不在服务器内运行、不走 SSH 端口转发**；详见 [手册 2.5](../../doc/validation/functional_regression_zh.md)。
+独立测量工具沿用原有参数，仅对一次性集群使用。
 
 ```bash
-cd scripts/validation/browser
-npm install
-npx playwright install chromium
-KIBIKV_CLUSTER=<cluster.json> npx playwright test
-# 远端（本地直连 EIP）带 JSON 证据：
-KIBIKV_CLUSTER=<本地改写为 EIP 的 cluster.json> npx playwright test --reporter=list,json
+python3 scripts/validation/perf/run_benchmark.py          --cluster <cluster.json>
+python3 scripts/validation/perf/run_benchmark.py          --cluster <cluster.json> --extended --pprof-seconds 30
 ```
-
-`KIBIKV_CLUSTER` 提供 FE、产品、Dashboard、RDB 和 PITR 等信息。只对一次性验证集群执行。远端（`cluster.listen == "0.0.0.0"` 或 `KIBIKV_REMOTE=1`）下，标有 `@serverOnly` 的 7 个用例按环境跳过。单独运行时 JSON 报告写入 `test-results/results.json`。套件按本轮清单绑定 FE、Dashboard、产品和 PITR 目标，使用独立的 `browser-<suite-run-id>.json`。环境变量与逐项约束见[浏览器说明](browser/README.md)。
 
 ## 运行约定
 
@@ -257,14 +185,13 @@ KIBIKV_CLUSTER=<本地改写为 EIP 的 cluster.json> npx playwright test --repo
 | kibikv-ha | [tutorial_zh.md](../../doc/tutorial_zh.md)（HA）、[architecture_zh.md](../../doc/architecture_zh.md) | `ha/run_ha.py` | — | 4 项，预检通过才注入主库故障，验证升主和旧主重新挂载。已有 HA 进程会阻止运行，务必放在最后 |
 | 性能基线 | [benchmark.md](../../doc/benchmark.md)、[performance_10x_zh.md](../../doc/validation/performance_10x_zh.md) | `perf/run_benchmark.py` | — | 4 个基础 case（`perf-precheck` / `perf-direct` / `perf-proxy` / `perf-summary`）默认即跑，只记录吞吐与 p99 不判阈值；`--extended` 追加 11 个 opt-in case：`perf-direct-shards`（逐 group master + 聚合）、`perf-proxy-single` / `perf-proxy-multi`（`capacity_mode` 区分 Proxy 自身极限与集群端到端）、`perf-pprof`（proxy admin 的 `cpu.pprof` / `allocs.pprof` + `go tool pprof -top`）、`perf-multikey-100`（redis-py 的 100-key MGET/MSET，含预热成本）、`perf-scenario-qps` / `perf-scenario-acl`（topom API 动态开关并复位）、`perf-scenario-hotkey` / `perf-scenario-mirror`（静态配置 + 重启 proxy 0，`finally` 还原）、`perf-memtier`、`perf-extended-summary` |
 | FE 浏览器回归 | [浏览器说明](browser/README.md) | 环境由 `env/setup_cluster.py --fe` 提供 | [9 个 spec](browser/tests/) | 76 个离线用例，17 个集群用例。远端模式跳过 7 个 `@serverOnly` 用例。 |
-| 一键套件 | [validation/functional_regression_zh.md](../../doc/validation/functional_regression_zh.md) | `suite/run_suite.py` | 经 `--with-browser` 或 `--only browser` 触发 | 起一次性集群按序跑上述脚本，产出 `suite-<run-id>.json` + `.md` |
+| 一键套件 | [Linux 真机功能验证 SOP](../../doc/validation/linux_validation_sop_zh.md) | `suite/run_suite.py` | 开发机同机测试可用 `--with-browser` | 编排步骤和汇总证据 |
 
 ## 环境字段与证据
 
 - `env/collect_env.py` 输出 8 类环境字段，包括`repo`（仓库版本）、`os`（操作系统）、`hardware`（硬件）、`toolchain`（构建工具链）、`backend_binary`（后端二进制）、`runtime_config`（运行配置）、`test_resources`（测试资源）、`cleanup`（清理结果）。
 - `collect_env.py` 会尽量完成所有采集。平台不支持的可选字段保留缺失说明。采集器抛出异常、集群 ID 变化、拓扑锁缺失或归属错误时，证据记录 `errors`，并返回 1。
-- 登记真机环境时，在 `doc/validation/README.md` 引用本地环境报告路径和关键字段。销毁后核对清理报告的 `stopped`、`ports_released` 和 `workdir_removed`，再更新状态。
-- 场景脚本的 evidence 里同时带 `head`（commit / branch / dirty）和 `host`（hostname / OS / arch 等），详细文档引用时把这两项和 `cluster.json` 路径一起写出，避免"结论对哪次 HEAD 负责"说不清。
+- 证据包含 `head` 与 `host`，与相应清单一同核对。统一报告和状态登记见 [SOP](../../doc/validation/linux_validation_sop_zh.md#报告)。
 
 ## 实测与文档差异
 
@@ -297,19 +224,11 @@ KIBIKV_CLUSTER=<本地改写为 EIP 的 cluster.json> npx playwright test --repo
 
 ## 一键套件
 
-`suite/run_suite.py` 的顺序为 `env-host / build / gate / security / operations / [tls] / setup / env-cluster / valkey / cluster / proxy / acl / qps / mirror / pitr / rdb / migration / [browser] / [benchmark] / ha / teardown`。独立运维场景在共用集群建群前执行。报告为 `suite-<run-id>.json` 与 `suite-<run-id>.md`。`--list` 仅打印计划和参数。
-
-```bash
-PATH=$HOME/go/bin:$PATH python3 scripts/validation/suite/run_suite.py [--fast] [--with-tls] [--with-browser] [--with-benchmark] [--with-gotest] [--list] [--skip <step>] [--only <step>] [--cluster <cluster.json>]
-```
-
-`ha` 固定在最后（会 SIGKILL 一个 Group Master）；`browser` 在 `ha` 之前（用例会在集群里种数据）。迁移 / rebalance 会把接收组标 `out_of_sync`，套件在 `ha` 前按需执行 `kibikv-admin --resync-group --all` 并记录在 `pre_steps`。完整参数、步骤原因与结果解读见[真机整体功能回归手册](../../doc/validation/functional_regression_zh.md)，每次真机运行的记录也追加在那份手册的第 6 节。
+[编排器](suite/run_suite.py)生成计划、校验子证据并汇总结果。执行顺序、退出码、重跑及回收统一见 [Linux 真机功能验证 SOP](../../doc/validation/linux_validation_sop_zh.md)。
 
 ## 维护规则
 
-1. 新增脚本必须同时改四处：本 README 的"能力 ↔ 文档 ↔ 脚本总表"加一行；对应能力文档加/更新 `## 真机验证脚本` 一节；`doc/validation/README.md` 的"脚本索引"同步；[真机整体功能回归手册](../../doc/validation/functional_regression_zh.md) 第 3 节总表同步。
-2. 修改 `vlib.py` 后，先跑全部脚本的 `--help`（确认参数与 import 没坏），再完整跑一次 e2e（`setup_cluster.py` -> 任一场景脚本 -> `teardown_cluster.py`）。
-3. 新增或改名 case 时保持 case id 稳定（详细文档和 ENV 记录会引用 case id）；默认证据文件名跟随脚本名，改名脚本要同步本 README 的默认证据文件表。
-4. 浏览器 spec 变更时同步 [browser/README.md](browser/README.md) 的"每个 spec 做什么"和本 README 总表。
-5. 脚本实测行为与文档冲突时以实测为准：在能力文档写实测值，并更新本 README 的"实测与文档差异"表；不要让脚本为迁就旧文案而断言错误行为。
-6. 每次真机回归运行后，在[真机整体功能回归手册](../../doc/validation/functional_regression_zh.md) 第 6 节追加一条记录；新增能力时同时更新该手册第 3 节总表。
+1. 本页维护脚本接口和断言说明。影响 Linux 执行流程或判据时只更新 SOP，不再逐份同步操作手册和模板。
+2. 修改 `vlib.py` 后检查脚本 `--help`、脚本单测和至少一次建群、用例、拆除的完整流程。清单变更需同步检查采集与回收。
+3. 保持用例 ID 稳定。更新断言与[覆盖表](../../doc/validation/script_coverage_zh.md)的对应关系。浏览器用例约束见[开发说明](browser/README.md#serveronly)。
+4. 脚本实测行为与文档冲突时，以同一版本的代码、配置和测试为依据。记录实测差异，不为适配旧文案削弱断言。

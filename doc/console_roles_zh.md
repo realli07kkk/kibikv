@@ -56,4 +56,4 @@ Group 和 Sentinel 的实时查询分别使用 `/api/topom/group/info/{xauth}/{a
 python3 scripts/validation/operations/run_operations.py --only ops-console
 ```
 
-按[独立运维验证](../scripts/validation/README.md#独立运维验证)准备本地 etcd 和构建产物，脚本自建并回收隔离环境。Linux 复验状态见[验证索引](validation/README.md)。
+Linux 执行按 [SOP 的独立运维验证](validation/linux_validation_sop_zh.md#独立运维验证)，复验状态见[验证索引](validation/README.md)。

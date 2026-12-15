@@ -1,6 +1,6 @@
 # etcd 3.7 coordinator · A6 三成员 Linux 真机验证（2026-11-28）
 
-> **更名前的历史资料**　原版本的命令、环境和验收范围按当时记录保留。KibiKV 当前验证流程见[验证索引](README.md)和[脚本说明](../../scripts/validation/README.md)。
+> **历史资料**　按当轮版本保留命令、环境和结果。执行新任务请使用 [Linux 真机功能验证 SOP](linux_validation_sop_zh.md)。
 
 本文记录[etcd 3.7 coordinator 契约](../etcd_3_7_coordinator_contract_zh.md)第 7 节 A6 的 Linux 真机门槛：三成员 etcd 3.7.4 集群上的 leader 切换、隔离一个成员的 peer 流量、失去/恢复多数派、正常退出四个场景。执行方式为手工运维命令（仓库内暂无 etcd 真机脚本），证据是本地快照文件而非 evidence JSON。
 

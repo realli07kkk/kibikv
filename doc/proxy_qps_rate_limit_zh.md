@@ -103,7 +103,7 @@ PUT /api/proxy/qps-limit/:xauth
 python3 scripts/validation/operations/run_operations.py --only ops-rate --only ops-policy-rollout --only ops-ip-access
 ```
 
-按[独立运维验证](../scripts/validation/README.md#独立运维验证)准备本地 etcd 和构建产物，脚本自建并回收隔离环境。Linux 复验状态见[验证索引](validation/README.md)。
+Linux 执行按 [SOP 的独立运维验证](validation/linux_validation_sop_zh.md#独立运维验证)，复验状态见[验证索引](validation/README.md)。
 
 [API 验证脚本](../scripts/validation/qps/run_qps_limit.py)有 12 项检查，覆盖突发与回填、非法限额、关闭、重启重放、AUTH / QUIT 豁免和清理。`qps-backend-writes` 在限额为 1 时对每个 Proxy 连发 10 条 INCR，要求 1 条成功、9 条拒绝，核对 Proxy 计数、全部主库的 `cmdstat_incr` 增量和最终键值。为避免混入其他写入，请使用没有其他客户端的一次性环境。
 

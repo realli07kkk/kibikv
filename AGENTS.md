@@ -29,7 +29,7 @@ Recent history uses concise imperative or scoped summaries such as `utils: close
 
 Avoid editing generated build output in `bin/` or vendored code unless the task specifically requires it. Preserve user changes in the working tree. Prefer small, compatible fixes over broad rewrites; this project values stable Redis/proxy behavior and backward compatibility.
 
-Before provisioning or reusing Linux hosts for real-machine validation, select the single-host or three-host topology in [the deployment contract](doc/validation/deployment_contract_zh.md). Follow its role, port, and readiness tables. Record any topology override explicitly authorized by the user before provisioning.
+Use the [Linux functional validation SOP](doc/validation/linux_validation_sop_zh.md) as the single execution guide for real-machine validation. Before provisioning or reusing hosts, select the single-host or three-host topology, follow the role, port and readiness tables, and record any topology override explicitly authorized by the user. Use the SOP's report template and cleanup checks. Maintain execution instructions only in that file.
 
 ## Project Knowledge Base
 
@@ -50,7 +50,7 @@ Four documents apply across topics.
 - `doc/architecture_zh.md`: read before architecture-sensitive changes, bug root-cause analysis, or module onboarding. Its 代码地图 section is the entry point into the code.
 - `doc/capability_boundaries_zh.md`: check what each capability supports and explicitly does not before changing behavior or making promises about it.
 - `doc/build_and_release_zh.md`: build, test, and release constraints.
-- `doc/validation/README.md`: real-machine (Linux) validation status per capability. Consult it before claiming a capability is validated; local macOS tests do not count, and new real-machine runs must be recorded there.
+- `doc/validation/README.md`: Linux validation status and environment history. Consult it before claiming a capability is validated. Local macOS tests do not count. Register each Linux run here and link its redacted report in `doc/validation/functional_regression_zh.md`.
 
 Hard constraints worth repeating here:
 

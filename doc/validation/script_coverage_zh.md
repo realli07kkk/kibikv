@@ -11,7 +11,7 @@
 
 ## 如何读表
 
-- [一键套件](../../scripts/validation/suite/run_suite.py)默认步骤对应 51 行。`--with-tls` 增加 3 行，`--with-browser` 增加 2 行，`--with-benchmark` 增加 1 行。`ops-` 开头的 26 项和 `tls-` 开头的 3 项见[独立运维验证](../../scripts/validation/README.md#独立运维验证)。
+- [一键套件](../../scripts/validation/suite/run_suite.py)默认步骤对应 51 行。`--with-tls` 增加 3 行，`--with-browser` 增加 2 行，`--with-benchmark` 增加 1 行。`ops-` 开头的 26 项和 `tls-` 开头的 3 项见[独立运维验证](linux_validation_sop_zh.md#独立运维验证)。
 - 每行只计一次。表中列出代表性的步骤、用例 ID 或浏览器文件名。一个任务可能包含多项操作，命中一项不等于覆盖整行。该统计只衡量哪些任务有直接断言，不能换算为代码覆盖率、通过率或 Linux 验收比例。
 - 只计直接驱动实例或服务并校验结果的断言。排除纯 Mock、静态页面加载、构建检查、单独的 Go 测试和手工验收。仅用于准备数据的 SAVE、测试进程重启等动作也不单独计入。
 - 证据定位可从[脚本与文档对照表](../../scripts/validation/README.md)查找脚本，在本轮 `<step>-<suite-run-id>.json` 查 `cases[].id`。浏览器明细在 `browser-<suite-run-id>.json` 的 `suites` 下。
@@ -90,6 +90,6 @@
 
 ## 下一轮优先验证
 
-1. 在[单机部署契约](deployment_contract_zh.md)下复验当前版本，确认 Linux Reactor 实际启用、双引擎会话顺序一致、迁槽主从数据完整、故障提升后旧主仍受管。浏览器从本地直连 Linux 的 FE。7 个 `@serverOnly` 用例依赖服务器本地端口或文件，远端模式会跳过，应单列记录。
+1. 按 [SOP 的单机流程](linux_validation_sop_zh.md#单机验证)复验当前版本，确认 Linux Reactor 实际启用、双引擎会话顺序一致、迁槽主从数据完整、故障提升后旧主仍受管。浏览器从本地直连 Linux 的 FE。7 个 `@serverOnly` 用例依赖服务器本地端口或文件，远端模式会跳过，应单列记录。
 2. 单独验证跨主机隔离恢复、真实 S3 服务的分片上传、上游负载均衡摘流与回退、长连接证书轮换，以及表中仍缺少的失败和容量边界。使用独立验证凭据和存储空间。
 3. 按三机契约另行验证协调器故障、多副本选主、跨机复制与断流重连。性能数据按[性能方案](performance_10x_zh.md)固定环境、对照基线和持续时间后再作判定。

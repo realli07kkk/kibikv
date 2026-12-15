@@ -33,31 +33,19 @@ scripts/validation/browser/
 
 ## 前置条件
 
-* 运行位置：**一律在本地开发机运行**（远端 Linux 真机也由本地 Playwright 直连 `EIP:端口`，不在服务器内安装/运行，不走 SSH 端口转发；远端需 FE/dashboard 监听 `0.0.0.0` 且安全组对本机 `/32` 开放这两个端口，见 [手册 2.5](../../../doc/validation/functional_regression_zh.md)）。
-* Node.js 20+ 与 npm（Playwright 1.65.1 要求 Node 20+）。
-* 一套带 FE 的运行中验证集群，例如：
+**Linux 真机的部署、访问控制、远端执行和报告统一见 [SOP 的远端浏览器章节](../../../doc/validation/linux_validation_sop_zh.md#远端浏览器)。** 本页只维护用例和开发机调试方法。
 
-  ```bash
-  python3 scripts/validation/env/setup_cluster.py \
-      --groups 2 --replicas 1 --proxies 2 --fe
-  ```
-
-  该脚本把 `cluster.json` 路径打印到 stderr。它使用仓库
-  `bin/kibikv-*`、`bin/valkey-cli` 和 `bin/valkey-check-aof` 二进制，默认开启
-  AOF/PITR 以及 RDB HTTP 导出/远程拉取。
-* `bin/valkey-cli`（或 `KIBIKV_REDIS_CLI`）必须对运行测试的用户可执行。
+使用本地 Node.js 20+、npm 和 Chromium。离线用例不需要服务进程。同机联调开发需要一套带 FE 的一次性集群和可执行的 `bin/valkey-cli`（或 `KIBIKV_REDIS_CLI`）。
 
 ## 安装
 
 ```bash
 cd scripts/validation/browser
-npm install
+npm ci
 npx playwright install chromium
 ```
 
-`npm install` 会生成 `package-lock.json`；请保留它，以保证固定版本的
-Playwright 与浏览器构建可复现。`node_modules/`、`test-results/`
-和 `playwright-report/` 已被 `scripts/validation/.gitignore` 忽略。
+使用已提交的 `package-lock.json`。`node_modules/`、`test-results/` 和 `playwright-report/` 已忽略。
 
 ## 运行
 
@@ -77,12 +65,7 @@ KIBIKV_FE_ASSETS="$PWD/../../../bin/assets" npx playwright test tests/console.sp
 KIBIKV_CLUSTER=/path/to/cluster.json npx playwright test
 ```
 
-远端（Playwright 在本地、集群在另一台机器，`cluster.json` 的
-`fe.url` / `fe.addr` / `dashboard.addr` 已改成 `EIP:端口`）带上 JSON 证据：
-
-```bash
-KIBIKV_CLUSTER=/path/to/cluster.json npx playwright test --reporter=list,json
-```
+Linux 远端测试使用 [SOP](../../../doc/validation/linux_validation_sop_zh.md#远端浏览器) 中的专用输入文件，不改写主机原始清单。
 
 单独运行时，配置中的 `PLAYWRIGHT_JSON_OUTPUT_NAME` 默认指向 `test-results/results.json`。
 通过 `run_suite.py --with-browser` 或 `--only browser` 运行时，套件为本轮指定独立的 `.runtime/realmachine/browser-<suite-run-id>.json`，并以本轮清单确定 FE、Dashboard、产品、xauth 和 PITR 目标。当前共 76 个离线用例及 17 个集群用例。
@@ -98,11 +81,7 @@ KIBIKV_CLUSTER=/path/to/cluster.json npx playwright test --reporter=list,json
 * `rdb-analysis.spec.js` — upload（种子 key + `SAVE`）与 remote-fetch
 * `migration.spec.js` — 在 Playwright 所在机起一次性 `kibikv-server` 作为迁移源，远端 dashboard 不可达
 
-远端模式（`cluster.json` 顶层 `listen == "0.0.0.0"` 或 `KIBIKV_REMOTE=1`）下，
-这些用例会在用例内 `test.skip` 并带上原因
-`server-only: needs valkey-cli and server ports on the cluster host; run with --grep-invert @serverOnly`
-（reporter 里显示为 skipped，不是 failed）。只想跑远端可用的用例时可以显式
-`npx playwright test --grep-invert @serverOnly`。
+远端模式由 `KIBIKV_REMOTE=1` 或清单顶层 `listen == "0.0.0.0"` 触发。新增用例如果必须访问集群机本地工具、文件或后端端口，应在标题标记 `@serverOnly` 并用 `test.skip(ctx.remote, SERVER_ONLY_SKIP)` 保留原因。远端可用用例应能由本地开发机直连 FE 和 Dashboard 执行。
 
 单个 spec（每个 spec 都可独立运行并自行复位状态）：
 

@@ -225,7 +225,7 @@ Forced DB 是 proxy 的路由属性，不会渲染进 Redis `ACL SETUSER`；迁�
 python3 scripts/validation/operations/run_operations.py --only ops-acl-roles
 ```
 
-按[独立运维验证](../scripts/validation/README.md#独立运维验证)准备本地 etcd 和构建产物，脚本自建并回收隔离环境。Linux 复验状态见[验证索引](validation/README.md)。
+Linux 执行按 [SOP 的独立运维验证](validation/linux_validation_sop_zh.md#独立运维验证)，复验状态见[验证索引](validation/README.md)。
 
 - API 级：[`../scripts/validation/acl/run_acl.py`](../scripts/validation/acl/run_acl.py)，18 个 case：启用、后端 Redis 同步、`NOAUTH` / 权限拒绝、`db` 绑定、改密、`db=99` fail-closed、`--acl-sync`、master 重启后重同步、清理（`acl-cleanup` 在 `finally` 中执行）。
 - 浏览器：[`../scripts/validation/browser/tests/acl.spec.js`](../scripts/validation/browser/tests/acl.spec.js)，覆盖新增 / 删除用户的 FE 交互，并与 `GET /api/topom/acl/<xauth>` 交叉核对。

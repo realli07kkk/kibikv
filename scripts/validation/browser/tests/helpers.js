@@ -188,8 +188,8 @@ function loadContext() {
   const redisCli = brandEnv('REDIS_CLI') ||
         process.env.REDIS_CLI ||
         path.join(repo, 'bin', 'valkey-cli');
-  // A cluster that listens on 0.0.0.0 is reached from another machine (the
-  // external EIP run in doc/validation §2.5); KIBIKV_REMOTE=1 forces it.
+  // 监听 0.0.0.0 时按远端处理。精简清单和三机模式显式设置 KIBIKV_REMOTE=1，
+  // 见 doc/validation/linux_validation_sop_zh.md 的远端浏览器章节。
   const remote = brandEnv('REMOTE') === '1' ||
         String((cluster && cluster.listen) || '').trim() === '0.0.0.0';
   const xauth = resolveXauth(cluster, product);

@@ -5,11 +5,9 @@ const brandEnv = require('./env');
 const path = require('path');
 const { defineConfig, devices } = require('@playwright/test');
 
-// The json reporter resolves PLAYWRIGHT_JSON_OUTPUT_NAME before its own
-// outputFile, and `--reporter=list,json` replaces the reporter list from this
-// config (a CLI json reporter without outputFile prints to stdout). Defaulting
-// the env var here keeps external EIP runs (doc/validation §2.5) writing
-// scripts/validation/browser/test-results/results.json.
+// CLI 的 --reporter=list,json 会替换下方 reporter 列表。JSON 报告优先使用
+// PLAYWRIGHT_JSON_OUTPUT_NAME，未指定时也写入文件，避免混入标准输出。
+// 远端执行的证据路径见 doc/validation/linux_validation_sop_zh.md。
 process.env.PLAYWRIGHT_JSON_OUTPUT_NAME = process.env.PLAYWRIGHT_JSON_OUTPUT_NAME ||
       path.join(__dirname, 'test-results', 'results.json');
 

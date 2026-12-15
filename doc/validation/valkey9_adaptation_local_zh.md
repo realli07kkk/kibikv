@@ -62,7 +62,7 @@ python3 site/check.py
 
 ## Linux 复验重点
 
-按[部署契约](deployment_contract_zh.md)选择拓扑并记录版本，优先复跑跨机故障、断网及重启。保留以下边界。
+按[Linux 真机功能验证 SOP](linux_validation_sop_zh.md)选择拓扑并记录版本，优先复跑跨机故障、断网及重启。保留以下边界。
 
 1. 先以只读巡检核对节点、数据库数、槽归属、命令和权限。验证严格准入前先检查重命名命令和监控账号对 CONFIG、COMMAND、SENTINEL 子命令的读权限。
 2. 同时升级 Dashboard、Proxy、FE 和工作进程后再分批启用新开关。手填外部 TLS 需单独配置 CA。轮换只影响新连接，测试长连接排空与错误证书拒绝。

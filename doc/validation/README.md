@@ -1,10 +1,8 @@
 # 真机验证进度索引
 
-> **版本边界**　ENV-01 至 ENV-04 的环境、命令和证据沿用当时名称。KibiKV 更名后的 Linux 真机复验尚未登记。本地测试不计作 Linux 验收。请参照[新旧入口对照](../kibikv_rename_migration_zh.md)与[当前脚本手册](../../scripts/validation/README.md)。
+**执行 Agent 从 [Linux 真机功能验证 SOP](linux_validation_sop_zh.md) 开始。** 本页登记 Linux 环境、版本、各能力状态和未闭环项。每轮的脱敏报告保存在[回归记录](functional_regression_zh.md#6-验证记录长期追加)。
 
-本目录记录 KibiKV 与改名前的 Codis 各能力在**真机**上的验证进度。本文只是索引：状态在这里汇总，每个能力的环境、步骤、结果与证据单独开文档放在本目录，不写进这里。
-
-新建或复用真机前，按[真机验证部署契约](deployment_contract_zh.md)选择单机或三机，核对主机角色、端口和部署验收项。
+> **版本边界**　ENV-01 至 ENV-04 的环境、命令和证据沿用当时名称。KibiKV 更名后的 Linux 真机复验尚未登记。本地测试不计作 Linux 验收。见[新旧入口对照](../kibikv_rename_migration_zh.md)。
 
 > 2026-12-12 工作树已合入 Valkey 9.2.2。下方 9.2.1 的验证结果保留原版本口径，9.2.2 尚未在 Linux 真机验收。
 
@@ -12,10 +10,7 @@
 
 ## 口径
 
-- **真机**指 Linux 真实部署环境（云 ECS 或等价的物理机/虚拟机），不是 macOS 本机。macOS 上的单测、`make gotest`、`scripts/valkey9_local_validation.py` e2e、Playwright headless 都只算本地回归，不计入真机验证。
-- 真机结论只对**执行时的 HEAD** 负责。之后新增的提交不继承旧结论：改动到已通过能力的代码时，状态回到"待确认"，或在备注里注明"基于 HEAD xxx 验证"。
-- 真机报告、日志和截图保存在本地 `.runtime/`（`.gitignore` 忽略，不入库）；入库的只有本目录的文档。引用 `.runtime/` 路径时注明是本地证据。脚本默认把工作目录与 evidence JSON 放在 `.runtime/realmachine/` 下：集群工作目录是 `<run-id>/`，evidence 是 `<脚本名>-<run-id>.json`（gate 类为 `valkey-gate-` / `security-audit-`）。
-- 环境销毁后不可复现，所以每次真机验证都必须在详细文档里写清环境字段（字段见[验证脚本索引](../../scripts/validation/README.md)中的 `env/collect_env.py` 说明）。
+新记录统一使用 SOP 的[判定口径](linux_validation_sop_zh.md#判定口径)和[报告模板](linux_validation_sop_zh.md#标准报告模板)。以下状态说明用于解读历史表格，每项结论仅对记录中的版本、补丁和实测环境有效。
 
 ## 状态定义
 
@@ -36,7 +31,7 @@
 
 ## 进度总表
 
-按能力域排列。"详细文档"为空表示还没开，后续按 [详细文档约定](#详细文档约定) 补齐。
+按能力域排列。每项记录应能追溯到对应环境和报告，未实测的能力不得沿用旧版通过结论。
 
 ### ENV-03 专项历史结果（2026-12-04）
 
@@ -143,54 +138,22 @@ ENV-03 记录覆盖当时的 Valkey 9.2.1 及配套组件。ENV-04 候选环境�
 
 ## 脚本索引
 
-[运维任务覆盖复核](script_coverage_zh.md)将 57 项任务逐行对应到联调断言。默认步骤对应 51 行，另有加密后端 3 行、浏览器 2 行、基础压测 1 行。各项 Linux 真机状态仍以对应环境记录为准。
-
-各能力的真机验证脚本已入库到 `scripts/validation/`。**整体功能回归**（一次迭代后把集群拉起来、把各功能跑一遍）的方法、模块 ↔ 脚本总表与长期验证记录见[真机整体功能回归手册](functional_regression_zh.md)；更名前的执行顺序见[真机脚本验证清单](realmachine_checklist_zh.md)；脚本总索引（目录说明、快速开始、能力↔文档↔脚本总表、证据约定、实测与文档差异、限制）见 [scripts/validation/README.md](../../scripts/validation/README.md)。
+[执行 SOP](linux_validation_sop_zh.md) · [脚本开发索引](../../scripts/validation/README.md) · [运维任务与断言对照](script_coverage_zh.md) · [历史清单](realmachine_checklist_zh.md)
 
 **10x 性能优化（M1–M4）的真机验证方案与第 1 轮执行记录**见 [performance_10x_zh.md](performance_10x_zh.md)：基线 `21f0b174` 对照待测 `284f016e`，P0–P8 阶段划分、V0-Pre–V8 判据、A/B 交替测量设计、第 1 轮「只记录不修改」纪律、18 项行为变化观察清单、门禁与采集工具现状。
 
 **状态：第 1 轮已部分执行（2026-12-06，ENV-04 候选，2 × 华为云 `ac9.8xlarge.2`，已释放）**——P0/P1/P2 通过，P3 重跑产出可信结论（P4 多键聚合 MGET 2.643x / MSET 1.405x），P4（V2）5 条判据 4 条 MET，P6 的 V4/V5 中途中止、V6–V8 未开始。**全程零产品代码修改**；20 条问题记录（P-01–P-20）见其 §13，其中 6 条需改产品代码、7 条需改压测工具。资源已全部释放，证据拉回本地 `.runtime/`（git 忽略）。
 
-**自研压测工具需求**（`tools/kibikv-bench` 的前身需求文档，最终以 Go 实现交付）见 [perf_harness_requirements_zh.md](perf_harness_requirements_zh.md)：记录了「每个数字都必须能自证有效」的硬要求、负载真实性/样本有效性/状态确定性/压测端性能四类需求，以及由 `valkey-benchmark` 单热键退化（P-02）引出的验收标准。浏览器用例路径相对 `scripts/validation/`。
+**自研压测工具需求**（`tools/kibikv-bench` 的前身需求文档，最终以 Go 实现交付）见 [perf_harness_requirements_zh.md](perf_harness_requirements_zh.md)：记录了「每个数字都必须能自证有效」的硬要求、负载真实性/样本有效性/状态确定性/压测端性能四类需求，以及由 `valkey-benchmark` 单热键退化（P-02）引出的验收标准。
 
 状态：**2026-12-04 已在 ENV-03 完成 Linux 真机全量功能脚本回归**（Valkey 9.2.1 + Proxy 命令镜像一期，含新增 `valkey` 10/10 与 `mirror` 6/6，见[手册 6.7 节](functional_regression_zh.md#67-linux-2026-12-04-env-03valkey-921--proxy-命令镜像一期全量回归4-轮收敛)）。
 
 2026-12-15 的[首轮复核](functional_regression_zh.md#68-local-2026-12-15)和[运维专项回归](functional_regression_zh.md#69-local-2026-12-15)均在 macOS 上执行。当前 Valkey 9.2.2、Go 工具链及新增 29 项断言仍待 Linux 真机复验。
 
-| 能力 | 脚本 | 浏览器用例 | 对应文档 |
-| --- | --- | --- | --- |
-| 环境搭建 · 采集 · 清理 | `scripts/validation/env/collect_env.py`、`scripts/validation/env/setup_cluster.py`、`scripts/validation/env/teardown_cluster.py` | — | [验证脚本索引](../../scripts/validation/README.md)（环境字段）、本文件（ENV 登记） |
-| 构建与 CLI 契约 | `scripts/validation/build/run_build_contract.py` | — | [build_and_release_zh.md](../build_and_release_zh.md) |
-| Valkey 9.2 功能 gate | `scripts/validation/valkey/run_functional_gate.py` | — | [构建与发布](../build_and_release_zh.md)、[整体回归](functional_regression_zh.md) |
-| 依赖安全扫描 | `scripts/validation/security/run_dependency_audit.py` | — | [build_and_release_zh.md](../build_and_release_zh.md) |
-| 独立运维验证（26 项） | `scripts/validation/operations/run_operations.py --profile operations` | — | [运行条件](../../scripts/validation/README.md#独立运维验证)、[逐项断言](script_coverage_zh.md) |
-| TLS 加密后端（3 项） | `scripts/validation/operations/run_operations.py --profile tls` | — | [TLS](../tls_zh.md)、[迁移](../data_migration_zh.md) |
-| Valkey 9.2 引擎专项验收（A0–A8） | `scripts/validation/valkey/run_valkey_engine.py` | — | [valkey_kibikv_server_zh.md](../valkey_kibikv_server_zh.md)、[valkey9_codis_server_contract_zh.md](../valkey9_codis_server_contract_zh.md) |
-| 集群基础功能（拓扑 / 路由 / 迁移 / rebalance / 在线注册） | `scripts/validation/cluster/run_cluster_functions.py` | — | [architecture_zh.md](../architecture_zh.md)、[tutorial_zh.md](../tutorial_zh.md) |
-| Proxy 能力（发现、协议、全局查询、有状态会话、缓存与认证） | `scripts/validation/proxy/run_proxy_functions.py` | — | [有状态会话](../proxy_stateful_zh.md)、[proxy_protocol_extensions_zh.md](../proxy_protocol_extensions_zh.md)、[proxy_hot_key_cache_zh.md](../proxy_hot_key_cache_zh.md)、[proxy_session_auth_bruteforce_zh.md](../proxy_session_auth_bruteforce_zh.md) |
-| KibiKV ACL | `scripts/validation/acl/run_acl.py` | `browser/tests/acl.spec.js` | [kibikv_acl_zh.md](../kibikv_acl_zh.md) |
-| Proxy QPS 限流 | `scripts/validation/qps/run_qps_limit.py` | `browser/tests/qps-limit.spec.js` | [proxy_qps_rate_limit_zh.md](../proxy_qps_rate_limit_zh.md) |
-| Proxy 命令镜像（Mirror 一期） | `scripts/validation/mirror/run_mirror.py` | — | [proxy_mirror_zh.md](../proxy_mirror_zh.md)、[proxy_mirror_design_zh.md](../proxy_mirror_design_zh.md) |
-| PITR | `scripts/validation/pitr/run_pitr.py` | `browser/tests/pitr.spec.js` | [pitr_flashback_zh.md](../pitr_flashback_zh.md) |
-| RDB Analysis | `scripts/validation/rdb/run_rdb_analysis.py` | `browser/tests/rdb-analysis.spec.js` | [rdb_analysis_zh.md](../rdb_analysis_zh.md) |
-| 数据迁移控制台 | `scripts/validation/migration/run_migration.py` | `browser/tests/migration.spec.js` | [data_migration_zh.md](../data_migration_zh.md) |
-| kibikv-ha | `scripts/validation/ha/run_ha.py` | — | [tutorial_zh.md](../tutorial_zh.md)（HA）、[architecture_zh.md](../architecture_zh.md) |
-| 性能基线（只记录不判阈值） | `scripts/validation/perf/run_benchmark.py`（默认 4 case；`--extended` 追加多分片 / 单·多 Proxy / pprof / 100-key / QPS·ACL·HotKeyCache·Mirror 场景矩阵） | — | [benchmark.md](../benchmark.md)、[performance_10x_zh.md](performance_10x_zh.md) |
-| FE 浏览器回归 | `scripts/validation/browser/` | 76 个离线用例和 17 个集群用例，远端跳过 7 个 `@serverOnly` 用例 | [浏览器说明](../../scripts/validation/browser/README.md) |
-| 一键套件（编排上述步骤） | `scripts/validation/suite/run_suite.py` | 经 `--with-browser` 或 `--only browser` 触发 | [functional_regression_zh.md](functional_regression_zh.md) |
-
-仍无脚本：旧线（≤ `c635ade0…`）Consul/ZooKeeper coordinator、多机部署、etcd 3.7 coordinator 的模块级故障注入（A6 只有 Go 集成测试入口 `KIBIKV_ETCD_SERVER_BINARY` 与临时脚本，不是真机脚本）。
-
 ## 详细文档约定
 
-- 放在本目录，命名 `<topic>_zh.md`，例如 `data_migration_zh.md`、`go_modernization_zh.md`；一个能力一份，多次验证在同一份里按日期追加章节。
-- 至少包含：环境字段（机器规格、OS、Go / Valkey 版本、coordinator 类型、部署布局）、执行时 HEAD、场景与命令、结果、证据路径、遗留项。
-- 必须列出本次使用的脚本路径（相对仓库根，例如 `scripts/validation/acl/run_acl.py`）与 evidence JSON 路径；脚本实测行为与文档描述不一致时，在详细文档写明实测值。
-- 结论要区分"通过 / 可观测失败 / 未执行"；未执行就是未验证，不能用本地结果补位。
-- 开好后在上面总表对应行填上链接。
+[回归记录](functional_regression_zh.md#6-验证记录长期追加)收录脱敏报告。专项文档可保留详细实测数据，在上表链接相应章节。
 
 ## 维护流程
 
-1. 用 `python3 scripts/validation/env/collect_env.py` 采集环境字段、用 `python3 scripts/validation/env/setup_cluster.py` 拉起验证集群；登记 ENV-xx 时引用 `env-<run-id>.json`（必要时同时引用 `cluster.json`）。
-2. 逐能力运行 `scripts/validation/<能力>/run_*.py`（需要 FE 交互时另跑 `scripts/validation/browser/` 用例），把 evidence 路径与 case 状态写进详细文档，并更新总表的状态、结果摘要和遗留项。
-3. 用 `python3 scripts/validation/env/teardown_cluster.py --cluster <cluster.json>` 拆除集群。核对 `<workdir>.cleanup.json` 或套件的 `teardown-<suite-run-id>.json` 后更新 ENV 状态，并确认报告可供详细文档引用。
+只按 [SOP 的归档要求](linux_validation_sop_zh.md#归档与维护)登记事实。部署、执行、回收与报告规范只更新 SOP。

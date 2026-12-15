@@ -93,17 +93,17 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 
 - [build_and_release_zh.md](build_and_release_zh.md) 根模块及独立压测模块、八个组件、Proxy 的 jemalloc 绑定、Valkey 工具、许可打包与多平台构建。
 - [go_modernization_zh.md](go_modernization_zh.md)：历史文档。Go 现代化改造计划、行为兼容边界与逐项回归矩阵（含 etcd 移除前的历史约束）；etcd 3.7 新线以 [发布说明](etcd_3_7_release_notes_zh.md) 与新线文档为准
-- [redis8_validation_zh.md](redis8_validation_zh.md) 保留已停用的 Redis 8 验证流程与切换记录。现行流程见[验证脚本索引](../scripts/validation/README.md)。
+- [redis8_validation_zh.md](redis8_validation_zh.md) 保留已停用的 Redis 8 验证流程与切换记录。现行流程见[Linux 真机功能验证 SOP](validation/linux_validation_sop_zh.md)。
 - [zookeeper_sdk_migration_zh.md](zookeeper_sdk_migration_zh.md)：历史文档（仅旧线 ≤ `c635ade0424a1448fb251f32b88d64ca7cf9a555` 适用）。ZooKeeper Go SDK 迁移说明
 
 ## 真机验证
 
-- [validation/deployment_contract_zh.md](validation/deployment_contract_zh.md)：Linux 真机验证部署契约（开机前选型、单机与三机角色和端口、建群顺序、验收与回收），后续部署按此执行。
-- [validation/README.md](validation/README.md)：真机验证进度索引（各能力在 Linux 真机上的验证状态、环境记录与遗留项；每个能力的详细验证记录在 `validation/` 下单独开文档）。真机验证脚本索引见 [scripts/validation/README.md](../scripts/validation/README.md)。
+- **[Linux 真机功能验证 SOP](validation/linux_validation_sop_zh.md)** 是执行 Agent 的统一入口。单机和三机部署、就绪判据、功能回归、远端浏览器、故障恢复、回收和[标准报告模板](validation/linux_validation_sop_zh.md#标准报告模板)只在这份 SOP 维护。
+- [真机验证进度索引](validation/README.md)登记版本、环境、能力状态、遗留项和各轮报告链接。
 - [validation/valkey9_adaptation_local_zh.md](validation/valkey9_adaptation_local_zh.md) 记录 Valkey 9.2.2 管控与 Proxy 的本机验收、分模块提交、命令契约、复现方式和 Linux 待验项目。
-- [validation/functional_regression_zh.md](validation/functional_regression_zh.md)：真机整体功能回归手册：模块↔脚本总表、一键套件、验证记录（长期维护）。
+- [功能回归记录](validation/functional_regression_zh.md#6-验证记录长期追加)按轮次追加脱敏结果，保留历次命令和版本边界。
 - [运维验证脚本覆盖表](validation/script_coverage_zh.md)按 57 个运维任务列出对应的脚本断言、可选步骤和仍需验证的分支。
-- [validation/realmachine_checklist_zh.md](validation/realmachine_checklist_zh.md)：2026-12-04 轮次真机脚本验证清单与执行顺序（已于 ENV-03 执行完毕，结果见 6.7 节；不含性能测试），保留为可重复执行的参考。
+- [部署契约旧入口](validation/deployment_contract_zh.md)保留历史布局，[ENV-03 验证清单](validation/realmachine_checklist_zh.md)保留 2026-12-04 当轮流程，均仅供追溯。
 - [validation/performance_10x_zh.md](validation/performance_10x_zh.md)：10x 性能优化（M1–M4，基线 `21f0b174` → 待测 `284f016e`）的 Linux 真机验证方案与**第 1 轮执行记录**（P0–P8 阶段、V0-Pre–V8 判据、A/B 对照设计、第 1 轮「只记录不修改」纪律、行为变化观察清单、门禁）。**第 1 轮已部分执行**（2026-12-06，ENV-04 候选）：P0/P1/P2 通过、P3 产出可信结论、P4 判据 4/5 MET、P6 V4/V5 中止、V6–V8 未开始；20 条问题记录见其 §13。
 - [validation/perf_harness_requirements_zh.md](validation/perf_harness_requirements_zh.md)：自研性能压测工具的需求文档（「每个数字都必须能自证有效」的硬要求、负载真实性/样本有效性/状态确定性/压测端性能四类需求）；最终以 Go 实现交付为 `tools/kibikv-bench`。
 - [validation/valkey9_codis_server_zh.md](validation/valkey9_codis_server_zh.md)：Valkey 9.2.1 Codis Server A0–A8 的 Linux 真机验证记录（ENV-03，含两处真机发现并修复的产品缺陷与遗留边界）。
@@ -113,7 +113,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 ## 性能
 
 - [performance_10x_optimization_design_zh.md](performance_10x_optimization_design_zh.md) 改名前的性能优化设计与验证矩阵，文中二进制、基线与方案保留历史名称。
-- [benchmark.md](benchmark.md)：2015–2016 年的历史基准测试（图表源文件在 [bench1/](bench1/)、[bench2/](bench2/)）。Linux 性能数字只有 Redis 8.6.3 切换期记录（见[回归手册](validation/functional_regression_zh.md) §6.5/§6.6）；Valkey 9.2.1 性能基线尚未执行，状态见[真机验证索引](validation/README.md)
+- [benchmark.md](benchmark.md)：2015–2016 年的历史基准测试（图表源文件在 [bench1/](bench1/)、[bench2/](bench2/)）。Linux 性能数字只有 Redis 8.6.3 切换期记录（见[回归记录](validation/functional_regression_zh.md) §6.5/§6.6）；Valkey 9.2.1 性能基线尚未执行，状态见[真机验证索引](validation/README.md)
 
 ## 项目来源与许可
 
@@ -130,5 +130,5 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 - [../third_party/jemalloc-5.2.1/INSTALL.md](../third_party/jemalloc-5.2.1/INSTALL.md) Proxy 使用的上游 C 分配器编译选项。项目入口见[构建指南](build_and_release_zh.md)。
 - [../third_party/rdb/README.md](../third_party/rdb/README.md) 说明 RDB 解析器对 Valkey v81 与 Redis v13 文件的支持。
 - [../cmd/fe/assets/README.md](../cmd/fe/assets/README.md) KibiKV Console 前端结构、部署、内置 Mock、监控、图表依赖和截图生成。
-- [../scripts/validation/README.md](../scripts/validation/README.md)：真机验证脚本总索引（环境搭建 / 采集 / 清理、各能力场景脚本、Playwright 浏览器用例、证据约定）
+- [验证脚本开发索引](../scripts/validation/README.md)列出脚本接口、用例和证据字段，Linux 执行按[统一 SOP](validation/linux_validation_sop_zh.md)。
 - [../tools/kibikv-bench/README.md](../tools/kibikv-bench/README.md)：独立 Go 性能压测组件（`kibikv-bench`）：拓扑预检、按实际槽归属直连、多 Proxy 读路由与缓存计数、独立认证和 TLS、11 个测量项与 ABAB 交替对比
