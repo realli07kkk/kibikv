@@ -217,9 +217,12 @@ func (ctx *context) maxSyncActionIndex() (maxIndex int) {
 	return maxIndex
 }
 
-func (ctx *context) minSyncActionIndex() string {
+func (ctx *context) minSyncActionIndex(available func(int) bool) string {
 	var d *models.GroupServer
 	for _, g := range ctx.group {
+		if g.Promoting.State != models.ActionNothing || !available(g.Id) {
+			continue
+		}
 		for _, x := range g.Servers {
 			if x.Action.State == models.ActionPending {
 				if d == nil || x.Action.Index < d.Action.Index {

@@ -403,23 +403,56 @@ func (m *slotActionMigration) exec(c *redis.Client, db int) (int, int, error) {
 	return 0, nextdb, nil
 }
 
+type syncResult struct {
+	addr       string
+	generation syncGeneration
+	failed     bool
+}
+
 func (s *Topom) ProcessSyncAction() error {
-	addr, err := s.SyncActionPrepare()
-	if err != nil || addr == "" {
+	s.syncWorker.Lock()
+	defer s.syncWorker.Unlock()
+	// 提交失败时下一轮只补写原动作结果。回读发现已经提交、动作被取消
+	// 或组版本变化时，completeSyncAction 不会覆盖当前状态。
+	if result := s.syncWorker.pending; result != nil {
+		return s.saveSyncResult(result)
+	}
+	result := &syncResult{failed: true}
+	addr, err := s.prepareSyncAction(&result.generation)
+	if addr == "" {
+		return err
+	}
+	result.addr = addr
+	if err != nil {
+		// 写入 syncing 的回执可能丢失，未向后端发送过命令。
+		s.syncWorker.pending = result
 		return err
 	}
 	log.Warnf("sync-[%s] process action", addr)
 
-	var generation syncGeneration
-	exec, err := s.syncExecutor(addr, &generation)
-	if err != nil || exec == nil {
+	exec, err := s.syncExecutor(addr, &result.generation)
+	if err != nil {
+		s.syncWorker.pending = result
 		return err
+	}
+	if exec == nil {
+		return nil
 	}
 	err = exec()
 	if err != nil {
 		log.WarnErrorf(err, "sync %s failed", addr)
 	}
-	return s.completeSyncAction(addr, err != nil, &generation)
+	result.failed = err != nil
+	return s.saveSyncResult(result)
+}
+
+func (s *Topom) saveSyncResult(result *syncResult) error {
+	if err := s.completeSyncAction(result.addr, result.failed, &result.generation); err != nil {
+		s.syncWorker.pending = result
+		return err
+	}
+	s.syncWorker.pending = nil
+	return nil
 }
 
 const unconfirmedTargetError = "unconfirmed migration must be retried with the original target"

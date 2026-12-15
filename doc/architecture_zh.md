@@ -93,6 +93,7 @@ flowchart LR
 - Dashboard 与 Proxy 的 Sentinel 监控在多数成员响应后，逐组比较本轮最高 `config-epoch`。同代际地址冲突或低于本次监控已见代际的组不发布，其他组独立处理。此处多数指响应数，不要求多数成员同时报告最新代际。代际只在当前监控实例内有效，重建监控或进程重启后重新采集。持锁应用前复核监控实例，防止旧订阅的迟到结果撤销新路由。见 [Sentinel.Masters](../pkg/utils/redis/sentinel.go) 与[切换指南](../site/content/docs/operations/ha.md)。
 - 同步任务在发送复制指令前核对组版本，迁槽从准入到末批完成期间预留源组与目标组。切主状态持久化，Dashboard 每 5 秒按原候选重试。Proxy 等待锁槽超过 3 秒返回 `TRYAGAIN`，不会自行解锁。切主、PITR、未补发的槽和待重新纳管的 Proxy 都会阻止 Shake 使用不稳定的自动拓扑。
 - [SetMaster](../pkg/utils/redis/client.go) 先确认 `MULTI`，再将复制身份、`SLAVEOF`、配置落盘和清理普通连接一起入队。每条都确认 `QUEUED` 后才发送 `EXEC`，逐项检查结果，异常时丢弃连接。执行期出错可能已有部分变更生效。升主和同步动作仍要回读真实角色或上游。
+- [复制调度器](../pkg/topom/topom_action.go) 按原序选择当前可执行组的 `pending` 动作。准备或结束时遇到存储异常，只回读并按原组版本补记结果。新任期启动后台调度前，将旧任期的 `syncing` 记为 `synced_failed`，保留复制身份信息，避免重复发送变更。保存失败时放弃本次接管，回归见 [sync_recovery_test.go](../pkg/topom/sync_recovery_test.go)。
 - FE 通过 etcd 发现产品时，一轮读取共享 5 秒预算。批读遇到超时或权限错误时保留上次快照并退避，最长 30 秒。其他批读错误只对至多 4 个产品逐个补查，部分失败保留原地址，不推进游标。
 
 ### 构建与发布层

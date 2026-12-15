@@ -740,7 +740,35 @@ func (s *Topom) SyncRemoveAction(addr string) error {
 	return s.storeUpdateGroup(g)
 }
 
+// 持有新任期的锁且后台任务尚未启动。旧任期的 syncing 可能已经执行过
+// SLAVEOF，保留原上游与复制历史供核对，不能自动重发或推断执行成功。
+func (s *Topom) failInterruptedSyncActions(ctx *context) error {
+	for _, g := range ctx.group {
+		var next *models.Group
+		for i, server := range g.Servers {
+			if server.Action.State != models.ActionSyncing {
+				continue
+			}
+			if next == nil {
+				next = cloneGroup(g)
+			}
+			next.Servers[i].Action.State = "synced_failed"
+			log.Warnf("server-[%s] interrupted replication change, verify role and upstream", server.Addr)
+		}
+		if next != nil {
+			if err := s.storeUpdateGroup(next); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (s *Topom) SyncActionPrepare() (string, error) {
+	return s.prepareSyncAction(nil)
+}
+
+func (s *Topom) prepareSyncAction(generation *syncGeneration) (string, error) {
 	s.topoWriteMu.Lock()
 	defer s.topoWriteMu.Unlock()
 	s.mu.Lock()
@@ -750,7 +778,7 @@ func (s *Topom) SyncActionPrepare() (string, error) {
 		return "", err
 	}
 
-	addr := ctx.minSyncActionIndex()
+	addr := ctx.minSyncActionIndex(func(gid int) bool { return s.checkGroupAvailable(gid) == nil })
 	if addr == "" {
 		return "", nil
 	}
@@ -775,7 +803,11 @@ func (s *Topom) SyncActionPrepare() (string, error) {
 
 	g.Servers[index].Action.Index = 0
 	g.Servers[index].Action.State = models.ActionSyncing
-	return addr, s.storeUpdateGroup(g)
+	err = s.storeUpdateGroup(g)
+	if generation != nil {
+		*generation = syncGeneration{g.Id, s.groupOps[g.Id].version}
+	}
+	return addr, err
 }
 
 func (s *Topom) SyncActionComplete(addr string, failed bool) error {
@@ -853,8 +885,8 @@ func (s *Topom) syncExecutor(addr string, generation *syncGeneration) (func() er
 	gid := g.Id
 	version := s.groupOps[gid].version
 	action := g.Servers[index].Action
-	if generation != nil {
-		*generation = syncGeneration{gid, version}
+	if generation != nil && (generation.gid != gid || generation.version != version) {
+		return nil, errors.New("stale replication action")
 	}
 	return func() error {
 		s.mu.Lock()

@@ -36,7 +36,7 @@ import (
 
 // Lock ordering (single, acyclic):
 //
-//	topoWriteMu → mu → cache.hooks (a list.List, mutated with mu held)
+//	syncWorker (仅复制调度器) → topoWriteMu → mu → cache.hooks
 //
 // topoWriteMu serializes topology writes only: slot, group, proxy and sentinel
 // mutations of the persistent topology, and the sentinel-driven master switch
@@ -67,6 +67,12 @@ type Topom struct {
 	taskSlots slotObservation
 	// topoWriteMu serializes topology writes; see the lock ordering above.
 	topoWriteMu sync.Mutex
+	// 复制调度器一次只处理一个动作。补写结果与执行新动作互斥，
+	// 该锁只在进入调度器时获取，先于 topoWriteMu 和 mu。
+	syncWorker struct {
+		sync.Mutex
+		pending *syncResult
+	}
 	// 登记与检查均持有 mu，迁移批次退出时可无锁归还计数。
 	groupOps [models.MaxGroupId + 1]struct {
 		migrating atomic.Int32
@@ -462,6 +468,9 @@ func (s *Topom) Start(routines bool) error {
 	var ctx *context
 	if err == nil && routines {
 		ctx, err = s.newContext()
+		if err == nil {
+			err = s.failInterruptedSyncActions(ctx)
+		}
 	}
 	if err != nil {
 		s.topo.Store(nil)
