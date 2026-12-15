@@ -108,6 +108,7 @@ func (d *forwardSemiAsync) forward(s *Slot, st *slotState, r *Request, hkey []by
 		r.latency.slot = s.id
 	}
 	var loop int
+	var retryUntil time.Time
 	for {
 		bc, retry, err := d.process(s, st, r, hkey)
 
@@ -122,6 +123,11 @@ func (d *forwardSemiAsync) forward(s *Slot, st *slotState, r *Request, hkey []by
 			return false, nil
 		}
 
+		// 只有状态 1 明确表示源端尚未执行写入。换槽正在等本请求释放
+		// 旧快照，不能继续占着它重试，更不能自行改投新主。
+		if loop == 0 {
+			retryUntil = time.Now().Add(slotLockWait)
+		}
 		var delay time.Duration
 		switch {
 		case loop < 5:
@@ -135,6 +141,9 @@ func (d *forwardSemiAsync) forward(s *Slot, st *slotState, r *Request, hkey []by
 
 		if r.IsBroken() {
 			return false, ErrRequestIsBroken
+		}
+		if s.state.Load() != st || !time.Now().Before(retryUntil) {
+			return false, errSlotLocked
 		}
 		loop += 1
 	}
@@ -196,6 +205,9 @@ func (d *forwardHelper) slotsmgrt(s *Slot, st *slotState, hkey []byte, database 
 	case resp.IsError():
 		return fmt.Errorf("bad slotsmgrt resp: %s", resp.Value)
 	case resp.IsInt():
+		if n, err := redis.Btoi64(resp.Value); err != nil || n < 0 {
+			return fmt.Errorf("bad slotsmgrt resp: invalid migrated key count")
+		}
 		log.Debugf("slot-%04d migrate from %s to %s: hash key = %s, database = %d, resp = %s",
 			s.id, st.migrateBC.Addr(), st.backendBC.Addr(), hkey, database, resp.Value)
 		return nil

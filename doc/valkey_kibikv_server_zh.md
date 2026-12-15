@@ -279,7 +279,7 @@ Dashboard 侧配置键（`rdb_analysis_remote_fetch_enabled` / `_auth` / `_timeo
 - 迁移只保证 Valkey 9.2 ↔ Valkey 9.2；不做与 Redis 8 的 fragment / RDB / DUMP 兼容，也不混用两种内核。
 - tag 索引是运行期辅助视图，不写 RDB/AOF；崩溃恢复或全量加载后依赖 `codisTagIndexRebuild` 重建，故障时只影响按 tag 迁移，不影响数据正确性。
 - `SLOTSINFO` 只返回非空 slot，调用方不要假设返回长度等于请求区间。
-- 迁移中的写请求会被拒绝（`SLOTSMGRT-EXEC-WRAPPER` 回 status 1），客户端需要依赖 proxy 的重试或等待策略。
+- [Proxy 转发](../pkg/proxy/forward.go)收到 `SLOTSMGRT-EXEC-WRAPPER` 状态 1 后，知道本次内层命令未执行。从首次状态 1 起在原路由上退避重试，换槽开始或 3 秒重试窗口耗尽时释放旧路由并返回 `TRYAGAIN slot is locked`。窗口限制新一轮重试，已经发出的单次请求仍由后端通信超时约束。状态 0 沿原路由投递目标，状态 2 直接交付源端结果。同步模式的 `SLOTSMGRTTAGONE` 必须返回非负整数才向目标转发。
 - 同一 DB 同时只允许一个异步迁移；`SLOTSMGRT-ASYNC-STATUS` / `FENCE` / `CANCEL` 按当前 DB 隔离。
 - 透明分片模式不支持 forkless BGSAVE；`bgiteration.c` 的桶判定修正后才可能放开。
 - RDB HTTP 导出默认关闭、只导出 `dbfilename`，不支持 Range、断点续传、文件压缩或文件加密，复用 RESP 端口。启用原生 TLS 监听时支持 [HTTPS 拉取](tls_zh.md#后端连接)；限速不承诺多连接公平。

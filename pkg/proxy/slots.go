@@ -18,6 +18,9 @@ import (
 // slotStripe's padding) and keep the drain scan of blockAndWait cheap.
 const slotStripeCount = 64
 
+// 锁槽等待和源端持续回迁移围栏时共用同一等待上限。
+const slotLockWait = 3 * time.Second
+
 // slotStripe is one routing in-flight counter. It owns a full 64-byte cache
 // line so two sessions on different stripes never bounce the same line.
 type slotStripe struct {
@@ -119,7 +122,7 @@ func (s *Slot) acquireRoutingSnapshot(r *Request) (*slotState, *slotStripe) {
 		}
 		stripe.inflight.Add(-1)
 		if timeout == nil {
-			timeout = time.After(3 * time.Second)
+			timeout = time.After(slotLockWait)
 		}
 		if c := s.unlockC.Load(); c != nil {
 			select {
