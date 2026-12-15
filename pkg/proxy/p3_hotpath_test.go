@@ -525,7 +525,7 @@ func TestLazyPerDBConnections(t *testing.T) {
 	config := newProxyConfig()
 	config.BackendNumberDatabases = 16
 	config.BackendPrimaryParallel = 2
-	pool := newSharedBackendConnPool(config, config.BackendPrimaryParallel, config.BackendAuthIdentity())
+	pool := newSharedBackendConnPool(t.Context(), config, config.BackendPrimaryParallel, config.BackendAuthIdentity())
 	defer pool.Close()
 
 	s := pool.GetOrCreate(backend.Addr())

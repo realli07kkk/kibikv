@@ -108,7 +108,7 @@ func TestSharedBackendConnPoolConcurrentGetOrCreateAndClose(t *testing.T) {
 	})
 
 	for iter := 0; iter < 64; iter++ {
-		pool := newSharedBackendConnPool(config, 1, RedisAuthIdentity{})
+		pool := newSharedBackendConnPool(t.Context(), config, 1, RedisAuthIdentity{})
 		start := make(chan struct{})
 		var wg sync.WaitGroup
 

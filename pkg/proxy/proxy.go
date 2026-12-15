@@ -422,6 +422,11 @@ func (s *Proxy) SetModel(m *models.Proxy) {
 // Step 3 only waits for tasks with a definite exit (tickers, accept loop,
 // sentinel watchers, metrics reporters); no task is allowed to call Close.
 func (s *Proxy) Close() error {
+	// FillSlots 可能持有 s.mu 等待旧路由的请求。关停时须先中断后端 I/O，
+	// 否则禁用后端超时后连关闭操作本身也无法取得锁。
+	if s.router != nil {
+		s.router.cancelBackends()
+	}
 	s.mu.Lock()
 	if s.closed {
 		done := s.closeDone

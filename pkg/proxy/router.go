@@ -4,6 +4,7 @@
 package proxy
 
 import (
+	"context"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -20,6 +21,9 @@ import (
 const MaxSlotNum = models.MaxSlotNum
 
 type Router struct {
+	backendCtx     context.Context
+	cancelBackends context.CancelFunc
+
 	dedicated     dedicatedPool
 	scans         scanCursors
 	globalActive  atomic.Int32
@@ -84,8 +88,9 @@ type Router struct {
 
 func NewRouter(config *Config) *Router {
 	s := &Router{config: config, sessions: newSessionMonitor()}
-	s.pool.primary = newSharedBackendConnPool(config, config.BackendPrimaryParallel, config.BackendAuthIdentity())
-	s.pool.replica = newSharedBackendConnPool(config, config.BackendReplicaParallel, config.BackendAuthIdentity())
+	s.backendCtx, s.cancelBackends = context.WithCancel(context.Background())
+	s.pool.primary = newSharedBackendConnPool(s.backendCtx, config, config.BackendPrimaryParallel, config.BackendAuthIdentity())
+	s.pool.replica = newSharedBackendConnPool(s.backendCtx, config, config.BackendReplicaParallel, config.BackendAuthIdentity())
 	s.userPools.snapshot.Store(newUserPoolSnapshot(nil, nil))
 	s.hotKeyCache = newHotKeyCache(config)
 	s.hotKeyCacheBroadcast = newHotKeyCacheBroadcastReporter(config, s.hotKeyCache)
@@ -123,6 +128,7 @@ func (s *Router) Start() {
 }
 
 func (s *Router) Close() {
+	s.cancelBackends()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -440,7 +446,7 @@ func (s *Router) userBackendPool(replica bool, identity *SessionACLIdentity) *sh
 		Username: identity.Username,
 		Password: string(identity.Password),
 	}
-	pool := newSharedBackendConnPool(s.config, parallel, auth)
+	pool := newSharedBackendConnPool(s.backendCtx, s.config, parallel, auth)
 	pool.mirror = s.mirror
 
 	next := make(map[userBackendPoolKey]*sharedBackendConnPool, len(pools)+1)

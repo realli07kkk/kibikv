@@ -20,7 +20,7 @@ func (bc *BackendConn) protocol3() *BackendConn {
 	if bc.isClosed() {
 		return nil
 	}
-	child := newProtocolBackend(bc.addr, bc.database, bc.config, bc.auth, bc.mirror, true)
+	child := newProtocolBackend(bc.ctx, bc.addr, bc.database, bc.config, bc.auth, bc.mirror, true)
 	bc.twin.Store(child)
 	return child
 }

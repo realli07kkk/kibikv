@@ -147,7 +147,8 @@ type BackendConn struct {
 	twinMu sync.Mutex
 	twin   atomic.Pointer[BackendConn]
 	stop   sync.Once
-	done   chan struct{}
+	ctx    context.Context
+	cancel context.CancelFunc
 	addr   string
 	mirror *mirrorSink
 
@@ -185,7 +186,6 @@ type BackendConn struct {
 // initQueue wires the lock-free input path. NewBackendConnWithAuth calls it, and
 // package tests may too when they need a BackendConn without a run goroutine.
 func (bc *BackendConn) initQueue() {
-	bc.done = make(chan struct{})
 	bc.queue = newBackendQueue(backendInputQueueSize)
 	bc.notify = make(chan struct{}, 1)
 	bc.spaceCon = sync.NewCond(&bc.spaceMu)
@@ -196,16 +196,14 @@ func NewBackendConn(addr string, database int, config *Config) *BackendConn {
 }
 
 func NewBackendConnWithAuth(addr string, database int, config *Config, auth RedisAuthIdentity) *BackendConn {
-	return newBackendConn(addr, database, config, auth, nil)
+	return newProtocolBackend(context.Background(), addr, database, config, auth, nil, false)
 }
 
-func newBackendConn(addr string, database int, config *Config, auth RedisAuthIdentity, mirror *mirrorSink) *BackendConn {
-	return newProtocolBackend(addr, database, config, auth, mirror, false)
-}
-func newProtocolBackend(addr string, database int, config *Config, auth RedisAuthIdentity, mirror *mirrorSink, resp3 bool) *BackendConn {
+func newProtocolBackend(parent context.Context, addr string, database int, config *Config, auth RedisAuthIdentity, mirror *mirrorSink, resp3 bool) *BackendConn {
 	bc := &BackendConn{resp3: resp3,
 		addr: addr, config: config, auth: auth, database: database, mirror: mirror,
 	}
+	bc.ctx, bc.cancel = context.WithCancel(parent)
 	bc.initQueue()
 	bc.retry.delay = &DelayExp2{
 		Min: 50, Max: 5000,
@@ -228,7 +226,9 @@ func (bc *BackendConn) isClosed() bool {
 func (bc *BackendConn) Close() {
 	bc.stop.Do(func() {
 		bc.lifecycle.Store(backendConnClosed)
-		close(bc.done)
+		if bc.cancel != nil {
+			bc.cancel()
+		}
 		bc.twinMu.Lock()
 		if child := bc.twin.Load(); child != nil {
 			child.Close()
@@ -546,41 +546,21 @@ func startKeepAliveCallbacks() func() {
 	return keepAliveCallbacks.acquire()
 }
 
-func (bc *BackendConn) newBackendReader(round int, config *Config) (*redis.Conn, chan<- *Request, error) {
-	sock, err := config.BackendTLS().Dial(context.Background(), &net.Dialer{Timeout: 5 * time.Second}, "tcp", bc.addr)
-	if err != nil {
-		return nil, nil, err
-	}
-	c := redis.NewConn(sock, config.BackendRecvBufsize.AsInt(), config.BackendSendBufsize.AsInt())
+func (bc *BackendConn) prepareBackend(c *redis.Conn, config *Config) error {
 	c.ReaderTimeout = config.BackendRecvTimeout.Duration()
 	c.WriterTimeout = config.BackendSendTimeout.Duration()
 	c.SetKeepAlivePeriod(config.BackendKeepAlivePeriod.Duration())
 
 	if err := bc.verifyAuthIdentity(c, bc.auth); err != nil {
-		c.Close()
-		return nil, nil, err
+		return err
 	}
 	if err := bc.selectDatabase(c, bc.database); err != nil {
-		c.Close()
-		return nil, nil, err
+		return err
 	}
-
 	if bc.resp3 {
-		if err := negotiateRESP3(c.Encoder, c.Decoder); err != nil {
-			c.Close()
-			return nil, nil, err
-		}
+		return negotiateRESP3(c.Encoder, c.Decoder)
 	}
-	// Both halves are about to start. Mark them before the goroutine exists so
-	// a concurrent Conn.Close never releases a buffer that is in use.
-	c.BeginReader()
-	c.BeginWriter()
-
-	tasks := make(chan *Request, config.BackendMaxPipeline)
-	releasePeer := bc.mirror.protectBackendPeer(c.Sock.RemoteAddr())
-	go bc.loopReader(tasks, c, round, releasePeer)
-
-	return c, tasks, nil
+	return nil
 }
 
 func (bc *BackendConn) verifyAuth(c *redis.Conn, auth string) error {
@@ -716,7 +696,7 @@ func (bc *BackendConn) run() {
 	defer utils.Recover("backend conn")
 	log.Warnf("backend conn [%p] to %s, db-%d start service",
 		bc, bc.addr, bc.database)
-	for round := 0; !bc.isClosed(); round++ {
+	for round := 0; bc.ctx.Err() == nil; round++ {
 		log.Warnf("backend conn [%p] to %s, db-%d round-[%d]",
 			bc, bc.addr, bc.database, round)
 		func() {
@@ -754,13 +734,24 @@ func (bc *BackendConn) observeErrorFrame(value []byte) {
 	}
 }
 
-func (bc *BackendConn) loopReader(tasks <-chan *Request, c *redis.Conn, round int, releasePeer func()) (err error) {
+// 主动关闭时，在途请求与尚未出队的请求使用同一错误，不暴露平台相关的套接字错误。
+func (bc *BackendConn) ioError(err error) error {
+	if bc.ctx.Err() != nil {
+		return ErrBackendConnReset
+	}
+	return fmt.Errorf("backend conn failure, %s", err)
+}
+
+func (bc *BackendConn) loopReader(tasks <-chan *Request, c *redis.Conn, round int, releasePeer func(), readerDone chan<- struct{}) (err error) {
 	if releasePeer != nil {
 		defer releasePeer()
 	}
 	defer func() {
 		c.Close()
 		c.ReleaseReader()
+		// 先唤醒空闲的 writer，再接收它已经写出、尚未交接的请求。
+		// 反过来会互等到下一条业务命令，且该命令仍会发往已关闭的连接。
+		close(readerDone)
 		for r := range tasks {
 			bc.setResponse(r, nil, ErrBackendConnReset)
 		}
@@ -777,7 +768,7 @@ func (bc *BackendConn) loopReader(tasks <-chan *Request, c *redis.Conn, round in
 		if r.rawRequest {
 			reply, e := scanner.Scan()
 			if e != nil {
-				return bc.setRawResponse(r, nil, fmt.Errorf("backend conn failure, %s", e))
+				return bc.setRawResponse(r, nil, bc.ioError(e))
 			}
 			if reply.Type == redis.TypeError {
 				raw := reply.Raw.Bytes()
@@ -796,7 +787,7 @@ func (bc *BackendConn) loopReader(tasks <-chan *Request, c *redis.Conn, round in
 			resp, err = c.Decode()
 		}
 		if err != nil {
-			return bc.setResponse(r, nil, fmt.Errorf("backend conn failure, %s", err))
+			return bc.setResponse(r, nil, bc.ioError(err))
 		}
 		if resp != nil && resp.IsError() {
 			bc.observeErrorFrame(resp.Value)
@@ -815,7 +806,7 @@ func (bc *BackendConn) delayBeforeRetry() {
 	for !bc.isClosed() {
 		bc.drainFailQueue()
 		select {
-		case <-bc.done:
+		case <-bc.ctx.Done():
 			return
 		case <-timeout:
 			return
@@ -830,13 +821,30 @@ func (bc *BackendConn) loopWriter(round int) (err error) {
 		log.WarnErrorf(err, "backend conn [%p] to %s, db-%d writer-[%d] exit",
 			bc, bc.addr, bc.database, round)
 	}()
-	c, tasks, err := bc.newBackendReader(round, bc.config)
+	config := bc.config
+	sock, err := config.BackendTLS().Dial(bc.ctx, &net.Dialer{Timeout: 5 * time.Second}, "tcp", bc.addr)
 	if err != nil {
 		return err
 	}
-	defer close(tasks)
-	// The write buffer is this goroutine's; release it only after every write
-	// below has finished.
+	// 握手阶段也可能无限等待读写。取消时只关套接字，缓冲区始终由使用者释放。
+	stop := context.AfterFunc(bc.ctx, func() { sock.Close() })
+	defer stop()
+	c := redis.NewConn(sock, config.BackendRecvBufsize.AsInt(), config.BackendSendBufsize.AsInt())
+	if err := bc.prepareBackend(c, config); err != nil {
+		c.Close()
+		return err
+	}
+	tasks := make(chan *Request, config.BackendMaxPipeline)
+	readerDone := make(chan struct{})
+	releasePeer := bc.mirror.protectBackendPeer(sock.RemoteAddr())
+	c.BeginReader()
+	c.BeginWriter()
+	go bc.loopReader(tasks, c, round, releasePeer, readerDone)
+	defer func() {
+		close(tasks)
+		c.Close()
+		<-readerDone
+	}()
 	defer c.ReleaseWriter()
 
 	defer bc.state.Set(0)
@@ -851,19 +859,24 @@ func (bc *BackendConn) loopWriter(round int) (err error) {
 
 	batch := make([]*Request, backendWriteBatchSize)
 	encoded := make([]*Request, 0, backendWriteBatchSize)
+	done := bc.ctx.Done()
 
 	for {
 		select {
-		case <-bc.done:
+		case <-done:
 			return nil
+		case <-readerDone:
+			return ErrBackendConnReset
 		default:
 		}
 
 		n := bc.dequeueBatch(batch)
 		if n == 0 {
 			select {
-			case <-bc.done:
+			case <-done:
 				return nil
+			case <-readerDone:
+				return ErrBackendConnReset
 			case <-bc.notify:
 			}
 			continue
@@ -883,7 +896,7 @@ func (bc *BackendConn) loopWriter(round int) (err error) {
 			// batch and one flush.
 			if rb := r.RawReq.Load(); rb != nil {
 				if e := p.WriteRaw(rb.Bytes()); e != nil {
-					err = fmt.Errorf("backend conn failure, %s", e)
+					err = bc.ioError(e)
 					bc.setResponse(r, nil, err)
 					for j := i + 1; j < n; j++ {
 						bc.setResponse(batch[j], nil, ErrBackendConnReset)
@@ -898,7 +911,7 @@ func (bc *BackendConn) loopWriter(round int) (err error) {
 				continue
 			}
 			if e := p.EncodeMultiBulk(r.Multi); e != nil {
-				err = fmt.Errorf("backend conn failure, %s", e)
+				err = bc.ioError(e)
 				bc.setResponse(r, nil, err)
 				for j := i + 1; j < n; j++ {
 					bc.setResponse(batch[j], nil, ErrBackendConnReset)
@@ -913,7 +926,7 @@ func (bc *BackendConn) loopWriter(round int) (err error) {
 		}
 
 		if e := p.Flush(true); e != nil {
-			err = fmt.Errorf("backend conn failure, %s", e)
+			err = bc.ioError(e)
 			for _, pr := range encoded {
 				bc.setResponse(pr, nil, ErrBackendConnReset)
 			}
@@ -986,7 +999,7 @@ func (s *sharedBackendConn) initDB(database int32) []*BackendConn {
 	}
 	parallel := make([]*BackendConn, s.owner.parallel)
 	for i := range parallel {
-		parallel[i] = newBackendConn(s.addr, int(database), s.owner.config, s.auth, s.owner.mirror)
+		parallel[i] = newProtocolBackend(s.owner.ctx, s.addr, int(database), s.owner.config, s.auth, s.owner.mirror, false)
 	}
 	s.conns[database].Store(&parallel)
 	return parallel
@@ -1089,6 +1102,7 @@ func (s *sharedBackendConn) BackendConn(database int32, seed uint, must bool) *B
 }
 
 type sharedBackendConnPool struct {
+	ctx      context.Context
 	mu       sync.Mutex
 	config   *Config
 	mirror   *mirrorSink
@@ -1099,9 +1113,9 @@ type sharedBackendConnPool struct {
 	pool   map[string]*sharedBackendConn
 }
 
-func newSharedBackendConnPool(config *Config, parallel int, auth RedisAuthIdentity) *sharedBackendConnPool {
+func newSharedBackendConnPool(ctx context.Context, config *Config, parallel int, auth RedisAuthIdentity) *sharedBackendConnPool {
 	p := &sharedBackendConnPool{
-		config: config, parallel: max(1, parallel), auth: auth,
+		ctx: ctx, config: config, parallel: max(1, parallel), auth: auth,
 	}
 	p.pool = make(map[string]*sharedBackendConn)
 	return p
