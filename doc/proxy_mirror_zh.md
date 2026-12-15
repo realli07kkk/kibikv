@@ -62,16 +62,18 @@ mirror_ping_period = "5s"           # 空闲 PING 保活，0 关闭
 [Proxy 统计接口](../pkg/proxy/proxy_api.go) 的 `/api/proxy/stats/{xauth}` 和 `/proxy/stats` 在镜像可见（已开启，或曾有 `commands`/`dropped`/`lost`/`connect_errors`）时输出 `mirror` 块。未开启且无历史活动时 JSON 形状不变。
 
 ```json
-"mirror": {
-  "enabled": true, "addr": "10.0.0.9:6379", "mode": "write", "trigger": "success",
-  "queued": 0, "queued_bytes": 0, "inflight": 12,
-  "commands": 123456, "written": 123450, "replies": 123438,
-  "redis_errors": 3, "dropped": 6, "lost": 0,
-  "connect_errors": 1, "reconnects": 1,
-  "last_error": "dial tcp 10.0.0.9:6379: connection refused",
-  "last_error_at": "2026-12-03T22:10:05+08:00",
-  "conns": [{"db": 0, "state": "connected", "queued": 0, "inflight": 12}],
-  "cmd": [{"opstr": "SET", "calls": 1000}]
+{
+  "mirror": {
+    "enabled": true, "addr": "10.0.0.9:6379", "mode": "write", "trigger": "success",
+    "queued": 0, "queued_bytes": 0, "inflight": 12,
+    "commands": 123456, "written": 123450, "replies": 123438,
+    "redis_errors": 3, "dropped": 6, "lost": 0,
+    "connect_errors": 1, "reconnects": 1,
+    "last_error": "dial tcp 10.0.0.9:6379: connection refused",
+    "last_error_at": "2026-12-03T22:10:05+08:00",
+    "conns": [{"db": 0, "state": "connected", "queued": 0, "inflight": 12}],
+    "cmd": [{"opstr": "SET", "calls": 1000}]
+  }
 }
 ```
 
@@ -125,11 +127,8 @@ macOS/arm64 的实际链路测试使用两台本地 Proxy 进程和两个独立�
 
 ## 7. 真机验证脚本
 
-- **脚本路径**：`scripts/validation/mirror/run_mirror.py`（依赖官方 Python Redis SDK：`pip3 install -r scripts/validation/requirements.txt`）。
-- **执行命令**：
-  ```bash
-  python3 scripts/validation/mirror/run_mirror.py --cluster <cluster.json>
-  ```
+[镜像验证脚本](../scripts/validation/mirror/run_mirror.py)使用一次性集群和 redis-py，准备与执行见[单机验证](validation/linux_validation_sop_zh.md#单机验证)。
+
 - **覆盖 case（6 项，不含主路径延迟压测）**：
   1. `mirror-precheck` 检查关闭时统计中无镜像信息、配置自回环时启动被明确拒绝，以及开启时密码已脱敏。判断拒绝原因时读取完整启动输出，超时和异常退出不能代替配置拒绝。
   2. `mirror-baseline-write`：`mode=write` + `trigger=success` + `mirror_password` + DB 0/DB 2 多类型写入（含 Valkey `PHSET`/`INCREX`）与 `GET` 混跑，校验 `DBSIZE` 增量与值一致、`dropped == 0 && lost == 0`、`GET` 不镜像、`PUT /api/proxy/stats/reset/{xauth}` 清零累计计数。

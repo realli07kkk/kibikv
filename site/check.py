@@ -8,6 +8,11 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
 
+try:
+    import tomllib
+except ImportError:  # Python 3.10 仍可构建并检查其他内容。
+    tomllib = None
+
 SITE = Path(__file__).resolve().parent
 BASE = "https://docs.example.invalid/preview/"
 ORIGIN = urlsplit(BASE)
@@ -62,9 +67,28 @@ def check_links(out):
                 raise SystemExit(f"{path.relative_to(out)} 的链接找不到产物 {url}")
 
 
+def task_names(markdown, header):
+    # 仅提取指定表格的第一列，允许证据栏填写链接、用例 ID 或尚缺的断言。
+    names = []
+    in_table = False
+    for line in markdown.splitlines():
+        if line.startswith(f"| {header} |"):
+            in_table = True
+        elif not line.startswith("|"):
+            in_table = False
+        elif in_table and not line.startswith("| ---"):
+            names.append(line.split("|", 2)[1].strip())
+    if not names or len(names) != len(set(names)) or "" in names:
+        raise SystemExit(f"{header}表缺少任务或有重复任务名")
+    return set(names)
+
+
 def check_operations(out, docs):
-    # 这三个栏目关闭了自动卡片列表，确保用户从栏目正文也能进入每个子页。
     coverage = (SITE.parent / "doc/operations_coverage_zh.md").read_text(encoding="utf-8")
+    assertions = (SITE.parent / "doc/validation/script_coverage_zh.md").read_text(encoding="utf-8")
+    tasks = task_names(coverage, "控制台或部署任务")
+    check_set("运维任务与联调断言", task_names(assertions, "运维任务"), tasks)
+    # 这三个栏目关闭了自动卡片列表，确保用户从栏目正文也能进入每个子页。
     for section in ("operations", "security", "monitoring"):
         prefix = BASE + f"docs/{section}/"
         children = {url for url in docs if url.startswith(prefix) and url != prefix + "index.md"}
@@ -75,11 +99,68 @@ def check_operations(out, docs):
         entries = re.findall(rf"\]\(\.\./site/content/docs/{section}/([^/)]+)\.md\)", coverage)
         listed = {prefix + name + "/index.md" for name in entries if name != "_index"}
         check_set(f"{section} 运维覆盖清单", listed, children)
+    return len(tasks)
+
+
+def example_sources(manuscripts):
+    # 由工程索引区分现行专题和历史资料，避免另存一份排除清单。
+    root = SITE.parent
+    index = (root / "doc/README.md").read_text(encoding="utf-8")
+    current, heading, _ = index.partition("\n## 历史背景\n")
+    if not heading:
+        raise SystemExit("工程索引缺少「历史背景」分节，无法确定现行示例范围")
+    topics = set(re.findall(r"\]\(([\w.-]+\.md)(?:#[^)]*)?\)", current))
+    yield from manuscripts
+    for topic in sorted(topics):
+        yield root / "doc" / topic
+    for name in ("README.md", "README_zh.md", "site/README.md", "tools/kibikv-bench/README.md",
+                 "doc/validation/linux_validation_sop_zh.md", "scripts/validation/README.md"):
+        yield root / name
+
+
+def check_examples(pages):
+    """只解析标明语言的完整示例，不运行示例命令。"""
+    if tomllib is None:
+        print("Python 3.11 以下跳过 TOML 示例解析")
+    fence = re.compile(r"^[ \t]*```(bash|sh|json|toml)[ \t]*\n(.*?)^[ \t]*```[ \t]*$", re.M | re.S)
+    for page in pages:
+        text = page.read_text(encoding="utf-8")
+        for block in fence.finditer(text):
+            language, body = block.groups()
+            try:
+                if language in ("sh", "bash"):
+                    subprocess.run(["bash", "--noprofile", "--norc", "-n"], input=body, text=True,
+                                   env={}, check=True)
+                elif language == "json":
+                    json.loads(body)
+                elif tomllib:
+                    tomllib.loads(body)
+            except (ValueError, subprocess.CalledProcessError) as exc:
+                line = text.count("\n", 0, block.start()) + 1
+                raise SystemExit(f"{page}:{line} 的 {language} 示例语法有误，{exc}") from exc
+
+
+def check_proxy_flags(out):
+    """只比对开关名称，公开字段仍由 defaults 短代码明确列举。"""
+    config = (SITE.parent / "config/proxy.toml").read_text(encoding="utf-8")
+    flags = set(re.findall(r"^(\w+_enabled)\s*=", config, re.M))
+    defaults = (out / "docs/reference/defaults/index.md").read_text(encoding="utf-8")
+    published = set(re.findall(r"^(\w+_enabled) = (?:true|false)$", defaults, re.M))
+    shared = (SITE.parent / "doc/shared/proxy_commands_zh.md").read_text(encoding="utf-8")
+    commands = set(re.findall(r"\b\w+_enabled\b", shared))
+    guides = set()
+    for page in (out / "docs").rglob("index.md"):
+        if page.parent != out / "docs/reference/defaults":
+            guides.update(re.findall(r"\b\w+_enabled\b", page.read_text(encoding="utf-8")))
+    if flags - guides or commands - (flags & published):
+        raise SystemExit(f"Proxy 开关缺操作说明 {sorted(flags - guides)}，"
+                         f"共享命令表缺配置或公开默认值 {sorted(commands - (flags & published))}")
 
 
 def check(out):
     # 从稿件目录推导页面集合，避免另写一份可能过期的路由清单。
     manuscripts = list((SITE / "content/docs").rglob("*.md"))
+    check_examples(example_sources(manuscripts))
     readme = (SITE / "README.md").read_text(encoding="utf-8")
     check_set("站点目录", set(re.findall(r"\]\((content/docs/[^)]+\.md)\)", readme)),
               {p.relative_to(SITE).as_posix() for p in manuscripts})
@@ -104,7 +185,8 @@ def check(out):
     search = json.loads(search_files[0].read_text(encoding="utf-8"))
     results = {urljoin(BASE, row["ref"]) + "index.md": row["body"] for row in search}
     check_set("中文搜索", set(results), docs)
-    check_operations(out, docs)
+    task_count = check_operations(out, docs)
+    check_proxy_flags(out)
 
     for route, marker in (("reference/commands", "global_scan_enabled"),
                           ("reference/defaults", "dedicated_max_connections"),
@@ -127,7 +209,7 @@ def check(out):
     if any(out.rglob("*.toml")) or (out / "doc").exists():
         raise SystemExit("发布目录包含配置文件或工程文档目录")
     check_links(out)
-    print(f"检查通过，首页和 {len(docs)} 个用户页面，搜索、Agent 输出与站内链接正常。")
+    print(f"检查通过，首页和 {len(docs)} 个用户页面，{task_count} 项运维任务与覆盖表一致，搜索、Agent 输出与站内链接正常。")
 
 
 if __name__ == "__main__":

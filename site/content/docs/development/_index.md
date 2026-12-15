@@ -29,6 +29,17 @@ description: 复用普通 Redis 客户端，验证连接地址、协议、DB 和
 
 两份清单都含 `tea`。两键共享标签 `42`，槽号均为 136。把其中一个标签改为 `0`，默认配置下 `SINTER` 会返回 `CROSSSLOT`。即使不同标签碰巧落入同一个槽，也不满足同标签约束。
 
+### 在隔离环境验证跨槽求交
+
+确认 `saved:{0}` 尚未使用，在同一个 Proxy 上执行下面两条命令。
+
+```sh
+./bin/valkey-cli -p 19000 SADD 'saved:{0}' tea
+./bin/valkey-cli -p 19000 SINTER 'basket:{42}' 'saved:{0}'
+```
+
+默认第二条返回 `CROSSSLOT`。如果业务接受跨槽读取期间集合可能变化，可先在一台隔离的 Proxy 设置 `cross_slot_sets_enabled = true` 并重启。确认两组主库稳定，账号有 SINTER 和相关键的 SSCAN 权限，重试第二条应得到 `tea`。该开关不允许跨槽 SINTERSTORE。测试后恢复原配置并重启该入口。
+
 ## 拆分请求与失败处理
 
 - `MGET` 可以跨槽读取，结果按输入键顺序返回。跨分片读取没有全局快照。

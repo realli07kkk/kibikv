@@ -76,7 +76,7 @@ python3 -B -m unittest -b scripts/validation/*/test_*.py
 
 ### 独立运维验证
 
-`operations` 默认执行 26 项，含控制台分权、审计、准入及路由、变更与回滚、计划切换、迁移续传、协调备份与隔离恢复、诊断、监控及入口双向 TLS。`tls` 另验加密后端、外连信任与证书重载、外部端点迁移。两步按组串行自建回环集群和本地单成员 etcd，按需增加 Sentinel、镜像、迁移端点、空恢复目标。即使传 `--cluster` 或 `--keep-cluster` 也不复用或保留这些产品。
+`operations` 默认覆盖控制台分权、审计、准入及路由、变更与回滚、计划切换、迁移续传、协调备份与隔离恢复、PITR 失败后的接管核对、诊断、监控及入口双向 TLS。`tls` 另验加密后端、外连信任与证书重载、外部端点迁移。两步按组串行自建回环集群和本地单成员 etcd，按需增加 Sentinel、镜像、迁移端点、空恢复目标。即使传 `--cluster` 或 `--keep-cluster` 也不复用或保留这些产品。
 
 完整功能回归按以下示例同时选择两步。按范围准备 TLS 内核，先核对内嵌源码与 HEAD 一致。若有待测补丁，使用带补丁的干净源码副本，记录摘要，不能静默改测 HEAD。独立目录构建，避免覆盖默认内核。
 
@@ -90,7 +90,7 @@ export KIBIKV_TEST_TLS_SERVER="$TLS_DIR/src/valkey-server"
 sha256sum "$KIBIKV_TEST_TLS_SERVER" >"$OUT/tls.sha256"
 ```
 
-只复测这两步时先 `make build-all`，再用 `python3 -B scripts/validation/suite/run_suite.py --only operations --only tls --etcd-bin "$ETCD_BIN"`。单项可用 `python3 -B scripts/validation/operations/run_operations.py --only ops-restore --only ops-archive`。独立脚本无筛选时选全部 29 项，使用 `--profile operations` 或 `--profile tls` 可按组选择。用 `--help` 查看实际用例 ID，断言边界见[对照表](script_coverage_zh.md)。本机 S3 小对象接收器、通知 Webhook 和摘流钩子只能证明对应本地链路。
+只复测这两步时先 `make build-all`，再用 `python3 -B scripts/validation/suite/run_suite.py --only operations --only tls --etcd-bin "$ETCD_BIN"`。单项可用 `python3 -B scripts/validation/operations/run_operations.py --only ops-restore --only ops-archive`。独立脚本无筛选时选取两个分组的全部用例，使用 `--profile operations` 或 `--profile tls` 可按组选择。用 `--help` 查看实际用例 ID，断言边界见[对照表](script_coverage_zh.md)。本机 S3 小对象接收器、通知 Webhook 和摘流钩子只能证明对应本地链路。
 
 ### 执行套件
 
@@ -132,7 +132,7 @@ PY
 | 阶段，按执行顺序 | 通过条件与需抄入报告的证据 |
 | --- | --- |
 | `env-host → build → gate → security` | 主机信息完整。`make build-all`、产物版本与默认配置、CLI、`make gotest`、同步与半异步迁移、Go 与前端审计逐项检查。单列 Go 顶层测试跳过理由和审计例外。 |
-| `operations → tls` | 按选中清单核对全部 ID、拒绝原因、实际读回与清理记录。确认隔离产品已回收。 |
+| `operations → tls` | 按选中清单核对全部 ID、拒绝原因、实际读回与清理记录。`ops-recovery` 须确认新任期可核对旧记录、维护保护与版本拒绝生效、归档未重放任务，主库进程与前后探针保持不变。确认隔离产品已回收。 |
 | `setup → env-cluster` | 对照下方就绪表复核 `setup-<id>.json`、`env-cluster-<id>.json` 的身份、锁、租约和探针。 |
 | `valkey → cluster → proxy` | 内核 A0–A8、入组拒绝、拓扑、真实单槽与范围迁移、再均衡、Proxy 摘除与重入。迁移键及范围外对照键核对主从。`proxy-stateful` 的 `data.engines` 应含 `legacy` 和 `reactor`，核实无回退。 |
 | `acl → qps → mirror` | 全新 ACL 修订，验证权限、撤权和重推。限流回执与主库实际增量一致，镜像异常隔离，恢复原配置。 |

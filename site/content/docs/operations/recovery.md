@@ -38,6 +38,8 @@ description: 检查锁持有者、Proxy 实际槽表和主副复制历史，定�
 
 ## 归档旧任期记录
 
+出现 `operation ledger full, reconcile outstanding jobs` 时，协调器中没有可自动淘汰的旧记录。先确认未完成任务，切勿为了腾出空间直接删除记录或批量确认。
+
 查看 `review_operations` 中的 ID，逐条检查 `operations.entries` 中的 `epoch`、`version`、`state`、`stage` 和 `outcome`。`confirmed` 数量只涵盖已确认的目标前缀。先查[任务中心](../tasks/)、[滚动升级](../rollout/)、[数据迁移](/docs/migration/)或 [PITR](../pitr/) 的真实执行结果。保留原主机的日志和文件，检查独立进程是否还在工作。当前任期的问题从原功能处理。若新任务与待核对记录争用同一发布目标，先核对原记录。更换任务 ID 不会绕过保护。
 
 只有旧任期、仍待核对、已完成现场核实的记录才用以下命令。将三个变量分别设为该条记录的 ID、原任期和版本。不要填当前持有者版本、全表 revision 或任务尝试次数。

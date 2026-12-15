@@ -287,14 +287,8 @@ Dashboard 侧配置键（`rdb_analysis_remote_fetch_enabled` / `_auth` / `_timeo
 
 ## 真机验证脚本
 
-- **脚本路径**：`scripts/validation/valkey/run_valkey_engine.py`（已接入 `suite/run_suite.py` 的 `valkey` 步骤；依赖官方 Python Redis SDK：`pip3 install -r scripts/validation/requirements.txt`）。
-- **执行命令**：
-  ```bash
-  # 配合验证集群跑完整 A0–A8（功能与集成，不含性能与 30 分钟长稳）
-  python3 scripts/validation/valkey/run_valkey_engine.py --cluster <cluster.json>
-  # 仅跑单机引擎项（A0–A6，即使传入清单也不接入集群，跳过 A7/A8）
-  python3 scripts/validation/valkey/run_valkey_engine.py --standalone-only
-  ```
+[引擎脚本](../scripts/validation/valkey/run_valkey_engine.py)对应套件的 `valkey` 步骤。完整 A0–A8 使用[一次性验证集群](validation/linux_validation_sop_zh.md#单机验证)，不含性能和 30 分钟长稳。`--standalone-only` 只覆盖 A0–A6。
+
 - A3 重试还覆盖目标写入后源端在 ACK 前退出，分别用 AOF、在途 RDB 和已追平副本恢复，检查同标签缺失键、跨 DB、目标变更、原目标补删与复用连接的成功批次。
 - A7 需要至少一个 Proxy 和两个 Group。槽迁入目标组后，即使读值断言失败也会尝试迁回原组并同步拓扑。
 - 当前 11 项用例包括 `valkey-a0-config-and-guards`、`valkey-a1-slot-hash-and-tagindex`、`valkey-a1-replication-swapdb`、`valkey-a2-sync-migration-wrapper`、`valkey-a3-async-migration-fence`、`valkey-a3-async-retry`、`valkey-a4-slotsrestore-types-ttl`、`valkey-a5-mixed-rdb-export-parse`、`valkey-a6-iothreads-coexistence`、`valkey-a7-proxy-valkey-commands`、`valkey-a8-node-admission`。

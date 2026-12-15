@@ -3,12 +3,19 @@
   "proxy" (slice
     "resp3_enabled" "client_extensions_enabled" "transactions_enabled"
     "pubsub_enabled" "blocking_commands_enabled" "same_tag_writes_enabled"
+    "session_reset_enabled" "client_unblock_enabled" "client_kill_filter_enabled"
+    "client_tracking_enabled" "client_tracking_bcast_enabled"
+    "function_read_enabled" "function_call_enabled" "script_exists_enabled" "script_load_enabled"
+    "object_enabled" "proxy_time_enabled" "memory_extensions_enabled" "global_randomkey_enabled"
+    "restore_enabled" "restore_replace_enabled"
+    "cross_slot_sets_enabled" "cross_slot_zsets_enabled" "cross_slot_lcs_enabled" "cross_slot_touch_enabled"
+    "cross_slot_max_keys" "cross_slot_max_primaries" "cross_slot_max_results" "cross_slot_concurrency"
     "global_scan_enabled" "global_dbsize_enabled" "global_info_enabled"
     "cluster_discovery_enabled" "sentinel_discovery_enabled" "etcd_register_online"
     "dedicated_max_connections" "dedicated_max_per_user" "dedicated_max_per_node"
     "acl_backend_max_connections" "acl_backend_max_per_user" "acl_backend_max_per_node"
     "proxy_max_clients" "proxy_qps_limit" "session_max_pipeline" "backend_max_pipeline"
-    "backend_primary_parallel" "backend_replica_parallel" "wait_enabled" "waitaof_enabled"
+    "backend_primary_only" "backend_primary_parallel" "backend_replica_parallel" "wait_enabled" "waitaof_enabled"
     "codis_acl_enabled" "session_auth_bruteforce_enabled" "session_auth_bruteforce_admin"
     "session_admin_kill_enabled" "client_kill_enabled" "diagnostics_sample_every"
     "hot_key_cache_enabled" "hot_key_cache_broadcast_enabled" "mirror_enabled"
@@ -35,6 +42,8 @@
 {{- end -}}
 {{- if eq $name "proxy" -}}
   {{- $formats := dict
+    "cross_slot_timeout" "^[0-9]+(ms|s|m|h)?$"
+    "cross_slot_max_bytes" "^[0-9]+(b|kb|mb|gb)?$"
     "acl_backend_idle_timeout" "^[0-9]+(ms|s|m|h)?$"
     "session_pipeline_bytes" "^[0-9]+(b|kb|mb|gb)?$"
     "proxy_pipeline_bytes" "^[0-9]+(b|kb|mb|gb)?$"

@@ -31,7 +31,7 @@ scripts/validation/
 ├── security/
 │   └── run_dependency_audit.py  # govulncheck / go build / go test / npm audit / Redis 3 移除断言
 ├── operations/
-│   └── run_operations.py        # 独立运维 26 项，另有 TLS 后端 3 项
+│   └── run_operations.py        # 独立运维与 TLS 后端两个分组
 ├── valkey/
 │   ├── run_functional_gate.py   # build / gotest / gate-artifacts / e2e
 │   └── run_valkey_engine.py     # Valkey 9.2 引擎专项验收 A0-A8（使用 redis-py），11 个 case
@@ -118,12 +118,7 @@ python3 scripts/validation/security/run_dependency_audit.py # govulncheck / go b
 
 `run_functional_gate.py` 顺序执行 `make build-all`、`make gotest`、产物检查和 [本地迁移验证](../valkey9_local_validation.py)。使用 `--skip-build` 可复用已构建的产物，`--only e2e` 仅检查产物并验证半异步和同步迁移。每个场景会启动独立的单成员 etcd。通过 `--etcd-bin` 指定本地 etcd 3.7.x。gate 为 `make gotest` 传入实际 Valkey 和可用的 etcd 路径，按顶层测试记录通过数和跳过、失败列表。可用 `KIBIKV_TEST_TLS_SERVER` 提供单独构建、启用 TLS 的同版本 Valkey。复核 `gotest` 的 `data.top_level_tests` 时请留意环境相关跳过项。
 
-独立测量工具沿用原有参数，仅对一次性集群使用。
-
-```bash
-python3 scripts/validation/perf/run_benchmark.py          --cluster <cluster.json>
-python3 scripts/validation/perf/run_benchmark.py          --cluster <cluster.json> --extended --pprof-seconds 30
-```
+独立测量仅使用一次性集群。性能用例与约束见[基准说明](../../doc/benchmark.md#真机验证脚本)，参数用 `python3 scripts/validation/perf/run_benchmark.py --help` 查看。
 
 ## 运行约定
 
@@ -131,7 +126,7 @@ python3 scripts/validation/perf/run_benchmark.py          --cluster <cluster.jso
 | --- | --- |
 | 工作目录 | 默认 `<repo>/.runtime/realmachine/<run-id>/`。`vlib.new_run_id()` 生成 UTC 时间戳，如 `20261124T120000Z`。套件的 `<suite-run-id>` 在时间戳后追加短随机串，避免同秒冲突。`setup_cluster.py --workdir` 可覆盖工作目录。 |
 | 证据文件 | 默认 `<repo>/.runtime/realmachine/<脚本名>-<run-id>.json`，`--output` 可覆盖；各脚本默认名见下表 |
-| 场景脚本参数 | 使用共用集群的场景传 `--cluster <cluster.json>`。独立运维入口自行建群，`perf/run_benchmark.py --list` 仅打印列表。`--output <evidence.json>` 和 `--repo` 可选。 |
+| 场景脚本参数 | 使用共用集群的场景传 `--cluster "$CLUSTER_JSON"`（先将变量设为本轮清单路径）。独立运维入口自行建群，`perf/run_benchmark.py --list` 仅打印列表。`--output <evidence.json>` 和 `--repo` 可选。 |
 | 完整参数 | 每个脚本都支持 `--help`，以它为准；例如 `run_acl.py --skip-restart`、`run_pitr.py --timeout`、`run_functional_gate.py --only / --skip-build`、`perf/run_benchmark.py --extended / --list` |
 | 退出码 | 场景脚本以 0 表示通过、1 表示失败、2 表示阻塞或跳过。构建与功能 gate 允许主动跳过构建项。套件对操作者选择和固定 S17 例外保留跳过记录，所选场景出现其他未执行项时标记阻塞。证据缺失、退出码与内容矛盾、拆除失败均按失败处理。 |
 | 证据结构 | 顶层 `script` / `feature` / `scope` / `cluster` / `generated_at` / `host` / `head` / `status` / `notes` / `cases[]`；每个 case 有 `id` / `title` / `status` / `steps` / `data` / `error` / `reason` / `duration_sec` |
@@ -171,7 +166,7 @@ python3 scripts/validation/perf/run_benchmark.py          --cluster <cluster.jso
 | 构建与 CLI 契约 | [build_and_release_zh.md](../../doc/build_and_release_zh.md) | `build/run_build_contract.py` | — | build-all / 各二进制 `--version` / `--default-config` 与 `config/*.toml` 逐行一致 / `--help` 无旧 coordinator 选项 token / `--filesystem`、`--zookeeper` 等已移除选项被拒 / host 平台 no-redis 产物；`gotest` 需 `--with-gotest` |
 | Valkey 功能 gate | [构建与发布](../../doc/build_and_release_zh.md) | `valkey/run_functional_gate.py` | — | 构建、Go 测试、产物检查和两种迁移模式的端到端验证 |
 | 依赖与供应链安全 | [build_and_release_zh.md](../../doc/build_and_release_zh.md) | `security/run_dependency_audit.py` | — | govulncheck / go build / go test / npm audit / Redis 3 移除断言 / kibikv-server 版本 |
-| 独立运维场景 | [57 项任务对照](../../doc/validation/script_coverage_zh.md) | [operations/run_operations.py](operations/run_operations.py) | — | 26 项，覆盖分权、治理、配置、切换、滚动升级、迁移、备份恢复、诊断、监控及多入口双向认证 |
+| 独立运维场景 | [运维任务对照](../../doc/validation/script_coverage_zh.md) | [operations/run_operations.py](operations/run_operations.py) | — | 覆盖分权、治理、配置、切换、滚动升级、迁移、备份恢复、[接管核对](operations/recovery.py)、诊断、监控及多入口双向认证 |
 | 加密后端 | [TLS](../../doc/tls_zh.md)、[迁移](../../doc/data_migration_zh.md) | `operations/run_operations.py --profile tls` | — | 3 项，覆盖后端、镜像、Sentinel、外连重载和外部端点校验 |
 | Valkey 9.2 引擎专项（A0–A8） | [valkey_kibikv_server_zh.md](../../doc/valkey_kibikv_server_zh.md)、[valkey9_codis_server_contract_zh.md](../../doc/valkey9_codis_server_contract_zh.md) | `valkey/run_valkey_engine.py` | — | `redis-py` 驱动的 11 项用例包括 A0 配置与互斥、A1 1000-key 对拍 / DB15 / SWAPDB / swapdb 全量同步、A2 同步迁移与 wrapper、A3 异步迁移、围栏、ACK 拆包与断连恢复、A4 `SLOTSRESTORE` 7 类型与 AOF 绝对 TTL、A5 混合 v81 RDB 导出分析、A6 `io-threads 4` 功能共存、A7 14 条 Valkey 新命令与 `MSETEX` 拒绝、A8 裸 Valkey 准入拒绝 |
 | 集群基础功能 | [architecture_zh.md](../../doc/architecture_zh.md)、[tutorial_zh.md](../../doc/tutorial_zh.md) | `cluster/run_cluster_functions.py` | — | 8 项，含主从就绪、拓扑、路由、单槽与 32 槽带负载迁移、再均衡、在线记录与摘除重入。每个迁移槽保留静态探针，逐库复核迁移前后键值 |

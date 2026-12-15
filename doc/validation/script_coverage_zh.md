@@ -1,17 +1,10 @@
 # 真机验证脚本的运维覆盖复核
 
-按[运维功能清单](../operations_coverage_zh.md)的 57 个任务逐行核对。2026-12-15 首次复核有 28 项具备运行时断言，本轮新增 29 项，**57 项均可定位到至少一个联调断言**。执行结果见[本地回归记录](functional_regression_zh.md#69-local-2026-12-15)，Linux 验收状态见[真机验证索引](README.md)。
-
-| 任务类别 | 清单行数 | 至少有一个实测断言 | 未见专项断言 |
-| --- | ---: | ---: | ---: |
-| 权限、准入与流量 | 16 | 16 | 0 |
-| 拓扑、配置与发布 | 24 | 24 | 0 |
-| 数据保护与诊断 | 17 | 17 | 0 |
-| 合计 | 57 | 57 | 0 |
+本表与[运维功能清单](../operations_coverage_zh.md)按任务逐行对应。运行 `python3 site/check.py` 可核对当前任务总数和差异。2026-12-15 的[首轮与运维专项回归](functional_regression_zh.md#69-local-2026-12-15)按当时的 57 项统计，新增的接管核对见[后续本地复测](functional_regression_zh.md#610-local-2026-12-15)。Linux 验收另见[验证索引](README.md)。
 
 ## 如何读表
 
-- [一键套件](../../scripts/validation/suite/run_suite.py)默认步骤对应 51 行。`--with-tls` 增加 3 行，`--with-browser` 增加 2 行，`--with-benchmark` 增加 1 行。`ops-` 开头的 26 项和 `tls-` 开头的 3 项见[独立运维验证](linux_validation_sop_zh.md#独立运维验证)。
+- [一键套件](../../scripts/validation/suite/run_suite.py)默认执行 `operations`。`tls-` 用例、浏览器用例和性能用例分别需要 `--with-tls`、`--with-browser` 和 `--with-benchmark`。用例选择见[独立运维验证](linux_validation_sop_zh.md#独立运维验证)。
 - 每行只计一次。表中列出代表性的步骤、用例 ID 或浏览器文件名。一个任务可能包含多项操作，命中一项不等于覆盖整行。该统计只衡量哪些任务有直接断言，不能换算为代码覆盖率、通过率或 Linux 验收比例。
 - 只计直接驱动实例或服务并校验结果的断言。排除纯 Mock、静态页面加载、构建检查、单独的 Go 测试和手工验收。仅用于准备数据的 SAVE、测试进程重启等动作也不单独计入。
 - 证据定位可从[脚本与文档对照表](../../scripts/validation/README.md)查找脚本，在本轮 `<step>-<suite-run-id>.json` 查 `cases[].id`。浏览器明细在 `browser-<suite-run-id>.json` 的 `suites` 下。
@@ -64,6 +57,7 @@
 | 参数差异、动态覆盖、模板与回滚 | `ops-parameters` | 模板保存、单 Proxy 与 Dashboard 动态覆盖、差异和补发，回滚后核对各自启动值。 |
 | 定时任务、批量探测、配置补发、通知及待核对 | `ops-tasks` | 定时双节点探测、幂等创建、按摘要补发，掉线后恢复并核对归档，接收成功和失败通知。 |
 | 同代升级、受控排空与异常处置 | `ops-rollout` | 同一源码另编制品，模拟摘流失败并核对归档，验证受控排空、制品替换、启动身份变化和重新读写。外部负载均衡由本机钩子代替。 |
+| 接管核对、未完成记录与确认归档 | `ops-recovery` | 让 PITR 在锁槽后因关机权限不足失败。重启 Dashboard 后回读原记录，核对维护中禁止归档。显式解除维护后检查错误版本与重复确认被拒、归档保留原任期和未知结果，复核主库进程与数据。未覆盖跨机接管。 |
 | 管理端查询、日志级别、统计重置、拓扑刷新与进程控制 | `cluster-topology-view`、`mirror-baseline-write` | 覆盖管理查询、拓扑和统计重置。缺日志级别等管理分支。 |
 
 ## 数据保护与诊断

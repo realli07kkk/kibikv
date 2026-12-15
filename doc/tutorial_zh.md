@@ -54,7 +54,7 @@ ZooKeeper、Consul、filesystem coordinator 与 Jodis 发现机制的最后支�
 
 ## 0. 下载与编译
 
-在当前仓库的检出目录构建。当前主线使用 Go modules，`go.mod` 声明 `go 1.26.1` 和 `toolchain go1.27.4`。构建内嵌 Valkey 9.2.2 还需要 C/C++、autotools 与 `python3`，安装命令见 [构建与发布指南](build_and_release_zh.md#依赖工具链)。
+在仓库根目录构建。Go 版本与工具链以[根模块](../go.mod)为准。内嵌 Valkey 还需要 C/C++、autotools 与 `python3`，版本和依赖安装见[构建指南](build_and_release_zh.md#go-modules-约定)。
 
 ```bash
 go version

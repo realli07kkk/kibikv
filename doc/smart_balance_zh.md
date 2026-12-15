@@ -60,8 +60,4 @@
 
 填充 1024 槽并拉取两组主库 RDB，按权重预览、提交并拒绝凭据重放，核对已迁键及前后槽数。调速另测窗口内外、固定延迟、自适应冷启动暂停与双代理采样后的恢复。
 
-```bash
-python3 scripts/validation/operations/run_operations.py --only ops-balance --only ops-pace
-```
-
-Linux 执行按 [SOP 的独立运维验证](validation/linux_validation_sop_zh.md#独立运维验证)，复验状态见[验证索引](validation/README.md)。
+[联调用例](validation/script_coverage_zh.md)包括 `ops-balance`、`ops-pace`。

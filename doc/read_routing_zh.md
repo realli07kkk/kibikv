@@ -2,6 +2,8 @@
 
 「安全与限流 → 治理策略 → 智能读写分离」配置 `read-routing`。默认没有规则，保留原有 ReplicaGroup 优先级与主库兜底。新规则只影响命中范围内、能够识别键的读请求。命令权限、DB 绑定和用户后端连接池继续由 ACL 决定。将只读账号按用户名指向副本前，应确认该账号已有合适的后端权限。路由不会授予权限，也不能用作禁止写入的手段。
 
+启用规则前核对 [Proxy 配置](../config/proxy.toml)。`backend_primary_only = true` 时 [Router](../pkg/proxy/router.go) 不装载副本组。`local_dc_first` 的[机房匹配](../pkg/topom/replica_samples.go)要求 `proxy_datacenter` 非空且与节点机房相同。处理步骤见[排查持续回主](../site/content/docs/operations/read-routing.md#排查持续回主)。
+
 ## 选择模式
 
 | route | 选择条件 |
@@ -44,8 +46,4 @@
 
 启用一组的副本读标记并同步路由，核对真实读计数。INFO 已达标时，后端连接池可能仍在建连。用例等首次副本命中后再比较同连接写后读主与回主增量，撤销标记后另验严格模式拒绝。
 
-```bash
-python3 scripts/validation/operations/run_operations.py --only ops-read-routing
-```
-
-Linux 执行按 [SOP 的独立运维验证](validation/linux_validation_sop_zh.md#独立运维验证)，复验状态见[验证索引](validation/README.md)。
+[联调用例](validation/script_coverage_zh.md)包括 `ops-read-routing`。

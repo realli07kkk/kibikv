@@ -34,21 +34,10 @@ Dashboard 配置 `tasks_enabled = true`、`tasks_directory = "data/tasks"`、`ta
 
 ### 发布清单和部署程序
 
-清单与程序都必须是普通文件，禁用符号链接，文件及直接父目录均不得允许组或其他用户写入。整个路径由可信管理员维护。清单最多 16 KiB，程序最多 16 MiB。更换版本时原子更新清单。示例摘要需替换为批准的 **Proxy 可执行文件本身** 的小写 SHA-256。
+[用户指南](../site/content/docs/operations/rollout.md#两台-proxy-的清单示例)维护清单格式、示例和部署权限要求。[清单加载器](../pkg/topom/rollout_manifest.go)严格解码 JSON，计算清单与部署程序的联合指纹，每个阶段前重新核对。部署方应原子替换清单。
 
-```json
-{
-  "hook": "/opt/kibikv/deploy/rollout",
-  "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-  "min_online": 2,
-  "drain_seconds": 60,
-  "verify_seconds": 90,
-  "soak_seconds": 30
-}
-```
-
-- `min_online` 为摘流期间最少保留的其他已确认在线节点数（1–127），两台集群设为 1。排空限时 1–300 秒，安装后验证 5–180 秒，恢复后观察 1–300 秒。每批最多 8 台，整批限时两小时。操作前需另行确认剩余节点业务容量。
-- Dashboard 直接调用程序，按顺序传入 5 个独立参数 `phase product token sha256 boot`。工作目录为程序所在目录，只传 `PATH=/usr/bin:/bin`、`LANG=C`，不继承管理进程凭据。每次限时 60 秒，退出码 0 才表示确认。标准输出和错误不进入控制台，部署系统自行保留脱敏日志。清单和程序发生变化时停止。
+- 摘流时按 `min_online` 核对其余健康入口。每批最多 8 台，整批限时两小时。[预检](../pkg/topom/rollout_plan.go)要求所有节点的复制动作为空，包括已经完成的 `synced`。处理方式见[升级预检排障](../site/content/docs/operations/rollout.md#复制已追平却无法通过预检)。
+- Dashboard 直接调用部署程序，标准输出和错误不进控制台。除 `prepare` 外，调用前登记意图，进程成功退出且持有者复核通过后才记录确认。调用中断时按[接管记录](runtime_and_recovery_zh.md#运维记录)复核。
 - 部署方按本地负载均衡器、制品仓库和服务管理系统提供程序。按产品和 token 查受信清单，不接受来自浏览器的命令、地址或制品 URL。把参数当作数据，禁止拼接 shell 命令。限制部署账号权限，核对 boot，约束子进程并保证幂等。
 
 | phase | 部署程序须完成的操作 |
@@ -70,10 +59,6 @@ Dashboard 配置 `tasks_enabled = true`、`tasks_directory = "data/tasks"`、`ta
 
 ## 真机验证脚本
 
-定时执行批量探测与补发，临时停止本轮的一个 Proxy，恢复后核对摘要、归档待核对任务，并在本机接收通知。升级另编同源码不同构建 ID 的临时制品，用本地钩子模拟摘流，核实失败中止和真实排空换进程。升级预检要求复制动作字段为空，先用 `--sync-action --remove` 收尾已确认的 `synced` 项。
+定时执行批量探测与补发，临时停止本轮的一个 Proxy，恢复后核对摘要、归档待核对任务，并在本机接收通知。升级另编同源码不同构建 ID 的临时制品，用本地钩子模拟摘流，核实失败中止和真实排空换进程。
 
-```bash
-python3 scripts/validation/operations/run_operations.py --only ops-tasks --only ops-rollout
-```
-
-Linux 执行按 [SOP 的独立运维验证](validation/linux_validation_sop_zh.md#独立运维验证)，复验状态见[验证索引](validation/README.md)。
+[联调用例](validation/script_coverage_zh.md)包括 `ops-tasks`、`ops-rollout`。

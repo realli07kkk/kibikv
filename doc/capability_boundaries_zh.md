@@ -67,7 +67,7 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | 能力 | 支持 | 明确不支持或限制 |
 | --- | --- | --- |
 | proxy QPS limit | 默认关闭；dashboard/FE 读写 `proxy_qps_limit`，topom 写 coordinator 并下发 online proxy，proxy reinit 时重放；超限返回 `ERR proxy qps limit exceeded` 且不访问后端 Redis | 只表示单个 proxy 进程内所有 session 共享的普通请求上限，不是全局分布式限流 |
-| 粒度 | 进程内 token bucket，默认 0 表示不限制 | 无 per-client、per-IP、per-user、per-command、per-DB、per-slot、per-key 或 per-backend group 粒度；token 状态不写 coordinator |
+| 基础 QPS 粒度 | 进程内 token bucket，默认 0 表示不限制 | 无 per-client、per-IP、per-user、per-command、per-DB、per-slot、per-key 或 per-backend group 粒度；token 状态不写 coordinator |
 | IP 访问控制 | 真实 TCP 对端的 IP/CIDR、白名单、拒绝、地址组和定时策略 | 只管新连接。现有连接与 Unix socket 不受影响 |
 | 命令管控 | 认证后按账号、来源、DB、命令、声明键等动态拒绝或观察 | 不放开静态禁用命令或 ACL，不按脚本内动态键判断 |
 | IP 连接保护 | 每 Proxy 的单 IP 在线数和建连速率，支持 CIDR 筛选、观察和灰度 | 只取 TCP 对端，NAT 后来源共享额度，不踢已有连接 |
@@ -123,7 +123,7 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 
 | 能力 | 支持 | 明确不支持或限制 |
 | --- | --- | --- |
-| PITR / 数据闪回 | 默认关闭；对当前 product 内单台 kibikv-server（Valkey 9.2.2）做 AOF 时间点截断恢复，复用 `aof-timestamp-enabled` 与 `valkey-check-aof --truncate-to-timestamp`，不修改 Valkey C 源码 | 不做跨 group 全局一致性恢复、不做指定 key 子集恢复；不自动开启 AOF 或 `aof-timestamp-enabled`；不做 AOF 保留策略、轮转、备份管理或跨机文件操作；不编排 proxy 只读切换；不在业务协议路径暴露命令；job 不进 coordinator；精度为秒级 |
+| PITR / 数据闪回 | 默认关闭；对当前 product 内单台 kibikv-server（Valkey 9.2.2）做 AOF 时间点截断恢复，复用 `aof-timestamp-enabled` 与 `valkey-check-aof --truncate-to-timestamp`，不修改 Valkey C 源码 | 不做跨 group 全局一致性恢复、不做指定 key 子集恢复；不自动开启 AOF 或 `aof-timestamp-enabled`；不做 AOF 保留策略、轮转、备份管理或跨机文件操作；不编排 proxy 只读切换；不在业务协议路径暴露命令；完整任务在本机，组维护标记和有限的操作记录写入 etcd，精度为秒级 |
 | PITR 运行前提 | Dashboard 与主库同机、共享 PID 命名空间，AOF 目录可读写。外部进程管理器负责拉起主库 | 配有 Sentinel、存在冲突操作或无法证明停机时拒绝执行。维护状态持续到显式 Remove，见 [恢复流程](pitr_flashback_zh.md) |
 | [接管核对](runtime_and_recovery_zh.md) | 保留逐入口下发结果及发布、滚动升级、数据迁移、PITR 的有限操作记录，读取实际路由和主副角色 | 多点采样没有一致快照。持久锁需人工隔离后处理。操作归档不续写任务、不释放维护锁、不恢复本地文件 |
 | [计划切换](planned_failover_zh.md) | 可选内核 FAILOVER TO 或 Sentinel COORDINATED，经预检后锁槽并复核复制历史、角色和路由 | 需要停写、健康复制及一致拓扑。无 FORCE，不在响应未知时重放或自动恢复原主。跨组没有原子切换保证 |

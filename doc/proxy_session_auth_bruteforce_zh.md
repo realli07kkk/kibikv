@@ -60,10 +60,4 @@ stats 不包含完整 IP 列表，也不会输出客户端提交的密码。锁�
 
 本能力没有独立脚本，由 [`../scripts/validation/proxy/run_proxy_functions.py`](../scripts/validation/proxy/run_proxy_functions.py) 的 `proxy-auth-guard` case 覆盖。用例检查连续 3 次错误 `AUTH` 后来源 IP 被锁定，锁定期间用正确密码 `AUTH` 仍返回 `ERR too many invalid AUTH attempts, try again later`，等 `session_auth_bruteforce_lock_duration=2s` 过去后自动解锁并认证成功，同时核对 stats 的 `locks` / `locked_ips` / `unlocks`。case 临时把 proxy 切到 `session_auth` 模式并关闭 `codis_acl_enabled`，结束在 `finally` 里把 proxy TOML 原文件全文写回并重启。不覆盖 ACL 模式下的锁定分支、NAT 后共享 IP 与新增的管理页与手动解锁。
 
-```bash
-python3 scripts/validation/env/setup_cluster.py --product kibikv-validation --groups 2 --replicas 1 --proxies 2
-python3 scripts/validation/proxy/run_proxy_functions.py --cluster <cluster.json>
-```
-
-- 证据：`run_proxy_functions-<run-id>.json`（默认 `.runtime/realmachine/`）；退出码 0 = 全部 case passed、1 = 有 failed、2 = 仅 blocked / skipped。
-- 历史记录（改名前的版本）：2026-12-04 ENV-03 Linux 真机通过（`proxy/run_proxy_functions.py`，Valkey 9.2.1，锁定与到期解锁）；2026-11-28 macOS 冒烟只作预检。记录见 [validation/functional_regression_zh.md](validation/functional_regression_zh.md) §6.7。
+[脚本约定](../scripts/validation/README.md#运行约定) · [执行 SOP](validation/linux_validation_sop_zh.md#单机验证) · [历史记录](validation/README.md#真机环境记录)

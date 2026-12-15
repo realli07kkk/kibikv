@@ -73,7 +73,7 @@ kibikv-admin --etcd-config=etcd.toml --product=kibikv-demo --remove-lock --expec
 
 ### 一个 proxy 崩溃后多久会从 CLUSTER NODES 里消失？
 
-在线记录绑定独立 lease，TTL 固定 30 秒；进程崩溃后键最迟在 TTL 过期时消失，`cluster_nodes_compat = "all"` 的 proxy 会在下一个成功刷新周期里移除该 peer，陈旧窗口不超过 TTL 加一个刷新周期（默认刷新周期 30 秒）。正常退出会主动撤销 lease，因此通常在下一个刷新周期就消失。这是 etcd 在线注册，不是 Jodis 协议；旧的 Jodis/ZooKeeper 注册行为仅旧线（≤ `c635ade0424a1448fb251f32b88d64ca7cf9a555`）适用，说明见 [ZooKeeper SDK 迁移文档](zookeeper_sdk_migration_zh.md)。
+正常退出时 Proxy 主动撤销租约。崩溃后则等待 30 秒 TTL 的租约过期。在线键消失后，`all` 模式下的其他 Proxy 在下一次成功刷新后移除旧地址。若 etcd 持续读取失败，旧快照可能一直保留。摘流时要[逐入口核验](../site/content/docs/operations/discovery.md#多个-proxy-互相发现)，不能按固定时长判断完成。详见[发现机制](proxy_protocol_extensions_zh.md#cluster-nodes)和[旧版 Jodis](zookeeper_sdk_migration_zh.md)。
 
 ### 编译或版本信息异常怎么办？
 

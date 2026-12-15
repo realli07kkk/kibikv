@@ -63,7 +63,7 @@ kibikv-bench --list --all      # 全部 11 项测量
 
 ### 3.2 对 KibiKV 集群运行（`cluster.json` 模式）
 
-使用 [setup_cluster.py](../../scripts/validation/env/setup_cluster.py) 产出的清单，或按[部署契约](../../doc/validation/deployment_contract_zh.md)填写组、实例、Proxy 和管理地址。压测工具不启动集群。
+使用 [setup_cluster.py](../../scripts/validation/env/setup_cluster.py) 产出的清单，或按[手工集群清单示例](../../site/content/docs/operations/benchmark.md#先核对集群)填写组、实例、Proxy 和管理地址。压测工具不启动集群。
 
 ```bash
 kibikv-bench --cluster /root/.runtime/realmachine/cluster.json --preflight --output /root/perf/preflight.json

@@ -139,12 +139,12 @@ cancel 只是停止后续步骤并终止 `valkey-check-aof` 子进程的信号�
 
 ## 真机验证脚本
 
+[接管用例](../scripts/validation/operations/recovery.py) `ops-recovery` 在隔离主库拒绝关机后重启 Dashboard，核对组维护标记、槽锁、任务归档前置条件及恢复点两侧的数据。只有显式 Remove 可以解除维护，归档保留原操作结果。
+
 - API 级：[`../scripts/validation/pitr/run_pitr.py`](../scripts/validation/pitr/run_pitr.py)，12 个 case：happy path 9 步、非 master、AOF 关闭、ts 非法（0 / 越界）、不存在的 server、cancel-before、锁直到 remove、xauth、清理；`pitr-cancel-in-truncate` 固定 skipped（S17 的取消语义未定稿，脚本不把 truncate 中 cancel 的 `failed` 当稳定契约）。
 - 成功路径核对截断前后探针的实际值和缺失状态，逐个检查副本上游、复制状态及相同键值。任务保留时核对组的维护任务 ID 和全部所属槽，删除任务后复核解锁。
 - 浏览器：[`../scripts/validation/browser/tests/pitr.spec.js`](../scripts/validation/browser/tests/pitr.spec.js)，覆盖 ts=0 拒绝、成功任务 9 步、不存在 server、删除。
-- 证据：`run_pitr-<run-id>.json`（默认 `.runtime/realmachine/`），退出码 0 = passed、1 = failed、2 = 仅 blocked / skipped。
 - 实测差异：`pitr_enabled=false` 时 `/api/topom/pitr/*` 返回 HTTP 800 + `{"Cause":"pitr is disabled"}`，不是 503。
 - 实测差异：非 master / 不存在的 server 不是 create 阶段 800，而是 create 返回 200 + job_id，随后在 `validate` 步失败、`state=failed`；同步拒绝只有 `truncate_ts<=0`、锁冲突、并发上限、`valkey-check-aof` 缺失。
 - 实测差异：`#TS:` 注解只在该秒有写入时产生，`truncate_ts=int(time.time())` 在空闲 ≥ 1s 后会落在最后 segment 区间之外；脚本用 before → marker → ts → after → marker 构造，或取区间 max。
-- 历史记录（改名前的版本）：2026-12-04 ENV-03 Linux 真机通过（`pitr/run_pitr.py` 11 passed / 1 固定 skip，`valkey-check-aof` 真机截断，Valkey 9.2.1）；2026-11-28 macOS 冒烟只作预检。记录见 [validation/functional_regression_zh.md](validation/functional_regression_zh.md) §6.7。
-- 脚本总索引见 [`../scripts/validation/README.md`](../scripts/validation/README.md)。
+- [脚本约定](../scripts/validation/README.md#运行约定)与[历史验证记录](validation/README.md#真机环境记录)。

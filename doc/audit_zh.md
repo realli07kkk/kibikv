@@ -44,8 +44,4 @@ audit_write_prefix = ""
 
 在启用账号和分权的临时产品核对 FE 登录、未签名请求、管理员调限前后摘要及 Proxy 写审计。按 DB 和操作筛选 JSONL，检查指纹、来源完整性及明文脱敏。异步入队后轮询实际记录。
 
-```bash
-python3 scripts/validation/operations/run_operations.py --only ops-audit
-```
-
-Linux 执行按 [SOP 的独立运维验证](validation/linux_validation_sop_zh.md#独立运维验证)，复验状态见[验证索引](validation/README.md)。
+[联调用例](validation/script_coverage_zh.md)包括 `ops-audit`。

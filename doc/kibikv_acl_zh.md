@@ -6,15 +6,19 @@ KibiKV 支持由 dashboard/topom 统一管理 Valkey 的 ACL 用户与规则，�
 
 ## 配置
 
-proxy 与 dashboard 的配置项：
+两个组件分别读取自己的配置文件。以下为各自的默认值。
+
+[`config/proxy.toml`](../config/proxy.toml)
 
 ```toml
-# kibikv-proxy
 codis_acl_enabled = false
 backend_auth_username = ""
 backend_auth_password = ""
+```
 
-# kibikv-dashboard
+[`config/dashboard.toml`](../config/dashboard.toml)
+
+```toml
 backend_auth_username = ""
 backend_auth_password = ""
 ```
@@ -173,8 +177,8 @@ Forced DB 是 proxy 的路由属性，不会渲染进 Redis `ACL SETUSER`；迁�
 
 ## 行为边界
 
-- [发布订阅](proxy_stateful_zh.md#发布订阅)需要显式启用。订阅使用当前用户身份，由主库校验命令和频道权限。统一 ACL 界面不管理频道规则，DB 绑定不会限制频道。不得为迁就订阅功能扩大权限。
-- 不实现 Redis Cluster ACL、`MOVED` / `ASK`、Pub/Sub channel ACL 或 Redis module / Redis Stack 命令的完整 key-spec。
+- [发布订阅](proxy_stateful_zh.md#发布订阅)需要显式启用。FE 可为用户和角色配置[频道规则](#原生角色与频道授权)，主库按当前身份同时校验命令与频道权限。DB 绑定只影响键的路由，不能隔离频道。
+- 不实现 Redis Cluster ACL、`MOVED` / `ASK` 或 Redis module / Redis Stack 命令的完整 key-spec。
 - 默认 RESP2。启用 [RESP3 协商](proxy_stateful_zh.md#resp3-协商) 后，`HELLO 3 AUTH <username> <password>` 复用现有认证流程。先校验账号与绑定 DB，再预检不含口令的 HELLO 和可选 CLIENT SETNAME，全部成功才发布新身份。
 - ACL 允许不会扩大 proxy 的命令边界：原本不支持的命令、`CONFIG` / `MONITOR` 等危险命令仍按既有规则拒绝。
 - 普通客户端不能通过 proxy 执行 ACL 管理命令；ACL 管理只走 dashboard/topom、`kibikv-admin` 和 FE。
@@ -194,7 +198,7 @@ Forced DB 是 proxy 的路由属性，不会渲染进 Redis `ACL SETUSER`；迁�
 
 回退时先提交 `enabled=false` 的 ACL（保留用户和规则），再把 proxy 的 `codis_acl_enabled` 改回 `false` 并重启，恢复到 `session_auth` 路径。
 
-**Redis 重启后的恢复**：Redis 的 runtime ACL 默认只存在内存中。Redis 进程重启后，已同步的用户会消失；此时 proxy 仍能凭 snapshot 让客户端 `AUTH` 成功，但后端没有对应用户，命令会返回 `NOPERM`。如果关闭了 `default` 用户而依赖服务账号，重启后服务账号也会消失，dashboard/proxy 可能连不上后端。出现任一情况时，尽快执行 `kibikv-admin --dashboard=ADDR --acl-sync`。该命令按 coordinator 中保存的 revision 重推所有 Redis Server 和 online proxy，不依赖 Redis 侧状态，可重复执行。新增 Redis Server 会在加入 group 时自动同步，新 proxy 会在 reinit 时自动收到 snapshot。
+**Redis 重启后的恢复**：Redis 的 runtime ACL 默认只存在内存中。Redis 进程重启后，已同步的用户会消失；此时 proxy 仍能凭 snapshot 让客户端 `AUTH` 成功，但后端没有对应用户，后续请求可能遇到 `NOPERM` 或后端连接错误。如果关闭了 `default` 用户而依赖服务账号，重启后服务账号也会消失，dashboard/proxy 可能连不上后端。先恢复后端服务账号并确认 Dashboard 能访问各节点，再执行 `kibikv-admin --dashboard=ADDR --acl-sync`。该命令按 coordinator 中保存的 revision 重推所有 Redis Server 和 online proxy，需要后端服务身份可用，可重复执行。新增 Redis Server 会在加入 group 时自动同步，新 proxy 会在 reinit 时自动收到 snapshot。
 
 **漂移用户清理**：`--acl-sync` 只按期望用户重推，不会枚举 Redis 侧的 `ACL LIST`。如果某台 Redis 在包含 `ACL DELUSER` 的 revision 中失联，后续 `--acl-sync` 不会删掉该 server 上已删除的用户。需要在对应 server 上手工执行 `ACL DELUSER <name>`，或重启该 Redis（runtime ACL 清空）后再执行 `--acl-sync`。
 
@@ -209,28 +213,22 @@ Forced DB 是 proxy 的路由属性，不会渲染进 Redis `ACL SETUSER`；迁�
 - **Redis 重启不自动恢复**：runtime ACL 没有接入 `aclfile` 持久化，后台对账只读，未配置自动修复；必须显式执行 `--acl-sync` 恢复。Redis 重启后到同步完成前，proxy 侧认证与后端权限可能不一致。
 - **补偿范围有限**。恢复只处理已提交的受管账号和有待核对记录的新增账号。发布前已有的同名非受管账号不会被自动删除，也无法恢复其旧规则。旧版本遗留账号、已离开产品的节点和手工修改仍需人工核对。恢复完成前避免复用节点地址或账号名。
 - **brute-force 可被规避**：guard 按来源 IP 计数，且任意成功 `AUTH` 会清空该 IP 的失败记录。持有有效账号的客户端可以用“失败 N-1 次 + 成功 1 次”的方式规避锁定；当前没有按 `(ip, username)` 维度计数或成功衰减机制。该能力只用于降低高频尝试风险，不是强认证防护。
-- **user-bound backend pool 不在 KeepAlive 周期内**：`Router.KeepAlive` 只保活 service pool，ACL 用户的空闲后端连接依赖请求路径上的 `BackendConn` 自动重连；当前也没有 user pool 容量上限或 idle 淘汰。
+- **连接保活与回收**。`Router.KeepAlive` 只保活服务连接池。业务身份的后端连接由请求路径按需重连，另受[共享池配额和空闲回收](../site/content/docs/operations/proxy-tuning.md#共享-acl-连接)约束。
 - **db 上限只由 proxy 兜底**：topom 只能校验 `db >= 0`，拿不到各 proxy 的 `backend_number_databases`。提交 `db=99` 这类配置会成功，直到客户端 `AUTH` 时才被 proxy fail-closed 拒绝；部署时应保持所有 proxy 的 db 数量一致。
 - **`AUTH password` 的报错与旧模式不同**：ACL 模式下 `default` 用户没有密码时，单参数 `AUTH password` 返回 `WRONGPASS`，而不是旧 `session_auth` 风格的 `ERR invalid password`；迁移客户端时需要识别新错误文本。
 - **失败的 re-AUTH 保留旧身份**：已认证 session 再次 `AUTH` 失败不会清除原身份，`ACL WHOAMI` 仍返回旧用户。客户端不能用 `WHOAMI` 判断最近一次 `AUTH` 是否失败。
 - **`SELECT` 的 OK 不代表切换生效**：绑定 db 的用户收到 `SELECT` 一律返回 `OK`，但实际仍路由到绑定 db；客户端不能靠 `SELECT` 的返回值判断当前 db。
-- **`sync_status` 不覆盖 Redis 侧漂移**：它只表示当前 topom 进程记录的 proxy 下发结果；Redis Server 上的人工 `ACL SETUSER` / `ACL DELUSER` 不会被该字段发现，topom 重启后失败缓存也会清空并先显示 `ready`，需要结合 `--acl-sync` 返回和实际 `ACL LIST` 判断。
-- **其它未纳入的能力**：`ACL DRYRUN` 热路径优化、user pool 容量与 idle 淘汰、`sync_status` 漂移观测细化、FE 的 ACL 规则 DSL 编辑器均未实现；FE 只提供结构化字段和 raw rule token 输入。
+- **授权漂移**。`sync_status` 不能证明所有入口实际启用了 ACL，也不能发现节点上的手工变更。核对 `proxy_enforcing` 及[受管对象指纹](#摘要巡检和定向修复)后再决定是否重推。
+- **规则编辑**。FE 提供结构化字段和原生规则输入。授权结果以实际账号和节点校验为准。
 
 ## 真机验证脚本
 
 在双组主从的四个节点逐一查询角色成员，经两个 Proxy 订阅和发布，检查频道与键越权拒绝、禁止删除仍有引用的角色，以及解绑后权限收回。
 
-```bash
-python3 scripts/validation/operations/run_operations.py --only ops-acl-roles
-```
-
-Linux 执行按 [SOP 的独立运维验证](validation/linux_validation_sop_zh.md#独立运维验证)，复验状态见[验证索引](validation/README.md)。
+[联调用例](validation/script_coverage_zh.md)包括 `ops-acl-roles`。
 
 - API 级：[`../scripts/validation/acl/run_acl.py`](../scripts/validation/acl/run_acl.py)，18 个 case：启用、后端 Redis 同步、`NOAUTH` / 权限拒绝、`db` 绑定、改密、`db=99` fail-closed、`--acl-sync`、master 重启后重同步、清理（`acl-cleanup` 在 `finally` 中执行）。
 - 浏览器：[`../scripts/validation/browser/tests/acl.spec.js`](../scripts/validation/browser/tests/acl.spec.js)，覆盖新增 / 删除用户的 FE 交互，并与 `GET /api/topom/acl/<xauth>` 交叉核对。
-- 证据：`run_acl-<run-id>.json`（默认 `.runtime/realmachine/`），退出码 0 = passed、1 = failed、2 = 仅 blocked / skipped。
 - 实测差异：明文密码规则被拒的实际文案是 `acl user <name>: plain password token is not allowed`，不是 `plaintext ...`。
 - 实测差异：Redis master 重启后 runtime ACL 丢失，proxy 上以该用户 `AUTH` 仍成功，但后续命令实际返回 `ERR handle response, backend conn failure, EOF`（proxy 为 ACL 用户单独建后端连接并以该用户认证，连 Redis 的 AUTH 就失败），并非上文所述 `NOPERM`；`kibikv-admin --acl-sync` 后恢复。
-- 历史记录（改名前的版本）：2026-12-04 ENV-03 Linux 真机通过（`acl/run_acl.py` 18/18，Valkey 9.2.1）；2026-11-28 macOS 冒烟 18/18 只作预检。记录见 [validation/functional_regression_zh.md](validation/functional_regression_zh.md) §6.7。
-- 脚本总索引见 [`../scripts/validation/README.md`](../scripts/validation/README.md)。
+- [脚本约定](../scripts/validation/README.md#运行约定)与[历史验证记录](validation/README.md#真机环境记录)。

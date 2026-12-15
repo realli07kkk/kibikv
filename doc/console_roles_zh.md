@@ -52,8 +52,4 @@ Group 和 Sentinel 的实时查询分别使用 `/api/topom/group/info/{xauth}/{a
 
 在一次性 FE 私有目录初始化管理员，检查安全 Cookie、未授权产品拒绝、reader 改为 operator 后旧会话失效、未签名访问拒绝和签名 CLI 读取 1024 槽。FE 登录走 HTTPS，不写入已有账号目录。
 
-```bash
-python3 scripts/validation/operations/run_operations.py --only ops-console
-```
-
-Linux 执行按 [SOP 的独立运维验证](validation/linux_validation_sop_zh.md#独立运维验证)，复验状态见[验证索引](validation/README.md)。
+[联调用例](validation/script_coverage_zh.md)包括 `ops-console`。

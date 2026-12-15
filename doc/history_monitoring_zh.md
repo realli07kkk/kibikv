@@ -72,8 +72,4 @@ history_max_bytes = "256mb"
 
 等待两个完整的双 Proxy 采样，按原时间核对前期对比、快照、CSV 和 Prometheus 指标。本机 HTTP 接收器只记录两台在线 Proxy 主动发送的节点标识，不访问外部时序数据库。
 
-```bash
-python3 scripts/validation/operations/run_operations.py --only ops-history
-```
-
-Linux 执行按 [SOP 的独立运维验证](validation/linux_validation_sop_zh.md#独立运维验证)，复验状态见[验证索引](validation/README.md)。
+[联调用例](validation/script_coverage_zh.md)包括 `ops-history`。

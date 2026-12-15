@@ -162,13 +162,7 @@ make build-no-redis-platform TARGET_OS=darwin TARGET_ARCH=arm64
 
 `kibikv-admin` 和 `kibikv-bench` 都支持 `--version`。构建契约同时核对组件、兼容链接和随包声明。吞吐与延迟的验证见[性能脚本](../scripts/validation/perf/run_benchmark.py)，构建检查无法代替真机测量。
 
-```bash
-python3 scripts/validation/build/run_build_contract.py            # 默认跑 make build-all
-python3 scripts/validation/build/run_build_contract.py --skip-build --with-gotest
-```
-
-- 证据：`build-contract-<run-id>.json`（默认 `.runtime/realmachine/`）；退出码 0 = 全部 case passed、1 = 有 failed、2 = 仅 blocked / skipped（操作者主动跳过的 case 不降级）。
-- 历史记录（改名前的版本）：2026-12-04 ENV-03 Linux 真机通过（`build/run_build_contract.py` 7/7，`make build-all` 含 cgo/jemalloc 与工作树零污染；`make build-platform-artifact` 已核对 `bin/linux-amd64/`）；2026-11-28 macOS 冒烟只作预检。记录见 [validation/functional_regression_zh.md](validation/functional_regression_zh.md) §6.7。
+参数与证据格式见[脚本索引](../scripts/validation/README.md#运行约定)，旧平台构建结果见[真机环境记录](validation/README.md#真机环境记录)。
 
 ## 目录与路径约定
 

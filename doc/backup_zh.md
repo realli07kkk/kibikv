@@ -109,8 +109,4 @@ backup_allow_legacy_download = false
 
 检查维护窗口、AOF 重写、跨组停写和恢复准入。恢复到独立的本机空产品，回读两个 DB 的键值及绝对过期时间。通过回环 S3 小对象接收器核对清单、损坏检测和再次校验。仅调整两套临时归档副本的创建时间，核对过期删除和最新完整集保护。未使用真实云桶或跨机恢复环境。
 
-```bash
-python3 scripts/validation/operations/run_operations.py --only ops-persistence --only ops-coordinated --only ops-restore --only ops-archive
-```
-
-Linux 执行按 [SOP 的独立运维验证](validation/linux_validation_sop_zh.md#独立运维验证)，复验状态见[验证索引](validation/README.md)。
+[联调用例](validation/script_coverage_zh.md)包括 `ops-persistence`、`ops-coordinated`、`ops-restore`、`ops-archive`。

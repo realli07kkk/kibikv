@@ -155,10 +155,4 @@ slot 处于迁移或锁定状态时，proxy 不从热 key 缓存返回结果；s
 
 静态配置的验证由 [`../scripts/validation/proxy/run_proxy_functions.py`](../scripts/validation/proxy/run_proxy_functions.py) 的 `proxy-hot-key-cache` case 覆盖。用例检查 allowlist 上的 key 在 proxy 1 命中缓存并记入 `hits`，随后经 proxy 0 写入，proxy 1 在 `hot_key_cache_ttl` 内读到新值（广播失效生效），同时核对 stats 的 `hot_key_cache` 字段。配置由 case 自己写入（`hot_key_cache_enabled` / `hot_key_cache_ttl` / `hot_key_cache_keys` / `hot_key_cache_broadcast_enabled`），结束时把 proxy TOML 原文件全文写回并重启 proxy。不覆盖客户端直连后端 Redis 的写入（那条路径只靠 TTL 收敛）。
 
-```bash
-python3 scripts/validation/env/setup_cluster.py --product kibikv-validation --groups 2 --replicas 1 --proxies 2
-python3 scripts/validation/proxy/run_proxy_functions.py --cluster <cluster.json>
-```
-
-- 证据：`run_proxy_functions-<run-id>.json`（默认 `.runtime/realmachine/`）；退出码 0 = 全部 case passed、1 = 有 failed、2 = 仅 blocked / skipped。
-- 历史记录（改名前的版本）：2026-12-04 ENV-03 Linux 真机通过（`proxy/run_proxy_functions.py`，Valkey 9.2.1，含跨 proxy 广播失效）；2026-11-28 macOS 冒烟只作预检。记录见 [validation/functional_regression_zh.md](validation/functional_regression_zh.md) §6.7。
+[脚本约定](../scripts/validation/README.md#运行约定) · [执行 SOP](validation/linux_validation_sop_zh.md#单机验证) · [历史记录](validation/README.md#真机环境记录)

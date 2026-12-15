@@ -12,12 +12,13 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import vlib
-from operations import backups, console, diagnostics, ingress, monitoring, outbound, parameters, topology, traffic, transfer
+from operations import (backups, console, diagnostics, ingress, monitoring, outbound, parameters,
+                        recovery, topology, traffic, transfer)
 from operations.lab import Lab
 
 SCRIPT = "scripts/validation/operations/run_operations.py"
 PROFILES = {
-    "operations": (console, traffic, parameters, diagnostics, monitoring, transfer, topology, backups, ingress),
+    "operations": (console, traffic, parameters, diagnostics, monitoring, transfer, topology, backups, recovery, ingress),
     "tls": (outbound,),
 }
 CASES = [(name, fn) for modules in PROFILES.values() for module in modules for name, fn in module.CASES]

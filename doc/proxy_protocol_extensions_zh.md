@@ -294,13 +294,7 @@ python3 scripts/validation/proxy/check_commands.py --strict commandstats.txt
 
 实测约束：compat 模式通过改 proxy TOML（`cluster_nodes_compat`）+ `vlib.restart_proxy` 切换，case 内改完即还原原文件；2 个节点时逻辑 slot 均分 `0-8191` / `8192-16383`，不要断言字面 `0-16383`；CLUSTER NODES 视图按 `cluster_nodes_refresh_period` 刷新（验证集群 1s），断言前需轮询。
 
-```bash
-python3 scripts/validation/env/setup_cluster.py --product kibikv-validation --groups 2 --replicas 1 --proxies 2
-python3 scripts/validation/proxy/run_proxy_functions.py --cluster <cluster.json>
-```
-
-- 证据：`run_proxy_functions-<run-id>.json`（默认 `.runtime/realmachine/`）；退出码 0 = 全部 case passed、1 = 有 failed、2 = 仅 blocked / skipped。
-- 历史记录（改名前的版本）：2026-12-04 ENV-03 Linux 真机通过（`proxy/run_proxy_functions.py` 7/7，Valkey 9.2.1）；2026-11-28 macOS 冒烟 7/7 只作预检。记录见 [validation/functional_regression_zh.md](validation/functional_regression_zh.md) §6.7。
+[脚本约定](../scripts/validation/README.md#运行约定) · [执行 SOP](validation/linux_validation_sop_zh.md#单机验证) · [历史记录](validation/README.md#真机环境记录)
 
 ## 相关文档
 

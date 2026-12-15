@@ -132,6 +132,6 @@ HELLO 2
 
 ## 真机验证脚本
 
-对一次性双主双从集群运行 `python3 scripts/validation/proxy/run_proxy_functions.py --cluster <cluster.json> --only proxy-stateful`。脚本会临时修改并重启第一个 Proxy，检查流水线中的 HELLO 切换、RESP3 失效推送、事务顺序、阻塞与 CLIENT UNBLOCK、发布订阅及 RESET。存在副本时检查 WAIT，启用 AOF 时还检查 WAITAOF。结束后恢复原配置。
+[Proxy 脚本](../scripts/validation/proxy/run_proxy_functions.py)的 `proxy-stateful` 用例使用一次性双主双从集群。脚本会临时修改并重启第一个 Proxy，检查流水线中的 HELLO 切换、RESP3 失效推送、事务顺序、阻塞与 CLIENT UNBLOCK、发布订阅及 RESET。存在副本时检查 WAIT，启用 AOF 时还检查 WAITAOF。结束后恢复原配置。
 
 Linux 会分别执行 Legacy 和 Reactor，并核对本轮启动日志以排除回退。macOS 仅执行 Legacy。多机失效、连接配额耗尽、断连和 ACL 切换等仍需专项验证。

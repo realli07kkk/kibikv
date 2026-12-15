@@ -23,7 +23,7 @@ cluster_discovery_enabled = true
 
 1. 给各入口配置同产品的 etcd 在线注册和必要权限，设置 `etcd_register_online = true`。核对通告地址和 TLS。不要在同一个列表混合明文和 TLS 入口。
 2. 将 `cluster_nodes_compat` 改成 `"all"`。等待上线注册与 `cluster_nodes_refresh_period` 刷新，逐台回读列表并从应用侧验证每个地址。
-3. 记录有租约，节点退出后短时间仍可能被发现。`cluster_state:ok` 只说明发现视图覆盖完整。失联或列表不一致时检查 etcd、租约与实际业务探活。
+3. 进程崩溃后，在线记录等租约过期才会消失，其他 Proxy 在下一次成功刷新后移除该入口。若 etcd 持续读取失败，旧地址可能长期保留。摘流时逐台核对列表和客户端实际连接，不要按固定时间判断完成。`cluster_state:ok` 只说明发现视图覆盖完整。失联或列表不一致时检查 etcd、租约与实际业务探活。
 
 ## 客户端只会查询 Sentinel
 

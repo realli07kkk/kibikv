@@ -34,8 +34,4 @@
 
 两组各一主一副本，一组直接计划切换，另一组由三个同机 Sentinel 协调。仅提交一次 start，等待显式复核或后台复核收敛，确认选举结果、复制上游和双代理读写。未模拟主机级故障。
 
-```bash
-python3 scripts/validation/operations/run_operations.py --only ops-failover
-```
-
-Linux 执行按 [SOP 的独立运维验证](validation/linux_validation_sop_zh.md#独立运维验证)，复验状态见[验证索引](validation/README.md)。
+[联调用例](validation/script_coverage_zh.md)包括 `ops-failover`。

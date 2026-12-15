@@ -71,8 +71,4 @@ password = "REPLACE"
 
 通过真实会话数触发父子规则，验证静默与抑制，解除静默后认领并关闭会话，核对回环 Webhook 的触发、恢复通知及历史投递结果。未接入外部渠道。
 
-```bash
-python3 scripts/validation/operations/run_operations.py --only ops-alerts
-```
-
-Linux 执行按 [SOP 的独立运维验证](validation/linux_validation_sop_zh.md#独立运维验证)，复验状态见[验证索引](validation/README.md)。
+[联调用例](validation/script_coverage_zh.md)包括 `ops-alerts`。

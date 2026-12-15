@@ -163,8 +163,4 @@ Valkey 默认 `hotkeys-top-k=0`。Dashboard 通过 `CONFIG GET` 读取 top-k、�
 
 检查 GET 延迟直方图、开启 LZ4 后重连的复制链路和持久化指标。按 DB 核对阻塞会话、独享连接和批量关闭。短连计数只纳入完整秒。Server 慢命令、大请求和大回复逐条对照内核日志 ID、读数和脱敏结果。
 
-```bash
-python3 scripts/validation/operations/run_operations.py --only ops-engine --only ops-sessions --only ops-server-logs
-```
-
-Linux 执行按 [SOP 的独立运维验证](validation/linux_validation_sop_zh.md#独立运维验证)，复验状态见[验证索引](validation/README.md)。
+[联调用例](validation/script_coverage_zh.md)包括 `ops-engine`、`ops-sessions`、`ops-server-logs`。

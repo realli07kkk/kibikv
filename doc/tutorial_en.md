@@ -21,7 +21,7 @@ The ZooKeeper, Consul and filesystem coordinators and the Jodis discovery mechan
 
 ## Building KibiKV
 
-Build from your checkout of this repository. The mainline uses Go modules with `go 1.26.1` and `toolchain go1.27.4` in [go.mod](../go.mod). See the [build guide](build_and_release_zh.md#依赖工具链) for the C/C++ and autotools required by the embedded Valkey engine.
+Build from the repository root. Check [go.mod](../go.mod) for the Go version and selected toolchain. The [build guide](build_and_release_zh.md#go-modules-约定) covers the toolchain and the embedded Valkey engine’s C/C++, autotools and Python 3 dependencies.
 
 ```bash
 go version

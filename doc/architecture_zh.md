@@ -22,7 +22,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。客户端连接 KibiKV 
 | RDB Analysis / Remote RDB fetch | dashboard 进程内的离线 RDB 文件分析，输出 DB/type/prefix 聚合、big keys、hot keys 与 flamegraph；输入来自上传、受控 workspace 路径，或 dashboard 从当前 product 内 kibikv-server 的 RDB HTTP export 受控拉取。不在 proxy 请求路径中执行 | `pkg/topom/topom_rdb_analysis.go`、`pkg/topom/topom_rdb_analysis_remote_fetch.go` |
 | RDB HTTP export | kibikv-server（Valkey 9.2.2）上默认关闭的本机 RDB 导出入口：复用监听端口，只接受 `GET /codis/rdb/latest` 与 `X-Codis-RDB-Auth` header，只导出 `VALKEY081` 文件头的最新 RDB，不调用 `SAVE`/`BGSAVE` | `extern/valkey-9.2.1/src/codis_rdb_export.c` |
 | PITR / 数据闪回 | 默认关闭的 dashboard 进程内单 kibikv-server（Valkey 9.2.2）AOF 时间点截断恢复编排，复用原生 `aof-timestamp-enabled` 与 `valkey-check-aof --truncate-to-timestamp`，不修改 Valkey C 源码 | `pkg/topom/topom_pitr.go`、`pkg/topom/topom_pitr_run.go` |
-| 数据集成 / 数据迁移 | dashboard 的数据迁移控制台：每个任务由 dashboard 拉起一个 `kibikv-shake` 子进程执行内嵌 RedisShake v4.8.0 内核，支持 standalone / Redis Cluster / KibiKV 静态拓扑之间的 `sync` / `scan` / `rdb` 迁移；任务记录只落 dashboard 本地 workspace，不写 coordinator | `pkg/topom/topom_data_migration.go`、`pkg/migration`、`pkg/shake`、`cmd/shake` |
+| 数据集成 / 数据迁移 | dashboard 的数据迁移控制台：每个任务由 dashboard 拉起一个 `kibikv-shake` 子进程执行内嵌 RedisShake v4.8.0 内核，支持 standalone / Redis Cluster / KibiKV 静态拓扑之间的 `sync` / `scan` / `rdb` 迁移；任务文件在本机，跨任期核对所需的有限记录写入 etcd | `pkg/topom/topom_data_migration.go`、`pkg/migration`、`pkg/shake`、`cmd/shake` |
 
 ## 系统定位
 
@@ -125,7 +125,7 @@ flowchart LR
 
 - 新线只有 `pkg/models/etcd` 一个后端，由各组件入口按 D2（组件内构造）创建客户端并注入，`pkg/models` 与 `pkg/topom` 不导入该包；旧的 `models.NewClient` 工厂与 `pkg/models/{fs,zk,consul}` 已删除，`models.Client` 收窄为 `Create/Update/Delete/Read/List/Close`，`Store` 在其上加 product 命名空间与缓存失效，路径 helper 集中在 `pkg/models/store.go`（`LockPath`、`SlotPath`、`GroupPath`、`ProxyPath`、`SentinelPath`、`ACLPath`、`ProxyQPSLimitPath`、`OnlineProxyPath`）。
 - 锁与在线记录是追加在 `Store` 与 `etcd` 客户端上的可选接口：`Store.AcquireLock`/`ReleaseLock`/`ShowLock`/`RemoveLock` 用版本为 0 的比较事务抢锁、按 `create_revision` 释放或删除，应答未知时线性一致回读；`pkg/proxy/etcdonline` 用 concurrency lease 原语（`GrantLease`/`KeepAlive`/`RevokeLease`/`PutWithLeaseIfAbsent`）维护在线记录，`pkg/proxy/online.go` 只暴露 `OnlineRegistry`/`OnlineLister` 接口，`pkg/proxy` 不导入 etcd 包。
-- ACL 元数据只保存 revision、enabled、user enabled、password hash、rules 和 updated_at，不保存客户端明文密码；QPS limit 模型只保存 revision、limit 和 updated_at，不保存每秒 token 状态。
+- [ACL 模型](../pkg/models/acl.go)保存修订、启用状态、角色、用户、权限规则、DB 绑定、密码摘要和更新时间，不保存客户端明文密码。QPS 只持久化目标值及其版本和更新时间，令牌在各 Proxy 内存中计量。
 
 ### dashboard/topom 进程内状态
 
@@ -153,11 +153,12 @@ flowchart LR
 | QPS limit 目标值 | coordinator | dashboard 保存目标值后下发 online proxy |
 | 业务数据 | KibiKV Server | 持久化和复制由 Valkey 承担，业务键不进入 etcd |
 | 版本化治理策略 | etcd | Dashboard 发布和补发。单个 Proxy 执行已生效规则并独立计量 |
-| 监控历史、备份集和任务记录 | Dashboard 侧按产品隔离的本地文件 | 换机需要另行转移。可选的 S3 归档仅包含已上传的备份文件及清单 |
+| 监控历史、备份集和任务定义与历史 | Dashboard 侧按产品隔离的本地文件 | 换机需另行转移。S3 归档仅含已上传的备份文件及清单。发布和滚动升级还会登记接管记录 |
 | hot key cache 条目 | 单个 proxy | TTL 收敛，或经 dashboard 广播删除 |
 | QPS token bucket、accepted/rejected、brute-force 计数 | 单个 proxy | 仅通过 proxy stats 上报 revision/limit；重启清空计数与锁定 |
 | RDB analysis job、PITR job 与 per-server lock | Dashboard | 任务详情与进程内锁在重启时丢失。只读预检通过后，组上的 `pitr_job_id` 写入 coordinator，需使用原 ID 显式 Remove |
-| 数据迁移 job | Dashboard 内存和按产品名 UTF-8 字节十六进制隔离的本地目录 `products/p-<hex>/` | `jobs/<id>/` 保存 `spec.json`（明文凭据，0600）和日志。dashboard 尽力保存脱敏的 `jobs.json`，重启时将已落盘的非终态任务标记为 `failed` |
+| 迁移任务详情 | Dashboard 内存及本机 `products/p-<hex>/` | `jobs/<id>/` 保存含凭据的 `spec.json`（0600）和日志。重启从脱敏的 `jobs.json` 恢复已保存的历史，非终态任务标为 `failed` |
+| 发布、滚动升级、迁移和 PITR 的[接管记录](runtime_and_recovery_zh.md#运维记录) | etcd 的 `/codis3/{product}/operations` | 保存目标摘要、任期、阶段及有限回执。切换 Dashboard 后先隔离旧进程，再核对实际结果。记录不含任务正文，不提供跨进程续跑 |
 
 ## 代码地图
 
@@ -241,42 +242,27 @@ flowchart LR
 
 ### 编译与构建
 
-- 仓库已有完整 Go modules 编译闭环：默认 cmd/pkg 可编译测试，`cgo_jemalloc` Proxy 使用根模块内的绑定，`make gotest`、`make build-all` 不再依赖 GOPATH/vendor 参数；旧 `vendor/`、`Godeps/` 已退休。
-- 默认 `make`/`make build-all` 是 host build，显式多平台发布走 `make build-platforms`/`make release-platforms`，首版 allowlist 为 `darwin|linux` × `amd64|arm64`。完整非 host 产物需要原生 target runner 或显式 C/cgo cross toolchain，仅设 `GOOS`/`GOARCH` 不能保证 Valkey 与 proxy cgo 产物正确。
-- `go.mod` 使用 `go 1.26.1`。Go Redis helper 的第三方 client 固定 `github.com/redis/go-redis/v9`，必须保持 RESP2、禁用 identity、禁用 command retry，并用 dedicated connection 维持 KibiKV 的单连接 DB 和 pipeline 计数语义；测试用 fake Redis 需对 `HELLO` 返回 Redis error 以触发 RESP2 fallback。
-- `Makefile` 的组件构建会刷新 `config/dashboard.toml`、`config/proxy.toml`、`config/valkey.conf`、`config/sentinel.conf`。
+[构建指南](build_and_release_zh.md)维护依赖、平台和配置生成规则。Proxy 的 jemalloc 绑定和 Server 含原生代码，完整发行包需对应平台的工具链。内部 Redis 客户端固定 RESP2、关闭自动身份上报和命令重试，用专用连接维持 DB 与流水线语义。模拟后端对 HELLO 返回 Redis 错误以触发 RESP2 回退。
 
 ### proxy 命令面与协议
 
-- [命令兼容清单](unsupported_cmds.md)列出受限命令。`CLIENT LIST` 和 `CLIENT INFO` 提供单个 Proxy 的连接信息。`client_extensions_enabled` 允许 ID、SETNAME、GETNAME、SETINFO。精确终止连接还需 `client_kill_enabled`，控制台终止有单独授权。
-- 根据 `cluster_nodes_compat` 与 `cluster_discovery_enabled` 输出等价 Proxy 的逻辑节点和 16384 槽发现视图。`all` 模式使用 `/codis3/{product}/online-proxies` 租约记录。实际转发始终采用本地 1024 槽表，详见[协议扩展](proxy_protocol_extensions_zh.md)。
-- Stream 多键读要求所有键位于同一迁移单元。`BLOCK` 默认关闭，启用后通过[独享后端连接](proxy_stateful_zh.md)在稳定主库执行。事务、Pub/Sub 和 RESP3 各有独立开关和约束。
-- [热键缓存](proxy_hot_key_cache_zh.md)默认关闭。只对稳定槽的完整字符串读生效。广播失败、队列满或目标不可达时靠 TTL 收敛。临时规则和自动热点准入允许按 DB 灰度，值和运行计数仅保存在单个代理。
-- AUTH 防暴力破解默认关闭，覆盖 proxy 客户端的单密码和 KibiKV ACL 认证。计数和锁定按单 proxy 看到的来源 IP 维护。NAT、四层代理或负载均衡后的多个客户端可能共享计数。已有认证身份仍可使用，ACL 模式下 IP 锁定期间会拒绝重新 `AUTH`。详见 [AUTH 防暴力破解](proxy_session_auth_bruteforce_zh.md)。
+- [命令兼容表](shared/proxy_commands_zh.md)区分默认支持、开关及路由限制。[有状态会话](proxy_stateful_zh.md)将事务、订阅、阻塞与写确认绑定到实际连接。迁槽或连接失效后，结果未知的请求不自动重放。
+- [发现视图](proxy_protocol_extensions_zh.md#cluster-nodes)中的 16384 个逻辑槽只用于发现 Proxy。`all` 模式从租约列表刷新。在线键消失后要等下次**成功**刷新才移除旧节点，持续读取失败会保留上次快照。节点健康需另行探测。
 
 ### 数据面与迁移
 
-- slot 数固定 1024，改变该常量会同时影响模型、路由、迁移和外部元数据兼容性。
-- `product_name` 同时参与元数据命名空间、proxy/dashboard 鉴权和运行期路由隔离，格式校验见 `pkg/models/store.go` 的 `ValidateProduct`。
-- Valkey 9.2.2 同步迁移的安全边界是「目标端确认写入成功后才删除源端 key」：connect/write/read、AUTH、SELECT 或 `SLOTSRESTORE` 任一失败都会关闭对应 socket 缓存并返回错误，不删除源端数据；成功路径只传播 `DEL`，不传播原始 `SLOTSMGRT*` 命令。
-- 异步迁移同样遵守「所有 ACK 成功后才删除源端 key」：connect/write/read、AUTH、SELECT、restore async ACK、timeout、cancel 或 client close 任一失败都保留源端数据；出站连接只接受 ACK 帧，非法帧按失败处理；同一 DB 同时只允许一个 async migration，`SLOTSMGRT-ASYNC-STATUS`/`FENCE`/`CANCEL` 按当前 DB 隔离。
-- 迁移只保证 Valkey 9.2 ↔ Valkey 9.2；不承诺与 Redis 8 的跨大版本 fragment 或持久化 RDB/AOF 兼容。
-- 数据迁移控制台（`pkg/migration` + `pkg/shake` + `kibikv-shake`）不在 proxy 请求路径中，也不经过 coordinator：KibiKV 源端/目标端都直连 kibikv-server，因为迁移需要直接访问各分片、读取复制流和控制全量回放，代理可选的全局 `SCAN` 只有同进程短期游标，且 proxy 默认不提供 `CLUSTER NODES`（只有启用 `cluster_nodes_compat` 时才返回伪节点清单）。
-- KibiKV 端使用创建时的 Group Master 和 slot 归属。Dashboard 轮询和收尾时复查当前 product 的拓扑，变化后任务失败。迁移期间保持拓扑稳定，手工分片由运维监控。
-- 数据迁移任务不支持断点续传：dashboard 重启后运行中的任务被标记 `failed`，需要重新创建；任务记录只保存在 dashboard 本地 workspace，不写 coordinator。
-- 默认 `make`/`make kibikv-server` 构建内嵌 Valkey 9.2.2 KibiKV Server，`config/valkey.conf` 显式 `codis-enabled yes`，但仍不启用 Valkey Cluster 协议。
-- 本地 macOS validation gate 不产出性能、fork/RDB、复制或网络栈的正式结论；所有 throughput/latency、RDB/fork、replication 和生产 cutover 判断以 Linux 验证为准（见[真机验证索引](validation/README.md)）。
+- 实际路由固定 1024 槽。改变槽数会影响模型、路由、迁移和已有元数据。`product_name` 同时参与命名空间、鉴权和产品隔离，见 `pkg/models/store.go` 的 `ValidateProduct`。
+- [集群内迁槽](valkey_kibikv_server_zh.md)要求目标端确认后再删除源键。半异步交接中断时须检查待确认记录和原目标。仅承诺同代 Valkey 9.2 节点间的迁槽协议。
+- [跨集群迁移](data_migration_zh.md)由 worker 直连数据节点。Dashboard 在启动前核实持有者并登记意图，执行期间复查当前产品拓扑。手填分片由运维核对。同一 worker 的增量断流可有限重连，跨进程不能从检查点续写。
 
 ### 配置管理与运维语义
 
-- 统一 ACL 默认关闭，旧 `session_auth` 与 password-only backend auth 保持兼容。启用后 ACL source of truth 是 dashboard 提交到 coordinator 的 `/codis3/{product}/acl` revision，并同步到后端 server 与 proxy snapshot；普通客户端不能通过 proxy 执行 ACL 管理命令，FE 只能调用 dashboard ACL API。当前只管理 Valkey 9.2.2 OSS ACL 用户、命令和 key pattern，支持[按会话协商 RESP3](proxy_stateful_zh.md#resp3-协商)，不实现 Valkey Cluster ACL、Pub/Sub channel ACL、Redis Stack/module key-spec 语义或跨 dashboard 分布式原子 rollout；fan-out 部分失败时在 `sync_status` 暴露 partial failure 并允许幂等重试。ACL 用户的 db 绑定是 proxy 路由属性，不渲染进 `ACL SETUSER`、不放大权限；topom 只校验 db 非负，上限由 proxy 在认证时按 `backend_number_databases` fail-closed 兜底，且仅在 `codis_acl_enabled` 下生效。
-- 基础 QPS 阈值为单 Proxy 范围，0 表示关闭。可选[多维限流](proxy_qps_rate_limit_zh.md)可以按来源、账号、命令、DB、键、槽和 Group 等组合条件匹配。令牌桶和带宽上限在各 Proxy 独立执行。业务客户端不能通过 `CONFIG` 修改这些策略。
-- PITR 默认关闭。仅支持与 Dashboard 同机、同 PID 命名空间且 AOF 目录可直接读写的主库。组进入维护后阻止拓扑变更并锁槽。执行 `SHUTDOWN NOSAVE` 后，必须确认原 PID 已退出且端口拒绝连接，快照和截断前重新确认。外部进程管理器负责拉起实例。详见 [PITR 操作与恢复](pitr_flashback_zh.md)。
-- RDB Analysis 只分析「已经存在的 RDB 文件」：上传先落到 dashboard 的 `rdb_analysis_workspace/uploads` 临时文件，本地路径模式只能读取 `rdb_analysis_workspace` 下文件，remote fetch 模式只能从当前 product model 里的 kibikv-server 拉取固定 `GET /codis/rdb/latest`。它不自动执行 `BGSAVE`/`SAVE`、不读取 server 机器任意路径、不实现 replication stream 抓取，也不支持 tus、Range 或断点续传；结果可能包含 key 名，所有 API 都要求 `xauth`，任务与结果只保存在 dashboard 进程内存。
-- Valkey 9.2.2 RDB HTTP export 只导出当前 `server.rdb_filename` 对应的已存在本机 RDB 文件，默认关闭，要求文件头为 9 字节 `VALKEY081`，依赖独立 `X-Codis-RDB-Auth` header secret 与端口网络隔离；不复用 `requirepass`/ACL，不提供 Range、压缩、加密、独立 HTTP 端口、目录扫描或客户端指定路径，也不会自行 `BGSAVE`。`codis-rdb-export-enabled` 与 `codis-rdb-export-auth` 是 immutable config，开启需重启；`codis-rdb-export-rate-limit` 默认 0 不限速，可运行期调整为所有 export 连接共享的 server 级 body bytes/sec，但不承诺 per-client fairness、并发连接上限或硬事件循环优先级。生产使用仍需配合网络隔离、TLS 或外层访问控制。
-- 对同一个业务集群，同一时刻最多一个 dashboard，且所有集群修改都经由 dashboard 完成。
-- 拓扑锁 `/codis3/{product}/topom` 是持久锁（不附 lease），dashboard 异常退出后锁会保留：先隔离原进程与自动拉起机制，再用 `kibikv-admin --show-lock` 读取 `create_revision`，最后按该 revision 执行 `--remove-lock --expected-revision=N --confirm`。缺失、不匹配、结果未知或请求被拒绝都以非零退出；回读发现替代锁时一律保留。
-- 注册型 proxy 的发现是 lease 语义：在线键随 lease 过期消失，`CLUSTER NODES` 的 `all` 模式最多保留最后一次成功快照到下一个刷新周期，因此 peer 陈旧窗口不超过 TTL（30s）加一个刷新周期；etcd 失去 quorum 时旧快照会继续被返回，不能当作"节点仍然健康"的证据。
+- 每个产品只允许一个活动 Dashboard。异常退出会留下持久锁。先隔离旧持有者，按[元数据恢复](../site/content/docs/operations/metadata.md)核对创建版本，再做[接管核对](runtime_and_recovery_zh.md)。
+- [统一 ACL](kibikv_acl_zh.md)管理业务用户、角色与频道规则。Valkey 执行授权，Proxy 负责身份与 DB 绑定。跨节点发布可能部分成功，须分别核对后端和各 Proxy。
+- [流量治理](proxy_qps_rate_limit_zh.md)、[缓存](proxy_hot_key_cache_zh.md)、[认证保护](proxy_session_auth_bruteforce_zh.md)与[镜像](proxy_mirror_zh.md)在各 Proxy 独立执行。限额和缓存状态按实例解释。
+- [RDB 分析](rdb_analysis_zh.md)读取已有文件，主动生成和归档见[备份](backup_zh.md)。[PITR](pitr_flashback_zh.md)依赖同机进程及文件，解除组维护与确认接管记录是两项独立操作。
+
+完整限制见[能力边界](capability_boundaries_zh.md)，实测版本和遗留场景见[验证索引](validation/README.md)。
 
 ## etcd 3.7 后端边界
 

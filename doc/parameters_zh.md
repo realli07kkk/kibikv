@@ -68,8 +68,4 @@
 
 检查仅保存模板、单节点覆盖和回滚。内核参数按组分批修改 hz 并回读四个节点。函数库人为移除后检查漂移、补发与回滚，再核对新增组首主的函数返回值。
 
-```bash
-python3 scripts/validation/operations/run_operations.py --only ops-parameters --only ops-valkey-batch --only ops-functions
-```
-
-Linux 执行按 [SOP 的独立运维验证](validation/linux_validation_sop_zh.md#独立运维验证)，复验状态见[验证索引](validation/README.md)。
+[联调用例](validation/script_coverage_zh.md)包括 `ops-parameters`、`ops-valkey-batch`、`ops-functions`。

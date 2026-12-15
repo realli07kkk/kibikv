@@ -99,20 +99,14 @@ PUT /api/proxy/qps-limit/:xauth
 
 用七组不匹配反例验证多维交集，对照上行拒绝和下行延迟。两台 Proxy 分别验证观察、单节点执行、保留计数的补发、回滚、名单试算、并发名额释放和建连速率恢复。
 
-```bash
-python3 scripts/validation/operations/run_operations.py --only ops-rate --only ops-policy-rollout --only ops-ip-access
-```
-
-Linux 执行按 [SOP 的独立运维验证](validation/linux_validation_sop_zh.md#独立运维验证)，复验状态见[验证索引](validation/README.md)。
+[联调用例](validation/script_coverage_zh.md)包括 `ops-rate`、`ops-policy-rollout`、`ops-ip-access`。
 
 [API 验证脚本](../scripts/validation/qps/run_qps_limit.py)有 12 项检查，覆盖突发与回填、非法限额、关闭、重启重放、AUTH / QUIT 豁免和清理。`qps-backend-writes` 在限额为 1 时对每个 Proxy 连发 10 条 INCR，要求 1 条成功、9 条拒绝，核对 Proxy 计数、全部主库的 `cmdstat_incr` 增量和最终键值。为避免混入其他写入，请使用没有其他客户端的一次性环境。
 
 - 浏览器：[`../scripts/validation/browser/tests/qps-limit.spec.js`](../scripts/validation/browser/tests/qps-limit.spec.js)，覆盖 0 -> 3 -> 0 的 FE 编辑与回读。
-- 证据：`run_qps_limit-<run-id>.json`（默认 `.runtime/realmachine/`），退出码 0 = passed、1 = failed、2 = 仅 blocked / skipped。
 - 实测差异：`PUT /api/topom/proxy/qps-limit/{xauth}` 成功时一律返回 `sync_status="ready"`，`proxy_sync_failed:<token>` 只能通过随后的 GET 观测；proxy stats 无 xauth 路径是 `GET /proxy/stats`（带 xauth 为 `/api/proxy/stats/{xauth}`）。
 - 实测差异：`AUTH` / `QUIT` 不限流，但 `PING`、`ACL WHOAMI`、`INFO`、`SELECT`、`CLIENT LIST` 等本地命令会被限流（上文只提了前者）。
-- 历史记录（改名前的版本）：2026-12-04 ENV-03 Linux 真机通过（`qps/run_qps_limit.py` 11/11，Valkey 9.2.1）；2026-11-28 macOS 冒烟只作预检。记录见 [validation/functional_regression_zh.md](validation/functional_regression_zh.md) §6.7。
-- 脚本总索引见 [`../scripts/validation/README.md`](../scripts/validation/README.md)。
+- [脚本约定](../scripts/validation/README.md#运行约定)与[历史验证记录](validation/README.md#真机环境记录)。
 
 ## 多维限流
 

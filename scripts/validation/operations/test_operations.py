@@ -31,13 +31,13 @@ class ProfileTest(unittest.TestCase):
 
     def test_profiles_complete_and_single_case_selection_unambiguous(self):
         names = [name for name, _ in operations.CASES]
-        self.assertEqual(len(names), 29)
-        self.assertEqual(len(set(names)), 29)
+        self.assertEqual(len(names), 30)
+        self.assertEqual(len(set(names)), 30)
         parser = operations.build_parser()
         for name in names:
             args = parser.parse_args(["--only", name])
             self.assertEqual([key for _, rows in operations.selected(args) for key, _ in rows], [name])
-        for profile, count in (("operations", 26), ("tls", 3)):
+        for profile, count in (("operations", 27), ("tls", 3)):
             args = parser.parse_args(["--profile", profile])
             self.assertEqual(sum(len(rows) for _, rows in operations.selected(args)), count)
 

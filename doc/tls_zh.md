@@ -79,8 +79,4 @@ Dashboard 启用 TLS 后，在调用它的 **FE、kibikv-admin、kibikv-ha、kib
 
 入口部分需要 openssl，验证 FE、Dashboard、Proxy 管理与业务端双向认证，重启轮换后比对指纹。另两项需将 `KIBIKV_TEST_TLS_SERVER` 指向同版 `BUILD_TLS=yes` 内核。检查复制、镜像、HTTPS 导出、迁槽、Sentinel 发现，以及错误 CA、无效证明和旧代际拒绝。热重载后重新握手确认新身份。
 
-```bash
-python3 scripts/validation/operations/run_operations.py --only ops-ingress-tls --only tls-backend --only tls-reload
-```
-
-Linux 执行按 [SOP 的独立运维验证](validation/linux_validation_sop_zh.md#独立运维验证)，复验状态见[验证索引](validation/README.md)。
+[联调用例](validation/script_coverage_zh.md)包括 `ops-ingress-tls`、`tls-backend`、`tls-reload`。

@@ -61,6 +61,12 @@ proxy_single_key_extensions = []
 - 排序和地理写入要给目标键加与源键相同的标签。可用 `SORT_RO orders:{42} BY weight:{42}:* GET #`，不能把星号放到标签前。旧版本写入后读不到的键应先核对各主库的槽归属，不要盲目重写。
 - `PFDEBUG` 只允许有键的子命令。需要变更节点 SIMD 设置时走节点管理渠道。`LOLWUT` 查询 0 号槽主库。已使用命令管控的集群可按 `ACL|WHOAMI` 单独配置策略。
 
+## 启用跨槽查询前
+
+在单台已隔离的入口上核对[跨槽求交示例](/docs/development/#在隔离环境验证跨槽求交)。按[配置默认值](../defaults/)检查 `cross_slot_max_keys`、`cross_slot_max_primaries`、`cross_slot_max_results` 和 `cross_slot_max_bytes`。重复键也计入键数。`cross_slot_timeout` 包含等待前序请求、建连、认证、读取和汇总时间，超过 `cross_slot_concurrency` 的进程并发上限时返回 `BUSY`。
+
+LCS 每个输入最长 64 KiB，矩阵最多 2,097,152 个单元。集合、有序集合和 LCS 还需按实际读取方式授予 SSCAN、TYPE 与 ZSCAN 或 GETRANGE 权限。先验证超限和拒绝路径，再扩大流量。
+
 ## 命令与能力限制表
 
 {{< include file="shared/proxy_commands_zh.md" >}}
