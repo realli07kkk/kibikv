@@ -90,6 +90,7 @@ flowchart LR
 - `kibikv-fe` 的 `StaticLoader` 读取 dashboard 列表文件，`DynamicLoader` 通过 coordinator 发现 dashboard。`ReverseProxy` 按 product 转发管理请求，包括 ACL、QPS Limit、RDB Analysis、PITR 和数据迁移。
 - `kibikv-admin` 的常规管理命令通过 proxy 或 dashboard API 执行。直接访问元数据的 `--dashboard-list`、`--config-dump`、`--config-restore`（带 `--confirm`）、`--show-lock`、`--remove-lock`（带 `--expected-revision` 与 `--confirm`）要求至少给出一个共享参数（`--etcd`/`--etcd-config`）；`--config-convert` 是纯文件转换。
 - `kibikv-ha` 周期读取 Dashboard 的 `Health`，仅在定向复探确认故障后请求升主。Dashboard 在持有组写入权限时复核候选实例、复制历史和旧主状态。检查失败时保留现状，不会自动删除 Proxy、删除副本或直接连接后端关机。
+- Dashboard 与 Proxy 的 Sentinel 监控在多数成员响应后，逐组比较本轮最高 `config-epoch`。同代际地址冲突或低于本次监控已见代际的组不发布，其他组独立处理。此处多数指响应数，不要求多数成员同时报告最新代际。代际只在当前监控实例内有效，重建监控或进程重启后重新采集。持锁应用前复核监控实例，防止旧订阅的迟到结果撤销新路由。见 [Sentinel.Masters](../pkg/utils/redis/sentinel.go) 与[切换指南](../site/content/docs/operations/ha.md)。
 - 同步任务在发送复制指令前核对组版本，迁槽从准入到末批完成期间预留源组与目标组。切主状态持久化，Dashboard 每 5 秒按原候选重试。Proxy 等待锁槽超过 3 秒返回 `TRYAGAIN`，不会自行解锁。切主、PITR、未补发的槽和待重新纳管的 Proxy 都会阻止 Shake 使用不稳定的自动拓扑。
 - FE 通过 etcd 发现产品时，一轮读取共享 5 秒预算。批读遇到超时或权限错误时保留上次快照并退避，最长 30 秒。其他批读错误只对至多 4 个产品逐个补查，部分失败保留原地址，不推进游标。
 

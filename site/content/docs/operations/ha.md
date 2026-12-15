@@ -11,6 +11,10 @@ description: 选择故障转移方式，识别异常主库，检查提升后的�
 
 **已部署 Sentinel** 时，由 Sentinel 选举。在 Dashboard 配置核对 `sentinel_quorum`、`sentinel_down_after`、`sentinel_failover_timeout`、`sentinel_parallel_syncs` 和后端认证。进入「Sentinel 高可用」添加可达的 Sentinel。核对真实主地址与 Dashboard 的逻辑主库一致后才执行同步，再逐节点检查监控对象及状态。全量同步会按 Dashboard 拓扑重新配置监控，发生主库冲突时不要直接执行。下线 Sentinel 前确认剩余节点仍能满足选举与故障转移要求，移除后核对各节点监控清单。
 
+若日志出现 `ignored stale or conflicting sentinel master`，在每台 Sentinel 上用 `SENTINEL MASTER <监控组名>` 比对 `config-epoch`、`ip` 和 `port`。同一轮监控期间，Dashboard 和 Proxy 会忽略代际倒退或同代际主地址冲突的组。此时各节点可能仍保留不同的路由。先停写、隔离旧主并核对复制历史，等各方收敛后再恢复。重启或重建监控会重新采集代际，不能用来解决主库冲突。
+
+Proxy 收到 Sentinel 的新主地址后，受影响槽的普通读取暂时回主，严格副本读取仍会拒绝。核对新主和副本的复制关系、偏移及 Replica Group，完成[组拓扑同步](../groups/)并确认所有 Proxy 已更新，再检查副本流量与新主负载。
+
 **未采用 Sentinel** 时，可以先让 `kibikv-ha` 仅巡检，观察各节点状态。下例关闭自动维护。
 
 ```sh

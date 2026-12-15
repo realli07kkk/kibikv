@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 	"github.com/realli07kkk/kibikv/pkg/utils/sync2/atomic2"
 	"github.com/realli07kkk/kibikv/pkg/utils/tlsconfig"
@@ -29,6 +30,15 @@ type Sentinel struct {
 
 	LogFunc func(format string, args ...any)
 	ErrFunc func(err error, format string, args ...any)
+
+	// 只在本次监控内比较代际，重新创建监控时重新建立基线。
+	observedMu sync.Mutex
+	observed   map[int]masterObservation
+}
+
+type masterObservation struct {
+	epoch int64
+	addr  string
 }
 
 // WithTLS 只设置 Sentinel 本身的连接，监控主库使用的 ACL 身份仍独立。
@@ -66,7 +76,7 @@ func (s *Sentinel) isSameProduct(name string) (gid int, _ bool) {
 		return 0, false
 	}
 	n, err := strconv.Atoi(suffix[1:])
-	if err != nil {
+	if err != nil || n <= 0 || n > models.MaxGroupId || strconv.Itoa(n) != suffix[1:] {
 		return 0, false
 	}
 	return n, true
@@ -332,6 +342,9 @@ func (s *Sentinel) mastersCommand(client *Client) (map[int]map[string]string, er
 		}
 		gid, yes := s.isSameProduct(p["name"])
 		if yes {
+			if masters[gid] != nil {
+				return nil, errors.Errorf("duplicate sentinel master for group-[%d]", gid)
+			}
 			masters[gid] = p
 		}
 	}
@@ -347,13 +360,14 @@ func (s *Sentinel) mastersDispatch(ctx context.Context, sentinel string, timeout
 		}
 		for gid, master := range p {
 			epoch, err := strconv.ParseInt(master["config-epoch"], 10, 64)
-			if err != nil {
-				s.printf("sentinel-[%s] masters parse %s failed, config-epoch = '%s', %s",
-					sentinel, master["name"], master["config-epoch"], err)
+			if err != nil || epoch < 0 {
+				s.printf("sentinel-[%s] masters parse %s failed, config-epoch = '%s'",
+					sentinel, master["name"], master["config-epoch"])
 				continue
 			}
 			var ip, port = master["ip"], master["port"]
-			if ip == "" || port == "" {
+			num, err := strconv.ParseUint(port, 10, 16)
+			if ip == "" || strings.ContainsAny(ip, " \t\r\n") || err != nil || num == 0 {
 				s.printf("sentinel-[%s] masters parse %s failed, ip:port = '%s:%s'",
 					sentinel, master["name"], ip, port)
 				continue
@@ -399,50 +413,68 @@ func (s *Sentinel) Masters(sentinels []string, timeout time.Duration) (map[int]s
 		}(sentinels[i])
 	}
 
-	masters := make(map[int]string)
-	current := make(map[int]*SentinelMaster)
+	current := make(map[int]masterObservation)
 
 	var voted int
-	for alive := len(sentinels); ; alive-- {
-		if alive == 0 {
-			switch {
-			case cntx.Err() != context.DeadlineExceeded && cntx.Err() != nil:
-				s.printf("sentinel masters canceled (%v)", cntx.Err())
-				return nil, errors.Trace(cntx.Err())
-			case voted != len(sentinels):
-				s.printf("sentinel masters voted = (%d/%d) masters = %d (%v)", voted, len(sentinels), len(masters), cntx.Err())
-			}
-			if voted < majority {
-				return nil, errors.Errorf("lost majority (%d/%d)", voted, len(sentinels))
-			}
-			return masters, nil
-		}
+collect:
+	for range sentinels {
 		select {
 		case <-cntx.Done():
-			switch {
-			case cntx.Err() != context.DeadlineExceeded:
-				s.printf("sentinel masters canceled (%v)", cntx.Err())
-				return nil, errors.Trace(cntx.Err())
-			default:
-				s.printf("sentinel masters voted = (%d/%d) masters = %d (%v)", voted, len(sentinels), len(masters), cntx.Err())
-			}
-			if voted < majority {
-				return nil, errors.Errorf("lost majority (%d/%d)", voted, len(sentinels))
-			}
-			return masters, nil
+			break collect
 		case m := <-results:
 			if m == nil {
 				continue
 			}
 			for gid, master := range m {
-				if current[gid] == nil || current[gid].Epoch < master.Epoch {
-					current[gid] = master
-					masters[gid] = master.Addr
+				prev, ok := current[gid]
+				switch {
+				case !ok || prev.epoch < master.Epoch:
+					current[gid] = masterObservation{epoch: master.Epoch, addr: master.Addr}
+				case prev.epoch == master.Epoch && prev.addr != master.Addr:
+					// 同代际主地址冲突，不能由响应到达顺序决定路由。
+					current[gid] = masterObservation{epoch: master.Epoch}
 				}
 			}
 			voted += 1
 		}
 	}
+	if err := cntx.Err(); err != nil && err != context.DeadlineExceeded {
+		return nil, errors.Trace(err)
+	}
+	if voted != len(sentinels) {
+		s.printf("sentinel masters voted = (%d/%d) masters = %d (%v)", voted, len(sentinels), len(current), cntx.Err())
+	}
+	if voted < majority {
+		return nil, errors.Errorf("lost majority (%d/%d)", voted, len(sentinels))
+	}
+	return s.acceptMasters(current), nil
+}
+
+// 仅达到多数响应的轮次可推进代际。缺少新主报告时不重发历史地址，
+// 以免覆盖 Dashboard 的更新。一个组的旧报告不能阻塞其他组恢复。
+func (s *Sentinel) acceptMasters(current map[int]masterObservation) map[int]string {
+	masters := make(map[int]string)
+	s.observedMu.Lock()
+	if s.observed == nil {
+		s.observed = make(map[int]masterObservation)
+	}
+	for gid, next := range current {
+		prev, ok := s.observed[gid]
+		if ok && (next.epoch < prev.epoch || next.epoch == prev.epoch && prev.addr != "" && prev.addr != next.addr) {
+			continue
+		}
+		s.observed[gid] = next
+		if next.addr != "" {
+			masters[gid] = next.addr
+		}
+	}
+	s.observedMu.Unlock()
+	for gid, next := range current {
+		if masters[gid] == "" {
+			s.printf("ignored stale or conflicting sentinel master for group-[%d], config-epoch = %d", gid, next.epoch)
+		}
+	}
+	return masters
 }
 
 type MonitorConfig struct {

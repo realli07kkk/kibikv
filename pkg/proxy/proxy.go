@@ -629,10 +629,18 @@ func (s *Proxy) FillSlots(slots []*models.Slot) error {
 }
 
 func (s *Proxy) SwitchMasters(masters map[int]string) error {
+	return s.switchObservedMasters(masters, nil)
+}
+
+func (s *Proxy) switchObservedMasters(masters map[int]string, source *redis.Sentinel) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return ErrClosedProxy
+	}
+	// 取回主地址和拿到锁之间可能已重建监控。旧订阅不能覆盖新路由。
+	if source != nil && source != s.ha.monitor {
+		return nil
 	}
 	s.ha.masters = masters
 
@@ -755,7 +763,7 @@ func (s *Proxy) watchSentinels(p *redis.Sentinel, servers []string) {
 					log.WarnErrorf(err, "[%p] fetch group masters failed", s)
 				} else {
 					if !p.IsCanceled() {
-						s.SwitchMasters(masters)
+						s.switchObservedMasters(masters, p)
 					}
 					success += 1
 				}
