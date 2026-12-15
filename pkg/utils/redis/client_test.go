@@ -225,6 +225,39 @@ func TestClientSelectTracksDatabase(t *testing.T) {
 	}
 }
 
+func TestClientSelectRequiresConfirmation(t *testing.T) {
+	s := newRedisClientTestServer(t, func([]string) *redistest.Resp {
+		return redistest.String("QUEUED")
+	})
+	c, err := NewClientNoAuth(s.Addr(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if err := c.Select(3); err == nil || c.Database != 0 || c.isRecyclable() {
+		t.Fatalf("未确认切库却复用连接 DB=%d, err=%v", c.Database, err)
+	}
+}
+
+func TestClientMigrationRejectsNegativeCounts(t *testing.T) {
+	for _, p := range [][2]string{{"-1", "0"}, {"0", "-1"}} {
+		s := newRedisClientTestServer(t, func([]string) *redistest.Resp {
+			return redistest.Array(redistest.Int(p[0]), redistest.Int(p[1]))
+		})
+		c, err := NewClientNoAuth(s.Addr(), time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		if _, err := c.MigrateSlot(42, "127.0.0.1:6380"); err == nil {
+			t.Errorf("同步迁槽接受了 %v", p)
+		}
+		if _, err := c.MigrateSlotAsync(42, "127.0.0.1:6380", &MigrateSlotAsyncOption{Timeout: time.Second}); err == nil {
+			t.Errorf("异步迁槽接受了 %v", p)
+		}
+	}
+}
+
 func TestClientGoRedisHandshakeUsesResp2AndDisablesIdentity(t *testing.T) {
 	s := newRedisClientTestServer(t, func(args []string) *redistest.Resp {
 		t.Fatalf("unexpected command: %v", args)

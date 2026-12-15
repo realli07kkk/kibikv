@@ -124,6 +124,9 @@ func TestSlotActionSimple(x *testing.T) {
 
 	const sid = 100
 	const gid = 200
+	server := newFakeServer(x)
+	defer server.Close()
+	contextCreateGroup(x, t, statsTestGroup(gid, server.Addr))
 
 	m := &models.SlotMapping{Id: sid}
 	m.Action.State = models.ActionPending
@@ -145,6 +148,9 @@ func TestSlotActionPending(x *testing.T) {
 
 	const sid = 100
 	const gid = 200
+	server := newFakeServer(x)
+	defer server.Close()
+	contextCreateGroup(x, t, statsTestGroup(gid, server.Addr))
 
 	reset := func() {
 		m := &models.SlotMapping{Id: sid}
@@ -183,6 +189,9 @@ func TestSlotActionPreparing(x *testing.T) {
 
 	const sid = 100
 	const gid = 200
+	server := newFakeServer(x)
+	defer server.Close()
+	contextCreateGroup(x, t, statsTestGroup(gid, server.Addr))
 
 	reset := func() {
 		m := &models.SlotMapping{Id: sid}

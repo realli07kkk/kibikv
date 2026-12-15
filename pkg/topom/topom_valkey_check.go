@@ -57,6 +57,11 @@ func (s *Topom) verifyValkeySlotServer(pool *redis.Pool, addr string) (runID str
 // observed is reused with no RPC at all. Any failure invalidates the verdict, so
 // a restarted or disconnected node is always re-checked.
 func (s *Topom) admitValkeySlotServer(pool *redis.Pool, addr string, force bool) error {
+	_, err := s.admittedSlotServerRunID(pool, addr, force)
+	return err
+}
+
+func (s *Topom) admittedSlotServerRunID(pool *redis.Pool, addr string, force bool) (string, error) {
 	required := 0
 	if s.config.ValkeyStrictAdmissionEnabled {
 		required = s.config.ValkeyAdmissionDatabases
@@ -64,7 +69,7 @@ func (s *Topom) admitValkeySlotServer(pool *redis.Pool, addr string, force bool)
 	if !force {
 		runID, reachable := s.observedServerRunID(addr)
 		if reachable && serverAdmission.hit(addr, time.Now(), runID, required) {
-			return nil
+			return runID, nil
 		}
 		// A node the stats collector reports unreachable, or one that restarted
 		// with a new run_id, must not keep its old verdict.
@@ -75,10 +80,10 @@ func (s *Topom) admitValkeySlotServer(pool *redis.Pool, addr string, force bool)
 	runID, err := s.verifyValkeySlotServer(pool, addr)
 	if err != nil {
 		serverAdmission.invalidate(addr)
-		return err
+		return "", err
 	}
 	serverAdmission.store(addr, time.Now(), runID, required)
-	return nil
+	return runID, nil
 }
 
 // checkSlotActionServers applies the admission check to the source and target
@@ -88,13 +93,19 @@ func (s *Topom) admitValkeySlotServer(pool *redis.Pool, addr string, force bool)
 // must validate in real time; the migration loop passes false to reuse a warm
 // verdict. Callers must not hold Topom.mu.
 func (s *Topom) checkSlotActionServers(sid int, from, dest string, force bool) error {
+	var previous string
 	for _, addr := range []string{from, dest} {
 		if addr == "" {
 			continue
 		}
-		if err := s.admitValkeySlotServer(s.action.redisp, addr, force); err != nil {
+		runID, err := s.admittedSlotServerRunID(s.action.redisp, addr, force)
+		if err != nil {
 			return errors.Errorf("slot-[%d] rejected: %v", sid, err)
 		}
+		if runID != "" && runID == previous {
+			return errors.Errorf("slot-[%d] rejected: source and target have the same run_id", sid)
+		}
+		previous = runID
 	}
 	return nil
 }

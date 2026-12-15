@@ -235,7 +235,7 @@ func (ctx *context) minSyncActionIndex() string {
 }
 
 func (ctx *context) getGroupMaster(gid int) string {
-	if g := ctx.group[gid]; g != nil && len(g.Servers) != 0 {
+	if g := ctx.group[gid]; g != nil && len(g.Servers) != 0 && g.Servers[0] != nil {
 		return g.Servers[0].Addr
 	}
 	return ""

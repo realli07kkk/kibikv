@@ -256,6 +256,10 @@ func (s *Topom) SlotActionPrepareFilter(accept, update func(m *models.SlotMappin
 		s.mu.Unlock()
 		return 0, false, nil
 	}
+	if err := ctx.checkMigrationEndpoints(m); err != nil {
+		s.mu.Unlock()
+		return 0, false, err
+	}
 
 	if update != nil && !update(m) {
 		s.mu.Unlock()
@@ -390,6 +394,9 @@ func (s *Topom) SlotActionComplete(sid int) error {
 	}
 	if migrationSuspended(ctx, m) {
 		return errors.New(m.Action.Blocked)
+	}
+	if err := ctx.checkMigrationEndpoints(m); err != nil {
+		return err
 	}
 	log.Warnf("slot-[%d] action complete:\n%s", m.Id, m.Encode())
 

@@ -81,7 +81,6 @@ func (s *Topom) ProcessSlotAction() error {
 }
 
 func (s *Topom) processSlotAction(sid int) error {
-	var db int = 0
 	for s.IsOnline() {
 		// Entering the action builds the per-migration state (mapping, masters,
 		// batch options, admission verdict). That is the only part that touches
@@ -96,6 +95,9 @@ func (s *Topom) processSlotAction(sid int) error {
 			}
 			continue
 		}
+		// 仅同一轮、同一源连接内可以沿用 DB 游标。暂停或拓扑变化后
+		// 主库可能已更换，旧主扫过的库在新主上仍可能有数据或待补删记录。
+		db := 0
 		complete, err := m.run(&db)
 		if err != nil && strings.Contains(err.Error(), unconfirmedTargetError) {
 			err = m.suspend(db, err)
@@ -107,6 +109,26 @@ func (s *Topom) processSlotAction(sid int) error {
 		if err != nil || complete {
 			return err
 		}
+	}
+	return nil
+}
+
+// 只有从未分配的槽允许没有源组。缺失的主库不能当成已搬空的库。
+// finished 已经完成数据搬迁，补发路由只依赖目标组。
+func (ctx *context) checkMigrationEndpoints(m *models.SlotMapping) error {
+	dest := ctx.getGroupMaster(m.Action.TargetId)
+	if m.Action.TargetId <= 0 || dest == "" {
+		return errors.Errorf("slot-[%d] target group-[%d] has no master", m.Id, m.Action.TargetId)
+	}
+	if m.GroupId == 0 || m.Action.State == models.ActionFinished {
+		return nil
+	}
+	from := ctx.getGroupMaster(m.GroupId)
+	if from == "" {
+		return errors.Errorf("slot-[%d] source group-[%d] has no master", m.Id, m.GroupId)
+	}
+	if from == dest {
+		return errors.Errorf("slot-[%d] source and target have the same master", m.Id)
 	}
 	return nil
 }
@@ -165,6 +187,12 @@ func (s *Topom) newSlotActionMigration(sid int) (*slotActionMigration, error) {
 	if err := ctx.checkProxyRouting(); err != nil {
 		s.mu.Unlock()
 		return nil, err
+	}
+	if m.Action.State == models.ActionMigrating || m.Action.State == models.ActionFinished {
+		if err := ctx.checkMigrationEndpoints(m); err != nil {
+			s.mu.Unlock()
+			return nil, err
+		}
 	}
 	switch m.Action.State {
 

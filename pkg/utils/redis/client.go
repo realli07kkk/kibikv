@@ -280,9 +280,12 @@ func (c *Client) Select(database int) error {
 	if c.Database == database {
 		return nil
 	}
-	_, err := c.Do("SELECT", database)
-	if err != nil {
+	reply, err := replyString(c.Do("SELECT", database))
+	if err != nil || reply != "OK" {
 		c.Close()
+		if err == nil {
+			return errors.New("SELECT did not confirm the database")
+		}
 		return errors.Trace(err)
 	}
 	c.Database = database
@@ -345,18 +348,36 @@ func (c *Client) InfoKeySpace() (map[int]string, error) {
 		return nil, errors.Trace(err)
 	}
 	info := make(map[int]string)
+	// Dashboard 用这份列表决定迁槽是否结束。只有明确的空 Keyspace 才能
+	// 表示没有后续 DB；keys=0 仍可能包含待确认的异步迁槽记录。
+	header := false
 	for line := range strings.SplitSeq(text, "\n") {
-		key, value, ok := strings.Cut(line, ":")
-		if !ok {
+		line = strings.TrimSpace(line)
+		if strings.EqualFold(line, "# Keyspace") {
+			header = true
 			continue
 		}
-		if key = strings.TrimSpace(key); key != "" && strings.HasPrefix(key, "db") {
-			n, err := strconv.Atoi(key[2:])
-			if err != nil {
-				return nil, errors.Trace(err)
-			}
-			info[n] = strings.TrimSpace(value)
+		if !strings.HasPrefix(line, "db") {
+			continue
 		}
+		key, value, ok := strings.Cut(line, ":")
+		n, err := strconv.Atoi(strings.TrimSpace(key[2:]))
+		if !ok || err != nil || n < 0 {
+			return nil, errors.New("invalid database index in INFO keyspace")
+		}
+		if _, duplicate := info[n]; duplicate {
+			return nil, errors.Errorf("duplicate database %d in INFO keyspace", n)
+		}
+		value = strings.TrimSpace(value)
+		keys, _, _ := strings.Cut(value, ",")
+		count, ok := strings.CutPrefix(keys, "keys=")
+		if _, err := strconv.ParseUint(count, 10, 63); !ok || err != nil {
+			return nil, errors.Errorf("invalid key count for database %d in INFO keyspace", n)
+		}
+		info[n] = value
+	}
+	if !header {
+		return nil, errors.New("missing Keyspace section in INFO keyspace")
 	}
 	return info, nil
 }
@@ -456,15 +477,18 @@ func (c *Client) MigrateSlot(slot int, target string) (int, error) {
 		return 0, errors.Trace(err)
 	}
 	mseconds := int(c.Timeout / time.Millisecond)
-	if reply, err := c.Do("SLOTSMGRTTAGSLOT", host, port, mseconds, slot); err != nil {
+	return migrationRemaining(c.Do("SLOTSMGRTTAGSLOT", host, port, mseconds, slot))
+}
+
+func migrationRemaining(reply any, err error) (int, error) {
+	if err != nil {
 		return 0, errors.Trace(err)
-	} else {
-		p, err := replyInts(reply)
-		if err != nil || len(p) != 2 {
-			return 0, errors.Errorf("invalid response = %v", reply)
-		}
-		return p[1], nil
 	}
+	counts, err := replyInts(reply)
+	if err != nil || len(counts) != 2 || counts[0] < 0 || counts[1] < 0 {
+		return 0, errors.New("invalid slot migration counts")
+	}
+	return counts[1], nil
 }
 
 type MigrateSlotAsyncOption struct {
@@ -479,16 +503,8 @@ func (c *Client) MigrateSlotAsync(slot int, target string, option *MigrateSlotAs
 	if err != nil {
 		return 0, errors.Trace(err)
 	}
-	if reply, err := c.Do("SLOTSMGRTTAGSLOT-ASYNC", host, port, int(option.Timeout/time.Millisecond),
-		option.MaxBulks, option.MaxBytes, slot, option.NumKeys); err != nil {
-		return 0, errors.Trace(err)
-	} else {
-		p, err := replyInts(reply)
-		if err != nil || len(p) != 2 {
-			return 0, errors.Errorf("invalid response = %v", reply)
-		}
-		return p[1], nil
-	}
+	return migrationRemaining(c.Do("SLOTSMGRTTAGSLOT-ASYNC", host, port, int(option.Timeout/time.Millisecond),
+		option.MaxBulks, option.MaxBytes, slot, option.NumKeys))
 }
 
 func (c *Client) SlotsInfo() (map[int]int, error) {

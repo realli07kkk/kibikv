@@ -110,3 +110,21 @@ func TestClientInfoKeySpaceBadDBIndexReturnsError(t *testing.T) {
 		t.Fatal("InfoKeySpace() with a non-numeric db index should fail")
 	}
 }
+
+func TestClientInfoKeySpaceRejectsIncompleteEvidence(t *testing.T) {
+	for _, body := range []string{
+		"", "# Server\r\nrole:master\r\n", "# Keyspace\r\ndb1\r\n",
+		"# Keyspace\r\ndb-1:keys=1\r\n", "# Keyspace\r\ndb1:keys=-1\r\n",
+		"# Keyspace\r\ndb1:keys=1\r\ndb1:keys=3\r\n", "# Keyspace\r\ndb3:expires=0\r\n",
+	} {
+		s := newRedisClientTestServer(t, func([]string) *redistest.Resp { return redistest.Bulk(body) })
+		c, err := NewClientNoAuth(s.Addr(), time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if dbs, err := c.InfoKeySpace(); err == nil {
+			t.Errorf("INFO keyspace %q 不应被视为已完整枚举 %v", body, dbs)
+		}
+		c.Close()
+	}
+}
