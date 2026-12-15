@@ -61,6 +61,7 @@ type hotKeyCacheEntry struct {
 	raw         *redis.RawBuffer
 	slot        int32
 	slotVersion int64
+	capturedAt  int64
 	expireAt    int64
 
 	// accessed is the Clock reference bit. A hit only sets it with an atomic
@@ -415,9 +416,14 @@ func (c *HotKeyCache) storeClaimed(k hotKeyCacheKey, slot int, slotVersion int64
 }
 
 func (c *HotKeyCache) storeWithRule(k hotKeyCacheKey, slot int, slotVersion int64, value []byte, now int64, token hotKeyCacheToken) {
-	expires := now + int64(c.ttl)
+	// 后端排队、跨槽合并和慢客户端等待都占用本次读取的 TTL。
+	start := now
+	if token.ok {
+		start = token.capturedAt
+	}
+	expires := start + int64(c.ttl)
 	if rule := token.rule; rule != nil {
-		expires = min(token.capturedAt+rule.meta.TTLMS*int64(time.Millisecond), rule.meta.ExpiresMS*int64(time.Millisecond))
+		expires = min(start+rule.meta.TTLMS*int64(time.Millisecond), rule.meta.ExpiresMS*int64(time.Millisecond))
 		if rule.auto != nil {
 			p := c.auto.Load()
 			if p == nil {
@@ -430,7 +436,7 @@ func (c *HotKeyCache) storeWithRule(k hotKeyCacheKey, slot int, slotVersion int6
 			return
 		}
 	}
-	if !c.Enabled() || value == nil || len(value) > c.maxValueSize {
+	if !c.Enabled() || value == nil || len(value) > c.maxValueSize || now >= expires {
 		return
 	}
 
@@ -469,6 +475,7 @@ func (c *HotKeyCache) storeWithRule(k hotKeyCacheKey, slot int, slotVersion int6
 		raw:         raw,
 		slot:        int32(slot),
 		slotVersion: slotVersion,
+		capturedAt:  start,
 		expireAt:    expires,
 		rule:        token.rule,
 	}
@@ -733,13 +740,11 @@ func (s *Router) hotKeyCacheToken(database int32, key []byte) hotKeyCacheToken {
 		return hotKeyCacheToken{}
 	}
 	var rule *cacheRule
-	var captured int64
 	if !s.hotKeyCache.isConfigured(key) {
 		rule = s.hotKeyCache.dynamic(hotKeyCacheKey{database, string(key)})
 		if rule == nil {
 			return hotKeyCacheToken{}
 		}
-		captured = time.Now().UnixNano()
 	}
 	slot := int(Hash(key) % MaxSlotNum)
 	// The slot state is read BEFORE the slot version on purpose. A re-route
@@ -761,7 +766,8 @@ func (s *Router) hotKeyCacheToken(database int32, key []byte) hotKeyCacheToken {
 		slot:         slot,
 		slotVersion:  slotVersion,
 		cacheVersion: cacheVersion,
-		rule:         rule, capturedAt: captured,
+		rule:         rule,
+		capturedAt:   time.Now().UnixNano(),
 	}
 }
 
@@ -835,10 +841,7 @@ func (s *Router) hotKeyCacheStore(token hotKeyCacheToken, resp *redis.Resp) {
 		!s.hotKeyCacheSlotStable(token.slot) {
 		return
 	}
-	now := redis.NowUnixNano()
-	if token.rule != nil {
-		now = time.Now().UnixNano()
-	}
+	now := time.Now().UnixNano()
 	s.hotKeyCache.storeWithRule(hotKeyCacheKey{database: token.database, key: token.key}, token.slot, token.slotVersion, resp.Value, now, token)
 }
 
@@ -855,7 +858,8 @@ func (s *Router) handleRequestGet(r *Request) error {
 	if r.readRule != nil || len(r.Multi) != 2 || !s.hotKeyCacheEnabled() {
 		return s.dispatch(r)
 	}
-	if e, token, ok := s.hotKeyCacheLookupEntry(r.Database, r.Multi[1].Value); ok {
+	e, token, ok := s.hotKeyCacheLookupEntry(r.Database, r.Multi[1].Value)
+	if ok {
 		// The lookup owns one reference to the entry's frame. Either this
 		// branch drops it or the request takes it over below.
 		if err := s.aclDryRunKey(r, r.Multi[1].Value); err != nil || r.Resp != nil {
@@ -883,7 +887,6 @@ func (s *Router) handleRequestGet(r *Request) error {
 		r.traffic.hit(0)
 		return nil
 	}
-	token := s.hotKeyCacheToken(r.Database, r.Multi[1].Value)
 	if err := s.dispatch(r); err != nil {
 		return err
 	}
@@ -925,7 +928,8 @@ func (s *Session) handleRequestMGetWithHotKeyCache(r *Request, d *Router) error 
 
 	for i := 0; i < nkeys; i++ {
 		key := r.Multi[i+1].Value
-		if e, token, ok := d.hotKeyCacheLookupCached(r.Database, key, false); ok {
+		e, token, ok := d.hotKeyCacheLookupCached(r.Database, key, false)
+		if ok {
 			values[i] = e.reply(r.resp3)
 			if hits == nil {
 				hits = make([]hitClaim, nkeys)
@@ -937,7 +941,7 @@ func (s *Session) handleRequestMGetWithHotKeyCache(r *Request, d *Router) error 
 		if tokens == nil {
 			tokens = make([]hotKeyCacheToken, nkeys)
 		}
-		tokens[i] = d.hotKeyCacheToken(r.Database, key)
+		tokens[i] = token
 		if tokens[i].ok {
 			backfill = true
 		}

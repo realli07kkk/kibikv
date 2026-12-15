@@ -91,13 +91,16 @@ func (c *HotKeyCache) publishEntry(e *hotKeyCacheEntry, t hotKeyCacheToken) {
 	}
 	for attempt := 0; ; attempt++ {
 		sh.mu.Lock()
-		if b.closed.Load() || b.clearing.Load() || t.ok && c.version.Int64() != t.cacheVersion ||
-			e.rule != nil && (c.dynamic(e.key) != e.rule || time.Now().UnixNano() >= e.expireAt) {
+		old := sh.entries[e.key]
+		// 同键并发回源时，迟到的旧请求不能覆盖较晚发起的读取。
+		// 每次淘汰后都要在分片锁内重新核对，拒绝时不改变已有条目和预算。
+		newer := old != nil && old.slotVersion == e.slotVersion && old.capturedAt > e.capturedAt
+		stale := t.ok && (newer || c.version.Int64() != t.cacheVersion || time.Now().UnixNano() >= e.expireAt)
+		if b.closed.Load() || b.clearing.Load() || stale || e.rule != nil && c.dynamic(e.key) != e.rule {
 			sh.mu.Unlock()
 			reject(false)
 			return
 		}
-		old := sh.entries[e.key]
 		delta := e.charge
 		if old != nil {
 			delta -= old.charge

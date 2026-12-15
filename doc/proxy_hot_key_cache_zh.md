@@ -97,7 +97,7 @@ hot_key_cache_broadcast_queue_size = 1024
 配置含义：
 
 - `hot_key_cache_enabled` 控制静态白名单缓存，默认 `false`。临时规则由鉴权管理接口独立开启。
-- `hot_key_cache_ttl`：缓存值可被返回的最长时间，也是跨 proxy 或直连后端写入后的最大收敛窗口。
+- `hot_key_cache_ttl` 从 Proxy 为该键开始本次读取时计算。排队、等待后端、合并回复和客户端背压都占用这一预算。回填时已过期的结果仍返回给原请求，不再入缓存。相同槽版本下，较早发起的读不能覆盖已驻留的较晚读取结果。读取发起顺序不能证明后端执行顺序，也不能消除复制滞后。
 - `hot_key_cache_max_entries`：单个 proxy 进程最多保留的缓存条目数。
 - `hot_key_cache_max_value_size`：单个 string value 的最大缓存大小，超过后直通返回但不缓存。
 - `hot_key_cache_keys`：允许缓存的 exact key 列表，不支持通配符、prefix 或正则。

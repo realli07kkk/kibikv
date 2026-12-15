@@ -613,6 +613,67 @@ func TestHotKeyCacheStaleMissTokenCannotStoreAfterInvalidation(t *testing.T) {
 	}
 }
 
+func TestHotKeyCacheLateReplyDoesNotRestartTTL(t *testing.T) {
+	for _, op := range []string{"GET", "MGET"} {
+		t.Run(op, func(t *testing.T) {
+			cfg := newHotKeyCacheTestConfig("hot")
+			cfg.HotKeyCacheTTL.Set(10 * time.Millisecond)
+			srv := routingServer(t, "value")
+			d := newHotKeyCacheTestRouter(t, cfg, srv.Addr(), "hot")
+			defer d.Close()
+			s := &Session{config: cfg}
+			r := newRequest()
+			r.Multi = redisMultiBulk(op, "hot")
+			if err := s.handleRequest(r, d); err != nil {
+				t.Fatal(err)
+			}
+			r.Batch.Wait()
+			// 模拟前序请求或慢客户端阻塞 writer。业务回复仍然有效，但已不宜再缓存。
+			time.Sleep(2 * cfg.HotKeyCacheTTL.Duration())
+			res, err := s.handleResponse(r)
+			if err != nil || res == nil || res.IsError() {
+				t.Fatalf("原请求丢失 %v, %v", res, err)
+			}
+			if op == "MGET" {
+				res = res.Array[0]
+			}
+			if string(res.Value) != "value" {
+				t.Fatalf("原请求返回了 %q", res.Value)
+			}
+			if stats := d.hotKeyCache.Stats(); stats.Stores != 0 || stats.Entries != 0 {
+				t.Fatalf("超过 TTL 仍回填了旧值 %+v", stats)
+			}
+		})
+	}
+}
+
+func TestHotKeyCacheOutOfOrderFills(t *testing.T) {
+	srv := routingServer(t, "value")
+	cfg := newHotKeyCacheTestConfig("static")
+	d := newHotKeyCacheTestRouter(t, cfg, srv.Addr(), "static", "temporary")
+	d.Start()
+	defer d.Close()
+	u := newTemporaryCacheRule(t, d, "temporary", 0, 1)
+	if _, err := d.cacheRules(&u); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"static", "temporary"} {
+		key := []byte(name)
+		next := d.hotKeyCacheToken(0, key)
+		early := next
+		early.capturedAt -= int64(time.Millisecond)
+		d.hotKeyCacheStore(next, redis.NewBulkBytes([]byte("new")))
+		usage := *d.hotKeyCache.usage()
+		d.hotKeyCacheStore(early, redis.NewBulkBytes([]byte("stale")))
+		if got, _, ok := d.hotKeyCacheLookup(0, key); !ok || string(got.Value) != "new" {
+			t.Errorf("%s 的较早请求覆盖了新值 %v", name, got)
+		}
+		if got := *d.hotKeyCache.usage(); got != usage {
+			t.Errorf("乱序回填改变了预算 %v -> %v", usage, got)
+		}
+	}
+}
+
 func TestHotKeyCacheWriteInvalidationCommandGroups(t *testing.T) {
 	tests := []struct {
 		name string
