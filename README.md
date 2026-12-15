@@ -64,7 +64,7 @@ Open [the local preview](http://127.0.0.1:18080/?mock=1#/kibikv-demo/overview). 
 
 ## Build and run
 
-Use a clean checkout. The [Go module](go.mod) declares Go 1.26.1 and selects toolchain 1.27.4. A full build requires Make, C/C++17, autotools and Python 3. See [build and release](doc/build_and_release_zh.md) for platform details. The build refreshes the sample files under `config/`. Keep deployed settings separately.
+Use a clean checkout. The [Go module](go.mod) declares Go 1.26.1 and selects toolchain 1.27.5. A full build requires Make, C/C++17, autotools and Python 3. See [build and release](doc/build_and_release_zh.md) for platform details. The build refreshes the sample files under `config/`. Keep deployed settings separately.
 
 ```sh
 go version

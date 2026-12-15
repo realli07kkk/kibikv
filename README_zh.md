@@ -64,7 +64,7 @@ printf '[]\n' > "$demo_dir/dashboards.json"
 
 ## 构建与运行
 
-建议在干净的检出目录构建。[根模块](go.mod)声明 Go 1.26.1，工具链为 1.27.4。完整构建还需 Make、C/C++17、autotools 和 Python 3，详见[构建与发布](doc/build_and_release_zh.md)。构建会刷新 `config/` 下的默认文件，线上配置应独立保存。
+建议在干净的检出目录构建。[根模块](go.mod)声明 Go 1.26.1，工具链为 1.27.5。完整构建还需 Make、C/C++17、autotools 和 Python 3，详见[构建与发布](doc/build_and_release_zh.md)。构建会刷新 `config/` 下的默认文件，线上配置应独立保存。
 
 ```sh
 go version

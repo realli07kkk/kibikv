@@ -44,7 +44,7 @@ go build -tags cgo_jemalloc -o bin/kibikv-proxy ./cmd/proxy
 
 [用户文档站](../site/README.md)在 `site/` 内单独锁定 Hugo Module 和 OINK。根目录 `make`、`make gotest` 与产品发行包不依赖 Hugo，也不生成站点。修改用户可见行为时按[两套文档的维护机制](README.md#两套文档的维护机制)检查工程文档和用户指南。修改站点或共享输入后，在仓库根执行 `python3 site/check.py`。站点单独构建，发布时只交付新生成的静态目录。
 
-依赖从 `go.mod` / `go.sum` 解析。模块声明 `go 1.26.1`，推荐工具链由 `toolchain go1.27.4` 指定。旧的 `vendor/` 与 `Godeps/` 路径已退休。
+依赖从 `go.mod` / `go.sum` 解析。模块声明 `go 1.26.1`，推荐工具链由 `toolchain go1.27.5` 指定。旧的 `vendor/` 与 `Godeps/` 路径已退休。
 
 - **不要跑全量 `go mod tidy`。** 它会顺着既有第三方依赖（包括其测试依赖）的链路重写 `go.mod` / `go.sum`，产生大量与本意无关的改动。更新依赖时让构建或测试命令驱动最小的机械变化即可，例如先跑 `go build ./cmd/...` 再补它明确报缺的条目。
 - **不要顺手升级依赖版本。** 版本偏离必须有可复现的现代 Go 编译原因；能编译就保持原状。
