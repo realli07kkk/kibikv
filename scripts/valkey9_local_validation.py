@@ -129,7 +129,7 @@ def find_etcd_binary(explicit=None):
         candidates.extend(sorted(tools.glob("etcd-*/etcd")))
     for candidate in candidates:
         if candidate.is_file() and os.access(str(candidate), os.X_OK):
-            return candidate
+            return candidate.resolve()
     return None
 
 
@@ -312,6 +312,7 @@ def slot_action_done(slot):
     action = slot.get("action") or {}
     return (
         slot.get("backend_addr_group_id") == 2
+        and not slot.get("locked")
         and not slot.get("migrate_from")
         and not slot.get("migrate_from_group_id")
         and not action.get("state")
@@ -520,8 +521,10 @@ def run_e2e_scenario(repo, bin_dir, work_root, migration_method, keep_temp):
                     "target_exists": target_exists,
                 }
             )
-            if target_exists != "1":
-                raise ValidationError("target does not contain migrated key {}".format(item["key"]))
+            if source_exists != "0" or target_exists != "1":
+                raise ValidationError("wrong placement of {}: source={} target={}".format(
+                    item["key"], source_exists, target_exists))
+            assert_redis_value(bin_dir, ports["redis_group_2"], item["key"], item["value"], db=item["db"])
         result["target_checks"] = target_checks
         result["events"].append("source/target key placement checks passed")
 
@@ -542,9 +545,16 @@ def run_e2e_scenario(repo, bin_dir, work_root, migration_method, keep_temp):
             except Exception as err:
                 cleanup.append({"name": proc.name, "status": "cleanup_failed", "error": str(err), "log": str(proc.log_path)})
         result["cleanup"] = cleanup
+        if any(proc["status"] != "stopped" for proc in cleanup):
+            result["status"] = "failed"
+            result.setdefault("error", "failed to stop local validation processes")
         if not keep_temp and result.get("status") == "passed":
-            shutil.rmtree(scenario_dir, ignore_errors=True)
-            result["workdir_removed"] = True
+            try:
+                shutil.rmtree(scenario_dir)
+                result["workdir_removed"] = True
+            except OSError as err:
+                result.update(status="failed", error="scenario cleanup failed: {}".format(err),
+                              workdir_removed=False)
 
 
 def build_gate_definitions():
@@ -631,12 +641,15 @@ def main():
         overall_ok = False
     finally:
         if not args.keep_temp and evidence.get("status") == "passed":
-            shutil.rmtree(work_root, ignore_errors=True)
-            evidence["temporary_root_removed"] = True
+            try:
+                work_root.rmdir()
+                evidence["temporary_root_removed"] = True
+            except OSError as err:
+                evidence.update(status="failed", error="temporary root cleanup failed: {}".format(err),
+                                temporary_root_removed=False)
+                overall_ok = False
         if args.output:
-            output = Path(args.output)
-            output.parent.mkdir(parents=True, exist_ok=True)
-            output.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n")
+            vlib.save_cluster(evidence, args.output)
 
     print(json.dumps(evidence, indent=2, sort_keys=True))
     return 0 if overall_ok else 1

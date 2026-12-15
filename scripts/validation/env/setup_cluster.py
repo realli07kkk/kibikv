@@ -52,6 +52,8 @@ class PortAllocator(object):
         if self._next:
             for _ in range(4000):
                 port = self._next
+                if not 1 <= port <= 65535:
+                    raise vlib.ValidationError("--port-base range exceeds valid TCP ports")
                 self._next += 1
                 if port in self._used:
                     continue
@@ -71,6 +73,8 @@ class PortAllocator(object):
     def take_fixed(self, port, flag):
         """Reserve an operator-chosen port (``--dashboard-port`` / ``--fe-port``)."""
         port = int(port)
+        if not 1 <= port <= 65535:
+            raise vlib.ValidationError("{} is not a valid TCP port".format(flag))
         if port in self._used:
             raise vlib.ValidationError(
                 "{} {} was already allocated to another component".format(flag, port)
@@ -143,9 +147,12 @@ def wait_dashboard_ready(repo, admin_port, timeout=90):
     )
 
 
-def wait_slots_ready(repo, admin_port, timeout=90):
+def wait_slots_ready(repo, admin_port, groups, timeout=90):
     """Wait until every one of the 1024 slots is assigned and unlocked."""
     deadline = time.time() + timeout
+    expected = {sid: (group["gid"], group["servers"][0]["addr"])
+                for (beg, end), group in zip(split_slots(SLOT_COUNT, len(groups)), groups)
+                for sid in range(beg, end + 1)}
     last = None
     while time.time() < deadline:
         result = vlib.admin_cmd(
@@ -156,16 +163,17 @@ def wait_slots_ready(repo, admin_port, timeout=90):
                 slots = json.loads(result["stdout"])
             except ValueError:
                 slots = None
-            if isinstance(slots, list) and len(slots) == SLOT_COUNT:
+            if (isinstance(slots, list) and len(slots) == SLOT_COUNT
+                    and {slot.get("id") for slot in slots} == set(expected)):
                 bad = [
                     slot
                     for slot in slots
                     if slot.get("locked")
-                    or not slot.get("backend_addr_group_id")
+                    or (slot.get("backend_addr_group_id"), slot.get("backend_addr")) != expected[slot["id"]]
                     or slot.get("migrate_from")
                 ]
                 if not bad:
-                    return slots
+                    return {sid: owner for sid, (owner, _) in expected.items()}
                 last = "{} unassigned/locked slots, e.g. {}".format(
                     len(bad), json.dumps(bad[:2], sort_keys=True)
                 )
@@ -253,6 +261,38 @@ def split_slots(total, groups):
     return ranges
 
 
+def verify_routing(cluster, owners):
+    """用临时键验证每个 Proxy 到各组主从的读写，完成后移除探针。"""
+    groups = cluster["groups"]
+    first = groups[0]["servers"][0]
+    probes = {}
+    with vlib.Resp(first["host"], first["port"]) as server:
+        for i in range(0, 32768, 256):
+            keys = ["ready:{}:{}".format(cluster["workdir_id"], i + j) for j in range(256)]
+            for key, slot in zip(keys, server.cmd("SLOTSHASHKEY", *keys)):
+                probes.setdefault(owners[slot], (key, slot))
+            if len(probes) == len(groups):
+                break
+        else:
+            raise vlib.ValidationError("could not find a probe key for every group")
+    checks = []
+    for proxy in cluster["proxies"]:
+        with vlib.Resp(proxy["host"], proxy["port"]) as client:
+            for group in groups:
+                key, slot = probes[group["gid"]]
+                value = proxy["addr"]
+                try:
+                    if client.cmd("SET", key, value, "EX", 60) != "OK" or client.cmd("GET", key) != value:
+                        raise vlib.ValidationError("read/write probe failed on {}".format(proxy["addr"]))
+                    for index, server in enumerate(group["servers"]):
+                        vlib.verify_values(server, {key: value}, timeout=10 if index else 0)
+                    checks.append(dict(proxy=proxy["addr"], gid=group["gid"], slot=slot,
+                                       servers=[s["addr"] for s in group["servers"]]))
+                finally:
+                    client.cmd("DEL", key)
+    return checks
+
+
 # ---------------------------------------------------------------------------
 # etcd
 # ---------------------------------------------------------------------------
@@ -306,7 +346,7 @@ def build_parser():
     parser.add_argument("--repo", help="repository root (default: auto-detected)")
     parser.add_argument(
         "--workdir",
-        help="working directory (default: <repo>/.runtime/realmachine/<run-id>)",
+        help="new or empty working directory (default: <repo>/.runtime/realmachine/<run-id>)",
     )
     parser.add_argument("--product", default="kibikv-validation", help="KibiKV product name")
     parser.add_argument("--groups", type=int, default=2, help="number of server groups")
@@ -369,6 +409,13 @@ def build_parser():
         dest="online",
         action="store_false",
         help="disable proxy online registration (CLUSTER NODES compat=disabled)",
+    )
+    parser.add_argument(
+        "--dashboard-extra",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="extra raw TOML line appended to dashboard config (repeatable, avoid secrets)",
     )
     parser.add_argument(
         "--proxy-extra",
@@ -443,7 +490,7 @@ def main(argv=None):
         "product": args.product,
         "repo": str(repo),
         "workdir": str(workdir),
-        "status": "failed",
+        "status": "starting",
         "error": None,
         "coordinator": {
             "type": "etcd",
@@ -480,6 +527,12 @@ def main(argv=None):
 
     ports = PortAllocator(args.port_base)
     processes = []
+    checkpoint = not output.exists()
+
+    def record_started():
+        # 等待就绪之前保存已启动的 PID。父进程即使因超时终止 setup 也能按清单拆除。
+        if checkpoint:
+            vlib.save_cluster(cluster, output)
 
     def start(name, command, log_path):
         proc = vlib.ManagedProcess(name, command, repo, log_path).start()
@@ -496,9 +549,8 @@ def main(argv=None):
         return stopped
 
     try:
-        vlib.require_binaries(bin_dir, REQUIRED_BINARIES)
-        if args.groups < 1:
-            raise vlib.ValidationError("--groups must be >= 1")
+        if not 1 <= args.groups <= SLOT_COUNT:
+            raise vlib.ValidationError("--groups must be between 1 and {}".format(SLOT_COUNT))
         if args.replicas < 0:
             raise vlib.ValidationError("--replicas must be >= 0")
         if args.proxies < 0:
@@ -508,8 +560,22 @@ def main(argv=None):
         if etcd_config_file and not etcd_config_file.is_file():
             raise vlib.ValidationError("--etcd-config file not found: {}".format(etcd_config_file))
 
+        # 只认领空目录。参数或预检失败时绝不能清理调用者已有的文件。
+        workdir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if any(workdir.iterdir()):
+            raise vlib.ValidationError("workdir is not empty: {}".format(workdir))
+        cluster["workdir_id"] = secrets.token_hex(16)
+        with (workdir / vlib.WORKDIR_MARKER).open("x", encoding="utf-8") as marker:
+            marker.write(cluster["workdir_id"])
+        record_started()
+        vlib.require_binaries(bin_dir, [name for name in REQUIRED_BINARIES if args.fe or name != "kibikv-fe"])
         for directory in (conf_dir, logs_dir, data_dir):
             directory.mkdir(parents=True, exist_ok=True)
+        # 优先保留指定端口，防止自动分配的 etcd 或 Server 先占用它们。
+        if args.dashboard_port:
+            ports.take_fixed(args.dashboard_port, "--dashboard-port")
+        if args.fe and args.fe_port:
+            ports.take_fixed(args.fe_port, "--fe-port")
 
         vlib.log("workdir {}".format(workdir))
         vlib.log(
@@ -553,6 +619,7 @@ def main(argv=None):
                     "command": " ".join(str(item) for item in etcd_command),
                 }
             )
+            record_started()
             wait_etcd_ready(etcd_binary, client_url)
             vlib.log("etcd {} ready at {}".format(coordinator["version"], client_url))
             vlib.render_etcd_config(local_etcd_config, endpoints=coordinator["endpoints"])
@@ -591,6 +658,7 @@ def main(argv=None):
 
         for gid in range(1, args.groups + 1):
             group = {"gid": gid, "servers": []}
+            cluster["groups"].append(group)
             master_port = ports.take()
             for index in range(args.replicas + 1):
                 role = "master" if index == 0 else "replica"
@@ -627,7 +695,7 @@ def main(argv=None):
                     "rdb_export": bool(args.rdb_export),
                 }
                 group["servers"].append(server)
-            cluster["groups"].append(group)
+                record_started()
 
         for group in cluster["groups"]:
             for server in group["servers"]:
@@ -641,11 +709,7 @@ def main(argv=None):
         vlib.log("replicas report master_link_status:up")
 
         # 2. dashboard -------------------------------------------------------
-        dashboard_port = (
-            ports.take_fixed(args.dashboard_port, "--dashboard-port")
-            if args.dashboard_port
-            else ports.take()
-        )
+        dashboard_port = args.dashboard_port or ports.take()
         dashboard_listen = "{}:{}".format(args.listen, dashboard_port)
         dashboard_addr = vlib.connect_addr(dashboard_listen)
         masters = [
@@ -658,7 +722,7 @@ def main(argv=None):
             for group in cluster["groups"]
         ]
         restart_script = write_pitr_restart_script(conf_dir / "pitr-restart.sh", repo, masters)
-        restart_command = "sh {}".format(restart_script)
+        restart_command = "sh {}".format(_sh_quote(restart_script))
         cluster["features"]["pitr_restart_command"] = restart_command
 
         dashboard_conf = conf_dir / "dashboard.toml"
@@ -675,6 +739,7 @@ def main(argv=None):
             rdb_remote_fetch_auth=rdb_export_auth or None,
             data_migration_enabled=shake_bin.is_file(),
             data_migration_shake_bin=str(shake_bin),
+            extra=args.dashboard_extra,
         )
         if not shake_bin.is_file():
             cluster["notes"].append("bin/kibikv-shake is missing: data migration disabled on the dashboard")
@@ -693,6 +758,7 @@ def main(argv=None):
             "pid": dashboard_proc.pid,
             "command": " ".join(str(item) for item in dashboard_command),
         }
+        record_started()
         vlib.wait_tcp(dashboard_addr, timeout=60)
         wait_dashboard_ready(repo, dashboard_port)
         vlib.log("dashboard ready on {} (listen {})".format(dashboard_addr, dashboard_listen))
@@ -712,7 +778,7 @@ def main(argv=None):
                 "--gid={}".format(group["gid"]),
                 "--confirm",
             )
-        wait_slots_ready(repo, dashboard_port)
+        owners = wait_slots_ready(repo, dashboard_port, cluster["groups"])
         vlib.log("groups created and all {} slots assigned".format(SLOT_COUNT))
 
         # --slots-assign marks the receiving groups out_of_sync; hand the
@@ -747,20 +813,6 @@ def main(argv=None):
             proxy_addr = vlib.connect_addr(proxy_listen)
             admin_addr = vlib.connect_addr(admin_listen)
             proxy_host, _ = vlib.split_addr(proxy_addr)
-            proxy_command = [
-                vlib.component_path(bin_dir / "kibikv-proxy"),
-                "-c",
-                proxy_conf,
-                # A 0.0.0.0 listener otherwise makes the product advertise its
-                # hostname / first interface IP; the dashboard must be able to
-                # reach the admin RPC, so advertise the connectable host.
-                "--host-admin={}".format(admin_addr),
-                "--host-proxy={}".format(proxy_addr),
-            ]
-            if not any(str(item).startswith("--etcd=") for item in connection_args):
-                proxy_command.append("--dashboard={}".format(cluster["dashboard"]["addr"]))
-            proxy_command.extend(connection_args)
-            proc = start("kibikv-proxy-{}".format(index), proxy_command, proxy_log)
             entry = {
                 "index": index,
                 "addr": proxy_addr,
@@ -772,25 +824,19 @@ def main(argv=None):
                 "admin_port": admin_port,
                 "conf": str(proxy_conf),
                 "log": str(proxy_log),
-                "pid": proc.pid,
-                "command": " ".join(str(item) for item in proxy_command),
             }
             cluster["proxies"].append(entry)
+            proxy_command = vlib.proxy_start_command(cluster, index, repo)
+            proc = start("kibikv-proxy-{}".format(index), proxy_command, proxy_log)
+            entry.update(pid=proc.pid, command=" ".join(proxy_command))
+            record_started()
             vlib.wait_tcp(admin_addr, timeout=60)
-            stats = vlib.wait_proxy_online(entry["admin_addr"], timeout=120)
-            vlib.log(
-                "proxy {} (admin {}) online, fillslots={}".format(
-                    proxy_port, admin_port, len(stats.get("slots") or [])
-                )
-            )
+            vlib.wait_proxy_online(entry["admin_addr"], timeout=120)
+            vlib.log("proxy {} (admin {}) online".format(proxy_port, admin_port))
 
         # 5. kibikv-fe --------------------------------------------------------
         if args.fe:
-            fe_port = (
-                ports.take_fixed(args.fe_port, "--fe-port")
-                if args.fe_port
-                else ports.take()
-            )
+            fe_port = args.fe_port or ports.take()
             fe_listen = "{}:{}".format(args.listen, fe_port)
             fe_addr = vlib.connect_addr(fe_listen)
             assets_dir = bin_dir / "assets"
@@ -810,15 +856,6 @@ def main(argv=None):
                 fe_command.append("--assets-dir={}".format(assets_dir))
             fe_proc = start("kibikv-fe", fe_command, fe_log)
             fe_url = "http://{}".format(fe_addr)
-            vlib.wait_http_ok(fe_url + "/list", timeout=60)
-            status, body = vlib.http_json("GET", fe_url + "/list", timeout=10)
-            text = body if isinstance(body, str) else json.dumps(body)
-            if args.product not in text:
-                raise vlib.ValidationError(
-                    "kibikv-fe /list did not advertise product {!r}: {}".format(
-                        args.product, text[:500]
-                    )
-                )
             fe_host, _ = vlib.split_addr(fe_addr)
             cluster["fe"] = {
                 "addr": fe_addr,
@@ -830,9 +867,22 @@ def main(argv=None):
                 "pid": fe_proc.pid,
                 "discovery": "static" if args.fe_static else "etcd",
             }
+            record_started()
+            vlib.wait_http_ok(fe_url + "/list", timeout=60)
+            status, body = vlib.http_json("GET", fe_url + "/list", timeout=10)
+            if status != 200 or not isinstance(body, list) or args.product not in body:
+                raise vlib.ValidationError(
+                    "kibikv-fe /list did not advertise product {!r}: {}".format(
+                        args.product, str(body)[:500]
+                    )
+                )
             vlib.log("kibikv-fe ready at {} ({} discovery)".format(fe_url, cluster["fe"]["discovery"]))
 
         # 6. record ----------------------------------------------------------
+        if args.online:
+            cluster["registry"] = vlib.wait_proxy_registry(cluster)
+        if args.proxies:
+            cluster["routing_checks"] = verify_routing(cluster, owners)
         cluster["status"] = "ready"
         cluster["notes"].append(
             "pitr_restart_command runs `sh -c` with no server identity, so "
@@ -863,21 +913,28 @@ def main(argv=None):
         )
         return 0
 
-    except Exception as err:  # noqa: BLE001 - every failure must be recorded
+    except (Exception, KeyboardInterrupt) as err:
         cluster["status"] = "failed"
         cluster["error"] = "{}: {}".format(type(err).__name__, err)
         vlib.log("setup failed: {}".format(cluster["error"]))
         stopped = stop_all()
         cluster["stopped"] = stopped
-        if args.keep_on_failure:
+        if not vlib.owns_workdir(cluster, workdir):
+            return 1
+        if args.keep_on_failure or any(p["status"] not in ("stopped", "not_running") for p in stopped):
             try:
                 vlib.save_cluster(cluster, output)
                 vlib.log("kept workdir {} and wrote {}".format(workdir, output))
             except Exception as write_err:  # noqa: BLE001
                 vlib.log("failed to write {}: {}".format(output, write_err))
         else:
-            shutil.rmtree(str(workdir), ignore_errors=True)
-            vlib.log("removed workdir {}".format(workdir))
+            try:
+                shutil.rmtree(workdir)
+                vlib.log("removed workdir {}".format(workdir))
+                if checkpoint and output.is_file():
+                    vlib.save_cluster(cluster, output)
+            except OSError as cleanup_err:
+                vlib.log("failed to remove workdir: {}".format(cleanup_err))
         return 1
 
 

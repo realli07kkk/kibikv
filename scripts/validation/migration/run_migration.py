@@ -6,15 +6,14 @@ cluster (a standalone kibikv-server and a single-node cluster-mode
 kibikv-server), drives the dashboard ``/api/topom/data-migration/*`` API for
 the supported source × target × mode combinations and checks the data on the
 other side (through the proxy for KibiKV targets, directly for standalone
-targets). Jobs left behind by an earlier interrupted run (name prefix
-``validation-``) are stopped and removed up front so the script is
-repeatable. Every job and every process it started is removed in ``finally``.
+targets). Only jobs belonging to this run are removed in ``finally``.
 
     python3 scripts/validation/migration/run_migration.py --cluster <cluster.json>
 """
 
 import argparse
 import json
+import secrets
 import shutil
 import sys
 import time
@@ -34,9 +33,6 @@ SCOPE = (
     "the FE page is covered by browser/tests/migration.spec.js"
 )
 TERMINAL = ("succeeded", "failed", "stopped")
-#: Every job this script creates starts with this name prefix; anything else
-#: in the registry belongs to the operator and is never touched.
-JOB_PREFIX = "validation-"
 
 
 # ---------------------------------------------------------------------------
@@ -57,8 +53,8 @@ def create(cluster, body, expect_ok=True):
         if status != 200 or not isinstance(data, dict) or not data.get("id"):
             raise vlib.ValidationError("create returned HTTP {}: {}".format(status, vlib.cause_text(data)))
         return data["id"]
-    if status == 200:
-        raise vlib.ValidationError("create accepted {!r}: {}".format(body.get("name"), data))
+    if status != 800 or not isinstance(data, dict) or not data.get("Cause"):
+        raise vlib.ValidationError("expected a create rejection, got HTTP {}: {}".format(status, data))
     return status, vlib.cause_text(data)
 
 
@@ -132,31 +128,22 @@ def cleanup_job(case, cluster, job_id):
         case.step("cleanup of job {} failed".format(job_id), error=str(err))
 
 
-def prune_validation_jobs(case, cluster):
-    """Stop and remove every ``validation-*`` job an earlier run left behind.
-
-    A non-terminal job is stopped first (``remove`` refuses it with
-    "not terminal"), then removed once its state settles. Returns the list of
-    removed ``{id, name, state}`` records.
-    """
+def prune_validation_jobs(cluster, prefix):
+    """只清理本轮随机前缀的任务，不能凭 validation- 停掉其他轮次的 worker。"""
     removed = []
     for job in jobs(cluster):
         name = str(job.get("name") or "")
-        if not name.startswith(JOB_PREFIX):
+        if not name.startswith(prefix):
             continue
         job_id = job["id"]
         state = job.get("state")
         if state not in TERMINAL:
             stop_job(cluster, job_id, expect_ok=False)
             state = wait_terminal(cluster, job_id).get("state")
-            if case is not None:
-                case.step("stopped a stale running job", name=name, id=job_id, state=state)
         status, data = remove_job(cluster, job_id, expect_ok=False)
         if status != 200:
             raise vlib.ValidationError("remove stale job {} ({}): HTTP {} {}".format(job_id, name, status, vlib.cause_text(data)))
         removed.append({"id": job_id, "name": name, "state": state})
-        if case is not None:
-            case.step("removed a stale job", name=name, id=job_id, state=state)
     return removed
 
 
@@ -353,11 +340,11 @@ def wait_keys_present(client, prefix, count, start=0, timeout=60):
 
 
 def case_precheck(evidence, ctx):
-    with evidence.case("migration-precheck", "feature enabled, stale jobs pruned, KibiKV topology preview complete") as case:
+    with evidence.case("migration-precheck", "feature enabled and KibiKV topology preview complete") as case:
         cluster = ctx["cluster"]
         if not cluster["features"].get("data_migration"):
-            raise vlib.ValidationError("bin/kibikv-shake is missing; setup_cluster disabled data migration")
-        stale = prune_validation_jobs(case, cluster)
+            case.blocked("bin/kibikv-shake is missing; setup_cluster disabled data migration")
+            return
         listing = jobs(cluster)
         status, preview = vlib.topom_json(cluster, "GET", "/api/topom/data-migration/topology/codis/{xauth}")
         if status != 200 or not isinstance(preview, dict) or not preview.get("complete"):
@@ -366,7 +353,7 @@ def case_precheck(evidence, ctx):
         expected = sorted(group["gid"] for group in cluster["groups"])
         if group_ids != expected:
             raise vlib.ValidationError("preview groups {!r} != {!r}".format(group_ids, expected))
-        case.set(stale_jobs=stale, existing_jobs=len(listing), preview_groups=group_ids, unassigned_slots=preview.get("unassigned_slots"))
+        case.set(stale_jobs=[], existing_jobs=len(listing), preview_groups=group_ids, unassigned_slots=preview.get("unassigned_slots"))
 
 
 def case_rejects(evidence, ctx):
@@ -386,6 +373,35 @@ def case_rejects(evidence, ctx):
         case.set(rejects=rejects)
 
 
+def check_report(cluster, job_id, expected, mode, *, changed=False):
+    """终态后主动发起只读校验，同时核对完成报告是否拒绝有差异的数据。"""
+    path = "/api/topom/data-migration/check/{xauth}/" + job_id
+    status, result = vlib.topom_json(cluster, "PUT", path, body={"action": "start", "keys_per_second": 1000})
+    deadline = time.monotonic() + 60 + expected / 100
+    while status == 200 and isinstance(result, dict) and result.get("state") == "running":
+        if time.monotonic() >= deadline:
+            raise vlib.ValidationError("verification timed out")
+        time.sleep(0.2)
+        status, result = vlib.topom_json(cluster, "GET", path)
+    state = "different" if changed else "equal"
+    if (status != 200 or not isinstance(result, dict) or result.get("state") != state
+            or result.get("after_finish") is not True or result.get("phase") != "finish"
+            or result.get("equal") != expected - int(changed) or result.get("different") != int(changed)
+            or result.get("uncertain") != 0 or result.get("error")
+            or any(result[side]["keys"] != expected for side in ("source", "target"))):
+        raise vlib.ValidationError("unexpected verification result, HTTP {}: {}".format(status, str(result)[:800]))
+    status, report = vlib.topom_json(cluster, "GET", "/api/topom/data-migration/report/{xauth}/" + job_id)
+    checks = {"finished": True, "drained": True, "topology": True, "verification": not changed}
+    if mode == "sync":
+        checks["offsets"] = True
+    if (status != 200 or not isinstance(report, dict) or report.get("check_state") != state
+            or report.get("recovery") != "finished" or report.get("equal") != result["equal"]
+            or any(report.get("checks", {}).get(k) is not v for k, v in checks.items())):
+        raise vlib.ValidationError("unexpected migration report, HTTP {}: {}".format(status, str(report)[:800]))
+    return {"state": state, "equal": result["equal"], "different": result["different"],
+            "checks": report["checks"], "checkpoints": report.get("checkpoints")}
+
+
 def case_standalone_to_codis(evidence, ctx, mode, count):
     case_id = "migration-standalone-to-codis-{}".format(mode)
     with evidence.case(case_id, "standalone -> KibiKV (current topology), mode={}, {} keys".format(mode, count)) as case:
@@ -397,16 +413,20 @@ def case_standalone_to_codis(evidence, ctx, mode, count):
             write_keys(client, prefix, count)
         job_id = None
         try:
-            job_id = create(
-                cluster,
-                {
-                    "name": "validation-standalone-to-codis-{}".format(mode),
-                    "mode": mode,
-                    "source": {"kind": "standalone", "address": source.addr},
-                    "target": {"kind": "codis", "codis_scope": "current"},
-                    "filter": {"allow_key_prefix": [prefix]},
-                },
-            )
+            request = {
+                "name": ctx["prefix"] + "standalone-to-codis-" + mode,
+                "mode": mode,
+                "source": {"kind": "standalone", "address": source.addr},
+                "target": {"kind": "codis", "codis_scope": "current"},
+                "filter": {"allow_key_prefix": [prefix]},
+            }
+            before = {job["id"] for job in jobs(cluster)}
+            status, preview = vlib.topom_json(cluster, "POST", "/api/topom/data-migration/preflight/{xauth}",
+                                             body=request, timeout=60)
+            if status != 200 or preview.get("state") != "passed" or before != {job["id"] for job in jobs(cluster)}:
+                raise vlib.ValidationError("read-only preflight failed or created a job: {}".format(preview))
+            case.step("read-only preflight", state=preview["state"], warnings=preview.get("warnings"))
+            job_id = create(cluster, request)
             case.set(job_id=job_id)
             if mode == "sync":
                 job = wait_job(cluster, job_id, timeout=180, until=lambda j: j.get("state") == "running" and (j.get("stats") or {}).get("consistent") is True)
@@ -430,6 +450,14 @@ def case_standalone_to_codis(evidence, ctx, mode, count):
                 raise vlib.ValidationError("{} keys missing on the KibiKV side, e.g. {}".format(len(missing), missing[:5]))
             verify_keysets(cluster, source, prefix, total)
             case.set(job=_summary(job), keys=total)
+            if mode == "scan":
+                with ctx["proxy"]() as client:
+                    client.cmd("HSET", prefix + "0", "field", "different")
+                    try:
+                        case.set(mismatch=check_report(cluster, job_id, total, mode, changed=True))
+                    finally:
+                        client.cmd("HSET", prefix + "0", "field", "value-0")
+            case.set(verification=check_report(cluster, job_id, total, mode))
         finally:
             cleanup_job(case, cluster, job_id)
             with source.resp() as client:
@@ -449,7 +477,7 @@ def case_codis_to_standalone(evidence, ctx, count):
             job_id = create(
                 cluster,
                 {
-                    "name": "validation-codis-to-standalone-scan",
+                    "name": ctx["prefix"] + "codis-to-standalone-scan",
                     "mode": "scan",
                     "source": {"kind": "codis", "codis_scope": "current"},
                     "target": {"kind": "standalone", "address": target.addr},
@@ -492,7 +520,7 @@ def case_cluster_to_codis(evidence, ctx, count):
             job_id = create(
                 cluster,
                 {
-                    "name": "validation-cluster-to-codis-scan",
+                    "name": ctx["prefix"] + "cluster-to-codis-scan",
                     "mode": "scan",
                     "source": {"kind": "cluster", "address": source.addr},
                     "target": {"kind": "codis", "codis_scope": "current"},
@@ -525,7 +553,10 @@ def case_lifecycle(evidence, ctx):
         prefix = "mig:life:{}:".format(vlib.new_run_id())
         with source.resp() as client:
             write_keys(client, prefix, 10)
-        one = create(cluster, {"name": "validation-lifecycle-once", "mode": "scan", "source": {"kind": "standalone", "address": source.addr}, "target": {"kind": "codis"}, "filter": {"allow_key_prefix": [prefix]}})
+        request = {"name": ctx["prefix"] + "lifecycle-once", "mode": "scan",
+                   "source": {"kind": "standalone", "address": source.addr},
+                   "target": {"kind": "codis"}, "filter": {"allow_key_prefix": [prefix]}}
+        one = create(cluster, request)
         job = wait_job(cluster, one, timeout=120)
         if job.get("state") != "succeeded":
             raise vlib.ValidationError("one-shot job ended {!r}".format(_summary(job)))
@@ -539,16 +570,16 @@ def case_lifecycle(evidence, ctx):
         running = []
         try:
             for n in range(2):
-                job_id = create(cluster, {"name": "validation-lifecycle-sync-{}".format(n), "mode": "sync", "source": {"kind": "standalone", "address": source.addr}, "target": {"kind": "codis"}, "filter": {"allow_key_prefix": [prefix]}})
+                job_id = create(cluster, dict(request, name=ctx["prefix"] + "sync-{}".format(n), mode="sync"))
                 running.append(job_id)
                 wait_job(cluster, job_id, timeout=180, until=lambda j: j.get("state") == "running")
-            status, text = create(cluster, {"name": "validation-lifecycle-over-limit", "mode": "sync", "source": {"kind": "standalone", "address": source.addr}, "target": {"kind": "codis"}}, expect_ok=False)
+            status, text = create(cluster, dict(request, name=ctx["prefix"] + "over-limit", mode="sync"), expect_ok=False)
             if "too many running" not in text.lower():
                 raise vlib.ValidationError("third concurrent job rejected with {!r}, expected the concurrency limit".format(text))
             case.step("concurrency limit enforced", rejected=text)
             status, data = remove_job(cluster, running[0], expect_ok=False)
             text = vlib.cause_text(data)
-            if "not terminal" not in text.lower():
+            if status != 800 or "not terminal" not in text.lower():
                 raise vlib.ValidationError("remove on a running job returned HTTP {} {!r}".format(status, text))
             case.step("remove running refused", rejected=text)
         finally:
@@ -569,18 +600,28 @@ def case_lifecycle(evidence, ctx):
 # ---------------------------------------------------------------------------
 
 
+CASE_NAMES = ("precheck", "rejects", "standalone-to-codis-scan", "standalone-to-codis-rdb",
+              "standalone-to-codis-sync", "codis-to-standalone-scan", "cluster-to-codis-scan", "lifecycle")
+
+
 def build_parser():
     parser = argparse.ArgumentParser(description="Run data-migration functional checks and write Evidence JSON.")
     parser.add_argument("--repo", help="repository root (default: auto-detected)")
     parser.add_argument("--cluster", required=True, help="path to cluster.json")
     parser.add_argument("--output", help="evidence path (default: <repo>/.runtime/realmachine/run_migration-<run-id>.json)")
     parser.add_argument("--keys", type=int, default=300, help="keys per one-shot scenario (default 300)")
-    parser.add_argument("--skip", action="append", default=[], help="skip a case id (repeatable)")
+    parser.add_argument("--skip", action="append", default=[], type=lambda s: s.removeprefix("migration-"),
+                        choices=CASE_NAMES + ("cluster-source",), help="skip a case id (repeatable)")
     return parser
 
 
 def main(argv=None):
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.keys < 1:
+        parser.error("--keys must be positive")
+    if "cluster-source" in args.skip:
+        args.skip.append("cluster-to-codis-scan")
     repo = vlib.find_repo(args.repo)
     cluster_path = Path(args.cluster).expanduser().resolve()
     cluster = vlib.load_cluster(cluster_path)
@@ -589,7 +630,8 @@ def main(argv=None):
         if args.output
         else repo / ".runtime" / "realmachine" / "run_migration-{}.json".format(vlib.new_run_id())
     )
-    workdir = Path(cluster["workdir"]) / "migration" / vlib.new_run_id()
+    run_id = vlib.new_run_id() + "-" + secrets.token_hex(4)
+    workdir = Path(cluster["workdir"]) / "migration" / run_id
     evidence = vlib.Evidence(SCRIPT, FEATURE, SCOPE, cluster_path=str(cluster_path))
     evidence.attach_repo(repo)
 
@@ -597,6 +639,7 @@ def main(argv=None):
         return vlib.Resp("127.0.0.1", cluster["proxies"][0]["port"], timeout=10)
 
     ctx = {
+        "prefix": "validation-" + run_id + "-",
         "repo": repo,
         "cluster": cluster,
         "cluster_path": cluster_path,
@@ -613,7 +656,7 @@ def main(argv=None):
         ctx["standalone"] = ExtraServer(cluster, workdir, "standalone", vlib.free_port())
         servers.append(ctx["standalone"])
         ctx["standalone"].start()
-        if "cluster-source" in args.skip:
+        if "cluster-to-codis-scan" in args.skip:
             return
         source = ExtraServer(cluster, workdir, "cluster-source", vlib.free_port(), cluster_mode=True)
         servers.append(source)
@@ -626,7 +669,6 @@ def main(argv=None):
             evidence.note("cluster-mode source unavailable: {}".format(ctx["cluster_source_error"]))
 
     def run():
-        start_servers()
         count = args.keys
         plan = [
             ("precheck", lambda: case_precheck(evidence, ctx)),
@@ -639,11 +681,19 @@ def main(argv=None):
             ("lifecycle", lambda: case_lifecycle(evidence, ctx)),
         ]
         for case_id, fn in plan:
-            if case_id in args.skip or case_id.replace("migration-", "") in args.skip:
+            if case_id in args.skip:
                 with evidence.case("migration-" + case_id, case_id) as case:
                     case.skip("--skip")
                 continue
+            if not cluster["features"].get("data_migration") or not cluster.get("proxies"):
+                with evidence.case("migration-" + case_id, case_id) as case:
+                    case.blocked("requires an enabled migration worker and proxy")
+                continue
+            if case_id != "precheck" and ctx["standalone"] is None:
+                start_servers()
             fn()
+            if case_id == "precheck" and evidence.cases[-1].status != "passed":
+                break
         return evidence.exit_code()
 
     def guarded():
@@ -651,20 +701,22 @@ def main(argv=None):
             return run()
         finally:
             try:
-                leftover = prune_validation_jobs(None, cluster)
+                leftover = prune_validation_jobs(cluster, ctx["prefix"]) if servers else []
                 if leftover:
                     evidence.note("removed {} leftover validation job(s) after the run".format(len(leftover)))
             except Exception as err:  # noqa: BLE001 - the sweep must not mask the run result
-                evidence.note("leftover job cleanup failed: {}: {}".format(type(err).__name__, err))
+                evidence.error = "leftover job cleanup failed: {}: {}".format(type(err).__name__, err)
             stopped = []
             for server in reversed(servers):
                 try:
-                    stopped.append(server.stop())
+                    stopped.append(server.stop() or {"name": server.name, "status": "not_running"})
                 except Exception as err:  # noqa: BLE001
                     stopped.append({"name": server.name, "status": "cleanup_failed", "error": str(err)})
             evidence.note("disposable servers stopped: {}".format(json.dumps([s.get("status") for s in stopped])))
-            if workdir.is_dir():
-                shutil.rmtree(str(workdir), ignore_errors=True)
+            if any(s["status"] not in ("stopped", "not_running") for s in stopped):
+                evidence.error = "could not stop disposable servers: {}".format(stopped)
+            elif workdir.is_dir():
+                shutil.rmtree(workdir)
 
     return vlib.main_guard(evidence, guarded, output)
 

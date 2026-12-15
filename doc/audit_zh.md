@@ -39,3 +39,13 @@ audit_write_prefix = ""
 - `GET /api/topom/audit/{xauth}` 汇总本地和当前注册的 Proxy。可选 token 指定某台 Proxy 或 dashboard。单机路径为 `/api/proxy/audit/{xauth}`。绝对时间 from、to 为 Unix 毫秒，可选 kind 为 admin 或 request。user、ip、db、operation、key_id 和 outcome 精确过滤，operation 忽略大小写。limit 1–256，默认 100。按写入标识倒序，时钟偏差影响跨节点先后顺序。返回 next 时作为下一次 before 原样传递，保持相同条件。单次扫描有预算，允许空页带 next。
 - `format=jsonl` 导出当前页，翻页和完整性标志见 X-Codis-Audit-Next、X-Codis-Audit-Incomplete 响应头。控制台直接导出当前可见页。查询冲突、损坏、缺失节点等情况会提示 incomplete。未启用的节点标记 disabled。旧节点可能未响应，需核对来源清单。
 - 同路径 PUT `{"operation":"start","seconds":60,"match":{}}` 在已启用的 Proxy 临时追加全量业务审计，可给 token 灰度，10–3600 秒自动过期。match 使用[条件追踪](online_diagnostics_zh.md)的筛选语法，可限定账号、命令、IP、键或槽等。临时条件只在内存使用，下一次启动会覆盖同节点的临时条件。PUT `{"operation":"stop"}` 提前停止临时审计，常驻规则不变。先在单节点测试对吞吐和存储的影响。
+
+## 真机验证脚本
+
+在启用账号和分权的临时产品核对 FE 登录、未签名请求、管理员调限前后摘要及 Proxy 写审计。按 DB 和操作筛选 JSONL，检查指纹、来源完整性及明文脱敏。异步入队后轮询实际记录。
+
+```bash
+python3 scripts/validation/operations/run_operations.py --only ops-audit
+```
+
+按[独立运维验证](../scripts/validation/README.md#独立运维验证)准备本地 etcd 和构建产物，脚本自建并回收隔离环境。Linux 复验状态见[验证索引](validation/README.md)。

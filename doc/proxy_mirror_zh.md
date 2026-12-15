@@ -131,7 +131,7 @@ macOS/arm64 的实际链路测试使用两台本地 Proxy 进程和两个独立�
   python3 scripts/validation/mirror/run_mirror.py --cluster <cluster.json>
   ```
 - **覆盖 case（6 项，不含主路径延迟压测）**：
-  1. `mirror-precheck`：未开启时 `/proxy/stats` 不输出 `mirror` 块；`mirror_addr == proxy_addr` 自回环启动拒绝；启用后 `/proxy` 配置响应不泄露 `mirror_password`。
+  1. `mirror-precheck` 检查关闭时统计中无镜像信息、配置自回环时启动被明确拒绝，以及开启时密码已脱敏。判断拒绝原因时读取完整启动输出，超时和异常退出不能代替配置拒绝。
   2. `mirror-baseline-write`：`mode=write` + `trigger=success` + `mirror_password` + DB 0/DB 2 多类型写入（含 Valkey `PHSET`/`INCREX`）与 `GET` 混跑，校验 `DBSIZE` 增量与值一致、`dropped == 0 && lost == 0`、`GET` 不镜像、`PUT /api/proxy/stats/reset/{xauth}` 清零累计计数。
   3. `mirror-filter-and-trigger`：本地错参/denylist 绝不镜像；`WRONGTYPE` 在 `trigger=success` 不镜像、在 `trigger=dispatch` 镜像且 `redis_errors > 0`；`mode=all` 下未缓存 `GET` 镜像、命中 `hot_key_cache` 的 `GET` 不镜像。
   4. `mirror-fault-kill-recover`：`SIGKILL` 镜像 Valkey 时客户端 0 失败、`connect_errors >= 3` 后排空陈旧队列、重启空镜像后 `reconnects >= 1` 且旧写入不重放、新写入恢复镜像。

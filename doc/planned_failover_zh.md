@@ -29,3 +29,13 @@
 物理角色确认后先保存 finished，所有 Proxy 确认后清除切换状态。若部分 Proxy 已接收路由而另一些失败，保持停写并重试核对。新主发布后关闭副本读标记。直接切换产生的级联副本仅在确认经旧主接收同一复制历史时安排带上游和进程校验的 Sync Action。复制关系、落盘配置及副本读重新启用由运维复核。切换中的进程重启、复制历史分叉或额外选举可能需要停写后人工恢复。处理完所有 pending 记录再降级 Dashboard。
 
 本机回归覆盖直接切换、真实 Proxy 锁槽、三 Sentinel 选举、票据时效与核对边界。Linux 多机验证状态以[验证索引](validation/README.md)为准。
+
+## 真机验证脚本
+
+两组各一主一副本，一组直接计划切换，另一组由三个同机 Sentinel 协调。仅提交一次 start，等待显式复核或后台复核收敛，确认选举结果、复制上游和双代理读写。未模拟主机级故障。
+
+```bash
+python3 scripts/validation/operations/run_operations.py --only ops-failover
+```
+
+按[独立运维验证](../scripts/validation/README.md#独立运维验证)准备本地 etcd 和构建产物，脚本自建并回收隔离环境。Linux 复验状态见[验证索引](validation/README.md)。

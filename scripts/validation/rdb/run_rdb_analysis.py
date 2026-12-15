@@ -28,7 +28,7 @@ import vlib
 SCRIPT = "scripts/validation/rdb/run_rdb_analysis.py"
 FEATURE = "rdb-analysis"
 SCOPE = (
-    "RDB HTTP export plus dashboard remote fetch / upload / workspace analysis on a "
+    "RDB HTTP export, remote fetch, upload, workspace, group aggregation and snapshot comparison on a "
     "local validation cluster; browser FE interaction, RDB parser version matrix and "
     "performance are out of scope"
 )
@@ -402,6 +402,7 @@ class Context(object):
         self.dbfilename = None
         self.master, self.replica = self._pick_targets()
         self.jobs = JobRegistry()
+        self.seeded_keys = []
         self.artifact = None
         self.remote_job = None
         self.workspace_file = None
@@ -617,6 +618,7 @@ def case_remote_fetch(evidence, ctx):
             return
         prefix = "rdb:{}".format(ctx.run_id)
         dataset = write_dataset(ctx.master, prefix)
+        ctx.seeded_keys.append((ctx.master, list(dataset["keys"].values())))
         case.set(
             prefix=prefix,
             keys=dataset["keys"],
@@ -839,6 +841,86 @@ def case_workspace(evidence, ctx):
         )
 
 
+def snapshot_groups(ctx, case, groups, options):
+    choices = []
+    for group in groups:
+        master = group["servers"][0]
+        require(save_rdb(master)["save"] == "OK", "SAVE failed on {}".format(master["addr"]))
+        status, created = ctx.api.remote_fetch(master["addr"], options)
+        require(status == 200 and created.get("id"), "remote fetch failed: {}".format(cause_of(created)))
+        job_id = ctx.jobs.track(created["id"], case.id, "remote-http")
+        job = wait_job(ctx.api, job_id, ctx.timeout)
+        require(job.get("status") == "done" and job.get("source_group") == group["gid"]
+                and job.get("index_status") == "ready" and job.get("objects_read") == 1,
+                "snapshot {} missing filtered data, source group or comparison index".format(job_id))
+        choices.append({"group": group["gid"], "job": job_id})
+    return choices
+
+
+def verify_history(report, expected):
+    require([p["keys"] for p in report["points"]] == [2, 2] and report.get("key_change") == 0,
+            "unexpected snapshot totals")
+    diff = report.get("diff") or {}
+    require(diff.get("ambiguous") == 0 and diff.get("shared") == 1, "incomplete key comparison")
+    for kind, (name, gid) in expected.items():
+        ranking = diff[kind]
+        require(ranking["count"] == 1 and len(ranking["top"]) == 1, "wrong {} count".format(kind))
+        item = ranking["top"][0]
+        side = "before" if kind == "removed" else "after"
+        require(item["key"] == name and item["db"] == 0 and item[side]["group"] == gid,
+                "wrong {} key or group".format(kind))
+        require(item["delta"] < 0 if kind == "removed" else item["delta"] > 0,
+                "wrong {} size delta".format(kind))
+    for kind in ("shrink", "moved", "retyped"):
+        require(diff[kind]["count"] == 0, "unexpected {} key".format(kind))
+
+
+def case_group_history(evidence, ctx):
+    with evidence.case("rdb-group-history", "aggregate two primaries and compare two filtered snapshots") as case:
+        if ctx.guard(case):
+            return
+        groups = ctx.cluster["groups"][:2]
+        if len(groups) < 2:
+            case.blocked("multi-group analysis requires two groups")
+            return
+        first, second = [g["servers"][0] for g in groups]
+        prefix = "rdb-check-" + secrets.token_hex(8) + ":"
+        grow, old, new = (prefix + suffix for suffix in ("grow", "old", "new"))
+        # 在两个主库直接生成独立源文件，过滤掉前面场景的业务键。
+        ctx.seeded_keys.extend([(first, [grow]), (second, [old, new])])
+        options = dict(DEFAULT_OPTIONS, regex="^" + prefix, compare=True)
+        resp_cmd(first, "SET", grow, "v")
+        resp_cmd(second, "SET", old, "gone")
+        before = snapshot_groups(ctx, case, groups, options)
+        resp_cmd(first, "SET", grow, "v" * 4096)
+        resp_cmd(second, "DEL", old)
+        resp_cmd(second, "SET", new, "added")
+        after = snapshot_groups(ctx, case, groups, options)
+        case.set(series=[before, after])
+
+        def post(action, body, expected_status=200):
+            path = "/api/topom/rdb-analysis/" + action + "/{xauth}"
+            status, data = vlib.topom_json(ctx.cluster, "POST", path, body=body)
+            require(status == expected_status and isinstance(data, dict),
+                    "{} returned HTTP {}: {}".format(action, status, cause_of(data)))
+            return data
+
+        joined = post("aggregate", {"jobs": after})
+        missing = sorted(g["gid"] for g in ctx.cluster["groups"][2:])
+        require(joined.get("keys") == 2 and joined.get("all_primaries") is (not missing)
+                and sorted(joined.get("missing") or []) == missing, "wrong RDB aggregate coverage")
+        require({g["group"]: g["job"] for g in joined["groups"] if g["origin"] == "primary"}
+                == {item["group"]: item["job"] for item in after}, "wrong primary provenance")
+        comparison = post("compare", {"series": [before, after]})
+        expected = {"growth": (grow, groups[0]["gid"]), "removed": (old, groups[1]["gid"]),
+                    "added": (new, groups[1]["gid"])}
+        verify_history(comparison, expected)
+        invalid = post("compare", {"series": [before, after[:1]]}, 800)
+        require("group coverage differs" in cause_of(invalid), "mismatched groups were not rejected")
+        case.set(all_primaries=joined["all_primaries"], keys=joined["keys"], missing=missing,
+                 changes={k: comparison["diff"][k]["count"] for k in expected}, mismatch=cause_of(invalid))
+
+
 def case_rejects(evidence, ctx):
     with evidence.case(
         "rdb-rejects",
@@ -981,6 +1063,10 @@ def case_cleanup(evidence, ctx):
             results.append(result)
             case.step("cleanup job {}".format(item["id"]), **result)
         case.set(removed=results)
+        for server, keys in ctx.seeded_keys:
+            resp_cmd(server, "DEL", *keys)
+            require(resp_cmd(server, "EXISTS", *keys) == 0, "RDB probe keys were not removed")
+        case.set(cleaned_keys=sum(len(keys) for _, keys in ctx.seeded_keys))
 
         failures = [
             result
@@ -1024,7 +1110,7 @@ def case_cleanup(evidence, ctx):
             workspace_temp_files_after=temps_after,
         )
         require(
-            len(temps_after) <= len(ctx.temps_before),
+            all(f.get("removed") for f in workspace_files) and not (set(temps_after) - set(ctx.temps_before)),
             "dashboard temp files leaked: before={} after={}".format(
                 ctx.temps_before, temps_after
             ),
@@ -1105,6 +1191,7 @@ def main(argv=None):
             case_remote_fetch(evidence, ctx)
             case_upload(evidence, ctx)
             case_workspace(evidence, ctx)
+            case_group_history(evidence, ctx)
             case_rejects(evidence, ctx)
         finally:
             case_cleanup(evidence, ctx)

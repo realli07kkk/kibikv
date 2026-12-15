@@ -104,3 +104,13 @@ backup_allow_legacy_download = false
 - [任务管理](../pkg/backup/restore.go) 和归档互斥，复用维护超时作为整次预检或恢复的上限。窗口限制恢复启动和每组写入。执行期间串行化拓扑变更，不接入代理、复制或 Sentinel。仍要求网络隔离和禁止外部写入。检查源目标的组号、1024 槽、VALKEY081、SHA-256、非零 CRC64、ctime、槽归属、DB、关键配置和所有主节点的空库。拒绝未确认迁移、集群元数据、模块值和无法静态解析的内容。
 - [恢复器](../pkg/topom/engine_restore.go) 使用本地 RDB 解析器返回的原始值位置构造 DUMP，保留二进制键、绝对 TTL、Hash 字段过期、PathHash 和 Stream 消费组。单键或 DUMP 上限 64 MiB，数据库数 1–1024。原生函数库每组最多 256 个、总计 8 MiB，跨组源码摘要一致且目标无库才以 FUNCTION LOAD 加载。库会执行初始化代码，须自行审查来源。
 - 逐组发 RESTORE ABSTTL，跳过已过期键，不覆盖冲突键。每组 BGSAVE 后，再对各组进行 DUMP、PEXPIRETIME、DBSIZE、SLOTSCHECK 和库摘要核对。读取期间过期、内存不足或并发变更均可能令校验无法通过。只有 `state=done` 且 `operation=restore` 代表应用成功。最新状态单独保存在目标产品 `restore.state`，中断后需要复核，不能续写或自动清理目标。审计和事件只记任务与状态，不记录键、源码、载荷。
+
+## 真机验证脚本
+
+检查维护窗口、AOF 重写、跨组停写和恢复准入。恢复到独立的本机空产品，回读两个 DB 的键值及绝对过期时间。通过回环 S3 小对象接收器核对清单、损坏检测和再次校验。仅调整两套临时归档副本的创建时间，核对过期删除和最新完整集保护。未使用真实云桶或跨机恢复环境。
+
+```bash
+python3 scripts/validation/operations/run_operations.py --only ops-persistence --only ops-coordinated --only ops-restore --only ops-archive
+```
+
+按[独立运维验证](../scripts/validation/README.md#独立运维验证)准备本地 etcd 和构建产物，脚本自建并回收隔离环境。Linux 复验状态见[验证索引](validation/README.md)。

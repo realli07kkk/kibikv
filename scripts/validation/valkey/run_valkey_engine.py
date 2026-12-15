@@ -1470,6 +1470,9 @@ def case_a7_proxy_valkey_commands(evidence, ctx):
             case.skip("--standalone-only (no cluster provided)")
             return
 
+        if not cluster.get("proxies") or len(cluster.get("groups", [])) < 2:
+            case.blocked("A7 needs a proxy and two groups for the migration check")
+            return
         pcli = addr_client(cluster["proxies"][0]["addr"])
         tag = "v9a7-{}".format(vlib.new_run_id())
         str_key = "{{{}}}:str".format(tag)
@@ -1570,20 +1573,21 @@ def case_a7_proxy_valkey_commands(evidence, ctx):
                     ctx["repo"], admin_port, timeout=60, expect=lambda slots: _slot_owner(slots, slot_id) == target_gid
                 )
                 migrated_to = target_gid
-                check_modern_reads()
-                require(
-                    normalize_list(pcli.execute_command("PHGET", ph_key, "/svc/a", "f1", "f2")) == ["v1", "v2"],
-                    "PHGET after slot migration failed",
-                )
-                # Migrate back to keep topology tidy
-                vlib.admin_cmd(
-                    ctx["repo"], admin_port, "--slot-action", "--create", "--sid={}".format(slot_id), "--gid={}".format(owner_gid)
-                )
-                vlib.wait_slot_actions_drained(
-                    ctx["repo"], admin_port, timeout=60, expect=lambda slots: _slot_owner(slots, slot_id) == owner_gid
-                )
-                vlib.admin_cmd(ctx["repo"], admin_port, "--resync-group", "--all")
-                vlib.wait_groups_synced(cluster, timeout=60)
+                try:
+                    check_modern_reads()
+                    require(
+                        normalize_list(pcli.execute_command("PHGET", ph_key, "/svc/a", "f1", "f2")) == ["v1", "v2"],
+                        "PHGET after slot migration failed",
+                    )
+                finally:
+                    # 即使迁移后的读值断言失败，也要恢复本轮改动的槽。
+                    vlib.admin_cmd(ctx["repo"], admin_port, "--slot-action", "--create",
+                                   "--sid={}".format(slot_id), "--gid={}".format(owner_gid))
+                    vlib.wait_slot_actions_drained(
+                        ctx["repo"], admin_port, timeout=60, expect=lambda slots: _slot_owner(slots, slot_id) == owner_gid
+                    )
+                    vlib.admin_cmd(ctx["repo"], admin_port, "--resync-group", "--all")
+                    vlib.wait_groups_synced(cluster, timeout=60)
 
             check_modern_reads()
             require(pcli.execute_command("HGETEX", hash_key, "PERSIST", "FIELDS", 1, "f") == ["value"],
@@ -1747,7 +1751,7 @@ def build_parser():
 def main(argv=None):
     args = build_parser().parse_args(argv)
     repo = vlib.find_repo(args.repo)
-    cluster_path = Path(args.cluster).expanduser().resolve() if args.cluster else None
+    cluster_path = Path(args.cluster).expanduser().resolve() if args.cluster and not args.standalone_only else None
     cluster = vlib.load_cluster(cluster_path) if cluster_path else None
     if not cluster and not args.standalone_only:
         raise SystemExit("pass --cluster <cluster.json> or --standalone-only")
@@ -1799,7 +1803,7 @@ def main(argv=None):
             return evidence.exit_code()
         finally:
             if not args.keep_temp:
-                shutil.rmtree(workdir, ignore_errors=True)
+                shutil.rmtree(workdir)
 
     return vlib.main_guard(evidence, run, output)
 

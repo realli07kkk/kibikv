@@ -83,7 +83,8 @@ rdb_analysis_remote_fetch_max_concurrent = 1
 
 ## 真机验证脚本
 
-- API 级：[`../scripts/validation/rdb/run_rdb_analysis.py`](../scripts/validation/rdb/run_rdb_analysis.py)，7 个 case：导出端 200 / 403、remote-fetch、upload、workspace、4 类拒绝、清理。
+- [API 级脚本](../scripts/validation/rdb/run_rdb_analysis.py)共 8 项，覆盖导出端 200 和 403、远端拉取、上传、工作区、双组历史对比、拒绝和清理。
+- `rdb-group-history` 需要两个组及可用的比较索引。对前两个主库分别生成两期文件，校验来源、组覆盖、两期对象数相同但新增、消失和增长各 1 个键的结果。另用缺一组的第二期请求验证拒绝。脚本仅在一次性集群直接写入探针并执行 SAVE，最后清除本轮探针、任务和临时副本。
 - 浏览器：[`../scripts/validation/browser/tests/rdb-analysis.spec.js`](../scripts/validation/browser/tests/rdb-analysis.spec.js)，覆盖 upload 与 remote fetch 两条 FE 入口。
 - 证据：`run_rdb_analysis-<run-id>.json`（默认 `.runtime/realmachine/`），退出码 0 = passed、1 = failed、2 = 仅 blocked / skipped。
 - 实测差异：非法 regex 不是 create 阶段 800，而是 job `status=error`、`error="illegal regex expression: ..."`；导出端在首次 `SAVE` 之前返回 404。

@@ -15,7 +15,6 @@ when an earlier case raises.
 
 import argparse
 import json
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -558,6 +557,9 @@ def case_qps_proxy_restart_replay(evidence, ctx):
             )
         if product.get("revision") != revision or product.get("limit") != 7:
             raise vlib.ValidationError("product view moved during the proxy restart")
+        if len(cluster["proxies"]) < 2:
+            case.blocked("needs a second proxy to verify peer state after restart")
+            return
         peer = qps_counters(cluster["proxies"][1]["admin_addr"])
         case.set(peer=peer)
         case.step("peer proxy stats", **peer)
@@ -640,6 +642,59 @@ def case_qps_burst_limit_1(evidence, ctx):
             raise vlib.ValidationError("burst took {}s".format(result["duration_sec"]))
         if after["accepted"] - before["accepted"] != 1 or after["rejected"] - before["rejected"] != 9:
             raise vlib.ValidationError("proxy counters do not match the replies")
+
+
+def incr_calls(server):
+    with vlib.Resp(server["host"], server["port"]) as backend:
+        info = backend.cmd("INFO", "commandstats")
+    if "# Commandstats" not in info:
+        raise vlib.ValidationError("missing commandstats on {}".format(server["addr"]))
+    for line in info.splitlines():
+        if line.startswith("cmdstat_incr:"):
+            fields = dict(item.split("=", 1) for item in line.partition(":")[2].split(","))
+            return int(fields["calls"])
+    return 0  # 从未执行过 INCR 时 Valkey 省略整行。
+
+
+def case_qps_backend_writes(evidence, ctx):
+    with evidence.case("qps-backend-writes", "rejected INCRs never reach a backend") as case:
+        cluster = ctx["cluster"]
+        masters = [group["servers"][0] for group in cluster["groups"]]
+        if not masters or not cluster["proxies"]:
+            case.blocked("requires a proxy and at least one master")
+            return
+        # 复用 limit=1，用独立写命令对拍所有主库的增量，避开后台 PING 探活。
+        time.sleep(1.1)
+        for proxy in cluster["proxies"]:
+            key = "qps:{}:{}".format(vlib.new_run_id(), proxy["port"])
+            before = {s["addr"]: incr_calls(s) for s in masters}
+            counters = qps_counters(proxy["admin_addr"])
+            rejected = 0
+            accepted = []
+            try:
+                with vlib.Resp(proxy["host"], proxy["port"]) as client:
+                    for _ in range(10):
+                        try:
+                            accepted.append(client.cmd("INCR", key))
+                        except vlib.RedisError as err:
+                            if QPS_EXCEEDED not in str(err):
+                                raise
+                            rejected += 1
+                after = qps_counters(proxy["admin_addr"])
+                delta = {s["addr"]: incr_calls(s) - before[s["addr"]] for s in masters}
+                case.step("INCR replies and commandstats", proxy=proxy["addr"], accepted=accepted,
+                          rejected=rejected, calls_delta=delta)
+                if (accepted != [1] or rejected != 9 or after["accepted"] - counters["accepted"] != 1
+                        or after["rejected"] - counters["rejected"] != 9):
+                    raise vlib.ValidationError("expected one accepted and nine rejected INCRs")
+                if sorted(delta.values()) != [0] * (len(masters) - 1) + [1]:
+                    raise vlib.ValidationError("unexpected INCR calls on backends: {}".format(delta))
+                for server in masters:
+                    vlib.verify_values(server, {key: "1" if delta[server["addr"]] else None})
+            finally:
+                for server in masters:
+                    with vlib.Resp(server["host"], server["port"]) as backend:
+                        backend.cmd("DEL", key)
 
 
 def case_qps_cleanup(evidence, ctx):
@@ -731,7 +786,6 @@ def main(argv=None):
     evidence.note("cluster: {}".format(cluster_path))
     evidence.note("workdir: {}".format(cluster.get("workdir")))
     evidence.note("product: {}".format(cluster.get("product")))
-    evidence.note("xauth: {}".format(cluster.get("xauth")))
     evidence.note("bin_dir: {}".format(bin_dir))
     evidence.note("proxies: {}".format([proxy["addr"] for proxy in cluster.get("proxies") or []]))
     evidence.note(
@@ -749,6 +803,10 @@ def main(argv=None):
     }
 
     def run_all():
+        if not cluster.get("proxies") or not cluster.get("groups"):
+            with evidence.case("qps-initial", "check QPS prerequisites") as case:
+                case.blocked("QPS checks require at least one proxy and one group")
+            return evidence.exit_code()
         try:
             case_qps_initial(evidence, ctx)
             case_qps_set_limit_5(evidence, ctx)
@@ -760,6 +818,7 @@ def main(argv=None):
             case_qps_proxy_restart_replay(evidence, ctx)
             case_qps_auth_quit_exempt(evidence, ctx)
             case_qps_burst_limit_1(evidence, ctx)
+            case_qps_backend_writes(evidence, ctx)
         finally:
             ensure_cleanup(evidence, ctx)
         return evidence.exit_code()

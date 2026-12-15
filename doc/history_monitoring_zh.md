@@ -61,3 +61,13 @@ history_max_bytes = "256mb"
 进程身份不明、进程重启、计数回退和采集中断后的首轮不计算增量。两帧相隔超过两个采样周期视为采集中断。跨节点汇总可能只覆盖可用节点，结合 proxies_online、primaries_online 和 groups_with_capacity 解读。
 
 实现见 [存储](../pkg/monitor/store.go)、[查询](../pkg/monitor/query.go)、[采集](../pkg/topom/topom_history.go)、[代理快照](../pkg/proxy/monitor.go) 和 [控制台](../cmd/fe/assets/history.js)。
+
+## 真机验证脚本
+
+等待两个完整的双 Proxy 采样，按原时间核对前期对比、快照、CSV 和 Prometheus 指标。本机 HTTP 接收器只记录两台在线 Proxy 主动发送的节点标识，不访问外部时序数据库。
+
+```bash
+python3 scripts/validation/operations/run_operations.py --only ops-history
+```
+
+按[独立运维验证](../scripts/validation/README.md#独立运维验证)准备本地 etcd 和构建产物，脚本自建并回收隔离环境。Linux 复验状态见[验证索引](validation/README.md)。

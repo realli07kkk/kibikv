@@ -66,3 +66,13 @@ password = "REPLACE"
 - `save` 按规则 ID 新建或替换。级别 info、warning、critical。指标名按历史监控，比较 gt、ge、lt、le、eq，持续 0–86400 秒，重复 0 或 60–86400 秒。可填 resource 精确匹配如 group/1。用 event 替代 scope、metric、op、阈值及计时字段可订阅运维事件。disabled 暂停，inhibit_by 指向同一资源或集群总计上的另一条指标规则，拒绝循环依赖。每条规则最多 8 个渠道。
 - `delete` 携带 id，先解除其他规则对它的依赖。`silence` 携带 id 和 until，最多 30 天，填 0 解除。
 - `ack` 认领已触发实例，`close` 关闭已触发且缺测的实例，两者携带 incident_id。标识来自当前 active 中的 id。
+
+## 真机验证脚本
+
+通过真实会话数触发父子规则，验证静默与抑制，解除静默后认领并关闭会话，核对回环 Webhook 的触发、恢复通知及历史投递结果。未接入外部渠道。
+
+```bash
+python3 scripts/validation/operations/run_operations.py --only ops-alerts
+```
+
+按[独立运维验证](../scripts/validation/README.md#独立运维验证)准备本地 etcd 和构建产物，脚本自建并回收隔离环境。Linux 复验状态见[验证索引](validation/README.md)。

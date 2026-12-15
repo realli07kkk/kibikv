@@ -109,7 +109,7 @@
 
 A0–A8 功能与集成面已在 ENV-03 登记完成（见 [Linux 真机记录](valkey9_codis_server_zh.md)）。Redis 8 内嵌引擎及其验证入口已于 2026-12-12 移除。A6 30 分钟长稳与性能基线仍待验证。
 
-## 全局未覆盖项（2026-12-13）
+## 全局未覆盖项（2026-12-15）
 
 ENV-03 记录覆盖当时的 Valkey 9.2.1 及配套组件。ENV-04 候选环境只完成了[部分性能验证](performance_10x_zh.md)。下列当前版本的改动尚未登记 Linux 真机复验。本地单测和集成测试仅作预检。
 
@@ -117,25 +117,25 @@ ENV-03 记录覆盖当时的 Valkey 9.2.1 及配套组件。ENV-04 候选环境�
 | --- | --- | --- | --- |
 | 构建和部署 | 更名、Valkey 9.2.2、自有 `internal/jemalloc` 绑定、Linux 原生配置探测、无 CGO 产物、许可检查和 ECharts | 旧版构建、FE 和依赖审计结论不覆盖新产物 | [构建指南](../build_and_release_zh.md) |
 | Proxy 数据面 | Legacy 与 Reactor、原始帧、流水线、迁槽、断连失效、临时和自动热键缓存、读路由与副本降权、镜像背压 | 需联合验证会话顺序、跨节点失效、灰度和回滚 | [能力边界](../capability_boundaries_zh.md) |
-| 协议 | RESP3、事务、发布订阅、阻塞与独享连接、全局查询、客户端发现、脚本与函数、同标签写入与跨槽运算 | 默认拒绝和显式开启均需覆盖 | [有状态命令](../proxy_stateful_zh.md)、[协议扩展](../proxy_protocol_extensions_zh.md) |
-| 安全 | 入口 TLS、Proxy 管理端双向 TLS、控制台分权与签名、审计、AUTH 饱和和解锁、IP 访问与连接保护、命令管控和多维限流 | 需验证权限边界、拒绝记录与策略更新 | [控制台角色](../console_roles_zh.md)、[流量治理](../proxy_qps_rate_limit_zh.md) |
-| 观测 | 历史监控、采样与追踪、慢请求、热键与槽流量、会话诊断、告警及通知 | 需核对采样缺口、容量限制及重启恢复 | [在线诊断](../online_diagnostics_zh.md)、[告警](../alerts_zh.md) |
-| 运维 | 参数组、任务与滚动升级、容量分析、智能均衡和迁移调速、HA 与拓扑恢复 | 需覆盖中断、降级与恢复入口 | [任务中心](../tasks_zh.md)、[智能均衡](../smart_balance_zh.md) |
-| 数据 | RDB 多组与历史对比、定时备份、S3 上传与复核、迁移预检与校验、断流重连 | 需核对取消、数据完整性与实际存储兼容性 | [备份](../backup_zh.md)、[迁移](../data_migration_zh.md) |
-| 性能 | Valkey 9.2.1 吞吐与 P50/P99 基线、阈值判定 | ENV-01/ENV-03 均按要求跳过；现有 Linux 数字只到 Redis 8.6.3。采集脚本已就绪（`scripts/validation/perf/run_benchmark.py --extended`），但尚未在 Linux 真机执行 | 本文件「性能基线」行、[functional_regression_zh.md](functional_regression_zh.md) §6.5/§6.6 |
+| 协议 | RESP3、事务、发布订阅、阻塞与独享连接、全局查询、客户端发现、脚本与函数、同标签写入与跨槽运算 | 脚本已增加客户端发现、同标签写、全局查询、有状态会话、角色频道授权和函数发布回滚。Linux 双引擎、脚本和函数仍需专项复验 | [有状态命令](../proxy_stateful_zh.md)、[协议扩展](../proxy_protocol_extensions_zh.md) |
+| 安全 | 入口 TLS、Proxy 管理端双向 TLS、控制台分权与签名、审计、AUTH 饱和和解锁、IP 访问与连接保护、命令管控和多维限流 | 已补多入口双向 TLS、控制台签名与审计、IP 和限流策略。待 Linux 复验，尚缺精确解锁和危险命令规则发布 | [控制台角色](../console_roles_zh.md)、[流量治理](../proxy_qps_rate_limit_zh.md) |
+| 观测 | 历史监控、采样与追踪、慢请求、热键与槽流量、会话诊断、告警及通知 | 已补历史对比、慢日志、会话终止及回环通知。待 Linux 复验，尚缺采样缺口、容量限制及重启恢复 | [在线诊断](../online_diagnostics_zh.md)、[告警](../alerts_zh.md) |
+| 运维 | 参数组、任务与滚动升级、容量分析、智能均衡和迁移调速、HA 与拓扑恢复 | 已补参数回滚、任务异常、同源码滚动升级、加权均衡和调速。待 Linux 复验，尚缺外部摘流与跨版本回退 | [任务中心](../tasks_zh.md)、[智能均衡](../smart_balance_zh.md) |
+| 数据 | RDB 多组与历史对比、定时备份、S3 上传与复核、迁移预检与校验、断流重连 | 已补两期 RDB、协调快照、隔离恢复、回环 S3 校验和断流部分续传。待 Linux 复验，尚缺定时触发、云厂商与分片上传 | [备份](../backup_zh.md)、[迁移](../data_migration_zh.md) |
+| 性能 | Valkey 9.2.2 吞吐与 P50/P99 基线、阈值判定 | 已为采集脚本指定随机键空间，扩展场景仍需按 Linux 基线条件复测 | 本文件「性能基线」行、[functional_regression_zh.md](functional_regression_zh.md) §6.5/§6.6 |
 | 性能 | Mirror 主路径 P50/P99 延迟对比 | 一期功能已验证，延迟影响未测 | [proxy_mirror_zh.md](proxy_mirror_zh.md) §3 |
 | 稳定性 | A6 30 分钟长稳压测（`active_io_threads_num > 1`） | 只验证了 `io-threads 4` 下的功能并发共存 | [valkey9_codis_server_zh.md](valkey9_codis_server_zh.md) §5 |
 | 平台 | `linux/arm64` 发布构建 / 交叉工具链 | 只在 `linux/amd64` 验证 | 本文件「多平台发布构建」行 |
 | 部署 | `ansible/` 角色与 `deploy/` 模板的 Linux 实装、pidfile 命名 | ENV-03 用 `setup_cluster.py` 拉集群，未走部署包装 | [scripts/validation/README.md](../../scripts/validation/README.md)「限制」 |
-| 网络 | 多机跨网段布局与跨机迁移 | 三次 ENV 都是单机集群 | [functional_regression_zh.md](functional_regression_zh.md) §6.7 |
+| 网络 | 多机跨网段布局与跨机迁移 | 本套件只在单机创建业务组件，历史多机记录不能证明当前跨机迁移 | [functional_regression_zh.md](functional_regression_zh.md) §6.7 |
 | 安全 | TLS：`BUILD_TLS`、proxy TLS、etcd HTTPS/mTLS 的 Linux 行为 | ENV-02 用 HTTP + RBAC；mTLS 只在本地单成员验证 | [etcd_3_7_release_notes_zh.md](../etcd_3_7_release_notes_zh.md) §6 |
 | 集成 | RedisShake sentinel/cluster 读取器、`PreferReplica`、diskless EOF 帧 | A8 允许的「部分通过」项 | [capability_boundaries_zh.md](../capability_boundaries_zh.md)「已知缺口」 |
 | 集成 | 14 条 Valkey 命令在 `ForwardSync` / `ForwardSemiAsync` 路径的扩展 A7 | [TestKeyRoutesMigration](../../pkg/proxy/key_routes_test.go) 已覆盖两种迁移路径，仍需 Linux 复验 | [valkey9_implementation_record_zh.md](../valkey9_implementation_record_zh.md) 验收表 A7 |
-| 功能 | PITR `pitr-cancel-in-truncate`（S17）与 `stepResync` 复制结果核对 | 固定 skip / 未核对 | [pitr_flashback_zh.md](../pitr_flashback_zh.md) |
-| 功能 | QPS 被拒请求的后端 `commandstats` delta | 未纳入 `qps/run_qps_limit.py` | [proxy_qps_rate_limit_zh.md](../proxy_qps_rate_limit_zh.md) |
+| 功能 | PITR `pitr-cancel-in-truncate`（S17）与 `stepResync` 复制结果核对 | S17 固定跳过。已新增主从探针、上游和锁定范围核对，待 Linux 复验 | [pitr_flashback_zh.md](../pitr_flashback_zh.md) |
+| 功能 | QPS 被拒请求的后端 `commandstats` delta | 已由 `qps-backend-writes` 对照主库 INCR 增量，待 Linux 复验 | [proxy_qps_rate_limit_zh.md](../proxy_qps_rate_limit_zh.md) |
 | 功能 | Mirror Proxy→Proxy 目标、跨机抖动、二期动态开关 | 一期只验证同机 standalone 目标 | [proxy_mirror_zh.md](proxy_mirror_zh.md) §3 |
 | 功能 | HA 多副本选择策略、dashboard 的 server/proxy 修复路径 | 不在 `ha/run_ha.py` 范围 | [architecture_zh.md](../architecture_zh.md)「真机验证脚本」 |
-| 功能 | Valkey sentinel 模式（`config/sentinel.conf`） | 无真机记录；HA 走 codis-ha | — |
+| 功能 | Valkey sentinel 模式（`config/sentinel.conf`） | `ops-failover` 已用三个同机 Sentinel 验证协调选举，`tls-backend` 验证加密发现。使用临时配置，待 Linux 复验 | [计划切换](../planned_failover_zh.md) |
 | 功能 | 同标签 MSETEX、排序及地理目标、批量恢复 | 本地双分片用例已覆盖，待 Linux 复验 | [目标键回归](../../pkg/topom/proxy_destination_test.go) |
 | 测试债务 | `TestACLDBUnboundUserSelectTakesEffect` Linux flaky（7/10） | ENV-03 唯一 failed，已确认非本次回归 | [functional_regression_zh.md](functional_regression_zh.md) §6.7 |
 
@@ -143,7 +143,9 @@ ENV-03 记录覆盖当时的 Valkey 9.2.1 及配套组件。ENV-04 候选环境�
 
 ## 脚本索引
 
-各能力的真机验证脚本已入库到 `scripts/validation/`。**整体功能回归**（一次迭代后把集群拉起来、把各功能跑一遍）的方法、模块 ↔ 脚本总表与长期验证记录见[真机整体功能回归手册](functional_regression_zh.md)；本轮验证清单与执行顺序见[真机脚本验证清单](realmachine_checklist_zh.md)；脚本总索引（目录说明、快速开始、能力↔文档↔脚本总表、证据约定、实测与文档差异、限制）见 [scripts/validation/README.md](../../scripts/validation/README.md)。
+[运维任务覆盖复核](script_coverage_zh.md)将 57 项任务逐行对应到联调断言。默认步骤对应 51 行，另有加密后端 3 行、浏览器 2 行、基础压测 1 行。各项 Linux 真机状态仍以对应环境记录为准。
+
+各能力的真机验证脚本已入库到 `scripts/validation/`。**整体功能回归**（一次迭代后把集群拉起来、把各功能跑一遍）的方法、模块 ↔ 脚本总表与长期验证记录见[真机整体功能回归手册](functional_regression_zh.md)；更名前的执行顺序见[真机脚本验证清单](realmachine_checklist_zh.md)；脚本总索引（目录说明、快速开始、能力↔文档↔脚本总表、证据约定、实测与文档差异、限制）见 [scripts/validation/README.md](../../scripts/validation/README.md)。
 
 **10x 性能优化（M1–M4）的真机验证方案与第 1 轮执行记录**见 [performance_10x_zh.md](performance_10x_zh.md)：基线 `21f0b174` 对照待测 `284f016e`，P0–P8 阶段划分、V0-Pre–V8 判据、A/B 交替测量设计、第 1 轮「只记录不修改」纪律、18 项行为变化观察清单、门禁与采集工具现状。
 
@@ -153,15 +155,19 @@ ENV-03 记录覆盖当时的 Valkey 9.2.1 及配套组件。ENV-04 候选环境�
 
 状态：**2026-12-04 已在 ENV-03 完成 Linux 真机全量功能脚本回归**（Valkey 9.2.1 + Proxy 命令镜像一期，含新增 `valkey` 10/10 与 `mirror` 6/6，见[手册 6.7 节](functional_regression_zh.md#67-linux-2026-12-04-env-03valkey-921--proxy-命令镜像一期全量回归4-轮收敛)）。
 
+2026-12-15 的[首轮复核](functional_regression_zh.md#68-local-2026-12-15)和[运维专项回归](functional_regression_zh.md#69-local-2026-12-15)均在 macOS 上执行。当前 Valkey 9.2.2、Go 工具链及新增 29 项断言仍待 Linux 真机复验。
+
 | 能力 | 脚本 | 浏览器用例 | 对应文档 |
 | --- | --- | --- | --- |
 | 环境搭建 · 采集 · 清理 | `scripts/validation/env/collect_env.py`、`scripts/validation/env/setup_cluster.py`、`scripts/validation/env/teardown_cluster.py` | — | [验证脚本索引](../../scripts/validation/README.md)（环境字段）、本文件（ENV 登记） |
 | 构建与 CLI 契约 | `scripts/validation/build/run_build_contract.py` | — | [build_and_release_zh.md](../build_and_release_zh.md) |
 | Valkey 9.2 功能 gate | `scripts/validation/valkey/run_functional_gate.py` | — | [构建与发布](../build_and_release_zh.md)、[整体回归](functional_regression_zh.md) |
 | 依赖安全扫描 | `scripts/validation/security/run_dependency_audit.py` | — | [build_and_release_zh.md](../build_and_release_zh.md) |
+| 独立运维验证（26 项） | `scripts/validation/operations/run_operations.py --profile operations` | — | [运行条件](../../scripts/validation/README.md#独立运维验证)、[逐项断言](script_coverage_zh.md) |
+| TLS 加密后端（3 项） | `scripts/validation/operations/run_operations.py --profile tls` | — | [TLS](../tls_zh.md)、[迁移](../data_migration_zh.md) |
 | Valkey 9.2 引擎专项验收（A0–A8） | `scripts/validation/valkey/run_valkey_engine.py` | — | [valkey_kibikv_server_zh.md](../valkey_kibikv_server_zh.md)、[valkey9_codis_server_contract_zh.md](../valkey9_codis_server_contract_zh.md) |
 | 集群基础功能（拓扑 / 路由 / 迁移 / rebalance / 在线注册） | `scripts/validation/cluster/run_cluster_functions.py` | — | [architecture_zh.md](../architecture_zh.md)、[tutorial_zh.md](../tutorial_zh.md) |
-| Proxy 能力（CLUSTER NODES / CLIENT LIST / Stream / 热 key / AUTH 防暴破） | `scripts/validation/proxy/run_proxy_functions.py` | — | [proxy_protocol_extensions_zh.md](../proxy_protocol_extensions_zh.md)、[proxy_hot_key_cache_zh.md](../proxy_hot_key_cache_zh.md)、[proxy_session_auth_bruteforce_zh.md](../proxy_session_auth_bruteforce_zh.md) |
+| Proxy 能力（发现、协议、全局查询、有状态会话、缓存与认证） | `scripts/validation/proxy/run_proxy_functions.py` | — | [有状态会话](../proxy_stateful_zh.md)、[proxy_protocol_extensions_zh.md](../proxy_protocol_extensions_zh.md)、[proxy_hot_key_cache_zh.md](../proxy_hot_key_cache_zh.md)、[proxy_session_auth_bruteforce_zh.md](../proxy_session_auth_bruteforce_zh.md) |
 | KibiKV ACL | `scripts/validation/acl/run_acl.py` | `browser/tests/acl.spec.js` | [kibikv_acl_zh.md](../kibikv_acl_zh.md) |
 | Proxy QPS 限流 | `scripts/validation/qps/run_qps_limit.py` | `browser/tests/qps-limit.spec.js` | [proxy_qps_rate_limit_zh.md](../proxy_qps_rate_limit_zh.md) |
 | Proxy 命令镜像（Mirror 一期） | `scripts/validation/mirror/run_mirror.py` | — | [proxy_mirror_zh.md](../proxy_mirror_zh.md)、[proxy_mirror_design_zh.md](../proxy_mirror_design_zh.md) |
@@ -170,8 +176,8 @@ ENV-03 记录覆盖当时的 Valkey 9.2.1 及配套组件。ENV-04 候选环境�
 | 数据迁移控制台 | `scripts/validation/migration/run_migration.py` | `browser/tests/migration.spec.js` | [data_migration_zh.md](../data_migration_zh.md) |
 | kibikv-ha | `scripts/validation/ha/run_ha.py` | — | [tutorial_zh.md](../tutorial_zh.md)（HA）、[architecture_zh.md](../architecture_zh.md) |
 | 性能基线（只记录不判阈值） | `scripts/validation/perf/run_benchmark.py`（默认 4 case；`--extended` 追加多分片 / 单·多 Proxy / pprof / 100-key / QPS·ACL·HotKeyCache·Mirror 场景矩阵） | — | [benchmark.md](../benchmark.md)、[performance_10x_zh.md](performance_10x_zh.md) |
-| FE 浏览器冒烟 | —（环境由 `scripts/validation/env/setup_cluster.py --fe` 提供） | `browser/tests/fe-smoke.spec.js`（5 页） | [../../cmd/fe/assets/README.md](../../cmd/fe/assets/README.md) |
-| 一键套件（编排上述步骤） | `scripts/validation/suite/run_suite.py` | 经 `--with-browser` 触发 | [functional_regression_zh.md](functional_regression_zh.md) |
+| FE 浏览器回归 | `scripts/validation/browser/` | 76 个离线用例和 17 个集群用例，远端跳过 7 个 `@serverOnly` 用例 | [浏览器说明](../../scripts/validation/browser/README.md) |
+| 一键套件（编排上述步骤） | `scripts/validation/suite/run_suite.py` | 经 `--with-browser` 或 `--only browser` 触发 | [functional_regression_zh.md](functional_regression_zh.md) |
 
 仍无脚本：旧线（≤ `c635ade0…`）Consul/ZooKeeper coordinator、多机部署、etcd 3.7 coordinator 的模块级故障注入（A6 只有 Go 集成测试入口 `KIBIKV_ETCD_SERVER_BINARY` 与临时脚本，不是真机脚本）。
 
@@ -187,4 +193,4 @@ ENV-03 记录覆盖当时的 Valkey 9.2.1 及配套组件。ENV-04 候选环境�
 
 1. 用 `python3 scripts/validation/env/collect_env.py` 采集环境字段、用 `python3 scripts/validation/env/setup_cluster.py` 拉起验证集群；登记 ENV-xx 时引用 `env-<run-id>.json`（必要时同时引用 `cluster.json`）。
 2. 逐能力运行 `scripts/validation/<能力>/run_*.py`（需要 FE 交互时另跑 `scripts/validation/browser/` 用例），把 evidence 路径与 case 状态写进详细文档，并更新总表的状态、结果摘要和遗留项。
-3. 用 `python3 scripts/validation/env/teardown_cluster.py --cluster <cluster.json>` 产出 `cleanup.json` 后更新 ENV 状态，并确认 `.runtime/` 里保留的报告和日志可被详细文档引用。
+3. 用 `python3 scripts/validation/env/teardown_cluster.py --cluster <cluster.json>` 拆除集群。核对 `<workdir>.cleanup.json` 或套件的 `teardown-<suite-run-id>.json` 后更新 ENV 状态，并确认报告可供详细文档引用。

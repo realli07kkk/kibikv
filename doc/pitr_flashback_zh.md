@@ -138,6 +138,7 @@ cancel 只是停止后续步骤并终止 `valkey-check-aof` 子进程的信号�
 ## 真机验证脚本
 
 - API 级：[`../scripts/validation/pitr/run_pitr.py`](../scripts/validation/pitr/run_pitr.py)，12 个 case：happy path 9 步、非 master、AOF 关闭、ts 非法（0 / 越界）、不存在的 server、cancel-before、锁直到 remove、xauth、清理；`pitr-cancel-in-truncate` 固定 skipped（S17 的取消语义未定稿，脚本不把 truncate 中 cancel 的 `failed` 当稳定契约）。
+- 成功路径核对截断前后探针的实际值和缺失状态，逐个检查副本上游、复制状态及相同键值。任务保留时核对组的维护任务 ID 和全部所属槽，删除任务后复核解锁。
 - 浏览器：[`../scripts/validation/browser/tests/pitr.spec.js`](../scripts/validation/browser/tests/pitr.spec.js)，覆盖 ts=0 拒绝、成功任务 9 步、不存在 server、删除。
 - 证据：`run_pitr-<run-id>.json`（默认 `.runtime/realmachine/`），退出码 0 = passed、1 = failed、2 = 仅 blocked / skipped。
 - 实测差异：`pitr_enabled=false` 时 `/api/topom/pitr/*` 返回 HTTP 800 + `{"Cause":"pitr is disabled"}`，不是 503。

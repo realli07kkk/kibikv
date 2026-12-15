@@ -156,3 +156,13 @@ Valkey 默认 `hotkeys-top-k=0`。Dashboard 通过 `CONFIG GET` 读取 top-k、�
 - 每个客户端请求只记一次。记录从进入准入检查至写回结束的时间和各阶段耗时。响应长度按原始帧或 RESP 编码估算，未取得回复时可能为 0。多键条件必须由同一个声明键满足，key_id、key_slot 和 group 取首个匹配键。未指定键条件时取首个声明键。slot 和 backend 仍对应最后完成的后端分支。来源与键按采集批次做带盐指纹，不存储 IP 原文、参数、值和错误正文。
 - 每个 Proxy 同时最多跟踪 2048 个在途请求，最近 256 条按写回顺序覆盖。selected 为采样后通过入口条件的请求数，accepted 还需通过耗时、响应大小和错误条件。丢弃计入 dropped，正常覆盖计入 overwritten。Dashboard 跨节点按完成时间倒序保留最近 256 条，截断计入 truncated。缺少节点、拓扑变化、采样批次或窗口不齐、过期、丢弃和截断都会标记不可比。不同批次独立显示，指纹不可跨批次关联。
 - 到期释放过滤条件，保留最后结果。新一轮覆盖目标节点的上一轮。用 `{"operation":"stop","capture_id":"本轮标识"}` 停止并清空匹配批次，传 token 可限制节点。不传 capture_id 会清空目标的任意批次。节点未确认须回读核实。切换 Dashboard 后可按节点返回的批次逐个停止。重启 Proxy 不保留策略或记录。
+
+## 真机验证脚本
+
+检查 GET 延迟直方图、开启 LZ4 后重连的复制链路和持久化指标。按 DB 核对阻塞会话、独享连接和批量关闭。短连计数只纳入完整秒。Server 慢命令、大请求和大回复逐条对照内核日志 ID、读数和脱敏结果。
+
+```bash
+python3 scripts/validation/operations/run_operations.py --only ops-engine --only ops-sessions --only ops-server-logs
+```
+
+按[独立运维验证](../scripts/validation/README.md#独立运维验证)准备本地 etcd 和构建产物，脚本自建并回收隔离环境。Linux 复验状态见[验证索引](validation/README.md)。

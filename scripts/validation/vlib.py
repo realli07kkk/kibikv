@@ -8,6 +8,8 @@ This module is imported by the scripts under ``scripts/validation/``; it is not
 meant to be executed directly.
 """
 
+import argparse
+import base64
 import contextlib
 import datetime
 import hashlib
@@ -20,6 +22,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -164,13 +167,36 @@ def _truncate(value):
     return text[:TRUNCATE_LIMIT] + "\n...[truncated]"
 
 
-def run(args, cwd=None, timeout=120, check=True, env=None, log_path=None, truncate=True):
+def _run_child(command, *, timeout, interrupt_grace, **kwargs):
+    if not interrupt_grace:
+        return subprocess.run(command, timeout=timeout, **kwargs)
+    # 独立建群的脚本持有自己的进程清单。先只中断脚本，让它按逆序回收资源。
+    with subprocess.Popen(command, start_new_session=True, **kwargs) as proc:
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout)
+        except (subprocess.TimeoutExpired, KeyboardInterrupt) as err:
+            proc.send_signal(signal.SIGINT)
+            try:
+                stdout, stderr = proc.communicate(timeout=interrupt_grace)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                stdout, stderr = proc.communicate()
+                stderr += b"\n[cleanup timeout, command killed]"
+            if isinstance(err, subprocess.TimeoutExpired):
+                err.output, err.stderr = stdout, stderr
+            raise
+        return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
+
+
+def run(args, cwd=None, timeout=120, check=True, env=None, log_path=None, truncate=True, *, interrupt_grace=0):
     """Run a command and return a structured result dict.
 
     ``stdout``/``stderr`` are truncated to 4000 characters in the returned
     dict; ``log_path`` receives the full merged output when given. Pass
     ``truncate=False`` when the caller needs to parse the complete output
     (large JSON payloads such as ``--slots-status`` or ``npm audit --json``).
+    ``interrupt_grace`` gives a self-managed child time to clean up on timeout
+    or Ctrl-C. A timed out child always fails, even if cleanup succeeds.
     """
     command = [str(a) for a in args]
     cwd_str = str(cwd) if cwd is not None else None
@@ -185,8 +211,9 @@ def run(args, cwd=None, timeout=120, check=True, env=None, log_path=None, trunca
     returncode = None
     timed_out = False
     try:
-        proc = subprocess.run(
+        proc = _run_child(
             command,
+            interrupt_grace=interrupt_grace,
             cwd=cwd_str,
             env=child_env,
             stdout=subprocess.PIPE,
@@ -200,7 +227,7 @@ def run(args, cwd=None, timeout=120, check=True, env=None, log_path=None, trunca
         timed_out = True
         returncode = -1
         stdout = _decode(err.stdout)
-        stderr = _decode(err.stderr) + "\n[timeout after {}s, command killed]".format(timeout)
+        stderr = _decode(err.stderr) + "\n[timeout after {}s]".format(timeout)
     except FileNotFoundError as err:
         returncode = -1
         stderr = "command not found: {}".format(err)
@@ -209,6 +236,11 @@ def run(args, cwd=None, timeout=120, check=True, env=None, log_path=None, trunca
         stderr = "failed to start command: {}".format(err)
 
     duration = time.monotonic() - started
+    if Path(command[0]).name in ("valkey-cli", "valkey-benchmark"):
+        for index in range(1, len(command) - 1):
+            if command[index] in ("--pass", "-a"):
+                command[index + 1] = "<redacted>"
+                break
     result = {
         "command": command,
         "cwd": cwd_str,
@@ -413,19 +445,20 @@ def wait_http_ok(url, timeout=30):
 
 
 class Resp(object):
-    """Tiny blocking RESP2 client.
+    """阻塞式 RESP2 探针，额外识别会话验证用到的 RESP3 map、null 和 push。"""
 
-    Supports ``+`` (simple string), ``-`` (error), ``:`` (integer), ``$`` (bulk
-    string) and ``*`` (array). Used for QPS bursts and ACL probes so that the
-    hot loop never forks ``valkey-cli``.
-    """
-
-    def __init__(self, host, port, timeout=5):
+    def __init__(self, host, port, timeout=5, *, tls_context=None):
         self.host = host
         self.port = int(port)
         self.timeout = timeout
         self.sock = socket.create_connection((self.host, self.port), timeout=timeout)
         self.sock.settimeout(timeout)
+        if tls_context is not None:
+            try:
+                self.sock = tls_context.wrap_socket(self.sock, server_hostname=self.host)
+            except BaseException:
+                self.sock.close()
+                raise
         self._file = self.sock.makefile("rb")
 
     # -- context manager ----------------------------------------------------
@@ -449,18 +482,24 @@ class Resp(object):
     # -- protocol -----------------------------------------------------------
     def cmd(self, *args):
         """Send one command and return the decoded reply."""
+        self.send(*args)
+        return self.read_reply()
+
+    def send(self, *args):
+        """只发送请求，供流水线与阻塞用例分步核对应答。"""
         payload = ["*{}".format(len(args)).encode("utf-8")]
         for arg in args:
             raw = arg if isinstance(arg, bytes) else str(arg).encode("utf-8")
             payload.append("${}".format(len(raw)).encode("utf-8"))
             payload.append(raw)
         self.sock.sendall(b"\r\n".join(payload) + b"\r\n")
-        return self._read_reply()
 
-    def _read_reply(self):
+    def read_reply(self, *, push=False):
         line = self._readline()
         kind = line[0:1]
         body = line[1:]
+        if (kind == b">") != push:
+            raise ValidationError("unexpected RESP push/reply type: {!r}".format(kind))
         if kind == b"+":
             return body.decode("utf-8", "replace")
         if kind == b"-":
@@ -473,11 +512,13 @@ class Resp(object):
                 return None
             data = self._read_exact(length + 2)
             return data[:-2].decode("utf-8", "replace")
-        if kind == b"*":
+        if kind in (b"*", b">"):
             count = int(body)
             if count < 0:
                 return None
-            return [self._read_reply() for _ in range(count)]
+            return [self.read_reply() for _ in range(count)]
+        if kind == b"%":
+            return {self.read_reply(): self.read_reply() for _ in range(int(body))}
         if kind == b"_":
             return None
         raise RedisError("unsupported RESP reply: {!r}".format(line[:32]))
@@ -614,11 +655,31 @@ def load_cluster(path):
 
 
 def save_cluster(obj, path):
-    """Write a JSON document (cluster.json / cleanup.json / env.json)."""
+    """原子替换清单和证据，避免重启后丢失 PID 或暴露验证凭据。"""
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(obj, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent, delete=False)
+    try:
+        with tmp:
+            json.dump(obj, tmp, indent=2, sort_keys=True)
+            tmp.write("\n")
+        os.replace(tmp.name, target)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
     return target
+
+
+WORKDIR_MARKER = ".kibikv-validation"
+
+
+def owns_workdir(cluster, workdir):
+    """清单必须与建群时独占创建的目录标记一致。"""
+    marker = workdir / WORKDIR_MARKER
+    try:
+        return (bool(cluster.get("workdir_id")) and not marker.is_symlink()
+                and marker.read_text(encoding="utf-8") == cluster["workdir_id"])
+    except (OSError, UnicodeError):
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -641,7 +702,7 @@ class ManagedProcess(object):
         self.proc = None
         self._log_file = None
 
-    def start(self):
+    def start(self, *, env=None):
         if Path(self.args[0]).name in ("kibikv-server", "codis-server"):
             self.args[0] = str(require_valkey_server(Path(self.cwd) / self.args[0]))
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -655,6 +716,7 @@ class ManagedProcess(object):
         self.proc = subprocess.Popen(
             self.args,
             cwd=self.cwd,
+            env={**os.environ, **env} if env is not None else None,
             stdin=subprocess.DEVNULL,
             stdout=self._log_file,
             stderr=subprocess.STDOUT,
@@ -719,7 +781,7 @@ def read_pidfile(path):
 def _ps_command(pid):
     try:
         proc = subprocess.run(
-            ["ps", "-o", "command=", "-p", str(pid)],
+            ["ps", "-ww", "-o", "command=", "-p", str(pid)],
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             timeout=10,
@@ -766,29 +828,54 @@ def _wait_pid_gone(pid, timeout):
     return not _pid_alive(pid)
 
 
-def stop_pid(pid, name, expect_substring=None, timeout=5):
+def component_guards(component, *arguments):
+    """当前与旧版二进制的启动参数前缀。参数末尾留空格，避免误认同名前缀。"""
+    names = ["kibikv-" + component, "codis-" + component]
+    if component == "server":
+        names.append("valkey-server")
+    return [f"{name} {value} " for name in names for value in arguments if value]
+
+
+def server_guards(server):
+    # 旧清单对应的 Valkey 可能将进程标题从配置路径改写为监听地址。
+    return component_guards("server", server.get("conf"), server.get("addr"))
+
+
+def matches_start(command, prefixes):
+    """仅允许可执行文件和首批参数匹配，忽略其他进程参数里出现的命令。"""
+    program, _, args = command.partition(" ")
+    normalized = Path(program).name + " " + args + " "
+    return any(p and (normalized.startswith(p) or (command + " ").startswith(p)) for p in prefixes)
+
+
+def stop_pid(pid, name, expect_substring=None, timeout=5, *, expect_prefix=None):
     """Stop a pid that this script did not start.
 
     ``expect_substring`` guards against pid reuse: the command line reported by
     ``ps -o command= -p <pid>`` must contain the substring. A list/tuple is
-    accepted and matches when any element is contained.
+    accepted and matches when any element is contained. Validation processes
+    use ``expect_prefix`` for the executable and its instance-specific arguments.
     """
     result = {"name": name, "pid": pid, "status": "not_running"}
-    if not pid:
+    if pid is None:
         return result
-    try:
-        pid = int(pid)
-    except (TypeError, ValueError):
-        result["status"] = "not_running"
+    if not str(pid).isascii() or not str(pid).isdigit() or not 1 < int(pid) < 2**31:
+        result["status"] = "kill_failed"
         result["error"] = "invalid pid {!r}".format(pid)
         return result
+    pid = int(pid)
     command = _ps_command(pid)
     if command is None:
+        if _pid_alive(pid):
+            result.update(status="kill_failed", error="cannot verify command of live process")
         return result
     if "<defunct>" in command:
         # A zombie has already exited; its parent simply has not waited for it.
         result["status"] = "not_running"
         result["command"] = command
+        return result
+    if expect_prefix is not None and not matches_start(command, expect_prefix):
+        result["status"] = "skipped_unexpected_command"
         return result
     if expect_substring:
         wanted = (
@@ -797,7 +884,7 @@ def stop_pid(pid, name, expect_substring=None, timeout=5):
             else [str(item) for item in expect_substring]
         )
         wanted = [item for item in wanted if item]
-        if wanted and not any(item in command for item in wanted):
+        if not any(item in command + " " for item in wanted):
             result["status"] = "skipped_unexpected_command"
             result["command"] = command
             return result
@@ -813,6 +900,9 @@ def stop_pid(pid, name, expect_substring=None, timeout=5):
         return result
     if _wait_pid_gone(pid, timeout):
         result["status"] = "stopped"
+        return result
+    if _ps_command(pid) != command:
+        result.update(status="kill_failed", error="process identity changed before SIGKILL")
         return result
     try:
         os.kill(pid, signal.SIGKILL)
@@ -842,6 +932,26 @@ def _error_text(err):
     return str(err)
 
 
+def add_case_selection(parser, cases):
+    """以报告中的 ID 为准，同时兼容原有函数名和短名。"""
+    aliases = {}
+    for case_id, fn in cases:
+        prefix, _, short = case_id.partition("-")
+        legacy = fn.__name__.removeprefix("case_")
+        for name in (case_id, short, fn.__name__, legacy, legacy.replace("_", "-"),
+                     prefix + "-" + legacy.replace("_", "-")):
+            aliases[name] = case_id
+
+    def normalize(value):
+        if value not in aliases:
+            raise argparse.ArgumentTypeError("unknown case: {}".format(value))
+        return aliases[value]
+
+    for flag in ("--only", "--skip"):
+        parser.add_argument(flag, action="append", type=normalize, choices=[key for key, _ in cases],
+                            default=[], help="select by case id (repeatable)")
+
+
 class Case(object):
     """One gate case inside an :class:`Evidence` document."""
 
@@ -851,6 +961,7 @@ class Case(object):
         self.status = "running"
         self.started_at = utc_now()
         self._started = time.monotonic()
+        self.duration_sec = None
         self.steps = []
         self.error = None
         self.reason = None
@@ -892,7 +1003,7 @@ class Case(object):
             "title": self.title,
             "status": self.status,
             "started_at": self.started_at,
-            "duration_sec": round(time.monotonic() - self._started, 3),
+            "duration_sec": self.duration_sec,
             "steps": self.steps,
             "data": self.data,
             "error": self.error,
@@ -919,13 +1030,13 @@ class Evidence(object):
     # -- status -------------------------------------------------------------
     @property
     def status(self):
+        states = [case.status for case in self.cases]
+        if self.error or "failed" in states or self._forced_status == "failed":
+            return "failed"
+        if not states or "blocked" in states or self._forced_status == "blocked":
+            return "blocked"
         if self._forced_status:
             return self._forced_status
-        states = [case.status for case in self.cases]
-        if "failed" in states:
-            return "failed"
-        if "blocked" in states:
-            return "blocked"
         if "skipped" in states:
             return "skipped"
         return "passed"
@@ -950,12 +1061,16 @@ class Evidence(object):
         log("== case {}: {}".format(case_id, title))
         try:
             yield entry
-        except Exception as err:  # a failing case must not abort the gate
-            if entry.status == "running":
+        except Exception as err:
+            if entry.status != "failed":
                 entry.fail(err)
             else:
                 entry.step("exception after terminal status", error=_error_text(err))
+        except BaseException as err:
+            entry.fail(err)
+            raise
         finally:
+            entry.duration_sec = round(time.monotonic() - entry._started, 3)
             if entry.status == "running":
                 entry.status = "passed"
                 log("  + {} passed".format(case_id))
@@ -1008,7 +1123,7 @@ def main_guard(evidence, fn, output_path=None):
         evidence.error = "uncaught {}: {}".format(type(err).__name__, err)
         log(evidence.error)
         code = 1
-    if code is None:
+    if code is None or evidence.status == "failed" or code == 0:
         code = evidence.exit_code()
     if output_path:
         try:
@@ -1016,8 +1131,7 @@ def main_guard(evidence, fn, output_path=None):
             log("evidence written to {}".format(output_path))
         except Exception as err:  # noqa: BLE001
             log("failed to write evidence to {}: {}".format(output_path, err))
-            if code == 0:
-                code = 1
+            code = 1
     return code
 
 
@@ -1056,9 +1170,9 @@ def find_etcd_binary(explicit=None, repo=None, name="etcd"):
             candidates.append(path / name)
         else:
             # A path to the etcd binary: etcdctl ships next to it.
-            candidates.append(path.parent / name)
-            if path.name == name:
+            if name == "etcd":
                 candidates.append(path)
+            candidates.append(path.parent / name)
     which = shutil.which(name)
     if which:
         candidates.append(Path(which))
@@ -1079,7 +1193,7 @@ def find_etcd_binary(explicit=None, repo=None, name="etcd"):
     for candidate in candidates:
         try:
             if candidate.is_file() and os.access(str(candidate), os.X_OK):
-                return candidate
+                return candidate.resolve()
         except OSError:
             continue
     return None
@@ -1177,6 +1291,42 @@ def etcdctl_keys(etcd_binary, endpoints, prefix, user=None):
     if result.get("timed_out") or result.get("returncode") != 0:
         raise ValidationError("etcdctl prefix read failed; check connectivity, TLS and permissions")
     return [line.strip() for line in result["stdout"].splitlines() if line.strip()]
+
+
+def local_online_records(cluster, expected):
+    """只向脚本自建的回环 etcd 发起一致读，逐条核对在线记录及租约。"""
+    coordinator = cluster["coordinator"]
+    endpoints = coordinator["endpoints"]
+    if (coordinator["mode"] != "local" or len(endpoints) != 1
+            or not re.fullmatch(r"http://127\.0\.0\.1:\d+", endpoints[0])):
+        raise ValidationError("online record probe requires a local etcd member")
+    prefix = "{}/{}/online-proxies/".format(ETCD_PRODUCT_PREFIX, cluster["product"])
+    # 末字节 '/' 的后继是 '0'，区间右端不含。
+    status, response = http_json("POST", endpoints[0] + "/v3/kv/range", {
+        "key": base64.b64encode(prefix.encode()).decode(),
+        "range_end": base64.b64encode((prefix[:-1] + "0").encode()).decode(),
+    }, timeout=5)
+    if status != 200 or not isinstance(response, dict) or response.get("more"):
+        raise ValidationError("incomplete online record range (HTTP {})".format(status))
+    leases = {}
+    try:
+        entries = response.get("kvs", [])
+        if not isinstance(entries, list) or int(response.get("count", 0)) != len(entries):
+            raise ValidationError("inconsistent online record count")
+        for item in entries:
+            key = base64.b64decode(item["key"], validate=True).decode()
+            record = json.loads(base64.b64decode(item["value"], validate=True))
+            token = record["token"]
+            lease = int(item["lease"])
+            if (not lease or not token or token not in expected or key != prefix + token
+                    or record["addr"] != expected[token] or key in leases or lease in leases.values()):
+                raise ValidationError("invalid online registration or lease for {}".format(key))
+            leases[key] = lease
+    except (KeyError, ValueError, TypeError) as err:
+        raise ValidationError("malformed etcd online record: {}".format(err)) from err
+    if len(leases) != len(expected):
+        raise ValidationError("{} online records for {} proxies".format(len(leases), len(expected)))
+    return leases
 
 
 def etcd_preflight(admin, endpoints, config, product=None, user=None):
@@ -1337,11 +1487,17 @@ def group_problems(stats):
     every replica reports ``master_link_status=up``.
     """
     problems = []
-    server_stats = stats.get("group", {}).get("stats", {})
-    for group in stats.get("group", {}).get("models", []):
+    server_stats = stats.get("group", {}).get("stats") or {}
+    models = stats.get("group", {}).get("models") or []
+    if not models:
+        return ["no groups in dashboard stats"]
+    for group in models:
         if group.get("out_of_sync"):
             problems.append("group-{} out_of_sync".format(group.get("id")))
-        for server in group.get("servers", []):
+        servers = group.get("servers") or []
+        if not servers:
+            problems.append("group-{} has no server".format(group.get("id")))
+        for position, server in enumerate(servers):
             state = (server.get("action") or {}).get("state")
             if state and state != "synced":
                 problems.append("{} action={}".format(server.get("server"), state))
@@ -1350,8 +1506,14 @@ def group_problems(stats):
             if info.get("error") or not fields:
                 problems.append("{} stats error: {}".format(server.get("server"), info.get("error")))
                 continue
-            if fields.get("role") == "slave" and fields.get("master_link_status") != "up":
-                problems.append("{} master_link_status={}".format(server.get("server"), fields.get("master_link_status")))
+            expected = "slave" if position else "master"
+            if fields.get("role") != expected:
+                problems.append("{} role={}, expected {}".format(server["server"], fields.get("role"), expected))
+            if position:
+                for key, wanted in (("master_addr", servers[0]["server"]), ("master_link_status", "up"),
+                                    ("master_sync_in_progress", "0")):
+                    if fields.get(key) != wanted:
+                        problems.append("{} {}={}, expected {}".format(server["server"], key, fields.get(key), wanted))
     return problems
 
 
@@ -1394,17 +1556,89 @@ def wait_proxy_online(admin_addr, timeout=120):
     raise ValidationError("proxy admin {} did not come online within {}s: {}".format(admin_addr, timeout, last))
 
 
+def cluster_nodes_view(proxy, expected):
+    """检查节点身份及无空洞、无重叠的 SDK 逻辑槽范围。"""
+    with Resp(proxy["host"], proxy["port"]) as client:
+        lines = client.cmd("CLUSTER", "NODES").splitlines()
+    addresses, myself, ranges = [], [], []
+    for line in lines:
+        parts = line.split()
+        if len(parts) != 9 or parts[7] != "connected":
+            raise ValidationError("invalid CLUSTER NODES row: {!r}".format(line))
+        addr = parts[1].split("@")[0]
+        addresses.append(addr)
+        if "myself" in parts[2].split(","):
+            myself.append(addr)
+        lo, _, hi = parts[8].partition("-")
+        if not lo.isdecimal() or (hi and not hi.isdecimal()):
+            raise ValidationError("invalid logical slots: {}".format(parts[8]))
+        ranges.append((int(lo), int(hi or lo)))
+    if sorted(addresses) != sorted(expected) or myself != [proxy["addr"]]:
+        raise ValidationError("unexpected CLUSTER NODES on {}: {}".format(proxy["addr"], lines))
+    start = 0
+    for lo, hi in sorted(ranges):
+        if lo != start or hi < lo:
+            raise ValidationError("gap or overlap in CLUSTER NODES: {}".format(ranges))
+        start = hi + 1
+    if start != 16384:
+        raise ValidationError("incomplete CLUSTER NODES: {}".format(ranges))
+    return lines
+
+
+def wait_proxy_registry(cluster, timeout=20):
+    """等待纳管、租约和各端发现视图同时收敛。外部 etcd 不使用本地 HTTP 探针。"""
+    proxies = cluster["proxies"]
+    expected = sorted((p["addr"], p["admin_addr"]) for p in proxies)
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            models = topom_stats(cluster)["proxy"]["models"] or []
+            records = {p["token"]: p["proxy_addr"] for p in models}
+            if (sorted((p["proxy_addr"], p["admin_addr"]) for p in models) != expected
+                    or len(records) != len(proxies)):
+                raise ValidationError("dashboard proxy membership mismatch")
+            leases = None
+            if cluster["coordinator"]["mode"] == "local":
+                leases = local_online_records(cluster, records)
+            views = {p["addr"]: cluster_nodes_view(p, records.values()) for p in proxies}
+            return {"views": views, "leases": leases}
+        except (ValidationError, RedisError, OSError) as err:
+            if time.monotonic() >= deadline:
+                raise ValidationError("proxy registry did not converge: {}".format(err)) from err
+            time.sleep(0.3)
+
+
+def verify_values(server, expected, db=0, timeout=0):
+    """直连逐键核对内容或缺失，只为异步复制允许有限等待。"""
+    deadline = time.monotonic() + timeout
+    with Resp(server["host"], server["port"]) as client:
+        if db:
+            client.cmd("SELECT", db)
+        while True:
+            values = client.cmd("MGET", *expected)
+            if values == list(expected.values()):
+                return
+            if time.monotonic() >= deadline:
+                bad = [k for k, value in zip(expected, values or []) if value != expected[k]]
+                raise ValidationError("{} DB {} MGET mismatch for {} keys, e.g. {}".format(
+                    server["addr"], db, len(bad), bad[:3]))
+            time.sleep(0.1)
+
+
 def proxy_start_command(cluster, index, repo=None):
     """Return the argv that starts proxy ``index`` as setup_cluster.py did."""
     proxy = cluster["proxies"][index]
     bin_dir = Path(cluster.get("bin_dir") or (Path(repo) / "bin"))
     dashboard = connect_addr(cluster["dashboard"]["addr"])
-    command = [str(component_path(bin_dir / "kibikv-proxy")), "-c", proxy["conf"], "--dashboard={}".format(dashboard)]
-    # The proxy takes --dashboard (auto online) together with --etcd-config
-    # (connection file); a bare --etcd is a mutually exclusive discovery source.
-    etcd_config = (cluster.get("coordinator") or {}).get("config_file")
-    if etcd_config:
-        command.extend(["--etcd-config", str(etcd_config)])
+    command = [str(component_path(bin_dir / "kibikv-proxy")), "-c", proxy["conf"],
+               "--host-admin=" + proxy["admin_addr"], "--host-proxy=" + proxy["addr"]]
+    coordinator = cluster.get("coordinator") or {}
+    connection_args = coordinator.get("connection_args") or []
+    if not connection_args and coordinator.get("config_file"):
+        connection_args = ["--etcd-config", coordinator["config_file"]]
+    if not any(arg.startswith("--etcd=") for arg in connection_args):
+        command.append("--dashboard=" + dashboard)
+    command.extend(connection_args)
     return command
 
 _STARTED_PROXIES = {}
@@ -1435,7 +1669,8 @@ def restart_proxy(cluster, cluster_path, index, repo, note=None, timeout=60):
     proxy = cluster["proxies"][index]
     old_pid = proxy.get("pid")
     _reap_started_proxy(old_pid)
-    stopped = stop_pid(old_pid, "kibikv-proxy-{}".format(index), expect_substring=[proxy["conf"], str(repo)])
+    stopped = stop_pid(old_pid, "kibikv-proxy-{}".format(index),
+                       expect_prefix=component_guards("proxy", "-c " + proxy["conf"]))
     if stopped.get("status") not in ("stopped", "not_running"):
         raise ValidationError("cannot stop kibikv-proxy-{}: {}".format(index, json.dumps(stopped, sort_keys=True)))
     if not wait_port_closed(proxy["port"], host=proxy.get("host", "127.0.0.1"), timeout=15):
@@ -1455,11 +1690,16 @@ def restart_proxy(cluster, cluster_path, index, repo, note=None, timeout=60):
             start_new_session=True,
         )
     proxy["pid"] = proc.pid
+    proxy["command"] = " ".join(command)
     _STARTED_PROXIES[proc.pid] = proc
-    save_cluster(cluster, cluster_path)
-    wait_tcp(connect_addr(proxy["admin_addr"]), timeout=timeout)
-    wait_tcp(connect_addr(proxy["addr"]), timeout=timeout)
-    wait_proxy_online(proxy["admin_addr"], timeout=timeout)
+    try:
+        save_cluster(cluster, cluster_path)
+        wait_tcp(connect_addr(proxy["admin_addr"]), timeout=timeout)
+        wait_tcp(connect_addr(proxy["addr"]), timeout=timeout)
+        wait_proxy_online(proxy["admin_addr"], timeout=timeout)
+    except BaseException:
+        _reap_started_proxy(proc.pid)
+        raise
     return {"pid": proc.pid, "command": " ".join(command), "log": str(log_path)}
 
 
@@ -1555,12 +1795,13 @@ def render_redis_conf(
         "protected-mode no",
         "codis-enabled yes",
         "daemonize no",
+        "set-proc-title no",
         'save ""',
-        "dir {}".format(data_dir),
+        "dir {}".format(_toml_string(data_dir)),
         "dbfilename dump-{}.rdb".format(port),
     ]
     if pidfile:
-        lines.append("pidfile {}".format(pidfile))
+        lines.append("pidfile {}".format(_toml_string(pidfile)))
     if aof:
         lines.extend(["appendonly yes", "appendfsync everysec", "aof-timestamp-enabled yes"])
     else:

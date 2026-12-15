@@ -12,7 +12,6 @@ those belong to the etcd 3.7 acceptance record (A6).
 """
 
 import argparse
-import json
 import sys
 import threading
 import time
@@ -114,16 +113,30 @@ class LoadGenerator(object):
         self.stop = threading.Event()
         self.ops = 0
         self.errors = []
-        self.thread = threading.Thread(target=self._run)
+        self.values = {}
+        self.ready = threading.Event()
+        self.thread = threading.Thread(target=self._worker)
         self.thread.daemon = True
+
+    def _worker(self):
+        try:
+            self._run()
+        except Exception as err:
+            self.errors.append("load worker stopped: {!r}".format(err))
+            self.ready.set()
 
     def start(self):
         self.thread.start()
+        if not self.ready.wait(10) or not self.ops:
+            self.finish()
+            raise vlib.ValidationError("no successful load before migration: {}".format(self.errors[:3]))
         return self
 
     def finish(self, timeout=15):
         self.stop.set()
         self.thread.join(timeout=timeout)
+        if self.thread.is_alive():
+            raise vlib.ValidationError("load worker did not complete a SET/GET loop and stop")
         return {"ops": self.ops, "errors": len(self.errors), "error_samples": self.errors[:5]}
 
     def _run(self):
@@ -139,10 +152,13 @@ class LoadGenerator(object):
                     continue
             key = self.keys[counter % len(self.keys)]
             try:
-                client.cmd("SET", key, "load-{}".format(counter))
-                client.cmd("GET", key)
+                value = "load-{}".format(counter)
+                if client.cmd("SET", key, value) != "OK" or client.cmd("GET", key) != value:
+                    raise vlib.ValidationError("read-after-write mismatch: {}".format(key))
+                self.values[key] = value
                 self.ops += 1
-            except (OSError, vlib.RedisError) as err:
+                self.ready.set()
+            except (OSError, vlib.RedisError, vlib.ValidationError) as err:
                 self.errors.append("{}".format(err))
                 try:
                     client.close()
@@ -162,7 +178,11 @@ def keys_by_slot_range(cluster, stats, source_gid, prefix, beg, end, inside, out
     ``keys_outside`` hash into slots owned by ``source_gid`` but outside the
     range, so they must stay on the source master.
     """
-    inside_keys, outside_keys = [], []
+    per_slot, extras, outside_keys = {}, [], []
+    owners = {s["id"]: s["group_id"] for s in stats["slots"]}
+    width = end - beg + 1
+    if inside // 2 < width:
+        raise vlib.ValidationError("need at least one untouched key per migrated slot")
     counter = 0
     for _ in range(max_rounds):
         candidates = ["{}{}".format(prefix, counter + i) for i in range(batch)]
@@ -171,15 +191,17 @@ def keys_by_slot_range(cluster, stats, source_gid, prefix, beg, end, inside, out
         for key in candidates:
             slot = hashes[key]
             if beg <= slot <= end:
-                if len(inside_keys) < inside:
-                    inside_keys.append(key)
-            elif slot_owner(stats, slot) == source_gid and len(outside_keys) < outside:
+                if slot not in per_slot:
+                    per_slot[slot] = key
+                elif len(extras) < inside - width:
+                    extras.append(key)
+            elif owners.get(slot) == source_gid and len(outside_keys) < outside:
                 outside_keys.append(key)
-        if len(inside_keys) >= inside and len(outside_keys) >= outside:
-            return inside_keys, outside_keys
+        if len(per_slot) + len(extras) == inside and len(outside_keys) == outside:
+            return list(per_slot.values()) + extras, outside_keys
     raise vlib.ValidationError(
         "could only generate {}/{} in-range and {}/{} out-of-range keys".format(
-            len(inside_keys), inside, len(outside_keys), outside
+            len(per_slot) + len(extras), inside, len(outside_keys), outside
         )
     )
 
@@ -257,8 +279,9 @@ def case_precheck(evidence, ctx):
         if problems:
             raise vlib.ValidationError("group problems: {}".format("; ".join(problems)))
         slots = vlib.slots_status(ctx["repo"], cluster["dashboard"]["port"])
-        unassigned = [slot for slot in slots if not slot.get("backend_addr_group_id") or slot.get("locked")]
-        if len(slots) != SLOT_COUNT or unassigned:
+        unassigned = [s for s in slots if not s.get("backend_addr_group_id") or s.get("locked")
+                      or s.get("migrate_from") or (s.get("action") or {}).get("state")]
+        if len(slots) != SLOT_COUNT or {s["id"] for s in slots} != set(range(SLOT_COUNT)) or unassigned:
             raise vlib.ValidationError("{} slots, {} unassigned/locked".format(len(slots), len(unassigned)))
         online = []
         for proxy in cluster["proxies"]:
@@ -342,10 +365,11 @@ def case_routing(evidence, ctx):
                 )
             group = next(g for g in cluster["groups"] if g["gid"] == gid)
             replicas = [s for s in group["servers"] if s["role"] == "replica"]
-            on_replica = all(exists_on(cluster, replica["addr"], key, db=db) for replica in replicas)
-            if replicas and not on_replica:
-                raise vlib.ValidationError("key {} not replicated to {}".format(key, [r["addr"] for r in replicas]))
-            placement.append({"key": key, "slot": slot, "group": gid, "db": db, "owner": owner["addr"], "replicated": on_replica})
+            vlib.verify_values(owner, {key: value}, db=db)
+            for replica in replicas:
+                vlib.verify_values(replica, {key: value}, db=db, timeout=10)
+            placement.append({"key": key, "slot": slot, "group": gid, "db": db, "owner": owner["addr"],
+                              "replicated": bool(replicas)})
         case.set(placement=placement)
 
 
@@ -412,33 +436,55 @@ def case_migrate_range_under_load(evidence, ctx):
         case.set(range=[beg, end], from_gid=source_gid, to_gid=target_gid, load_keys=len(in_range), outside_keys=len(outside))
         source = master_for_group(cluster, source_gid)
         target = master_for_group(cluster, target_gid)
+        values = {key: "seed-{}".format(i) for i, key in enumerate(keys)}
         with proxy_resp(cluster) as client:
             for key in keys:
-                client.cmd("SET", key, "v")
-        load = LoadGenerator(cluster, 0, in_range).start()
+                if client.cmd("SET", key, values[key]) != "OK":
+                    raise vlib.ValidationError("cannot seed {}".format(key))
+        vlib.verify_values(source, values)
+        vlib.verify_values(target, dict.fromkeys(keys))
+        # 一半键只在迁移前写入，防止持续 SET 在目标库重新造出丢失的数据。
+        boundary = len(in_range) // 2
+        load = LoadGenerator(cluster, 0, in_range[boundary:]).start()
         try:
             started = time.monotonic()
-            vlib.admin_cmd(repo, admin_port, "--slots-assign", "--beg={}".format(beg), "--end={}".format(end), "--gid={}".format(target_gid), "--confirm")
-            settle(
-                repo,
-                admin_port,
-                cluster,
-                lambda slots: all(_owner(slots, sid) == target_gid for sid in range(beg, end + 1)),
-                300,
-            )
+            before = load.ops
+            during = None
+
+            def migrated(slots):
+                nonlocal during
+                if not all(_owner(slots, sid) == target_gid for sid in range(beg, end + 1)):
+                    return False
+                # 排除迁移已收敛后的稳定等待时间。
+                if during is None:
+                    during = load.ops - before
+                return True
+
+            action = vlib.admin_cmd(repo, admin_port, "--slot-action", "--create-range",
+                                    "--beg={}".format(beg), "--end={}".format(end), "--gid={}".format(target_gid))
+            case.set(command=action["command"])
+            settle(repo, admin_port, cluster, migrated, 300)
             duration = round(time.monotonic() - started, 3)
         finally:
             result = load.finish()
+            case.set(load=result)
+        if not during:
+            raise vlib.ValidationError("no successful SET/GET before migration converged")
         if result["errors"]:
             raise vlib.ValidationError("{} client errors during migration: {}".format(result["errors"], result["error_samples"]))
-        missing = [key for key in in_range if not exists_on(cluster, target["addr"], key)]
-        if missing:
-            raise vlib.ValidationError("{} keys missing on the target master, e.g. {}".format(len(missing), missing[:3]))
-        moved_outside = [key for key in outside if not exists_on(cluster, source["addr"], key)]
-        if moved_outside:
-            raise vlib.ValidationError("{} keys outside the range left the source, e.g. {}".format(len(moved_outside), moved_outside[:3]))
+        values.update(load.values)
+        for group in cluster["groups"]:
+            expected = dict.fromkeys(keys)
+            if group["gid"] == target_gid:
+                expected.update({key: values[key] for key in in_range})
+            if group["gid"] == source_gid:
+                expected.update({key: values[key] for key in outside})
+            for index, server in enumerate(group["servers"]):
+                vlib.verify_values(server, expected, timeout=15 if index else 0)
         counts = group_slot_counts(vlib.topom_stats(cluster))
-        case.set(load=result, duration_sec=duration, slot_counts=counts)
+        case.set(duration_sec=duration, slot_counts=counts, untouched_keys=boundary,
+                 untouched_slots=end - beg + 1, ops_before_convergence=during,
+                 verified_servers=sum(len(g["servers"]) for g in cluster["groups"]))
 
 
 def case_rebalance(evidence, ctx):
@@ -456,9 +502,9 @@ def case_rebalance(evidence, ctx):
 
         def balanced(slots):
             counts = _counts(slots)
-            return len(counts) == len(cluster["groups"]) and all(
-                abs(count - SLOT_COUNT // len(cluster["groups"])) <= 1 for count in counts.values()
-            )
+            return (len(slots) == SLOT_COUNT and {s["id"] for s in slots} == set(range(SLOT_COUNT))
+                    and set(counts) == {g["gid"] for g in cluster["groups"]}
+                    and max(counts.values()) - min(counts.values()) <= 1)
 
         final_slots = settle(repo, admin_port, cluster, balanced, 300)
         after = _counts(final_slots)
@@ -482,28 +528,10 @@ def case_proxy_registry(evidence, ctx):
         if not cluster["features"].get("proxy_online"):
             case.skip("cluster was started with --no-online")
             return
-        coordinator = cluster["coordinator"]
-        prefix = "{}/{}/online-proxies/".format(vlib.ETCD_PRODUCT_PREFIX, cluster["product"])
-        keys = []
-        if coordinator.get("mode") == "local":
-            keys = vlib.etcdctl_keys(coordinator.get("binary"), coordinator["endpoints"], prefix)
-            if len(keys) != len(cluster["proxies"]):
-                raise vlib.ValidationError("{} online records for {} proxies: {!r}".format(len(keys), len(cluster["proxies"]), keys))
-        else:
-            case.step("external etcd without etcdctl credentials: registry keys not enumerated")
-        stats = vlib.topom_stats(cluster)
-        if len(stats["proxy"]["models"]) != len(cluster["proxies"]):
-            raise vlib.ValidationError("topom lists {} proxies".format(len(stats["proxy"]["models"])))
-        expected_addrs = sorted(proxy["addr"] for proxy in cluster["proxies"])
-        for proxy in cluster["proxies"]:
-            with proxy_resp(cluster, proxy["index"]) as client:
-                lines = client.cmd("CLUSTER", "NODES")
-            lines = [line for line in str(lines).splitlines() if line.strip()]
-            addrs = sorted(line.split()[1].split("@")[0] for line in lines)
-            myself = [line for line in lines if "myself" in line]
-            if addrs != expected_addrs or len(myself) != 1 or myself[0].split()[1].split("@")[0] != proxy["addr"]:
-                raise vlib.ValidationError("proxy {} CLUSTER NODES = {!r}".format(proxy["addr"], lines))
-        case.set(registry_keys=keys, proxies=expected_addrs)
+        registry = vlib.wait_proxy_registry(cluster)
+        if registry["leases"] is None:
+            case.step("external etcd: only Dashboard and CLUSTER NODES checked")
+        case.set(registry_keys=sorted(registry["leases"] or {}), proxies=sorted(registry["views"]), **registry)
 
 
 def case_proxy_remove_readd(evidence, ctx):
@@ -511,6 +539,9 @@ def case_proxy_remove_readd(evidence, ctx):
         "cluster-proxy-remove-readd", "a removed proxy exits; restarting it with --dashboard re-onlines it"
     ) as case:
         cluster = ctx["cluster"]
+        if not cluster["features"].get("proxy_online"):
+            case.skip("cluster was started with --no-online")
+            return
         repo = ctx["repo"]
         admin_port = cluster["dashboard"]["port"]
         if len(cluster["proxies"]) < 2:
@@ -521,55 +552,23 @@ def case_proxy_remove_readd(evidence, ctx):
         # ("proxy-[token] shutdown failed") even though the process is exiting,
         # so use --force and make sure the model really drops the proxy.
         vlib.admin_cmd(repo, admin_port, "--remove-proxy", "--addr={}".format(proxy["admin_addr"]), "--force", timeout=60)
-        if not vlib.wait_port_closed(proxy["admin_port"], timeout=20):
-            stopped = vlib.stop_pid(proxy.get("pid"), "kibikv-proxy-1", expect_substring=[proxy["conf"], str(repo)])
-            case.step("proxy had to be stopped after --remove-proxy --force", **stopped)
-            if not vlib.wait_port_closed(proxy["admin_port"], timeout=15):
-                raise vlib.ValidationError("proxy admin {} still listening after --remove-proxy".format(proxy["admin_addr"]))
-        deadline = time.time() + 30
-        while time.time() < deadline:
-            listed = [p["admin_addr"] for p in vlib.topom_stats(cluster)["proxy"]["models"]]
-            if proxy["admin_addr"] not in listed:
-                break
-            # still registered although the process is gone: remove again
-            vlib.admin_cmd(repo, admin_port, "--remove-proxy", "--addr={}".format(proxy["admin_addr"]), "--force", timeout=60, check=False)
-            time.sleep(1)
-        else:
-            raise vlib.ValidationError("proxy {} still registered after --remove-proxy --force: {!r}".format(proxy["admin_addr"], listed))
-        # The peers refresh their CLUSTER NODES view every cluster_nodes_refresh_period.
-        deadline = time.time() + 15
-        while time.time() < deadline:
-            with proxy_resp(cluster, 0) as client:
-                remaining = [line for line in str(client.cmd("CLUSTER", "NODES")).splitlines() if line.strip()]
-            if len(remaining) == len(cluster["proxies"]) - 1:
-                break
-            time.sleep(0.5)
-        else:
-            raise vlib.ValidationError("CLUSTER NODES after removal = {!r}".format(remaining))
-        case.step("proxy removed and exited", remaining_nodes=len(remaining))
-        restarted = vlib.restart_proxy(cluster, ctx["cluster_path"], proxy["index"], repo, note=SCRIPT)
-        deadline = time.time() + 30
-        while time.time() < deadline:
-            models = vlib.topom_stats(cluster)["proxy"]["models"]
-            if any(p["admin_addr"] == proxy["admin_addr"] for p in models):
-                break
-            time.sleep(0.3)
-        else:
-            raise vlib.ValidationError("proxy {} not re-listed after restart".format(proxy["admin_addr"]))
+        try:
+            if not vlib.wait_port_closed(proxy["admin_port"], timeout=20):
+                raise vlib.ValidationError("removed proxy still listening on {}".format(proxy["admin_addr"]))
+            # 等待所有剩余节点的地址与逻辑槽、Dashboard 成员及本地租约同时收敛。
+            peers = [peer for peer in cluster["proxies"] if peer is not proxy]
+            registry = vlib.wait_proxy_registry(dict(cluster, proxies=peers), timeout=30)
+            case.step("proxy removed and exited", remaining_nodes=len(registry["views"]))
+        finally:
+            restarted = vlib.restart_proxy(cluster, ctx["cluster_path"], proxy["index"], repo, note=SCRIPT)
+        vlib.wait_proxy_registry(cluster, timeout=30)
         with proxy_resp(cluster, proxy["index"]) as client:
-            client.cmd("SET", "proxy:readd", "ok")
-            read = client.cmd("GET", "proxy:readd")
-        if read != "ok":
-            raise vlib.ValidationError("re-onlined proxy cannot serve traffic: {!r}".format(read))
-        deadline = time.time() + 15
-        while time.time() < deadline:
-            with proxy_resp(cluster, proxy["index"]) as client:
-                nodes = [line for line in str(client.cmd("CLUSTER", "NODES")).splitlines() if line.strip()]
-            if len(nodes) == len(cluster["proxies"]):
-                break
-            time.sleep(0.5)
-        else:
-            raise vlib.ValidationError("CLUSTER NODES after re-add = {!r}".format(nodes))
+            key = "proxy:readd:" + vlib.new_run_id()
+            try:
+                if client.cmd("SET", key, "ok", "EX", 60) != "OK" or client.cmd("GET", key) != "ok":
+                    raise vlib.ValidationError("re-onlined proxy cannot serve traffic")
+            finally:
+                client.cmd("DEL", key)
         case.set(proxy=proxy["admin_addr"], restarted=restarted)
 
 
@@ -578,13 +577,24 @@ def case_proxy_remove_readd(evidence, ctx):
 # ---------------------------------------------------------------------------
 
 
+CASES = (
+    ("cluster-precheck", case_precheck),
+    ("cluster-topology-view", case_topology_view),
+    ("cluster-routing", case_routing),
+    ("cluster-slot-migrate-single", case_migrate_single),
+    ("cluster-slot-migrate-range-under-load", case_migrate_range_under_load),
+    ("cluster-rebalance", case_rebalance),
+    ("cluster-proxy-online-registry", case_proxy_registry),
+    ("cluster-proxy-remove-readd", case_proxy_remove_readd),
+)
+
+
 def build_parser():
     parser = argparse.ArgumentParser(description="Run whole-cluster functional checks and write Evidence JSON.")
     parser.add_argument("--repo", help="repository root (default: auto-detected)")
     parser.add_argument("--cluster", required=True, help="path to cluster.json")
     parser.add_argument("--output", help="evidence path (default: <repo>/.runtime/realmachine/run_cluster_functions-<run-id>.json)")
-    parser.add_argument("--skip", action="append", default=[], help="skip a case id or group (repeatable)")
-    parser.add_argument("--only", action="append", default=[], help="run only these case ids (repeatable)")
+    vlib.add_case_selection(parser, CASES)
     return parser
 
 
@@ -603,27 +613,22 @@ def main(argv=None):
     evidence.attach_repo(repo)
     evidence.note("coordinator: etcd 3.7 ({})".format(cluster.get("coordinator", {}).get("mode")))
 
-    cases = [
-        case_precheck,
-        case_topology_view,
-        case_routing,
-        case_migrate_single,
-        case_migrate_range_under_load,
-        case_rebalance,
-        case_proxy_registry,
-        case_proxy_remove_readd,
-    ]
-
     def run():
-        for fn in cases:
-            short = fn.__name__.replace("case_", "").replace("_", "-")
-            if args.only and short not in args.only and "cluster-" + short not in args.only:
+        precheck_failed = False
+        for case_id, fn in CASES:
+            if args.only and case_id not in args.only:
                 continue
-            if fn.__name__ in args.skip or fn.__name__.replace("case_", "") in args.skip:
-                with evidence.case(fn.__name__.replace("case_", ""), fn.__doc__ or fn.__name__) as case:
+            if case_id in args.skip:
+                with evidence.case(case_id, fn.__name__) as case:
                     case.skip("--skip")
                 continue
+            if precheck_failed:
+                with evidence.case(case_id, fn.__name__) as case:
+                    case.blocked("cluster-precheck failed")
+                continue
             fn(evidence, ctx)
+            if fn == case_precheck:
+                precheck_failed = evidence.cases[-1].status != "passed"
         return evidence.exit_code()
 
     return vlib.main_guard(evidence, run, output)

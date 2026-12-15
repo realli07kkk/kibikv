@@ -35,6 +35,8 @@ python3 scripts/validation/suite/run_suite.py --product "kibikv-val-${RUN_ID}" \
 
 `RUN_ID` 由本轮执行者预先设置为唯一的目录与 product 后缀，例如 `20261211t080000z`。单机故障用例报告进程级结果。
 
+共用集群建群前，套件默认在 `host1` 跑 `operations`，加 `--with-tls` 再跑 `tls`。两步都只用回环地址、独立产品和本地单成员 etcd，按场景另起 Sentinel、镜像、迁移端点或接收器。恢复用例另建无 Proxy、副本及 Sentinel 的空目标，验证恢复准入。各组检查清理结果后再继续，临时端口无需对外开放。准备方式见[独立运维验证](../../scripts/validation/README.md#独立运维验证)。
+
 需要浏览器验证时，在 `host1` 用以下命令拉起一套同布局集群。本地 Playwright 按手册直连远端，仅向执行者当前公网出口 `/32` 开放 FE 与 Dashboard 两个 TCP 端口。[功能回归手册](functional_regression_zh.md#25-浏览器验证本地-playwright-直连远端真实地址)
 
 ```bash

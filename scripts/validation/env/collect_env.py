@@ -5,8 +5,8 @@ Writes one JSON document with the eight fixed top-level sections:
 ``repo``, ``os``, ``hardware``, ``toolchain``, ``backend_binary``,
 ``runtime_config``, ``test_resources``, ``cleanup``.
 
-Always exits 0: individual probes degrade to ``"unsupported-on-<platform>"``
-or an ``error`` field instead of aborting the collection.
+Optional probes may report ``"unsupported-on-<platform>"``. A collector
+exception or a failed cluster identity/lock check is recorded and exits 1.
 """
 
 import argparse
@@ -286,7 +286,7 @@ def collect_runtime_config(repo, bin_dir, cluster_path):
         "product": cluster.get("product"),
         "status": cluster.get("status"),
         "workdir": cluster.get("workdir"),
-        "features": cluster.get("features"),
+        "features": {k: v for k, v in (cluster.get("features") or {}).items() if k != "rdb_export_auth"},
         "listen": cluster.get("listen"),
         "dashboard_addr": dashboard.get("addr"),
         "proxy_addrs": [proxy.get("addr") for proxy in cluster.get("proxies") or []],
@@ -323,13 +323,18 @@ def collect_coordinator(repo, cluster):
             vlib.component_path(Path(repo) / "bin" / "kibikv-admin"), ",".join(endpoints), config, cluster.get("product")
         )
         info["endpoint_status"] = {"cluster_id": report["cluster_id"], "versions": report["versions"]}
+        if coordinator.get("cluster_id") and coordinator["cluster_id"] != report["cluster_id"]:
+            raise vlib.ValidationError("etcd cluster ID changed since setup")
         info["product_namespace"] = {
             "prefix": "{}/{}/".format(vlib.ETCD_PRODUCT_PREFIX, cluster.get("product")),
             "key_count": report["namespace_keys"],
         }
-        if coordinator.get("mode") == "local":
+        if coordinator.get("mode") == "local" and vlib.find_etcd_binary(binary, name="etcdctl"):
             info["health"] = vlib.etcd_health(binary, endpoints)
-            info["endpoint_status"] = vlib.etcd_endpoint_status(binary, endpoints)
+            status = vlib.etcd_endpoint_status(binary, endpoints)
+            if not (info["health"] or {}).get("ok") or not status:
+                raise vlib.ValidationError("etcdctl endpoint health/status failed")
+            info["endpoint_status"] = status
             info["product_namespace"]["keys"] = vlib.etcdctl_keys(
                 binary, endpoints, info["product_namespace"]["prefix"]
             )[:50]
@@ -342,7 +347,11 @@ def collect_coordinator(repo, cluster):
     try:
         info["topom_lock"] = json.loads(lock["stdout"]) if lock["returncode"] == 0 else None
     except ValueError:
-        info["topom_lock"] = lock["stdout"].strip()[:500]
+        info["topom_lock"] = None
+    owner = info["topom_lock"]
+    if (not isinstance(owner, dict) or owner.get("product") != cluster.get("product")
+            or not owner.get("owner_id") or not owner.get("create_revision")):
+        info.setdefault("probe_error", "missing or invalid product lock")
     return info
 
 
@@ -505,6 +514,11 @@ def main(argv=None):
     except Exception as err:  # noqa: BLE001
         vlib.log("collector linux_extras failed: {}".format(err))
 
+    if cluster_path:
+        coordinator = (env.get("runtime_config") or {}).get("coordinator") or {}
+        if coordinator.get("probe_error") or not coordinator.get("topom_lock"):
+            env.setdefault("errors", []).append({"collector": "coordinator",
+                "error": coordinator.get("probe_error") or "missing topom lock"})
     vlib.save_cluster(env, output)
     vlib.log("environment written to {}".format(output))
     vlib.log("top-level keys: {}".format(", ".join(sorted(env.keys()))))
@@ -513,14 +527,14 @@ def main(argv=None):
             {
                 "output": str(output),
                 "top_level_keys": sorted(env.keys()),
-                "status": "ok",
+                "status": "failed" if env.get("errors") else "ok",
             },
             indent=2,
             sort_keys=True,
         )
         + "\n"
     )
-    return 0
+    return 1 if env.get("errors") else 0
 
 
 if __name__ == "__main__":

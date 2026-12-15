@@ -101,6 +101,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 - [validation/README.md](validation/README.md)：真机验证进度索引（各能力在 Linux 真机上的验证状态、环境记录与遗留项；每个能力的详细验证记录在 `validation/` 下单独开文档）。真机验证脚本索引见 [scripts/validation/README.md](../scripts/validation/README.md)。
 - [validation/valkey9_adaptation_local_zh.md](validation/valkey9_adaptation_local_zh.md) 记录 Valkey 9.2.2 管控与 Proxy 的本机验收、分模块提交、命令契约、复现方式和 Linux 待验项目。
 - [validation/functional_regression_zh.md](validation/functional_regression_zh.md)：真机整体功能回归手册：模块↔脚本总表、一键套件、验证记录（长期维护）。
+- [运维验证脚本覆盖表](validation/script_coverage_zh.md)按 57 个运维任务列出对应的脚本断言、可选步骤和仍需验证的分支。
 - [validation/realmachine_checklist_zh.md](validation/realmachine_checklist_zh.md)：2026-12-04 轮次真机脚本验证清单与执行顺序（已于 ENV-03 执行完毕，结果见 6.7 节；不含性能测试），保留为可重复执行的参考。
 - [validation/performance_10x_zh.md](validation/performance_10x_zh.md)：10x 性能优化（M1–M4，基线 `21f0b174` → 待测 `284f016e`）的 Linux 真机验证方案与**第 1 轮执行记录**（P0–P8 阶段、V0-Pre–V8 判据、A/B 对照设计、第 1 轮「只记录不修改」纪律、行为变化观察清单、门禁）。**第 1 轮已部分执行**（2026-12-06，ENV-04 候选）：P0/P1/P2 通过、P3 产出可信结论、P4 判据 4/5 MET、P6 V4/V5 中止、V6–V8 未开始；20 条问题记录见其 §13。
 - [validation/perf_harness_requirements_zh.md](validation/perf_harness_requirements_zh.md)：自研性能压测工具的需求文档（「每个数字都必须能自证有效」的硬要求、负载真实性/样本有效性/状态确定性/压测端性能四类需求）；最终以 Go 实现交付为 `tools/kibikv-bench`。

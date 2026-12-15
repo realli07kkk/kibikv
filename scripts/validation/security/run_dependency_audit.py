@@ -118,24 +118,23 @@ def case_govulncheck(evidence, repo, log_dir):
         if not binary:
             case.blocked(GOVULNCHECK_HINT)
             return
-        log_path = log_dir / "govulncheck.log"
-        result = record(
-            case,
-            vlib.run(
-                [binary, "./..."],
-                cwd=repo,
-                timeout=GOVULNCHECK_TIMEOUT,
-                check=False,
-                log_path=log_path,
-                truncate=False,
-            ),
-            log_path,
-        )
-        combined = result["stdout"] + result["stderr"]
-        if "No vulnerabilities found" in combined:
+        for attempt in range(2):
+            log_path = log_dir / ("govulncheck.log" if attempt == 0 else "govulncheck-retry.log")
+            result = record(case, vlib.run(
+                [binary, "./..."], cwd=repo, timeout=GOVULNCHECK_TIMEOUT,
+                check=False, log_path=log_path, truncate=False), log_path)
+            combined = result["stdout"] + result["stderr"]
+            if result["returncode"] != 1 or "govulncheck: fetching vulnerabilities:" not in combined:
+                break
+            case.step("vulnerability database unavailable", log=str(log_path), detail=combined[-500:])
+        else:
+            case.blocked("govulncheck could not fetch the database: {}".format(combined[-500:]))
+            return
+        if result["returncode"] == 0 and "No vulnerabilities found" in combined:
             return
         case.set(output_tail=combined[-4000:] if combined else "")
-        case.fail("govulncheck did not report 'No vulnerabilities found' (exit {})".format(result["returncode"]))
+        summary = next((line for line in combined.splitlines() if line.startswith("Your code is affected")), "")
+        case.fail("govulncheck exit {}: {}".format(result["returncode"], summary or combined[-500:] or "no output"))
 
 
 def case_go_build(evidence, repo, log_dir):
@@ -171,11 +170,17 @@ def case_go_test(evidence, repo, log_dir, skip):
                 timeout=GO_TEST_TIMEOUT,
                 check=False,
                 log_path=log_path,
+                truncate=False,
             ),
             log_path,
         )
         if result["returncode"] != 0:
-            case.fail("go test exited {}: {}".format(result["returncode"], result["stderr"].strip()[:1000]))
+            # Go 测试的失败名称和断言通常在 stdout，中间可能夹着大量联调日志。
+            lines = result["stdout"].splitlines()
+            failures = [line.strip() for line in lines if line.lstrip().startswith("--- FAIL:")]
+            case.set(failures=failures)
+            detail = " / ".join(failures) or result["stderr"].strip() or result["stdout"].strip()[-1000:]
+            case.fail("go test exited {}: {}".format(result["returncode"], detail[:1000]))
 
 
 def case_npm_audit(evidence, repo, log_dir, skip):
@@ -214,6 +219,9 @@ def case_npm_audit(evidence, repo, log_dir, skip):
         try:
             report = json.loads(result["stdout"])
         except ValueError:
+            if _npm_error_kind("", "", stderr) == "network":
+                case.blocked("无法访问 npm registry: {}".format(stderr[-500:]))
+                return
             case.fail(
                 "npm audit did not return JSON (exit {}); {}".format(
                     result["returncode"],
@@ -252,14 +260,20 @@ def case_npm_audit(evidence, repo, log_dir, skip):
             else:
                 case.fail("npm audit failed: {}".format(detail))
             return
-        vulnerabilities = {}
-        if isinstance(report, dict):
-            vulnerabilities = (report.get("metadata") or {}).get("vulnerabilities") or {}
-        counts = {
-            level: int(vulnerabilities.get(level) or 0)
-            for level in ("info", "low", "moderate", "high", "critical", "total")
-        }
+        counts = report.get("metadata", {}).get("vulnerabilities") if isinstance(report, dict) else None
+        levels = ("info", "low", "moderate", "high", "critical")
+        if (not isinstance(counts, dict)
+                or not all(type(counts.get(k)) is int and counts[k] >= 0 for k in (*levels, "total"))
+                or sum(counts[k] for k in levels) != counts["total"]
+                or not isinstance(report.get("vulnerabilities"), dict)
+                or result["returncode"] not in (0, 1) or (result["returncode"] and not counts["total"])):
+            case.fail("missing or inconsistent npm audit result")
+            return
         case.set(vulnerabilities=counts)
+        severities = [entry.get("severity") for entry in report["vulnerabilities"].values()]
+        if len(severities) != counts["total"] or any(severities.count(k) != counts[k] for k in levels):
+            case.fail("npm audit metadata disagrees with the listed packages")
+            return
         advisories = []
         if isinstance(report, dict):
             for name, entry in (report.get("vulnerabilities") or {}).items():
@@ -283,6 +297,13 @@ def case_npm_audit(evidence, repo, log_dir, skip):
             )
             return
         if counts["high"] > 0:
+            # 历史例外仅限随包的 AngularJS 1.8.3，不能豁免其他库的新报告。
+            lock = vlib.load_cluster(assets / "package-lock.json")
+            angular = lock.get("packages", {}).get("node_modules/angular", {})
+            if (counts["high"] != 1 or len(advisories) != 1 or advisories[0]["package"] != "angular"
+                    or angular.get("version") != "1.8.3"):
+                case.fail("unexpected high severity findings: {}".format(advisories))
+                return
             evidence.note(
                 "npm audit reports {} high severity finding(s) accepted as known residual risk "
                 "(AngularJS 1.8.3 is a pinned FE dependency and is not upgradeable in place): {}".format(

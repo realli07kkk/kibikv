@@ -30,8 +30,8 @@ import shutil
 import signal
 import sys
 import tempfile
-import threading
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -294,13 +294,13 @@ class MirrorTarget(object):
                     self.proc.proc.wait(timeout=5)
                 except OSError:
                     pass
-            self.proc.stop()
-            self.proc = None
+            self.stop()
 
     def stop(self):
         self.resume()
         if self.proc is not None:
-            self.proc.stop()
+            result = self.proc.stop()
+            require(result["status"] in ("stopped", "not_running"), "mirror stop failed: {}".format(result))
             self.proc = None
 
     def client(self, db=0, timeout=10):
@@ -315,10 +315,22 @@ def cleanup_cluster_keys(cluster, keys_by_db):
         try:
             for i in range(0, len(keys), 200):
                 cli.delete(*keys[i : i + 200])
-        except Exception:  # noqa: BLE001
-            pass
         finally:
             cli.close()
+
+
+def restore_case(ctx, *targets, keys=None, disable_acl=False):
+    """任一清理动作失败时仍执行后续动作，异常交给当前用例记录。"""
+    with ExitStack() as cleanup:
+        cleanup.callback(restore_proxy0, ctx)
+        for target in targets:
+            if target is not None:
+                cleanup.callback(target.stop)
+        if keys:
+            cleanup.callback(cleanup_cluster_keys, ctx["cluster"], keys)
+        if disable_acl:
+            view = put_acl(ctx["cluster"], {"enabled": False, "users": []})
+            require(view.get("enabled") is False, "mirror cleanup did not disable ACL")
 
 
 # ---------------------------------------------------------------------------
@@ -360,12 +372,13 @@ def case_precheck(evidence, ctx):
             cwd=ctx["repo"],
             timeout=10,
             check=False,
+            truncate=False,
         )
         combined = (res["stdout"] or "") + "\n" + (res["stderr"] or "")
-        require(res["returncode"] != 0, "kibikv-proxy accepted self-loop mirror_addr!")
+        require(not res["timed_out"] and res["returncode"] > 0, "expected proxy to reject self-loop on startup")
         require(
             "points at this proxy" in combined.lower() or "mirroring to itself" in combined.lower(),
-            "unexpected self-loop error: {}".format(combined[:600]),
+            "unexpected self-loop error: {}".format(combined[-600:]),
         )
 
         # Enable mirror with password and verify /proxy overview redacts mirror_password
@@ -397,8 +410,7 @@ def case_precheck(evidence, ctx):
                 password_redacted=True,
             )
         finally:
-            target.stop()
-            restore_proxy0(ctx)
+            restore_case(ctx, target)
 
 
 def case_baseline_write(evidence, ctx):
@@ -560,9 +572,7 @@ def case_baseline_write(evidence, ctx):
                 reset_verified=True,
             )
         finally:
-            cleanup_cluster_keys(cluster, keys_by_db)
-            target.stop()
-            restore_proxy0(ctx)
+            restore_case(ctx, target, keys=keys_by_db)
 
 
 def case_filter_and_trigger(evidence, ctx):
@@ -701,9 +711,7 @@ def case_filter_and_trigger(evidence, ctx):
                 hot_key_cache_hits=hk_stats.get("hits"),
             )
         finally:
-            cleanup_cluster_keys(cluster, keys_by_db)
-            target.stop()
-            restore_proxy0(ctx)
+            restore_case(ctx, target, keys=keys_by_db)
 
 
 def case_fault_kill_recover(evidence, ctx):
@@ -816,11 +824,7 @@ def case_fault_kill_recover(evidence, ctx):
                 stale_replayed=0,
             )
         finally:
-            cleanup_cluster_keys(cluster, {0: written_keys})
-            if target2 is not None:
-                target2.stop()
-            target.stop()
-            restore_proxy0(ctx)
+            restore_case(ctx, target, target2, keys={0: written_keys})
 
 
 def case_fault_stop_backpressure(evidence, ctx):
@@ -899,9 +903,7 @@ def case_fault_stop_backpressure(evidence, ctx):
                 last_error=st_frozen.get("last_error"),
             )
         finally:
-            cleanup_cluster_keys(cluster, {0: written_keys})
-            target.stop()
-            restore_proxy0(ctx)
+            restore_case(ctx, target, keys={0: written_keys})
 
 
 def case_acl_linkage(evidence, ctx):
@@ -1020,14 +1022,7 @@ def case_acl_linkage(evidence, ctx):
                 forced_db_mirror_db2="forced-db2-val",
             )
         finally:
-            if acl_enabled:
-                try:
-                    put_acl(cluster, {"enabled": False, "users": []})
-                except Exception:  # noqa: BLE001
-                    pass
-            cleanup_cluster_keys(cluster, {0: [k_denied], 2: [k_db2]})
-            target.stop()
-            restore_proxy0(ctx)
+            restore_case(ctx, target, keys={0: [k_denied], 2: [k_db2]}, disable_acl=acl_enabled)
 
 
 # ---------------------------------------------------------------------------
@@ -1095,6 +1090,10 @@ def main(argv=None):
 
         return vlib.main_guard(evidence, missing_sdk, output)
 
+    if not cluster.get("proxies"):
+        with evidence.case("mirror-precheck", "check mirror prerequisites") as case:
+            case.blocked("mirror validation needs a proxy")
+        return vlib.main_guard(evidence, evidence.exit_code, output)
     bin_dir = Path(cluster["bin_dir"])
     output.parent.mkdir(parents=True, exist_ok=True)
     workdir = Path(tempfile.mkdtemp(prefix="kibikv-mirror-val-", dir=str(output.parent)))
@@ -1124,7 +1123,7 @@ def main(argv=None):
             return evidence.exit_code()
         finally:
             if not args.keep_temp:
-                shutil.rmtree(workdir, ignore_errors=True)
+                shutil.rmtree(workdir)
 
     return vlib.main_guard(evidence, run, output)
 

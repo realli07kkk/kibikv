@@ -286,7 +286,11 @@ python3 scripts/validation/proxy/check_commands.py --strict commandstats.txt
 
 ## 真机验证脚本
 
-[`../scripts/validation/proxy/run_proxy_functions.py`](../scripts/validation/proxy/run_proxy_functions.py) 在验证集群的两个 proxy 上跑本页的协议面行为，共 7 个 case，其中 5 个属本页：`proxy-cluster-nodes-all`（`compat=all` 列出全部已注册 proxy、`0-16383` 与一个 myself）、`proxy-cluster-nodes-modes`（`compat=self` 只列本 proxy、`compat=disabled` 拒绝 `CLUSTER NODES`）、`proxy-cluster-unsupported`（`CLUSTER SLOTS` / `INFO` / `KEYSLOT` / `SHARDS` 被拒）、`proxy-client-list`（`CLIENT LIST` 返回本 proxy 活跃 session、`CLIENT INFO` 返回本连接，未实现的子命令被拒）、`proxy-stream-routing`（Stream 单 key 读写，同 tag 多 key `XREAD`，跨 tag `CROSSSLOT`，`BLOCK` 拒绝）；另 2 个 case 属热 key 缓存与 AUTH 防暴破，见各自文档。在线注册本身与 `compat=all` 的多节点视图另由 [`../scripts/validation/cluster/run_cluster_functions.py`](../scripts/validation/cluster/run_cluster_functions.py) 的 `cluster-proxy-online-registry` 覆盖（每个 proxy 都有在线记录，`CLUSTER NODES` all 列出它们）。不覆盖 ACL、QPS 限流与 slot 路由（各自脚本覆盖）。
+[Proxy 功能脚本](../scripts/validation/proxy/run_proxy_functions.py)在单机双 Proxy 集群上执行 10 项检查。基础路径包括 `CLUSTER NODES` 三种兼容模式、默认禁用的发现子命令、`CLIENT LIST` 与 `CLIENT INFO`、Stream 单键和多键路由、热键缓存及 AUTH 防暴破。
+
+- `proxy-discovery` 打开 Cluster 和 Sentinel 发现，按节点 ID、地址和逻辑槽交叉核对 NODES、SLOTS 和 SHARDS，检查 INFO、KEYSLOT、读写模式与 Sentinel 主节点查询。在线记录由[集群脚本](../scripts/validation/cluster/run_cluster_functions.py)核对。
+- `proxy-global-queries` 按实际槽表挑选两个不同主库，检查同标签 MSETEX、跨槽拒绝且无部分写入、DBSIZE、SCAN 和 INFO AGGREGATE，并直连主库核对分布。
+- `proxy-stateful` 覆盖[有状态会话](proxy_stateful_zh.md#真机验证脚本)。以上开关只在对应场景中临时启用，不能据此推断默认开放或所有 SDK 兼容。
 
 实测约束：compat 模式通过改 proxy TOML（`cluster_nodes_compat`）+ `vlib.restart_proxy` 切换，case 内改完即还原原文件；2 个节点时逻辑 slot 均分 `0-8191` / `8192-16383`，不要断言字面 `0-16383`；CLUSTER NODES 视图按 `cluster_nodes_refresh_period` 刷新（验证集群 1s），断言前需轮询。
 

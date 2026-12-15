@@ -37,3 +37,13 @@
 - 每条规则独立使用 `max_lag_bytes`。如需提前降权，另设正值 `soft_lag_bytes` 且小于最大值。超过软阈值后，在两个阈值间线性下降，到最大值为零。软阈值为零时只在超过最大值后停止。恢复过程中取样本恢复进度与偏移差权重的较小值。
 - 流量分配按请求种子和副本地址抽取，权重代表该候选本轮可选的比例。抽取未通过时先尝试其他合格副本，最终按策略回主或返回 `TRYAGAIN`。多副本、强制读主及其他规则会影响实际流量比例。
 - 读路由页展示副本基础权重、后端失败次数和按规则统计的受影响转发。基础权重未叠加具体规则的复制差距。历史监控的 `rule/read-routing:<id>` 资源提供 `primary_reads_per_second`、`replica_reads_per_second`、`replica_fallback_per_second` 和 `replica_reduced_per_second`，可设置指标告警。恢复历史保存在 Proxy 进程内，重启后需重新取得有效样本。
+
+## 真机验证脚本
+
+启用一组的副本读标记并同步路由，核对真实读计数。INFO 已达标时，后端连接池可能仍在建连。用例等首次副本命中后再比较同连接写后读主与回主增量，撤销标记后另验严格模式拒绝。
+
+```bash
+python3 scripts/validation/operations/run_operations.py --only ops-read-routing
+```
+
+按[独立运维验证](../scripts/validation/README.md#独立运维验证)准备本地 etcd 和构建产物，脚本自建并回收隔离环境。Linux 复验状态见[验证索引](validation/README.md)。

@@ -49,7 +49,6 @@ RESTORE_TIMEOUT = 90
 LINK_TIMEOUT = 60
 POLL_INTERVAL = 0.5
 PROBE_KEYS = 64
-REPL_TIMEOUT_SEC = 5
 
 
 # ---------------------------------------------------------------------------
@@ -96,7 +95,7 @@ def cluster_server(cluster, addr):
 def ps_command(pid):
     try:
         result = subprocess.run(
-            ["ps", "-o", "command=", "-p", str(pid)],
+            ["ps", "-ww", "-o", "command=", "-p", str(pid)],
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             timeout=10,
@@ -112,8 +111,7 @@ def command_matches_server(command, server):
     """kibikv-server rewrites its process title to ``kibikv-server <addr>``."""
     if not command:
         return False
-    tokens = [server.get("conf"), server.get("addr")]
-    return any(token and token in command for token in tokens)
+    return vlib.matches_start(command, vlib.server_guards(server))
 
 
 def live_pid(server):
@@ -131,7 +129,7 @@ def live_pid(server):
     for pid in candidates:
         # A promoted/restarted server writes its new pid to the pidfile; the
         # conf/addr check rules out a pid that a different process now owns.
-        if command_matches_server(ps_command(pid), server):
+        if 1 < pid < 2**31 and command_matches_server(ps_command(pid), server):
             return pid
     return None
 
@@ -140,13 +138,15 @@ def process_table():
     """Return ``[(pid, command)]`` for every process we are allowed to look at."""
     try:
         result = subprocess.run(
-            ["ps", "-axo", "pid=,command="],
+            ["ps", "-axww", "-o", "pid=,command="],
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             timeout=20,
         )
-    except (OSError, subprocess.SubprocessError):
-        return []
+    except (OSError, subprocess.SubprocessError) as err:
+        raise vlib.ValidationError("cannot check for existing HA processes: {}".format(err)) from err
+    if result.returncode != 0 or not result.stdout.strip():
+        raise vlib.ValidationError("ps did not return the process table")
     rows = []
     for line in result.stdout.decode("utf-8", "replace").splitlines():
         line = line.strip()
@@ -160,11 +160,21 @@ def process_table():
 
 def ha_pids(dashboard_addr):
     """kibikv-ha processes that point at *this* cluster's dashboard."""
-    return [
-        pid
-        for pid, command in process_table()
-        if command and Path(command.split()[0]).name in ("kibikv-ha", "codis-ha") and str(dashboard_addr) in command
-    ]
+    matches = []
+    for pid, command in process_table():
+        args = command.split()
+        if not args or Path(args[0]).name not in ("kibikv-ha", "codis-ha"):
+            continue
+        for index, arg in enumerate(args[1:], start=1):
+            name, sep, value = arg.partition("=")
+            if name not in ("--dashboard", "-dashboard"):
+                continue
+            if not sep and index + 1 < len(args):
+                value = args[index + 1]
+            if value == dashboard_addr:
+                matches.append(pid)
+                break
+    return matches
 
 
 def file_size(path):
@@ -266,8 +276,9 @@ def proxy_set_get(cluster, key, value, index=0, timeout=2):
     """SET then GET one key through the proxy; raises on a proxy/backend error."""
     proxy = cluster["proxies"][index]
     with vlib.Resp("127.0.0.1", proxy["port"], timeout=timeout) as client:
-        client.cmd("SET", key, value)
-        return client.cmd("GET", key)
+        if client.cmd("SET", key, value) != "OK" or client.cmd("GET", key) != value:
+            raise vlib.ValidationError("proxied SET/GET mismatch for {}".format(key))
+        return value
 
 
 def wait_proxy_value(cluster, key, expected, index=0, timeout=30):
@@ -334,21 +345,12 @@ def ha_running(ctx):
 
 
 def stop_ha(ctx):
-    """Stop the kibikv-ha started by this script and make sure no stray is left."""
-    cluster = ctx["cluster"]
-    dashboard_addr = cluster["dashboard"]["addr"]
+    """只停止本次启动的进程，禁止按 Dashboard 地址批量清理。"""
     proc = ctx["ha"].get("proc")
     result = proc.stop(timeout=10) if proc is not None else {"name": "kibikv-ha", "status": "not_started"}
-    ctx["ha"]["proc"] = None
-    pids = ha_pids(dashboard_addr)
-    stray = []
-    for pid in pids:
-        stray.append(vlib.stop_pid(pid, "kibikv-ha", expect_substring=[dashboard_addr]))
-    remaining = ha_pids(dashboard_addr)
-    result["stray_pids"] = pids
-    result["stray_stopped"] = stray
-    result["remaining"] = remaining
-    result["ok"] = not remaining and result.get("status") in ("stopped", "not_running", "not_started")
+    result["ok"] = result.get("status") in ("stopped", "not_running", "not_started")
+    if result["ok"]:
+        ctx["ha"]["proc"] = None
     return result
 
 
@@ -438,7 +440,7 @@ def restore_group(ctx, report=None):
         stopped = vlib.stop_pid(
             still_up,
             "kibikv-server:{}".format(server["port"]),
-            expect_substring=[server["conf"], server["addr"]],
+            expect_prefix=vlib.server_guards(server),
         )
         note("stopped a surviving kibikv-server on the killed master's port", **stopped)
         if not vlib.wait_port_closed(server["port"], host=server["host"], timeout=15):
@@ -560,11 +562,10 @@ def case_precheck(evidence, ctx):
             servers={group["id"]: [server["server"] for server in group["servers"]] for group in groups},
         )
 
-        # A kibikv-ha left behind by an earlier run would fight this script.
         stray = ha_pids(cluster["dashboard"]["addr"])
         if stray:
-            stopped = [vlib.stop_pid(pid, "kibikv-ha", expect_substring=[cluster["dashboard"]["addr"]]) for pid in stray]
-            case.step("stopped a kibikv-ha left behind by an earlier run", pids=stray, stopped=stopped)
+            case.blocked("dashboard already has HA processes {}".format(stray))
+            return
         case.set(groups=ids, dashboard=cluster["dashboard"]["addr"], proxies=len(cluster["proxies"]))
 
 
@@ -593,13 +594,14 @@ def case_process_starts(evidence, ctx):
 def case_promotes_replica(evidence, ctx):
     with evidence.case(
         "ha-promotes-replica",
-        "a SIGKILLed master is replaced by its replica while proxied traffic keeps flowing",
+        "a replica replaces the SIGKILLed master and proxied traffic recovers",
     ) as case:
         cluster = ctx["cluster"]
         gid = TARGET_GID
         if not ha_running(ctx):
             start_ha(ctx)
             case.step("started kibikv-ha for this case", pid=ctx["ha"].get("pid"))
+            wait_ha_log(ctx, HA_MARKERS, timeout=HA_START_TIMEOUT)
         stats = vlib.topom_stats(cluster)
         model = group_model(stats, gid)
         if model is None:
@@ -626,24 +628,16 @@ def case_promotes_replica(evidence, ctx):
         case.set(gid=gid, master=master, replicas=replicas, servers=servers)
         case.step("recorded the failover pair", master=master, replicas=replicas)
 
-        # A replica decides its master is gone after repl-timeout; shortening it
-        # keeps the case fast on top of the kibikv-ha interval.
-        relaxed = {}
-        for addr in replicas:
-            host, port = vlib.split_addr(addr)
-            with vlib.Resp(host, port, timeout=10) as client:
-                relaxed[addr] = client.cmd("CONFIG", "SET", "repl-timeout", str(REPL_TIMEOUT_SEC))
-        case.step(
-            "shortened the replicas' replication timeout",
-            replicas=relaxed,
-            repl_timeout=REPL_TIMEOUT_SEC,
-        )
-
         key, slot, slot_source = pick_group_key(cluster, gid)
         case.step("picked a probe key owned by the group", key=key, slot=slot, slot_source=slot_source)
         proxy_set_get(cluster, key, "before-failover", timeout=5)
+        for addr in replicas:
+            vlib.verify_values(cluster_server(cluster, addr), {key: "before-failover"}, timeout=10)
+        case.step("verified probe value on all replicas", replicas=replicas)
 
         server = cluster_server(cluster, master)
+        if not ha_running(ctx) or ha_pids(cluster["dashboard"]["addr"]) != [ctx["ha"]["pid"]]:
+            raise vlib.ValidationError("expected only this run's HA process before failover")
         pid = live_pid(server)
         if pid is None:
             raise vlib.ValidationError(
@@ -651,9 +645,6 @@ def case_promotes_replica(evidence, ctx):
             )
         log_offset = file_size(ctx["ha"]["log"])
         os.kill(pid, signal.SIGKILL)
-        case.step("SIGKILLed the master", addr=master, pid=pid, conf=server["conf"])
-        if not vlib.wait_port_closed(server["port"], host=server["host"], timeout=15):
-            raise vlib.ValidationError("master port {} stayed open after SIGKILL".format(server["port"]))
         ctx["ha"]["killed"] = {
             "server": server,
             "pid": pid,
@@ -661,6 +652,9 @@ def case_promotes_replica(evidence, ctx):
             "key": key,
             "slot": slot,
         }
+        case.step("SIGKILLed the master", addr=master, pid=pid, conf=server["conf"])
+        if not vlib.wait_port_closed(server["port"], host=server["host"], timeout=15):
+            raise vlib.ValidationError("master port {} stayed open after SIGKILL".format(server["port"]))
 
         started = time.monotonic()
         promote_sec = None
@@ -734,7 +728,6 @@ def case_promotes_replica(evidence, ctx):
             promote_log_line=marker,
             roles=roles,
             servers=current,
-            repl_timeout_sec=REPL_TIMEOUT_SEC,
             key=key,
             slot=slot,
         )
@@ -781,8 +774,7 @@ def build_parser():
         "--output",
         help="evidence path (default: <repo>/.runtime/realmachine/run_ha-<run-id>.json)",
     )
-    parser.add_argument("--skip", action="append", default=[], help="skip a case id (repeatable)")
-    parser.add_argument("--only", action="append", default=[], help="run only these case ids (repeatable)")
+    vlib.add_case_selection(parser, CASES)
     return parser
 
 
@@ -795,33 +787,30 @@ CASES = (
 
 
 def finalize(evidence, ctx):
-    """Exit guard: stop kibikv-ha and finish a restore that a failing case left open."""
+    """发生异常时尝试安全恢复，清理失败也要反映在退出码和报告中。"""
+    state = ctx["ha"]
     try:
-        stopped = stop_ha(ctx)
-        evidence.note("kibikv-ha stop at exit: {}".format(json.dumps(stopped, sort_keys=True)))
-    except Exception as err:  # noqa: BLE001 - the guard must not mask the real cause
-        evidence.note("could not stop kibikv-ha at exit: {}: {}".format(type(err).__name__, err))
-
-    gid = ctx["ha"].get("gid") or TARGET_GID
-    restored = topology_restored(ctx["cluster"], gid)
-    if restored:
-        evidence.note("group {} is master + replica with master_link_status up".format(gid))
-        return
-    if not ctx["ha"].get("killed"):
-        evidence.note("group {} is not master + replica but this run did not kill a master".format(gid))
-        return
-    if not (ctx["ha"].get("master") and ctx["ha"].get("replica")):
-        evidence.note(
-            "group {} is not restored and the failover pair is unknown: fix it by hand".format(gid)
-        )
-        return
-    evidence.note("group {} was not restored by the cases: running the restore once more".format(gid))
-    try:
+        if state.get("proc") is not None:
+            stopped = stop_ha(ctx)
+            evidence.note("kibikv-ha stop at exit: {}".format(json.dumps(stopped, sort_keys=True)))
+            if not stopped["ok"]:
+                raise vlib.ValidationError("could not stop this run's HA process")
+        if not state.get("killed") or topology_restored(ctx["cluster"], state["gid"]):
+            return
+        if ha_pids(ctx["cluster"]["dashboard"]["addr"]):
+            raise vlib.ValidationError("another HA process is running, refusing manual restore")
+        # 中断可能发生在升主完成与用例记录结果之间。只认可 Dashboard 确认的实际结果。
+        if not state.get("replica"):
+            stats = vlib.topom_stats(ctx["cluster"])
+            servers = group_servers(stats, state["gid"])
+            promoted = servers[0] if servers else None
+            check_promotion(stats, state["gid"], state["original"], promoted)
+            state["replica"] = promoted
         report = restore_group(ctx)
-    except Exception as err:  # noqa: BLE001 - restore failure is reported, not raised
-        evidence.note("restore in the exit guard failed: {}: {}".format(type(err).__name__, err))
-        return
-    evidence.note("restore in the exit guard finished: {}".format(json.dumps(report, sort_keys=True)))
+        evidence.note("restored group at exit: {}".format(json.dumps(report, sort_keys=True)))
+    except Exception as err:
+        evidence.error = "HA cleanup failed: {}: {}".format(type(err).__name__, err)
+        evidence.note(evidence.error)
 
 
 def main(argv=None):
@@ -849,14 +838,21 @@ def main(argv=None):
 
     def run():
         try:
+            prechecked = False
             for case_id, fn in CASES:
-                if args.only and case_id not in args.only:
+                if args.only and case_id not in args.only and case_id != "ha-precheck":
                     continue
                 if case_id in args.skip:
                     with evidence.case(case_id, "skipped by --skip") as case:
                         case.skip("--skip")
                     continue
+                if case_id != "ha-precheck" and not prechecked:
+                    with evidence.case(case_id, "requires a healthy cluster") as case:
+                        case.blocked("ha-precheck did not pass")
+                    continue
                 fn(evidence, ctx)
+                if case_id in ("ha-precheck", "ha-process-starts"):
+                    prechecked = evidence.cases[-1].status == "passed"
         finally:
             finalize(evidence, ctx)
         return evidence.exit_code()

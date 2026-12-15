@@ -18,7 +18,7 @@ single-proxy vs all-proxy capacity, proxy ``cpu.pprof`` / ``allocs.pprof``
 capture, 100-key MGET/MSET through a small redis-py generator, the
 QPS/ACL/HotKeyCache/Mirror scenario matrix and an optional
 ``memtier_benchmark`` case. Extended cases are opt-in so the default run keeps
-the four original case ids, evidence file name and data keys.
+the four original case ids and evidence format. Random keyspace defaults to 10000.
 
 It needs a cluster from ``scripts/validation/env/setup_cluster.py``; the script
 never starts or stops cluster processes, except for the two static-config
@@ -27,6 +27,7 @@ scenarios (HotKeyCache / Mirror), which restart proxy 0 through
 """
 
 import argparse
+import math
 import os
 import random
 import re
@@ -110,6 +111,8 @@ def build_parser():
     parser.add_argument("--n", type=int, default=100000, help="total requests per test (default 100000)")
     parser.add_argument("--c", type=int, default=50, help="parallel clients (default 50)")
     parser.add_argument("--pipeline", type=int, default=16, help="pipeline depth (-P, default 16)")
+    parser.add_argument("--keyspace", type=int, default=10000,
+                        help="random keyspace for valkey-benchmark and memtier (default 10000)")
     parser.add_argument(
         "--data-size",
         type=int,
@@ -381,8 +384,11 @@ def validate_sections(result, timeout, label, tests):
         entry = sections.get(title)
         if entry is None:
             missing.append(title)
-        elif not entry["throughput_rps"]:
+        elif not entry["throughput_rps"] or not math.isfinite(entry["throughput_rps"]):
             missing.append("{} (no throughput summary)".format(title))
+        elif not all(math.isfinite(entry["latency"].get(k, -1)) and entry["latency"].get(k, -1) >= 0
+                     for k in ("avg", "p50", "p99")):
+            missing.append("{} (invalid or absent latency)".format(title))
     if missing:
         raise vlib.ValidationError(
             "valkey-benchmark {} output has no usable result for: {}".format(label, ", ".join(missing))
@@ -411,13 +417,15 @@ def run_benchmark(case, repo, workdir, name, host, port, args, measured):
     log_path = workdir / "benchmark-{}.log".format(name)
     case.set(log=str(log_path))
     command = benchmark_command(
-        repo / "bin", host, port, args.n, args.c, args.pipeline, args.tests, data_size=args.data_size
+        repo / "bin", host, port, args.n, args.c, args.pipeline, args.tests, data_size=args.data_size,
+        keyspace=args.keyspace,
     )
     case.step(
         "running valkey-benchmark against {}:{}".format(host, port),
         n=args.n,
         c=args.c,
         pipeline=args.pipeline,
+        keyspace=args.keyspace,
         tests=args.tests,
     )
     result = record(
@@ -436,6 +444,7 @@ def run_benchmark(case, repo, workdir, name, host, port, args, measured):
             title: {
                 "throughput_rps": entry["throughput_rps"],
                 "avg_ms": entry["latency"].get("avg"),
+                "p50_ms": entry["latency"].get("p50"),
                 "p99_ms": entry["latency"].get("p99"),
             }
             for title, entry in sections.items()
@@ -678,7 +687,7 @@ def benchmark_job(ctx, args, host, port, *, log_name, tests=None, duration=None,
         user=user,
         password=password,
         duration=duration,
-        keyspace=keyspace,
+        keyspace=args.keyspace if keyspace is None else keyspace,
         custom=custom,
         data_size=args.data_size,
     )
@@ -686,7 +695,7 @@ def benchmark_job(ctx, args, host, port, *, log_name, tests=None, duration=None,
     result = vlib.run(command, cwd=ctx["repo"], timeout=timeout, check=False, log_path=log_path, truncate=False)
     return {
         "label": log_name,
-        "command": command,
+        "command": result["command"],
         "log": log_path,
         "result": result,
         "tests": tests,
@@ -1289,7 +1298,7 @@ def case_pprof(evidence, ctx, args):
             try:
                 simplified, summary = finish_job(job)
             except vlib.ValidationError as err:
-                case.step("benchmark during the profile window is invalid", error=str(err))
+                raise vlib.ValidationError("invalid pprof load: {}".format(err)) from err
             else:
                 case.set(load=summary)
                 for title, entry in simplified.items():
@@ -1298,8 +1307,8 @@ def case_pprof(evidence, ctx, args):
                         throughput_rps=entry.get("throughput_rps"),
                         p99_ms=entry.get("p99_ms"),
                     )
-        elif load.get("error") is not None:
-            case.step("benchmark during the profile window failed", error=str(load["error"]))
+        else:
+            raise vlib.ValidationError("missing pprof load: {}".format(load.get("error") or "worker timed out"))
 
         case.set(cpu_window_sec=elapsed, cpu_status=status)
         if status != 200 or not body:
@@ -1343,8 +1352,15 @@ def case_pprof(evidence, ctx, args):
         case.step("allocs.pprof captured", path=str(allocs_path), bytes=len(body))
 
         binary = vlib.component_path(Path(ctx["bin_dir"]) / "kibikv-proxy")
-        case.set(cpu_top=pprof_top(ctx, binary, cpu_path))
-        case.set(allocs_top=pprof_top(ctx, binary, allocs_path, sample_index="alloc_space"))
+        cpu = pprof_top(ctx, binary, cpu_path)
+        allocs = pprof_top(ctx, binary, allocs_path, sample_index="alloc_space")
+        case.set(cpu_top=cpu, allocs_top=allocs)
+        for summary in (cpu, allocs):
+            if summary.get("error"):
+                case.blocked(summary["error"])
+                return
+            if summary["returncode"] or not summary["lines"]:
+                raise vlib.ValidationError("go tool pprof did not parse the profile")
         case.step("go tool pprof -top recorded", binary=str(binary))
 
 
@@ -1478,10 +1494,8 @@ def case_scenario_qps(evidence, ctx, args):
             )
             delta = after["rejected"] - before["rejected"]
             if delta > 0:
-                evidence.note(
-                    "perf-scenario-qps: the limiter rejected {} requests; the scenario number is the capped "
-                    "rate, not the limiter overhead, so raise --scenario-qps-limit".format(delta)
-                )
+                case.blocked("limiter rejected {} requests; raise --scenario-qps-limit".format(delta))
+                return
             ctx["results"]["perf-scenario-qps"] = scenario_rows(
                 "perf-scenario-qps", baseline["sections"], scenario["sections"]
             )
@@ -1771,7 +1785,7 @@ def case_memtier(evidence, ctx, args):
     ) as case:
         attach_context(case, ctx)
         binary = os.environ.get("MEMTIER_BENCHMARK") or shutil.which("memtier_benchmark")
-        case.set(binary=binary, test_time_sec=MEMTIER_TEST_SECONDS)
+        case.set(binary=binary, test_time_sec=MEMTIER_TEST_SECONDS, keyspace=args.keyspace)
         if not binary:
             case.blocked(
                 "memtier_benchmark not found in PATH (or MEMTIER_BENCHMARK); install memtier_benchmark "
@@ -1799,11 +1813,15 @@ def case_memtier(evidence, ctx, args):
             str(int(args.pipeline)),
             "--test-time",
             str(MEMTIER_TEST_SECONDS),
+            "--key-minimum=1",
+            "--key-maximum={}".format(args.keyspace),
             "--hide-histogram",
             "--print-percentiles",
             "50,99",
         ]
         log_path = ctx["workdir"] / "memtier-benchmark.log"
+        if args.data_size is not None:
+            command.extend(["--data-size", str(args.data_size)])
         result = record(
             case,
             vlib.run(
@@ -1812,6 +1830,7 @@ def case_memtier(evidence, ctx, args):
                 timeout=MEMTIER_TEST_SECONDS + int(args.timeout),
                 check=False,
                 log_path=log_path,
+                truncate=False,
             ),
             log_path,
         )
@@ -1827,19 +1846,17 @@ def case_memtier(evidence, ctx, args):
         for line in result["stdout"].splitlines():
             if line.strip().startswith("Totals"):
                 totals_line = line.strip()
-                for token in totals_line.split()[1:]:
-                    try:
-                        ops_sec = float(token)
-                    except ValueError:
-                        continue
-                    break
+                try:
+                    ops_sec = float(totals_line.split()[1])
+                except (ValueError, IndexError):
+                    pass
                 break
         case.set(
             totals_line=totals_line,
             ops_sec=ops_sec,
             stdout_tail=result["stdout"].strip().splitlines()[-20:],
         )
-        if ops_sec is None:
+        if ops_sec is None or not math.isfinite(ops_sec) or ops_sec <= 0:
             case.fail("cannot parse the memtier Totals ops/sec line: {!r}".format(totals_line))
             return
         case.step("memtier measured", ops_sec=ops_sec, totals=totals_line)
@@ -1890,6 +1907,8 @@ def main(argv=None):
         return 0
     if not args.cluster:
         parser.error("--cluster is required (cluster.json written by setup_cluster.py)")
+    if min(args.n, args.c, args.pipeline, args.keyspace, args.timeout) <= 0:
+        parser.error("--n, --c, --pipeline, --keyspace and --timeout must be positive")
     repo = vlib.find_repo(args.repo)
     cluster_path = Path(args.cluster).expanduser().resolve()
     cluster = vlib.load_cluster(cluster_path)
@@ -1914,8 +1933,9 @@ def main(argv=None):
     evidence.note("selected cases: {}".format(", ".join(selected)))
     evidence.note("product: {}".format(cluster.get("product")))
     evidence.note(
-        "benchmark parameters: -n {n} -c {c} -P {pipeline} -t {tests}{data}".format(
+        "benchmark parameters: -n {n} -c {c} -P {pipeline} -r {keyspace} -t {tests}{data}".format(
             n=args.n,
+            keyspace=args.keyspace,
             c=args.c,
             pipeline=args.pipeline,
             tests=args.tests,

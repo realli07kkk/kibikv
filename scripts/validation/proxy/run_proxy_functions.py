@@ -5,7 +5,8 @@ Covers the proxy features that are configured in ``proxy.toml`` rather than
 through the dashboard: ``CLUSTER NODES`` compatibility (``all`` / ``self`` /
 ``disabled``), ``CLIENT LIST``, single-key Stream routing, the hot key cache
 (with cross-proxy broadcast invalidation) and the session AUTH brute-force
-guard. Config-file features are exercised by rewriting the proxy config and
+guard, SDK discovery, global queries, and stateful sessions. Config-file
+features are exercised by rewriting the proxy config and
 restarting the proxy processes; every case restores the original config in
 ``finally``.
 
@@ -13,9 +14,11 @@ restarting the proxy processes; every case restores the original config in
 """
 
 import argparse
-import json
+import binascii
+import re
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -26,15 +29,15 @@ SCRIPT = "scripts/validation/proxy/run_proxy_functions.py"
 FEATURE = "proxy-functions"
 SCOPE = (
     "CLUSTER NODES compat modes, CLIENT LIST, single-key Stream commands, hot "
-    "key cache with broadcast invalidation and the AUTH brute-force guard on "
-    "the validation proxies; ACL, QPS limit and slot routing are covered by "
+    "key cache, AUTH guard, SDK discovery, same-tag writes, global queries "
+    "and stateful sessions. ACL, QPS limit and slot routing are covered by "
     "their own scripts"
 )
 
 
 def connect(cluster, index):
     proxy = cluster["proxies"][index]
-    return vlib.Resp("127.0.0.1", proxy["port"], timeout=10)
+    return vlib.Resp(proxy["host"], proxy["port"], timeout=10)
 
 
 def expect_error(case, client, args, needle=None, label=None):
@@ -51,17 +54,9 @@ def expect_error(case, client, args, needle=None, label=None):
     raise vlib.ValidationError("{} returned {!r}, expected an error".format(label or args, reply))
 
 
-def _covered_ranges(lines):
-    """Sum the logical slot ranges of CLUSTER NODES lines ("connected 0-8191" / "connected 0-16383")."""
-    total = 0
-    for line in lines:
-        tail = line.split()[-1]
-        if "-" in tail:
-            beg, end = tail.split("-", 1)
-            total += int(end) - int(beg) + 1
-        else:
-            total += 1
-    return total
+def check(actual, expected, label):
+    if actual != expected:
+        raise vlib.ValidationError("{}: {!r}, expected {!r}".format(label, actual, expected))
 
 
 def proxy_stats(cluster, index):
@@ -76,38 +71,28 @@ def restart_all(ctx, note, set_values=None):
 
 
 def restore_all(ctx, note):
-    """Put the original proxy config files back and restart every proxy."""
-    for index in range(len(ctx["cluster"]["proxies"])):
-        conf = Path(ctx["cluster"]["proxies"][index]["conf"])
-        conf.write_text(ctx["original_config"][index], encoding="utf-8")
-        vlib.restart_proxy(ctx["cluster"], ctx["cluster_path"], index, ctx["repo"], note=note)
+    """单个节点恢复失败也要继续恢复其余配置。"""
+    errors = []
+    for index, original in ctx["original_config"].items():
+        try:
+            conf = Path(ctx["cluster"]["proxies"][index]["conf"])
+            if conf.read_text(encoding="utf-8") != original:
+                conf.write_text(original, encoding="utf-8")
+                vlib.restart_proxy(ctx["cluster"], ctx["cluster_path"], index, ctx["repo"], note=note)
+        except (OSError, vlib.ValidationError) as err:
+            errors.append("proxy {}: {}".format(index, err))
+    if errors:
+        raise vlib.ValidationError("restore failed: " + "; ".join(errors))
 
 
-def snapshot_config(cluster, keys=None):
-    """Return ``{index: original TOML text}`` so restore_all can put it back verbatim."""
-    return {
-        proxy["index"]: Path(proxy["conf"]).read_text(encoding="utf-8")
-        for proxy in cluster["proxies"]
-    }
-
-
-TOUCHED_KEYS = [
-    "cluster_nodes_compat",
-    "codis_acl_enabled",
-    "session_auth",
-    "session_auth_bruteforce_enabled",
-    "session_auth_bruteforce_max_failures",
-    "session_auth_bruteforce_lock_duration",
-    "hot_key_cache_enabled",
-    "hot_key_cache_ttl",
-    "hot_key_cache_keys",
-    "hot_key_cache_broadcast_enabled",
-]
-
-
-# ---------------------------------------------------------------------------
-# cases
-# ---------------------------------------------------------------------------
+@contextmanager
+def configured_proxy(ctx, **settings):
+    try:
+        vlib.restart_proxy_with_config(ctx["cluster"], ctx["cluster_path"], 0, ctx["repo"],
+                                       note=SCRIPT, set_values=settings)
+        yield
+    finally:
+        restore_all(ctx, SCRIPT)
 
 
 def case_cluster_nodes_all(evidence, ctx):
@@ -116,59 +101,23 @@ def case_cluster_nodes_all(evidence, ctx):
         if not cluster["features"].get("proxy_online"):
             case.skip("cluster was started with --no-online")
             return
-        expected = sorted(proxy["addr"] for proxy in cluster["proxies"])
-        views = {}
-        for proxy in cluster["proxies"]:
-            deadline = time.time() + 15
-            while time.time() < deadline:
-                with connect(cluster, proxy["index"]) as client:
-                    lines = [line for line in str(client.cmd("CLUSTER", "NODES")).splitlines() if line.strip()]
-                addrs = sorted(line.split()[1].split("@")[0] for line in lines)
-                if addrs == expected:
-                    break
-                time.sleep(0.5)
-            myself = [line for line in lines if "myself" in line]
-            if addrs != expected:
-                raise vlib.ValidationError("proxy {} sees {!r}, expected {!r}".format(proxy["addr"], addrs, expected))
-            if len(myself) != 1 or myself[0].split()[1].split("@")[0] != proxy["addr"]:
-                raise vlib.ValidationError("myself line wrong on proxy {}: {!r}".format(proxy["addr"], myself))
-            covered = _covered_ranges(lines)
-            if covered != 16384:
-                raise vlib.ValidationError("CLUSTER NODES covers {} of 16384 logical slots: {!r}".format(covered, lines))
-            views[proxy["addr"]] = lines
-        case.set(views=views)
+        case.set(**vlib.wait_proxy_registry(cluster))
 
 
 def case_cluster_nodes_modes(evidence, ctx):
-    with evidence.case("proxy-cluster-nodes-modes", "compat=self lists only this proxy; compat=disabled rejects CLUSTER NODES") as case:
+    with evidence.case("proxy-cluster-nodes-modes", "compat=self and compat=disabled") as case:
         cluster = ctx["cluster"]
         proxy = cluster["proxies"][0]
-        vlib.restart_proxy_with_config(
-            cluster, ctx["cluster_path"], 0, ctx["repo"], note=SCRIPT, set_values={"cluster_nodes_compat": "self"}
-        )
-        with connect(cluster, 0) as client:
-            lines = [line for line in str(client.cmd("CLUSTER", "NODES")).splitlines() if line.strip()]
-        if len(lines) != 1 or "myself" not in lines[0] or proxy["addr"] not in lines[0]:
-            raise vlib.ValidationError("compat=self returned {!r}".format(lines))
-        case.step("compat=self", lines=lines)
-        vlib.restart_proxy_with_config(
-            cluster, ctx["cluster_path"], 0, ctx["repo"], note=SCRIPT, set_values={"cluster_nodes_compat": "disabled"}
-        )
-        with connect(cluster, 0) as client:
-            text = expect_error(case, client, ["CLUSTER", "NODES"], "not allowed", label="CLUSTER NODES with compat=disabled")
-        case.step("compat=disabled", error=text)
-        vlib.restart_proxy_with_config(
-            cluster, ctx["cluster_path"], 0, ctx["repo"], note=SCRIPT, set_values={"cluster_nodes_compat": "all"}
-        )
-        deadline = time.time() + 15
-        while time.time() < deadline:
+        with configured_proxy(ctx, cluster_nodes_compat="self"):
+            lines = vlib.cluster_nodes_view(proxy, [proxy["addr"]])
+            case.step("compat=self", lines=lines)
+            vlib.restart_proxy_with_config(cluster, ctx["cluster_path"], 0, ctx["repo"], note=SCRIPT,
+                                           set_values={"cluster_nodes_compat": "disabled"})
             with connect(cluster, 0) as client:
-                lines = [line for line in str(client.cmd("CLUSTER", "NODES")).splitlines() if line.strip()]
-            if len(lines) == len(cluster["proxies"]):
-                break
-            time.sleep(0.5)
-        else:
-            raise vlib.ValidationError("compat=all restored but sees {} nodes".format(len(lines)))
+                text = expect_error(case, client, ["CLUSTER", "NODES"], "not allowed")
+                case.step("compat=disabled", error=text)
+        if cluster["features"].get("proxy_online"):
+            vlib.wait_proxy_registry(cluster)
 
 
 def case_cluster_unsupported(evidence, ctx):
@@ -177,7 +126,8 @@ def case_cluster_unsupported(evidence, ctx):
         replies = {}
         with connect(cluster, 0) as client:
             for sub in ("SLOTS", "INFO", "KEYSLOT", "SHARDS"):
-                replies[sub] = expect_error(case, client, ["CLUSTER", sub], ["unsupported", "not allowed"], label="CLUSTER " + sub)
+                command = ["CLUSTER", sub] + (["key"] if sub == "KEYSLOT" else [])
+                replies[sub] = expect_error(case, client, command, ["unsupported", "not allowed"], label="CLUSTER " + sub)
         case.set(replies=replies)
 
 
@@ -188,7 +138,7 @@ def case_client_list(evidence, ctx):
             local = client.sock.getsockname()
             listing = str(client.cmd("CLIENT", "LIST"))
             info = str(client.cmd("CLIENT", "INFO")).strip()
-            expect_error(case, client, ["CLIENT", "GETNAME"], label="CLIENT GETNAME")
+            expect_error(case, client, ["CLIENT", "GETNAME"], "unsupported")
         lines = [line for line in listing.splitlines() if line.strip()]
         if not lines:
             raise vlib.ValidationError("CLIENT LIST returned no rows")
@@ -340,9 +290,201 @@ def case_auth_guard(evidence, ctx):
             restore_all(ctx, SCRIPT)
 
 
-# ---------------------------------------------------------------------------
-# main
-# ---------------------------------------------------------------------------
+def case_discovery(evidence, ctx):
+    with evidence.case("proxy-discovery", "Cluster and Sentinel client discovery when enabled") as case:
+        cluster = ctx["cluster"]
+        if not cluster["features"].get("proxy_online"):
+            case.blocked("requires online proxies")
+            return
+        with configured_proxy(ctx, cluster_discovery_enabled=True, sentinel_discovery_enabled=True):
+            proxy = cluster["proxies"][0]
+            lines = vlib.wait_proxy_registry(cluster)["views"][proxy["addr"]]
+            expected = {}
+            for line in lines:
+                row = line.split()
+                expected[row[1].split("@")[0]] = (row[0], row[8])
+            with connect(cluster, 0) as client:
+                slots = client.cmd("CLUSTER", "SLOTS")
+                actual = {"{}:{}".format(node[0], node[1]): (node[2], "{}-{}".format(lo, hi))
+                          for lo, hi, node in slots}
+                check(actual, expected, "SLOTS vs NODES")
+                check(len(slots), len(expected), "slot ranges")
+                shards = client.cmd("CLUSTER", "SHARDS")
+                check(len(shards), len(expected), "shards")
+                for shard in shards:
+                    fields = dict(zip(shard[::2], shard[1::2]))
+                    node, = fields["nodes"]
+                    node = dict(zip(node[::2], node[1::2]))
+                    check((node["id"], "{}-{}".format(*fields["slots"])),
+                          expected["{}:{}".format(node["endpoint"], node["port"])], "SHARDS vs NODES")
+                info = client.cmd("CLUSTER", "INFO")
+                check("cluster_state:ok" in info.splitlines(), True, "CLUSTER INFO")
+                check(client.cmd("CLUSTER", "KEYSLOT", "{sdk}:key"),
+                      binascii.crc_hqx(b"sdk", 0) % 16384, "SDK keyslot")
+                for cmd in ("READONLY", "READWRITE"):
+                    check(client.cmd(cmd), "OK", cmd)
+                for sub in ("get-master-addr-by-name", "get-primary-addr-by-name"):
+                    check(client.cmd("SENTINEL", sub, cluster["product"]),
+                          [proxy["host"], str(proxy["port"])], sub)
+                case.set(nodes=actual, shards=len(shards))
+
+
+def case_global_queries(evidence, ctx):
+    with evidence.case("proxy-global-queries", "same-tag writes, DBSIZE, SCAN and INFO AGGREGATE") as case:
+        cluster = ctx["cluster"]
+        if len(cluster["groups"]) < 2:
+            case.blocked("cross-group queries require at least two groups")
+            return
+        prefix = "check:" + vlib.new_run_id() + ":"
+        # 根据当前槽表选两个不同主库，固定的两个标签可能落在同一组。
+        owners = {s["id"]: s["group_id"] for s in vlib.topom_stats(cluster)["slots"]}
+        tags = {}
+        for n in range(4096):
+            tag = str(n)
+            gid = owners[binascii.crc32(tag.encode()) % 1024]
+            if gid:
+                tags.setdefault(gid, prefix + "{" + tag + "}")
+            if len(tags) == 2:
+                break
+        if len(tags) != 2:
+            raise vlib.ValidationError("cannot find two distinct slot owners")
+        (first, same_tag), (second, other_tag) = tags.items()
+        a, b, other = same_tag + "a", same_tag + "b", other_tag + "c"
+        with configured_proxy(ctx, same_tag_writes_enabled=True, global_dbsize_enabled=True,
+                              global_scan_enabled=True, global_info_enabled=True), connect(cluster, 0) as client:
+            check(client.cmd("SELECT", 13), "OK", "SELECT")
+            size = client.cmd("DBSIZE")
+            try:
+                check(client.cmd("MSETEX", 2, a, "one", b, "two", "NX", "EX", 60), 1, "MSETEX")
+                expect_error(case, client, ["MSETEX", 2, a, "changed", other, "bad"], "CROSSSLOT")
+                check(client.cmd("MGET", a, b, other), ["one", "two", None], "no partial write")
+                check(client.cmd("SET", other, "three", "EX", 60), "OK", "SET")
+                for group in cluster["groups"]:
+                    gid = group["gid"]
+                    expected = {a: "one" if gid == first else None, b: "two" if gid == first else None,
+                                other: "three" if gid == second else None}
+                    vlib.verify_values(group["servers"][0], expected, db=13)
+                case.set(verified_groups=[first, second])
+                check(client.cmd("DBSIZE"), size + 3, "DBSIZE")
+                info = client.cmd("INFO", "AGGREGATE", "KEYSPACE").splitlines()
+                check(info[:3], ["# Aggregate", "primary_count:{}".format(len(cluster["groups"])),
+                                 "slot_count:1024"], "INFO AGGREGATE")
+                cursor, seen = "0", set()
+                for page in range(1, 2049):
+                    cursor, keys = client.cmd("SCAN", cursor, "MATCH", prefix + "*", "COUNT", 100)
+                    seen.update(keys)
+                    if cursor == "0":
+                        break
+                else:
+                    raise vlib.ValidationError("SCAN did not terminate")
+                check(seen, {a, b, other}, "SCAN keys")
+                case.set(pages=page, keys=sorted(seen), initial_dbsize=size)
+            finally:
+                client.cmd("DEL", a, b, other)
+            check(client.cmd("DBSIZE"), size, "DBSIZE after cleanup")
+
+
+def check_stateful(case, ctx, engine):
+    cluster = ctx["cluster"]
+    log = Path(cluster["proxies"][0]["log"])
+    offset = log.stat().st_size
+    key = "{state-" + vlib.new_run_id() + "}"
+    with configured_proxy(ctx, proxy_engine=engine, proxy_engine_experimental=engine == "reactor",
+                          client_extensions_enabled=True, resp3_enabled=True, session_reset_enabled=True,
+                          transactions_enabled=True, blocking_commands_enabled=True, client_unblock_enabled=True,
+                          pubsub_enabled=True, client_tracking_enabled=True, wait_enabled=True, waitaof_enabled=True):
+        if engine == "reactor":
+            with log.open("rb") as handle:
+                handle.seek(offset)
+                startup = handle.read().decode("utf-8", "replace")
+            if not re.search(r'proxy_engine = "reactor", [1-9]\d* reactors', startup) or "falling back" in startup:
+                raise vlib.ValidationError("reactor startup not confirmed or fell back to legacy")
+        with connect(cluster, 0) as client, connect(cluster, 0) as peer:
+            for conn in (client, peer):
+                check(conn.cmd("SELECT", 13), "OK", "SELECT")
+            try:
+                # 同一连接流水线中检查握手前后的回复类型和顺序。
+                client.send("PING")
+                client.send("HELLO", 3, "SETNAME", "validation")
+                client.send("GET", key)
+                check(client.read_reply(), "PONG", "pipeline PING")
+                check(client.read_reply()["proto"], 3, "HELLO")
+                check(client.read_reply(), None, "pipeline GET")
+                check(client.cmd("CLIENT", "TRACKING", "ON"), "OK", "TRACKING ON")
+                check(client.cmd("GET", key), None, "tracked GET")
+                check(peer.cmd("SET", key, "v1", "EX", 60), "OK", "invalidation write")
+                check(client.read_reply(push=True), ["invalidate", [key]], "invalidation push")
+                check(client.cmd("CLIENT", "TRACKING", "OFF"), "OK", "TRACKING OFF")
+                hello2 = client.cmd("HELLO", 2)
+                check(dict(zip(hello2[::2], hello2[1::2]))["proto"], 2, "HELLO 2")
+                check(client.cmd("CLIENT", "GETNAME"), "validation", "connection name")
+                case.step("protocol and invalidation", engine=engine)
+
+                check(client.cmd("MULTI"), "OK", "MULTI")
+                check(client.cmd("SET", key, "v2", "EX", 60), "QUEUED", "queue SET")
+                check(client.cmd("GET", key), "QUEUED", "queue GET")
+                check(client.cmd("EXEC"), ["OK", "v2"], "EXEC")
+                if all(len(g["servers"]) > 1 for g in cluster["groups"]):
+                    if client.cmd("WAIT", 1, 5000) < 1:
+                        raise vlib.ValidationError("WAIT did not confirm a replica")
+                    if cluster["features"].get("aof"):
+                        local, replicas = client.cmd("WAITAOF", 1, 1, 5000)
+                        if local != 1 or replicas < 1:
+                            raise vlib.ValidationError("WAITAOF did not confirm persistence")
+                        case.step("WAIT and WAITAOF", engine=engine, local=local, replicas=replicas)
+                check(client.cmd("WATCH", key), "OK", "WATCH")
+                peer.cmd("SET", key, "conflict", "EX", 60)
+                client.cmd("MULTI")
+                check(client.cmd("DEL", key), "QUEUED", "queue DEL")
+                check(client.cmd("EXEC"), None, "WATCH conflict")
+                check(client.cmd("GET", key), "conflict", "aborted transaction")
+
+                session_id = client.cmd("CLIENT", "ID")
+                client.send("BLPOP", key + ":empty", 5)
+                deadline = time.monotonic() + 4
+                while peer.cmd("CLIENT", "UNBLOCK", session_id, "TIMEOUT") != 1:
+                    if time.monotonic() >= deadline:
+                        raise vlib.ValidationError("CLIENT UNBLOCK missed the blocked client")
+                    time.sleep(0.05)
+                check(client.read_reply(), None, "unblocked BLPOP")
+                check(peer.cmd("CLIENT", "UNBLOCK", session_id), 0, "completed wait")
+                check(client.cmd("SUBSCRIBE", key), ["subscribe", key, 1], "SUBSCRIBE")
+                check(peer.cmd("PUBLISH", key, "message"), 1, "PUBLISH")
+                check(client.read_reply(), ["message", key, "message"], "subscription")
+                check(client.cmd("UNSUBSCRIBE", key), ["unsubscribe", key, 0], "UNSUBSCRIBE")
+                check(client.cmd("RESET"), "RESET", "RESET")
+                check(client.cmd("CLIENT", "GETNAME"), None, "name after RESET")
+                check(client.cmd("CLIENT", "ID"), session_id, "ID after RESET")
+                check("db=0" in client.cmd("CLIENT", "INFO").split(), True, "DB after RESET")
+                case.step("transactions, blocking, subscription and reset", engine=engine)
+            finally:
+                peer.cmd("DEL", key)
+
+
+def case_stateful(evidence, ctx):
+    with evidence.case("proxy-stateful", "RESP3, tracking, transactions, write barriers, blocking and pubsub") as case:
+        engines = ["legacy"]
+        if sys.platform.startswith("linux"):
+            engines.append("reactor")
+        else:
+            evidence.note("Reactor requires Linux epoll, only legacy exercised")
+        for engine in engines:
+            check_stateful(case, ctx, engine)
+        case.set(engines=engines)
+
+
+CASES = (
+    ("proxy-cluster-nodes-all", case_cluster_nodes_all),
+    ("proxy-cluster-nodes-modes", case_cluster_nodes_modes),
+    ("proxy-cluster-unsupported", case_cluster_unsupported),
+    ("proxy-client-list", case_client_list),
+    ("proxy-stream-routing", case_stream),
+    ("proxy-hot-key-cache", case_hot_key_cache),
+    ("proxy-auth-guard", case_auth_guard),
+    ("proxy-discovery", case_discovery),
+    ("proxy-global-queries", case_global_queries),
+    ("proxy-stateful", case_stateful),
+)
 
 
 def build_parser():
@@ -350,7 +492,7 @@ def build_parser():
     parser.add_argument("--repo", help="repository root (default: auto-detected)")
     parser.add_argument("--cluster", required=True, help="path to cluster.json")
     parser.add_argument("--output", help="evidence path (default: <repo>/.runtime/realmachine/run_proxy_functions-<run-id>.json)")
-    parser.add_argument("--skip", action="append", default=[], help="skip a case id (repeatable)")
+    vlib.add_case_selection(parser, CASES)
     return parser
 
 
@@ -369,27 +511,23 @@ def main(argv=None):
         "cluster": cluster,
         "cluster_path": cluster_path,
         "bin_dir": Path(cluster["bin_dir"]),
-        "original_config": snapshot_config(cluster, TOUCHED_KEYS),
+        "original_config": {p["index"]: Path(p["conf"]).read_text(encoding="utf-8") for p in cluster["proxies"]},
     }
     evidence = vlib.Evidence(SCRIPT, FEATURE, SCOPE, cluster_path=str(cluster_path))
     evidence.attach_repo(repo)
     evidence.note("config-file features are exercised by rewriting proxy TOML and restarting proxies; original values restored per case")
 
-    cases = [
-        case_cluster_nodes_all,
-        case_cluster_nodes_modes,
-        case_cluster_unsupported,
-        case_client_list,
-        case_stream,
-        case_hot_key_cache,
-        case_auth_guard,
-    ]
-
     def run():
-        for fn in cases:
-            if fn.__name__.replace("case_", "") in args.skip:
-                with evidence.case(fn.__name__.replace("case_", ""), fn.__doc__ or fn.__name__) as case:
+        for case_id, fn in CASES:
+            if args.only and case_id not in args.only:
+                continue
+            if case_id in args.skip:
+                with evidence.case(case_id, fn.__name__) as case:
                     case.skip("--skip")
+                continue
+            if not cluster["proxies"] or (fn in (case_stream, case_hot_key_cache) and len(cluster["proxies"]) < 2):
+                with evidence.case(case_id, fn.__name__) as case:
+                    case.blocked("not enough proxies for this case")
                 continue
             fn(evidence, ctx)
         return evidence.exit_code()

@@ -10,6 +10,8 @@ without failures or blockers.
 
 import argparse
 import json
+import os
+import secrets
 import sys
 from pathlib import Path
 
@@ -79,6 +81,35 @@ def check_artifacts(evidence, repo):
         missing = [name for name in vlib.GATE_ARTIFACTS if not vlib.component_path(repo / name).is_file()]
         if missing:
             case.fail("missing Valkey artifacts: {} (run make build-all)".format(", ".join(missing)))
+        else:
+            vlib.require_valkey_server(repo / "bin/kibikv-server")
+
+
+def go_test_env(repo, etcd_bin):
+    """启用默认会跳过的真实 Valkey 和 etcd 集成测试，并保留操作者的其他 Go 选项。"""
+    env = {"GOFLAGS": (os.environ.get("GOFLAGS", "") + " -count=1 -json").strip(),
+           "KIBIKV_TEST_KIBIKV_SERVER": str(vlib.require_valkey_server(repo / "bin/kibikv-server"))}
+    etcd = vlib.find_etcd_binary(etcd_bin or os.environ.get("KIBIKV_ETCD_SERVER_BINARY")
+                                or os.environ.get("CODIS_ETCD_SERVER_BINARY"), repo)
+    if etcd:
+        env["KIBIKV_ETCD_SERVER_BINARY"] = str(etcd)
+    if os.environ.get("KIBIKV_TEST_TLS_SERVER"):
+        env["KIBIKV_TEST_TLS_SERVER"] = str(vlib.require_valkey_server(os.environ["KIBIKV_TEST_TLS_SERVER"]))
+    return env
+
+
+def go_test_results(output):
+    """只统计顶层用例，排除包事件和子测试的重复计数。"""
+    results = {"pass": [], "fail": [], "skip": []}
+    for line in output.splitlines():
+        if not line.startswith("{"):
+            continue
+        event = json.loads(line)
+        name = event.get("Test")
+        action = event.get("Action")
+        if name and "/" not in name and action in results:
+            results[action].append(event["Package"] + "." + name)
+    return {"passed": len(results["pass"]), "failed": results["fail"], "skipped": results["skip"]}
 
 
 def run_e2e(evidence, repo, workdir, keep_temp, etcd_bin=None):
@@ -88,9 +119,11 @@ def run_e2e(evidence, repo, workdir, keep_temp, etcd_bin=None):
             case.blocked("{} is missing".format(script))
             return
         evidence_path = workdir / "e2e-local-evidence.json"
+        if evidence_path.exists():
+            evidence_path = workdir / "e2e-local-{}.json".format(secrets.token_hex(4))
         log_path = workdir / "e2e-local.log"
         command = [
-            "python3",
+            sys.executable,
             str(script),
             "--only",
             "e2e",
@@ -110,12 +143,15 @@ def run_e2e(evidence, repo, workdir, keep_temp, etcd_bin=None):
         if result["returncode"] != 0:
             case.fail("e2e script exited {}".format(result["returncode"]))
             return
-        if evidence_path.is_file():
-            try:
-                inner = json.loads(evidence_path.read_text(encoding="utf-8"))
-                case.set(e2e_status=inner.get("status"), e2e_scenarios=len(inner.get("e2e") or []))
-            except ValueError as err:
-                case.step("e2e evidence is not valid JSON", error=str(err))
+        inner = vlib.load_cluster(evidence_path)
+        scenarios = inner.get("e2e") or []
+        methods = [item["migration_method"] for item in scenarios if item.get("status") == "passed"]
+        case.set(e2e_status=inner.get("status"), e2e_scenarios=len(scenarios), migration_methods=methods)
+        if inner.get("status") != "passed" or len(scenarios) != 2 or sorted(methods) != ["semi-async", "sync"]:
+            case.fail("expected successful semi-async and sync migration evidence")
+        elif not keep_temp and (inner.get("temporary_root_removed") is not True or
+                                not all(item.get("workdir_removed") is True for item in scenarios)):
+            case.fail("missing e2e cleanup confirmation")
 
 
 def final_exit_code(evidence):
@@ -201,21 +237,27 @@ def main(argv=None):
         if "gotest" in selected:
             with evidence.case("gotest", "make gotest") as case:
                 log_path = workdir / "gotest.log"
+                env = go_test_env(repo, args.etcd_bin)
+                case.set(integration_binaries={k: v for k, v in env.items() if k.startswith("KIBIKV_")})
                 result = record(
                     case,
                     vlib.run(
                         ["make", "gotest"],
                         cwd=repo,
                         timeout=GOTEST_TIMEOUT,
+                        env=env,
+                        truncate=False,
                         check=False,
                         log_path=log_path,
                     ),
                     log_path,
                 )
-                if result["returncode"] != 0:
+                summary = go_test_results(result["stdout"])
+                case.set(top_level_tests=summary)
+                if result["returncode"] != 0 or summary["failed"] or not summary["passed"]:
                     case.fail(
-                        "make gotest exited {}: {}".format(
-                            result["returncode"], result["stderr"].strip()[:1000]
+                        "make gotest exited {}, {} passed, failures {}: {}".format(
+                            result["returncode"], summary["passed"], summary["failed"][:5], result["stderr"].strip()[:1000]
                         )
                     )
 

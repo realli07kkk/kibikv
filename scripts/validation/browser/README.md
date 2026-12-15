@@ -84,8 +84,8 @@ KIBIKV_CLUSTER=/path/to/cluster.json npx playwright test
 KIBIKV_CLUSTER=/path/to/cluster.json npx playwright test --reporter=list,json
 ```
 
-`--reporter` 是命令行覆盖项，但 `json` 仍按 `playwright.config.js` 里的
-`outputFile: 'test-results/results.json'` 写到该文件（相对 config 目录）。
+单独运行时，配置中的 `PLAYWRIGHT_JSON_OUTPUT_NAME` 默认指向 `test-results/results.json`。
+通过 `run_suite.py --with-browser` 或 `--only browser` 运行时，套件为本轮指定独立的 `.runtime/realmachine/browser-<suite-run-id>.json`，并以本轮清单确定 FE、Dashboard、产品、xauth 和 PITR 目标。当前共 76 个离线用例及 17 个集群用例。
 
 ### `@serverOnly`
 

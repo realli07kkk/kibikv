@@ -154,6 +154,10 @@ make build-no-redis-platform TARGET_OS=darwin TARGET_ARCH=arm64
 
 `binaries-version` 核对 `Valkey`、`v=9.2.2` 和工具名称。[功能验证脚本](../scripts/validation/valkey/run_functional_gate.py) 检查 `bin/kibikv-server`、`bin/valkey-cli`、`bin/valkey-benchmark` 和 `config/valkey.conf`，再用临时 etcd 集群验证同步与半异步迁移。
 
+功能验证脚本在 `make gotest` 中传入仓库 Server 路径和找到的 etcd 可执行文件。用 `--etcd-bin` 明确指定本地 etcd，按需用 `KIBIKV_TEST_TLS_SERVER` 提供单独启用 TLS 的同版本 Valkey。测试使用 `-count=1 -json`，证据只计顶层用例，并列出跳过和失败的测试。CI 通过 `python3 -B -m unittest -b scripts/validation/*/test_*.py` 运行脚本单测，包含分发许可检查。
+
+[依赖审计](../scripts/validation/security/run_dependency_audit.py)检查根模块和前端。访问 Go 漏洞库失败时仅重试一次，仍无法读取则标记阻塞。npm 报告中的高危例外仅限当前锁文件内的 AngularJS 1.8.3，其余高危和严重项均判失败。此次根模块升级对应 [Go 1.27.5 发布说明](https://go.dev/doc/devel/release#go1.27.5) 和 [GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051)。用更新后的工具链和 `golang.org/x/net v0.64.0` 重新构建已有二进制，再复核审计结果。
+
 `kibikv-admin` 和 `kibikv-bench` 都支持 `--version`。构建契约同时核对组件、兼容链接和随包声明。吞吐与延迟的验证见[性能脚本](../scripts/validation/perf/run_benchmark.py)，构建检查无法代替真机测量。
 
 ```bash

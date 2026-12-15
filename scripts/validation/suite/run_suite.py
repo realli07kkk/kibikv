@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """One-command KibiKV regression suite for the etcd 3.7 line.
 
-This script is an orchestrator, not a test itself: it starts one disposable
-validation cluster, runs the existing feature scripts in a fixed order, tears
+This script starts a shared disposable cluster when needed. The operations
+and tls steps own separate local clusters. It runs the scripts in order, tears
 the cluster down again and writes one combined report (JSON for tooling plus a
 Markdown table that can be pasted into a validation document).
 
 Design notes:
 
-* Every child script keeps its own Evidence JSON; the suite only reads the
-  top-level ``status`` and counts the ``cases`` states. Child evidence lands in
+* Every child script keeps its own Evidence JSON. The suite checks the
+  script, status, case outcomes and exit code. Child evidence lands in
   ``.runtime/realmachine/<step>-<suite-run-id>.json`` so a suite run is a single
   self-contained bundle.
 * Exit codes follow the children: 0 passed, 1 failed, 2 blocked/skipped.
@@ -25,7 +25,7 @@ Design notes:
 import argparse
 import json
 import re
-import shutil
+import secrets
 import sys
 import time
 from pathlib import Path
@@ -38,7 +38,7 @@ SCRIPT = "scripts/validation/suite/run_suite.py"
 SUITE_NAME = "codis-regression-suite"
 FEATURE = "regression-suite"
 SCOPE = (
-    "orchestration only: one etcd-backed cluster, the feature scripts in a fixed "
+    "orchestration only: isolated operations environments, one shared etcd-backed cluster, scripts in a fixed "
     "order, one JSON + Markdown report; module-level fault injection and the "
     "formal cutover verdict stay with the feature scripts"
 )
@@ -66,6 +66,16 @@ STEPS = (
         "id": "security",
         "title": "依赖与供应链安全扫描",
         "script": "security/run_dependency_audit.py",
+    },
+    {
+        "id": "operations",
+        "title": "独立运维场景（分权、治理、变更、恢复、监控）",
+        "script": "operations/run_operations.py",
+    },
+    {
+        "id": "tls",
+        "title": "独立 TLS 内核（后端、证书重载、迁移端点）",
+        "script": "operations/run_operations.py",
     },
     {
         "id": "setup",
@@ -168,6 +178,8 @@ TIMEOUTS = {
     "build": 90 * 60,
     "gate": 120 * 60,
     "security": 90 * 60,
+    "operations": 90 * 60,
+    "tls": 30 * 60,
     "setup": 30 * 60,
     "env-cluster": 15 * 60,
     "valkey": 60 * 60,
@@ -185,21 +197,12 @@ TIMEOUTS = {
     "teardown": 10 * 60,
 }
 
-READY_LINE = re.compile(r"cluster ready:\s*(\S.*?)\s*$", re.MULTILINE)
-PLAYWRIGHT_COUNTS = (
-    ("passed", re.compile(r"(\d+) passed")),
-    ("failed", re.compile(r"(\d+) failed")),
-    ("skipped", re.compile(r"(\d+) skipped")),
-    ("flaky", re.compile(r"(\d+) flaky")),
-)
-
-
 def build_parser():
     parser = argparse.ArgumentParser(
         description=(
-            "Run the KibiKV regression suite end to end: start one etcd-backed "
-            "validation cluster, run every feature script in a fixed order, tear "
-            "the cluster down and write one JSON + Markdown report."
+            "Run the KibiKV regression suite in order with a shared validation "
+            "cluster and separate local clusters for operations and TLS. "
+            "Write one JSON + Markdown report."
         ),
         epilog=(
             "steps: {steps} (setup/teardown follow the run).\n"
@@ -225,7 +228,7 @@ def build_parser():
     )
     parser.add_argument(
         "--cluster",
-        help="use an existing cluster.json (skips setup and teardown)",
+        help="reuse a shared cluster.json (operations/tls always create separate local clusters)",
     )
     parser.add_argument(
         "--keep-cluster",
@@ -241,7 +244,7 @@ def build_parser():
     )
     parser.add_argument("--proxies", type=int, default=2, help="number of kibikv-proxy (default 2)")
     parser.add_argument("--no-fe", dest="fe", action="store_false", help="do not start kibikv-fe")
-    parser.add_argument("--etcd-bin", help="etcd binary handed to setup and the functional gate")
+    parser.add_argument("--etcd-bin", help="local etcd binary for setup, gate, operations and tls")
     parser.add_argument(
         "--etcd-endpoints",
         help="use an existing etcd (comma separated client URLs) instead of a local one",
@@ -262,6 +265,8 @@ def build_parser():
         "--with-gotest", action="store_true", help="build step also runs make gotest"
     )
     parser.add_argument("--with-browser", action="store_true", help="run the Playwright specs")
+    parser.add_argument("--with-tls", action="store_true", help="run TLS backend tests with KIBIKV_TEST_TLS_SERVER")
+    parser.add_argument("--tls-server", help="TLS-enabled Valkey binary (implies --with-tls)")
     parser.add_argument("--with-benchmark", action="store_true", help="run run_benchmark.py")
     parser.add_argument(
         "--benchmark-n", type=int, default=100000, help="valkey-benchmark requests (default 100000)"
@@ -272,6 +277,7 @@ def build_parser():
     parser.add_argument(
         "--benchmark-pipeline", type=int, default=16, help="valkey-benchmark pipeline (default 16)"
     )
+    parser.add_argument("--benchmark-keyspace", type=int, default=10000, help="random keyspace (default 10000)")
     parser.add_argument(
         "--skip",
         action="append",
@@ -286,7 +292,7 @@ def build_parser():
         choices=SELECTABLE_IDS,
         default=[],
         metavar="STEP",
-        help="run only these steps (repeatable); setup/teardown still run",
+        help="run only these steps (repeatable); implies opt-in and sets up a cluster only if needed",
     )
     parser.add_argument(
         "--stop-on-failure",
@@ -327,9 +333,12 @@ def error_summary(result):
 
 def child_error(child):
     """Return ``"<case>: <error>"`` for the first failed/blocked child case."""
+    if child.get("error"):
+        return str(child["error"])
     for case in (child or {}).get("cases") or []:
         if case.get("status") == "failed":
             return "{}: {}".format(case.get("id"), case.get("error") or "failed")
+    for case in child.get("cases") or []:
         if case.get("status") == "blocked":
             return "{} blocked: {}".format(case.get("id"), case.get("reason") or "blocked")
     return None
@@ -358,33 +367,71 @@ def read_json(path):
 
 def case_counts(child):
     counts = {"passed": 0, "failed": 0, "blocked": 0, "skipped": 0}
-    for case in (child or {}).get("cases") or []:
-        state = case.get("status")
-        if state in counts:
-            counts[state] += 1
+    seen = set()
+    if not isinstance(child.get("cases"), list) or not child["cases"]:
+        raise vlib.ValidationError("no cases in evidence")
+    for case in child["cases"]:
+        if not isinstance(case, dict) or not isinstance(case.get("status"), str) or case["status"] not in counts:
+            raise vlib.ValidationError("invalid case or non-terminal case status")
+        key = case.get("id")
+        if not isinstance(key, str) or not key or key in seen:
+            raise vlib.ValidationError("missing or duplicate case id: {!r}".format(key))
+        seen.add(key)
+        counts[case["status"]] += 1
     return counts
 
 
-def status_from_exit(exit_code, child=None):
-    """Map a child exit code (and its Evidence status) onto a step status."""
-    if exit_code == 0:
-        return "passed"
-    if exit_code == 1:
+def verify_evidence(step, child):
+    """核对子进程返回值与本轮证据，空报告、截断和互相矛盾的结果均不能通过。"""
+    if child is None:
+        raise vlib.ValidationError("missing or invalid JSON evidence")
+    if step["id"] in ("env-host", "env-cluster"):
+        if child.get("errors") or not child.get("run_id") or not child.get("os"):
+            raise vlib.ValidationError("incomplete environment evidence: {}".format(child.get("errors")))
+        if step["id"] == "env-cluster":
+            info = (child.get("runtime_config") or {}).get("coordinator") or {}
+            if info.get("probe_error") or not info.get("topom_lock"):
+                raise vlib.ValidationError(info.get("probe_error") or "missing topom lock")
+        return "passed" if step["exit_code"] == 0 else "failed"
+    if child.get("script") != "scripts/validation/" + step["script"]:
+        raise vlib.ValidationError("evidence does not belong to this script")
+    if child.get("error") and not child.get("cases"):
+        raise vlib.ValidationError(child["error"])
+    counts = step["cases"] = case_counts(child)
+    if step["id"] in ("operations", "tls"):
+        from operations.run_operations import PROFILES
+        expected_ids = {key for module in PROFILES[step["id"]] for key, _ in module.CASES}
+        if child.get("feature") != step["id"] or {row["id"] for row in child["cases"]} != expected_ids:
+            raise vlib.ValidationError("wrong or incomplete operations profile")
+    if counts["failed"] or child.get("error") or step["exit_code"] not in (0, 2):
         return "failed"
-    if exit_code == 2:
-        state = (child or {}).get("status")
-        if state in ("blocked", "skipped"):
-            return state
-        return "blocked"
-    return "failed"
+    if counts["blocked"]:
+        expected = "blocked"
+    elif counts["skipped"] and step["id"] not in ("build", "gate"):
+        expected = "skipped"
+    else:
+        expected = "passed"
+    if child.get("status") != expected or step["exit_code"] != (0 if expected == "passed" else 2):
+        raise vlib.ValidationError("inconsistent exit code, evidence status and case results")
+    if not counts["passed"] and expected != "blocked":
+        raise vlib.ValidationError("no case passed")
+    if counts["skipped"]:
+        skipped = {c["id"] for c in child["cases"] if c["status"] == "skipped"}
+        allowed = {"build": {"gotest", "build-all", "platform-no-redis-host"},
+                   "gate": {"build-all"}, "pitr": {"pitr-cancel-in-truncate"}}
+        if not skipped <= allowed.get(step["id"], set()):
+            return "blocked"
+    return expected
 
 
 class Suite(object):
     def __init__(self, args, repo):
         self.args = args
         self.repo = repo
-        self.run_id = vlib.new_run_id()
+        # 防止同秒启动的两个套件共用清单、输出文件或认领对方的进程。
+        self.run_id = vlib.new_run_id() + "-" + secrets.token_hex(4)
         self.evidence_dir = repo / ".runtime" / "realmachine"
+        self.needs_cluster = any(spec.get("needs_cluster") and self.plan_status(spec) == "run" for spec in STEPS)
         self.output = self._resolve(
             args.output or self.evidence_dir / "suite-{}.json".format(self.run_id)
         )
@@ -451,6 +498,8 @@ class Suite(object):
         step["reason"] = reason
         if error:
             step["error"] = str(error)[:400]
+        if self.args.stop_on_failure and status == "failed":
+            self.stop_triggered = True
         vlib.log("   {} {}: {}{}".format(
             "->",
             step["id"],
@@ -466,22 +515,33 @@ class Suite(object):
     # ------------------------------------------------------------------
     # execution
     # ------------------------------------------------------------------
-    def plan_status(self, spec):
-        """Return the ``--list`` verdict for one step."""
+    def skip_reason(self, spec):
         step_id = spec["id"]
-        if step_id in set(self.args.skip or ()):
-            return "skip (--skip)"
+        if step_id in self.args.skip:
+            return "--skip"
         if self.args.only and step_id not in self.args.only and not spec.get("infra"):
-            return "skip (--only)"
-        if step_id == "browser" and not self.args.with_browser:
-            return "skip (--with-browser not set)"
-        if step_id == "benchmark" and not self.args.with_benchmark:
-            return "skip (--with-benchmark not set)"
+            return "--only"
+        if step_id == "browser" and not (self.args.with_browser or step_id in self.args.only):
+            return "--with-browser not set"
+        if step_id == "tls" and not (self.args.with_tls or self.args.tls_server or step_id in self.args.only):
+            return "--with-tls not set"
+        if step_id == "benchmark" and not (self.args.with_benchmark or step_id in self.args.only):
+            return "--with-benchmark not set"
+        if spec.get("infra") and not self.needs_cluster:
+            return "no cluster required"
         if step_id in ("setup", "teardown") and self.args.cluster:
-            return "skip (external cluster)"
+            return "external cluster"
         if step_id == "teardown" and self.args.keep_cluster:
-            return "skip (--keep-cluster)"
-        return "run"
+            return "--keep-cluster"
+        return None
+
+    def plan_status(self, spec):
+        reason = self.skip_reason(spec)
+        return "skip ({})".format(reason) if reason else "run"
+
+    def will_build(self):
+        return not self.args.fast and (not self.skip_reason(spec_for("build")) or (
+            not self.skip_reason(spec_for("gate")) and "build" not in self.args.skip))
 
     def plan_command(self, spec):
         step_id = spec["id"]
@@ -492,7 +552,7 @@ class Suite(object):
                 return None
             return self.teardown_command()
         if step_id == "browser":
-            return ["npx", "playwright", "test"]
+            return ["./node_modules/.bin/playwright", "test", "--output", str(self.evidence_path("browser").with_suffix(""))]
         return self.command_for(step_id)
 
     def print_plan(self):
@@ -503,22 +563,13 @@ class Suite(object):
             out.write("suite plan (--list: nothing is executed)\n")
             out.write("  gate: {} — {}\n".format(self.args.gate, GATE_LABEL))
             out.write("  artifacts: {}\n".format(", ".join(vlib.GATE_ARTIFACTS)))
-            out.write(
-                "  mode: {}\n".format(
-                    "--fast reuses bin/ and the gate runs --only e2e"
-                    if self.args.fast
-                    else "build step runs make build-all"
-                )
-            )
-            out.write(
-                "  cluster: {}\n".format(
-                    str(self.args.cluster) if self.args.cluster else "one disposable cluster (setup/teardown)"
-                )
-            )
+            out.write("  make build-all: {}\n".format("yes" if self.will_build() else "no"))
+            cluster = self.args.cluster or "one disposable cluster"
+            out.write("  shared cluster: {}\n".format(cluster if self.needs_cluster else "not required"))
             for spec in STEPS:
                 out.write("\n[{}] {} — {}\n".format(self.plan_status(spec), spec["id"], spec["title"]))
                 out.write("    script: {}\n".format(spec["script"]))
-                argv = self.plan_command(spec)
+                argv = None if self.skip_reason(spec) else self.plan_command(spec)
                 if argv:
                     out.write("    command: {}\n".format(" ".join(str(part) for part in argv)))
         finally:
@@ -526,12 +577,14 @@ class Suite(object):
         return 0
 
     def prepare(self):
-        if not self.args.cluster:
+        if not self.args.cluster or not self.needs_cluster:
             return
         try:
             self.cluster_path = Path(self.args.cluster).expanduser().resolve()
             self.cluster_doc = vlib.load_cluster(self.cluster_path)
-        except vlib.ValidationError as err:
+            if self.cluster_doc.get("status") != "ready":
+                raise vlib.ValidationError("external cluster is not ready")
+        except (OSError, vlib.ValidationError) as err:
             self.prepare_error = str(err)
 
     def run(self):
@@ -564,6 +617,7 @@ class Suite(object):
         try:
             self.run_teardown()
         except BaseException as err:  # noqa: BLE001 - teardown must never mask the result
+            self.status = "failed"
             vlib.log("teardown failed: {}: {}".format(type(err).__name__, err))
             if not self.error:
                 self.error = "teardown failed: {}: {}".format(type(err).__name__, err)
@@ -573,32 +627,26 @@ class Suite(object):
         try:
             self.write()
         except Exception as err:  # noqa: BLE001
-            vlib.log("failed to write the suite report: {}: {}".format(type(err).__name__, err))
+            self.status = "failed"
+            self.error = "failed to write the suite report: {}: {}".format(type(err).__name__, err)
+            vlib.log(self.error)
 
     def execute(self):
-        only = set(self.args.only or ())
-        skipped_ids = set(self.args.skip or ())
+        if not any(self.plan_status(spec) == "run" for spec in STEPS if not spec.get("infra")):
+            raise vlib.ValidationError("no step left to run after --only/--skip")
         for spec in STEPS:
             step_id = spec["id"]
             if step_id == "teardown":
                 self.run_teardown()
                 continue
-            if step_id in skipped_ids:
-                self._note_skip(spec, "operator")
-                continue
-            if only and step_id not in only and not spec.get("infra"):
-                self._note_skip(spec, "not selected by --only")
-                continue
-            if step_id == "browser" and not self.args.with_browser:
-                self._note_skip(spec, "not requested")
-                continue
-            if step_id == "benchmark" and not self.args.with_benchmark:
-                self._note_skip(spec, "not requested")
+            reason = self.skip_reason(spec)
+            if reason:
+                self._note_skip(spec, reason)
                 continue
             if self.stop_triggered:
                 self._note_skip(spec, "stop-on-failure")
                 continue
-            if spec.get("needs_cluster") and not self.cluster_path:
+            if spec.get("needs_cluster") and (not self.cluster_path or (self.cluster_doc or {}).get("status") != "ready"):
                 step = self.new_step(spec)
                 self.mark(
                     step,
@@ -614,12 +662,12 @@ class Suite(object):
                 self.run_browser(spec)
                 continue
             if step_id == "ha":
-                self.settle_before_ha()
+                try:
+                    self.settle_before_ha()
+                except vlib.ValidationError as err:
+                    self.mark(self.new_step(spec), "failed", error=err)
+                    continue
             self.run_script(spec)
-            if self.args.stop_on_failure:
-                last = self.steps[-1]
-                if last["id"] == step_id and last["status"] == "failed":
-                    self.stop_triggered = True
 
     # -- individual runners --------------------------------------------
     def run_script(self, spec):
@@ -630,25 +678,37 @@ class Suite(object):
         step["command"] = argv
         step["evidence"] = str(evidence)
         step["log"] = str(self.log_path(step_id))
+        if evidence.exists():
+            return self.mark(step, "failed", error="evidence path already exists: {}".format(evidence))
         vlib.log("== step {}: {}".format(step_id, spec["title"]))
         started = time.monotonic()
-        result = vlib.run(
-            argv,
-            cwd=self.repo,
-            timeout=TIMEOUTS.get(step_id, 60 * 60),
-            check=False,
-            log_path=step["log"],
-            truncate=False,
-        )
+        try:
+            result = vlib.run(
+                argv,
+                cwd=self.repo,
+                timeout=TIMEOUTS.get(step_id, 60 * 60),
+                check=False,
+                log_path=step["log"],
+                truncate=False,
+                interrupt_grace=120 if step_id in ("operations", "tls") else 0,
+            )
+        except KeyboardInterrupt:
+            step["duration_sec"] = round(time.monotonic() - started, 3)
+            self.mark(step, "failed", error="interrupted (KeyboardInterrupt)")
+            raise
         step["duration_sec"] = round(time.monotonic() - started, 3)
         step["exit_code"] = result["returncode"]
-        child = read_json(evidence) if evidence else None
-        step["cases"] = case_counts(child)
-        status = status_from_exit(result["returncode"], child)
+        child = read_json(evidence)
+        try:
+            status = verify_evidence(step, child)
+        except vlib.ValidationError as err:
+            summary = error_summary(result) if result["returncode"] else None
+            return self.mark(step, "failed", error="{}: {}".format(err, summary) if summary else err)
         reason = child_skip_reason(child) if status == "skipped" else None
         error = None
         if status in ("failed", "blocked"):
-            error = child_error(child) or error_summary(result)
+            error = child_error(child) or (child_skip_reason(child) if child.get("status") == "skipped" else None)
+            error = error or error_summary(result)
             if result.get("timed_out"):
                 error = "timeout after {}s{}".format(
                     TIMEOUTS.get(step_id), " ({})".format(error) if error else ""
@@ -708,9 +768,9 @@ class Suite(object):
                 repo,
                 "--output",
                 evidence,
-                # The build step already ran make build-all (or --fast reused bin/).
-                "--skip-build",
             ]
+            if self.args.fast or not self.args.only or "build" in self.args.only or "build" in self.args.skip:
+                argv.append("--skip-build")
             if self.args.fast:
                 argv.extend(["--only", "e2e"])
             if self.args.etcd_bin:
@@ -725,6 +785,14 @@ class Suite(object):
                 "--output",
                 evidence,
             ]
+        if step_id in ("operations", "tls"):
+            argv = [python, str(scripts / "operations" / "run_operations.py"), "--profile", step_id,
+                    "--repo", repo, "--output", evidence]
+            if self.args.etcd_bin:
+                argv.extend(["--etcd-bin", str(self.args.etcd_bin)])
+            if step_id == "tls" and self.args.tls_server:
+                argv.extend(["--tls-server", str(self.args.tls_server)])
+            return argv
         scenario_scripts = {
             "valkey": "valkey/run_valkey_engine.py",
             "cluster": "cluster/run_cluster_functions.py",
@@ -764,6 +832,8 @@ class Suite(object):
                 str(self.args.benchmark_c),
                 "--pipeline",
                 str(self.args.benchmark_pipeline),
+                "--keyspace",
+                str(self.args.benchmark_keyspace),
             ]
         raise vlib.ValidationError("no command defined for step {}".format(step_id))
 
@@ -809,66 +879,40 @@ class Suite(object):
         ]
 
     def run_setup(self, spec):
-        if self.args.cluster:
-            step = self.new_step(spec)
-            self.mark(step, "skipped", "external cluster")
-            return
         evidence = self.evidence_path("setup")
         argv = self.setup_command()
-
         step = self.new_step(spec)
-        step["command"] = argv
-        step["evidence"] = str(evidence)
-        step["log"] = str(self.log_path("setup"))
+        step.update(command=argv, evidence=str(evidence), log=str(self.log_path("setup")))
+        if evidence.exists():
+            return self.mark(step, "failed", error="setup manifest already exists: {}".format(evidence))
         vlib.log("== step setup: {}".format(spec["title"]))
         started = time.monotonic()
-        result = vlib.run(
-            argv,
-            cwd=self.repo,
-            timeout=TIMEOUTS["setup"],
-            check=False,
-            log_path=step["log"],
-            truncate=False,
-        )
-        step["duration_sec"] = round(time.monotonic() - started, 3)
+        try:
+            result = vlib.run(argv, cwd=self.repo, timeout=TIMEOUTS["setup"], check=False,
+                              log_path=step["log"], truncate=False)
+        finally:
+            step["duration_sec"] = round(time.monotonic() - started, 3)
+            # 按本轮指定的清单和目录标记认领，不从日志里猜测要清理的路径。
+            doc = read_json(evidence)
+            workdir = Path(argv[argv.index("--workdir") + 1])
+            if (doc and doc.get("workdir") == str(workdir) and doc.get("product") == self.args.product
+                    and vlib.owns_workdir(doc, workdir)):
+                self.cluster_path = evidence
+                self.cluster_doc = doc
+                self.owned_cluster = True
         step["exit_code"] = result["returncode"]
-
-        if result["returncode"] != 0:
-            error = error_summary(result)
+        if result["returncode"] != 0 or not self.owned_cluster or doc.get("status") != "ready":
+            error = error_summary(result) if result["returncode"] else "missing or invalid ready cluster manifest"
             if result.get("timed_out"):
                 error = "timeout after {}s".format(TIMEOUTS["setup"])
             self.mark(step, "failed", error=error)
             return
-
-        ready = READY_LINE.findall(result["stderr"] or "")
-        if not ready:
-            ready = READY_LINE.findall(result["stdout"] or "")
-        if not ready:
-            self.mark(
-                step,
-                "failed",
-                error="setup printed no 'cluster ready: <cluster.json>' line",
-            )
-            return
-        cluster_file = Path(ready[-1]).expanduser()
-        if not cluster_file.is_file():
-            self.mark(step, "failed", error="cluster.json not found: {}".format(cluster_file))
-            return
-        self.cluster_path = cluster_file.resolve()
-        try:
-            self.cluster_doc = vlib.load_cluster(self.cluster_path)
-        except vlib.ValidationError as err:
-            self.mark(step, "failed", error=str(err))
-            self.cluster_path = None
-            return
-        self.owned_cluster = True
-        step["evidence"] = str(self.cluster_path)
         self.mark(step, "passed")
 
     def settle_before_ha(self):
         """Hand slot mappings back to the dashboard before ``ha`` runs.
 
-        ``cluster`` uses ``--slot-action``/``--slots-assign``/``--rebalance``,
+        ``cluster`` uses ``--slot-action``/``--rebalance``,
         which marks the receiving groups ``out_of_sync``; only an explicit
         resync clears that flag (``setup_cluster.py`` and ``run_ha.py`` do the
         same after their own slot work). ``run_ha.py``'s precheck requires every
@@ -879,11 +923,7 @@ class Suite(object):
         if not dashboard.get("port"):
             return
         cluster = self.cluster_doc
-        try:
-            problems = vlib.group_problems(vlib.topom_stats(cluster))
-        except vlib.ValidationError as err:
-            vlib.log("pre-ha settle skipped: {}".format(err))
-            return
+        problems = vlib.group_problems(vlib.topom_stats(cluster))
         if not any("out_of_sync" in problem for problem in problems):
             return
         vlib.log("pre-ha settle: groups {}, resync-group --all".format(problems))
@@ -906,105 +946,52 @@ class Suite(object):
                 "problems_after": after,
             }
         )
+        if result["returncode"] or after:
+            raise vlib.ValidationError("pre-HA resync failed: {}".format(after or error_summary(result)))
 
     def run_browser(self, spec):
         step = self.new_step(spec)
-        cluster = self.cluster_doc or {}
-        fe = cluster.get("fe") or {}
-        if not fe.get("url"):
-            self.mark(step, "skipped", "FE not available")
-            return
+        if not ((self.cluster_doc or {}).get("fe") or {}).get("url"):
+            return self.mark(step, "blocked", "FE not available")
         browser_dir = self.repo / "scripts" / "validation" / "browser"
-        if not (browser_dir / "node_modules").is_dir():
-            self.mark(step, "skipped", "node_modules missing (npm install)")
-            return
-
+        if not (browser_dir / "node_modules/.bin/playwright").is_file():
+            return self.mark(step, "blocked", "Playwright missing (npm install)")
         evidence = self.evidence_path("browser")
-        command = ["npx", "playwright", "test"]
-        step["command"] = command
-        step["evidence"] = str(evidence)
-        step["log"] = str(self.log_path("browser"))
+        if evidence.exists():
+            return self.mark(step, "failed", error="browser evidence already exists")
+        command = self.plan_command(spec)
+        step.update(command=command, evidence=str(evidence), log=str(self.log_path("browser")))
         vlib.log("== step browser: {}".format(spec["title"]))
         started = time.monotonic()
+        # 测试辅助函数优先读环境变量。套件只操作本轮清单，避免沿用终端中的其他集群。
+        env = {prefix + name: "" for prefix in ("KIBIKV_", "CODIS_")
+               for name in ("FE_URL", "PRODUCT", "DASHBOARD_ADDR", "XAUTH", "PITR_MASTER")}
+        env.update(KIBIKV_CLUSTER=str(self.cluster_path), CODIS_CLUSTER=str(self.cluster_path),
+                   KIBIKV_FE_URL=self.cluster_doc["fe"]["url"],
+                   PLAYWRIGHT_JSON_OUTPUT_NAME=str(evidence), PLAYWRIGHT_JSON_OUTPUT_FILE=str(evidence))
+        evidence.parent.mkdir(parents=True, exist_ok=True)
+        # 让 JSON reporter 直接写本轮独立文件，防止复用上次报告或从日志误读统计。
         result = vlib.run(
-            command,
-            cwd=browser_dir,
-            timeout=TIMEOUTS["browser"],
-            check=False,
-            log_path=step["log"],
-            truncate=False,
-            env={"KIBIKV_CLUSTER": str(self.cluster_path), "CODIS_CLUSTER": str(self.cluster_path)},
+            command, cwd=browser_dir, timeout=TIMEOUTS["browser"], check=False,
+            log_path=step["log"], truncate=False,
+            env=env,
         )
         step["duration_sec"] = round(time.monotonic() - started, 3)
         step["exit_code"] = result["returncode"]
-
-        results = browser_dir / "test-results" / "results.json"
-        stats = self.playwright_stats(results, result["stdout"])
-        if results.is_file():
-            try:
-                evidence.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(str(results), str(evidence))
-            except OSError as err:
-                vlib.log("cannot copy the Playwright report: {}".format(err))
-        else:
-            step["evidence"] = None
-
-        if stats:
-            step["cases"] = {
-                "passed": stats["passed"],
-                "failed": stats["failed"],
-                "blocked": 0,
-                "skipped": stats["skipped"],
-            }
-            self.browser_stats = {
-                "passed": stats["passed"],
-                "failed": stats["failed"],
-                "skipped": stats["skipped"],
-                "flaky": stats["flaky"],
-                "source": stats["source"],
-                "evidence": step["evidence"],
-            }
-            status = "failed" if stats["failed"] else "passed"
-            if status == "passed" and result["returncode"] != 0:
-                status = "failed"
-        else:
-            status = status_from_exit(result["returncode"])
-        error = None
-        if status != "passed":
-            error = error_summary(result)
-            if result.get("timed_out"):
-                error = "timeout after {}s".format(TIMEOUTS["browser"])
-        self.mark(step, status, error=error)
-
-    @staticmethod
-    def playwright_stats(results, output):
-        """Return the Playwright ``stats`` block, or counts parsed from stdout."""
-        if results.is_file():
-            data = read_json(results)
-            stats = (data or {}).get("stats") or {}
-            if stats:
-                return {
-                    "passed": int(stats.get("expected") or 0) + int(stats.get("flaky") or 0),
-                    "failed": int(stats.get("unexpected") or 0),
-                    "skipped": int(stats.get("skipped") or 0),
-                    "flaky": int(stats.get("flaky") or 0),
-                    "source": "test-results/results.json stats",
-                }
-        tail = "\n".join(str(output or "").splitlines()[-40:])
-        found = {}
-        for key, pattern in PLAYWRIGHT_COUNTS:
-            match = pattern.search(tail)
-            if match:
-                found[key] = int(match.group(1))
-        if "passed" not in found and "failed" not in found:
-            return None
-        return {
-            "passed": found.get("passed", 0),
-            "failed": found.get("failed", 0),
-            "skipped": found.get("skipped", 0),
-            "flaky": found.get("flaky", 0),
-            "source": "playwright stdout",
-        }
+        report = read_json(evidence) or {}
+        stats = report.get("stats")
+        fields = ("expected", "flaky", "unexpected", "skipped")
+        if not isinstance(stats, dict) or not all(type(stats.get(k)) is int and stats[k] >= 0 for k in fields):
+            return self.mark(step, "failed", error=error_summary(result) or "invalid Playwright report")
+        counts = step["cases"]
+        counts.update(passed=stats["expected"] + stats["flaky"], failed=stats["unexpected"],
+                      skipped=stats["skipped"])
+        self.browser_stats = dict(counts, flaky=stats["flaky"], source="Playwright JSON", evidence=str(evidence))
+        if result["returncode"] or counts["failed"] or report.get("errors"):
+            return self.mark(step, "failed", error=error_summary(result) or "Playwright reported failures")
+        if not counts["passed"]:
+            return self.mark(step, "blocked", "no Playwright tests passed")
+        return self.mark(step, "passed")
 
     def run_teardown(self):
         if self.teardown_done:
@@ -1015,7 +1002,7 @@ class Suite(object):
             step = self.new_step(spec)
             self.mark(step, "skipped", "external cluster" if self.args.cluster else "no cluster")
             return
-        if self.args.keep_cluster:
+        if self.args.keep_cluster and (self.cluster_doc or {}).get("status") == "ready":
             step = self.new_step(spec)
             self.mark(step, "skipped", "--keep-cluster")
             return
@@ -1041,7 +1028,7 @@ class Suite(object):
         report = read_json(evidence)
         errors = (report or {}).get("errors") or []
         error = None
-        if result["returncode"] != 0:
+        if result["returncode"] != 0 or errors:
             if errors:
                 error = "; ".join(
                     "{}: {}".format(item.get("kind") or item.get("name"), item.get("error") or item.get("status"))
@@ -1049,14 +1036,17 @@ class Suite(object):
                 )
             else:
                 error = error_summary(result) or "teardown exited {}".format(result["returncode"])
-        self.mark(step, status_from_exit(result["returncode"]), error=error)
+        elif (not report or report.get("cluster") != str(self.cluster_path)
+              or report.get("ports_released") is not True or report.get("workdir_removed") is not True):
+            error = "missing or incomplete teardown evidence"
+        self.mark(step, "failed" if error else "passed", error=error)
 
     # ------------------------------------------------------------------
     # summary
     # ------------------------------------------------------------------
     def compute_status(self):
         states = [step["status"] for step in self.steps]
-        if "failed" in states:
+        if self.error or "failed" in states or "running" in states:
             return "failed"
         if "blocked" in states:
             return "blocked"
@@ -1149,14 +1139,16 @@ class Suite(object):
             "gate": self.args.gate,
             "gate_artifacts": vlib.GATE_ARTIFACTS,
             "fast": bool(self.args.fast),
-            "with_build": not self.args.fast,
-            "with_gotest": bool(self.args.with_gotest),
-            "with_browser": bool(self.args.with_browser),
-            "with_benchmark": bool(self.args.with_benchmark),
+            "with_build": self.will_build(),
+            "with_gotest": bool(self.args.with_gotest and not self.skip_reason(spec_for("build"))),
+            "with_browser": self.plan_status(spec_for("browser")) == "run",
+            "with_tls": self.plan_status(spec_for("tls")) == "run",
+            "with_benchmark": self.plan_status(spec_for("benchmark")) == "run",
             "benchmark": {
                 "n": self.args.benchmark_n,
                 "c": self.args.benchmark_c,
                 "pipeline": self.args.benchmark_pipeline,
+                "keyspace": self.args.benchmark_keyspace,
             },
             "keep_cluster": bool(self.args.keep_cluster),
             "stop_on_failure": bool(self.args.stop_on_failure),
@@ -1234,19 +1226,24 @@ class Suite(object):
 
     def write(self):
         payload = self.to_dict()
-        vlib.save_cluster(payload, self.output)
         text = self.render_markdown()
         self.markdown.parent.mkdir(parents=True, exist_ok=True)
         self.markdown.write_text(text, encoding="utf-8")
+        vlib.save_cluster(payload, self.output)
         vlib.log("suite JSON written to {}".format(self.output))
         vlib.log("suite Markdown written to {}".format(self.markdown))
         sys.stdout.write(text)
 
 
 def main(argv=None):
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
     repo = vlib.find_repo(args.repo)
     suite = Suite(args, repo)
+    if not any(not suite.skip_reason(spec_for(key)) for key in SELECTABLE_IDS):
+        parser.error("no step left to run after --only/--skip")
+    if suite.markdown == suite.output:
+        parser.error("--output and --markdown must be different paths")
     if args.list:
         return suite.print_plan()
     vlib.log(
@@ -1256,8 +1253,8 @@ def main(argv=None):
             suite.product(),
             args.gate,
             args.fast,
-            args.with_browser,
-            args.with_benchmark,
+            not suite.skip_reason(spec_for("browser")),
+            not suite.skip_reason(spec_for("benchmark")),
         )
     )
     return suite.run()

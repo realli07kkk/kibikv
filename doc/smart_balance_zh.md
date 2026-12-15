@@ -55,3 +55,13 @@
 ## 迁移后核对
 
 「智能均衡」通过 `GET /api/topom/monitor/balance-effect/{xauth}` 查看本进程最近一次确认入队的智能计划。Dashboard 重启后没有基线。全部目标槽完成且拓扑摘要与预期一致，才按组对比原值、预计值与观测值。内存需要完成后的新 INFO 样本。流量模式还须对齐拓扑，等待提交后开始、至少 10 秒的可比流量窗口。未就绪会提示等待，拓扑变化或中途阻塞会提示人工核对，不把缺失指标当成零。业务变化也会影响实测结果。
+
+## 真机验证脚本
+
+填充 1024 槽并拉取两组主库 RDB，按权重预览、提交并拒绝凭据重放，核对已迁键及前后槽数。调速另测窗口内外、固定延迟、自适应冷启动暂停与双代理采样后的恢复。
+
+```bash
+python3 scripts/validation/operations/run_operations.py --only ops-balance --only ops-pace
+```
+
+按[独立运维验证](../scripts/validation/README.md#独立运维验证)准备本地 etcd 和构建产物，脚本自建并回收隔离环境。Linux 复验状态见[验证索引](validation/README.md)。

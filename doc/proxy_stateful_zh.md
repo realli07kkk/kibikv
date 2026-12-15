@@ -129,3 +129,9 @@ HELLO 2
 - BCAST 需要共享身份及 `client_tracking_bcast_enabled`，不允许 KibiKV ACL 会话使用。PREFIX 最多 64 个，每个不超过 4096 字节，冲突由内核拒绝。未指定前缀时广播全部。内核失效可能跨 DB，禁止在需要隔离键名的场景中开启广播。REDIRECT 不可用。TRACKINGINFO 和 GETREDIR 报告代理会话的模式、前缀和重定向状态。
 - [跟踪连接](../pkg/proxy/tracking_link.go)只在稳定主库执行带键读取，绕过 Proxy 热键缓存，拒绝 replica_only 和额外的跨槽只读计算。MGET 等原有按主库拆分仍可用。内核决定哪些读取登记键，全局查询、脚本动态读取、函数副作用均不提供额外缓存保证。跟踪期间不允许未注册命令、订阅、事务、阻塞读、AUTH、SELECT 或再次 HELLO。
 - 推送与普通回复由同一个前端 writer 发送。登记读取期间暂存推送到响应排入队列。失效载荷是二进制键数组或全量清除用的 null。单次后端交互最多 5 秒，单帧解码预算 64 MiB。推送队列上限 256 帧及 4 MiB。队列溢出、协议错误、拓扑撤销、ACL 切换或任一链路中断时断开客户端，不重放。OFF、RESET、断线和连接重建时应用均须丢弃原有缓存。
+
+## 真机验证脚本
+
+对一次性双主双从集群运行 `python3 scripts/validation/proxy/run_proxy_functions.py --cluster <cluster.json> --only proxy-stateful`。脚本会临时修改并重启第一个 Proxy，检查流水线中的 HELLO 切换、RESP3 失效推送、事务顺序、阻塞与 CLIENT UNBLOCK、发布订阅及 RESET。存在副本时检查 WAIT，启用 AOF 时还检查 WAITAOF。结束后恢复原配置。
+
+Linux 会分别执行 Legacy 和 Reactor，并核对本轮启动日志以排除回退。macOS 仅执行 Legacy。多机失效、连接配额耗尽、断连和 ACL 切换等仍需专项验证。

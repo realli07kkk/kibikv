@@ -21,10 +21,11 @@
 | --- | --- | --- |
 | etcd | 3.7.x | 按 `--etcd-bin` / 环境变量 `ETCD_BIN` / `PATH` / `<repo>/.runtime/tools/etcd-v3.7.x-linux-<arch>/etcd` 的顺序发现（`vlib.find_etcd_binary`，`setup_cluster.py` 自动发现）；也可用 `--etcd-endpoints` / `--etcd-config` 接已有 etcd |
 | Go 工具链 + gcc/make | 能跑 `make build-all`（含 kibikv-server） | Linux 构建依赖（jemalloc autogen 需要 `autoconf`/`automake`/`libtool`/`gawk`）见 [build_and_release_zh.md](../build_and_release_zh.md) |
-| node + Playwright chromium | **只装在本地开发机**：`scripts/validation/browser` 下 `npm install` + `npx playwright install chromium`，只需一次 | 浏览器用例从本地发起、直连 EIP（2.5）；服务器不需要 node/playwright |
+| node + Playwright chromium | **只装在本地开发机**：`scripts/validation/browser` 下 `npm install` + `npx playwright install chromium`，只需一次 | 浏览器用例从本地发起、直连 EIP（2.5）；服务器不安装 Playwright 或 Chromium。默认依赖审计仍使用 npm |
 | 安全组规则（仅远端真机） | 对本机出口 IP `/32` 开放 FE 端口与 dashboard 端口 | 本地 Playwright 直连真实地址（2.5）；验证结束撤销 |
-| `govulncheck` | 在 `PATH` 中 | 安全审计步骤；本机实测安装在 `~/go/bin`，需要 `PATH=$HOME/go/bin:$PATH` |
+| `govulncheck`、`npm` | 均在 `PATH` 中 | 默认 `security` 步骤需要访问 Go 漏洞库和 npm 官方 registry。工具缺失或审计服务不可用会导致阻塞。 |
 | python3 | ≥ 3.10 + `scripts/validation/requirements.txt` | 既有脚本纯标准库；新增脚本（`valkey` / `mirror`）使用官方 `redis` Python SDK，Linux 上运行 `pip3 install -r scripts/validation/requirements.txt` 即可 |
+| 独立运维场景 | 本机 etcd 3.7.x、`openssl`、`make build-all` 产物及同源码编译环境 | `tls` 另需启用 `BUILD_TLS=yes` 的内嵌 Valkey 9.2.2，详见[独立运维验证](../../scripts/validation/README.md#独立运维验证)。 |
 
 ### 2.2 一键运行（推荐）
 
@@ -32,7 +33,7 @@
 PATH=$HOME/go/bin:$PATH python3 scripts/validation/suite/run_suite.py
 ```
 
-默认行为：自建一次性 product `kibikv-validation-suite`，2 group ×（1 master + 1 replica）、2 proxy、带 FE；步骤顺序 `env-host → build → gate → security → setup → env-cluster → valkey → cluster → proxy → acl → qps → mirror → pitr → rdb → migration → [browser] → [benchmark] → ha → teardown`；产物是 `.runtime/realmachine/suite-<run-id>.json` 与 `suite-<run-id>.md`，其中 Markdown 表格可直接贴进第 6 节。
+默认先执行独立运维场景，再按单机拓扑启动共用产品 `kibikv-validation-suite`，包括两个 Group 各一主一副本、两个 Proxy 和 FE。步骤顺序见 4.2，产物为 `.runtime/realmachine/suite-<run-id>.json` 和 `suite-<run-id>.md`。
 
 常用开关（完整参数用 `--help` 看）：
 
@@ -41,16 +42,19 @@ PATH=$HOME/go/bin:$PATH python3 scripts/validation/suite/run_suite.py
 | `--fast` | 复用已有 `bin/`：build 步骤加 `--skip-build --skip-platform`，gate 只跑 `--only e2e` |
 | `--with-browser` | 在**本机**跑 Playwright 全部 spec（仅适用于集群与 Playwright 同机的情况）；远端 Linux 真机不要开，改走 2.5 |
 | `--with-benchmark` | 跑 `perf/run_benchmark.py` |
+| `--with-tls` | 增加加密后端、信任库热重载和迁移端点三个用例。设置 `KIBIKV_TEST_TLS_SERVER` 指向同版 TLS 内核，或给套件传 `--tls-server <path>`。 |
 | `--with-gotest` | 在 build 步骤额外运行 `make gotest`。默认 gate 已包含该检查，`--fast` 时会略过。 |
 | `--skip <step>` / `--only <step>` | 按步骤裁剪（可重复） |
 | `--stop-on-failure` | 首个 failed 之后剩余步骤标记 skipped |
-| `--cluster <cluster.json>` | 复用已有集群，跳过 setup / teardown，也不拆集群 |
-| `--keep-cluster` | 跑完不拆集群 |
+| `--cluster <cluster.json>` | 复用已有共用集群，跳过 setup 和 teardown。`operations`、`tls` 仍只使用各自创建的临时产品和本地 etcd。 |
+| `--keep-cluster` | 保留已就绪的共用集群，独立运维环境始终回收 |
 | `--etcd-endpoints` / `--etcd-config` | 接入外部 etcd（例如 ENV-02 的三成员 etcd），或统一传连接文件 |
-| `--no-fe` | 不起 kibikv-fe |
+| `--no-fe` | 共用集群不启动 FE |
 | `--benchmark-n / --benchmark-c / --benchmark-pipeline` | 传给 `run_benchmark.py`（默认 100000 / 50 / 16） |
 
 ### 2.3 分步运行（手动逐项）
+
+只复验新增的 29 项时，先完成构建并准备 TLS 内核和本地 etcd，执行 `python3 scripts/validation/suite/run_suite.py --only operations --only tls`。单个用例按[任务表](script_coverage_zh.md)的 ID 选择，详见[独立运维验证](../../scripts/validation/README.md#独立运维验证)。下列分步命令使用共用集群。
 
 ```bash
 python3 scripts/validation/env/setup_cluster.py --product <name> --groups 2 --replicas 1 --proxies 2
@@ -76,8 +80,8 @@ python3 scripts/validation/env/teardown_cluster.py --cluster <cluster.json>
 ### 2.4 退出码语义
 
 - Evidence 类脚本：`0` = 全部 case passed；`1` = 有 failed；`2` = 没有 failed，但有 blocked / skipped。
-- `build/run_build_contract.py` 特例：操作者主动跳过（`--skip-build` / `--skip-platform` / 未给 `--with-gotest`）的 case **不降级**；只有 failed / blocked 才影响退出码。套件默认给 gate 传 `--skip-build`（build 步骤已跑过 `make build-all`），所以 gate 的 `build-all` case 是 skipped。
-- 套件汇总：**skipped 不降级**，任一 failed → 套件 failed（退出 1），blocked → 退出 2，否则 0。
+- `build` 和 `gate` 允许按参数跳过构建项，缺失产物、失败或阻塞仍会影响结果。默认套件的 `build` 已执行 `make build-all`，所以给 gate 传 `--skip-build`。只选 `--only gate` 时 gate 会自行构建，除非另加 `--skip build` 或 `--fast`。
+- 套件对脚本退出码、报告归属、用例 ID、状态和数量交叉检查。缺失或矛盾的证据、报告写入错误和拆除失败均返回 1。环境缺件、所选功能用例意外跳过会阻塞并返回 2。主动裁剪步骤及下述 S17 跳过不影响套件退出码。
 - 已知固定 skip：`pitr-cancel-in-truncate`（S17 取消语义未定稿，`run_pitr.py` 自带 skip）。因此 `pitr` 步骤在套件里显示 `skipped`，但 11 个 case passed。看到 `skipped` 先查 notes 里的原因，不要当成回归失败。
 
 ### 2.5 浏览器验证：本地 Playwright 直连远端真实地址
@@ -86,7 +90,7 @@ python3 scripts/validation/env/teardown_cluster.py --cluster <cluster.json>
 
 1. 服务器上的集群用 `setup_cluster.py --fe`（或套件 `--keep-cluster`）拉起并保留，拿到 `cluster.json`；FE 与 dashboard 必须监听 `0.0.0.0`（或私网 IP），而不是只监听 `127.0.0.1`。
 2. 安全组对本机出口 IP 的 `/32` 开放 FE 端口与 dashboard 端口（TCP，入方向）。扩大访问范围前回显命令、记录规则 ID；验证结束按 ID 撤销。先 `curl -s https://ipinfo.io/what-is-my-ip` 取当前出口 IP（会变，不要复用历史 IP）。
-3. 本地复制一份 `cluster.json`，把 `fe.addr`、`dashboard.addr`（及 `port`）改成 `EIP:端口`（浏览器用例会直接调用 dashboard API，所以 dashboard 端口也要开放），其余字段原样保留。
+3. 本地复制一份 `cluster.json`，将 `fe.url` 写成可直连的 `http://<EIP>:<fe_port>`，同时更新 `fe.addr`、`dashboard.addr` 和对应端口。保留服务器上的原始清单用于拆除。清单含凭据，不要提交或公开。
 4. 本地运行：`cd scripts/validation/browser && KIBIKV_CLUSTER=<本地改写后的 cluster.json> npx playwright test --reporter=list,json`（JSON 报告固定写到 `test-results/results.json`；`--reporter=list,json` 覆盖 config 时不会丢 JSON）。
 5. 跑完在服务器 `teardown_cluster.py --cluster <cluster.json>`，然后撤销本次新增的安全组规则。
 
@@ -94,27 +98,29 @@ python3 scripts/validation/env/teardown_cluster.py --cluster <cluster.json>
 
 ## 3. 验证模块 ↔ 脚本总表
 
-脚本路径相对 `scripts/validation/`；"默认证据"是脚本默认写入的证据文件（相对 `.runtime/realmachine/`；套件内统一改为 `<step>-<suite-run-id>.json`）。
+脚本路径相对 `scripts/validation/`；"默认证据"是脚本默认写入的证据文件（相对 `.runtime/realmachine/`；套件内统一改为 `<step>-<suite-run-id>.json`）。 另见[57 个运维任务的覆盖复核](script_coverage_zh.md)，可按任务查证据和遗漏。
 
 | 模块 | 整体验证内容 | 脚本（相对 scripts/validation/） | 浏览器用例 | 默认证据 | 不覆盖什么 |
 | --- | --- | --- | --- | --- | --- |
-| 环境与集群生命周期 | 8 类环境字段采集（etcd 版本 / 健康 / 命名空间 / 拓扑锁探测）；本地单成员 etcd 或外部 etcd 拉起集群、proxy 在线注册 + CLUSTER NODES compat=all、`sync-action` + `resync-group` 收尾；按 pid/pidfile 停进程（etcd 本地模式一并停）并写 cleanup.json | `env/collect_env.py`、`env/setup_cluster.py`、`env/teardown_cluster.py` | — | `env-<run-id>.json`、`<run-id>/cluster.json`、`<run-id>/cleanup.json` | 多机部署布局；etcd 三成员运维（TLS / 鉴权轮换 / 备份） |
+| 环境与集群生命周期 | 环境、协调集群 ID 与拓扑锁采集，逐进程记录 PID，核对复制上游、1024 个槽、Proxy 到每组的读写、在线注册及 FE 产品列表。拆除时检查进程身份、端口和目录归属 | `env/collect_env.py`、`env/setup_cluster.py`、`env/teardown_cluster.py` | — | `env-<run-id>.json`、`<run-id>/cluster.json`、`<run-id>.cleanup.json` | 多机布局、外部 etcd 租约直查及凭据轮换 |
 | 构建与 CLI 契约 | `make build-all`、各二进制 `--version`、`--default-config` 与 `config/*.toml` 逐行一致、`--help` 无旧 coordinator 选项 token、`--filesystem` / `--zookeeper` 被拒、host 平台 no-redis 产物清单、可选 `make gotest` | `build/run_build_contract.py` | — | `build-contract-<run-id>.json`（套件内 `build-<suite-run-id>.json`） | 运行时行为、性能、交叉 C 工具链构建 |
-| Valkey 功能 gate | `make build-all`（可 `--skip-build`）、`make gotest`、产物检查、e2e（semi-async + sync） | `valkey/run_functional_gate.py` | — | `valkey-gate-<run-id>.json`，套件内为 `gate-<suite-run-id>.json` | 性能、Linux 长稳、部署包装 |
+| Valkey 功能 gate | `make build-all`（可 `--skip-build`）、携带测试二进制执行 `make gotest`，记录顶层测试与跳过项，核对产物和两种迁移模式的独立结果 | `valkey/run_functional_gate.py` | — | `valkey-gate-<run-id>.json`，套件内为 `gate-<suite-run-id>.json` | 性能、Linux 长稳、部署包装 |
 | 安全依赖审计 | `govulncheck`、`go build`、`go test`、`npm audit`、Redis 3 移除断言、kibikv-server 版本 | `security/run_dependency_audit.py` | — | `security-audit-<run-id>.json` | 供应链以外的运行安全；AngularJS 1.8.3 high 为已知残留 |
+| 独立运维场景 | 26 项，含分权、审计、原生角色、治理、读路由、入口证书轮换、计划切换、均衡调速、参数、函数、任务、升级、备份恢复、增量迁移、诊断、监控与告警 | `operations/run_operations.py --profile operations` | — | `operations-<run-id>.json` | 跨机故障、外部通知、真实负载均衡、云厂商及 S3 分片上传 |
+| 加密后端与迁移端点 | 3 项，真实加密后端复制、镜像、RDB、迁槽和 Sentinel，逐目标握手、客户端证书与信任库热重载、外部 CA 校验 | `operations/run_operations.py --profile tls` | — | 套件内为 `tls-<suite-run-id>.json` | 旧连接强制淘汰、系统根证书轮换和公网端点 |
 | Valkey 9.2 引擎专项（A0–A8） | 11 case（使用 `redis-py` SDK）：A0 配置与启动互斥守卫、A1 1000-key `SLOTSHASHKEY` 对拍 + DB15 + `SWAPDB`/`RELOAD` + `repl-diskless-load swapdb` 全量同步、A2 同步迁移与 `EXEC-WRAPPER`、A3 异步迁移 + `-DUMP` + key-aware 围栏 + ACK 失败保源与重试、A4 `SLOTSRESTORE` 7 类型（含 HFE / `btree` zset / Path Hash）与 AOF 绝对 TTL、A5 `VALKEY081` 导出限速与混合 v81 RDB 分析、A6 `io-threads 4` 功能并发共存、A7 Proxy 14 条 Valkey 新命令与 `MSETEX` 拒绝、A8 裸 Valkey 准入拒绝 | `valkey/run_valkey_engine.py` | — | `run_valkey_engine-<run-id>.json` | 性能基线与 30 分钟长稳压测 |
-| 集群基础功能 | 8 case：precheck（dashboard 应答、各组 synced、1024 slot 已分配、proxy 在线）、拓扑视图、hash tag / 多库路由与 key 落点（master + replica）、单 slot 迁移、32 slot 范围迁移 + 持续负载零错误、rebalance、proxy 在线注册 + CLUSTER NODES all、proxy 删除 / 重上线（`--dashboard` 重启自动上线） | `cluster/run_cluster_functions.py` | — | `run_cluster_functions-<run-id>.json` | coordinator 故障注入（属 A6）；ACL / QPS / PITR / RDB / 迁移（各有脚本） |
-| proxy 能力 | 7 case：CLUSTER NODES all / self / disabled、CLUSTER 其它子命令拒绝、CLIENT LIST、Stream 单 key / 同 tag 多 key / 跨 tag CROSSSLOT 与 BLOCK 拒绝、热 key 缓存 + 跨 proxy 广播失效、AUTH 防暴破锁定 / 解锁 | `proxy/run_proxy_functions.py` | — | `run_proxy_functions-<run-id>.json` | ACL、QPS 限流、命令镜像、slot 路由（各自脚本） |
+| 集群基础功能 | 8 case：precheck（dashboard 应答、各组 synced、1024 slot 已分配、proxy 在线）、拓扑视图、hash tag / 多库路由与 key 落点（master + replica）、单 slot 迁移、32 槽真实迁移 + 持续负载零错误、全部主从逐键核对、rebalance、proxy 在线注册 + CLUSTER NODES all、proxy 删除 / 重上线（`--dashboard` 重启自动上线） | `cluster/run_cluster_functions.py` | — | `run_cluster_functions-<run-id>.json` | coordinator 故障注入（属 A6）；ACL / QPS / PITR / RDB / 迁移（各有脚本） |
+| Proxy 能力 | 10 项，覆盖 NODES 模式、发现默认拒绝及显式开启、CLIENT、Stream、跨 Proxy 缓存失效、AUTH 防暴破、同标签写与跨组 DBSIZE/SCAN/INFO、RESP3 与有状态会话 | `proxy/run_proxy_functions.py` | — | `run_proxy_functions-<run-id>.json` | 完整 SDK 互操作、跨机器和高并发断连。Reactor 仅在 Linux 运行。 |
 | ACL | 18 case：多账号、db 绑定、管理命令拒绝、revision 切换、`--acl-sync`、Redis 重启后重同步、明文密码拒绝等 | `acl/run_acl.py` | `browser/tests/acl.spec.js`（新增 + 删除用户） | `run_acl-<run-id>.json` | 浏览器只覆盖部分交互；proxy 认证路径的其它分支 |
-| QPS 限流 | 11 case：两 proxy 各 5/20 accepted、reinit 重放、负值拒绝、AUTH/QUIT 豁免与本地命令消耗预算 | `qps/run_qps_limit.py` | `browser/tests/qps-limit.spec.js`（0 → 3 → 0） | `run_qps_limit-<run-id>.json` | 被拒请求的后端 commandstats delta |
+| QPS 限流 | 12 项，含逐 Proxy 突发与回填、配置重放、豁免命令、限流拒绝与主库 INCR 增量对照 | `qps/run_qps_limit.py` | `browser/tests/qps-limit.spec.js`（0 → 3 → 0） | `run_qps_limit-<run-id>.json` | 多维配额与带宽控制 |
 | Proxy 命令镜像（Mirror 一期） | 6 case（使用 `redis-py` SDK）：未启用隐身 + 自回环启动拒绝 + 密码脱敏、`mode=write`+`trigger=success`+AUTH+多 DB 零丢失基线与 `ResetStats`、denylist/本地拒绝/`WRONGTYPE`（`success` vs `dispatch`）/`mode=all`+热 key 缓存过滤、`SIGKILL` 故障隔离与陈旧队列排空/重连、`SIGSTOP` 背压与 `mirror_io_timeout`、`codis_acl_enabled` 下 `NOPERM` 不镜像与 `ForcedDB` 路由 | `mirror/run_mirror.py` | — | `run_mirror-<run-id>.json` | P50/P99 主路径延迟对比压测；二期动态开关 |
-| PITR | 12 case（1 固定 skip）：happy path、并发锁、cancel-before、非 master / 未知 server / 非法 ts / 超出区间拒绝、AOF 关闭拒绝、xauth 守卫、清理 | `pitr/run_pitr.py` | `browser/tests/pitr.spec.js`（非法 ts、成功 9 步、未知 server、删除） | `run_pitr-<run-id>.json` | `pitr-cancel-in-truncate`（S17 语义未定稿，固定 skipped）；`stepResync` 复制结果核对 |
-| RDB 分析 | 7 case：导出端直连、remote fetch、upload、workspace、拒绝类、清理 | `rdb/run_rdb_analysis.py` | `browser/tests/rdb-analysis.spec.js`（upload + remote fetch） | `run_rdb_analysis-<run-id>.json` | 大文件 / 异常 RDB 变体 |
-| 数据迁移控制台 | 8 case：precheck 与 `validation-*` 残留清理、参数拒绝、standalone → codis（scan / rdb / sync）、codis → standalone scan、cluster-mode → codis scan、任务生命周期（stop / remove / log / 并发上限 2） | `migration/run_migration.py` | `browser/tests/migration.spec.js`（列表反映任务终态） | `run_migration-<run-id>.json` | FE 表单交互（浏览器用例只验证列表反映任务）；大数据量、增量同步失败恢复 |
+| PITR | 12 项，含截断前后数据、所有副本上游与键值、维护槽锁定和删除后解锁、并发、参数及权限拒绝、截断前取消 | `pitr/run_pitr.py` | `browser/tests/pitr.spec.js`（非法时间、成功 9 步、未知 Server、删除） | `run_pitr-<run-id>.json` | `pitr-cancel-in-truncate`（S17 语义未定稿，固定 skipped） |
+| RDB 分析 | 8 项，含导出端直连、远端读取、上传、工作区、双组两期快照对比、来源与差异核对、拒绝和清理 | `rdb/run_rdb_analysis.py` | `browser/tests/rdb-analysis.spec.js`（上传和远端读取） | `run_rdb_analysis-<run-id>.json` | 大文件、索引额度和异常文件变体 |
+| 数据迁移控制台 | 8 case：预检、本轮任务清理、逐键校验、完成报告及差异反例、参数拒绝、standalone → codis（scan / rdb / sync）、codis → standalone scan、cluster-mode → codis scan、任务生命周期（stop / remove / log / 并发上限 2） | `migration/run_migration.py` | `browser/tests/migration.spec.js`（列表反映任务终态） | `run_migration-<run-id>.json` | FE 表单交互（浏览器用例只验证列表反映任务）；大数据量、增量同步失败恢复 |
 | kibikv-ha | 4 case：precheck（各组 synced、有副本）、进程启动并发现 dashboard、SIGKILL master 后副本提升、停 ha 后恢复拓扑为副本 | `ha/run_ha.py` | — | `run_ha-<run-id>.json` | 多副本选择策略；dashboard 的 proxy/server 修复路径；coordinator 故障注入 |
 | 性能基线 | 4 个基础 case：precheck、直连 group 1 master、经 proxy、汇总（吞吐与 p99 比值）；`--extended` 追加 11 个 opt-in case：多分片直连 + 聚合、单/多 Proxy 独立容量（`capacity_mode`）、proxy `cpu.pprof`/`allocs.pprof` + `go tool pprof -top`、100-key MGET/MSET（redis-py，含预热成本）、QPS/ACL 动态场景（topom API，`finally` 复位）、HotKeyCache/Mirror 静态场景（重启 proxy 0，`finally` 写回原配置）、可选 `memtier_benchmark` 与场景汇总表。**只记录不判阈值** | `perf/run_benchmark.py` | — | `run_benchmark-<run-id>.json`（另有 `run_benchmark-<run-id>/` 日志目录；`--extended` 内含 `proxy-<i>-cpu.pprof` / `proxy-<i>-allocs.pprof`） | 阈值判定与正式 Linux 基线；ABAB 交替编排、`taskset` 绑核、长稳 / 容量；`perf-memtier` 需 `memtier_benchmark`、`perf-multikey-100` 需 redis-py，缺失即 blocked |
-| FE 浏览器 | 58 个离线用例和 17 个集群用例，覆盖导航、品牌、五个主要页面、ACL、限流、诊断、热键、PITR、RDB 和迁移 | `browser/tests/*.spec.js` | [Playwright 手册](../../scripts/validation/browser/README.md) | `browser-<run-id>.json` 或本地报告 | 集群用例会修改数据和服务，只能使用一次性验证集群。由本地开发机驱动，服务器内不运行。远端范围见 2.5 |
-| 一键套件 | 按固定顺序编排上述步骤，产出单一 JSON + Markdown 报告 | `suite/run_suite.py` | 经 `--with-browser` 触发 | `suite-<run-id>.json` / `suite-<run-id>.md` | 编排本身不做断言；模块级故障注入与正式切换裁决仍在各能力脚本 / A6 记录 |
+| FE 浏览器 | 76 个离线用例和 17 个集群用例，覆盖导航、品牌、五个主要页面、ACL、限流、诊断、热键、PITR、RDB 和迁移 | `browser/tests/*.spec.js` | [Playwright 手册](../../scripts/validation/browser/README.md) | `browser-<run-id>.json` 或本地报告 | 集群用例会修改数据和服务，只能使用一次性验证集群。由本地开发机驱动，服务器内不运行。远端范围见 2.5 |
+| 一键套件 | 按固定顺序编排上述步骤，产出单一 JSON + Markdown 报告 | `suite/run_suite.py` | 经 `--with-browser` 或 `--only browser` 触发 | `suite-<run-id>.json` / `suite-<run-id>.md` | 套件校验证据与清理结果。模块级故障注入与切换裁决见专项记录 |
 
 ## 4. 一键套件说明
 
@@ -126,36 +132,39 @@ python3 scripts/validation/env/teardown_cluster.py --cluster <cluster.json>
 | `--output` / `--markdown` | `.runtime/realmachine/suite-<run-id>.json` / `.md` | 套件报告路径 |
 | `--product` | `kibikv-validation-suite` | 自建集群的 product（`--cluster` 时取 cluster.json 的 product） |
 | `--groups` / `--replicas` / `--proxies` | 2 / 1 / 2 | 集群规格 |
-| `--no-fe` | 起 FE | 关掉 FE 会让 browser 步骤 skipped |
+| `--no-fe` | 启动 FE | 显式要求浏览器且无 FE 时记为 `blocked` |
 | `--etcd-bin` / `--etcd-endpoints` / `--etcd-config` | 本地单成员 etcd | 外部 etcd 与连接文件 |
 | `--cluster` | — | 复用已有集群：`setup` / `teardown` 记为 skipped，不拆 |
-| `--keep-cluster` | — | 跑完保留集群 |
+| `--keep-cluster` | 自动拆除 | 保留就绪集群。建群中断时仍尝试拆除本轮已启动的进程 |
 | `--fast` / `--with-build` | 默认跑 `make build-all`（`--with-build` 只是显式声明） | `--fast` 复用 `bin/`：build 加 `--skip-build --skip-platform`，gate 只跑 e2e |
 | `--with-gotest` / `--with-browser` / `--with-benchmark` | 关 | 逐个开启 |
-| `--skip` / `--only` / `--stop-on-failure` | — | 步骤裁剪 / 首错即停 |
+| `--with-tls` / `--tls-server` | 关 | 后者指定 TLS 内核并启用 `tls`。`operations` 下的入口 TLS 使用 Go 组件和临时证书，不依赖 TLS 版 Valkey。 |
+| `--skip` / `--only` / `--stop-on-failure` | — | 按步骤筛选，空选择会报错。`--only browser`、`--only benchmark`、`--only tls` 会启用所选步骤。无需共用集群时省去 setup 和 teardown。首错即停仍会清理。 |
 
 ### 4.2 步骤顺序与原因
 
-`env-host → build → gate → security → setup → env-cluster → valkey → cluster → proxy → acl → qps → mirror → pitr → rdb → migration → [browser] → [benchmark] → ha → teardown`
+`env-host → build → gate → security → operations → [tls] → setup → env-cluster → valkey → cluster → proxy → acl → qps → mirror → pitr → rdb → migration → [browser] → [benchmark] → ha → teardown`
 
 - `build` 先跑，`gate` 复用它的产物（套件给 gate 传 `--skip-build`）；`security` 不依赖集群，放在 setup 之前。
+- `operations` 和 `tls` 各自启动隔离环境。套件只转交本地 etcd 路径和相应的 TLS 内核路径。任务切换、掉线、排空及恢复不会修改后续场景的集群。两个步骤均要求报告中的用例 ID 与对应清单完全一致，失败或阻塞仍会影响套件状态。
 - 场景步骤按"引擎专项与改拓扑的在前、改配置的居中、破坏性的最后"排：`valkey` 在集群就绪后先验 A0–A8 引擎与准入，`cluster` 做 slot 迁移 / rebalance，`proxy` 改 TOML 重启 proxy，`acl` 在 pristine revision=0 下验证，`qps` 与 `mirror` 各自在 `finally` 复位配置与 ACL 状态，`pitr` / `rdb` 复位任务，`migration` 起临时实例。
 - `browser` 在 `ha` 之前：Playwright 用例会在一次性集群里真实种数据再删掉。该步骤只在集群与 Playwright 同机时开启；远端 Linux 真机的浏览器验证按 2.5 从本地直连真实地址单独发起，套件里用 `--skip browser`。
 - `ha` 最后，因为它会 SIGKILL 一个 Group Master 并恢复拓扑。
+- `operations` 和 `tls` 的脚本分别持有各自的进程清单。遇到步骤超时或 Ctrl-C 时，套件先向子脚本发送 SIGINT，预留 120 秒执行拆除，步骤仍判失败。若进程遭强制终止，按私有目录内的 `cluster/cluster.json` 及日志排查残留。
 - 迁移 / rebalance 会把接收组标 `out_of_sync`，只有显式 resync 才清除；`run_ha.py` 的 precheck 要求各组 synced。所以套件在 `ha` 前按需执行一次 `kibikv-admin --resync-group --all`（仅当检测到 `out_of_sync` 时），并记录到 `pre_steps` 与 notes。
 
 ### 4.3 汇总 JSON / Markdown 字段
 
-- 顶层：`suite`、`run_id`、`feature`、`scope`、`generated_at`、`host`、`head`（commit / branch / dirty）、`product`、`cluster`、`etcd`（mode / endpoints / version）、`fast`、`with_gotest`、`with_browser`、`with_benchmark`、`benchmark`、`keep_cluster`、`stop_on_failure`、`selection`、`pre_steps`、`steps[]`、`status`、`totals`、`duration_sec`、`notes[]`、`error`，以及 `--with-browser` 时的 `browser`（passed / failed / skipped / source）。
+- 顶层：`suite`、`run_id`、`feature`、`scope`、`generated_at`、`host`、`head`（commit / branch / dirty）、`product`、`cluster`、`etcd`（mode / endpoints / version）、`fast`、`with_gotest`、`with_browser`、`with_tls`、`with_benchmark`、`benchmark`、`keep_cluster`、`stop_on_failure`、`selection`、`pre_steps`、`steps[]`、`status`、`totals`、`duration_sec`、`notes[]`、`error`，以及 `--with-browser` 时的 `browser`（passed / failed / skipped / source）。
 - `steps[]` 元素：`id`、`title`、`script`、`status`、`cases{passed,failed,blocked,skipped}`、`duration_sec`、`evidence`、`log`、`command`、`reason` / `error`。
 - `totals` 是各步骤 case 计数之和；`status` 由步骤状态推导（任一 failed → failed，否则任一 blocked → blocked，否则 passed）；退出码与 `status` 一一对应（0 / 1 / 2）。
 - Markdown 就是同一份数据的人读版：头部元信息 + 步骤表 + `## notes`（skipped / blocked / failed 原因、`pre-ha settle` 结果、browser stats、fast 模式说明、外部集群说明）。
 
 ### 4.4 如何读结果
 
-1. 先看 `状态` 与 `用例合计`：`failed` 出现在 totals 里就是真回归；`blocked` 说明环境缺件（例如没有 FE、没有 node_modules）。
-2. 再逐行看步骤表：`skipped` 有三种来源——操作者选择（`--skip` / 未开开关）、脚本自身固定 skip（pitr 的 S17）、以及环境缺失（FE 不可用 / `node_modules` 缺失）。只有第三种需要补环境后重跑。
-3. 任何 failed 步骤都去对应 `<step>-<suite-run-id>.json` 看 `cases[].error`，日志在 `<workdir>/logs/`。
+1. 先看步骤状态和退出码，再看用例统计。建群、报告校验或拆除失败时，`totals.failed` 仍可能为零。
+2. 检查 `skipped` 和 `blocked` 的原因。缺失 FE 或 Playwright、所选功能缺少执行条件都会阻塞。PITR 的 S17 和主动裁剪的步骤会保留跳过记录。
+3. 查看 `<step>-<suite-run-id>.json` 的 `error`、`cases[].error` 与 `reason`。使用汇总中的 `steps[].log` 定位独立步骤日志。建群目录内的组件日志会随拆除一同删除。
 4. `pre_steps` 里有 `resync-group --all before ha` 是正常现象（说明前面步骤改过 slot 归属），`problems_after` 为空即已同步。
 
 ## 5. 脚本约定与已实测行为（维护者必读）
@@ -169,24 +178,24 @@ python3 scripts/validation/env/teardown_cluster.py --cluster <cluster.json>
 | slot 时序 | `wait_slot_actions_drained(repo, admin_port, timeout, expect=...)`（settle 1.5s）、`group_problems(stats)`、`wait_groups_synced(cluster)` |
 | proxy | `proxy_stats(admin_addr)`、`wait_proxy_online(admin_addr)`、`restart_proxy(cluster, cluster_path, index, repo)`、`rewrite_toml(path, set_values, append_lines)`、`restart_proxy_with_config(...)` |
 | etcd | `find_etcd_binary`、`etcd_version`、`local_etcd_command`、`render_etcd_config`、`etcdctl`、`etcdctl_keys`、`etcd_health`、`etcd_endpoint_status` |
-| 进程与网络 | `ManagedProcess`、`stop_pid`、`read_pidfile`、`wait_tcp` / `wait_port_closed` / `wait_http_ok`、`free_port`、`Resp`（RESP 客户端）、`redis_cli` |
-| 配置生成 | `render_redis_conf`、`render_dashboard_conf`、`render_proxy_conf` |
+| 进程与网络 | `run(..., interrupt_grace=...)`、`ManagedProcess.start(env=...)`、`stop_pid`、`read_pidfile`、`wait_tcp` / `wait_port_closed` / `wait_http_ok`、`free_port`、`Resp(..., tls_context=...)`（可选双向 TLS）、`redis_cli` |
+| 配置生成 | `render_redis_conf`、`render_dashboard_conf`、`render_proxy_conf`。`setup_cluster.py` 用 `--dashboard-extra` 和 `--proxy-extra` 追加非敏感 TOML 行，可重复传参，不重复定义已有字段。 |
 
 ### 5.2 etcd 接入
 
 - 所有组件统一用 `--etcd-config <conf/etcd.toml>` 传入连接信息（凭据 / TLS）。proxy 的 `--dashboard` 与 `--etcd` 互斥，`--etcd-config` 可以和 `--dashboard` 同用。
-- `setup_cluster.py` 会做 product 命名空间空检查：`etcdctl get --prefix --keys-only /codis3/<product>/` 非空就拒绝启动，避免和已有 product 撞名；`--no-namespace-check` 可关。`--etcd-user` 只给这次预检用，不写进 cluster.json。
+- `setup_cluster.py` 通过 `kibikv-admin --etcd-preflight` 验证版本、集群 ID 和命名空间。`--no-namespace-check` 只跳过空前缀要求。自建 etcd 上通过本地 `/v3/kv/range` 核对每个 Proxy 的 token、地址和有效租约，无需 `etcdctl`。外部 etcd 通过组件配置预检，并用 Dashboard 和各 Proxy 的发现视图核对成员。
 
 ### 5.3 slot action 时序
 
-- `--slot-action` / `--slots-assign` / `--rebalance --confirm` **返回时 executor 尚未开始**；`--slots-status` 的 `action` / `locked` 字段在开始前可能根本不存在。必须用 `wait_slot_actions_drained(expect=...)`（内置 settle 1.5s）等 action 队列排空。
+- 带数据迁移必须走 `--slot-action --create` 或 `--slot-action --create-range`。`--slots-assign` 直接改映射，只用于初始化等无数据场景。提交后按目标归属等待 `wait_slot_actions_drained(expect=...)` 稳定 1.5 秒。范围用例在 32 槽中放 200 个键，其中 100 个只在迁移前写入，每个槽至少保留一个静态键。另有 100 个范围外对照键。读取必须等于最近写入的值，并直连全部主从验证内容与归属。
 - 迁移会把接收组标 `out_of_sync`，需 `kibikv-admin --resync-group --all` 清除，否则 `kibikv-ha` 的 precheck 拒绝。`setup_cluster.py`、`cluster/run_cluster_functions.py`（rebalance 之后）与 `ha/run_ha.py`（拓扑恢复之后）都会自己做这一步；套件在 `ha` 前仍会按需兜底一次。
 
 ### 5.4 proxy 行为
 
 - `--remove-proxy` 会让 proxy 进程退出，RPC 可能先超时报 `shutdown failed`；用 `--force` 并确认 `/api/topom/stats` 的 `proxy.models` 已不含它。
 - 已注册但失联的 proxy 会卡住所有 slot action；场景脚本的 precheck 会指出。
-- proxy 带 `--dashboard` 重启会自动重新上线（无需手工注册）。
+- 重启复用建群时的通告地址与 `--dashboard` 或 `--etcd` 参数。删除用例要求剩余节点视图收敛，失败时也会尝试恢复被移除的 Proxy。
 - 配置文件级 proxy 功能（`hot_key_cache_*`、`session_auth_bruteforce_*`、`cluster_nodes_compat`、`codis_acl_enabled`、`session_auth`）通过改 TOML + `restart_proxy` 生效；case 结束时必须把原文件全文写回。
 
 ### 5.5 CLUSTER NODES / 拓扑视图
@@ -203,16 +212,16 @@ python3 scripts/validation/env/teardown_cluster.py --cluster <cluster.json>
 
 - cluster-mode 源必须 `codis-enabled no` + 显式 `cluster-port`（macOS 临时端口 > 55535 时 bus 端口越界）。
 - `ADDSLOTS` 之后 `cluster_state:ok` 需要轮询。
-- 脚本 precheck 会清理 `validation-*` 残留任务；并发上限为 2。
+- 清理范围限定为带本轮随机前缀的任务，并发上限为 2。对单机迁入的三种模式交叉核对逐键校验与完成报告。scan 场景还会故意修改一个字段，检查报告拒绝通过后恢复并重验。
 
 ### 5.8 kibikv-ha
 
-- 脚本在一次性集群上停止主库，检查提升和拓扑恢复。恢复前停止 HA 进程，避免额外故障切换。
+- 故障注入强制预检。已有其他 HA 进程、无副本、复制未就绪或启动失败时不终止主库。先确认探针已复制，再终止目标主库，验证升主和代理恢复。只停止本轮 HA 进程，按实际当选主库恢复旧主。恢复或清理失败会反映在退出码中。
 - 更名前的报告包含旧版自动删除故障实例的行为。当前实现保留旧主等待人工核对，详见[故障切换约束](../tutorial_zh.md#34-valkey-后端高可用)。重新验收时区分故障转移和人工清理。
 
 ### 5.9 证据目录
 
-- `.runtime/realmachine/`（已 gitignore）；套件内子证据为 `<step>-<suite-run-id>.json`；日志在 `<workdir>/logs/`。
+- 套件在 `.runtime/realmachine/` 记录各步骤清单、证据和日志。`<suite-run-id>` 由 UTC 时间戳和随机串组成。Python 写出的清单与 JSON 证据以仅当前用户可读写的权限原子替换。仅使用新目录或空目录建群。旧清单没有目录标记时保留目录，停止实例依然需要核对进程身份。
 
 ## 6. 验证记录（长期追加）
 
@@ -411,7 +420,125 @@ python3 scripts/validation/env/teardown_cluster.py --cluster <cluster.json>
   - 性能测试、Mirror 延迟对比、A6 30 分钟长稳压测本轮按要求未执行；`linux/arm64` 与多机跨网段布局未覆盖。
 - 结论：**功能与集成面通过**（产品零崩溃，所有功能脚本与远端浏览器均通过）。
 
-### 6.8 下次 Linux 真机记录
+### 6.8 LOCAL-2026-12-15
+
+本轮为 macOS 本地复核，HEAD `8a4d0c0a` 加工作区改动，未登记为 Linux 验收。按[运维任务覆盖表](script_coverage_zh.md)统计，默认场景触达 25/57 项，开启浏览器与基础压测后为 28/57 项。每项至少有一个现场断言，具体缺口见表。
+
+- 采用单机布局，所有服务仅监听回环地址，使用临时端口，无云主机或安全组变更。Apple M2 Pro，12 逻辑 CPU、16 GiB 内存，Darwin 27.2.0 arm64。两组各一主一从，两个 Proxy、Dashboard、FE 和单成员 etcd。
+- 根模块用 Go 1.27.5、`golang.org/x/net v0.64.0` 构建，保留 `go 1.26.1`。仓库 Valkey 9.2.2，另从同版本源码在临时目录构建启用 TLS 的测试服务端。etcd 3.7.4 来自本机 Go 模块源码，单独用 Go 1.27.4 编译，二进制 SHA-256 为 `874f1c4a8c803f6cbb010a970f5054154bf9951c2586f230df6045bd25b6fc09`。
+- Python 3.15.2、redis-py 8.2.1、Node.js 26.14.0。Playwright 在本机驱动 Chromium，76 项离线用例和 17 项集群用例均通过，未执行远端 EIP 模式。
+- 本地证据为 `.runtime/realmachine/suite-20261215T030300Z-c01d5bc7.json`、同名 Markdown 和各步骤 JSON。执行前已准备二进制、Python 依赖、Playwright 及独立的 TLS 服务端。下例中 `ETCD_BIN` 和 `KIBIKV_TEST_TLS_SERVER` 指向相应可执行文件。
+
+```bash
+PATH="$HOME/go/bin:$PATH" GOFLAGS=-count=1 \
+KIBIKV_TEST_KIBIKV_SERVER="$PWD/bin/kibikv-server" \
+KIBIKV_ETCD_SERVER_BINARY="$ETCD_BIN" KIBIKV_TEST_TLS_SERVER="$KIBIKV_TEST_TLS_SERVER" \
+python3 -B scripts/validation/suite/run_suite.py --etcd-bin "$ETCD_BIN" \
+  --product kibikv-review-final --with-gotest --with-browser --with-benchmark \
+  --benchmark-n 20000 --benchmark-c 12 --benchmark-pipeline 4 --benchmark-keyspace 2000
+```
+
+整套用时 860.4 秒，210 项通过，0 项失败，0 项阻塞，2 项跳过。构建已执行，gate 跳过重复构建。PITR 的 S17 仍未定义截断期间取消的验收语义，保留跳过。环境采集、建群和拆除按步骤计，不产生用例数。
+
+| 步骤 | 状态 | 通过 | 跳过 | 秒 |
+| --- | --- | ---: | ---: | ---: |
+| `env-host` | passed | 0 | 0 | 0.7 |
+| `build` | passed | 8 | 0 | 203.6 |
+| `gate` | passed | 3 | 1 | 136.1 |
+| `security` | passed | 6 | 0 | 137.4 |
+| `setup` | passed | 0 | 0 | 13.3 |
+| `env-cluster` | passed | 0 | 0 | 0.6 |
+| `valkey` | passed | 11 | 0 | 13.2 |
+| `cluster` | passed | 8 | 0 | 10.2 |
+| `proxy` | passed | 10 | 0 | 8.4 |
+| `acl` | passed | 18 | 0 | 8.4 |
+| `qps` | passed | 12 | 0 | 4.4 |
+| `mirror` | passed | 6 | 0 | 21.8 |
+| `pitr` | skipped | 11 | 1 | 13.2 |
+| `rdb` | passed | 8 | 0 | 1.8 |
+| `migration` | passed | 8 | 0 | 12.8 |
+| `browser` | passed | 93 | 0 | 260.5 |
+| `benchmark` | passed | 4 | 0 | 0.6 |
+| `ha` | passed | 4 | 0 | 12.0 |
+| `teardown` | passed | 0 | 0 | 1.1 |
+
+**核对结果**
+
+- 范围迁移通过 `--slot-action --create-range` 搬移槽 0–31，收敛前完成 252 轮读写，全程 504 轮零错误。100 个静态键覆盖全部迁移槽，另有 100 个动态键和 100 个范围外键，四个主从实例均完成逐键核对。
+- 每个 Proxy 的 10 条 INCR 仅 1 条成功、9 条拒绝，全部主库合计增量为 1。全局查询命中两个不同主库。会话只在 Legacy 执行，Linux Reactor 仍待复验。
+- PITR 成功后核对主从探针和 512 个维护槽，删除任务后确认解锁。RDB 两期总数相同，检测到新增、消失、增长各 1 个键。迁移校验在故意改动 1 个 Hash 字段后返回 299 相同、1 差异，报告拒绝通过，恢复后再验一致。
+- HA 注入故障后约 2.03 秒观测到升主，5 次探测中 3 次发生错误，随后代理读写恢复，旧主重新挂为副本。用例验证恢复能力，切换窗口存在请求错误。清理报告确认 9 个进程已处理，端口释放且工作目录已删除。
+
+**复现与补充验证**
+
+- 旧脚本曾因缺少 `etcdctl` 和启动日志截断误报。旧范围用例仅改映射，持续写入还可能掩盖数据丢失。新脚本分别核对本地注册租约、完整启动拒绝原因及真实数据迁移结果。
+- 原工具链下 `govulncheck` 报告 6 项。只更换 Go 后仍有 [GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051)。更新根模块依赖后复测输出 `No vulnerabilities found.`。npm 审计仍有一项 AngularJS 1.8.3 已登记的高危风险。
+- 前一轮 `20261215T025011Z` 的 `TestRawRefcountBackendClose` 出现负数。最小用例复现了上一轮异步释放误扣下一轮诊断计数。隔离计数后通过 100 次最小用例、30 轮关闭场景及 3 轮目标竞态测试。单键原始帧微基准仍为 0 allocs/op。最终 gate 的 `make gotest` 有 1859 个顶层测试通过，9 个子进程辅助入口和 3 个独立测量跳过，均不重复计入套件合计。
+- `20261215T025921Z` 将建群超时设为 3 秒，套件按预期失败并清理 5 个已启动进程。`20261215T030548Z-fdee8446` 用单组、单 Proxy、无 FE 复核缺少条件的情形，返回 2 并拆除。`20261215T031626Z-a3917fa7` 用 Python 3.10.22 运行迁移、集群、代理、QPS、RDB 与 HA 子集，44 项通过。
+- 独立扩展压测包含 memtier 2.6.2，15 项测量流程通过。本地证据 `.runtime/validation-review/perf-1797303234.json.result.json`。使用小规模负载，与其他验证共享本机资源。吞吐与延迟不作为正式基线。
+- 进程身份检查收紧后，`20261215T032056Z-af2bfb58` 用 `--fast --skip security --with-benchmark` 复跑功能与拆除，107 项通过、4 项跳过、无失败和阻塞，12 个端口均释放。另在一次性集群预先启动 HA，实测 `--only ha-promotes-replica` 被预检拦住，两个原进程均存活。随后用 `--keep-dir` 停机并保留目录，再次拆除成功。
+- 脚本单测在 Python 3.10、3.11、3.12、3.14 和 3.15 上均通过 63 项。20 个命令入口通过 `--help` 检查。Go 1.26.1 的只读模块构建与诊断计数回归通过，Go 1.27.5 的 `go vet ./...`、分配器标签测试和模块校验通过。
+
+### 6.9 LOCAL-2026-12-15
+
+新增 29 项独立验证，按[清单](script_coverage_zh.md)逐项绑定用例。与 6.8 相同的 Mac 和本地工具链，HEAD `8a4d0c0a` 加工作区改动。独立场景只监听回环地址，临时产品和单成员 etcd 由脚本管理，未创建云主机或修改外部集群。本次不登记为 Linux 验收。
+
+- 首次合跑 `20261215T040457Z-027b2139` 通过 28 项。限速用例以目标首次看见数据为计时起点，首批刷写晚于获得额度，后续 57 个键只计入 2.600 秒，产生误报。
+- 复测改为全量一致后从源端发起 60 次增量 SET，检查提交足够快，再等目标端 60 个值全部更新。四个写入车道共享每秒 20 次额度，第一条可立即发送，下限为 2.950 秒。单项复测 `20261215T040940Z` 实测 2.956 秒。随后断开复制连接，核对部分续传、无重复 INCR 和 62 个键的终态报告。
+- `ops-archive` 以真实 Dashboard 读写回环对象接收器。单项复测 `20261215T040816Z` 另在隔离目录模拟两套归档过期，确认只清理旧集、保护最新完整集并拒绝窗口外操作。未检查云厂商兼容性、分片上传和跨机恢复。
+- 第一轮全量套件 `20261215T041022Z-d6b23e37` 通过 239 项，失败和阻塞均为 0，跳过 2 项。Python 3.10.22 独立复跑 `20261215T041504Z-8dbb10aa` 的 29 项全部通过。
+- 宿主机遗留的 `KIBIKV_DASHBOARD_KEY_FILE` 指向无效文件时，管理 CLI 读取失败导致临时集群等待 90 秒后报错。在独立脚本内隔离宿主的管理身份和 etcd 配置后，`20261215T042252Z-2fcc3e1e` 带无效测试配置通过 29 项。另在未提供 TLS 内核时只选 `tls`，返回 2，3 项均为 `blocked`。
+- 原超时路径会强制终止独立脚本，未运行清理逻辑。修复后在建群第 6 秒分别触发 `operations` 超时（`20261215T042506Z-7f9d3e7b`）和 `tls` 中断（`20261215T042513Z-8c90fd5b`），两次均返回 1。逐一检查当时清单中的 5 个进程和 6 个端口，均已释放，私有目录已删除。
+- 收紧错误分支后单独复测 10 项，全部通过。业务拒绝同时核对 HTTP 800 和错误原因。对下游只返回统一错误的 Proxy 证书重载，另核对无效证明和旧代际请求均未改变生效身份。
+
+完整套件执行命令使用本地单机环境，`ETCD_BIN` 和 `KIBIKV_TEST_TLS_SERVER` 为已准备的二进制绝对路径。
+
+```bash
+PATH="$HOME/go/bin:$PATH" GOFLAGS=-count=1 \
+KIBIKV_TEST_KIBIKV_SERVER="$PWD/bin/kibikv-server" \
+KIBIKV_ETCD_SERVER_BINARY="$ETCD_BIN" KIBIKV_TEST_TLS_SERVER="$KIBIKV_TEST_TLS_SERVER" \
+python3 -B scripts/validation/suite/run_suite.py --etcd-bin "$ETCD_BIN" \
+  --product kibikv-ops-final --with-gotest --with-browser --with-benchmark --with-tls \
+  --benchmark-n 20000 --benchmark-c 12 --benchmark-pipeline 4 --benchmark-keyspace 2000
+```
+
+最终套件 `20261215T042931Z-2d0454cd` 耗时 1079.2 秒，退出码 0。21 个步骤合计通过 239 项，失败 0 项，阻塞 0 项，跳过 2 项。gate 复用 build 的构建结果，PITR 在截断期间取消的 S17 语义尚未定稿。两项跳过均在既有清单内。
+
+本地证据保存在 `.runtime/realmachine/`，汇总文件为 `suite-20261215T042931Z-2d0454cd.json` 和同名 Markdown。按 `<step>-20261215T042931Z-2d0454cd.json` 读取各步骤明细。
+
+| 步骤 | 状态 | 通过 | 跳过 | 耗时（秒） |
+| --- | --- | ---: | ---: | ---: |
+| `env-host` | passed | 0 | 0 | 0.4 |
+| `build` | passed | 8 | 0 | 156.3 |
+| `gate` | passed | 3 | 1 | 129.2 |
+| `security` | passed | 6 | 0 | 133.1 |
+| `operations` | passed | 26 | 0 | 249.2 |
+| `tls` | passed | 3 | 0 | 28.4 |
+| `setup` | passed | 0 | 0 | 13.4 |
+| `env-cluster` | passed | 0 | 0 | 0.6 |
+| `valkey` | passed | 11 | 0 | 14.1 |
+| `cluster` | passed | 8 | 0 | 11.4 |
+| `proxy` | passed | 10 | 0 | 8.7 |
+| `acl` | passed | 18 | 0 | 7.6 |
+| `qps` | passed | 12 | 0 | 4.1 |
+| `mirror` | passed | 6 | 0 | 21.9 |
+| `pitr` | skipped | 11 | 1 | 13.1 |
+| `rdb` | passed | 8 | 0 | 1.2 |
+| `migration` | passed | 8 | 0 | 13.1 |
+| `browser` | passed | 93 | 0 | 262.0 |
+| `benchmark` | passed | 4 | 0 | 0.6 |
+| `ha` | passed | 4 | 0 | 9.6 |
+| `teardown` | passed | 0 | 0 | 1.2 |
+
+**核对结果**
+
+- 将本次通过的步骤、用例 ID 和 Playwright 各文件结果与 57 行任务逐条核对。默认步骤对应 51 行，另有 TLS 后端 3 行、浏览器 2 行和基础压测 1 行。新增 29 项全部通过，93 项浏览器用例包含 76 项离线测试及 17 项集群测试。离线测试不计入运维任务的联调覆盖。
+- `ops-migration-tuning` 的 60 次增量写耗时 2.966 秒，部分续传 1 次，最终 62 个键一致。两组各完成一次计划切换，其中一组由 3 个同机 Sentinel 协调。HA 另行模拟主库故障，约 1.54 秒观测到升主，4 次探测中 1 次发生错误，随后恢复。
+- Python 3.10.22 的 `20261215T043029Z-1ec20312` 使用 `ETCD_BIN`、`--tls-server` 和无效的宿主管理配置执行 29 项。全部通过，增量写耗时 2.955 秒。Python 3.10、3.11、3.12、3.14 和 3.15 各通过 74 项脚本单测，21 个命令入口通过 `--help` 检查。
+- gate 的 `make gotest` 通过 1859 个顶层测试，跳过 12 个（9 个子进程辅助入口及 3 个独立测量）。`govulncheck ./...` 未报告漏洞。`npm audit` 仍报告 AngularJS 1.8.3 的 1 项高危风险，按既有例外处理。
+- 两步独立验证共回收 11 个临时产品，包含空恢复目标。共用集群拆除报告处理 9 个进程，12 个端口已释放，工作目录已删除。指标、Webhook、S3 接收器和摘流钩子都在本机。未验证外部负载均衡、跨版本替换、远端通知或多机故障，基础压测不作为 Linux 性能基线。
+
+### 6.10 下次 Linux 真机记录
 
 （按 6.1 模板追加；至少记录：机器与网络（EIP/私网/安全组）、发行版与内核、CPU / 内存、Go / Node 版本、etcd 来源与 sha256、HEAD、`run_suite.py` 参数与整份步骤表、本地 Playwright 驱动远端 FE 的结果（2.5）、证据路径、与 LOCAL 冒烟的差异、问题清单。规则：真机过程中出现的问题先记录到本节，再统一修复。）
 
@@ -438,5 +565,6 @@ Redis 8 的验证步骤已停用，第 6 节保留各轮执行时的命令与结
 | Valkey A0–A8 | 功能覆盖 | `valkey/run_valkey_engine.py`，不含 30 分钟长稳压测 |
 | linux-formal-handoff | **不覆盖** | 多机部署、Linux fork/RDB 与复制、部署包装要单独记录 |
 | cutover-runbook-draft | **不覆盖** | 文档评审项，不在脚本范围 |
+| （Gate 之外）运维任务 | [57 个任务](script_coverage_zh.md)均有专项或既有运行时断言 | 包含 `operations` 和选配的 `tls`、`browser`、`benchmark`。按任务计数，仍有未验证分支。 |
 | （Gate 之外）A6 故障注入 | **不覆盖** | 见 [etcd_3_7_coordinator_a6_zh.md](etcd_3_7_coordinator_a6_zh.md) |
 | （Gate 之外）Linux 性能基线阈值 | **不覆盖** | `perf/run_benchmark.py` 只记录不判阈值 |

@@ -25,24 +25,27 @@ def build_parser():
     parser.add_argument("--cluster", required=True, help="path to cluster.json")
     parser.add_argument("--keep-dir", action="store_true", help="keep the workdir on disk")
     parser.add_argument(
-        "--output", help="cleanup.json path (default: <workdir>/cleanup.json)"
+        "--output", help="report path (default: <workdir>.cleanup.json, or <workdir>/cleanup.json with --keep-dir)"
     )
     return parser
 
 
 def stop_order(cluster):
-    """Return ``[(name, pid, pidfile)]`` in proxy -> fe -> dashboard -> server -> etcd order."""
+    """每个 PID 用该实例的配置、地址或数据目录核对，不能只匹配仓库路径。"""
     targets = []
     for proxy in reversed(cluster.get("proxies") or []):
         targets.append(
-            ("kibikv-proxy-{}".format(proxy.get("index")), proxy.get("pid"), None)
+            ("kibikv-proxy-{}".format(proxy.get("index")), proxy.get("pid"), None,
+             vlib.component_guards("proxy", "-c " + proxy["conf"]))
         )
     fe = cluster.get("fe") or {}
     if fe:
-        targets.append(("kibikv-fe", fe.get("pid"), None))
+        guards = vlib.component_guards("fe", "--listen=" + fe["listen"])
+        targets.append(("kibikv-fe", fe.get("pid"), None, guards))
     dashboard = cluster.get("dashboard") or {}
     if dashboard:
-        targets.append(("kibikv-dashboard", dashboard.get("pid"), None))
+        targets.append(("kibikv-dashboard", dashboard.get("pid"), None,
+                        vlib.component_guards("dashboard", "-c " + dashboard["conf"])))
     for group in reversed(cluster.get("groups") or []):
         for server in reversed(group.get("servers") or []):
             targets.append(
@@ -50,11 +53,18 @@ def stop_order(cluster):
                     "kibikv-server:{}".format(server.get("port")),
                     server.get("pid"),
                     server.get("pidfile"),
+                    vlib.server_guards(server),
                 )
             )
     coordinator = cluster.get("coordinator") or {}
     if coordinator.get("type") == "etcd" and coordinator.get("mode") == "local" and coordinator.get("pid"):
-        targets.append(("etcd", coordinator.get("pid"), None))
+        binary = coordinator.get("binary")
+        data_dir = coordinator.get("data_dir")
+        guards = []
+        if binary and data_dir:
+            guards = [f"{binary} --name {name} --data-dir {data_dir} "
+                      for name in ("kibikv-validation", "codis-validation")]
+        targets.append(("etcd", coordinator.get("pid"), None, guards))
     return targets
 
 
@@ -62,7 +72,7 @@ def cluster_ports(cluster):
     ports = []
     coordinator = cluster.get("coordinator") or {}
     for key in ("client_port", "peer_port"):
-        if coordinator.get(key):
+        if coordinator.get("mode") == "local" and coordinator.get(key):
             ports.append(int(coordinator[key]))
     dashboard = cluster.get("dashboard") or {}
     if dashboard.get("port"):
@@ -101,17 +111,21 @@ def main(argv=None):
 
     cluster_path = Path(args.cluster).expanduser().resolve()
     cluster = vlib.load_cluster(cluster_path)
-    workdir = Path(cluster.get("workdir") or cluster_path.parent).expanduser().resolve()
+    if cluster.get("schema") != 2 or not cluster.get("run_id") or not cluster.get("workdir"):
+        vlib.log("refusing cleanup: not a setup_cluster.py manifest")
+        return 1
+    workdir = Path(cluster["workdir"]).expanduser().resolve()
     output = (
         Path(args.output).expanduser().resolve()
         if args.output
         else workdir / "cleanup.json"
     )
 
-    repo = cluster.get("repo")
-    guards = [str(workdir)]
-    if repo:
-        guards.append(str(repo))
+    # 兼容旧清单的停机操作，但旧清单无法证明整个目录都归本轮所有。
+    legacy = "workdir_id" not in cluster
+    if not legacy and not vlib.owns_workdir(cluster, workdir):
+        vlib.log("refusing cleanup: missing or mismatched validation marker in {}".format(workdir))
+        return 1
 
     report = {
         "cluster": str(cluster_path),
@@ -129,8 +143,11 @@ def main(argv=None):
     }
 
     vlib.log("tearing down cluster {}".format(cluster_path))
-    for name, pid, pidfile in stop_order(cluster):
-        result = vlib.stop_pid(pid, name, expect_substring=guards)
+    for name, pid, pidfile, guards in stop_order(cluster):
+        if not guards:
+            report["errors"].append({"name": name, "error": "missing process identity"})
+            continue
+        result = vlib.stop_pid(pid, name, expect_prefix=guards)
         report["stopped"].append(result)
         vlib.log("{} pid={} -> {}".format(name, pid, result["status"]))
         if result["status"] in ("skipped_unexpected_command", "kill_failed"):
@@ -150,7 +167,7 @@ def main(argv=None):
         if not live_pid or live_pid == pid:
             continue
         extra = vlib.stop_pid(
-            live_pid, "{}:pidfile".format(name), expect_substring=guards
+            live_pid, "{}:pidfile".format(name), expect_prefix=guards
         )
         report["stopped"].append(extra)
         vlib.log("{} pidfile pid={} -> {}".format(name, live_pid, extra["status"]))
@@ -176,11 +193,14 @@ def main(argv=None):
     else:
         vlib.log("all {} cluster ports released".format(len(ports)))
 
-    if args.keep_dir:
-        report["workdir_removed"] = False
+    if args.keep_dir or report["errors"] or legacy:
+        if legacy and not args.keep_dir:
+            report["retained_reason"] = "legacy manifest has no workdir ownership marker"
         vlib.log("keeping workdir {}".format(workdir))
     elif workdir.is_dir():
         try:
+            if not vlib.owns_workdir(cluster, workdir):
+                raise OSError("validation marker changed during cleanup")
             shutil.rmtree(str(workdir))
             report["workdir_removed"] = True
             vlib.log("removed workdir {}".format(workdir))

@@ -74,3 +74,13 @@ Dashboard 启用 TLS 后，在调用它的 **FE、kibikv-admin、kibikv-ha、kib
 1. 节点管理员在既定路径替换 PEM 文件。相同路径 PUT `{"action":"probe","scope":"backend","before":"<generation>"}`，可选 `sentinel`，Proxy 另有 `mirror`。不接收路径或地址。服务端只读候选文件，按当前实际目标去重后逐台验证，每次最多 512 个，8 路并发，每台最多 3 秒，共 10 秒。独立新连接发送无凭据 PING，PONG、NOAUTH 或 NOPERM 可证明对端接受 TLS 连接。此检查不验证业务账号权限。
 2. 对照 `candidate` 的信任库和客户端证书、`probes` 的服务端证书和协议。仅 `ready=true` 时，5 分钟内 PUT `{"action":"reload","scope":"backend","before":"<generation>","checked_at":<预检秒时间>,"proof":"<预检摘要>","confirm":"RELOAD"}`。必须再次完成握手，验证当前代际、候选文件和目标及证书摘要，再原子更新该进程的一种外连身份。只有 `applied=true` 才算确认，失联时重新读取。实现见[加载和校验](../pkg/utils/tlsconfig/rotation.go)。
 3. 不断开已建立连接。要淘汰旧连接需另行安排滚动重连。系统根更新、启停 TLS、路径变更、入口或管理证书替换仍按重启流程。独立迁移进程按任务文件中的路径自行打开证书，不随本次内存更新。预检失败后若磁盘内容已更改，先恢复文件再重启。
+
+## 真机验证脚本
+
+入口部分需要 openssl，验证 FE、Dashboard、Proxy 管理与业务端双向认证，重启轮换后比对指纹。另两项需将 `KIBIKV_TEST_TLS_SERVER` 指向同版 `BUILD_TLS=yes` 内核。检查复制、镜像、HTTPS 导出、迁槽、Sentinel 发现，以及错误 CA、无效证明和旧代际拒绝。热重载后重新握手确认新身份。
+
+```bash
+python3 scripts/validation/operations/run_operations.py --only ops-ingress-tls --only tls-backend --only tls-reload
+```
+
+按[独立运维验证](../scripts/validation/README.md#独立运维验证)准备本地 etcd 和构建产物，脚本自建并回收隔离环境。Linux 复验状态见[验证索引](validation/README.md)。

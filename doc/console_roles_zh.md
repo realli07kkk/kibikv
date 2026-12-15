@@ -45,3 +45,13 @@ Group 和 Sentinel 的实时查询分别使用 `/api/topom/group/info/{xauth}/{a
 - 最多 4096 个本地会话，有效期 8 小时。重启、退出或账号变更后原会话失效。Cookie 使用 Secure、HttpOnly 和 SameSite=Strict。写接口检查来源及 `X-Codis-Console: 1` 请求头。参见 [会话管理](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) 和 [CSRF 防护](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)。
 - FE 转发时去除外来身份头，依角色用 HMAC 绑定身份、产品、方法、Host、URI、Content-Type 及 JSON 摘要。允许时钟偏差 30 秒。单个 Dashboard 进程在有效期内拒绝重放，最多保留 65536 个随机数，满时拒绝新请求。JSON 管理请求体最多 8 MiB。流量、延迟和 QPS 配置的 PUT 请求体另限 8 KiB。RDB 上传仍为流式传输，签名只覆盖请求元数据，文件内容完整性依赖受保护的传输链路。
 - 新增 API 应同步更新 [服务端路由权限](../pkg/consoleauth/roles.go) 和 FE 入口。管理账号和会话逻辑在 [console_users.go](../cmd/fe/console_users.go)，签名校验在 [proof.go](../pkg/consoleauth/proof.go)。
+
+## 真机验证脚本
+
+在一次性 FE 私有目录初始化管理员，检查安全 Cookie、未授权产品拒绝、reader 改为 operator 后旧会话失效、未签名访问拒绝和签名 CLI 读取 1024 槽。FE 登录走 HTTPS，不写入已有账号目录。
+
+```bash
+python3 scripts/validation/operations/run_operations.py --only ops-console
+```
+
+按[独立运维验证](../scripts/validation/README.md#独立运维验证)准备本地 etcd 和构建产物，脚本自建并回收隔离环境。Linux 复验状态见[验证索引](validation/README.md)。

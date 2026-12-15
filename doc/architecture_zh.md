@@ -301,7 +301,9 @@ flowchart LR
 
 ## 真机验证脚本
 
-[HA 验证脚本](../scripts/validation/ha/run_ha.py)包含前置检查、启动、故障切换和拓扑恢复。它会终止一台主库进程，仅适用于一次性验证集群。运行方法见[脚本索引](../scripts/validation/README.md)。
+[集群验证脚本](../scripts/validation/cluster/run_cluster_functions.py)通过真实迁槽队列搬移 32 个槽。它先核对源端和目标端，再在负载下验证读回值，最后直连每个主从检查静态键、动态键和范围外键。自建 etcd 还会核对在线记录、租约和所有 Proxy 的发现视图。
+
+[HA 验证脚本](../scripts/validation/ha/run_ha.py)只适用于一次性验证集群。它先确认没有其他 HA 进程、拓扑同步且有副本，再核对副本读到了故障前的写入。只有本轮启动的 HA 已发现 Dashboard 才会终止目标主库。脚本只停止本轮 HA，并将退出时的恢复失败计入结果。运行方法见[脚本索引](../scripts/validation/README.md)。
 
 2026-12-04 的 ENV-03 记录使用改名前的 HA 版本。当时的故障实例删除行为和耗时不能代表当前实现。新版采用定向复探及提升保护，不自动删除故障节点。当前脚本检查旧主仍在组内、未开启副本读且未自动同步，随后模拟人工恢复并检查所有副本的上游。Linux 真机待复验，详见[历史记录](validation/functional_regression_zh.md)。
 

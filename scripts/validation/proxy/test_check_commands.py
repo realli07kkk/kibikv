@@ -1,6 +1,9 @@
 import unittest
 
-from check_commands import check, inventory
+if __package__:
+    from .check_commands import check, inventory
+else:
+    from check_commands import check, inventory
 
 
 class CommandCheckTest(unittest.TestCase):

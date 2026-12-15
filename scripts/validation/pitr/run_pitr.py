@@ -622,6 +622,18 @@ def case_precheck(evidence, ctx):
         ctx.precheck_ok = True
 
 
+def verify_maintenance(ctx, job_id):
+    group_id = ctx.cluster["groups"][0]["gid"]
+    stats = vlib.topom_stats(ctx.cluster)
+    group = next(g for g in stats["group"]["models"] if g["id"] == group_id)
+    require((group.get("pitr_job_id") or "") == job_id, "unexpected PITR maintenance owner")
+    slots = [s for s in vlib.slots_status(ctx.repo, ctx.dashboard["port"])
+             if s.get("backend_addr_group_id") == group_id]
+    require(slots and all(bool(s.get("locked")) == bool(job_id) for s in slots),
+            "PITR slot locks do not match group maintenance")
+    return len(slots)
+
+
 def case_happy_path(evidence, ctx):
     with evidence.case(
         "pitr-happy-path",
@@ -654,6 +666,12 @@ def case_happy_path(evidence, ctx):
             ts_range=[segment["ts_min"], segment["ts_max"]],
         )
 
+        replicas = ctx.cluster["groups"][0]["servers"][1:]
+        before = dict.fromkeys(point["before_keys"], "validation")
+        after = dict.fromkeys(point["after_keys"], "validation")
+        # 必须先证明副本上存在恢复点之后的键，避免把从未复制当成截断成功。
+        for replica in replicas:
+            vlib.verify_values(replica, before | after, timeout=RESYNC_TIMEOUT)
         status, body = ctx.api.create(ctx.master["addr"], point["truncate_ts"])
         require(status == 200, "pitr create returned http {}: {}".format(status, cause_of(body)))
         job_id = body.get("job_id") if isinstance(body, dict) else None
@@ -716,9 +734,17 @@ def case_happy_path(evidence, ctx):
             ),
         )
 
-        resync = wait_replica_in_sync(ctx.master, ctx.replica)
+        case.set(locked_slots=verify_maintenance(ctx, job_id))
+        expected = before | dict.fromkeys(after)
+        vlib.verify_values(ctx.master, expected)
+        resynced = {}
+        for replica in replicas:
+            resynced[replica["addr"]] = wait_replica_in_sync(ctx.master, replica)
+            vlib.verify_values(replica, expected, timeout=RESYNC_TIMEOUT)
+        resync = resynced[ctx.replica["addr"]]
         case.set(
             replica_resync=resync,
+            verified_replicas=resynced,
             dbsize={"master": resync["dbsize_master"], "replica": resync["dbsize_replica"]},
         )
         require(
@@ -738,6 +764,7 @@ def case_happy_path(evidence, ctx):
             removed.get("status") == "removed",
             "the succeeded job could not be removed: {}".format(removed),
         )
+        case.set(unlocked_slots=verify_maintenance(ctx, ""))
 
 
 def assert_rejected(case, ctx, status, body, expected, server=None, job_label="reject"):
@@ -1258,6 +1285,7 @@ def case_cleanup(evidence, ctx):
             remaining = [job.get("id") for job in jobs if job.get("id") in ours]
         else:
             case.step("cannot re-list pitr jobs during cleanup", http_status=status)
+            require(not ctx.jobs.ids(), "cannot verify PITR cleanup")
         case.set(remaining_jobs=remaining)
         require(not failures, "jobs that could not be removed: {}".format(failures))
         require(not remaining, "jobs still registered after cleanup: {}".format(remaining))

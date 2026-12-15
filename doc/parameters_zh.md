@@ -63,3 +63,13 @@
 - PUT 相同入口，一次选择同一库的 1–256 个组、最多 512 个节点。携带 `expected_revision`、`topology`、`name`、`action`、大写动作 `confirm` 和 `nodes`。每项含 `group`、主库 `run_id` 及 `before` 原始代码摘要，缺失时用空串。`all=true` 必须包含所有现有主库，发布、回滚或删除时更新新组默认目标。`publish` 加 `source`，首行严格使用 `#!lua name=库名`。仅接受 1–128 个英文字母、数字或下划线，源码 UTF-8 且不超过 48 KiB。`rollback` 加 `rollback` 选同名库的历史版本号，将其代码发布为新修订。`repair` 按当前目标补发，不增加修订。`remove` 仅移除已托管且匹配的库，不使用 FLUSH。
 - 校验组、进程、旧摘要、拓扑和操作边界后先写 `policies/valkey-functions`，每个版本保留完整目标及去重后的源码，合计不超过 64 KiB，最多 128 个托管名称。保留当前加最近 8 个历史版本。不得在脚本中放密钥。新库使用 LOAD，已确认的替换使用 LOAD REPLACE。4 路主库写，8 路节点回读，副本等待约 2 秒，整次请求上限 12 秒。语法与函数名冲突由内核在加载时判断。`complete=false` 或中断时检查当前修订和实际摘要，禁止把已提交目标当成已完成。冲突库可先以一致的源码登记，已托管的漂移需明确补发。目标没有定期强制重放。
 - 首主补齐在[组准入](../pkg/topom/topom_group.go)通过内核检查之后、写入成员关系之前执行。仅补齐缺失的托管库，存在冲突则拒绝准入，副本由复制同步。失败可能在候选节点留下已加载的库，复核后重试。关闭开关不会删除已部署的函数或历史。恢复前关闭补齐，隔离恢复要求所有目标库为空。业务端开关另见[函数调用](proxy_protocol_extensions_zh.md#已安装函数)。
+
+## 真机验证脚本
+
+检查仅保存模板、单节点覆盖和回滚。内核参数按组分批修改 hz 并回读四个节点。函数库人为移除后检查漂移、补发与回滚，再核对新增组首主的函数返回值。
+
+```bash
+python3 scripts/validation/operations/run_operations.py --only ops-parameters --only ops-valkey-batch --only ops-functions
+```
+
+按[独立运维验证](../scripts/validation/README.md#独立运维验证)准备本地 etcd 和构建产物，脚本自建并回收隔离环境。Linux 复验状态见[验证索引](validation/README.md)。

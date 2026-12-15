@@ -292,9 +292,10 @@ Dashboard 侧配置键（`rdb_analysis_remote_fetch_enabled` / `_auth` / `_timeo
   ```bash
   # 配合验证集群跑完整 A0–A8（功能与集成，不含性能与 30 分钟长稳）
   python3 scripts/validation/valkey/run_valkey_engine.py --cluster <cluster.json>
-  # 仅跑单机引擎项（A0–A6，跳过依赖集群的 A7/A8）
+  # 仅跑单机引擎项（A0–A6，即使传入清单也不接入集群，跳过 A7/A8）
   python3 scripts/validation/valkey/run_valkey_engine.py --standalone-only
   ```
+- A7 需要至少一个 Proxy 和两个 Group。槽迁入目标组后，即使读值断言失败也会尝试迁回原组并同步拓扑。
 - 当前 11 项用例包括 `valkey-a0-config-and-guards`、`valkey-a1-slot-hash-and-tagindex`、`valkey-a1-replication-swapdb`、`valkey-a2-sync-migration-wrapper`、`valkey-a3-async-migration-fence`、`valkey-a3-async-retry`、`valkey-a4-slotsrestore-types-ttl`、`valkey-a5-mixed-rdb-export-parse`、`valkey-a6-iothreads-coexistence`、`valkey-a7-proxy-valkey-commands`、`valkey-a8-node-admission`。
 
 相关文档：[valkey9_codis_server_contract_zh.md](valkey9_codis_server_contract_zh.md)（契约与验收表）、[valkey9_implementation_record_zh.md](valkey9_implementation_record_zh.md)（实施记录与偏差）、[redis8_codis_server_zh.md](redis8_codis_server_zh.md)（已停用）、[rdb_analysis_zh.md](rdb_analysis_zh.md)（dashboard RDB 分析）、[unsupported_cmds.md](unsupported_cmds.md)（proxy 命令边界）、[tutorial_zh.md](tutorial_zh.md)（集群部署与运维）。

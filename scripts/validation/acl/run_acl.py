@@ -1014,7 +1014,6 @@ def main(argv=None):
     evidence.note("cluster: {}".format(cluster_path))
     evidence.note("workdir: {}".format(cluster.get("workdir")))
     evidence.note("product: {}".format(cluster.get("product")))
-    evidence.note("xauth: {}".format(cluster.get("xauth")))
     evidence.note("bin_dir: {}".format(bin_dir))
     evidence.note("run id: {}".format(run_id))
 
@@ -1029,6 +1028,10 @@ def main(argv=None):
     }
 
     def run_all():
+        if not cluster.get("proxies") or not cluster.get("groups"):
+            with evidence.case("acl-initial", "check ACL prerequisites") as case:
+                case.blocked("ACL checks require at least one proxy and one group")
+            return evidence.exit_code()
         workdir.mkdir(parents=True, exist_ok=True)
         try:
             case_acl_initial(evidence, ctx)
