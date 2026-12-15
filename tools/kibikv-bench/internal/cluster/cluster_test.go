@@ -1,11 +1,43 @@
 package cluster
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
+
+func TestProxyOnlineArgsMatchSetupCluster(t *testing.T) {
+	const dashboard = "--dashboard=127.0.0.1:18080"
+	const endpoints = "--etcd=http://localhost:2379,http://localhost:2381"
+	for _, tc := range []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{"legacy", nil, []string{dashboard, "--etcd-config", "options.toml"}},
+		{"config", []string{"--etcd-config", "options.toml"}, []string{dashboard, "--etcd-config", "options.toml"}},
+		{"explicit", []string{"--etcd-config", "options.toml", endpoints}, []string{"--etcd-config", "options.toml", endpoints}},
+		{"different-config", []string{"--etcd-config", "other.toml"}, nil},
+		{"different-endpoints", []string{"--etcd-config", "options.toml", "--etcd=http://localhost:9999"}, nil},
+		{"unexpected-option", []string{"--etcd-config", "options.toml", "--fillslots=other"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var spec Spec
+			if err := json.Unmarshal([]byte(`{"dashboard":{"port":18080},"features":{"proxy_online":true},
+				"coordinator":{"config_file":"options.toml","endpoints":["http://localhost:2379","http://localhost:2381"]}}`), &spec); err != nil {
+				t.Fatal(err)
+			}
+			spec.Coordinator.ConnectionArgs = tc.args
+			got, err := spec.proxyOnlineArgs()
+			if !spec.Features.ProxyOnline || (err != nil) != (tc.want == nil) || !slices.Equal(got, tc.want) {
+				t.Fatalf("proxy startup arguments = %v, err=%v, want %v", got, err, tc.want)
+			}
+		})
+	}
+}
 
 func TestLoadClusterAndTOMLRewrite(t *testing.T) {
 	dir := t.TempDir()

@@ -51,14 +51,7 @@ func (c *Control) topomURL(path string) (string, error) {
 	if c.Spec == nil || c.Spec.Dashboard == nil {
 		return "", fmt.Errorf("cluster has no dashboard configured")
 	}
-	addr := ConnectAddr(c.Spec.Dashboard.Addr)
-	if addr == "" && c.Spec.Dashboard.Port > 0 {
-		host := c.Spec.Dashboard.Host
-		if host == "" {
-			host = "127.0.0.1"
-		}
-		addr = net.JoinHostPort(host, strconv.Itoa(c.Spec.Dashboard.Port))
-	}
+	addr := c.Spec.Dashboard.ConnectAddr()
 	if err := checkAddr(addr); err != nil {
 		return "", err
 	}
@@ -283,6 +276,9 @@ func (c *Control) CheckLocalProxy(index int) error {
 	if !p.Local() || p.PID <= 0 || p.Conf == "" || c.Spec.Dashboard == nil {
 		return fmt.Errorf("proxy restart requires a local validation cluster, PID, config and dashboard")
 	}
+	if _, err := c.Spec.proxyOnlineArgs(); err != nil {
+		return err
+	}
 	var model struct {
 		PID     int    `json:"pid"`
 		Address string `json:"proxy_addr"`
@@ -297,8 +293,7 @@ func (c *Control) CheckLocalProxy(index int) error {
 	return nil
 }
 
-// RestartProxy stops proxy index, launches a fresh kibikv-proxy using its conf,
-// updates cluster.json PID, and waits for online=true on /proxy/stats.
+// RestartProxy 按建群时的入口重启本地 Proxy，更新 PID 并核对业务上线及所需的 etcd 注册。
 func (c *Control) RestartProxy(index int, note string, timeout time.Duration) (int, error) {
 	if c.Spec == nil || index < 0 || index >= len(c.Spec.Proxies) {
 		return 0, fmt.Errorf("proxy index %d out of range", index)
@@ -306,6 +301,10 @@ func (c *Control) RestartProxy(index int, note string, timeout time.Duration) (i
 	proxy := c.Spec.Proxies[index]
 	if !proxy.Local() {
 		return 0, fmt.Errorf("cannot restart a remote proxy")
+	}
+	onlineArgs, err := c.Spec.proxyOnlineArgs()
+	if err != nil {
+		return 0, err
 	}
 	if proxy.PID > 0 && syscall.Kill(proxy.PID, 0) != syscall.ESRCH {
 		if err := c.CheckLocalProxy(index); err != nil {
@@ -324,20 +323,9 @@ func (c *Control) RestartProxy(index int, note string, timeout time.Duration) (i
 		binDir = filepath.Join(c.RepoDir, "bin")
 	}
 	proxyBin := sysinfo.BinaryPath(binDir, "proxy")
-	dashAddr := ""
-	if c.Spec.Dashboard != nil {
-		dashAddr = ConnectAddr(c.Spec.Dashboard.Addr)
-	}
-	args := []string{"-c", proxy.Conf, "--dashboard=" + dashAddr}
-	if adminAddr := proxy.ConnectAdminAddr(); adminAddr != "" {
-		args = append(args, "--host-admin="+adminAddr)
-	}
-	if proxyAddr != "" {
-		args = append(args, "--host-proxy="+proxyAddr)
-	}
-	if c.Spec.Coordinator != nil && c.Spec.Coordinator.ConfigFile != "" {
-		args = append(args, "--etcd-config", c.Spec.Coordinator.ConfigFile)
-	}
+	adminAddr := proxy.ConnectAdminAddr()
+	args := []string{"-c", proxy.Conf, "--host-admin=" + adminAddr, "--host-proxy=" + proxyAddr}
+	args = append(args, onlineArgs...)
 
 	logPath := proxy.Log
 	if logPath == "" {
@@ -370,7 +358,6 @@ func (c *Control) RestartProxy(index int, note string, timeout time.Duration) (i
 		return newPID, fmt.Errorf("save proxy PID: %w", err)
 	}
 
-	adminAddr := proxy.ConnectAdminAddr()
 	if err := waitTCP(adminAddr, timeout); err != nil {
 		return newPID, fmt.Errorf("wait proxy admin %s: %w", adminAddr, err)
 	}
@@ -378,14 +365,21 @@ func (c *Control) RestartProxy(index int, note string, timeout time.Duration) (i
 		return newPID, fmt.Errorf("wait proxy %s: %w", proxyAddr, err)
 	}
 	deadline := time.Now().Add(timeout)
+	var online bool
 	for time.Now().Before(deadline) {
 		st, err := c.ProxyStats(adminAddr)
 		if err == nil {
-			if online, _ := st["online"].(bool); online {
+			online, _ = st["online"].(bool)
+			registration, _ := st["etcd_registration"].(map[string]any)
+			registered, _ := registration["registered"].(bool)
+			if online && (!c.Spec.Features.ProxyOnline || registered) {
 				return newPID, nil
 			}
 		}
 		time.Sleep(300 * time.Millisecond)
+	}
+	if online {
+		return newPID, fmt.Errorf("proxy %s online but etcd registration unconfirmed within %s", adminAddr, timeout)
 	}
 	return newPID, fmt.Errorf("proxy %s did not come online within %s", adminAddr, timeout)
 }

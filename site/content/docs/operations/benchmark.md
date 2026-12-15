@@ -88,6 +88,8 @@ make kibikv-bench
 | `multikey` | `avg_unique_slots_per_batch` 和 `avg_unique_shards_per_batch` 分别显示每条命令覆盖的槽数和组数。分开比较命令吞吐和键吞吐 |
 | `soak` | 在 `soak.intervals[].proxies` 按业务地址对比每个入口的内存、会话和 goroutine 趋势。每个窗口结束后已断开压测连接，`sessions.alive` 不能代表峰值。旧版资源汇总字段仍只描述第一个入口 |
 
-入口计数涵盖同一时间内的其他客户端，多键命令也可能拆分。策略或进程在采样中变更时重测。已有 ACL 用户、角色或 QPS 限额时，相应开关场景会保留原配置并标记 `blocked`。要测已有策略，请选核心测量项。需要本机改配置、重启 Proxy 的热键和镜像场景不适用于远端入口。
+入口计数涵盖同一时间内的其他客户端，多键命令也可能拆分。策略或进程在采样中变更时重测。已有 ACL 用户、角色或 QPS 限额时，相应开关场景会保留原配置并标记 `blocked`。要测已有策略，请选核心测量项。
+
+热键和镜像场景需要在本机改配置、重启 Proxy。请保留建群脚本生成的完整清单，尤其是与连接文件分开指定的 etcd 地址。如果清单启用了在线注册，重启后还会核对注册结果。遇到注册超时，先检查 [Proxy 注册与客户端发现](../discovery/)，确认原配置和在线节点都已恢复再重测。
 
 用 `--calibrate` 检查负载生成能力。`generator_limited` 表示压测端可能先达到上限，`noisy` 表示波动较大，`all_invalid` 表示全部作废，`insufficient_samples` 表示重试后仍未达到指定的有效样本数。遇到 `aborted` 时先检查事件、拓扑和策略变化，再重测。保存每轮结果和[监控窗口](/docs/monitoring/history/)。结合尾延迟、错误率和故障接管余量，再规划[扩缩容](../scale/)和 [QPS 保护](../proxy-qps/)。

@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -28,14 +29,18 @@ type Spec struct {
 	Slots       []slotRow        `json:"slots,omitempty"`
 	Groups      []GroupSpec      `json:"groups"`
 	Proxies     []ProxySpec      `json:"proxies"`
+	Features    struct {
+		ProxyOnline bool `json:"proxy_online"`
+	} `json:"features"`
 
 	// Raw preserves unknown fields so saving updated proxy PIDs keeps cluster.json intact.
 	Raw map[string]any `json:"-"`
 }
 
 type CoordinatorSpec struct {
-	ConfigFile string   `json:"config_file,omitempty"`
-	Endpoints  []string `json:"endpoints,omitempty"`
+	ConfigFile     string   `json:"config_file,omitempty"`
+	Endpoints      []string `json:"endpoints,omitempty"`
+	ConnectionArgs []string `json:"connection_args,omitempty"`
 }
 
 type DashboardSpec struct {
@@ -45,6 +50,41 @@ type DashboardSpec struct {
 	Conf string `json:"conf"`
 	Log  string `json:"log"`
 	PID  int    `json:"pid"`
+}
+
+func (d *DashboardSpec) ConnectAddr() string {
+	if d.Addr == "" && d.Port > 0 {
+		return ConnectAddr(net.JoinHostPort(d.Host, strconv.Itoa(d.Port)))
+	}
+	return ConnectAddr(d.Addr)
+}
+
+// 与 vlib.proxy_start_command 保持一致。连接文件可能只含认证或 TLS 配置，
+// 此时必须保留显式 --etcd，且不能再传互斥的 --dashboard。
+func (s *Spec) proxyOnlineArgs() ([]string, error) {
+	var args []string
+	if c := s.Coordinator; c != nil {
+		if c.ConfigFile != "" {
+			args = []string{"--etcd-config", c.ConfigFile}
+		}
+		// 只接受建群脚本记录的两种形式，不透传清单里的任意启动参数。
+		if len(c.ConnectionArgs) != 0 && !slices.Equal(c.ConnectionArgs, args) {
+			endpoints := strings.Join(c.Endpoints, ",")
+			args = append(args, "--etcd="+endpoints)
+			if endpoints == "" || !slices.Equal(c.ConnectionArgs, args) {
+				return nil, fmt.Errorf("coordinator.connection_args inconsistent with config_file or endpoints")
+			}
+			return args, nil
+		}
+	}
+	if s.Dashboard == nil {
+		return nil, fmt.Errorf("proxy restart requires a dashboard")
+	}
+	addr := s.Dashboard.ConnectAddr()
+	if err := checkAddr(addr); err != nil {
+		return nil, err
+	}
+	return append([]string{"--dashboard=" + addr}, args...), nil
 }
 
 type GroupSpec struct {
