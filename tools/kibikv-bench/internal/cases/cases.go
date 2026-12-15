@@ -2,6 +2,8 @@ package cases
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -44,7 +46,7 @@ var DefaultCaseIDs = []string{
 
 // CaseDescriptions documents every case for --list and --help.
 var CaseDescriptions = map[string]string{
-	"direct-master":   "Direct benchmark against group-1 master (or --target), bypassing Proxy",
+	"direct-master":   "Direct benchmark against first active group master (or --target), bypassing Proxy",
 	"direct-shards":   "Direct benchmark against all group masters (per-shard + aggregate)",
 	"proxy-single":    "Single Proxy independent capacity (proxy 0 active, others idle)",
 	"proxy-multi":     "All Proxies concurrently (cluster end-to-end capacity)",
@@ -58,15 +60,14 @@ var CaseDescriptions = map[string]string{
 }
 
 const (
-	aclBenchUser     = "perfbench"
-	aclBenchPassword = "perf-bench-pass"
-	hotKeyPrefix     = "cb:hk:"
-	hotKeyCount      = 100
-	hotKeyTTL        = "30s"
+	hotKeyPrefix = "cb:hk:"
+	hotKeyCount  = 100
+	hotKeyTTL    = "30s"
 )
 
 // Options holds all user-configured benchmark and scenario options.
 type Options struct {
+	Preflight            bool
 	CommandLine          string
 	ClusterPath          string
 	RepoDir              string
@@ -97,7 +98,7 @@ type Context struct {
 	Head       sysinfo.GitInfo
 	Host       sysinfo.HostFingerprint
 	ShardMap   keyspace.ShardMap
-	ShardLive  bool
+	Topology   cluster.Topology
 	Calibrated float64
 
 	// Measured stores primary RPS & p99 series per case/op for A/B aggregation.
@@ -199,12 +200,33 @@ func BuildContext(opts Options, host sysinfo.HostFingerprint) (*Context, error) 
 
 	ctrl := cluster.NewControl(spec, opts.ClusterPath, repoDir)
 	var sm keyspace.ShardMap
-	var live bool
-	if spec != nil && len(spec.Groups) > 0 {
-		sm, live = ctrl.FetchShardMap()
+	var topology cluster.Topology
+	if spec != nil {
+		if err := ctrl.ConfigureTLS(); err != nil {
+			return nil, err
+		}
+		var err error
+		topology, err = ctrl.FetchTopology()
+		if err != nil {
+			return nil, err
+		}
+		sm = topology.Map
+		opts.BaseConfig.Observe = func(targets []string) (*cluster.Snapshot, error) {
+			return ctrl.Snapshot(&topology, targets)
+		}
 	} else {
+		// --target 没有独立的后端地址，统一沿用指定目标的登录方式。
+		opts.BaseConfig.Backend = nil
+		if len(opts.StandaloneTargets) == 0 {
+			return nil, fmt.Errorf("at least one --target address is required")
+		}
 		shards := make([]keyspace.ShardInfo, len(opts.StandaloneTargets))
+		seen := map[string]bool{}
 		for i, addr := range opts.StandaloneTargets {
+			if seen[addr] {
+				return nil, fmt.Errorf("duplicate --target address %s", addr)
+			}
+			seen[addr] = true
 			shards[i] = keyspace.ShardInfo{ID: i + 1, Label: fmt.Sprintf("target-%d", i+1), Target: addr}
 		}
 		sm = keyspace.EqualShardMap(shards)
@@ -215,6 +237,29 @@ func BuildContext(opts Options, host sysinfo.HostFingerprint) (*Context, error) 
 	}
 	if opts.ShardsMode == "" {
 		opts.ShardsMode = "sequential"
+	}
+	if opts.ShardsMode != "sequential" && opts.ShardsMode != "parallel" {
+		return nil, fmt.Errorf("invalid --shards-mode %q", opts.ShardsMode)
+	}
+	for _, op := range opts.OpsList {
+		switch strings.ToLower(op) {
+		case "get", "set", "mixed":
+		default:
+			return nil, fmt.Errorf("unsupported --ops value %q", op)
+		}
+	}
+	cfg := opts.BaseConfig.WithDefaults()
+	if cfg.KeyDist != keyspace.DistUniform && cfg.KeyDist != keyspace.DistZipf {
+		return nil, fmt.Errorf("invalid --key-dist %q", cfg.KeyDist)
+	}
+	if cfg.ValueMode != keyspace.ValueModeFixed && cfg.ValueMode != keyspace.ValueModeRandom {
+		return nil, fmt.Errorf("invalid --value-mode %q", cfg.ValueMode)
+	}
+	if cfg.PersistenceMode != engine.PersistenceKeep && cfg.PersistenceMode != engine.PersistenceDisable {
+		return nil, fmt.Errorf("invalid --persistence %q", cfg.PersistenceMode)
+	}
+	if err := keyspace.ValidateKeys([]string{keyspace.KeyString(cfg.KeyPrefix, 0)}); err != nil {
+		return nil, err
 	}
 	if opts.ScenarioQPSLimit <= 0 {
 		opts.ScenarioQPSLimit = 1_000_000
@@ -244,7 +289,7 @@ func BuildContext(opts Options, host sysinfo.HostFingerprint) (*Context, error) 
 		Head:       sysinfo.CollectGitInfo(repoDir),
 		Host:       host,
 		ShardMap:   sm,
-		ShardLive:  live,
+		Topology:   topology,
 		Calibrated: opts.BaseConfig.CalibratedCeilingRPS,
 		Measured:   map[string]CaseMetrics{},
 	}, nil
@@ -252,6 +297,9 @@ func BuildContext(opts Options, host sysinfo.HostFingerprint) (*Context, error) 
 
 // RunCalibration measures the generator's own direct RPS ceiling (§6.3).
 func RunCalibration(ctx context.Context, doc *evidence.Document, bctx *Context) {
+	if !bctx.ready(doc, "calibrate") {
+		return
+	}
 	c := doc.StartCase("calibrate", "Self-calibration: measure generator RPS ceiling against direct backend")
 	defer c.Finish()
 	attachCommonMeta(c, bctx)
@@ -261,10 +309,11 @@ func RunCalibration(ctx context.Context, doc *evidence.Document, bctx *Context) 
 		c.Blocked("no direct master or --target available for calibration")
 		return
 	}
-	cfg := bctx.Opts.BaseConfig.WithDefaults()
-	cfg.Targets = targets
-	cfg.Masters = targets
-	cfg.ShardMap = bctx.ShardMap
+	cfg, err := engine.DirectConfig(ctx, bctx.Opts.BaseConfig, bctx.ShardMap)
+	if err != nil {
+		c.Fail(err.Error())
+		return
+	}
 	cfg.Workload = engine.WorkloadGet
 	cfg.WarmupSec = 2
 	cfg.DurationSec = bctx.Opts.CalibrateDurationSec
@@ -289,8 +338,12 @@ func RunCalibration(ctx context.Context, doc *evidence.Document, bctx *Context) 
 		return
 	}
 	c.Set("result", res)
-	if res.AllInvalid {
-		c.Blocked("all calibration samples were invalidated")
+	if res.Aborted != "" {
+		c.Fail(res.Aborted)
+		return
+	}
+	if res.ValidSamples < res.Config.Samples {
+		c.Blocked("insufficient valid calibration samples")
 		return
 	}
 	bctx.Calibrated = res.RPS.Max
@@ -304,11 +357,17 @@ func RunCalibration(ctx context.Context, doc *evidence.Document, bctx *Context) 
 
 // RunSelected executes the selected measurement cases in canonical order.
 func RunSelected(ctx context.Context, doc *evidence.Document, bctx *Context, selected []string) {
+	if len(selected) > 1 && !bctx.ready(doc, selected...) {
+		return
+	}
 	if bctx.Opts.Calibrate {
 		RunCalibration(ctx, doc, bctx)
+		if doc.ComputeStatus() != evidence.StatusPassed {
+			return
+		}
 	}
 	for _, id := range selected {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || !bctx.ready(doc, id) {
 			break
 		}
 		switch id {
@@ -335,6 +394,12 @@ func RunSelected(ctx context.Context, doc *evidence.Document, bctx *Context, sel
 		case "pprof":
 			runPprofCase(ctx, doc, bctx)
 		}
+		if doc.ComputeStatus() == evidence.StatusFailed {
+			return
+		}
+	}
+	if ctx.Err() != nil {
+		doc.ForceStatus(evidence.StatusFailed, ctx.Err().Error())
 	}
 }
 
@@ -344,16 +409,25 @@ func attachCommonMeta(c *evidence.Case, bctx *Context) {
 	c.Set("binaries", bctx.Binaries)
 	c.Set("head", bctx.Head)
 	c.Set("host", bctx.Host)
-	c.Set("shard_map_live_from_topom", bctx.ShardLive)
+	c.Set("shard_map_live_from_topom", bctx.Topology.Source == "dashboard")
+	if bctx.Cluster != nil {
+		c.Set("topology", bctx.Topology)
+	}
+	cfg := bctx.Opts.BaseConfig
+	be := cfg.BackendOptions()
+	c.Set("connections", map[string]any{
+		"db": cfg.DB, "user": cfg.Username, "tls": cfg.TLS != nil, "auth": cfg.Password != "" || cfg.Username != "",
+		"backend_user": be.Username, "backend_tls": be.TLS != nil, "backend_auth": be.Password != "" || be.Username != "",
+	})
 	c.Set("no_thresholds", true)
 }
 
 func (b *Context) masterAddrs() []string {
 	if b.Cluster != nil {
-		ms := b.Cluster.GroupMasters()
+		ms := b.ShardMap.Shards
 		out := make([]string, len(ms))
 		for i, m := range ms {
-			out[i] = m.Addr
+			out[i] = m.Target
 		}
 		return out
 	}
@@ -376,11 +450,7 @@ func withPersistence(c *evidence.Case, masters []string, cfg engine.Config) (fun
 	if cfg.PersistenceMode != engine.PersistenceDisable || len(masters) == 0 {
 		return func() {}, nil
 	}
-	opts := resp.Options{
-		DialTimeout:  time.Duration(cfg.DialTimeoutSec * float64(time.Second)),
-		ReadTimeout:  time.Duration(cfg.IOTimeoutSec * float64(time.Second)),
-		WriteTimeout: time.Duration(cfg.IOTimeoutSec * float64(time.Second)),
-	}
+	opts := cfg.BackendOptions()
 	saved, restore, err := engine.ApplyPersistenceDisable(masters, opts)
 	if err != nil {
 		return func() {}, err
@@ -388,7 +458,7 @@ func withPersistence(c *evidence.Case, masters []string, cfg engine.Config) (fun
 	c.Step("persistence disabled via CONFIG SET for measurement window", map[string]any{"masters": len(saved)})
 	return func() {
 		if errs := restore(); len(errs) > 0 {
-			c.Step("warning: restoring persistence config had errors", map[string]any{"errors": errs})
+			c.Fail("restoring persistence failed: " + strings.Join(errs, ", "))
 		} else {
 			c.Step("persistence config restored", map[string]any{"masters": len(saved)})
 		}
@@ -434,24 +504,19 @@ func runPhases(
 		baseCfg.AllowNilGet = true
 	}
 
-	results := make(map[string]*engine.BenchmarkResult, len(bctx.Opts.OpsList))
+	ops := bctx.Opts.OpsList
+	if caseID == "multikey" {
+		ops = []string{"mget", "mset"}
+	}
+	results := make(map[string]*engine.BenchmarkResult, len(ops))
+	c.Set("phases", results)
 	cm := CaseMetrics{CaseID: caseID, Metrics: map[string]MetricSeries{}}
 	var summaryParts []string
-	anyAllInvalid := false
+	insufficient := false
 
-	for _, op := range bctx.Opts.OpsList {
+	for _, op := range ops {
 		opCfg := baseCfg
-		switch strings.ToLower(op) {
-		case "get":
-			opCfg.Workload = engine.WorkloadGet
-		case "set":
-			opCfg.Workload = engine.WorkloadSet
-		case "mixed":
-			opCfg.Workload = engine.WorkloadMixed
-		default:
-			c.Fail(fmt.Sprintf("unsupported op %q", op))
-			return results, false
-		}
+		opCfg.Workload = engine.WorkloadKind(strings.ToLower(op))
 		c.Step("running workload "+op, map[string]any{
 			"targets": opCfg.Targets, "workers": opCfg.Workers,
 			"conns_per_worker": opCfg.ConnsPerWorker, "pipeline": opCfg.Pipeline,
@@ -463,8 +528,12 @@ func runPhases(
 			return results, false
 		}
 		results[op] = res
-		if res.AllInvalid {
-			anyAllInvalid = true
+		if res.Aborted != "" {
+			c.Fail(res.Aborted)
+			return results, false
+		}
+		if res.ValidSamples < res.Config.Samples {
+			insufficient = true
 		}
 		if res.GeneratorLimited {
 			cm.GeneratorLimited = true
@@ -479,22 +548,25 @@ func runPhases(
 		cm.Metrics[op+".rps"] = MetricSeries{Values: rpsVals, HigherIsBetter: true, Noisy: res.Noisy}
 		cm.Metrics[op+".p99_ms"] = MetricSeries{Values: p99Vals, HigherIsBetter: false, Noisy: res.Noisy}
 
+		if caseID == "multikey" {
+			summaryParts = append(summaryParts, fmt.Sprintf("%s=%.0f cmd/s (%.0f keys/s, p99=%.2fms, %s)", op, res.RPS.Median, res.KeysPerSec.Median, res.Latency.P99Ms, res.Verdict))
+			continue
+		}
 		summaryParts = append(summaryParts, fmt.Sprintf("%s=%.0f rps (p99=%.2fms cv=%.2f%% %s)",
 			op, res.RPS.Median, res.Latency.P99Ms, res.RPS.CV*100, res.Verdict))
 	}
 
-	c.Set("phases", results)
 	c.Set("summary_line", strings.Join(summaryParts, " | "))
 	bctx.Measured[caseID] = cm
-	if anyAllInvalid {
-		c.Blocked("one or more phases had all samples invalidated (see data.phases.*.samples for reasons)")
+	if insufficient {
+		c.Blocked("insufficient valid samples for one or more phases (see data.phases.*.samples for reasons)")
 		return results, false
 	}
 	return results, true
 }
 
 func runDirectMaster(ctx context.Context, doc *evidence.Document, bctx *Context) {
-	c := doc.StartCase("direct-master", "Direct benchmark against group-1 master (no Proxy)")
+	c := doc.StartCase("direct-master", "Direct benchmark against first active group master (no Proxy)")
 	defer c.Finish()
 	attachCommonMeta(c, bctx)
 
@@ -504,15 +576,16 @@ func runDirectMaster(ctx context.Context, doc *evidence.Document, bctx *Context)
 		return
 	}
 	target := masters[0]
-	c.Set("component", "kibikv-server-master-1")
+	c.Set("component", fmt.Sprintf("kibikv-server-master-%d", bctx.ShardMap.Shards[0].ID))
 	c.Set("target", target)
 	c.Set("capacity_mode", "direct-single-master")
 
-	cfg := bctx.Opts.BaseConfig
-	cfg.Targets = []string{target}
-	cfg.Masters = []string{target}
-	cfg.ShardMap = keyspace.EqualShardMap([]keyspace.ShardInfo{{ID: 1, Label: "master-1", Target: target}})
-	runPhases(ctx, c, bctx, "direct-master", cfg, false)
+	cfg, err := engine.DirectConfig(ctx, bctx.Opts.BaseConfig, bctx.ShardMap)
+	if err != nil {
+		c.Fail(err.Error())
+		return
+	}
+	runPhases(ctx, c, bctx, "direct-master", cfg.SingleShard(0), false)
 }
 
 func runDirectShards(ctx context.Context, doc *evidence.Document, bctx *Context) {
@@ -530,12 +603,13 @@ func runDirectShards(ctx context.Context, doc *evidence.Document, bctx *Context)
 	c.Set("shard_count", len(masters))
 	c.Set("shards_mode", bctx.Opts.ShardsMode)
 
+	direct, err := engine.DirectConfig(ctx, bctx.Opts.BaseConfig, bctx.ShardMap)
+	if err != nil {
+		c.Fail(err.Error())
+		return
+	}
 	if bctx.Opts.ShardsMode == "parallel" {
-		cfg := bctx.Opts.BaseConfig
-		cfg.Targets = masters
-		cfg.Masters = masters
-		cfg.ShardMap = bctx.ShardMap
-		runPhases(ctx, c, bctx, "direct-shards", cfg, true)
+		runPhases(ctx, c, bctx, "direct-shards", direct, true)
 		return
 	}
 
@@ -545,15 +619,14 @@ func runDirectShards(ctx context.Context, doc *evidence.Document, bctx *Context)
 	aggP99 := make(map[string]float64)
 	anyInvalid := false
 
-	for idx, mAddr := range masters {
-		label := fmt.Sprintf("shard-%d", idx+1)
-		if bctx.Cluster != nil && idx < len(bctx.Cluster.Groups) {
-			label = fmt.Sprintf("group-%d", bctx.Cluster.Groups[idx].GroupID(idx+1))
-		}
-		cfg := bctx.Opts.BaseConfig.WithDefaults()
-		cfg.Targets = []string{mAddr}
-		cfg.Masters = []string{mAddr}
-		cfg.ShardMap = keyspace.EqualShardMap([]keyspace.ShardInfo{{ID: idx + 1, Label: label, Target: mAddr}})
+	c.Set("per_shard", perShard)
+	perShardPrep := make(map[string]*engine.PrepopulateReport)
+	c.Set("prepopulate_by_shard", perShardPrep)
+	cm := CaseMetrics{CaseID: "direct-shards", Metrics: map[string]MetricSeries{}}
+	noisy := map[string]bool{}
+	for idx := range masters {
+		cfg := direct.SingleShard(idx)
+		label := cfg.ShardMap.Shards[0].Label
 		cfg.CalibratedCeilingRPS = bctx.Calibrated
 
 		restorePersist, err := withPersistence(c, cfg.Masters, cfg)
@@ -563,6 +636,7 @@ func runDirectShards(ctx context.Context, doc *evidence.Document, bctx *Context)
 		}
 		if !bctx.Opts.SkipPrepopulate {
 			prep, err := engine.Prepopulate(ctx, cfg, false)
+			perShardPrep[label] = prep
 			if err != nil {
 				restorePersist()
 				c.Fail(fmt.Sprintf("%s prepopulate: %v", label, err))
@@ -574,16 +648,10 @@ func runDirectShards(ctx context.Context, doc *evidence.Document, bctx *Context)
 		}
 
 		shardRes := make(map[string]*engine.BenchmarkResult, len(bctx.Opts.OpsList))
+		perShard[label] = shardRes
 		for _, op := range bctx.Opts.OpsList {
 			opCfg := cfg
-			switch strings.ToLower(op) {
-			case "get":
-				opCfg.Workload = engine.WorkloadGet
-			case "set":
-				opCfg.Workload = engine.WorkloadSet
-			default:
-				opCfg.Workload = engine.WorkloadMixed
-			}
+			opCfg.Workload = engine.WorkloadKind(strings.ToLower(op))
 			res, err := engine.RunBenchmark(ctx, opCfg)
 			if err != nil {
 				restorePersist()
@@ -591,7 +659,14 @@ func runDirectShards(ctx context.Context, doc *evidence.Document, bctx *Context)
 				return
 			}
 			shardRes[op] = res
-			if res.AllInvalid {
+			if res.Aborted != "" {
+				c.Fail(res.Aborted)
+				restorePersist()
+				return
+			}
+			cm.GeneratorLimited = cm.GeneratorLimited || res.GeneratorLimited
+			noisy[op] = noisy[op] || res.Noisy
+			if res.ValidSamples < res.Config.Samples {
 				anyInvalid = true
 			}
 			aggSum[op] += res.RPS.Median
@@ -600,27 +675,27 @@ func runDirectShards(ctx context.Context, doc *evidence.Document, bctx *Context)
 			}
 		}
 		restorePersist()
-		perShard[label] = shardRes
+		if c.Status == evidence.StatusFailed {
+			return
+		}
 	}
 
 	agg := make(map[string]any, len(aggSum))
 	var parts []string
-	cm := CaseMetrics{CaseID: "direct-shards", Metrics: map[string]MetricSeries{}}
 	for _, op := range bctx.Opts.OpsList {
 		agg[op] = map[string]any{
 			"throughput_rps_sum": aggSum[op],
 			"worst_p99_ms":       aggP99[op],
 		}
 		parts = append(parts, fmt.Sprintf("%s_sum=%.0f rps (worst_p99=%.2fms)", op, aggSum[op], aggP99[op]))
-		cm.Metrics[op+".rps"] = MetricSeries{Values: []float64{aggSum[op]}, HigherIsBetter: true}
-		cm.Metrics[op+".p99_ms"] = MetricSeries{Values: []float64{aggP99[op]}, HigherIsBetter: false}
+		cm.Metrics[op+".rps"] = MetricSeries{Values: []float64{aggSum[op]}, HigherIsBetter: true, Noisy: noisy[op]}
+		cm.Metrics[op+".p99_ms"] = MetricSeries{Values: []float64{aggP99[op]}, HigherIsBetter: false, Noisy: noisy[op]}
 	}
 	bctx.Measured["direct-shards"] = cm
-	c.Set("per_shard", perShard)
 	c.Set("aggregate", agg)
 	c.Set("summary_line", strings.Join(parts, " | "))
 	if anyInvalid {
-		c.Blocked("one or more shards had all samples invalidated")
+		c.Blocked("insufficient valid samples for one or more shards")
 	}
 }
 
@@ -695,64 +770,14 @@ func runMultikey(ctx context.Context, doc *evidence.Document, bctx *Context) {
 	c.Set("component", "kibikv-proxy-0")
 	c.Set("target", target)
 	c.Set("multikey_batch", cfg.MultikeyBatch)
-
-	restorePersist, err := withPersistence(c, cfg.Masters, cfg)
-	if err != nil {
-		c.Fail("disable persistence failed: " + err.Error())
+	cfg.KeyDist = keyspace.DistUniform
+	cfg.CheckShardBalance = true
+	if err := keyspace.BuildCrossSlotTable(cfg.KeyPrefix, cfg.Keyspace).Arrange(cfg.ShardMap, cfg.MultikeyBatch); err != nil {
+		c.Fail(err.Error())
 		return
 	}
-	defer restorePersist()
 
-	if !bctx.Opts.SkipPrepopulate {
-		prep, err := engine.Prepopulate(ctx, cfg, false)
-		c.Set("prepopulate", prep)
-		if err != nil {
-			c.Fail("multikey prepopulate failed: " + err.Error())
-			return
-		}
-		c.Step("multikey keyspace prepopulated", map[string]any{"dbsize": prep.TotalDBSize})
-	} else {
-		cfg.AllowNilGet = true
-	}
-
-	phases := map[string]*engine.BenchmarkResult{}
-	cm := CaseMetrics{CaseID: "multikey", Metrics: map[string]MetricSeries{}}
-	var parts []string
-	anyInvalid := false
-
-	for _, kind := range []engine.WorkloadKind{engine.WorkloadMGet, engine.WorkloadMSet} {
-		opCfg := cfg
-		opCfg.Workload = kind
-		res, err := engine.RunBenchmark(ctx, opCfg)
-		if err != nil {
-			c.Fail(fmt.Sprintf("%s failed: %v", kind, err))
-			return
-		}
-		phases[string(kind)] = res
-		if res.AllInvalid {
-			anyInvalid = true
-		}
-		if res.GeneratorLimited {
-			cm.GeneratorLimited = true
-		}
-		var rpsVals, p99Vals []float64
-		for _, s := range res.Samples {
-			if s.Valid {
-				rpsVals = append(rpsVals, s.RPS)
-				p99Vals = append(p99Vals, s.Latency.P99Ms)
-			}
-		}
-		cm.Metrics[string(kind)+".rps"] = MetricSeries{Values: rpsVals, HigherIsBetter: true, Noisy: res.Noisy}
-		cm.Metrics[string(kind)+".p99_ms"] = MetricSeries{Values: p99Vals, HigherIsBetter: false, Noisy: res.Noisy}
-		parts = append(parts, fmt.Sprintf("%s=%.0f cmd/s (%.0f keys/s, p99=%.2fms, %s)",
-			kind, res.RPS.Median, res.KeysPerSec.Median, res.Latency.P99Ms, res.Verdict))
-	}
-	bctx.Measured["multikey"] = cm
-	c.Set("phases", phases)
-	c.Set("summary_line", strings.Join(parts, " | "))
-	if anyInvalid {
-		c.Blocked("multikey had all samples invalidated")
-	}
+	runPhases(ctx, c, bctx, "multikey", cfg, false)
 }
 
 func runScenarioQPS(ctx context.Context, doc *evidence.Document, bctx *Context) {
@@ -775,28 +800,19 @@ func runScenarioQPS(ctx context.Context, doc *evidence.Document, bctx *Context) 
 	c.Set("admin_addr", adminAddr)
 	c.Set("qps_limit", limit)
 
-	applied := false
-	defer func() {
-		if applied {
-			if _, err := bctx.Control.PutQPSLimit(0); err != nil {
-				c.Step("ERROR restoring qps-limit to 0", map[string]any{"error": err.Error()})
-				if c.Status == evidence.StatusRunning {
-					c.Fail("failed to reset qps-limit to 0: " + err.Error())
-				}
-			} else {
-				c.Step("qps-limit reset to 0", nil)
-			}
-		}
-	}()
-
 	initial, err := bctx.Control.GetQPSLimit()
 	if err != nil {
-		c.Fail("GET qps-limit failed: " + err.Error())
+		c.Fail("GET qps-limit: " + err.Error())
 		return
 	}
 	c.Set("initial_view", initial)
-	if _, err := bctx.Control.PutQPSLimit(0); err != nil {
-		c.Fail("reset residual qps-limit failed: " + err.Error())
+	if !stable(initial.SyncStatus) || initial.Enabled || initial.Limit != 0 {
+		c.Blocked("existing QPS limit or incomplete sync; leaving it unchanged")
+		return
+	}
+	current, err := bctx.Control.ReadLimiterCounters(adminAddr)
+	if err != nil || current.Enabled || current.Limit != 0 || current.Revision != initial.Revision {
+		c.Blocked("proxy QPS state does not confirm the disabled baseline")
 		return
 	}
 
@@ -817,43 +833,49 @@ func runScenarioQPS(ctx context.Context, doc *evidence.Document, bctx *Context) 
 		cfg.AllowNilGet = true
 	}
 
-	baseline, err := engine.RunBenchmark(ctx, cfg)
-	if err != nil {
-		c.Fail("baseline run failed: " + err.Error())
+	baseline, ok := scenarioRun(ctx, c, "baseline", cfg)
+	if !ok {
 		return
 	}
+	latest, err := bctx.Control.GetQPSLimit()
+	if err != nil || latest != initial {
+		c.Blocked("QPS state changed during baseline")
+		return
+	}
+	defer restoreQPS(c, bctx.Control, initial.Revision, limit)
 	appliedView, err := bctx.Control.PutQPSLimit(limit)
 	if err != nil {
 		c.Fail("PUT qps-limit failed: " + err.Error())
 		return
 	}
-	applied = true
 	c.Set("applied_view", appliedView)
+	if appliedView.Revision != initial.Revision+1 || appliedView.Limit != limit || appliedView.SyncStatus != "ready" {
+		c.Fail("QPS application unconfirmed")
+		return
+	}
 	before, err := bctx.Control.WaitLimiter(adminAddr, limit, 30*time.Second)
 	if err != nil {
 		c.Fail(err.Error())
 		return
 	}
 
-	scenario, err := engine.RunBenchmark(ctx, cfg)
-	if err != nil {
-		c.Fail("scenario run failed: " + err.Error())
+	scenario, ok := scenarioRun(ctx, c, "scenario", cfg)
+	after, err := bctx.Control.ReadLimiterCounters(adminAddr)
+	if err != nil || before.Revision != appliedView.Revision || after.Revision != before.Revision || after.Rejected < before.Rejected {
+		c.Fail("QPS counters unavailable or revision changed")
 		return
 	}
-	after, _ := bctx.Control.ReadLimiterCounters(adminAddr)
 	rejectedDelta := after.Rejected - before.Rejected
-	c.Set("baseline", baseline)
-	c.Set("scenario", scenario)
 	c.Set("limiter_before", before)
 	c.Set("limiter_after", after)
 	c.Set("rejected_delta", rejectedDelta)
+	if !ok {
+		return
+	}
 	ratio := safeRatio(scenario.RPS.Median, baseline.RPS.Median)
 	c.Set("throughput_ratio", ratio)
 	c.Set("summary_line", fmt.Sprintf("off=%.0f on=%.0f ratio=%.3fx rejected_delta=%d",
 		baseline.RPS.Median, scenario.RPS.Median, ratio, rejectedDelta))
-	if baseline.AllInvalid || scenario.AllInvalid {
-		c.Blocked("all samples invalidated in scenario-qps")
-	}
 }
 
 func runScenarioACL(ctx context.Context, doc *evidence.Document, bctx *Context) {
@@ -868,32 +890,19 @@ func runScenarioACL(ctx context.Context, doc *evidence.Document, bctx *Context) 
 	proxy := bctx.Cluster.Proxies[0]
 	target := proxy.ConnectAddr()
 	c.Set("target", target)
-	c.Set("acl_user", aclBenchUser)
-
-	applied := false
-	defer func() {
-		if applied {
-			if _, err := bctx.Control.PutACL(map[string]any{"enabled": false, "users": []any{}}); err != nil {
-				c.Step("ERROR disabling ACL", map[string]any{"error": err.Error()})
-				if c.Status == evidence.StatusRunning {
-					c.Fail("failed to disable ACL: " + err.Error())
-				}
-			} else {
-				c.Step("ACL disabled again", nil)
-			}
-		}
-	}()
-
 	initial, err := bctx.Control.GetACL()
 	if err != nil {
-		c.Fail("GET acl failed: " + err.Error())
+		c.Fail("GET acl: " + err.Error())
+		return
+	}
+	if !stable(initial.SyncStatus) || initial.Enabled || initial.BackendPending || len(initial.Users) != 0 || len(initial.Roles) != 0 {
+		c.Blocked("ACL configured or pending; use --user with a core case to measure the existing identity")
 		return
 	}
 	c.Set("initial_view", initial)
-	if _, err := bctx.Control.PutACL(map[string]any{"enabled": false, "users": []any{}}); err != nil {
-		c.Fail("reset residual ACL failed: " + err.Error())
-		return
-	}
+	aclBenchUser := "perfbench_" + rand.Text()
+	aclBenchPassword := rand.Text()
+	c.Set("acl_user", aclBenchUser)
 
 	cfg := bctx.Opts.BaseConfig.WithDefaults()
 	cfg.Targets = []string{target}
@@ -912,39 +921,43 @@ func runScenarioACL(ctx context.Context, doc *evidence.Document, bctx *Context) 
 		cfg.AllowNilGet = true
 	}
 
-	baseline, err := engine.RunBenchmark(ctx, cfg)
-	if err != nil {
-		c.Fail("baseline run failed: " + err.Error())
+	baseline, ok := scenarioRun(ctx, c, "baseline", cfg)
+	if !ok {
 		return
 	}
 
 	aclBody := map[string]any{
-		"enabled": true,
+		"expected_revision": initial.Revision,
+		"enabled":           true,
 		"users": []map[string]any{{
-			"name":         aclBenchUser,
-			"enabled":      true,
-			"new_password": aclBenchPassword,
-			"rules":        []string{"+@all", "~*"},
+			"name":            aclBenchUser,
+			"enabled":         true,
+			"password_hashes": []string{fmt.Sprintf("%x", sha256.Sum256([]byte(aclBenchPassword)))},
+			"rules":           []string{"+get", "+set", "+select", "+ping", "~*"},
 		}},
 	}
+	defer restoreACL(c, bctx.Control, initial.Revision, aclBenchUser)
 	appliedView, err := bctx.Control.PutACL(aclBody)
 	if err != nil {
 		c.Fail("PUT acl failed: " + err.Error())
 		return
 	}
-	applied = true
 	c.Set("applied_view", appliedView)
+	if appliedView.Revision != initial.Revision+1 || !appliedView.Enabled || appliedView.SyncStatus != "ready" {
+		c.Fail("ACL application unconfirmed")
+		return
+	}
 
 	// Verify unauthenticated PING is rejected by proxy.
-	probeCli, err := resp.Dial(target, resp.Options{DialTimeout: 5 * time.Second, ReadTimeout: 5 * time.Second})
+	probeCli, err := resp.Dial(target, resp.Options{TLS: cfg.TLS, DialTimeout: 5 * time.Second, ReadTimeout: 5 * time.Second})
 	if err != nil {
 		c.Fail("ACL probe dial failed: " + err.Error())
 		return
 	}
 	_, pingErr := probeCli.Ping()
 	_ = probeCli.Close()
-	if pingErr == nil {
-		c.Fail("unauthenticated PING succeeded after enabling ACL")
+	if resp.KindOf(pingErr) != resp.ErrKindServer || !strings.Contains(pingErr.Error(), "NOAUTH") {
+		c.Fail("unauthenticated PING did not return NOAUTH after enabling ACL")
 		return
 	}
 	c.Step("ACL enforcement verified", map[string]any{"unauth_ping_error": pingErr.Error()})
@@ -952,20 +965,14 @@ func runScenarioACL(ctx context.Context, doc *evidence.Document, bctx *Context) 
 	aclCfg := cfg
 	aclCfg.Username = aclBenchUser
 	aclCfg.Password = aclBenchPassword
-	scenario, err := engine.RunBenchmark(ctx, aclCfg)
-	if err != nil {
-		c.Fail("ACL benchmark failed: " + err.Error())
+	scenario, ok := scenarioRun(ctx, c, "scenario", aclCfg)
+	if !ok {
 		return
 	}
-	c.Set("baseline", baseline)
-	c.Set("scenario", scenario)
 	ratio := safeRatio(scenario.RPS.Median, baseline.RPS.Median)
 	c.Set("throughput_ratio", ratio)
 	c.Set("summary_line", fmt.Sprintf("acl_off=%.0f acl_on=%.0f ratio=%.3fx",
 		baseline.RPS.Median, scenario.RPS.Median, ratio))
-	if baseline.AllInvalid || scenario.AllInvalid {
-		c.Blocked("all samples invalidated in scenario-acl")
-	}
 }
 
 func runScenarioHotKey(ctx context.Context, doc *evidence.Document, bctx *Context) {
@@ -978,20 +985,11 @@ func runScenarioHotKey(ctx context.Context, doc *evidence.Document, bctx *Contex
 		return
 	}
 	proxy := bctx.Cluster.Proxies[0]
-	if proxy.Conf == "" {
-		c.Blocked("proxy 0 has no conf path in cluster.json")
-		return
-	}
-	originalBytes, err := os.ReadFile(proxy.Conf)
-	if err != nil {
-		c.Blocked(fmt.Sprintf("cannot read proxy 0 conf %s: %v", proxy.Conf, err))
+	if err := bctx.Control.CheckLocalProxy(0); err != nil {
+		c.Blocked(err.Error())
 		return
 	}
 	adminAddr := proxy.ConnectAdminAddr()
-	if adminAddr == "" {
-		c.Blocked("proxy 0 has no admin_addr")
-		return
-	}
 
 	hotKeys := make([]string, hotKeyCount)
 	for i := 0; i < hotKeyCount; i++ {
@@ -1001,24 +999,6 @@ func runScenarioHotKey(ctx context.Context, doc *evidence.Document, bctx *Contex
 	c.Set("conf", proxy.Conf)
 	c.Set("hot_key_count", len(hotKeys))
 	c.Set("hot_key_sample", hotKeys[:5])
-
-	modified := false
-	defer func() {
-		if modified {
-			if err := os.WriteFile(proxy.Conf, originalBytes, 0o644); err != nil {
-				c.Step("ERROR restoring proxy conf", map[string]any{"error": err.Error()})
-				return
-			}
-			if _, err := bctx.Control.RestartProxy(0, "restore-hotkey", 60*time.Second); err != nil {
-				c.Step("ERROR restarting proxy after restore", map[string]any{"error": err.Error()})
-				if c.Status == evidence.StatusRunning {
-					c.Fail("restore proxy failed: " + err.Error())
-				}
-			} else {
-				c.Step("original proxy conf restored and proxy restarted", nil)
-			}
-		}
-	}()
 
 	cfg := bctx.Opts.BaseConfig.WithDefaults()
 	cfg.Targets = []string{proxy.ConnectAddr()}
@@ -1031,45 +1011,38 @@ func runScenarioHotKey(ctx context.Context, doc *evidence.Document, bctx *Contex
 	cfg.CheckShardBalance = false
 	cfg.CalibratedCeilingRPS = bctx.Calibrated
 
-	prep, err := engine.Prepopulate(ctx, cfg, false)
-	c.Set("prepopulate", prep)
-	if err != nil {
-		c.Fail("prepopulate hot keys failed: " + err.Error())
+	if !bctx.Opts.SkipPrepopulate {
+		prep, err := engine.Prepopulate(ctx, cfg, false)
+		c.Set("prepopulate", prep)
+		if err != nil {
+			c.Fail("prepopulate hot keys failed: " + err.Error())
+			return
+		}
+	}
+
+	baseline, ok := scenarioRun(ctx, c, "baseline", cfg)
+	if !ok {
 		return
 	}
 
-	baseline, err := engine.RunBenchmark(ctx, cfg)
-	if err != nil {
-		c.Fail("hotkey baseline failed: " + err.Error())
-		return
-	}
-
-	modified = true
-	if err := cluster.RewriteTOML(proxy.Conf, map[string]any{
+	restore, err := switchProxy(bctx, c, "hotkey", map[string]any{
 		"hot_key_cache_enabled":     true,
 		"hot_key_cache_ttl":         hotKeyTTL,
 		"hot_key_cache_max_entries": 1024,
 		"hot_key_cache_keys":        hotKeys,
-	}); err != nil {
-		c.Fail("rewrite proxy TOML failed: " + err.Error())
-		return
-	}
-	pid, err := bctx.Control.RestartProxy(0, "enable-hotkey", 60*time.Second)
+	})
 	if err != nil {
-		c.Fail("restart proxy with HotKeyCache failed: " + err.Error())
+		c.Fail(err.Error())
 		return
 	}
-	c.Step("proxy restarted with HotKeyCache", map[string]any{"pid": pid})
+	defer restore()
 
-	scenario, err := engine.RunBenchmark(ctx, cfg)
-	if err != nil {
-		c.Fail("hotkey scenario failed: " + err.Error())
+	scenario, ok := scenarioRun(ctx, c, "scenario", cfg)
+	if !ok {
 		return
 	}
 	pStats, _ := bctx.Control.ProxyStats(adminAddr)
 	hkStats, _ := pStats["hot_key_cache"].(map[string]any)
-	c.Set("baseline", baseline)
-	c.Set("scenario", scenario)
 	c.Set("hot_key_cache", hkStats)
 	hits := int64(floatFromMap(hkStats, "hits"))
 	if hits <= 0 {
@@ -1080,9 +1053,6 @@ func runScenarioHotKey(ctx context.Context, doc *evidence.Document, bctx *Contex
 	c.Set("throughput_ratio", ratio)
 	c.Set("summary_line", fmt.Sprintf("hk_off=%.0f hk_on=%.0f ratio=%.3fx hits=%d",
 		baseline.RPS.Median, scenario.RPS.Median, ratio, hits))
-	if baseline.AllInvalid || scenario.AllInvalid {
-		c.Blocked("all samples invalidated in scenario-hotkey")
-	}
 }
 
 func runScenarioMirror(ctx context.Context, doc *evidence.Document, bctx *Context) {
@@ -1095,20 +1065,11 @@ func runScenarioMirror(ctx context.Context, doc *evidence.Document, bctx *Contex
 		return
 	}
 	proxy := bctx.Cluster.Proxies[0]
-	if proxy.Conf == "" {
-		c.Blocked("proxy 0 has no conf path in cluster.json")
-		return
-	}
-	originalBytes, err := os.ReadFile(proxy.Conf)
-	if err != nil {
-		c.Blocked(fmt.Sprintf("cannot read proxy 0 conf %s: %v", proxy.Conf, err))
+	if err := bctx.Control.CheckLocalProxy(0); err != nil {
+		c.Blocked(err.Error())
 		return
 	}
 	adminAddr := proxy.ConnectAdminAddr()
-	if adminAddr == "" {
-		c.Blocked("proxy 0 has no admin_addr")
-		return
-	}
 
 	target, err := cluster.StartMirrorTarget(bctx.BinDir, bctx.Opts.Workdir)
 	if err != nil {
@@ -1119,24 +1080,6 @@ func runScenarioMirror(ctx context.Context, doc *evidence.Document, bctx *Contex
 	c.Set("mirror_target", target.Addr)
 	c.Step("disposable mirror target started", map[string]any{"addr": target.Addr})
 
-	modified := false
-	defer func() {
-		if modified {
-			if err := os.WriteFile(proxy.Conf, originalBytes, 0o644); err != nil {
-				c.Step("ERROR restoring proxy conf", map[string]any{"error": err.Error()})
-				return
-			}
-			if _, err := bctx.Control.RestartProxy(0, "restore-mirror", 60*time.Second); err != nil {
-				c.Step("ERROR restarting proxy after restore", map[string]any{"error": err.Error()})
-				if c.Status == evidence.StatusRunning {
-					c.Fail("restore proxy failed: " + err.Error())
-				}
-			} else {
-				c.Step("original proxy conf restored and proxy restarted", nil)
-			}
-		}
-	}()
-
 	cfg := bctx.Opts.BaseConfig.WithDefaults()
 	cfg.Targets = []string{proxy.ConnectAddr()}
 	cfg.Masters = bctx.masterAddrs()
@@ -1144,39 +1087,30 @@ func runScenarioMirror(ctx context.Context, doc *evidence.Document, bctx *Contex
 	cfg.Workload = engine.WorkloadSet
 	cfg.CalibratedCeilingRPS = bctx.Calibrated
 
-	baseline, err := engine.RunBenchmark(ctx, cfg)
-	if err != nil {
-		c.Fail("mirror baseline failed: " + err.Error())
+	baseline, ok := scenarioRun(ctx, c, "baseline", cfg)
+	if !ok {
 		return
 	}
 
-	modified = true
-	if err := cluster.RewriteTOML(proxy.Conf, map[string]any{
+	restore, err := switchProxy(bctx, c, "mirror", map[string]any{
 		"mirror_enabled":      true,
 		"mirror_addr":         target.Addr,
 		"mirror_mode":         "write",
 		"mirror_trigger":      "success",
 		"mirror_queue_size":   4096,
 		"mirror_max_pipeline": 4096,
-	}); err != nil {
-		c.Fail("rewrite proxy TOML failed: " + err.Error())
-		return
-	}
-	pid, err := bctx.Control.RestartProxy(0, "enable-mirror", 60*time.Second)
+	})
 	if err != nil {
-		c.Fail("restart proxy with Mirror failed: " + err.Error())
+		c.Fail(err.Error())
 		return
 	}
-	c.Step("proxy restarted with Mirror", map[string]any{"pid": pid})
+	defer restore()
 
-	scenario, err := engine.RunBenchmark(ctx, cfg)
-	if err != nil {
-		c.Fail("mirror scenario failed: " + err.Error())
+	scenario, ok := scenarioRun(ctx, c, "scenario", cfg)
+	if !ok {
 		return
 	}
 	mStats := bctx.Control.WaitMirrorDrained(adminAddr, 15*time.Second)
-	c.Set("baseline", baseline)
-	c.Set("scenario", scenario)
 	c.Set("mirror", mStats)
 	cmds := int64(floatFromMap(mStats, "commands"))
 	if cmds <= 0 {
@@ -1187,9 +1121,6 @@ func runScenarioMirror(ctx context.Context, doc *evidence.Document, bctx *Contex
 	c.Set("throughput_ratio", ratio)
 	c.Set("summary_line", fmt.Sprintf("mirror_off=%.0f mirror_on=%.0f ratio=%.3fx commands=%d",
 		baseline.RPS.Median, scenario.RPS.Median, ratio, cmds))
-	if baseline.AllInvalid || scenario.AllInvalid {
-		c.Blocked("all samples invalidated in scenario-mirror")
-	}
 }
 
 func runSoakCase(ctx context.Context, doc *evidence.Document, bctx *Context) {
@@ -1206,6 +1137,7 @@ func runSoakCase(ctx context.Context, doc *evidence.Document, bctx *Context) {
 	cfg.Targets = proxies
 	cfg.Masters = bctx.masterAddrs()
 	cfg.ShardMap = bctx.ShardMap
+	cfg.Requests = 0
 
 	if !bctx.Opts.SkipPrepopulate {
 		prep, err := engine.Prepopulate(ctx, cfg, false)
@@ -1218,29 +1150,24 @@ func runSoakCase(ctx context.Context, doc *evidence.Document, bctx *Context) {
 		cfg.AllowNilGet = true
 	}
 
-	var proxyPID int
-	var fetchStats func() map[string]any
-	if bctx.Cluster != nil && len(bctx.Cluster.Proxies) > 0 {
-		proxyPID = bctx.Cluster.Proxies[0].PID
-		adminAddr := bctx.Cluster.Proxies[0].ConnectAdminAddr()
-		if adminAddr != "" {
-			fetchStats = func() map[string]any {
-				st, _ := bctx.Control.ProxyStats(adminAddr)
-				return st
-			}
-		}
-	}
-
 	c.Set("targets", proxies)
 	c.Set("soak_duration_sec", bctx.Opts.SoakDuration.Seconds())
 	c.Set("soak_interval_sec", bctx.Opts.SoakInterval.Seconds())
 
-	res, err := engine.RunSoak(ctx, cfg, bctx.Opts.SoakDuration, bctx.Opts.SoakInterval, proxyPID, fetchStats)
+	res, err := engine.RunSoak(ctx, cfg, bctx.Opts.SoakDuration, bctx.Opts.SoakInterval)
 	if err != nil {
 		c.Fail(err.Error())
 		return
 	}
 	c.Set("soak", res)
+	if res.Aborted != "" {
+		c.Fail(res.Aborted)
+		return
+	}
+	if res.TotalOps == 0 {
+		c.Fail("no successful soak operations")
+		return
+	}
 	c.Set("summary_line", fmt.Sprintf("ops=%d errs=%d median=%.0f rps cv=%.2f%% rss_delta=%+dKB",
 		res.TotalOps, res.TotalErrors, res.RPSStability.Median, res.RPSStability.CV*100, res.ProxyRSSGrowthKB))
 	if res.TotalErrors > 0 {
@@ -1311,22 +1238,47 @@ func runPprofCase(ctx context.Context, doc *evidence.Document, bctx *Context) {
 
 	var loadRes *engine.BenchmarkResult
 	var loadErr error
-	var wg sync.WaitGroup
-	wg.Add(1)
+	// 预检、TLS 握手和 AUTH 的耗时不计入相对延迟。只在负载真正开始后抓取。
+	started, done := make(chan struct{}), make(chan struct{})
+	cfg.OnWindowStart = sync.OnceFunc(func() { close(started) })
 	go func() {
-		defer wg.Done()
+		defer close(done)
 		loadRes, loadErr = engine.RunBenchmark(ctx, cfg)
 	}()
 
-	time.Sleep(delay)
-	cpuStart := time.Now()
-	cpuStatus, cpuBody, cpuErr := bctx.Control.FetchPprof(adminAddr, fmt.Sprintf("/debug/pprof/profile?seconds=%d", window), time.Duration(window+60)*time.Second)
-	cpuElapsed := time.Since(cpuStart).Seconds()
-	wg.Wait()
+	var cpuStatus int
+	var cpuBody []byte
+	var cpuErr error
+	var cpuElapsed float64
+	select {
+	case <-started:
+		select {
+		case <-time.After(delay):
+			cpuStart := time.Now()
+			cpuStatus, cpuBody, cpuErr = bctx.Control.FetchPprof(adminAddr, fmt.Sprintf("/debug/pprof/profile?seconds=%d", window), time.Duration(window+60)*time.Second)
+			cpuElapsed = time.Since(cpuStart).Seconds()
+		case <-done:
+		}
+	case <-done:
+	}
+	<-done
 
 	c.Set("load", loadRes)
 	if loadErr != nil {
-		c.Step("warning: load during pprof returned error", map[string]any{"error": loadErr.Error()})
+		c.Fail("load during pprof: " + loadErr.Error())
+		return
+	}
+	if loadRes.Aborted != "" {
+		c.Fail(loadRes.Aborted)
+		return
+	}
+	if loadRes.AllInvalid {
+		c.Blocked("invalid load window for pprof")
+		return
+	}
+	if delay.Seconds()+cpuElapsed > loadRes.Samples[0].DurationSec {
+		c.Blocked("cpu.pprof capture exceeded the measured load window")
+		return
 	}
 	if cpuErr != nil || cpuStatus != 200 || len(cpuBody) < 100 {
 		c.Fail(fmt.Sprintf("cpu.pprof capture failed: status=%d bytes=%d err=%v", cpuStatus, len(cpuBody), cpuErr))

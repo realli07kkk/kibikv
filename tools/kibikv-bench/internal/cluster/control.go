@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,7 +18,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/keyspace"
 	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/resp"
 	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/sysinfo"
 )
@@ -25,19 +25,25 @@ import (
 // Control provides HTTP / process control operations against a KibiKV cluster
 // (Dashboard topom API, Proxy admin API, proxy restart, disposable mirror target).
 type Control struct {
-	Spec        *Spec
-	ClusterPath string
-	RepoDir     string
-	HTTP        *http.Client
+	Spec            *Spec
+	ClusterPath     string
+	RepoDir         string
+	HTTP            *http.Client
+	ProxyHTTP       *http.Client
+	dashboardScheme string
+	proxyScheme     string
 }
 
 // NewControl creates a cluster controller.
 func NewControl(spec *Spec, clusterPath, repoDir string) *Control {
 	return &Control{
-		Spec:        spec,
-		ClusterPath: clusterPath,
-		RepoDir:     repoDir,
-		HTTP:        &http.Client{Timeout: 15 * time.Second},
+		Spec:            spec,
+		ClusterPath:     clusterPath,
+		RepoDir:         repoDir,
+		HTTP:            managementClient(nil),
+		ProxyHTTP:       managementClient(nil),
+		dashboardScheme: "http",
+		proxyScheme:     "http",
 	}
 }
 
@@ -53,114 +59,62 @@ func (c *Control) topomURL(path string) (string, error) {
 		}
 		addr = net.JoinHostPort(host, strconv.Itoa(c.Spec.Dashboard.Port))
 	}
-	if addr == "" {
-		return "", fmt.Errorf("dashboard addr is empty")
+	if err := checkAddr(addr); err != nil {
+		return "", err
 	}
 	p := strings.TrimLeft(path, "/")
 	p = strings.ReplaceAll(p, "{xauth}", c.Spec.XAuth)
-	return fmt.Sprintf("http://%s/%s", addr, p), nil
+	return fmt.Sprintf("%s://%s/%s", c.dashboardScheme, addr, p), nil
 }
 
-// TopomJSON performs a Dashboard HTTP JSON request.
-func (c *Control) TopomJSON(method, path string, body any) (int, map[string]any, string, error) {
+// PUT 失败可能发生在写入之后。调用方须重新读取当前版本再决定是否还原。
+func (c *Control) putDashboard(path string, body, view any) error {
 	u, err := c.topomURL(path)
 	if err != nil {
-		return 0, nil, "", err
+		return err
 	}
-	var r io.Reader
-	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			return 0, nil, "", err
-		}
-		r = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequest(method, u, r)
+	raw, err := json.Marshal(body)
 	if err != nil {
-		return 0, nil, "", err
+		return err
 	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	req, err := http.NewRequest(http.MethodPut, u, bytes.NewReader(raw))
+	if err != nil {
+		return redactedHTTPError(err)
 	}
+	req.Header.Set("Content-Type", "application/json")
 	res, err := c.HTTP.Do(req)
 	if err != nil {
-		return 0, nil, "", err
+		return redactedHTTPError(err)
 	}
 	defer res.Body.Close()
-	rawResp, err := io.ReadAll(res.Body)
-	if err != nil {
-		return res.StatusCode, nil, "", err
-	}
-	text := strings.TrimSpace(string(rawResp))
-	if text == "" {
-		return res.StatusCode, nil, "", nil
-	}
-	var parsed map[string]any
-	if err := json.Unmarshal(rawResp, &parsed); err != nil {
-		return res.StatusCode, nil, text, nil
-	}
-	return res.StatusCode, parsed, text, nil
-}
-
-// FetchShardMap queries GET /api/topom/stats/{xauth} to build the exact live
-// slot->shard mapping, falling back to EqualShardMap if unreachable.
-func (c *Control) FetchShardMap() (keyspace.ShardMap, bool) {
-	if c == nil || c.Spec == nil {
-		return keyspace.EqualShardMap(nil), false
-	}
-	shards := c.Spec.ShardInfos()
-	if len(shards) == 0 {
-		return keyspace.EqualShardMap(nil), false
-	}
-	status, data, _, err := c.TopomJSON("GET", "/api/topom/stats/{xauth}", nil)
-	if err != nil || status != http.StatusOK || data == nil {
-		return keyspace.EqualShardMap(shards), false
-	}
-	slotsRaw, ok := data["slots"].([]any)
-	if !ok || len(slotsRaw) != keyspace.MaxSlotNum {
-		return keyspace.EqualShardMap(shards), false
-	}
-	var slotGIDs [keyspace.MaxSlotNum]int
-	for _, item := range slotsRaw {
-		m, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
-		id := intFromAny(m["id"])
-		gid := intFromAny(m["group_id"])
-		if id >= 0 && id < keyspace.MaxSlotNum && gid > 0 {
-			slotGIDs[id] = gid
-		}
-	}
-	return keyspace.NewShardMapFromSlots(shards, slotGIDs), true
-}
-
-// ProxyStats fetches GET http://<admin_addr>/proxy/stats.
-func (c *Control) ProxyStats(adminAddr string) (map[string]any, error) {
-	u := fmt.Sprintf("http://%s/proxy/stats", ConnectAddr(adminAddr))
-	res, err := c.HTTP.Get(u)
-	if err != nil {
-		return nil, err
-	}
-	defer res.Body.Close()
-	raw, err := io.ReadAll(res.Body)
-	if err != nil {
-		return nil, err
-	}
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s returned HTTP %d: %s", u, res.StatusCode, strings.TrimSpace(string(raw)))
+		return fmt.Errorf("dashboard PUT HTTP %d", res.StatusCode)
 	}
+	return json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(view)
+}
+
+func redactedHTTPError(err error) error {
+	if ue, ok := err.(*url.Error); ok {
+		return ue.Err
+	}
+	return err
+}
+
+func (c *Control) proxyURL(admin, path string) string {
+	return c.proxyScheme + "://" + ConnectAddr(admin) + path
+}
+
+func (c *Control) ProxyStats(adminAddr string) (map[string]any, error) {
 	var data map[string]any
-	if err := json.Unmarshal(raw, &data); err != nil {
-		return nil, fmt.Errorf("parse /proxy/stats from %s: %w", adminAddr, err)
-	}
-	return data, nil
+	err := readJSON(c.ProxyHTTP, c.proxyURL(adminAddr, "/proxy/stats"), &data)
+	return data, err
 }
 
 // FetchPprof fetches raw bytes from a proxy admin pprof endpoint.
 func (c *Control) FetchPprof(adminAddr, pprofPath string, timeout time.Duration) (int, []byte, error) {
-	u := fmt.Sprintf("http://%s%s", ConnectAddr(adminAddr), pprofPath)
-	cli := &http.Client{Timeout: timeout}
+	u := c.proxyURL(adminAddr, pprofPath)
+	cli := *c.ProxyHTTP
+	cli.Timeout = timeout
 	res, err := cli.Get(u)
 	if err != nil {
 		return 0, nil, err
@@ -173,28 +127,28 @@ func (c *Control) FetchPprof(adminAddr, pprofPath string, timeout time.Duration)
 	return res.StatusCode, body, nil
 }
 
-// GetQPSLimit queries GET /api/topom/proxy/qps-limit/{xauth}.
-func (c *Control) GetQPSLimit() (map[string]any, error) {
-	status, data, text, err := c.TopomJSON("GET", "/api/topom/proxy/qps-limit/{xauth}", nil)
-	if err != nil {
-		return nil, err
-	}
-	if status != http.StatusOK || data == nil {
-		return nil, fmt.Errorf("GET qps-limit HTTP %d: %s", status, text)
-	}
-	return data, nil
+const (
+	qpsEndpoint = "/api/topom/proxy/qps-limit/{xauth}"
+	aclEndpoint = "/api/topom/acl/{xauth}"
+)
+
+type QPSView struct {
+	Revision   int64  `json:"revision"`
+	Limit      int    `json:"limit"`
+	Enabled    bool   `json:"enabled"`
+	SyncStatus string `json:"sync_status"`
 }
 
-// PutQPSLimit sets PUT /api/topom/proxy/qps-limit/{xauth}.
-func (c *Control) PutQPSLimit(limit int) (map[string]any, error) {
-	status, data, text, err := c.TopomJSON("PUT", "/api/topom/proxy/qps-limit/{xauth}", map[string]any{"limit": limit})
-	if err != nil {
-		return nil, err
-	}
-	if status != http.StatusOK || data == nil {
-		return nil, fmt.Errorf("PUT qps-limit=%d HTTP %d: %s", limit, status, text)
-	}
-	return data, nil
+func (c *Control) GetQPSLimit() (QPSView, error) {
+	var v QPSView
+	err := c.dashboardView(qpsEndpoint, &v)
+	return v, err
+}
+
+func (c *Control) PutQPSLimit(limit int) (QPSView, error) {
+	var v QPSView
+	err := c.putDashboard(qpsEndpoint, map[string]int{"limit": limit}, &v)
+	return v, err
 }
 
 // LimiterCounters extracts qps_limit counters from /proxy/stats.
@@ -247,28 +201,28 @@ func (c *Control) WaitLimiter(adminAddr string, limit int, timeout time.Duration
 	return last, fmt.Errorf("proxy %s did not apply qps_limit=%d within %s (last=%+v err=%v)", adminAddr, limit, timeout, last, lastErr)
 }
 
-// GetACL queries GET /api/topom/acl/{xauth}.
-func (c *Control) GetACL() (map[string]any, error) {
-	status, data, text, err := c.TopomJSON("GET", "/api/topom/acl/{xauth}", nil)
-	if err != nil {
-		return nil, err
-	}
-	if status != http.StatusOK || data == nil {
-		return nil, fmt.Errorf("GET acl HTTP %d: %s", status, text)
-	}
-	return data, nil
+type ACLView struct {
+	Revision       int64  `json:"revision"`
+	Enabled        bool   `json:"enabled"`
+	SyncStatus     string `json:"sync_status"`
+	BackendPending bool   `json:"backend_pending"`
+	Users          []struct {
+		Name string `json:"name"`
+		DB   *int   `json:"db,omitempty"`
+	} `json:"users"`
+	Roles []struct{} `json:"roles,omitempty"`
 }
 
-// PutACL updates PUT /api/topom/acl/{xauth}.
-func (c *Control) PutACL(body map[string]any) (map[string]any, error) {
-	status, data, text, err := c.TopomJSON("PUT", "/api/topom/acl/{xauth}", body)
-	if err != nil {
-		return nil, err
-	}
-	if status != http.StatusOK || data == nil {
-		return nil, fmt.Errorf("PUT acl HTTP %d: %s", status, text)
-	}
-	return data, nil
+func (c *Control) GetACL() (ACLView, error) {
+	var v ACLView
+	err := c.dashboardView(aclEndpoint, &v)
+	return v, err
+}
+
+func (c *Control) PutACL(body map[string]any) (ACLView, error) {
+	var v ACLView
+	err := c.putDashboard(aclEndpoint, body, &v)
+	return v, err
 }
 
 // RewriteTOML updates top-level key = value lines in a proxy TOML file.
@@ -320,6 +274,29 @@ func formatTOMLValue(v any) string {
 	}
 }
 
+// CheckLocalProxy 不允许把远端清单的 PID 或旧进程 PID 当作本机操作目标。
+func (c *Control) CheckLocalProxy(index int) error {
+	if c.Spec == nil || index < 0 || index >= len(c.Spec.Proxies) {
+		return fmt.Errorf("proxy index %d out of range", index)
+	}
+	p := c.Spec.Proxies[index]
+	if !p.Local() || p.PID <= 0 || p.Conf == "" || c.Spec.Dashboard == nil {
+		return fmt.Errorf("proxy restart requires a local validation cluster, PID, config and dashboard")
+	}
+	var model struct {
+		PID     int    `json:"pid"`
+		Address string `json:"proxy_addr"`
+		Product string `json:"product_name"`
+	}
+	if err := readJSON(c.ProxyHTTP, c.proxyURL(p.ConnectAdminAddr(), "/proxy/model"), &model); err != nil {
+		return err
+	}
+	if model.PID != p.PID || ConnectAddr(model.Address) != p.ConnectAddr() || model.Product != c.Spec.Product {
+		return fmt.Errorf("local proxy process does not match manifest")
+	}
+	return nil
+}
+
 // RestartProxy stops proxy index, launches a fresh kibikv-proxy using its conf,
 // updates cluster.json PID, and waits for online=true on /proxy/stats.
 func (c *Control) RestartProxy(index int, note string, timeout time.Duration) (int, error) {
@@ -327,7 +304,13 @@ func (c *Control) RestartProxy(index int, note string, timeout time.Duration) (i
 		return 0, fmt.Errorf("proxy index %d out of range", index)
 	}
 	proxy := c.Spec.Proxies[index]
-	if proxy.PID > 0 {
+	if !proxy.Local() {
+		return 0, fmt.Errorf("cannot restart a remote proxy")
+	}
+	if proxy.PID > 0 && syscall.Kill(proxy.PID, 0) != syscall.ESRCH {
+		if err := c.CheckLocalProxy(index); err != nil {
+			return 0, err
+		}
 		if err := stopPID(proxy.PID, 10*time.Second); err != nil {
 			return 0, fmt.Errorf("stop proxy-%d (pid %d): %w", index, proxy.PID, err)
 		}
@@ -383,7 +366,9 @@ func (c *Control) RestartProxy(index int, note string, timeout time.Duration) (i
 	// Reap child in background so it cannot linger as a zombie if stopped later.
 	go func() { _ = cmd.Wait() }()
 
-	_ = c.Spec.SaveProxyPID(c.ClusterPath, index, newPID)
+	if err := c.Spec.SaveProxyPID(c.ClusterPath, index, newPID); err != nil {
+		return newPID, fmt.Errorf("save proxy PID: %w", err)
+	}
 
 	adminAddr := proxy.ConnectAdminAddr()
 	if err := waitTCP(adminAddr, timeout); err != nil {

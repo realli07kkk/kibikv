@@ -21,6 +21,8 @@ const (
 
 // MasterInfoSnapshot holds key INFO persistence/memory/cpu/clients fields.
 type MasterInfoSnapshot struct {
+	Role                   string  `json:"role,omitempty"`
+	RunID                  string  `json:"run_id,omitempty"`
 	Addr                   string  `json:"addr"`
 	Timestamp              string  `json:"timestamp"`
 	AOFEnabled             int     `json:"aof_enabled"`
@@ -51,6 +53,7 @@ type MasterDelta struct {
 
 // InterferenceReport records background persistence/resource interference (§4).
 type InterferenceReport struct {
+	ProbeErrors []string             `json:"probe_errors,omitempty"`
 	Mode        PersistenceMode      `json:"persistence_mode"`
 	Detected    bool                 `json:"detected"`
 	Reasons     []string             `json:"reasons,omitempty"`
@@ -72,35 +75,33 @@ type SavedPersistence struct {
 // returns a restore function to run in defer (§5.5).
 func ApplyPersistenceDisable(masters []string, opts resp.Options) ([]SavedPersistence, func() []string, error) {
 	var saved []SavedPersistence
+	restore := func() []string { return restoreSavedPersistence(saved, opts) }
+	rollback := func(err error) ([]SavedPersistence, func() []string, error) {
+		if errs := restore(); len(errs) > 0 {
+			err = fmt.Errorf("%w, rollback failed: %s", err, strings.Join(errs, ", "))
+		}
+		return nil, nil, err
+	}
 	for _, addr := range masters {
 		cli, err := resp.Dial(addr, opts)
 		if err != nil {
-			restoreSavedPersistence(saved, opts)
-			return nil, nil, fmt.Errorf("dial %s for persistence disable: %w", addr, err)
+			return rollback(fmt.Errorf("dial %s for persistence disable: %w", addr, err))
 		}
 		aof, err1 := cli.ConfigGet("appendonly")
 		saveVal, err2 := cli.ConfigGet("save")
 		if err1 != nil || err2 != nil {
-			_ = cli.Close()
-			restoreSavedPersistence(saved, opts)
-			return nil, nil, fmt.Errorf("CONFIG GET persistence on %s failed: aof=%v save=%v", addr, err1, err2)
+			cli.Close()
+			return rollback(fmt.Errorf("CONFIG GET persistence on %s failed: aof=%v save=%v", addr, err1, err2))
 		}
-		if err := cli.ConfigSet("appendonly", "no"); err != nil {
-			_ = cli.Close()
-			restoreSavedPersistence(saved, opts)
-			return nil, nil, fmt.Errorf("CONFIG SET appendonly no on %s: %w", addr, err)
-		}
-		if err := cli.ConfigSet("save", ""); err != nil {
-			_ = cli.ConfigSet("appendonly", aof)
-			_ = cli.Close()
-			restoreSavedPersistence(saved, opts)
-			return nil, nil, fmt.Errorf("CONFIG SET save \"\" on %s: %w", addr, err)
-		}
-		_ = cli.Close()
+		// 响应超时不代表命令未执行，先记下当前节点的原值再尝试变更。
 		saved = append(saved, SavedPersistence{Addr: addr, AppendOnly: aof, Save: saveVal})
-	}
-	restore := func() []string {
-		return restoreSavedPersistence(saved, opts)
+		if err = cli.ConfigSet("appendonly", "no"); err == nil {
+			err = cli.ConfigSet("save", "")
+		}
+		cli.Close()
+		if err != nil {
+			return rollback(fmt.Errorf("CONFIG SET persistence on %s: %w", addr, err))
+		}
 	}
 	return saved, restore, nil
 }
@@ -146,6 +147,8 @@ func ProbeMasterInfo(addr string, opts resp.Options) MasterInfoSnapshot {
 			return snap
 		}
 	}
+	snap.Role = info["role"]
+	snap.RunID = info["run_id"]
 	snap.AOFEnabled = parseInt(info["aof_enabled"])
 	snap.AOFRewriteInProgress = parseInt(info["aof_rewrite_in_progress"])
 	snap.RDBBgsaveInProgress = parseInt(info["rdb_bgsave_in_progress"])
@@ -186,13 +189,14 @@ type InterferenceMonitor struct {
 	mode     PersistenceMode
 	interval time.Duration
 
-	mu        sync.Mutex
-	before    []MasterInfoSnapshot
-	after     []MasterInfoSnapshot
-	reasons   map[string]struct{}
-	anomalies []string
-	peakCli   map[string]int64
-	pollCount int
+	mu          sync.Mutex
+	before      []MasterInfoSnapshot
+	after       []MasterInfoSnapshot
+	reasons     map[string]struct{}
+	probeErrors []string
+	anomalies   []string
+	peakCli     map[string]int64
+	pollCount   int
 
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -236,6 +240,20 @@ func StartInterferenceMonitor(masters []string, opts resp.Options, mode Persiste
 	return m
 }
 
+// 轮询顺序固定，同一地址的 run_id 变化表示进程已经替换，即使角色仍是 master。
+func checkMasterIdentity(s MasterInfoSnapshot, previous []MasterInfoSnapshot, i int) error {
+	if s.Error != "" {
+		return fmt.Errorf("%s info probe error: %s", s.Addr, s.Error)
+	}
+	if s.Role != "master" {
+		return fmt.Errorf("%s unexpected role %q", s.Addr, s.Role)
+	}
+	if i < len(previous) && s.RunID != previous[i].RunID {
+		return fmt.Errorf("%s process changed", s.Addr)
+	}
+	return nil
+}
+
 func (m *InterferenceMonitor) pollOnce() []MasterInfoSnapshot {
 	snaps := make([]MasterInfoSnapshot, len(m.masters))
 	for i, addr := range m.masters {
@@ -244,9 +262,11 @@ func (m *InterferenceMonitor) pollOnce() []MasterInfoSnapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.pollCount++
-	for _, s := range snaps {
+	for i, s := range snaps {
+		if err := checkMasterIdentity(s, m.before, i); err != nil {
+			m.probeErrors = append(m.probeErrors, err.Error())
+		}
 		if s.Error != "" {
-			m.anomalies = append(m.anomalies, fmt.Sprintf("%s info probe error: %s", s.Addr, s.Error))
 			continue
 		}
 		if s.ConnectedClients > m.peakCli[s.Addr] {
@@ -302,6 +322,7 @@ func (m *InterferenceMonitor) Stop() InterferenceReport {
 	}
 
 	return InterferenceReport{
+		ProbeErrors: m.probeErrors,
 		Mode:        m.mode,
 		Detected:    len(reasons) > 0,
 		Reasons:     reasons,

@@ -109,6 +109,7 @@ def check(out):
     for route, marker in (("reference/commands", "global_scan_enabled"),
                           ("reference/defaults", "dedicated_max_connections"),
                           ("operations/acl", "proxy_enforcing"),
+                          ("operations/benchmark", "avg_unique_shards_per_batch"),
                           ("operations/proxy-qps", "ERR proxy qps limit exceeded"),
                           ("operations/rate-limit", "ERR proxy rate limit exceeded"),
                           ("migration/api", "/api/topom/data-migration/preflight/")):

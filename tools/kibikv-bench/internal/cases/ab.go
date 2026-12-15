@@ -65,6 +65,11 @@ func RunAB(ctx context.Context, doc *evidence.Document, ab ABOptions, host sysin
 		return fmt.Errorf("build side B (%s) context: %w", ab.LabelB, err)
 	}
 
+	if ab.BaseOpts.Preflight {
+		RunPreflight(doc, ctxA)
+		RunPreflight(doc, ctxB)
+		return nil
+	}
 	// Verify and record binary digests on both sides (§9.4).
 	shaA := ctxA.Binaries["kibikv-proxy"].SHA256
 	shaB := ctxB.Binaries["kibikv-proxy"].SHA256
@@ -81,9 +86,11 @@ func RunAB(ctx context.Context, doc *evidence.Document, ab ABOptions, host sysin
 		valuesB        []float64
 		genLimA        bool
 		genLimB        bool
+		noisy          bool
 	}
 	buckets := map[string]*metricBucket{} // key: "<caseID>:<metric>"
 
+	failedRound, blockedRound := 0, 0
 	roundLogs := make([]map[string]any, 0, len(seq))
 	for rIdx, side := range seq {
 		if ctx.Err() != nil {
@@ -115,6 +122,15 @@ func RunAB(ctx context.Context, doc *evidence.Document, ab ABOptions, host sysin
 			"cases":   roundDoc.Cases,
 		})
 
+		if status := roundDoc.ComputeStatus(); status != evidence.StatusPassed {
+			if status == evidence.StatusFailed {
+				failedRound = rIdx + 1
+				break
+			}
+			blockedRound = rIdx + 1
+			continue
+		}
+
 		for caseID, cm := range roundCtx.Measured {
 			for mName, ms := range cm.Metrics {
 				key := caseID + ":" + mName
@@ -123,6 +139,7 @@ func RunAB(ctx context.Context, doc *evidence.Document, ab ABOptions, host sysin
 					b = &metricBucket{higherIsBetter: ms.HigherIsBetter}
 					buckets[key] = b
 				}
+				b.noisy = b.noisy || ms.Noisy
 				if side == "A" {
 					b.valuesA = append(b.valuesA, ms.Values...)
 					if cm.GeneratorLimited {
@@ -158,6 +175,14 @@ func RunAB(ctx context.Context, doc *evidence.Document, ab ABOptions, host sysin
 		"head":     ctxB.Head,
 	})
 	c.Set("rounds", roundLogs)
+	if failedRound != 0 || ctx.Err() != nil || len(roundLogs) != len(seq) {
+		c.Fail("incomplete A/B run, see rounds for execution errors")
+		return nil
+	}
+	if blockedRound != 0 {
+		c.Blocked(fmt.Sprintf("round %d blocked, comparison withheld", blockedRound))
+		return nil
+	}
 
 	keys := make([]string, 0, len(buckets))
 	for k := range buckets {
@@ -172,6 +197,10 @@ func RunAB(ctx context.Context, doc *evidence.Document, ab ABOptions, host sysin
 	for _, k := range keys {
 		b := buckets[k]
 		cmp := stats.CompareAB(k, b.valuesA, b.valuesB, maxCV, b.genLimA, b.genLimB, b.higherIsBetter)
+		if b.noisy && cmp.Verdict != "invalid" {
+			cmp.Verdict = "inconclusive"
+			cmp.Reason = "noisy"
+		}
 		comparisons = append(comparisons, cmp)
 		if cmp.Verdict == "invalid" {
 			anyInvalid = true

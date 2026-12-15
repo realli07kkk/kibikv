@@ -88,3 +88,27 @@ func TestPipelineSetGetMGetMSetAndErrorClassification(t *testing.T) {
 		t.Fatalf("expected ErrKindServer, got %v (kind=%s)", err, KindOf(err))
 	}
 }
+
+func TestReadArrayCountsMissAndDrainsError(t *testing.T) {
+	c := newPipeClient(t, func(n net.Conn) { n.Write([]byte("*3\r\n$-1\r\n$1\r\na\r\n$-1\r\n+OK\r\n")) })
+	misses, err := c.ReadArrayBulk(3, false)
+	if misses != 2 || KindOf(err) != ErrKindUnexpected {
+		t.Fatalf("misses=%d err=%v", misses, err)
+	}
+	if err := c.ReadExpectOK(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestServerErrorCategories(t *testing.T) {
+	for msg, want := range map[string]string{
+		"ERR proxy qps limit exceeded": "qps_limit", "ERR proxy rate limit exceeded": "rate_limit",
+		"NOPERM command denied by proxy policy": "command_control", "TRYAGAIN replica unavailable": "TRYAGAIN",
+		"NOPERM private-user": "NOPERM", "ERR private-key": "other",
+	} {
+		c := newPipeClient(t, func(n net.Conn) { n.Write([]byte("-" + msg + "\r\n")) })
+		if got := ServerClass(c.ReadExpectOK()); got != want {
+			t.Errorf("category=%q want=%q", got, want)
+		}
+	}
+}

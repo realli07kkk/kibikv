@@ -61,8 +61,10 @@ func run(args []string) int {
 	skipPrepopulate := fs.Bool("skip-prepopulate", false, "skip FLUSHALL + prepopulation phase")
 	persistenceMode := fs.String("persistence", "keep", "persistence handling: keep (detect interference) or disable (CONFIG SET + restore)")
 	dbIndex := fs.Int("db", 0, "Redis database index")
-	username := fs.String("user", "", "optional AUTH username")
-	password := fs.String("password", "", "optional AUTH password")
+	preflight := fs.Bool("preflight", false, "check cluster routing, authentication and connectivity without writes or load")
+	var client, backend connectionFlags
+	client.register(fs, "", "Proxy or --target")
+	backend.register(fs, "backend-", "Cluster backend")
 
 	// Generator concurrency & sampling flags (§4, §6)
 	workers := fs.Int("workers", 8, "number of worker groups (N)")
@@ -148,7 +150,16 @@ func run(args []string) int {
 		return 0
 	}
 
+	if fs.NArg() > 0 || *dbIndex < 0 || (*clusterPath != "" && *targetAddr != "") ||
+		(*clusterA != "" && *targetA != "") || (*clusterB != "" && *targetB != "") {
+		fmt.Fprintln(os.Stderr, "ERROR: unexpected positional arguments, negative DB or conflicting targets")
+		return 2
+	}
 	abMode := (*clusterA != "" || *clusterB != "" || *targetA != "" || *targetB != "")
+	if abMode && (*clusterPath != "" || *targetAddr != "" || *calibrateOnly) {
+		fmt.Fprintln(os.Stderr, "ERROR: A/B mode conflicts with --cluster, --target or --calibrate-only")
+		return 2
+	}
 	if abMode {
 		if (*clusterA == "" && *targetA == "") || (*clusterB == "" && *targetB == "") {
 			fmt.Fprintln(os.Stderr, "ERROR: A/B mode requires both side A (--cluster-a/--target-a) and side B (--cluster-b/--target-b)")
@@ -159,6 +170,10 @@ func run(args []string) int {
 		return 2
 	}
 
+	if *workers <= 0 || *connsPerWorker <= 0 || *pipeline <= 0 || *keyspaceSize == 0 || *keyspaceSize > 1<<63-1 || *samples <= 0 || *maxRetries < 0 || *maxExtra < 0 || *multikeyBatch <= 0 {
+		fmt.Fprintln(os.Stderr, "ERROR: workers, conns, pipeline, keyspace, samples and multikey-batch must be positive; retries and extra samples cannot be negative")
+		return 2
+	}
 	readW, writeW, err := cases.ParseRWRatio(*rwRatio)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
@@ -219,16 +234,19 @@ func run(args []string) int {
 		TargetRPS:            *targetRPS,
 		EffectiveCores:       effectiveCores,
 		LatencySampleEvery:   *latencySampleEvery,
-		Username:             *username,
-		Password:             *password,
 		DB:                   *dbIndex,
 		AllowFlushAll:        *allowFlushAll,
 		CheckShardBalance:    strings.ToLower(*keyDist) == "uniform",
 		PersistenceMode:      engine.PersistenceMode(strings.ToLower(*persistenceMode)),
 	}
 
+	if err := configureConnections(fs, &baseCfg, client, backend); err != nil {
+		fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
+		return 2
+	}
 	opts := cases.Options{
-		CommandLine:          "kibikv-bench " + strings.Join(args, " "),
+		Preflight:            *preflight,
+		CommandLine:          commandLine(fs, args),
 		ClusterPath:          *clusterPath,
 		RepoDir:              *repoDir,
 		BinDir:               *binDir,
@@ -283,7 +301,9 @@ func run(args []string) int {
 			doc.ForceStatus(evidence.StatusFailed, err.Error())
 		} else {
 			doc.AttachHead(bctx.Head)
-			if *calibrateOnly {
+			if *preflight {
+				cases.RunPreflight(doc, bctx)
+			} else if *calibrateOnly {
 				cases.RunCalibration(ctx, doc, bctx)
 			} else {
 				cases.RunSelected(ctx, doc, bctx, selected)

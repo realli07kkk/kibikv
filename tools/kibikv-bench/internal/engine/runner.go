@@ -2,14 +2,15 @@ package engine
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"math"
 	"math/rand"
 	"runtime"
 	"sync"
-	"sync/atomic"
 	"time"
 
+	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/cluster"
 	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/keyspace"
 	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/resp"
 	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/stats"
@@ -67,7 +68,12 @@ type Config struct {
 	IOTimeoutSec         float64            `json:"io_timeout_sec"`
 	InterferencePollSec  float64            `json:"interference_poll_sec"`
 
-	ShardMap keyspace.ShardMap `json:"-"`
+	OnWindowStart func()                                    `json:"-"`
+	Observe       func([]string) (*cluster.Snapshot, error) `json:"-"`
+	TLS           *tls.Config                               `json:"-"`
+	Backend       *resp.Options                             `json:"-"`
+	ShardMap      keyspace.ShardMap                         `json:"-"`
+	directKeys    [][]uint64
 }
 
 // WithDefaults fills sensible defaults without altering explicit caller settings.
@@ -156,15 +162,25 @@ func (c Config) WithDefaults() Config {
 	return c
 }
 
-func (c Config) respOptions() resp.Options {
+func (c Config) TargetOptions() resp.Options {
 	return resp.Options{
 		DialTimeout:  time.Duration(c.DialTimeoutSec * float64(time.Second)),
 		ReadTimeout:  time.Duration(c.IOTimeoutSec * float64(time.Second)),
 		WriteTimeout: time.Duration(c.IOTimeoutSec * float64(time.Second)),
+		TLS:          c.TLS,
 		Username:     c.Username,
 		Password:     c.Password,
 		DB:           c.DB,
 	}
+}
+
+// BackendOptions 在直连、预填充校验、持久化和监测中使用同一后端身份。
+func (c Config) BackendOptions() resp.Options {
+	opts := c.TargetOptions()
+	if c.Backend != nil {
+		opts.Username, opts.Password, opts.TLS = c.Backend.Username, c.Backend.Password, c.Backend.TLS
+	}
+	return opts
 }
 
 // PrepopulateReport records the deterministic state setup and post-fill verification (§5).
@@ -193,7 +209,6 @@ type PrepopulateReport struct {
 // and verifies DBSIZE, slot distribution, and absence of placeholder keys (§5.1–§5.4).
 func Prepopulate(ctx context.Context, cfg Config, directByShard bool) (*PrepopulateReport, error) {
 	cfg = cfg.WithDefaults()
-	opts := cfg.respOptions()
 	rep := &PrepopulateReport{
 		Keyspace:      cfg.Keyspace,
 		KeyPrefix:     cfg.KeyPrefix,
@@ -203,9 +218,33 @@ func Prepopulate(ctx context.Context, cfg Config, directByShard bool) (*Prepopul
 		MasterDBSizes: map[string]int64{},
 	}
 
+	if directByShard && len(cfg.directKeys) == 0 {
+		var err error
+		cfg, err = DirectConfig(ctx, cfg, cfg.ShardMap)
+		if err != nil {
+			return rep, err
+		}
+	}
+	if _, err := cfg.planConnections(); err != nil {
+		return rep, err
+	}
+	if err := keyspace.ValidateKeys([]string{keyspace.KeyString(cfg.KeyPrefix, 0)}); err != nil {
+		return rep, err
+	}
+	if err := ctx.Err(); err != nil {
+		return rep, err
+	}
+	if cfg.Observe != nil {
+		if _, err := cfg.Observe(cfg.Targets); err != nil {
+			return rep, err
+		}
+	}
 	if cfg.AllowFlushAll {
 		for _, m := range cfg.Masters {
-			cli, err := resp.Dial(m, opts)
+			if err := ctx.Err(); err != nil {
+				return rep, err
+			}
+			cli, err := resp.Dial(m, cfg.BackendOptions())
 			if err != nil {
 				return rep, fmt.Errorf("flushall dial %s: %w", m, err)
 			}
@@ -225,173 +264,15 @@ func Prepopulate(ctx context.Context, cfg Config, directByShard bool) (*Prepopul
 		rep.Flushed = true
 	}
 
-	valPool := keyspace.NewValuePool(cfg.ValueSize, cfg.ValueMode)
 	started := time.Now()
-
-	// Parallel deterministic writers across key ranges.
-	nWorkers := cfg.Workers
-	if nWorkers > 16 {
-		nWorkers = 16
-	}
-	if uint64(nWorkers) > cfg.Keyspace {
-		nWorkers = int(cfg.Keyspace)
-	}
-	if nWorkers < 1 {
-		nWorkers = 1
-	}
-
-	var totalWritten atomic.Uint64
-	var totalErrors atomic.Uint64
-	var errMu sync.Mutex
-	errTypes := map[string]uint64{}
-	recordErr := func(err error) {
-		totalErrors.Add(1)
-		k := string(resp.KindOf(err))
-		errMu.Lock()
-		errTypes[k]++
-		errMu.Unlock()
-	}
-
-	var wg sync.WaitGroup
-	pipeDepth := cfg.Pipeline
-	if pipeDepth < 32 {
-		pipeDepth = 32
-	}
-	if pipeDepth > 256 {
-		pipeDepth = 256
-	}
-
-	for w := 0; w < nWorkers; w++ {
-		startID := uint64(w) * cfg.Keyspace / uint64(nWorkers)
-		endID := uint64(w+1) * cfg.Keyspace / uint64(nWorkers)
-		if startID >= endID {
-			continue
-		}
-		wg.Add(1)
-		go func(workerIdx int, lo, hi uint64) {
-			defer wg.Done()
-			if directByShard && len(cfg.Masters) > 1 {
-				// Route each key to its owning master shard directly.
-				clients := make([]*resp.Client, len(cfg.Masters))
-				pending := make([]int, len(cfg.Masters))
-				defer func() {
-					for _, c := range clients {
-						if c != nil {
-							_ = c.Close()
-						}
-					}
-				}()
-				for i, addr := range cfg.Masters {
-					c, err := resp.Dial(addr, opts)
-					if err != nil {
-						recordErr(err)
-						return
-					}
-					clients[i] = c
-				}
-				flushShard := func(idx int) bool {
-					if pending[idx] == 0 {
-						return true
-					}
-					c := clients[idx]
-					if err := c.Flush(); err != nil {
-						recordErr(err)
-						pending[idx] = 0
-						return false
-					}
-					c.SetReadDeadline()
-					for j := 0; j < pending[idx]; j++ {
-						if err := c.ReadExpectOK(); err != nil {
-							recordErr(err)
-						} else {
-							totalWritten.Add(1)
-						}
-					}
-					pending[idx] = 0
-					return true
-				}
-				var kbuf [64]byte
-				for id := lo; id < hi; id++ {
-					if ctx.Err() != nil {
-						return
-					}
-					k := keyspace.FormatKey(kbuf[:0], cfg.KeyPrefix, id)
-					sl := keyspace.Slot(k)
-					shIdx := cfg.ShardMap.SlotToShard[sl]
-					if shIdx < 0 || shIdx >= len(clients) {
-						shIdx = 0
-					}
-					clients[shIdx].AppendSet(k, valPool.Get(id))
-					pending[shIdx]++
-					if pending[shIdx] >= pipeDepth {
-						if !flushShard(shIdx) {
-							return
-						}
-					}
-				}
-				for i := range clients {
-					flushShard(i)
-				}
-				return
-			}
-
-			target := cfg.Targets[workerIdx%len(cfg.Targets)]
-			cli, err := resp.Dial(target, opts)
-			if err != nil {
-				recordErr(err)
-				return
-			}
-			defer cli.Close()
-			var kbuf [64]byte
-			pending := 0
-			flush := func() bool {
-				if pending == 0 {
-					return true
-				}
-				if err := cli.Flush(); err != nil {
-					recordErr(err)
-					pending = 0
-					return false
-				}
-				cli.SetReadDeadline()
-				for j := 0; j < pending; j++ {
-					if err := cli.ReadExpectOK(); err != nil {
-						recordErr(err)
-					} else {
-						totalWritten.Add(1)
-					}
-				}
-				pending = 0
-				return true
-			}
-			for id := lo; id < hi; id++ {
-				if ctx.Err() != nil {
-					return
-				}
-				k := keyspace.FormatKey(kbuf[:0], cfg.KeyPrefix, id)
-				cli.AppendSet(k, valPool.Get(id))
-				pending++
-				if pending >= pipeDepth {
-					if !flush() {
-						return
-					}
-				}
-			}
-			flush()
-		}(w, startID, endID)
-	}
-	wg.Wait()
-
+	err := cfg.populate(ctx, rep)
 	elapsed := time.Since(started).Seconds()
-	rep.KeysWritten = totalWritten.Load()
-	rep.Errors = totalErrors.Load()
-	rep.ErrorTypes = errTypes
 	rep.DurationSec = round3(elapsed)
 	if elapsed > 0 {
 		rep.KeysPerSec = round3(float64(rep.KeysWritten) / elapsed)
 	}
-	if rep.Errors > 0 {
-		return rep, fmt.Errorf("prepopulate encountered %d errors (%v)", rep.Errors, rep.ErrorTypes)
+	if err != nil {
+		return rep, err
 	}
 
 	// Post-prepopulate verification: DBSIZE + SLOTSINFO + SCAN sample + EXISTS probes.
@@ -399,8 +280,9 @@ func Prepopulate(ctx context.Context, cfg Config, directByShard bool) (*Prepopul
 	var slotCounts [keyspace.MaxSlotNum]uint64
 	slotsInfoOK := true
 	var scanned []string
+	probes := cfg.probeKeys()
 	for _, m := range cfg.Masters {
-		cli, err := resp.Dial(m, opts)
+		cli, err := resp.Dial(m, cfg.BackendOptions())
 		if err != nil {
 			return rep, fmt.Errorf("verify dial %s: %w", m, err)
 		}
@@ -412,16 +294,41 @@ func Prepopulate(ctx context.Context, cfg Config, directByShard bool) (*Prepopul
 		rep.MasterDBSizes[m] = sz
 		totalDB += sz
 
-		if si, err := cli.SlotsInfo(0, keyspace.MaxSlotNum); err == nil && len(si) > 0 {
-			for sl, cnt := range si {
-				if sl >= 0 && sl < keyspace.MaxSlotNum && cnt > 0 {
-					slotCounts[sl] += uint64(cnt)
-				}
+		si, err := cli.SlotsInfo(0, keyspace.MaxSlotNum)
+		if err != nil {
+			slotsInfoOK = false
+			if cfg.Observe != nil {
+				cli.Close()
+				return rep, fmt.Errorf("verify SLOTSINFO %s: %w", m, err)
 			}
 		} else {
-			slotsInfoOK = false
+			var counted int64
+			for sl, cnt := range si {
+				if cnt == 0 {
+					continue
+				}
+				owner := cfg.ShardMap.SlotToShard[sl]
+				if (cfg.Observe != nil || len(cfg.directKeys) > 0) && (owner < 0 || cfg.ShardMap.Shards[owner].Target != m) {
+					cli.Close()
+					return rep, fmt.Errorf("master %s has %d keys in unowned slot %d", m, cnt, sl)
+				}
+				counted += cnt
+				slotCounts[sl] += uint64(cnt)
+			}
+			if counted != sz {
+				cli.Close()
+				return rep, fmt.Errorf("master %s SLOTSINFO total %d differs from DBSIZE %d", m, counted, sz)
+			}
 		}
-
+		for _, key := range probes[m] {
+			exists, err := cli.Exists(key)
+			if err == nil && exists {
+				rep.VerifiedProbes = append(rep.VerifiedProbes, key)
+			} else if cfg.Observe != nil {
+				cli.Close()
+				return rep, fmt.Errorf("missing or unverifiable probe key %s on %s (error=%v)", key, m, err)
+			}
+		}
 		if len(scanned) < 20 {
 			if ks, err := cli.ScanSample(20 - len(scanned)); err == nil {
 				scanned = append(scanned, ks...)
@@ -436,48 +343,25 @@ func Prepopulate(ctx context.Context, cfg Config, directByShard bool) (*Prepopul
 		// Fall back to computing deterministic slot counts for the written keys
 		// (for plain Redis servers without KibiKV SLOTSINFO).
 		var kbuf [64]byte
+		clear(slotCounts[:])
 		for id := uint64(0); id < cfg.Keyspace; id++ {
-			sl := keyspace.Slot(keyspace.FormatKey(kbuf[:0], cfg.KeyPrefix, id))
+			index := id
+			if len(cfg.directKeys) == 1 {
+				index = cfg.keyID(0, id)
+			}
+			sl := keyspace.Slot(keyspace.FormatKey(kbuf[:0], cfg.KeyPrefix, index))
 			slotCounts[sl]++
 		}
 	}
 	rep.KeySlotCoverage = keyspace.AnalyzeSlotCoverage(slotCounts, cfg.ShardMap)
 	if len(scanned) == 0 {
-		// Fallback to deterministic keys if SCAN returned none (e.g. minimal fake server).
-		limit := cfg.Keyspace
-		if limit > 10 {
-			limit = 10
-		}
-		for id := uint64(0); id < limit; id++ {
-			scanned = append(scanned, keyspace.KeyString(cfg.KeyPrefix, id))
-		}
+		scanned = rep.VerifiedProbes
 	}
 	rep.SampleKeys = scanned
 	if err := keyspace.ValidateKeys(scanned); err != nil {
 		return rep, fmt.Errorf("key placeholder check failed: %w", err)
 	}
 	rep.PlaceholderCheckOK = true
-
-	// Verify probe keys via EXISTS on target[0].
-	probeIDs := []uint64{0}
-	if cfg.Keyspace > 2 {
-		probeIDs = append(probeIDs, cfg.Keyspace/2, cfg.Keyspace-1)
-	} else if cfg.Keyspace == 2 {
-		probeIDs = append(probeIDs, 1)
-	}
-	if !directByShard && len(cfg.Targets) > 0 {
-		cli, err := resp.Dial(cfg.Targets[0], opts)
-		if err == nil {
-			for _, id := range probeIDs {
-				k := keyspace.KeyString(cfg.KeyPrefix, id)
-				ok, err := cli.Exists(k)
-				if err == nil && ok {
-					rep.VerifiedProbes = append(rep.VerifiedProbes, k)
-				}
-			}
-			_ = cli.Close()
-		}
-	}
 
 	if rep.Flushed {
 		rep.DBSizeMatched = (uint64(totalDB) == cfg.Keyspace)
@@ -496,34 +380,51 @@ func Prepopulate(ctx context.Context, cfg Config, directByShard bool) (*Prepopul
 	return rep, nil
 }
 
+// TargetResult 按实际连接地址记录成功数和失败数，与按键哈希推算的槽覆盖分开。
+type TargetResult struct {
+	Addr        string  `json:"addr"`
+	Connections int     `json:"connections"`
+	TotalOps    uint64  `json:"total_ops"`
+	Errors      uint64  `json:"errors"`
+	RPS         float64 `json:"rps"`
+}
+
 // SampleResult captures one measured execution attempt (kept in evidence even if invalid).
 type SampleResult struct {
-	Attempt                int                         `json:"attempt"`
-	SampleIndex            int                         `json:"sample_index"`
-	ExtraSample            bool                        `json:"extra_sample,omitempty"`
-	Valid                  bool                        `json:"valid"`
-	InvalidReasons         []string                    `json:"invalid_reasons,omitempty"`
-	GeneratorLimited       bool                        `json:"generator_limited"`
-	GeneratorLimitReasons  []string                    `json:"generator_limit_reasons,omitempty"`
-	DurationSec            float64                     `json:"duration_sec"`
-	TotalOps               uint64                      `json:"total_ops"`
-	ReadOps                uint64                      `json:"read_ops"`
-	WriteOps               uint64                      `json:"write_ops"`
-	KeysProcessed          uint64                      `json:"keys_processed"`
-	RPS                    float64                     `json:"rps"`
-	KeysPerSec             float64                     `json:"keys_per_sec"`
-	Errors                 uint64                      `json:"errors"`
-	ErrorTypes             map[string]uint64           `json:"error_types,omitempty"`
-	Latency                stats.LatencySummary        `json:"latency"`
-	SlotCoverage           keyspace.SlotCoverageReport `json:"slot_coverage"`
-	AvgUniqueSlotsPerBatch float64                     `json:"avg_unique_slots_per_batch,omitempty"`
-	GeneratorCPU           sysinfo.CPUUsage            `json:"generator_cpu"`
-	Interference           InterferenceReport          `json:"interference"`
-	KeySample              []string                    `json:"key_sample"`
+	ReadMisses   uint64                        `json:"read_misses"`
+	ServerErrors map[string]uint64             `json:"server_errors,omitempty"`
+	Before       *cluster.Snapshot             `json:"proxy_before,omitempty"`
+	Deltas       map[string]cluster.ProxyDelta `json:"proxy_deltas,omitempty"`
+
+	Targets                 []TargetResult              `json:"per_target"`
+	Attempt                 int                         `json:"attempt"`
+	SampleIndex             int                         `json:"sample_index"`
+	ExtraSample             bool                        `json:"extra_sample,omitempty"`
+	Valid                   bool                        `json:"valid"`
+	InvalidReasons          []string                    `json:"invalid_reasons,omitempty"`
+	GeneratorLimited        bool                        `json:"generator_limited"`
+	GeneratorLimitReasons   []string                    `json:"generator_limit_reasons,omitempty"`
+	DurationSec             float64                     `json:"duration_sec"`
+	TotalOps                uint64                      `json:"total_ops"`
+	ReadOps                 uint64                      `json:"read_ops"`
+	WriteOps                uint64                      `json:"write_ops"`
+	KeysProcessed           uint64                      `json:"keys_processed"`
+	RPS                     float64                     `json:"rps"`
+	KeysPerSec              float64                     `json:"keys_per_sec"`
+	Errors                  uint64                      `json:"errors"`
+	ErrorTypes              map[string]uint64           `json:"error_types,omitempty"`
+	Latency                 stats.LatencySummary        `json:"latency"`
+	SlotCoverage            keyspace.SlotCoverageReport `json:"slot_coverage"`
+	AvgUniqueShardsPerBatch float64                     `json:"avg_unique_shards_per_batch,omitempty"`
+	AvgUniqueSlotsPerBatch  float64                     `json:"avg_unique_slots_per_batch,omitempty"`
+	GeneratorCPU            sysinfo.CPUUsage            `json:"generator_cpu"`
+	Interference            InterferenceReport          `json:"interference"`
+	KeySample               []string                    `json:"key_sample"`
 }
 
 // BenchmarkResult aggregates all attempts (valid + invalid) of one benchmark run.
 type BenchmarkResult struct {
+	Aborted               string                      `json:"aborted,omitempty"`
 	Config                Config                      `json:"config"`
 	WarmupSec             float64                     `json:"warmup_sec"`
 	ValidSamples          int                         `json:"valid_samples"`
@@ -547,24 +448,35 @@ type BenchmarkResult struct {
 // samples and automatic extra samples on high CV (§3, §4, §6).
 func RunBenchmark(ctx context.Context, cfg Config) (*BenchmarkResult, error) {
 	cfg = cfg.WithDefaults()
-	if len(cfg.Targets) == 0 {
-		return nil, fmt.Errorf("at least one target address is required")
+	plans, err := cfg.planConnections()
+	if err != nil {
+		return nil, err
 	}
 
 	valPool := keyspace.NewValuePool(cfg.ValueSize, cfg.ValueMode)
 	var mkTable *keyspace.CrossSlotTable
 	if cfg.Workload == WorkloadMGet || cfg.Workload == WorkloadMSet {
 		mkTable = keyspace.BuildCrossSlotTable(cfg.KeyPrefix, cfg.Keyspace)
+		if err := mkTable.Arrange(cfg.ShardMap, cfg.MultikeyBatch); err != nil {
+			return nil, err
+		}
 	}
 
 	// Warmup phase (not counted in stats, §4).
 	var warmupActual float64
+	var previous *cluster.Snapshot
 	if cfg.WarmupSec > 0 {
+		if cfg.Observe != nil {
+			previous, err = cfg.Observe(cfg.Targets)
+			if err != nil {
+				return nil, err
+			}
+		}
 		wCfg := cfg
 		wCfg.DurationSec = cfg.WarmupSec
 		wCfg.Requests = 0
 		wStart := time.Now()
-		_, _, _, _ = runOneWindow(ctx, wCfg, valPool, mkTable, 1000, false)
+		_, _, _, _ = runOneWindow(ctx, wCfg, plans, valPool, mkTable, 1000, false)
 		warmupActual = round3(time.Since(wStart).Seconds())
 	}
 
@@ -581,43 +493,104 @@ func RunBenchmark(ctx context.Context, cfg Config) (*BenchmarkResult, error) {
 	var validKPS []float64
 	genLimReasonSet := map[string]struct{}{}
 	attempt := 0
+	var previousMasters []MasterInfoSnapshot
 
 	runAttempt := func(sampleIdx int, isExtra bool) SampleResult {
 		attempt++
-		mon := StartInterferenceMonitor(cfg.Masters, cfg.respOptions(), cfg.PersistenceMode, time.Duration(cfg.InterferencePollSec*float64(time.Second)))
+		var before *cluster.Snapshot
+		abort := func(err error, report InterferenceReport) SampleResult {
+			res.Aborted = err.Error()
+			sr := SampleResult{Attempt: attempt, SampleIndex: sampleIdx, ExtraSample: isExtra, Before: before,
+				Interference: report, InvalidReasons: []string{"preflight: " + err.Error()}}
+			res.Samples = append(res.Samples, sr)
+			res.InvalidSamples++
+			res.TotalAttempts++
+			return sr
+		}
+		if cfg.Observe != nil {
+			var err error
+			before, err = cfg.Observe(cfg.Targets)
+			if err == nil && previous != nil {
+				_, err = before.Delta(previous)
+			}
+			if err != nil {
+				return abort(err, InterferenceReport{})
+			}
+		}
+		mon := StartInterferenceMonitor(cfg.Masters, cfg.BackendOptions(), cfg.PersistenceMode, time.Duration(cfg.InterferencePollSec*float64(time.Second)))
+		if cfg.Observe != nil {
+			for i, m := range mon.before {
+				if err := checkMasterIdentity(m, previousMasters, i); err != nil {
+					return abort(err, mon.Stop())
+				}
+			}
+		}
 		cpuBefore := sysinfo.TakeCPUSnapshot()
-		raw, hist, slotCounts, keySample := runOneWindow(ctx, cfg, valPool, mkTable, int64(attempt)*10007, true)
+		raw, hist, slotCounts, keySample := runOneWindow(ctx, cfg, plans, valPool, mkTable, int64(attempt)*10007, true)
 		cpuAfter := sysinfo.TakeCPUSnapshot()
 		interf := mon.Stop()
+		previousMasters = interf.After
 		cpuUsage := sysinfo.ComputeCPUUsage(cpuBefore, cpuAfter, cfg.EffectiveCores)
 		cov := keyspace.AnalyzeSlotCoverage(slotCounts, cfg.ShardMap)
 
 		sr := SampleResult{
-			Attempt:                attempt,
-			SampleIndex:            sampleIdx,
-			ExtraSample:            isExtra,
-			Valid:                  true,
-			DurationSec:            round3(raw.wallSec),
-			TotalOps:               raw.totalOps,
-			ReadOps:                raw.readOps,
-			WriteOps:               raw.writeOps,
-			KeysProcessed:          raw.keysProcessed,
-			RPS:                    round3(raw.rps),
-			KeysPerSec:             round3(raw.keysPerSec),
-			Errors:                 raw.errors,
-			ErrorTypes:             raw.errorTypes,
-			Latency:                hist.Summary(),
-			SlotCoverage:           cov,
-			AvgUniqueSlotsPerBatch: round3(raw.avgUniqueSlots),
-			GeneratorCPU:           cpuUsage,
-			Interference:           interf,
-			KeySample:              keySample,
+			ReadMisses:              raw.readMisses,
+			ServerErrors:            raw.serverErrors,
+			Targets:                 raw.targets,
+			Attempt:                 attempt,
+			SampleIndex:             sampleIdx,
+			ExtraSample:             isExtra,
+			Valid:                   true,
+			DurationSec:             round3(raw.wallSec),
+			TotalOps:                raw.totalOps,
+			ReadOps:                 raw.readOps,
+			WriteOps:                raw.writeOps,
+			KeysProcessed:           raw.keysProcessed,
+			RPS:                     round3(raw.rps),
+			KeysPerSec:              round3(raw.keysPerSec),
+			Errors:                  raw.errors,
+			ErrorTypes:              raw.errorTypes,
+			Latency:                 hist.Summary(),
+			SlotCoverage:            cov,
+			AvgUniqueShardsPerBatch: round3(raw.avgUniqueShards),
+			AvgUniqueSlotsPerBatch:  round3(raw.avgUniqueSlots),
+			GeneratorCPU:            cpuUsage,
+			Interference:            interf,
+			KeySample:               keySample,
 		}
 
+		if cfg.Observe != nil {
+			sr.Before = before
+			after, err := cfg.Observe(cfg.Targets)
+			if err == nil {
+				sr.Deltas, err = after.Delta(before)
+				previous = after
+			}
+			if err != nil {
+				sr.Valid = false
+				res.Aborted = err.Error()
+				sr.InvalidReasons = append(sr.InvalidReasons, "topology: "+err.Error())
+			}
+			if len(interf.ProbeErrors) > 0 {
+				sr.Valid = false
+				sr.InvalidReasons = append(sr.InvalidReasons, interf.ProbeErrors...)
+				res.Aborted = interf.ProbeErrors[0]
+			}
+		}
 		// Validity rules (§3, §4).
 		if raw.errors > 0 {
 			sr.Valid = false
 			sr.InvalidReasons = append(sr.InvalidReasons, fmt.Sprintf("errors_nonzero (%d)", raw.errors))
+		}
+		if ctx.Err() != nil || (cfg.Requests > 0 && raw.totalOps+raw.errors != cfg.Requests) {
+			sr.Valid = false
+			sr.InvalidReasons = append(sr.InvalidReasons, "incomplete_window")
+		}
+		for _, t := range raw.targets {
+			if t.TotalOps == 0 {
+				sr.Valid = false
+				sr.InvalidReasons = append(sr.InvalidReasons, "idle_target: "+t.Addr)
+			}
 		}
 		if raw.totalOps == 0 {
 			sr.Valid = false
@@ -682,11 +655,11 @@ func RunBenchmark(ctx context.Context, cfg Config) (*BenchmarkResult, error) {
 
 	// Collect N valid samples, retrying invalidated attempts up to MaxRetries each.
 	for i := 0; i < cfg.Samples; i++ {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || res.Aborted != "" {
 			break
 		}
 		for retry := 0; retry <= cfg.MaxRetries; retry++ {
-			if ctx.Err() != nil {
+			if ctx.Err() != nil || res.Aborted != "" {
 				break
 			}
 			sr := runAttempt(i+1, false)
@@ -699,7 +672,7 @@ func RunBenchmark(ctx context.Context, cfg Config) (*BenchmarkResult, error) {
 	// Noise check + automatic extra sampling (§4).
 	res.RPS = stats.ComputeDispersion(validRPS, cfg.MaxCV)
 	extra := 0
-	for res.RPS.Noisy && extra < cfg.MaxExtraSamples && ctx.Err() == nil {
+	for res.Aborted == "" && res.RPS.Noisy && extra < cfg.MaxExtraSamples && ctx.Err() == nil {
 		extra++
 		sr := runAttempt(cfg.Samples+extra, true)
 		if sr.Valid {
@@ -716,9 +689,16 @@ func RunBenchmark(ctx context.Context, cfg Config) (*BenchmarkResult, error) {
 		res.GeneratorLimitReasons = append(res.GeneratorLimitReasons, r)
 	}
 
+	if err := ctx.Err(); err != nil {
+		res.Aborted = err.Error()
+	}
 	switch {
+	case res.Aborted != "":
+		res.Verdict = "aborted"
 	case res.AllInvalid:
 		res.Verdict = "all_invalid"
+	case res.ValidSamples < cfg.Samples:
+		res.Verdict = "insufficient_samples"
 	case res.Noisy:
 		res.Verdict = "noisy"
 	case res.GeneratorLimited:
@@ -730,56 +710,52 @@ func RunBenchmark(ctx context.Context, cfg Config) (*BenchmarkResult, error) {
 }
 
 type windowRaw struct {
-	wallSec        float64
-	totalOps       uint64
-	readOps        uint64
-	writeOps       uint64
-	keysProcessed  uint64
-	rps            float64
-	keysPerSec     float64
-	errors         uint64
-	errorTypes     map[string]uint64
-	avgUniqueSlots float64
+	readMisses      uint64
+	serverErrors    map[string]uint64
+	targets         []TargetResult
+	wallSec         float64
+	totalOps        uint64
+	readOps         uint64
+	writeOps        uint64
+	keysProcessed   uint64
+	rps             float64
+	keysPerSec      float64
+	errors          uint64
+	errorTypes      map[string]uint64
+	avgUniqueShards float64
+	avgUniqueSlots  float64
 }
 
 func runOneWindow(
 	ctx context.Context,
 	cfg Config,
+	plans []connectionPlan,
 	valPool *keyspace.ValuePool,
 	mkTable *keyspace.CrossSlotTable,
 	baseSeed int64,
 	recordMetrics bool,
 ) (windowRaw, *stats.Histogram, [keyspace.MaxSlotNum]uint64, []string) {
-	totalConns := cfg.Workers * cfg.ConnsPerWorker
-	if totalConns < 1 {
-		totalConns = 1
-	}
-	opts := cfg.respOptions()
+	totalConns := len(plans)
+	opts := cfg.TargetOptions()
 
 	type workerOut struct {
-		totalOps       uint64
-		readOps        uint64
-		writeOps       uint64
-		keysProcessed  uint64
-		errors         uint64
-		errorTypes     map[string]uint64
-		hist           *stats.Histogram
-		slots          [keyspace.MaxSlotNum]uint64
-		keySample      []string
-		uniqueSlotsSum uint64
-		batches        uint64
+		readMisses      uint64
+		serverErrors    map[string]uint64
+		totalOps        uint64
+		readOps         uint64
+		writeOps        uint64
+		keysProcessed   uint64
+		errors          uint64
+		errorTypes      map[string]uint64
+		hist            *stats.Histogram
+		slots           [keyspace.MaxSlotNum]uint64
+		keySample       []string
+		uniqueShardsSum uint64
+		uniqueSlotsSum  uint64
+		batches         uint64
 	}
 
 	outs := make([]workerOut, totalConns)
-	var winCtx context.Context
-	var cancel context.CancelFunc
-	if cfg.Requests > 0 {
-		winCtx, cancel = context.WithCancel(ctx)
-	} else {
-		winCtx, cancel = context.WithTimeout(ctx, time.Duration(cfg.DurationSec*float64(time.Second)))
-	}
-	defer cancel()
-
 	// Pre-connect all clients before starting the measurement clock so dial
 	// time never pollutes throughput or latency.
 	clients := make([]*resp.Client, totalConns)
@@ -789,7 +765,7 @@ func runOneWindow(
 		dialWG.Add(1)
 		go func(idx int) {
 			defer dialWG.Done()
-			target := cfg.Targets[idx%len(cfg.Targets)]
+			target := cfg.Targets[plans[idx].target]
 			c, err := resp.Dial(target, opts)
 			if err != nil {
 				dialErrs[idx] = err
@@ -807,12 +783,19 @@ func runOneWindow(
 		}
 	}()
 
-	var opsBudget atomic.Int64
+	var winCtx context.Context
+	var cancel context.CancelFunc
 	if cfg.Requests > 0 {
-		opsBudget.Store(int64(cfg.Requests))
+		winCtx, cancel = context.WithCancel(ctx)
+	} else {
+		winCtx, cancel = context.WithTimeout(ctx, time.Duration(cfg.DurationSec*float64(time.Second)))
 	}
+	defer cancel()
 
 	startWall := time.Now()
+	if recordMetrics && cfg.OnWindowStart != nil {
+		cfg.OnWindowStart()
+	}
 	var wg sync.WaitGroup
 	for i := 0; i < totalConns; i++ {
 		wg.Add(1)
@@ -821,13 +804,28 @@ func runOneWindow(
 			out := &outs[idx]
 			out.errorTypes = map[string]uint64{}
 			out.hist = stats.NewHistogram()
+			recordServerError := func(err error) {
+				if code := resp.ServerClass(err); code != "" {
+					if out.serverErrors == nil {
+						out.serverErrors = map[string]uint64{}
+					}
+					out.serverErrors[code]++
+				}
+			}
 			if dialErrs[idx] != nil {
 				out.errors++
 				out.errorTypes[string(resp.KindOf(dialErrs[idx]))]++
+				recordServerError(dialErrs[idx])
 				return
 			}
 			cli := clients[idx]
-			sel, err := keyspace.NewSelector(cfg.Keyspace, cfg.KeyDist, cfg.ZipfS, baseSeed+int64(idx)*31+1)
+			plan := plans[idx]
+			remaining := plan.requests
+			size := cfg.Keyspace
+			if len(cfg.directKeys) > 0 {
+				size = uint64(len(cfg.directKeys[plan.target]))
+			}
+			sel, err := keyspace.NewSelector(size, cfg.KeyDist, cfg.ZipfS, baseSeed+int64(idx)*31+1)
 			if err != nil {
 				out.errors++
 				out.errorTypes["config"]++
@@ -838,10 +836,12 @@ func runOneWindow(
 			isMultikey := (cfg.Workload == WorkloadMGet || cfg.Workload == WorkloadMSet)
 			batchOps := make([]byte, pipe) // 0 = read, 1 = write
 			var keyBuf [64]byte
+			var lastSeen []uint64
 			var mkIDs []uint64
 			var mkKeys [][]byte
 			var mkKeyBufs [][]byte
 			if isMultikey {
+				lastSeen = make([]uint64, len(cfg.ShardMap.Shards))
 				mkIDs = make([]uint64, cfg.MultikeyBatch)
 				mkKeys = make([][]byte, cfg.MultikeyBatch)
 				mkKeyBufs = make([][]byte, cfg.MultikeyBatch)
@@ -864,44 +864,20 @@ func runOneWindow(
 				}
 				nThis := pipe
 				if cfg.Requests > 0 {
-					rem := opsBudget.Add(-int64(pipe))
-					if rem+int64(pipe) <= 0 {
+					if remaining == 0 {
 						return
 					}
-					if rem < 0 {
-						nThis = int(rem + int64(pipe))
-					}
+					nThis = int(min(uint64(pipe), remaining))
+					remaining -= uint64(nThis)
 				}
 
 				cli.ResetWriteBuf()
 				for p := 0; p < nThis; p++ {
 					switch cfg.Workload {
-					case WorkloadGet:
-						batchOps[p] = 0
-						id := sel.Next()
+					case WorkloadGet, WorkloadSet, WorkloadMixed:
+						id := cfg.keyID(plan.target, sel.Next())
 						k := keyspace.FormatKey(keyBuf[:0], cfg.KeyPrefix, id)
-						cli.AppendGet(k)
-						if recordMetrics {
-							out.slots[keyspace.Slot(k)]++
-							if len(out.keySample) < 4 {
-								out.keySample = append(out.keySample, string(k))
-							}
-						}
-					case WorkloadSet:
-						batchOps[p] = 1
-						id := sel.Next()
-						k := keyspace.FormatKey(keyBuf[:0], cfg.KeyPrefix, id)
-						cli.AppendSet(k, valPool.Get(id))
-						if recordMetrics {
-							out.slots[keyspace.Slot(k)]++
-							if len(out.keySample) < 4 {
-								out.keySample = append(out.keySample, string(k))
-							}
-						}
-					case WorkloadMixed:
-						id := sel.Next()
-						k := keyspace.FormatKey(keyBuf[:0], cfg.KeyPrefix, id)
-						if opRng.Intn(totalWeight) < cfg.ReadWeight {
+						if cfg.Workload == WorkloadGet || (cfg.Workload == WorkloadMixed && opRng.Intn(totalWeight) < cfg.ReadWeight) {
 							batchOps[p] = 0
 							cli.AppendGet(k)
 						} else {
@@ -916,12 +892,18 @@ func runOneWindow(
 						}
 					case WorkloadMGet, WorkloadMSet:
 						uniq := mkTable.FillBatch(mkIDs, slotCursor, batchNum+uint64(p))
-						slotCursor += 7
+						slotCursor++
 						for j, id := range mkIDs {
 							mkKeyBufs[j] = keyspace.FormatKey(mkKeyBufs[j][:0], cfg.KeyPrefix, id)
 							mkKeys[j] = mkKeyBufs[j]
 							if recordMetrics {
-								out.slots[keyspace.Slot(mkKeys[j])]++
+								slot := keyspace.Slot(mkKeys[j])
+								out.slots[slot]++
+								shard := cfg.ShardMap.SlotToShard[slot]
+								if lastSeen[shard] != out.batches+1 {
+									out.uniqueShardsSum++
+									lastSeen[shard] = out.batches + 1
+								}
 								if len(out.keySample) < 4 {
 									out.keySample = append(out.keySample, string(mkKeys[j]))
 								}
@@ -942,7 +924,7 @@ func runOneWindow(
 				}
 
 				batchNum++
-				measureLat := recordMetrics && (batchNum%sampleEvery == 0)
+				measureLat := recordMetrics && ((batchNum-1)%sampleEvery == 0)
 				var t0 time.Time
 				if measureLat {
 					t0 = time.Now()
@@ -955,26 +937,27 @@ func runOneWindow(
 				cli.SetReadDeadline()
 				for p := 0; p < nThis; p++ {
 					var rerr error
-					switch cfg.Workload {
-					case WorkloadGet:
-						_, rerr = cli.ReadExpectBulk(cfg.AllowNilGet)
-					case WorkloadSet:
+					switch {
+					case batchOps[p] == 1:
 						rerr = cli.ReadExpectOK()
-					case WorkloadMixed:
-						if batchOps[p] == 0 {
-							_, rerr = cli.ReadExpectBulk(cfg.AllowNilGet)
-						} else {
-							rerr = cli.ReadExpectOK()
+					case isMultikey:
+						var misses uint64
+						misses, rerr = cli.ReadArrayBulk(cfg.MultikeyBatch, cfg.AllowNilGet)
+						out.readMisses += misses
+					default:
+						var size int
+						size, rerr = cli.ReadExpectBulk(cfg.AllowNilGet)
+						if size == -1 {
+							out.readMisses++
 						}
-					case WorkloadMGet:
-						rerr = cli.ReadExpectArrayBulk(cfg.MultikeyBatch, cfg.AllowNilGet)
-					case WorkloadMSet:
-						rerr = cli.ReadExpectOK()
 					}
 					if rerr != nil {
 						out.errors++
 						kind := resp.KindOf(rerr)
 						out.errorTypes[string(kind)]++
+						if kind == resp.ErrKindServer {
+							recordServerError(rerr)
+						}
 						// Connection-level IO/timeout/protocol error: stream may be desynced; abort this conn.
 						if kind == resp.ErrKindIO || kind == resp.ErrKindTimeout || kind == resp.ErrKindProtocol {
 							return
@@ -1012,11 +995,24 @@ func runOneWindow(
 	mergedHist := stats.NewHistogram()
 	var mergedSlots [keyspace.MaxSlotNum]uint64
 	var keySample []string
-	var uniqSum, batchSum uint64
+	var uniqSum, groupSum, batchSum uint64
+	raw.targets = make([]TargetResult, len(cfg.Targets))
 	for i := range outs {
 		o := &outs[i]
+		t := &raw.targets[plans[i].target]
+		t.Addr = cfg.Targets[plans[i].target]
+		t.Connections++
+		t.TotalOps += o.totalOps
+		t.Errors += o.errors
 		raw.totalOps += o.totalOps
 		raw.readOps += o.readOps
+		raw.readMisses += o.readMisses
+		for code, count := range o.serverErrors {
+			if raw.serverErrors == nil {
+				raw.serverErrors = map[string]uint64{}
+			}
+			raw.serverErrors[code] += count
+		}
 		raw.writeOps += o.writeOps
 		raw.keysProcessed += o.keysProcessed
 		raw.errors += o.errors
@@ -1032,34 +1028,72 @@ func runOneWindow(
 				keySample = append(keySample, ks)
 			}
 		}
+		groupSum += o.uniqueShardsSum
 		uniqSum += o.uniqueSlotsSum
 		batchSum += o.batches
+	}
+	for i := range raw.targets {
+		raw.targets[i].RPS = round3(float64(raw.targets[i].TotalOps) / wallSec)
 	}
 	raw.rps = float64(raw.totalOps) / wallSec
 	raw.keysPerSec = float64(raw.keysProcessed) / wallSec
 	if batchSum > 0 {
+		raw.avgUniqueShards = float64(groupSum) / float64(batchSum)
 		raw.avgUniqueSlots = float64(uniqSum) / float64(batchSum)
 	}
 	return raw, mergedHist, mergedSlots, keySample
 }
 
+// SoakProxy 按入口保存管理端上报的资源数据。本机进程信息另列，避免混用远端 PID。
+type SoakProxy struct {
+	cluster.ProxyResources
+	PID     int                   `json:"pid"`
+	Process *sysinfo.ProcessStats `json:"process,omitempty"`
+}
+
 // SoakIntervalPoint captures one periodic snapshot during a soak run (§7).
 type SoakIntervalPoint struct {
-	Index           int                   `json:"index"`
-	Timestamp       string                `json:"timestamp"`
-	ElapsedSec      float64               `json:"elapsed_sec"`
-	RPS             float64               `json:"rps"`
-	Errors          uint64                `json:"errors"`
-	Latency         stats.LatencySummary  `json:"latency"`
-	GeneratorCPU    sysinfo.CPUUsage      `json:"generator_cpu"`
-	ProxyProc       *sysinfo.ProcessStats `json:"proxy_proc,omitempty"`
-	ProxyGoroutines int                   `json:"proxy_goroutines,omitempty"`
-	ProxySessions   int                   `json:"proxy_sessions,omitempty"`
-	MasterInfos     []MasterInfoSnapshot  `json:"master_infos,omitempty"`
+	Proxies         map[string]SoakProxy          `json:"proxies,omitempty"`
+	ReadMisses      uint64                        `json:"read_misses"`
+	ServerErrors    map[string]uint64             `json:"server_errors,omitempty"`
+	Targets         []TargetResult                `json:"per_target"`
+	Deltas          map[string]cluster.ProxyDelta `json:"proxy_deltas,omitempty"`
+	Index           int                           `json:"index"`
+	Timestamp       string                        `json:"timestamp"`
+	ElapsedSec      float64                       `json:"elapsed_sec"`
+	RPS             float64                       `json:"rps"`
+	Errors          uint64                        `json:"errors"`
+	Latency         stats.LatencySummary          `json:"latency"`
+	GeneratorCPU    sysinfo.CPUUsage              `json:"generator_cpu"`
+	ProxyProc       *sysinfo.ProcessStats         `json:"proxy_proc,omitempty"`
+	ProxyGoroutines int                           `json:"proxy_goroutines,omitempty"`
+	ProxySessions   int                           `json:"proxy_sessions,omitempty"`
+	MasterInfos     []MasterInfoSnapshot          `json:"master_infos,omitempty"`
+}
+
+func (pt *SoakIntervalPoint) recordProxies(s *cluster.Snapshot, first string) {
+	pt.Proxies = make(map[string]SoakProxy, len(s.Proxies))
+	for addr, view := range s.Proxies {
+		p := SoakProxy{PID: view.Model.PID, ProxyResources: view.Stats.ProxyResources}
+		if view.LocalProcess {
+			p.Process = sysinfo.ReadProcessStats(p.PID)
+		}
+		pt.Proxies[addr] = p
+		// 保留原有的第一个入口统计，不把多个进程的资源误加到一起。
+		if addr == first {
+			pt.ProxyProc = p.Process
+			pt.ProxySessions = int(p.Sessions.Alive)
+			if p.Runtime != nil {
+				pt.ProxyGoroutines = p.Runtime.Goroutines
+			}
+		}
+	}
 }
 
 // SoakResult summarizes a long-running soak test (§7).
 type SoakResult struct {
+	Config             Config               `json:"config"`
+	Aborted            string               `json:"aborted,omitempty"`
 	DurationSec        float64              `json:"duration_sec"`
 	IntervalSec        float64              `json:"interval_sec"`
 	TotalOps           uint64               `json:"total_ops"`
@@ -1083,10 +1117,13 @@ func RunSoak(
 	ctx context.Context,
 	cfg Config,
 	totalDur, interval time.Duration,
-	proxyPID int,
-	fetchProxyStats func() map[string]any,
 ) (*SoakResult, error) {
 	cfg = cfg.WithDefaults()
+	cfg.Requests, cfg.WarmupSec = 0, 0
+	plans, err := cfg.planConnections()
+	if err != nil {
+		return nil, err
+	}
 	if totalDur <= 0 {
 		totalDur = 30 * time.Minute
 	}
@@ -1100,9 +1137,14 @@ func RunSoak(
 	var mkTable *keyspace.CrossSlotTable
 	if cfg.Workload == WorkloadMGet || cfg.Workload == WorkloadMSet {
 		mkTable = keyspace.BuildCrossSlotTable(cfg.KeyPrefix, cfg.Keyspace)
+		if err := mkTable.Arrange(cfg.ShardMap, cfg.MultikeyBatch); err != nil {
+			return nil, err
+		}
 	}
 
+	cfg.DurationSec = totalDur.Seconds()
 	res := &SoakResult{
+		Config:      cfg,
 		IntervalSec: interval.Seconds(),
 		Intervals:   []SoakIntervalPoint{},
 	}
@@ -1111,6 +1153,8 @@ func RunSoak(
 	started := time.Now()
 	deadline := started.Add(totalDur)
 	idx := 0
+	var previous *cluster.Snapshot
+	var previousMasters []MasterInfoSnapshot
 
 	for time.Now().Before(deadline) && ctx.Err() == nil {
 		idx++
@@ -1124,10 +1168,20 @@ func RunSoak(
 		}
 		stepCfg := cfg
 		stepCfg.DurationSec = stepDur.Seconds()
-		stepCfg.Requests = 0
 
+		var before *cluster.Snapshot
+		if cfg.Observe != nil {
+			before, err = cfg.Observe(cfg.Targets)
+			if err == nil && previous != nil {
+				_, err = before.Delta(previous)
+			}
+			if err != nil {
+				res.Aborted = err.Error()
+				break
+			}
+		}
 		cpuBefore := sysinfo.TakeCPUSnapshot()
-		raw, hist, _, _ := runOneWindow(ctx, stepCfg, valPool, mkTable, int64(idx)*7919, true)
+		raw, hist, _, _ := runOneWindow(ctx, stepCfg, plans, valPool, mkTable, int64(idx)*7919, true)
 		cpuAfter := sysinfo.TakeCPUSnapshot()
 		cpuUsage := sysinfo.ComputeCPUUsage(cpuBefore, cpuAfter, cfg.EffectiveCores)
 
@@ -1137,6 +1191,9 @@ func RunSoak(
 		rpsSeries = append(rpsSeries, round3(raw.rps))
 
 		pt := SoakIntervalPoint{
+			ReadMisses:   raw.readMisses,
+			ServerErrors: raw.serverErrors,
+			Targets:      raw.targets,
 			Index:        idx,
 			Timestamp:    time.Now().UTC().Truncate(time.Second).Format(time.RFC3339),
 			ElapsedSec:   round3(time.Since(started).Seconds()),
@@ -1145,29 +1202,36 @@ func RunSoak(
 			Latency:      hist.Summary(),
 			GeneratorCPU: cpuUsage,
 		}
-		if proxyPID > 0 {
-			pt.ProxyProc = sysinfo.ReadProcessStats(proxyPID)
-		}
-		if fetchProxyStats != nil {
-			if st := fetchProxyStats(); st != nil {
-				if rt, ok := st["runtime"].(map[string]any); ok {
-					if g, ok := rt["num_goroutines"].(float64); ok {
-						pt.ProxyGoroutines = int(g)
-					}
-				}
-				if sess, ok := st["sessions"].(map[string]any); ok {
-					if a, ok := sess["alive"].(float64); ok {
-						pt.ProxySessions = int(a)
-					}
+		for i, m := range cfg.Masters {
+			info := ProbeMasterInfo(m, cfg.BackendOptions())
+			pt.MasterInfos = append(pt.MasterInfos, info)
+			if cfg.Observe != nil {
+				if err := checkMasterIdentity(info, previousMasters, i); err != nil {
+					res.Aborted = err.Error()
 				}
 			}
 		}
-		for _, m := range cfg.Masters {
-			pt.MasterInfos = append(pt.MasterInfos, ProbeMasterInfo(m, cfg.respOptions()))
+		previousMasters = pt.MasterInfos
+		if cfg.Observe != nil {
+			after, err := cfg.Observe(cfg.Targets)
+			if err == nil {
+				pt.Deltas, err = after.Delta(before)
+				pt.recordProxies(after, cfg.Targets[0])
+				previous = after
+			}
+			if err != nil {
+				res.Aborted = err.Error()
+			}
 		}
 		res.Intervals = append(res.Intervals, pt)
+		if res.Aborted != "" {
+			break
+		}
 	}
 
+	if ctx.Err() != nil {
+		res.Aborted = ctx.Err().Error()
+	}
 	res.DurationSec = round3(time.Since(started).Seconds())
 	if res.TotalOps+res.TotalErrors > 0 {
 		res.ErrorRate = math.Round(float64(res.TotalErrors)/float64(res.TotalOps+res.TotalErrors)*1e6) / 1e6

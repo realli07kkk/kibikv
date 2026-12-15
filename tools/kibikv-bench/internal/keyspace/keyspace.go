@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"math/rand"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -202,6 +203,9 @@ type CrossSlotTable struct {
 	Keyspace uint64
 	slots    [MaxSlotNum][]uint64
 	nonEmpty []int
+	owner    [MaxSlotNum]int
+	// 每个参与分片在 nonEmpty 中占一个连续区间。
+	ranges map[int][2]int
 }
 
 // BuildCrossSlotTable indexes up to maxIndexed keys (or all of keyspace if
@@ -231,35 +235,50 @@ func BuildCrossSlotTable(prefix string, keyspace uint64) *CrossSlotTable {
 	return t
 }
 
-// FillBatch populates dst (len == batchSize) with distinct key IDs spanning
-// across KibiKV slots, starting at slotOffset. Returns the number of distinct
-// slots touched by this batch.
+// Arrange 将交错、迁移后不连续的槽按当前归属排列。按槽号固定步长会使
+// 奇偶交错的两个组退化为单组请求，即使一次请求覆盖上百个不同的槽。
+func (t *CrossSlotTable) Arrange(sm ShardMap, batch int) error {
+	if batch < 2 || len(t.nonEmpty) < 2 {
+		return fmt.Errorf("multikey requires at least two keys and two distinct slots")
+	}
+	t.owner = sm.SlotToShard
+	slices.SortStableFunc(t.nonEmpty, func(a, b int) int { return t.owner[a] - t.owner[b] })
+	t.ranges = make(map[int][2]int)
+	for i, slot := range t.nonEmpty {
+		g := t.owner[slot]
+		r, ok := t.ranges[g]
+		if !ok {
+			r[0] = i
+		}
+		r[1] = i + 1
+		t.ranges[g] = r
+	}
+	if len(t.ranges) != len(sm.Shards) {
+		return fmt.Errorf("multikey covers %d of %d groups, increase --keyspace", len(t.ranges), len(sm.Shards))
+	}
+	return nil
+}
+
+// FillBatch 从环上等距取槽。极不均衡时若全批仍在同组，从组外补最后一个键。
 func (t *CrossSlotTable) FillBatch(dst []uint64, slotOffset int, pick uint64) int {
-	nSlots := len(t.nonEmpty)
-	if nSlots == 0 {
+	n := len(t.nonEmpty)
+	distinct := min(len(dst), n)
+	if distinct == 0 {
 		return 0
 	}
-	// Stride across slots by a coprime step so every batch spreads across all shards.
-	stride := 1
-	if nSlots >= len(dst) && len(dst) > 0 {
-		stride = nSlots / len(dst)
-		if stride < 1 {
-			stride = 1
-		}
-	}
-	usedSlots := 0
-	var seen [MaxSlotNum]bool
+	first := t.owner[t.nonEmpty[slotOffset%n]]
+	same := true
 	for i := range dst {
-		sl := t.nonEmpty[(slotOffset+i*stride)%nSlots]
-		bucket := t.slots[sl]
-		id := bucket[(pick+uint64(i))%uint64(len(bucket))]
-		dst[i] = id
-		if !seen[sl] {
-			seen[sl] = true
-			usedSlots++
+		slot := t.nonEmpty[(slotOffset+i*n/distinct)%n]
+		same = same && t.owner[slot] == first
+		if same && i == len(dst)-1 && len(t.ranges) > 1 && i > 0 {
+			r := t.ranges[first]
+			slot = t.nonEmpty[(r[1]+slotOffset%(n-(r[1]-r[0])))%n]
 		}
+		bucket := t.slots[slot]
+		dst[i] = bucket[(pick+uint64(i))%uint64(len(bucket))]
 	}
-	return usedSlots
+	return distinct
 }
 
 // ShardInfo describes one shard's ownership of KibiKV slots.
@@ -292,8 +311,8 @@ func EqualShardMap(shards []ShardInfo) ShardMap {
 	slot := 0
 	for i := 0; i < n; i++ {
 		cnt := base
-		if i < rem {
-			cnt++
+		if i == n-1 {
+			cnt += rem
 		}
 		for j := 0; j < cnt; j++ {
 			m.SlotToShard[slot] = i
@@ -382,11 +401,15 @@ func AnalyzeSlotCoverage(slotCounts [MaxSlotNum]uint64, sm ShardMap) SlotCoverag
 		}
 	}
 
+	var totalSlots int
+	for _, count := range sm.SlotsPer {
+		totalSlots += count
+	}
 	report := SlotCoverageReport{
 		TotalCount:    total,
 		CoveredSlots:  covered,
-		TotalSlots:    MaxSlotNum,
-		CoverageRatio: float64(covered) / float64(MaxSlotNum),
+		TotalSlots:    totalSlots,
+		CoverageRatio: float64(covered) / float64(totalSlots),
 		ShardCount:    nShards,
 		PerShard:      make([]ShardCoverage, nShards),
 		Balanced:      total > 0,
@@ -397,7 +420,7 @@ func AnalyzeSlotCoverage(slotCounts [MaxSlotNum]uint64, sm ShardMap) SlotCoverag
 
 	var reasons []string
 	for i, s := range sm.Shards {
-		expected := float64(sm.SlotsPer[i]) / float64(MaxSlotNum)
+		expected := float64(sm.SlotsPer[i]) / float64(totalSlots)
 		minAllowed := expected * 0.5
 		var share float64
 		if total > 0 {
