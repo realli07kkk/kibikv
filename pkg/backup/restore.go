@@ -129,6 +129,7 @@ func (m *Manager) StartRestore(action, id, topology, confirm string) (RestoreJob
 		return RestoreJob{}, fmt.Errorf("unable to allocate restore ID")
 	}
 	j.ID = u.String()
+	m.interruptPruneLocked()
 	if !m.publishRestore(j) {
 		return RestoreJob{}, fmt.Errorf("restore record unavailable")
 	}

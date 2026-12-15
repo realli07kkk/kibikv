@@ -2,6 +2,7 @@ package backup
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -213,6 +214,68 @@ func (m *Manager) save(s *Set) error {
 	return m.saveFile(s.ID+".json", data)
 }
 
+// 清理依据必须来自仍能在重启后读取的清单。按加载时的方式重新计算汇总，
+// 再对比结构化内容，避免历史版本字段省略或缩进差异影响判断。
+func (m *Manager) matchingCatalog(s *Set) os.FileInfo {
+	f, size, err := regular(m.root, s.ID+".json")
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	if size <= 0 || size > maxMetadata {
+		return nil
+	}
+	st, err := f.Stat()
+	if err != nil {
+		return nil
+	}
+	data, err := io.ReadAll(io.LimitReader(f, size+1))
+	var disk Set
+	if err != nil || int64(len(data)) != size || json.Unmarshal(data, &disk) != nil {
+		return nil
+	}
+	disk.recalc()
+	want, err := json.Marshal(s)
+	if err != nil {
+		return nil
+	}
+	got, err := json.Marshal(&disk)
+	if err != nil || !bytes.Equal(want, got) {
+		return nil
+	}
+	return st
+}
+
+type replacementCheck struct {
+	catalog os.FileInfo
+	files   []os.FileInfo
+}
+
+func (m *Manager) checkReplacement(ctx context.Context, s *Set) replacementCheck {
+	checked := replacementCheck{catalog: m.matchingCatalog(s)}
+	if checked.catalog == nil {
+		return checked
+	}
+	for _, file := range s.Files {
+		st, err := m.root.Lstat(dataFile(s.ID, file.Group))
+		if err != nil || !st.Mode().IsRegular() {
+			break
+		}
+		f, err := m.verified(ctx, s.ID, file)
+		if err != nil {
+			break
+		}
+		f.Close()
+		checked.files = append(checked.files, st)
+	}
+	return checked
+}
+
+func (m *Manager) unchanged(name string, before os.FileInfo) bool {
+	now, err := m.root.Lstat(name)
+	return err == nil && os.SameFile(before, now) && before.Size() == now.Size() && before.ModTime().Equal(now.ModTime())
+}
+
 func (m *Manager) saveFile(name string, data []byte) error {
 	tmp := name + ".part"
 	f, e := m.root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -287,6 +350,9 @@ func (m *Manager) load() error {
 			key := dataFile(id, file.Group)
 			_ = m.root.Remove(key + ".part")
 			st, e := m.root.Lstat(key)
+			if e != nil && !os.IsNotExist(e) {
+				return e
+			}
 			if file.SHA256 == "" && e == nil && st.Mode().IsRegular() && s.State == "review" {
 				// 数据文件已原子落盘，但更新清单前退出。仅在核验成功时重新登记，仍需人工复核。
 				f, n, e := regular(m.root, key)

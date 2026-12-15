@@ -26,6 +26,7 @@ type Manager struct {
 	sets            map[string]*Set
 	active          string
 	cancel          context.CancelFunc
+	cancelPrune     context.CancelFunc
 	stopped, broken bool
 	wg              sync.WaitGroup
 	lastCleanup     int64
@@ -58,6 +59,7 @@ func (m *Manager) Close() {
 	if m.cancel != nil {
 		m.cancel()
 	}
+	m.interruptPruneLocked()
 	m.mu.Unlock()
 	m.wg.Wait()
 	m.root.Close()
@@ -184,6 +186,7 @@ func (m *Manager) progress(s *Set) bool {
 	return m.publishLocked(s)
 }
 func (m *Manager) launchLocked(s *Set) (Summary, error) {
+	m.interruptPruneLocked()
 	s.State = "running"
 	s.Error = ""
 	if !m.publishLocked(s) {
@@ -304,7 +307,7 @@ func (m *Manager) Run(op, id string, revision int64) (Summary, error) {
 
 func (m *Manager) Tick(now int64) {
 	m.mu.Lock()
-	if m.readyLocked() != nil {
+	if m.readyLocked() != nil || m.cancelPrune != nil {
 		m.mu.Unlock()
 		return
 	}
@@ -331,6 +334,11 @@ func (m *Manager) checkFilesLocked() {
 				continue
 			}
 			st, e := m.root.Lstat(dataFile(s.ID, f.Group))
+			if e != nil && !os.IsNotExist(e) {
+				// 目录访问失败时无法判断文件状态，不能据此淘汰所有副本。
+				m.broken = true
+				return
+			}
 			if e == nil && st.Mode().IsRegular() && st.Size() == f.Size {
 				continue
 			}
@@ -357,21 +365,105 @@ func (s *Set) pendingUpload() bool {
 	})
 }
 
-// 仅删除本产品目录内有清单的过期副本。保留最近的成功备份以及未成功送达 S3 的文件。
-func (m *Manager) pruneLocked(now int64) {
-	keep := ""
-	for id, s := range m.sets {
-		// State 是最近一次操作的结果。取消复核不撤销此前成功的完整归档。
-		complete := s.State == "done" || s.State == "canceled" && s.Verified > 0 && s.Collected == s.Groups && (!s.S3 || s.Manifest)
-		if complete && s.OnlyGroup == 0 && id > keep {
-			keep = id
+func (m *Manager) interruptPruneLocked() {
+	if m.cancelPrune != nil {
+		m.cancelPrune()
+	}
+}
+
+func (s *Set) completeArchive() bool {
+	// State 是最近一次操作的结果。取消复核不撤销此前成功的完整归档。
+	return s.OnlyGroup == 0 && s.Groups > 0 && s.Collected == s.Groups && (!s.S3 || s.Manifest) &&
+		(s.State == "done" || s.State == "canceled" && s.Verified > 0)
+}
+
+// 仅用归档自身的证据排除已知无法隔离恢复的备份集，不依赖当前线上拓扑。
+// 通过此检查不替代实际恢复前对源文件、环境和目标的预检。
+func (s *Set) restoreCandidate() bool {
+	if s.State != "done" || s.Changed || s.Skew == nil || !assigned(s.Topology) {
+		return false
+	}
+	if (s.Coordinated || s.SnapshotWindow != nil || s.Operation == "coordinated") && !s.validCoordination() {
+		return false
+	}
+	for _, f := range s.Files {
+		if f.OffSlot != 0 || f.Format != "VALKEY081" || !f.CRC || len(f.SHA256) != 64 || f.Size < 18 || f.Keys < 0 {
+			return false
 		}
 	}
+	return true
+}
+
+// 进入与返回时持有 m.mu。大文件在锁外读，前台任务和关停均可取消清理。
+func (m *Manager) verifyReplacementLocked(s *Set) bool {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.cancelPrune = cancel
+	m.wg.Add(1)
+	defer m.wg.Done()
+	m.mu.Unlock()
+	checked := m.checkReplacement(ctx, s)
+	m.mu.Lock()
+	m.cancelPrune = nil
+	return m.acceptReplacementLocked(ctx, s, checked)
+}
+
+func (m *Manager) acceptReplacementLocked(ctx context.Context, s *Set, checked replacementCheck) bool {
+	if ctx.Err() != nil || m.stopped || m.broken || m.active != "" || m.sets[s.ID] != s {
+		return false
+	}
+	if checked.catalog == nil || !m.unchanged(s.ID+".json", checked.catalog) {
+		// 清单已经与内存不符，停止派发，不能用内存旧值覆盖磁盘现场。
+		m.broken = true
+		m.publishLocked(s.clone())
+		return false
+	}
+	if bad := len(checked.files); bad < len(s.Files) {
+		next := s.clone()
+		next.Files[bad].Error = "corrupt"
+		next.State, next.Error = "failed", "corrupt"
+		m.publishLocked(next)
+		return false
+	}
+	// 后一组可能耗时很长。返回后重新核对已读文件仍然对应相同的目录项。
+	for i, before := range checked.files {
+		if !m.unchanged(dataFile(s.ID, s.Files[i].Group), before) {
+			return false
+		}
+	}
+	return true
+}
+
+// 保留最近的完整集以及最近通过恢复基本检查的完整集。只有本轮确实
+// 要删除旧完整集时才重读替代集，避免每次巡检都对全量归档计算哈希。
+func (m *Manager) pruneLocked(now int64) {
+	var keep, candidate string
+	for id, s := range m.sets {
+		if s.completeArchive() {
+			keep = max(keep, id)
+			if id > candidate && s.restoreCandidate() {
+				candidate = id
+			}
+		}
+	}
+	if candidate == "" {
+		candidate = keep
+	}
+	var expired []string
+	var verify bool
 	cutoff := now - int64(m.cfg.BackupRetentionDays)*86400
 	for id, s := range m.sets {
-		if id == keep || s.Created >= cutoff || s.State == "review" || s.pendingUpload() {
+		if id == keep || id == candidate || s.Created >= cutoff || s.State == "review" || s.pendingUpload() {
 			continue
 		}
+		expired = append(expired, id)
+		verify = verify || s.completeArchive()
+	}
+	if verify && !m.verifyReplacementLocked(m.sets[candidate]) {
+		return
+	}
+	for _, id := range expired {
+		s := m.sets[id]
 		for _, f := range s.Files {
 			if e := m.root.Remove(dataFile(id, f.Group)); e != nil && !os.IsNotExist(e) {
 				m.broken = true
