@@ -114,6 +114,7 @@ func newClientWithContext(parent context.Context, addr string, auth RedisAuthIde
 
 func (c *Client) Close() error {
 	c.broken = true
+	c.resetPipeline()
 	var err error
 	if c.conn != nil {
 		err = c.conn.Close()
@@ -171,6 +172,9 @@ func (c *Client) handleCommandError(err error) error {
 }
 
 func (c *Client) Do(cmd string, args ...any) (any, error) {
+	if c.conn == nil {
+		return nil, net.ErrClosed
+	}
 	if c.pipe != nil {
 		if c.flushed && c.pipeRecv != len(c.pipeCmds) {
 			return nil, errors.Errorf("redis pipeline has pending replies")
@@ -208,6 +212,9 @@ func (c *Client) Do(cmd string, args ...any) (any, error) {
 }
 
 func (c *Client) Send(cmd string, args ...any) error {
+	if c.conn == nil {
+		return net.ErrClosed
+	}
 	if c.pipe != nil && c.flushed && c.pipeRecv != len(c.pipeCmds) {
 		return errors.Errorf("redis pipeline has pending replies")
 	}
@@ -225,6 +232,9 @@ func (c *Client) Send(cmd string, args ...any) error {
 }
 
 func (c *Client) Flush() error {
+	if c.conn == nil {
+		return net.ErrClosed
+	}
 	if c.pipe == nil || c.flushed {
 		return nil
 	}
@@ -238,6 +248,9 @@ func (c *Client) Flush() error {
 }
 
 func (c *Client) Receive() (any, error) {
+	if c.conn == nil {
+		return nil, net.ErrClosed
+	}
 	if c.pipe == nil || c.pipeRecv == len(c.pipeCmds) {
 		return nil, errors.New("redis pipeline has no pending replies")
 	}
@@ -277,6 +290,9 @@ func (c *Client) resetPipeline() {
 }
 
 func (c *Client) Select(database int) error {
+	if c.conn == nil {
+		return net.ErrClosed
+	}
 	if c.Database == database {
 		return nil
 	}
@@ -424,51 +440,94 @@ func (c *Client) InfoFull() (map[string]string, error) {
 	return info, nil
 }
 
-func (c *Client) SetMaster(master string) error {
+func (c *Client) SetMaster(master string) (err error) {
 	host, port, err := net.SplitHostPort(master)
 	if err != nil {
 		return errors.Trace(err)
 	}
-	hasMasterUser := c.AuthIdentity.Username != ""
-	if !hasMasterUser {
-		if err := c.clearMasterUserIfSupported(); err != nil {
-			return err
+	if !strings.EqualFold(master, "NO:ONE") {
+		if p, e := strconv.ParseUint(port, 10, 16); host == "" || e != nil || p == 0 {
+			return errors.New("invalid replication upstream")
 		}
 	}
-	c.Send("MULTI")
-	if hasMasterUser {
-		c.Send("CONFIG", "SET", "masteruser", c.AuthIdentity.Username)
+	if c.pipe != nil {
+		return errors.New("replication change requires an idle connection")
 	}
-	c.Send("CONFIG", "SET", "masterauth", c.AuthIdentity.Password)
-	c.Send("SLAVEOF", host, port)
-	c.Send("CONFIG", "REWRITE")
-	c.Send("CLIENT", "KILL", "TYPE", "normal")
+	// MULTI 被拒时，同一管线里后续命令会在事务外执行。先确认事务，
+	// 再批量入队，确认每条 QUEUED 后才发 EXEC。异常连接一律丢弃。
+	defer func() {
+		if err != nil {
+			c.Close()
+		}
+	}()
+	status, err := replyString(c.Do("MULTI"))
+	if err != nil {
+		return errors.Trace(err)
+	}
+	if status != "OK" {
+		return errors.New("MULTI did not confirm replication transaction")
+	}
+	commands := [...]struct {
+		name string
+		args []any
+	}{
+		{"CONFIG", []any{"SET", "masteruser", c.AuthIdentity.Username}},
+		{"CONFIG", []any{"SET", "masterauth", c.AuthIdentity.Password}},
+		{"SLAVEOF", []any{host, port}},
+		{"CONFIG", []any{"REWRITE"}},
+		{"CLIENT", []any{"KILL", "TYPE", "normal"}},
+	}
+	for _, cmd := range commands {
+		if err := c.Send(cmd.name, cmd.args...); err != nil {
+			return errors.Trace(err)
+		}
+	}
+	for _, cmd := range commands {
+		status, err := replyString(c.Receive())
+		if err != nil {
+			return errors.Trace(err)
+		}
+		if status != "QUEUED" {
+			return errors.Errorf("%s was not queued in replication transaction", cmd.name)
+		}
+	}
 	values, err := replyValues(c.Do("EXEC"))
 	if err != nil {
 		return errors.Trace(err)
 	}
-	for _, r := range values {
+	if len(values) != len(commands) {
+		return errors.Errorf("replication EXEC returned %d replies, expected %d", len(values), len(commands))
+	}
+	for i, r := range values {
 		if err := replyError(r); err != nil {
+			// 旧后端在执行 CONFIG SET 时才检查参数名。仅兼容清空不存在的 masteruser。
+			if i == 0 && c.AuthIdentity.Username == "" && isUnsupportedMasterUserConfigError(err.Error()) {
+				continue
+			}
 			return errors.Trace(err)
 		}
-	}
-	return nil
-}
-
-func (c *Client) clearMasterUserIfSupported() error {
-	_, err := c.Do("CONFIG", "SET", "masteruser", "")
-	if err != nil {
-		if isUnsupportedMasterUserConfigError(err.Error()) {
-			return nil
+		switch commands[i].name {
+		case "CLIENT":
+			if killed, ok := r.(int64); !ok || killed < 0 {
+				return errors.New("invalid CLIENT KILL reply in replication EXEC")
+			}
+		case "SLAVEOF":
+			if r != "OK" && r != "OK Already connected to specified master" {
+				return errors.New("SLAVEOF unconfirmed in replication EXEC")
+			}
+		default:
+			if r != "OK" {
+				return errors.New("CONFIG unconfirmed in replication EXEC")
+			}
 		}
-		return errors.Trace(err)
 	}
 	return nil
 }
 
 func isUnsupportedMasterUserConfigError(msg string) bool {
 	msg = strings.ToLower(msg)
-	return strings.Contains(msg, "unsupported") || strings.Contains(msg, "unknown")
+	return strings.Contains(msg, "masteruser") &&
+		(strings.Contains(msg, "unsupported config") || strings.Contains(msg, "unknown config"))
 }
 
 func (c *Client) MigrateSlot(slot int, target string) (int, error) {

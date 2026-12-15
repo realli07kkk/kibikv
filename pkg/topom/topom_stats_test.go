@@ -240,7 +240,12 @@ func (s *fakeServer) defaultResponse(r *redis.Resp, multi *int) (*redis.Resp, bo
 		assert.Must(s.t, *multi != 0)
 		resp := redis.NewArray([]*redis.Resp{})
 		for i := 1; i < *multi; i++ {
-			resp.Array = append(resp.Array, redis.NewBulkBytes([]byte("OK")))
+			if i == *multi-1 {
+				// SetMaster 的最后一条 CLIENT KILL TYPE normal 返回断开的连接数。
+				resp.Array = append(resp.Array, redis.NewInt([]byte("0")))
+			} else {
+				resp.Array = append(resp.Array, redis.NewString([]byte("OK")))
+			}
 		}
 		*multi = 0
 		return resp, true

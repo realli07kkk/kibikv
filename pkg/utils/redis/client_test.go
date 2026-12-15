@@ -89,7 +89,7 @@ func TestClientSetMasterUsesSlaveof(t *testing.T) {
 		case "CONFIG", "SLAVEOF", "CLIENT":
 			return redistest.String("QUEUED")
 		case "EXEC":
-			return redistest.Array(redistest.OK(), redistest.OK(), redistest.OK(), redistest.OK())
+			return redistest.Array(redistest.OK(), redistest.OK(), redistest.OK(), redistest.OK(), redistest.Int("0"))
 		}
 		t.Fatalf("unexpected command: %v", args)
 		return nil
@@ -143,7 +143,7 @@ func TestClientSetMasterWritesMasterUserForNamedAuth(t *testing.T) {
 		case "CONFIG", "SLAVEOF", "CLIENT":
 			return redistest.String("QUEUED")
 		case "EXEC":
-			return redistest.Array(redistest.OK(), redistest.OK(), redistest.OK(), redistest.OK(), redistest.OK())
+			return redistest.Array(redistest.OK(), redistest.OK(), redistest.OK(), redistest.OK(), redistest.Int("1"))
 		}
 		t.Fatalf("unexpected command: %v", args)
 		return nil
@@ -169,17 +169,13 @@ func TestClientSetMasterWritesMasterUserForNamedAuth(t *testing.T) {
 func TestClientSetMasterIgnoresUnsupportedMasterUserClear(t *testing.T) {
 	s := newRedisClientTestServer(t, func(args []string) *redistest.Resp {
 		switch strings.ToUpper(args[0]) {
-		case "CONFIG":
-			if len(args) == 4 && strings.ToUpper(args[1]) == "SET" && args[2] == "masteruser" {
-				return redistest.Error("ERR Unsupported CONFIG parameter: masteruser")
-			}
-			return redistest.String("QUEUED")
 		case "MULTI":
 			return redistest.OK()
-		case "SLAVEOF", "CLIENT":
+		case "CONFIG", "SLAVEOF", "CLIENT":
 			return redistest.String("QUEUED")
 		case "EXEC":
-			return redistest.Array(redistest.OK(), redistest.OK(), redistest.OK(), redistest.OK())
+			return redistest.Array(redistest.Error("ERR Unsupported CONFIG parameter: masteruser"),
+				redistest.OK(), redistest.OK(), redistest.OK(), redistest.Int("0"))
 		}
 		t.Fatalf("unexpected command: %v", args)
 		return nil
@@ -193,6 +189,9 @@ func TestClientSetMasterIgnoresUnsupportedMasterUserClear(t *testing.T) {
 
 	if err := c.SetMaster("127.0.0.1:6380"); err != nil {
 		t.Fatal(err)
+	}
+	if !redisCommandExists(s.Commands(), []string{"CONFIG", "SET", "masteruser", ""}) {
+		t.Fatal("未尝试清空 masteruser")
 	}
 }
 

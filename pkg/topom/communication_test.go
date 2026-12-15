@@ -361,6 +361,26 @@ func reviewDo(t *testing.T, c *rdb.Client, cmd string, args ...any) any {
 	return rep
 }
 
+func TestCommunicationSetMasterAndPromote(t *testing.T) {
+	primary, replica := reviewServer(t), reviewServer(t)
+	for _, target := range []string{primary.Addr, primary.Addr, "NO:ONE"} {
+		if err := replica.SetMaster(target); err != nil {
+			t.Fatalf("复制配置 %s 失败 %v", target, err)
+		}
+		info, err := replica.InfoOnly()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if target == "NO:ONE" {
+			if info["role"] != "master" {
+				t.Fatalf("升主后角色为 %q", info["role"])
+			}
+		} else if info["role"] != "slave" || net.JoinHostPort(info["master_host"], info["master_port"]) != target {
+			t.Fatalf("复制关系不符 role=%q host=%q port=%q", info["role"], info["master_host"], info["master_port"])
+		}
+	}
+}
+
 func TestCommunicationLateReparent(t *testing.T) {
 	a := reviewServer(t)
 	b := reviewServer(t)
