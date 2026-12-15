@@ -257,8 +257,9 @@ func (s *Topom) SlotActionPrepareFilter(accept, update func(m *models.SlotMappin
 		return 0, false, nil
 	}
 	if err := ctx.checkMigrationEndpoints(m); err != nil {
+		failure := &slotAdmissionError{m.Id, m.GroupId, m.Action.TargetId, err}
 		s.mu.Unlock()
-		return 0, false, err
+		return 0, false, failure
 	}
 
 	if update != nil && !update(m) {
@@ -271,6 +272,7 @@ func (s *Topom) SlotActionPrepareFilter(accept, update func(m *models.SlotMappin
 	var (
 		sid    = m.Id
 		state  = m.Action.State
+		source = m.GroupId
 		target = m.Action.TargetId
 		from   = ctx.getGroupMaster(m.GroupId)
 		dest   = ctx.getGroupMaster(target)
@@ -285,7 +287,7 @@ func (s *Topom) SlotActionPrepareFilter(accept, update func(m *models.SlotMappin
 	switch state {
 	case models.ActionPending, models.ActionPreparing, models.ActionPrepared:
 		if err := s.checkSlotActionServers(sid, from, dest, true); err != nil {
-			return 0, false, err
+			return 0, false, &slotAdmissionError{sid, source, target, err}
 		}
 	}
 

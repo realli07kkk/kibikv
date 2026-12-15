@@ -4,78 +4,99 @@
 package topom
 
 import (
+	stderrors "errors"
 	"fmt"
-	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 	"github.com/realli07kkk/kibikv/pkg/utils/log"
 	"github.com/realli07kkk/kibikv/pkg/utils/redis"
-	"github.com/realli07kkk/kibikv/pkg/utils/sync2"
 )
+
+// 仅主库缺失和节点准入失败可以隔离到本轮的源组与目标组。
+// 协调存储、路由下发等错误仍然中止整轮准备。
+type slotAdmissionError struct {
+	sid, from, target int
+	error
+}
+
+func (e *slotAdmissionError) Unwrap() error { return e.error }
 
 func (s *Topom) ProcessSlotAction() error {
 	for s.IsOnline() {
-		var (
-			marks = make(map[int]bool)
-			plans = make(map[int]bool)
-		)
-		var accept = func(m *models.SlotMapping) bool {
-			if marks[m.GroupId] || marks[m.Action.TargetId] {
-				return false
+		marks := make(map[int]bool)
+		seen := make(map[int]bool)
+		accept := func(m *models.SlotMapping) bool {
+			return !seen[m.Id] && !marks[m.GroupId] && !marks[m.Action.TargetId]
+		}
+		reserve := func(sid, from, target int) {
+			seen[sid] = true
+			if from != 0 {
+				marks[from] = true
 			}
-			if plans[m.Id] {
-				return false
+			if target != 0 {
+				marks[target] = true
 			}
+		}
+		update := func(m *models.SlotMapping) bool {
+			reserve(m.Id, m.GroupId, m.Action.TargetId)
 			return true
 		}
-		reserved := -1
-		var update = func(m *models.SlotMapping) bool {
-			reserved = m.Id
-			if m.GroupId != 0 {
-				marks[m.GroupId] = true
+		var plans []int
+		var failures []error
+		firstFailed := -1
+		recordFailure := func(sid int, err error) {
+			if firstFailed == -1 {
+				firstFailed = sid
 			}
-			marks[m.Action.TargetId] = true
-			plans[m.Id] = true
-			return true
+			failures = append(failures, err)
 		}
 		_, parallel, _, _ := s.paceDecision(s.pace.Load(), time.Now())
-		for parallel > len(plans) {
-			reserved = -1
-			_, ok, err := s.SlotActionPrepareFilter(accept, update)
+		for range parallel {
+			sid, ok, err := s.SlotActionPrepareFilter(accept, update)
 			if err != nil {
+				if failure, local := err.(*slotAdmissionError); local {
+					// 失败也占用本轮名额，避免异常时无界探测其他节点。
+					reserve(failure.sid, failure.from, failure.target)
+					recordFailure(failure.sid, failure)
+					continue
+				}
 				return err
-			} else if !ok {
-				delete(plans, reserved)
+			}
+			if !ok {
 				break
 			}
+			plans = append(plans, sid)
+		}
+		var wg sync.WaitGroup
+		results := make([]error, len(plans))
+		for i, sid := range plans {
+			wg.Go(func() {
+				log.Warnf("slot-[%d] process action", sid)
+				results[i] = s.processSlotAction(sid)
+			})
+		}
+		wg.Wait()
+		// 等所有执行器退出后再汇总，避免最后结束的成功任务抹掉同批错误。
+		for i, err := range results {
+			if err != nil {
+				recordFailure(plans[i], err)
+			}
+		}
+		if len(failures) != 0 {
+			s.action.progress.status.Store(fmt.Sprintf("[ERROR] Slot[%04d]: %s", firstFailed, failures[0]))
+			return stderrors.Join(failures...)
 		}
 		if len(plans) == 0 {
 			return nil
 		}
-		var fut sync2.Future
-		for sid, _ := range plans {
-			fut.Add()
-			go func(sid int) {
-				log.Warnf("slot-[%d] process action", sid)
-				var err = s.processSlotAction(sid)
-				if err != nil {
-					status := fmt.Sprintf("[ERROR] Slot[%04d]: %s", sid, err)
-					s.action.progress.status.Store(status)
-				} else {
-					s.action.progress.status.Store("")
-				}
-				fut.Done(strconv.Itoa(sid), err)
-			}(sid)
+		s.action.progress.status.Store("")
+		if !s.sleepFor(10 * time.Millisecond) {
+			return nil
 		}
-		for _, v := range fut.Wait() {
-			if v != nil {
-				return v.(error)
-			}
-		}
-		time.Sleep(time.Millisecond * 10)
 	}
 	return nil
 }
@@ -328,8 +349,8 @@ func (m *slotActionMigration) run(db *int) (bool, error) {
 		status := fmt.Sprintf("[OK] Slot[%04d]@DB[%d]=%d", m.sid, *db, n)
 		m.s.action.progress.status.Store(status)
 
-		if us := m.s.paceInterval(); us != 0 {
-			time.Sleep(time.Microsecond * time.Duration(us))
+		if us := m.s.paceInterval(); us != 0 && !m.s.sleepFor(time.Microsecond*time.Duration(us)) {
+			return false, nil
 		}
 		*db = nextdb
 	}

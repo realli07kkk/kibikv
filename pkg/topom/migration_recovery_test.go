@@ -1,6 +1,8 @@
 package topom
 
 import (
+	stdcontext "context"
+	"errors"
 	"strconv"
 	"strings"
 	"sync"
@@ -11,6 +13,137 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/proxy"
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
+
+func seedMigrationAction(t *testing.T, s *Topom, sid, from, to, index int, state string) {
+	t.Helper()
+	m := &models.SlotMapping{Id: sid, GroupId: from}
+	m.Action.State, m.Action.TargetId, m.Action.Index = state, to, index
+	contextUpdateSlotMapping(t, s, m)
+}
+
+func TestSlotBatchIsolatesAdmissionFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name                            string
+		alreadyMigrating, missingTarget bool
+		parallel                        int
+	}{
+		{"late-failure", true, false, 3},
+		{"first-failure", false, false, 3},
+		{"missing-target", false, true, 3},
+		{"serial-budget", false, false, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := newStatsTestConfig()
+			cfg.MigrationParallelSlots = tc.parallel
+			s := openTopomWithConfig(t, cfg)
+			defer s.Close()
+			var nodes []*admissionFakeServer
+			for _, id := range []string{"A", "B", "C", "D", "E"} {
+				node := newAdmissionFakeServer(t, "valkey", id)
+				defer node.Close()
+				nodes = append(nodes, node)
+				if id != "D" || !tc.missingTarget {
+					contextCreateGroup(t, s, statsTestGroup(len(nodes), node.Addr))
+				}
+			}
+			nodes[3].setIdentity("redis", "D")
+			good := models.ActionPending
+			if tc.alreadyMigrating {
+				good = models.ActionMigrating
+			}
+			// 第二个动作共用失败动作的源组，同一轮只有独立的 1 -> 2 可以执行。
+			seedMigrationAction(t, s, 20, 3, 4, 1, models.ActionPending)
+			seedMigrationAction(t, s, 21, 3, 5, 2, models.ActionPending)
+			seedMigrationAction(t, s, 10, 1, 2, 3, good)
+			err := s.ProcessSlotAction()
+			if err == nil || !strings.Contains(err.Error(), "slot-[20]") {
+				t.Fatalf("准入错误丢失 %v", err)
+			}
+			m := getSlotMapping(t, s, 10)
+			if tc.parallel == 1 {
+				if m.Action.State != models.ActionPending || nodes[0].infoRPCs.Load() != 0 || nodes[0].batchRPCs.Load() != 0 {
+					t.Fatalf("超出本轮并发上限 %s", m.Encode())
+				}
+			} else if m.GroupId != 2 || m.Action.State != models.ActionNothing || nodes[0].batchRPCs.Load() != 1 {
+				t.Fatalf("独立动作被阻塞 %s", m.Encode())
+			}
+			for _, sid := range []int{20, 21} {
+				if m := getSlotMapping(t, s, sid); m.Action.State != models.ActionPending || m.GroupId != 3 || nodes[2].batchRPCs.Load() != 0 {
+					t.Fatalf("失败动作或共享组动作被推进 %s", m.Encode())
+				}
+			}
+			if status := s.action.progress.status.Load().(string); !strings.Contains(status, "[ERROR]") || !strings.Contains(status, "slot-[20]") {
+				t.Fatalf("成功动作掩盖准入失败 %q", status)
+			}
+			nodes[3].setIdentity("valkey", "D")
+			if tc.missingTarget {
+				contextCreateGroup(t, s, statsTestGroup(4, nodes[3].Addr))
+			}
+			if err := s.ProcessSlotAction(); err != nil {
+				t.Fatal(err)
+			}
+			if getSlotMapping(t, s, 10).GroupId != 2 || getSlotMapping(t, s, 20).GroupId != 4 || getSlotMapping(t, s, 21).GroupId != 5 ||
+				nodes[2].batchRPCs.Load() != 2 || s.action.progress.status.Load() != "" {
+				t.Fatal("节点恢复后未继续原动作或未清除错误")
+			}
+		})
+	}
+}
+
+func TestSlotBatchStopsOnUnconfirmedStoreWrite(t *testing.T) {
+	c := &interruptedStore{Client: newDiskClient(t)}
+	s := openTopomOn(t, c)
+	var nodes []*admissionFakeServer
+	for _, id := range []string{"A", "B", "C", "D"} {
+		node := newAdmissionFakeServer(t, "valkey", id)
+		defer node.Close()
+		nodes = append(nodes, node)
+		contextCreateGroup(t, s, statsTestGroup(len(nodes), node.Addr))
+	}
+	seedMigrationAction(t, s, 10, 1, 2, 1, models.ActionMigrating)
+	seedMigrationAction(t, s, 20, 3, 4, 2, models.ActionPending)
+	c.lostReply = s.store.SlotPath(20)
+	if err := s.ProcessSlotAction(); !errors.Is(err, stdcontext.DeadlineExceeded) {
+		t.Fatalf("未上报协调存储应答丢失 %v", err)
+	}
+	if nodes[0].batchRPCs.Load() != 0 || nodes[2].batchRPCs.Load() != 0 ||
+		getSlotMapping(t, s, 10).Action.State != models.ActionMigrating || getSlotMapping(t, s, 20).Action.State != models.ActionPreparing {
+		t.Fatal("写入结果不明时继续了本轮搬迁")
+	}
+	if err := s.ProcessSlotAction(); err != nil {
+		t.Fatal(err)
+	}
+	if getSlotMapping(t, s, 10).GroupId != 2 || getSlotMapping(t, s, 20).GroupId != 4 {
+		t.Fatal("重新读取已提交状态后未续跑完成")
+	}
+}
+
+func TestSlotBatchCloseInterruptsDelay(t *testing.T) {
+	s := openTopom(t)
+	defer s.Close()
+	src := newAdmissionFakeServer(t, "valkey", "src")
+	defer src.Close()
+	dst := newAdmissionFakeServer(t, "valkey", "dst")
+	defer dst.Close()
+	s.SetSlotActionInterval(1_000_000)
+	src.setBatch(func(n int64) *redis.Resp {
+		return redis.NewArray([]*redis.Resp{redis.NewInt([]byte("1")), redis.NewInt([]byte("1"))})
+	})
+	done := migratingSlot(t, s, src, dst)()
+	deadline := time.Now().Add(3 * time.Second)
+	for s.action.progress.status.Load() == "" {
+		if time.Now().After(deadline) {
+			t.Fatal("未进入批次间隔")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitDone(t, done, 600*time.Millisecond); err != nil || src.batchRPCs.Load() != 1 || s.action.executor.Int64() != 0 {
+		t.Fatalf("关闭后仍有迁槽执行器或重发了批次 %v", err)
+	}
+}
 
 func TestMigrationResumesAtDBZeroAfterSourceSwitch(t *testing.T) {
 	s := openTopom(t)
