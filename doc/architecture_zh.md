@@ -136,6 +136,7 @@ flowchart LR
 - `QPSLimiter` 保存 applied revision、limit、tokens、last_refill、accepted、rejected，调低 limit 时 clamp 当前 burst；brute-force guard 以规范化客户端 IP 为 key 保存 `failures`、`lastFailureAt`、`lockedUntil` 和聚合统计，状态表有固定 tracked IP 上限。
 - 后端连接：service connection 按配置发送 `AUTH [username] password` 与按 DB `SELECT`，user-bound connection 使用 session ACL identity；stale keepalive 只在 `INFO` 的 `loading` 不为 1、`master_link_status` 不为 `down` 时恢复。
 - 共享后端连接在读取回复失败后唤醒本轮写协程，结束该轮并重新建连，未确认的请求不重放。正常换槽仍等旧请求退出。Proxy 关停时先取消共享连接的拨号、握手及在途读写，再获取拓扑锁，避免关闭超时设置后停机与锁槽互等。回归见 [backend_recovery_test.go](../pkg/proxy/backend_recovery_test.go)。
+- 实验性 Reactor 继承 Router 的取消信号。拨号阶段可中断握手，成功移交后由事件循环注销并关闭连接。关停时先封闭消息队列再处理余项，迟到的连接直接关闭。相同地址与 DB 再次加入时，旧拨号结果不会替换新连接。回归见 [reactor_recovery_test.go](../pkg/proxy/reactor_recovery_test.go)。
 - `mirrorSink`（默认关闭，`mirror_enabled`）为每个 DB 持有一条独立的流水线镜像连接（RESP2，认证后用 `CLIENT INFO` 核实实际 DB），每 DB 一个有界队列加进程级全局字节预算；`Submit` 不等待镜像网络 I/O 或队列空间，pump/reader 双向取消，`Proxy.Close()` 有界退出。镜像只挂在"真正转发到后端"的路径上（`Request.mirrorRouted`），`mirror_trigger = "success"` 时再等主响应非 error 并完成合并时投递，位于客户端 socket 写出前。
 
 ### 状态归属与收敛

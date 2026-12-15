@@ -4,6 +4,7 @@
 package proxy
 
 import (
+	"context"
 	stderrors "errors"
 	"math/rand/v2"
 	"net"
@@ -108,6 +109,9 @@ type reactorEngine struct {
 	slow      *slowPathPool
 
 	closed    atomic.Bool
+	ctx       context.Context
+	cancel    context.CancelFunc
+	startMu   sync.Mutex
 	done      chan struct{}
 	closeOnce sync.Once
 	wg        sync.WaitGroup
@@ -145,6 +149,8 @@ func newReactorEngine(config *Config, router *Router, guard *AuthBruteforceGuard
 		}
 		e.reactors = append(e.reactors, newReactor(e, i, p))
 	}
+	// 引擎可独立关闭并回退到 legacy。Router 关停则必须同时唤醒两种后端。
+	e.ctx, e.cancel = context.WithCancel(router.backendCtx)
 	return e, nil
 }
 
@@ -158,6 +164,11 @@ func (e *reactorEngine) serve() error {
 }
 
 func (e *reactorEngine) start() error {
+	e.startMu.Lock()
+	defer e.startMu.Unlock()
+	if e.closed.Load() {
+		return net.ErrClosed
+	}
 	switch {
 	case len(e.opts.listeners) != 0:
 		e.listeners = e.opts.listeners
@@ -288,7 +299,14 @@ func (e *reactorEngine) acceptLoop(l net.Listener, deliver func(net.Conn)) {
 // is idempotent and bounded: it never waits for a client or a backend.
 func (e *reactorEngine) Close() {
 	e.closeOnce.Do(func() {
+		// 等 start 完成所有监听器初始化与 WaitGroup.Add，或阻止稍后的启动。
+		e.startMu.Lock()
 		e.closed.Store(true)
+		e.cancel()
+		if e.listeners == nil {
+			e.listeners = e.opts.listeners
+		}
+		e.startMu.Unlock()
 		for _, l := range e.listeners {
 			if l == e.opts.primary {
 				// The proxy owns the advertised listener (it closes it in its
@@ -325,6 +343,9 @@ func (e *reactorEngine) Close() {
 		}
 		close(e.done)
 		e.wg.Wait()
+		for _, rt := range e.reactors {
+			rt.shutdown() // 也覆盖尚未启动事件循环就收到关闭的情况。
+		}
 		e.dialWG.Wait()
 		for _, rt := range e.reactors {
 			rt.poller.Close()
@@ -346,15 +367,14 @@ const (
 )
 
 type reactorMsg struct {
-	kind reactorMsgKind
-	conn net.Conn
-	rc   *reactorConn
-	addr string
-	db   int32
-	err  error
-	slow *slowResult
-	fn   func()
-	done chan struct{}
+	kind    reactorMsgKind
+	conn    net.Conn
+	rc      *reactorConn
+	backend *reactorBackend
+	err     error
+	slow    *slowResult
+	fn      func()
+	done    chan struct{}
 }
 
 // postCall schedules fn on the reactor goroutine without waiting for it.
@@ -365,7 +385,9 @@ func (rt *reactor) postCall(fn func()) {
 // call runs fn on the reactor goroutine and waits for it to finish.
 func (rt *reactor) call(fn func()) bool {
 	done := make(chan struct{})
-	rt.post(reactorMsg{kind: msgCall, fn: fn, done: done})
+	if !rt.post(reactorMsg{kind: msgCall, fn: fn, done: done}) {
+		return false
+	}
 	select {
 	case <-done:
 		return true
@@ -387,8 +409,9 @@ type reactor struct {
 	backends map[backendKey]*reactorBackend
 	byFD     map[int]*reactorBackend
 
-	inboxMu sync.Mutex
-	inbox   []reactorMsg
+	inboxMu     sync.Mutex
+	inbox       []reactorMsg
+	inboxClosed bool
 
 	readBuf []byte
 	evs     []reactorEvent
@@ -424,11 +447,23 @@ func newReactor(e *reactorEngine, id int, p reactorPoller) *reactor {
 	}
 }
 
-func (rt *reactor) post(m reactorMsg) {
+func (rt *reactor) post(m reactorMsg) bool {
 	rt.inboxMu.Lock()
+	if rt.inboxClosed {
+		rt.inboxMu.Unlock()
+		// 事件循环已经结束，所有权仍属于提交者，不能把连接留在队列里。
+		if m.conn != nil {
+			m.conn.Close()
+		}
+		if m.rc != nil {
+			m.rc.Close()
+		}
+		return false
+	}
 	rt.inbox = append(rt.inbox, m)
-	rt.inboxMu.Unlock()
 	rt.poller.Notify()
+	rt.inboxMu.Unlock()
+	return true
 }
 
 func (rt *reactor) stop() {
@@ -517,7 +552,7 @@ func (rt *reactor) drainInbox() {
 		case msgAccept:
 			rt.addClient(m.conn)
 		case msgDial:
-			rt.onDial(m.addr, m.db, m.rc, m.err)
+			rt.onDial(m.backend, m.rc, m.err)
 		case msgSlow:
 			rt.onSlowDone(m.slow)
 		case msgCall:
@@ -616,6 +651,10 @@ func (rt *reactor) processParkedClients() {
 
 func (rt *reactor) shutdown() {
 	rt.closedOnce.Do(func() {
+		rt.stopping.Store(true)
+		rt.inboxMu.Lock()
+		rt.inboxClosed = true
+		rt.inboxMu.Unlock()
 		// Pick up anything that was posted but never drained (accepts, dials,
 		// slow-path completions) so no descriptor or request is left behind.
 		rt.drainInbox()
@@ -855,6 +894,16 @@ func (rt *reactor) sweep() {
 		return
 	}
 	rt.sweepAt = rt.now.Add(reactorSweepPeriod)
+
+	// FillSlots 可能持有路由锁等待在途请求，Proxy.Close 还没有机会调用
+	// 引擎 Close。由事件循环自己注销并关闭 fd，归还所有旧路由计数。
+	if rt.engine.ctx.Err() != nil {
+		rt.stopping.Store(true)
+		for _, be := range rt.backends {
+			rt.dropBackend(be, nil, true)
+		}
+		return
+	}
 
 	var backendTimeout = rt.config.BackendRecvTimeout.Duration()
 	var stale []*reactorBackend

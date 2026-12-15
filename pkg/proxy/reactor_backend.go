@@ -4,6 +4,7 @@
 package proxy
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"sync/atomic"
@@ -62,9 +63,10 @@ type reactorBackend struct {
 	enc               *redis.Encoder
 	releaseMirrorPeer func()
 
-	dialing   bool
-	dialFails int
-	nextDial  time.Time
+	dialing    bool
+	cancelDial context.CancelFunc
+	dialFails  int
+	nextDial   time.Time
 
 	out    []byte
 	outOff int
@@ -164,20 +166,24 @@ func (rt *reactor) dialBackend(be *reactorBackend) {
 		return
 	}
 	be.dialing = true
+	ctx, cancel := context.WithCancel(rt.engine.ctx)
+	be.cancelDial = cancel
 	key := be.key
 	bc := be.bc
 	rt.engine.dialWG.Add(1)
 	go func() {
 		defer rt.engine.dialWG.Done()
-		rc, err := dialReactorBackend(key, bc, rt.config)
-		rt.post(reactorMsg{kind: msgDial, addr: key.addr, db: key.db, rc: rc, err: err})
+		defer cancel()
+		rc, err := dialReactorBackend(ctx, key, bc, rt.config)
+		rt.post(reactorMsg{kind: msgDial, backend: be, rc: rc, err: err})
 	}()
 }
 
 // dialReactorBackend connects, authenticates and selects the database with the
 // legacy helpers, then hands the raw socket over to the reactor.
-func dialReactorBackend(key backendKey, bc *BackendConn, config *Config) (*reactorConn, error) {
-	nc, err := net.DialTimeout("tcp", key.addr, time.Second*5)
+func dialReactorBackend(ctx context.Context, key backendKey, bc *BackendConn, config *Config) (*reactorConn, error) {
+	dialer := net.Dialer{Timeout: 5 * time.Second}
+	nc, err := dialer.DialContext(ctx, "tcp", key.addr)
 	if err != nil {
 		return nil, errors.Trace(err)
 	}
@@ -187,28 +193,27 @@ func dialReactorBackend(key backendKey, bc *BackendConn, config *Config) (*react
 			tc.SetKeepAlivePeriod(d)
 		}
 	}
-	rc, err := newReactorConn(nc)
-	if err != nil {
-		nc.Close()
-		return nil, err
-	}
+	// 握手阶段使用 net.Conn，可由取消回调关闭。提取 fd 之前必须解除回调，
+	// 避免旧协程关闭已经移交给事件循环的连接。
+	stop := context.AfterFunc(ctx, func() { nc.Close() })
+	defer stop()
 	c := redis.NewConn(nc, 4096, 4096)
+	defer c.ReleaseReader()
+	defer c.ReleaseWriter()
 	c.ReaderTimeout = config.BackendRecvTimeout.Duration()
 	c.WriterTimeout = config.BackendSendTimeout.Duration()
 	if err := bc.verifyAuthIdentity(c, bc.auth); err != nil {
-		c.ReleaseReader()
-		c.ReleaseWriter()
 		nc.Close()
 		return nil, err
 	}
 	if err := bc.selectDatabase(c, int(key.db)); err != nil {
-		c.ReleaseReader()
-		c.ReleaseWriter()
 		nc.Close()
 		return nil, err
 	}
-	c.ReleaseReader()
-	c.ReleaseWriter()
+	if !stop() || ctx.Err() != nil {
+		nc.Close()
+		return nil, ctx.Err()
+	}
 	// The handshake ran through redis.Conn, whose read/write helpers install
 	// backend_recv_timeout / backend_send_timeout deadlines on the socket. The
 	// reactor drives the descriptor with raw syscalls from now on, so the
@@ -218,18 +223,25 @@ func dialReactorBackend(key backendKey, bc *BackendConn, config *Config) (*react
 		nc.Close()
 		return nil, errors.Trace(err)
 	}
+	rc, err := newReactorConn(nc)
+	if err != nil {
+		nc.Close()
+		return nil, err
+	}
 	return rc, nil
 }
 
-func (rt *reactor) onDial(addr string, db int32, rc *reactorConn, err error) {
-	be := rt.backends[backendKey{addr: addr, db: db}]
-	if be == nil || be.closed {
+func (rt *reactor) onDial(be *reactorBackend, rc *reactorConn, err error) {
+	// 地址和 DB 可以在一次拨号期间被移除再加入，旧回执不能接管新实例。
+	if be == nil || be.closed || rt.backends[be.key] != be {
 		if rc != nil {
 			rc.Close()
 		}
 		return
 	}
+	addr, db := be.key.addr, be.key.db
 	be.dialing = false
+	be.cancelDial = nil
 	if err != nil {
 		be.dialFails++
 		be.nextDial = rt.now.Add(be.retryDelay())
@@ -304,6 +316,10 @@ func (rt *reactor) dropBackend(be *reactorBackend, cause error, fail bool) {
 		return
 	}
 
+	if be.cancelDial != nil {
+		be.cancelDial()
+		be.cancelDial = nil
+	}
 	rt.disconnectBackend(be, cause, fail)
 	be.closed = true
 	be.dirty = false

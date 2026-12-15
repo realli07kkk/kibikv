@@ -4,6 +4,7 @@
 package proxy
 
 import (
+	"context"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -472,7 +473,9 @@ func TestReactorDialClearsHandshakeDeadline(t *testing.T) {
 	config.BackendSendTimeout = timesize.Duration(50 * time.Millisecond)
 
 	bc := newReactorBackendConn(server.Addr(), 1, config)
-	rc, err := dialReactorBackend(backendKey{addr: server.Addr(), db: 1}, bc, config)
+	ctx, cancel := context.WithCancel(context.Background())
+	rc, err := dialReactorBackend(ctx, backendKey{addr: server.Addr(), db: 1}, bc, config)
+	cancel() // 已移交的连接不能再被拨号阶段的取消回调关闭。
 	if err != nil {
 		t.Fatalf("dial with auth: %v", err)
 	}
