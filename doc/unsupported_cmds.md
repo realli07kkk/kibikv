@@ -47,6 +47,7 @@ KibiKV Proxy returns a Redis error for rejected commands. With the default
 |                  | FLUSHALL         |
 |                  | FLUSHDB          |
 |                  | HELLO unless [resp3_enabled](proxy_stateful_zh.md#resp3-协商). New connections start in RESP2. |
+|                  | HOST: and POST (HTTP header and method names are always rejected to prevent cross-protocol requests from reaching the backend) |
 |                  | LASTSAVE         |
 |                  | LATENCY          |
 |                  | MONITOR          |

@@ -23,7 +23,7 @@ Tests use Go’s built-in `testing` package. Add focused unit tests near changed
 
 ## Commit & Pull Request Guidelines
 
-Recent history uses concise imperative or scoped summaries such as `utils: close redis connection immediately` and `fix issue #1453, ...`. Keep commits focused and reference issues when relevant. Pull requests should describe the behavior change, compatibility impact, test commands run, and any operational notes. Include screenshots only for dashboard or frontend-facing changes.
+History keeps the scoped summaries inherited from Codis (`utils: close redis connection immediately`, `fix issue #1453, ...`); recent commits mainly use `scope: 中文摘要` such as `proxy, topom: …` and `validation: …`. Keep commits focused and reference issues when relevant. Pull requests should describe the behavior change, compatibility impact, test commands run, and any operational notes. Include screenshots only for dashboard or frontend-facing changes.
 
 ## Agent-Specific Instructions
 
@@ -42,6 +42,7 @@ Follow **this file → `doc/README.md` → the relevant engineering document →
 - For every user-visible change, check **both** sets against the same version of the implementation, configuration and tests. In the same change, update affected behavior, prerequisites, examples, limits, failures and upgrade guidance. If one side needs no edits, explain why in the handoff. Internal-only work need not create a user page.
 - Maintain each shared table once in `doc/shared/`. Link it from the engineering document and mount that file individually as an asset for OINK `include`. Read published defaults from the generated sample configs through the explicit field list in `site/layouts/_shortcodes/defaults.html`. Never publish the entire engineering tree, configuration files, secrets or validation evidence.
 - When adding or moving engineering material, update `doc/README.md` or its sub-index. For user pages, maintain the section index, title, description, weight and incoming links. Keep the [site guide](site/README.md) in sync with page and section changes. Run `python3 site/check.py` for site or shared-source changes and verify the affected examples. Inspect search and agent outputs as well as HTML. Keep Hugo dependencies in `site/go.mod` and `site/go.sum`, independent of the root build.
+- The [documentation review record](doc/documentation_review_zh.md) logs each drift review with its commit, scope, verified facts, open findings and blind spots. Check its open findings before relying on a line-number anchor or a historical SHA in the docs. When asked to review documentation, follow its 核对方法 and append a new round with the reviewed commit; do not rewrite earlier rounds. Fixes are ordinary changes whose outcome is marked in the next round.
 
 ### Engineering references and constraints
 

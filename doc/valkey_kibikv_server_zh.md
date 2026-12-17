@@ -14,7 +14,7 @@
 | 源码 | `extern/valkey-9.2.1/`（保留原导入路径，已合入 9.2.1 → 9.2.2 全部上游增量，包含继承的 Codis 分片补丁） |
 | 二进制 | `bin/kibikv-server`（上游 `valkey-server`），helper 为 `bin/valkey-cli`、`valkey-benchmark`、`valkey-sentinel`、`valkey-check-aof`、`valkey-check-rdb` |
 | 随包配置 | `config/valkey.conf`（由 `extern/valkey-9.2.1/valkey.conf` 注入 `codis-enabled yes` 与两个空迁移认证项生成）、`config/sentinel.conf`（由上游 `sentinel.conf` 生成） |
-| 引擎标识 | `INFO server` 的 `server_name:valkey`、`valkey_version:9.2.2`（`src/server.c:6558-6560`） |
+| 引擎标识 | `INFO server` 的 `server_name:valkey`、`valkey_version:9.2.2`（`src/server.c`） |
 | `redis_version` | 恒为 `7.2.4`（`src/version.h` 的兼容标识，永不超 7.2.x），**不能**当引擎版本使用 |
 | RDB | 版本 81、魔数 `VALKEY`（`src/rdb.h`）；文件头 9 字节 `VALKEY081`；DUMP/RESTORE payload 版本 81 |
 | 许可证 | `extern/valkey-9.2.1/COPYING`（BSD-3）与 `LICENSES/` 原样保留；KibiKV 自有代码沿用 MIT |
@@ -35,7 +35,7 @@
 
 ## 配置面
 
-透明分片模式只有六个 `codis-*` 配置项，名称与语义与 Redis 8 期完全一致（`src/config.c:3525-3527`、`:3564-3566`、`:3714`）：
+透明分片模式只有六个 `codis-*` 配置项，名称与语义与 Redis 8 期完全一致（`src/config.c` 的六个配置项定义）：
 
 | 配置 | 类型 / flags | 默认 | 语义 |
 |---|---|---|---|
@@ -44,11 +44,11 @@
 | `codis-migration-auth-pass` | string，同上 | 空 | 迁移连接使用的密码；两项为空时回退到 `requirepass` |
 | `codis-rdb-export-enabled` | bool，`IMMUTABLE_CONFIG` | `no` | 打开 RDB HTTP 导出入口 |
 | `codis-rdb-export-auth` | string，`IMMUTABLE_CONFIG \| SENSITIVE_CONFIG`，`EMPTY_STRING_IS_NULL` | 空 | `X-Codis-RDB-Auth` 密钥；enabled 为 `yes` 而 auth 为空时启动失败 |
-| `codis-rdb-export-rate-limit` | size_t，`MODIFIABLE_CONFIG`，`MEMORY_CONFIG`，0..`LONG_MAX` | `0` | 导出 body 全局限速，0 不限速；`applyCodisRdbExportRateLimit()`（`src/config.c:3468`）在 `CONFIG SET` 时重算令牌桶并恢复在途导出 |
+| `codis-rdb-export-rate-limit` | size_t，`MODIFIABLE_CONFIG`，`MEMORY_CONFIG`，0..`LONG_MAX` | `0` | 导出 body 全局限速，0 不限速；`applyCodisRdbExportRateLimit()`（`src/config.c`）在 `CONFIG SET` 时重算令牌桶并恢复在途导出 |
 
 - immutable / apply：`codis-enabled`、`codis-rdb-export-enabled`、`codis-rdb-export-auth` 是启动开关，`CONFIG SET` 报 `can't set immutable config`，改动需重启；`codis-migration-auth-*` 与 `codis-rdb-export-rate-limit` 可运行期调整，后者即时生效。
-- 互斥与前置校验都在 `loadServerConfigFromString()`（`src/config.c:674-694`）：`codis-enabled yes` 与 `cluster-enabled yes` 同时出现报 `codis-enabled and cluster-enabled are mutually exclusive`；`codis-rdb-export-enabled yes` 而 auth 为空报 `codis-rdb-export-auth must be set when codis-rdb-export-enabled is yes`。
-- **透明分片模式拒绝 forkless infrastructure**：`codis-enabled yes` 时设置 `forkless-infrastructure-enabled yes`（或 `forkless-policy prefer-forkless`）会以 `forkless-infrastructure-enabled is not supported when codis-enabled is yes` 在配置加载阶段 FATAL 退出（`src/config.c:694`）。原因是 `src/bgiteration.c:610` 的 `fullScanIteratorHasPassedItem` 只按 cluster slot 取桶，透明分片模式会把所有 key 当 0 号桶，并发写入时可能产出错误快照；修正该判定（`cluster_enabled || codis_enabled`）后才能放开。
+- 互斥与前置校验都在 `loadServerConfigFromString()`（`src/config.c`）：`codis-enabled yes` 与 `cluster-enabled yes` 同时出现报 `codis-enabled and cluster-enabled are mutually exclusive`；`codis-rdb-export-enabled yes` 而 auth 为空报 `codis-rdb-export-auth must be set when codis-rdb-export-enabled is yes`。
+- **透明分片模式拒绝 forkless infrastructure**：`codis-enabled yes` 时设置 `forkless-infrastructure-enabled yes`（或 `forkless-policy prefer-forkless`）会以 `forkless-infrastructure-enabled is not supported when codis-enabled is yes` 在配置加载阶段 FATAL 退出（`src/config.c`）。原因是 `src/bgiteration.c` 的 `fullScanIteratorHasPassedItem` 只按 cluster slot 取桶，透明分片模式会把所有 key 当 0 号桶，并发写入时可能产出错误快照；修正该判定（`cluster_enabled || codis_enabled`）后才能放开。
 - `CONFIG REWRITE` 与空认证项：非默认值（如 `codis-rdb-export-rate-limit`）会保留；`codis-migration-auth-user ""` / `-pass ""` 这类**空值行会被 rewrite 删除**——这是 `EMPTY_STRING_IS_NULL` 的既有语义，在 Redis 8.6.3 二进制上并排复现结果相同。验收口径是"非默认值保留、空认证值重载后语义一致"，不是"空值行仍在文件里"。
 - `databases`：透明分片模式不把 DB 数量固定为 1，`SELECT <db>` 与多 DB 语义保持原样；所有按 DB 编号索引的缓存（迁移 client、围栏队列）都在 `initServer()` 里 `server.db` 分配之后按 `server.dbnum` 创建。
 
@@ -63,10 +63,10 @@
 透明分片模式固定 1024 slot，与 Valkey Cluster 的 CRC16/16384 是两套独立空间。
 
 - 常量 `CODIS_SLOT_MASK_BITS`（10）、`CODIS_SLOTS`、`CODIS_SLOT_MASK`（`0x3ff`）与 `codisHashInfoForKey()` / `codisHashSlot()` 都在 `src/server.h:3885-3924`。
-- slot → 桶下标集中在 `getKVStoreIndexForKey()`（`src/db.c:247`）与 `getKVStoreIndexUsingCachedSlot()`（`src/db.c:255`）：透明分片模式直接返回 CRC32 slot，cluster 模式仍走 `keyHashSlot()`；后者在 透明分片模式下没有"客户端缓存 slot"（`c->slot` 是 cluster-only 字段），每次按键计算。
-- keyspace：`serverDb.keys` / `serverDb.expires` 是 `kvstore`，透明分片模式以 `slot_count_bits = 10` 加 `KVSTORE_FREE_EMPTY_HASHTABLES` 创建（`createDatabase()` `src/server.c:3053-3071`，tempDb 同样由此创建），per-slot dict 就是主 keyspace。不存在额外的 `hash_slots[1024]` 平行索引。
-- 异步 flush 的复用点：`emptyDbAsync()`（`src/lazyfree.c:217-234`）用同样的 bits 建库并换入新索引；`dbExpandGeneric()` 在 透明分片模式按 `db_size / 1024` 扩容（`src/db.c:2349`），否则 RDB 加载会预分配 1024 个超大 hashtable。
-- tag 规则：key 中第一个 `{...}` 子串是 hash tag，`{}` 空 tag 也算 tag，`{a` 这类不闭合的不算；对 tag 或整 key 做 IEEE CRC32 再 `& 0x3ff`。与 Go 侧 `pkg/proxy/mapper.go` 的 `Hash()`（`crc32.ChecksumIEEE(hashTagOrKey(key)) % 1024`）等价，CRC32 表在 `src/slots.c:30-60`（Valkey 无 `crc32.c`）。
+- slot → 桶下标集中在 `getKVStoreIndexForKey()`（`src/db.c`）与 `getKVStoreIndexUsingCachedSlot()`（`src/db.c`）：透明分片模式直接返回 CRC32 slot，cluster 模式仍走 `keyHashSlot()`；后者在 透明分片模式下没有"客户端缓存 slot"（`c->slot` 是 cluster-only 字段），每次按键计算。
+- keyspace：`serverDb.keys` / `serverDb.expires` 是 `kvstore`，透明分片模式以 `slot_count_bits = 10` 加 `KVSTORE_FREE_EMPTY_HASHTABLES` 创建（`createDatabase()` `src/server.c`，tempDb 同样由此创建），per-slot dict 就是主 keyspace。不存在额外的 `hash_slots[1024]` 平行索引。
+- 异步 flush 的复用点：`emptyDbAsync()`（`src/lazyfree.c`）用同样的 bits 建库并换入新索引；`dbExpandGeneric()` 在 透明分片模式按 `db_size / 1024` 扩容（`src/db.c`），否则 RDB 加载会预分配 1024 个超大 hashtable。
+- tag 规则：key 中第一个 `{...}` 子串是 hash tag，`{}` 空 tag 也算 tag，`{a` 这类不闭合的不算；对 tag 或整 key 做 IEEE CRC32 再 `& 0x3ff`。与 Go 侧 `pkg/proxy/mapper.go` 的 `Hash()`（`crc32.ChecksumIEEE(hashTagOrKey(key)) % 1024`）等价，CRC32 表在 `src/slots.c`（Valkey 无 `crc32.c`）。
 - `SLOTSHASHKEY` ↔ Go `Hash()` 对拍 1000 个 key（plain / `{tag}:x` / `{}` / 多 tag / unicode / 长 key）在 macOS 预检与 ENV-03 Linux 真机均为 `mismatches=0`（真机证据见 [validation/valkey9_codis_server_zh.md](validation/valkey9_codis_server_zh.md)）。
 
 | 模式 | `slot_count_bits` | slot 空间 | slot 计算 |
@@ -80,11 +80,11 @@
 `SLOTSMGRTTAGONE` / `SLOTSMGRTTAGSLOT`（及 `-ASYNC` 变体）要按 hash tag 找出同组 key，而 `kvstore` 只提供 slot 维度视图，因此 透明分片模式在 DB 上补了一个可丢弃的辅助索引。
 
 - `serverDb.codis_tagged_keys`（`src/server.h:1028`）是 fbtree 支撑的 `OrderedIndex`，只记录带 `{...}` tag 的 key；score 是**完整 CRC32**（double 承载 32 位，精确），element 是索引自持的 key sds 副本。
-- Valkey 9.2 已无 `zskiplist`（zset 也改为 `OrderedIndex`），因此 Redis 8 的 zskiplist 换成了 `OrderedIndex` + 新增的 `orderedIndexSeekToScoreAndElement()`（`src/ordered_index.c:682`）：同一个 tag 的所有 key 共享 score，按 (score, element) 一次下降精确定位（`codisTagIndexFind()` `src/slots.c:69`），避免 Redis 8 分数段 seek 后线性走同 tag 键。实测 20000 个同 tag 键的插入/删除从 0.695s/0.248s 降到 0.027s/0.021s。
-- 挂点（都只经 helper，不直接操作结构）：`dbAddInternal()` 新增 key（`src/db.c:236`）、`dbAddRDBLoad`（RDB 载入单 key）、`dbGenericDeleteWithDictIndex()`（`src/db.c:514`，sync/async/expire/evict 全部经此）、`emptyData()` 同步分支 reset（`src/db.c:670`）、`emptyDbAsync()` 换入新索引并把旧索引交给 lazy-free BIO（`src/lazyfree.c:234`，释放见 `src/lazyfree.c:31`）、RDB 加载完成后 `codisTagIndexRebuild()`（`src/rdb.c:4252`，覆盖启动、`DEBUG RELOAD` 与复制 tempDb）。**覆盖写（`dbSetValue`）不挂点**：key 名不变，索引以 key 名为准。
-- 索引随 keyspace 一起交换：全量同步先加载到 tempDb，在 `swapMainDbWithTempDb()`（`src/db.c:1898`）里与 `keys` / `expires` 一起字段级交换，tempDb 在交换前已重建；`SWAPDB` 走 `dbSwapDatabases()`（`src/db.c:1847`，`swapdbCommand()` `src/db.c:1953`），同样交换两个 DB 的 `codis_tagged_keys`。
-- `discardTempDb()`（`src/db.c:749-758`）：先 `emptyDbStructure(async)` 让旧索引随旧 keyspace 交给 BIO，再释放新索引并置 NULL，覆盖"全量同步成功后丢弃旧 DB"与"加载失败销毁 tempDb"两条路径，无双重释放。
-- 一致性检查：`SLOTSCHECK`（`src/slots.c:582`）同时校验 slot keyspace 与 tag 索引，违例时报 `codis tag index check failed: …`；`DEBUG CODIS-TAGINDEX-ASSERT`（`src/debug.c:894-906`）全量扫描当前 DB，通过时回 `OK keys=<N> tagged=<M> slots_used=<K>`，包含"每个 key 所在 dict index 等于其 KibiKV slot"的桶位校验。该 DEBUG 子命令需要 `enable-debug-command yes`（或 `local`）才能执行；非 透明分片模式返回 `ERR codis mode is not enabled`（`src/slots.c:150-153`）。
+- Valkey 9.2 已无 `zskiplist`（zset 也改为 `OrderedIndex`），因此 Redis 8 的 zskiplist 换成了 `OrderedIndex` + 新增的 `orderedIndexSeekToScoreAndElement()`（`src/ordered_index.c`）：同一个 tag 的所有 key 共享 score，按 (score, element) 一次下降精确定位（`codisTagIndexFind()` `src/slots.c`），避免 Redis 8 分数段 seek 后线性走同 tag 键。实测 20000 个同 tag 键的插入/删除从 0.695s/0.248s 降到 0.027s/0.021s。
+- 挂点（都只经 helper，不直接操作结构）：`dbAddInternal()` 新增 key（`src/db.c`）、`dbAddRDBLoad`（RDB 载入单 key）、`dbGenericDeleteWithDictIndex()`（`src/db.c`，sync/async/expire/evict 全部经此）、`emptyData()` 同步分支 reset（`src/db.c`）、`emptyDbAsync()` 换入新索引并把旧索引交给 lazy-free BIO（`src/lazyfree.c`，释放见 `src/lazyfree.c`）、RDB 加载完成后 `codisTagIndexRebuild()`（`src/rdb.c`，覆盖启动、`DEBUG RELOAD` 与复制 tempDb）。**覆盖写（`dbSetValue`）不挂点**：key 名不变，索引以 key 名为准。
+- 索引随 keyspace 一起交换：全量同步先加载到 tempDb，在 `swapMainDbWithTempDb()`（`src/db.c`）里与 `keys` / `expires` 一起字段级交换，tempDb 在交换前已重建；`SWAPDB` 走 `dbSwapDatabases()`（`src/db.c`，`swapdbCommand()` `src/db.c`），同样交换两个 DB 的 `codis_tagged_keys`。
+- `discardTempDb()`（`src/db.c`）：先 `emptyDbStructure(async)` 让旧索引随旧 keyspace 交给 BIO，再释放新索引并置 NULL，覆盖"全量同步成功后丢弃旧 DB"与"加载失败销毁 tempDb"两条路径，无双重释放。
+- 一致性检查：`SLOTSCHECK`（`src/slots.c`）同时校验 slot keyspace 与 tag 索引，违例时报 `codis tag index check failed: …`；`DEBUG CODIS-TAGINDEX-ASSERT`（`src/debug.c`）全量扫描当前 DB，通过时回 `OK keys=<N> tagged=<M> slots_used=<K>`，包含"每个 key 所在 dict index 等于其 KibiKV slot"的桶位校验。该 DEBUG 子命令需要 `enable-debug-command yes`（或 `local`）才能执行；非 透明分片模式返回 `ERR codis mode is not enabled`（`src/slots.c`）。
 
 不做什么：
 
@@ -99,31 +99,31 @@
 
 | 命令 | arity | 函数 | 家族 |
 |---|---:|---|---|
-| `SLOTSCHECK` | 1 | `slotscheckCommand`（`slots.c:582`） | 同步：一致性检查 |
-| `SLOTSDEL` | -2 | `slotsdelCommand`（`slots.c:511`） | 同步：按 slot 删除 |
-| `SLOTSHASHKEY` | -1 | `slotshashkeyCommand`（`slots.c:414`） | 同步：slot 查询 |
-| `SLOTSINFO` | -1 | `slotsinfoCommand`（`slots.c:423`） | 同步：slot 查询 |
-| `SLOTSSCAN` | -3 | `slotsscanCommand`（`slots.c:458`） | 同步：slot 查询 |
-| `SLOTSMGRTONE` | 5 | `slotsmgrtoneCommand`（`slots.c:1124`） | 同步迁移 |
-| `SLOTSMGRTSLOT` | 5 | `slotsmgrtslotCommand`（`slots.c:1119`） | 同步迁移 |
-| `SLOTSMGRTTAGONE` | 5 | `slotsmgrttagoneCommand`（`slots.c:1134`） | 同步迁移 |
-| `SLOTSMGRTTAGSLOT` | 5 | `slotsmgrttagslotCommand`（`slots.c:1129`） | 同步迁移 |
-| `SLOTSMGRT-EXEC-WRAPPER` | -3 | `slotsmgrtExecWrapperCommand`（`slots.c:1300`） | 同步：迁移中写拦截 |
-| `SLOTSRESTORE` | -4 | `slotsrestoreCommand`（`slots.c:1195`） | 同步：fragment restore |
-| `SLOTSMGRTONE-ASYNC` | -7 | `slotsmgrtOneAsyncCommand`（`slots_async.c:1006`） | 异步迁移 |
-| `SLOTSMGRTTAGONE-ASYNC` | -7 | `slotsmgrtTagOneAsyncCommand`（`slots_async.c:1011`） | 异步迁移 |
-| `SLOTSMGRTSLOT-ASYNC` | 8 | `slotsmgrtSlotAsyncCommand`（`slots_async.c:996`） | 异步迁移 |
-| `SLOTSMGRTTAGSLOT-ASYNC` | 8 | `slotsmgrtTagSlotAsyncCommand`（`slots_async.c:1001`） | 异步迁移 |
-| `SLOTSMGRTONE-ASYNC-DUMP` | -4 | `slotsmgrtOneAsyncDumpCommand`（`slots_async.c:1059`） | 异步：离线报文 |
-| `SLOTSMGRTTAGONE-ASYNC-DUMP` | -4 | `slotsmgrtTagOneAsyncDumpCommand`（`slots_async.c:1064`） | 异步：离线报文 |
-| `SLOTSRESTORE-ASYNC` | -2 | `slotsrestoreAsyncCommand`（`slots_async.c:1356`） | 目标侧恢复 |
-| `SLOTSRESTORE-ASYNC-AUTH` | 2 | `slotsrestoreAsyncAuthCommand`（`slots_async.c:1376`） | 目标侧握手 |
-| `SLOTSRESTORE-ASYNC-AUTH2` | 3 | `slotsrestoreAsyncAuth2Command`（`slots_async.c:1390`） | 目标侧握手 |
-| `SLOTSRESTORE-ASYNC-SELECT` | 2 | `slotsrestoreAsyncSelectCommand`（`slots_async.c:1400`） | 目标侧握手 |
-| `SLOTSRESTORE-ASYNC-ACK` | 3 | `slotsrestoreAsyncAckCommand`（`slots_async.c:1509`） | 目标侧 ACK |
-| `SLOTSMGRT-ASYNC-STATUS` | 1 | `slotsmgrtAsyncStatusCommand`（`slots_async.c:1098`） | 异步：观测 |
-| `SLOTSMGRT-ASYNC-FENCE` | 1 | `slotsmgrtAsyncFenceCommand`（`slots_async.c:1070`） | 异步：批次边界 |
-| `SLOTSMGRT-ASYNC-CANCEL` | 1 | `slotsmgrtAsyncCancelCommand`（`slots_async.c:1087`） | 异步：释放缓存的迁移连接 |
+| `SLOTSCHECK` | 1 | `slotscheckCommand`（`slots.c`） | 同步：一致性检查 |
+| `SLOTSDEL` | -2 | `slotsdelCommand`（`slots.c`） | 同步：按 slot 删除 |
+| `SLOTSHASHKEY` | -1 | `slotshashkeyCommand`（`slots.c`） | 同步：slot 查询 |
+| `SLOTSINFO` | -1 | `slotsinfoCommand`（`slots.c`） | 同步：slot 查询 |
+| `SLOTSSCAN` | -3 | `slotsscanCommand`（`slots.c`） | 同步：slot 查询 |
+| `SLOTSMGRTONE` | 5 | `slotsmgrtoneCommand`（`slots.c`） | 同步迁移 |
+| `SLOTSMGRTSLOT` | 5 | `slotsmgrtslotCommand`（`slots.c`） | 同步迁移 |
+| `SLOTSMGRTTAGONE` | 5 | `slotsmgrttagoneCommand`（`slots.c`） | 同步迁移 |
+| `SLOTSMGRTTAGSLOT` | 5 | `slotsmgrttagslotCommand`（`slots.c`） | 同步迁移 |
+| `SLOTSMGRT-EXEC-WRAPPER` | -3 | `slotsmgrtExecWrapperCommand`（`slots.c`） | 同步：迁移中写拦截 |
+| `SLOTSRESTORE` | -4 | `slotsrestoreCommand`（`slots.c`） | 同步：fragment restore |
+| `SLOTSMGRTONE-ASYNC` | -7 | `slotsmgrtOneAsyncCommand`（`slots_async.c`） | 异步迁移 |
+| `SLOTSMGRTTAGONE-ASYNC` | -7 | `slotsmgrtTagOneAsyncCommand`（`slots_async.c`） | 异步迁移 |
+| `SLOTSMGRTSLOT-ASYNC` | 8 | `slotsmgrtSlotAsyncCommand`（`slots_async.c`） | 异步迁移 |
+| `SLOTSMGRTTAGSLOT-ASYNC` | 8 | `slotsmgrtTagSlotAsyncCommand`（`slots_async.c`） | 异步迁移 |
+| `SLOTSMGRTONE-ASYNC-DUMP` | -4 | `slotsmgrtOneAsyncDumpCommand`（`slots_async.c`） | 异步：离线报文 |
+| `SLOTSMGRTTAGONE-ASYNC-DUMP` | -4 | `slotsmgrtTagOneAsyncDumpCommand`（`slots_async.c`） | 异步：离线报文 |
+| `SLOTSRESTORE-ASYNC` | -2 | `slotsrestoreAsyncCommand`（`slots_async.c`） | 目标侧恢复 |
+| `SLOTSRESTORE-ASYNC-AUTH` | 2 | `slotsrestoreAsyncAuthCommand`（`slots_async.c`） | 目标侧握手 |
+| `SLOTSRESTORE-ASYNC-AUTH2` | 3 | `slotsrestoreAsyncAuth2Command`（`slots_async.c`） | 目标侧握手 |
+| `SLOTSRESTORE-ASYNC-SELECT` | 2 | `slotsrestoreAsyncSelectCommand`（`slots_async.c`） | 目标侧握手 |
+| `SLOTSRESTORE-ASYNC-ACK` | 3 | `slotsrestoreAsyncAckCommand`（`slots_async.c`） | 目标侧 ACK |
+| `SLOTSMGRT-ASYNC-STATUS` | 1 | `slotsmgrtAsyncStatusCommand`（`slots_async.c`） | 异步：观测 |
+| `SLOTSMGRT-ASYNC-FENCE` | 1 | `slotsmgrtAsyncFenceCommand`（`slots_async.c`） | 异步：批次边界 |
+| `SLOTSMGRT-ASYNC-CANCEL` | 1 | `slotsmgrtAsyncCancelCommand`（`slots_async.c`） | 异步：释放缓存的迁移连接 |
 
 - **standalone（`codis-enabled no`）下的守卫**：22 条命令显式回 `ERR codis mode is disabled`——`SLOTSINFO`、`SLOTSSCAN`、`SLOTSDEL`、`SLOTSCHECK`，同步迁移 4 条（`SLOTSMGRTSLOT`/`TAGSLOT`/`ONE`/`TAGONE`），以及 14 条异步家族命令。守卫的作用是避免用 slot 号去索引 standalone 的单 hashtable。三个例外：`SLOTSHASHKEY` 始终可用（纯 CRC32 计算，不碰 per-slot dict）；`SLOTSRESTORE` 与 `SLOTSMGRT-EXEC-WRAPPER` 只用普通 KV API，在 standalone 下按普通读写执行（wrapper 的 status `1` 依赖迁移状态，standalone 恒为 0）。
 - 错误一律 Redis error reply，不新增非标准 envelope；slot 命令作用于当前 `SELECT` 后的 DB；Go 侧（`pkg/utils/redis/client.go`、`pkg/topom/topom_slots.go`）按原格式逐字解析，因此返回数组形状保持 Redis 8 期不变。
@@ -146,9 +146,9 @@ SLOTSRESTORE key ttlms serialized-value [...] -> +OK
 ```
 
 - 一次一个 key：`SLOTSMGRTSLOT` 返回 `[本次迁移的 key 数, 该 slot 剩余 key 数]`，`SLOTSMGRTONE` 返回 0 或 1；proxy 反复调用 `SLOTSMGRTSLOT` 直到剩余数为 0。`SLOTSMGRTTAGONE` / `SLOTSMGRTTAGSLOT` 以第一个参数定位 hash tag，把同组 key 一起迁移（无 tag 时退化为单 key），整组是全有或全无。
-- 出站连接按 `host:port` 缓存：`codisSlotsmgrtGetSocket()`（`src/slots.c:723`）经 `connBlockingConnect` / `connSyncWrite` / `connSyncReadLine`（`connection` API，D7），缓存 dict 与惰性 TTL 清理都在 `slots.c` 内，`slotsmgrt_cleanup()`（`src/slots.c:680`）由 `serverCron` 每秒调用；socket 记录 db 与 `authorized` 位，AUTH 在未认证时发送，认证凭据回退 `requirepass`。
-- **握手分步**：`codisSlotsmgrt()`（`src/slots.c:826`）用 `codisSlotsmgrtRoundTrip()`（`src/slots.c:782`）先写 AUTH 并读回复、再写 SELECT 并读回复，两步都是 `+OK` 后才发 `SLOTSRESTORE` payload；`pfd->db` 只在 SELECT `+OK` 后记录。这样目标拒绝 SELECT 时不会把恢复落到旧 DB。
-- **仅 `+OK` 后删源**：payload 的回复是 `+OK` 时才调用 `codisSlotsmgrtRemoveKeys()`，用 `dbSyncDelete` 删除并把删除传播为一条确定性 `DEL`（`alsoPropagate` + `preventCommandPropagation`，`src/slots.c:952-953`），副本与 AOF 都不会重放 `SLOTSMGRT*` 原命令。
+- 出站连接按 `host:port` 缓存：`codisSlotsmgrtGetSocket()`（`src/slots.c`）经 `connBlockingConnect` / `connSyncWrite` / `connSyncReadLine`（`connection` API，D7），缓存 dict 与惰性 TTL 清理都在 `slots.c` 内，`slotsmgrt_cleanup()`（`src/slots.c`）由 `serverCron` 每秒调用；socket 记录 db 与 `authorized` 位，AUTH 在未认证时发送，认证凭据回退 `requirepass`。
+- **握手分步**：`codisSlotsmgrt()`（`src/slots.c`）用 `codisSlotsmgrtRoundTrip()`（`src/slots.c`）先写 AUTH 并读回复、再写 SELECT 并读回复，两步都是 `+OK` 后才发 `SLOTSRESTORE` payload；`pfd->db` 只在 SELECT `+OK` 后记录。这样目标拒绝 SELECT 时不会把恢复落到旧 DB。
+- **仅 `+OK` 后删源**：payload 的回复是 `+OK` 时才调用 `codisSlotsmgrtRemoveKeys()`，用 `dbSyncDelete` 删除并把删除传播为一条确定性 `DEL`（`alsoPropagate` + `preventCommandPropagation`，`src/slots.c`），副本与 AOF 都不会重放 `SLOTSMGRT*` 原命令。
 - 错误文案：目标拒连或超时报 `-IOERR error or timeout writing to target` / `-IOERR error or timeout reading from target`（Valkey 的 `connBlockingConnect` 在首次写时才报错，与上游 `MIGRATE` 一致）；握手失败报 `error on slotsrestore, auth failed` / `select failed` / `migration failed`。任何失败都关闭对应缓存 socket 并返回错误，**不删源端数据**。
 - 迁槽时空字符串 key 仍进入转发流程。半异步模式按整组 tag 判断归属，首个 key 缺失时还要检查源端同 tag 的现存 key 和待确认记录。已删除或已过期的待确认键也保留组归属。
 - [Dashboard 迁槽执行器](../pkg/topom/topom_action.go)在准备和续跑时要求有效目标主库。仅未分配的槽允许缺少源组。搬迁前拒绝两端地址相同或已知 `run_id` 相同的任务。`finished` 补发只依赖目标主库。单轮内复用源连接，暂停或拓扑变化使执行器退出后，从 DB 0 重新扫描。两种迁槽方式均核对 `SELECT` 的 OK、两个非负批次计数和 `INFO keyspace` 中的 Keyspace 分区、DB 号与键数，保留 `keys=0` 行。异常时不按空库收尾。回归见[多库迁槽与恢复](../pkg/topom/migration_recovery_test.go)。
@@ -157,9 +157,9 @@ SLOTSRESTORE key ttlms serialized-value [...] -> +OK
 
 ### `SLOTSRESTORE` 的批量 TTL 与传播顺序
 
-- 一条命令可带多个 `key ttl payload` 三元组；写入前**逐项**校验：TTL 非整数/负数报错，超过 `LLONG_MAX - now` 报 `invalid expire time in 'slotsrestore' command`（`src/slots.c:1224-1235`），payload 校验失败报 `dump payload version or checksum are wrong`——任何一项不合格都不会留下半批。
+- 一条命令可带多个 `key ttl payload` 三元组；写入前**逐项**校验：TTL 非整数/负数报错，超过 `LLONG_MAX - now` 报 `invalid expire time in 'slotsrestore' command`（`src/slots.c`），payload 校验失败报 `dump payload version or checksum are wrong`——任何一项不合格都不会留下半批。
 - 绝对过期时间在写入前算一次（`now + ttl`），已过期项不创建、其陈旧副本删除并传播 `DEL`；重复 key 先删后写。
-- 传播顺序：`codisSlotsrestorePropagate()`（逐项 `codisSlotsrestorePropagateItem()`，`src/slots.c:1157`）先传播 `SLOTSRESTORE (ttl 0)`，再**同批按每个三元组的顺序**追加绝对 `PEXPIREAT`（已过期项按原位置传播 `DEL`）。这样副本与 AOF 重放不会把前一项的过期时间套到后一项写入的值上，也不会重启相对 TTL。
+- 传播顺序：`codisSlotsrestorePropagate()`（逐项 `codisSlotsrestorePropagateItem()`，`src/slots.c`）先传播 `SLOTSRESTORE (ttl 0)`，再**同批按每个三元组的顺序**追加绝对 `PEXPIREAT`（已过期项按原位置传播 `DEL`）。这样副本与 AOF 重放不会把前一项的过期时间套到后一项写入的值上，也不会重启相对 TTL。
 - payload 是单个对象的 RDB 序列化片段（与 `DUMP`/`RESTORE` 同编码，版本 81）；目标端按 payload 的实际类型反序列化，声明类型校验只存在于异步变体（`SLOTSRESTORE-ASYNC <type>`）。
 
 ## 异步迁移
@@ -177,7 +177,7 @@ SLOTSMGRT-ASYNC-STATUS                                                   -> 18 �
 ```
 
 - 每个 DB 在 `server.slotsmgrt_cached_clients` 中保存一个连接状态。`connConnect` 异步建连，连接成功后创建专用 client 并开始握手。连接期间 `STATUS`、`FENCE`、超时与 `CANCEL` 都有效。
-- **握手状态机 INIT → AUTH(/AUTH2) → SELECT → READY**（`slots_async.c:50-55`）：每一步只排队一条消息并等回复，READY 之后才允许批次字节，任何一步失败都在第一次 restore 之前中止。
+- **握手状态机 INIT → AUTH(/AUTH2) → SELECT → READY**（`slots_async.c`）：每一步只排队一条消息并等回复，READY 之后才允许批次字节，任何一步失败都在第一次 restore 之前中止。
 - `slotsmgrtAsyncReadHandler()` 仅接受三元素 `SLOTSRESTORE-ASYNC-ACK` 数组、`+OK` 和错误行。跨多次读取保留未完成的帧，按读事件开始时的在途数量核对 ACK。最后一个 ACK 同一缓冲区中还有多余字节时中止批次。补发引发的惰性过期与本次事件的删除一起传播。
 - 在线迁移对存在的键只发送 `object`，目标校验后覆盖旧值。离线 `-DUMP` 仍输出 `delete` + `object`。同一批次对每个 tag CRC32 只展开一次，跨事件遍历用安全迭代器。
 - **确认与重试**。全部 ACK 到齐后源端才删除本批键并传播 `DEL`，随后更新等待者的复制偏移量，供 `WAIT` 使用。握手完成后、每个在线对象进入发送缓冲前登记原目标和键。断连、超时、错误回复、取消或源端暂停复制不撤销待确认记录。握手失败、尚未发送的键及离线导出不产生新记录。成功后与源端删除在同一执行单元撤销记录。
@@ -188,7 +188,7 @@ SLOTSMGRT-ASYNC-STATUS                                                   -> 18 �
 - **回包类型**：发起者（`CLIENT_SLOTSMGRT_ASYNC_INITIATOR`）收 `[migrated]` 或 `[migrated, remaining]`，`SLOTSMGRT-ASYNC-FENCE` 等待者收 `+OK`，已断开的等待者在 `freeClient()` 时先解链、不再回包（`notifySlotsmgrtAsyncClient()`）。
 - **解阻塞语义**：`BLOCKED_SLOTSMGRT` 在 `unblockClient()`（`src/blocked.c`）里除了回包还必须退役 `pending_command`——Valkey 会在解阻塞时重执行阻塞 client 的待处理命令，遗漏会让每个围栏调用方多收一个 `:0` 并打乱 proxy 的回复配对。这是 Valkey 侧的关键适配。
 - **TTL 规则**：恢复与 `expire` 在相加前按同步路径规则校验（非整数 `value is not an integer or out of range`、负数 `invalid ttl value, must be >= 0`、溢出 `invalid expire time in 'slotsrestore' command`），复用 `codisSlotsrestorePropagateItem()`：`expire > 0` 传播绝对 `PEXPIREAT`，`expire 0` 传播 `PERSIST`，已过期项按 `DEL` 传播；目标、副本、AOF 三处 `PTTL` 一致且重放不重置。
-- **目标侧权限**：`SLOTSRESTORE-ASYNC-SELECT` 现在按调用者的 `select` 权限校验（`slots_async.c:1405-1420`），迁移用户只有在同一 selector 同时被允许该命令与 `select` 时才能切库；目标端还会拒绝"该 DB 自己正在迁出"时的 restore（`the specified DB is being migrated`）。
+- **目标侧权限**：`SLOTSRESTORE-ASYNC-SELECT` 现在按调用者的 `select` 权限校验（`slots_async.c`），迁移用户只有在同一 selector 同时被允许该命令与 `select` 时才能切库；目标端还会拒绝"该 DB 自己正在迁出"时的 restore（`the specified DB is being migrated`）。
 - `SLOTSRESTORE-ASYNC` 的 `<type>` 取 `object`（不限定类型）、`string`、`list`、`hash`、`dict`（即 set）、`zset`；声明类型与 payload 实际类型不符回 `wrong payload type (expect=..,got=..)`，不静默丢 key。
 - `SLOTSMGRT-ASYNC-STATUS` 输出 `host`、`port`、`used`、`timeout`、`lastuse`、`since_lastuse`、`sending_msgs`、`blocked_clients` 与 `batched_iterator`（含 `keys`、`timeout`、`maxbulks`、`maxbytes`、`emitted_msgs`）；缓存 client 不存在时回 null array。
 - 默认值与上限：`timeout` 0 取默认 30s，`maxbulks` 默认 200（`-DUMP` 1000）、上限 `512*1024`，`maxbytes` 默认 `512KB`、上限 `INT_MAX/2`；空闲 `slotsmgrtAsyncCleanup()` 由 `serverCron` 每秒驱动。
@@ -199,7 +199,7 @@ SLOTSMGRT-ASYNC-STATUS                                                   -> 18 �
 
 - **wrapper 内层检查**：`SLOTSMGRT-EXEC-WRAPPER` 内层用 `ACLCheckAllPerm()` + `getAclErrorMessage()` + `addACLLogEntry()`，越权回 `[-1, NOPERM…]` 并记 ACL log；外层 `+@read -@write`、内层 `-set`、channel 规则（如 `resetchannels` 包裹 `SPUBLISH`）都照常生效。
 - 检查顺序为路由键 ACL、内层命令 ACL、写围栏、路由键存在性及待确认状态，最后执行命令。同 tag 的新键在迁移期间也受写围栏保护。重试补删的键与其余迁移键一起校验权限。
-- **批量命令单 selector 授权**：`codisAclCheckBulkCommand()`（`src/slots.c:356`）合成单 key spec 后调 `ACLCheckAllUserCommandPerm()`，要求**同一个 selector** 同时放行命令、DB 与全部受影响 key；同步批量命令（`SLOTSDEL`、按 slot/tag 的同步与异步迁移）全部改用该检查，`-DUMP` 变体只读，用 `RO|ACCESS`（`SLOTSMGRT_ASYNC_DUMP_PERM`）。
+- **批量命令单 selector 授权**：`codisAclCheckBulkCommand()`（`src/slots.c`）合成单 key spec 后调 `ACLCheckAllUserCommandPerm()`，要求**同一个 selector** 同时放行命令、DB 与全部受影响 key；同步批量命令（`SLOTSDEL`、按 slot/tag 的同步与异步迁移）全部改用该检查，`-DUMP` 变体只读，用 `RO|ACCESS`（`SLOTSMGRT_ASYNC_DUMP_PERM`）。
 - 拒绝语义：任一 key 越权则整体拒绝且两端都不动（`NOPERM`），拒绝时 `master_repl_offset` 增量为 0，便于运维确认没有半写。
 - 迁移凭据：`codis-migration-auth-user` / `-pass` 为空时回退 `requirepass`；配置命名用户后出站连接先发 `AUTH [user] pass`（`AUTH2` 语义）。目标端迁移用户需要 key 写/删权限与 `select` 权限。
 
@@ -220,8 +220,8 @@ Connection: close
 ```
 
 - 配置：`codis-rdb-export-enabled`（默认 `no`，immutable）、`codis-rdb-export-auth`（`X-Codis-RDB-Auth` 密钥，immutable 且 sensitive，enabled 时不得为空）、`codis-rdb-export-rate-limit`（默认 `0` 不限速，可 `CONFIG SET` 即时生效）。
-- 识别：只接受精确的 `GET /codis/rdb/latest`（HTTP/1.0/1.1），头部 ≤ 8 KB 到 `\r\n\r\n`，头部不完整时跨读累积。**每个连接只判一次**：`client.codis_rdb_export_probe` 初始为 UNDETERMINED（fake/内部 client 直接 NOT_EXPORT），首个请求决定后不再变更；主线程入口与 IO 线程入口共用同一谓词 `codisRdbExportTryHandle()`（`src/codis_rdb_export.c:701`）。
-- 文件头：完整校验 9 字节 `VALKEY` + 三位版本，即 `VALKEY081`（`src/codis_rdb_export.c:224-234`）；`VALKE`、截断、`VALKEY008`、`VALKEZ081`、`REDIS0011` 一律 404。
+- 识别：只接受精确的 `GET /codis/rdb/latest`（HTTP/1.0/1.1），头部 ≤ 8 KB 到 `\r\n\r\n`，头部不完整时跨读累积。**每个连接只判一次**：`client.codis_rdb_export_probe` 初始为 UNDETERMINED（fake/内部 client 直接 NOT_EXPORT），首个请求决定后不再变更；主线程入口与 IO 线程入口共用同一谓词 `codisRdbExportTryHandle()`（`src/codis_rdb_export.c`）。
+- 文件头：完整校验 9 字节 `VALKEY` + 三位版本，即 `VALKEY081`（`src/codis_rdb_export.c`）；`VALKE`、截断、`VALKEY008`、`VALKEZ081`、`REDIS0011` 一律 404。
 - 状态码：认证缺失或错误 403（不打开文件）；没有可用 RDB 404；头部超限 400；正常 200 后按 chunk 从 fd 流式写出，`Content-Length` 与文件字节一致。无快照时不会临时生成，**调用方负责先 `BGSAVE`**（dashboard 的远程拉取只下载已有快照，见 [RDB 分析](rdb_analysis_zh.md)）。
 - 限速：进程级 token bucket，所有导出连接共享 body 预算，burst 最多 `min(rate_limit, NET_MAX_WRITES_PER_EVENT)`；额度不足时摘掉 writable handler 并用时间事件恢复；`CONFIG SET` 会重算并恢复在途导出。HTTP 头与错误响应不参与限速。
 - 线程：导出 client 的读写都被 `clientMustStayOnMainThread()` 钉在主线程；IO 线程只做形态识别并置读结果交接位，不解析、不打开文件、不读 `server.rdb_filename`（D9）。
@@ -232,11 +232,11 @@ Dashboard 侧配置键（`rdb_analysis_remote_fetch_enabled` / `_auth` / `_timeo
 ## IO 线程与线程模型
 
 - 命令执行、DB/复制/AOF 状态修改、`serverCron`、`beforeSleep` / `afterSleep` 仍只在主线程；IO 线程只做 socket 读写与 RESP 解析，读到完整命令后只标记并交回主线程执行。
-- **`clientMustStayOnMainThread(c)`**（`src/io_threads.c:702`）是单一谓词，`trySendReadToIOThreads()`（`:712`）与 `trySendWriteToIOThreads()`（`:763`）都调用它。它覆盖：(a) 主线程持有的 RDB 导出状态；(b) 迁移相关 client（`c->slotsmgrt_flags != 0`）。
+- **`clientMustStayOnMainThread(c)`**（`src/io_threads.c`）是单一谓词，`trySendReadToIOThreads()` 与 `trySendWriteToIOThreads()`都调用它。它覆盖：(a) 主线程持有的 RDB 导出状态；(b) 迁移相关 client（`c->slotsmgrt_flags != 0`）。
 - HTTP 首包的两段式识别：新连接的首个读请求可能已被 IO 线程接管，IO 线程读完只做形态识别（连接尚无已解析命令且 querybuf 前缀是 HTTP 方法）→ 不解析、置候选标记（`READ_FLAGS_CODIS_RDB_EXPORT_CANDIDATE` 读结果交接位）并交回主线程；主线程在 `processClientIOReadsDone()` 里先把 client 钉在主线程再调 `codisRdbExportTryHandle()`，非 HTTP 则回退正常解析。RESP 消费的观测在 `parseInputBuffer()` 内推进 `qb_pos` 时完成（裁剪之前），因此被裁剪到只剩 bulk value 的缓冲区不会再被检查。
 - 迁移 client 的结构性隔离：`processInputBuffer()` 拒收带 `slotsmgrt_flags` 的输入，`freeClient()` 在 `unblockClient()` 前解链，`closeClientOnOutputBufferLimitReached()` 对缓存 client 提前返回。
 - per-DB 数组（迁移缓存 client、围栏队列）必须在 `initServer()` 中 `server.db` 分配之后按 `server.dbnum` 创建；`initServerConfig()` 只置 `NULL`。按默认 16 分配再 `SELECT 31` 索引就是堆越界。
-- BIO `bio_lazy_free` 线程只释放主线程已摘除的资源：旧 keyspace 与旧 tag 索引（`codisTagIndexFree()`，`src/lazyfree.c:31`）随旧 DB 一起交给它，它不执行命令、不碰活跃 keyspace。
+- BIO `bio_lazy_free` 线程只释放主线程已摘除的资源：旧 keyspace 与旧 tag 索引（`codisTagIndexFree()`，`src/lazyfree.c`）随旧 DB 一起交给它，它不执行命令、不碰活跃 keyspace。
 - forkless BGSAVE 在 透明分片模式不可用（配置层拒绝，见"配置面"），需要用 `fork` 或 diskless 复制路径。
 
 ## 与 Redis 8 版本的差异清单

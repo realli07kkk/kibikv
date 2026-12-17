@@ -64,7 +64,7 @@ ACL 模型：
 下发与同步：
 
 1. FE 或 `kibikv-admin` 提交完整用户列表。topom 校验后生成 `revision = 当前 revision + 1`。新增业务账号时，Dashboard 先在各节点执行 `ACL USERS`，将此前不存在的用户名按地址写入 coordinator 的 `/codis3/{product}/pending-acl-users`。该记录不含密码和规则。读取账号或写入记录失败会阻止后端变更。
-2. topom 用服务身份连接当前 product 的所有 Redis Server，执行 `ACL SETUSER <name> reset on|off #<hash> <rules...>`；配置了服务身份时，服务账号由 `ensureBackendServiceUser` 每轮重设为 `+@all ~*`；被移除的用户执行 `ACL DELUSER`，被移除的 `default` 用户改为 `off nopass`。
+2. topom 用服务身份连接当前 product 的所有 Redis Server，执行 `ACL SETUSER <name> reset on|off #<hash> <rules...>`；配置了服务身份时，服务账号在每轮同步的 `aclServerCommands`（[topom_acl.go](../pkg/topom/topom_acl.go)）中被重设为 `reset on #<hash> +@all ~*`；被移除的用户执行 `ACL DELUSER`，被移除的 `default` 用户改为 `off nopass`。
 3. 所有 Redis Server 成功后，topom 才通过 `storeUpdateACL` 写 coordinator，再通过 `syncACLToProxies` 调用每个 online proxy 的 `PUT /api/proxy/acl/:xauth`。
 4. proxy 的 `Router.SetACL` 以 copy-on-write 方式安装新 snapshot，关闭旧 user-bound backend pool，并把旧 revision 的已认证 session 标记为 stale。
 5. Redis 同步遇错即停止，coordinator 和 proxy 保持旧 revision。此前已成功执行的 ACL 命令会留在 Redis 上，同一实例也可能只更新了部分用户。若 Redis 全部更新后 coordinator 写入失败，Redis 同样保留已执行的修改。若失败发生在 proxy 下发阶段，coordinator 已保存新 revision，`sync_status` 显示 `proxy_sync_failed:<token,...>`。

@@ -51,7 +51,7 @@
 | 编号与日期 | 环境、版本与资源状态 | 结论及例外 | 证据 |
 | --- | --- | --- | --- |
 | ENV-01 · 2026-11-21 | 华为云 cn-east-3，Ubuntu 22.04 双机，`c99592b1`，filesystem、Redis 8.6.3，已销毁 | 引擎、迁槽、RDB、ACL、QPS 与 FE 的历史功能通过。PITR 部分通过，HA、性能未跑 | [双机报告](functional_regression_zh.md#62-env-012026-11-21linux-双机filesystem-coordinator) |
-| ENV-02 · 2026-11-28 | 华为云 cn-east-3a，Ubuntu 22.04.5 三机，`3a5890d4` 加工作树，etcd 3.7.4、Redis 8.6.3。当轮保留主机和 etcd，业务组件已停 | 三成员故障场景通过，使用 HTTP 和 RBAC。单机套件另有同日阶段一、二记录 | [协调器 A6](etcd_3_7_coordinator_a6_zh.md) · [同日回归与性能记录](functional_regression_zh.md#65-linux-2026-11-28-host1阶段一linux-单机套件浏览器待本地直连) |
+| ENV-02 · 2026-11-28 | 华为云 cn-east-3a，Ubuntu 22.04.5 三机，`3a5890d4`（该 SHA 已随历史改写，当前对应 `f9d7524e`）加工作树，etcd 3.7.4、Redis 8.6.3。当轮保留主机和 etcd，业务组件已停 | 三成员故障场景通过，使用 HTTP 和 RBAC。单机套件另有同日阶段一、二记录 | [协调器 A6](etcd_3_7_coordinator_a6_zh.md) · [同日回归与性能记录](functional_regression_zh.md#65-linux-2026-11-28-host1阶段一linux-单机套件浏览器待本地直连) |
 | ENV-03 · 2026-12-04 | 华为云 cn-east-3a，Ubuntu 22.04.5，三台中一台执行单机套件，`c667a504` 加修复与脚本工作树，Valkey 9.2.1，已销毁 | 引擎 A0–A8 功能与集成、镜像、迁移及远端 FE 已登记。A6 长稳、性能和 arm64 未验。保留一项 Linux 偶发失败、PITR S17 与浏览器跳过项 | [引擎逐项结果](valkey9_codis_server_zh.md#3-a0a8-逐项结果) · [镜像](proxy_mirror_zh.md) · [全量记录](functional_regression_zh.md#67-linux-2026-12-04-env-03valkey-921--proxy-命令镜像一期全量回归4-轮收敛) |
 | ENV-04 候选 · 2026-12-06 | 华为云两台 `ac9.8xlarge.2`，Valkey 9.2.1，实际对照 `21f0b174` 与 `4d9c56eb`，已释放 | 首次基线无效，重跑取得部分有效 A/B 数据。微基准仍有未达项，V4/V5 中止、V6–V8 未执行。不能外推当前版本 | [性能执行记录](performance_10x_zh.md#13-执行记录) |
 

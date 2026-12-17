@@ -18,7 +18,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 2. **先改事实来源。** 配置改组件的 `DefaultConfig`，按[构建说明](build_and_release_zh.md)刷新示例并检查差异。站点只取 [defaults.html](../site/layouts/_shortcodes/defaults.html) 列出的布尔、数值和通过格式检查的非敏感字段。共同限制、接口和默认值只维护一次，用户示例明确标注自选值。发现历史文档与当前实现冲突时保留历史版本标识，修正现行说明。
 3. **按用途补齐上下文。** 工程页说明实现、约束和回归依据，用户页说明前置条件、操作、成功判据、失败处置和兼容影响。例如改镜像触发条件时核对[工程手册](proxy_mirror_zh.md)、[能力边界](capability_boundaries_zh.md)与[影子流量指南](../site/content/docs/operations/mirror.md)。设计稿和真机记录仍保留原时间与版本。
 4. **维护入口。** 工程文档和共享片段新增、移动或删除时同步更新本索引或子索引。用户页在所属栏目的 `_index.md` 下按 `weight` 排序，维护标题、摘要、前后链接。增删、移动页面或栏目时同步[站点目录](../site/README.md)。涉及首页入口时核对 `site/data/home.yaml` 和首页 Markdown。变更控制台、管理命令、治理策略或运维开关时，按[运维覆盖清单](operations_coverage_zh.md)检查[运维首页](../site/content/docs/operations/_index.md)与[控制台导航](../site/content/docs/console/_index.md)。
-5. **验证并交代结果。** 复测受影响的示例。站点或共享输入有变更时，执行 `python3 site/check.py`，预览并用中文搜索相关词。核对网页、搜索、单页 Markdown、`llms.txt`、`navigation.json`、`docs/llms-full.txt`。交付说明两边改了什么，只有一边需要改时写明原因，列出未验证的行为。
+5. **验证并交代结果。** 复测受影响的示例。站点或共享输入有变更时，执行 `python3 site/check.py`，预览并用中文搜索相关词。核对网页、搜索、单页 Markdown、`llms.txt`、`navigation.json`、`docs/llms-full.txt`。交付说明两边改了什么，只有一边需要改时写明原因，列出未验证的行为。系统性的漂移核对按[文档 Review 记录](documentation_review_zh.md#核对方法)执行，历次结果与待修复项也在该页登记。
 
 ### 共享来源与发布范围
 
@@ -30,7 +30,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 
 - [kibikv_rename_migration_zh.md](kibikv_rename_migration_zh.md) Codis 与 KibiKV 的关系、组件和变量对照、兼容契约、同代升级检查和回滚流程。
 - [中文教程](tutorial_zh.md) / [English tutorial](tutorial_en.md) 从构建、etcd 连接与双组建群到锁恢复、在线注册和 HA。中文附 Codis 2.x 历史升级说明。
-- [FAQ_zh.md](FAQ_zh.md) / [FAQ_en.md](FAQ_en.md)：常见问题
+- [FAQ_zh.md](FAQ_zh.md) / [FAQ_en.md](FAQ_en.md)：常见问题（英文为中文的子集，缺"直接迁移""与 Redis Cluster 区别""扩缩容""队列""MSET/事务/Lua""故障与扩缩容影响""Dashboard Ops 为 0""崩溃后 CLUSTER NODES 消失时间""编译或版本异常""性能"等条目）
 - [unsupported_cmds.md](unsupported_cmds.md)：Proxy 不支持与半支持的命令清单
 
 ## 架构与能力边界
@@ -79,6 +79,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 
 - [build_and_release_zh.md](build_and_release_zh.md) 根模块及独立压测模块、八个组件、Proxy 的 jemalloc 绑定、Valkey 工具、许可打包与多平台构建。
 - [Linux 真机功能验证 SOP](validation/linux_validation_sop_zh.md) 单机与三机部署、就绪判据、执行、故障恢复、回收和[报告模板](validation/linux_validation_sop_zh.md#标准报告模板)的唯一维护入口。
+- [文档 Review 记录](documentation_review_zh.md) 按轮次登记文档漂移核对的 commit、范围、通过项、待修复项与未覆盖项，附可复用的[核对方法](documentation_review_zh.md#核对方法)。
 
 ## 真机验证
 

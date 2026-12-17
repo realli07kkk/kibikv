@@ -110,7 +110,7 @@ flowchart LR
 | `scan_count` | `2000` | SCAN 每次游标往返的 COUNT 提示（`pkg/shake/reader/scan_standalone_reader.go:27-29,59-60`） |
 | `scan_queue_size` | `65536` | scan reader 每分片有界 dump 队列的 key 数，约数 MB，替代了旧的 1 亿容量队列（`pkg/shake/reader/scan_standalone_reader.go:30-33,61-64`） |
 | `scan_dump_parallel` | `4` | 并行读取 DUMP 和过期时间的连接数，上限 16（`pkg/shake/reader/scan_standalone_reader.go:34-38,65-67`） |
-| `writer_parallel` | `4` | 每目标分片的有序写连接数，取值 1..16；0 保持默认（`pkg/shake/writer/redis_standalone_writer.go:21-25,52-55,388-397`；`pkg/migration/spec.go:304-312`） |
+| `writer_parallel` | `4` | 每目标分片的有序写连接数，取值 1..16；0 保持默认（`pkg/shake/writer/redis_standalone_writer.go:21-25,52-55,388-397`；`pkg/migration/spec.go` 的 `validateParallelLimit`） |
 | `stream_rdb` | 按模式 | K6 流式 RDB：`rdb` 模式默认开，`sync` 模式默认关；显式 true/false 覆盖（`pkg/migration/spec.go:124-129`；`pkg/shake/reader/sync_standalone_stream.go:285-299`） |
 | `redis_client_buffer_size` | `256 KiB` | 每条 Redis 连接双向 bufio 大小；上限 1 MiB，非正值回退 256 KiB。dashboard 创建请求不暴露该字段，只有 spec.json 的 `advanced` 能设置（`pkg/shake/config/config.go:78-83`；`pkg/shake/client/redis.go:24-28,50-78`；`pkg/topom/topom_data_migration.go:274-296` 无该字段） |
 

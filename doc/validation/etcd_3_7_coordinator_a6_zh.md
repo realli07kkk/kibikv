@@ -18,7 +18,7 @@
 | Codis 构建 | host1（Linux 原生）`make`，`go1.27.4 linux/amd64`（`/topom` 回报 `2026-11-28 01:12:04 +0800 by go version go1.27.4 linux/amd64`）；`codis-proxy` 以 `-tags=cgo_jemalloc` 构建，`go version -m` dep **35** |
 | codis-server | Redis **8.6.3**，`jemalloc-5.3.0` |
 | 产物 sha256（前缀） | proxy `69d79553…`、codis-server `a80398c6…`；dashboard `6985b125…`、admin `53130fc4…`；三台主机同版本产物 sha256 一致 |
-| 执行时 HEAD | `3a5890d42a6366bddc86e1ed218081323600ae90` + 未提交工作树改动（与[实施交付记录](../etcd_3_7_implementation_record_zh.md) §11.1 的交付口径一致） |
+| 执行时 HEAD | `3a5890d42a6366bddc86e1ed218081323600ae90`（该 SHA 已随历史改写，当前对应 `f9d7524e`，见[验证索引](README.md)的 ENV-02 行）+ 未提交工作树改动（与[实施交付记录](../etcd_3_7_implementation_record_zh.md) §11.1 的交付口径一致） |
 | 执行时间 | 2026-11-28 01:35–02:10 CST |
 
 > 本文不含任何口令、私钥、EIP 或云实例 ID。etcd 口令只在远端以 `$(cat /root/codis-a6/secrets/root.pw)` 形式被 shell 展开，未进入命令行记录或日志；EIP 属临时资源，已省略。

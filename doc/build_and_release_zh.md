@@ -56,7 +56,7 @@ go build -tags cgo_jemalloc -o bin/kibikv-proxy ./cmd/proxy
 
 ## Proxy 的 jemalloc 5.2.1
 
-[上游 C 源码](../third_party/jemalloc-5.2.1/README)取自 [5.2.1](https://github.com/jemalloc/jemalloc/tree/ea6b3e973b477b8061e0076bb257dbd7f3faa756)。`internal/jemalloc/*.c` 各自引入一个上游编译单元，macOS 禁用 zone allocator，不注册系统默认分配器。修改版本时同步核对 `Makefile.in` 的 `C_SRCS`、前缀 `je_`、头文件与随包 [COPYING](../third_party/jemalloc-5.2.1/COPYING)。这套依赖与存储引擎内置的 jemalloc 分开。
+[上游 C 源码](../third_party/jemalloc-5.2.1/README)取自 [5.2.1](https://github.com/jemalloc/jemalloc/tree/ea6b3e973b477b8061e0076bb257dbd7f3faa756)。`internal/jemalloc/*.c` 各自引入一个上游编译单元，macOS 禁用 zone allocator，不注册系统默认分配器。修改版本时同步核对 [Makefile.in](../third_party/jemalloc-5.2.1/Makefile.in) 的 `C_SRCS`、前缀 `je_`、头文件与随包 [COPYING](../third_party/jemalloc-5.2.1/COPYING)。这套依赖与存储引擎内置的 jemalloc 分开。
 
 - Linux 原生构建由 Make 自动执行 `make jemalloc-config`，使用 autoconf 和本机 C 工具链在 `scripts/tmp/proxy-jemalloc` 内生成配置，`make clean` 会删除该目录。直接用 Go 执行带标签的构建或测试时，先在目标环境运行这一准备步骤。
 - macOS 直接使用 `internal/jemalloc/darwin/` 中的上游生成头文件。更新时在 macOS 执行 `make jemalloc-config`，从临时副本的 `include/` 同步 `jemalloc/jemalloc.h` 和 `jemalloc/internal/` 下的 `jemalloc_internal_defs.h`、`jemalloc_preamble.h`、`private_namespace.h`，保留按架构选择 `LG_PAGE` 的条件（amd64 为 12，arm64 为 14），确保未启用 `JEMALLOC_ZONE`，去除行尾空白并复测。

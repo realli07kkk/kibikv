@@ -13,7 +13,7 @@ Reader / Writer / RDB 解析 / 过滤 / 状态统计能力。
 | tag | `v4.8.0` |
 | 提交 | `ec0b08a`，`git describe` = `v4.8.0-2-gec0b08a`（tag 之后 2 个上游提交：`083f034 fix: flush buffered commands before waiting for replies`、`ec0b08a fix: correct Valkey detection and HASH_2 TTL rewrite`；两者都是上游修复，不是 KibiKV 改动） |
 | 拷贝范围 | 上游 `internal/` 下全部 67 个非测试 `.go` 文件（`aof`、`client`、`client/proto`、`commands`、`config`、`entry`、`filter`、`log`、`rdb`、`reader`、`status`、`utils`、`writer`） |
-| 版本常量 | `cmd/shake --version` 打印 `redis-shake v4.8.0` |
+| 版本常量 | `cmd/shake --version` 打印 `kibikv-shake version <v> (redis-shake v4.8.0, Git SHA: <sha>)`（含 `redis-shake v4.8.0` 子串，不是精确等于） |
 
 Go 的 `internal` 包规则禁止其它 module 导入上游 `internal/`，因此这里采用
 “源码拷贝 + 改写 import path”的方式集成，而不是 `go.mod replace`。

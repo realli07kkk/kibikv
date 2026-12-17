@@ -18,7 +18,7 @@
 
 | 项 | 值 | 证据 |
 | --- | --- | --- |
-| Codis 基线 | `c635ade0424a1448fb251f32b88d64ca7cf9a555`（= 主仓 HEAD~1；HEAD `3a5890d4` 仅多契约文档），P0 开始时工作树干净 | `env/candidate-head.txt`、`env/main-repo-status.txt`（空） |
+| Codis 基线 | `c635ade0424a1448fb251f32b88d64ca7cf9a555`（= 主仓 HEAD~1；HEAD `3a5890d4` 仅多契约文档；该 SHA 已随历史改写，当前对应 `f9d7524e`），P0 开始时工作树干净 | `env/candidate-head.txt`、`env/main-repo-status.txt`（空） |
 | 构建环境 | Go 1.27.4 darwin/arm64，CGO_ENABLED=1，GOPROXY=`https://goproxy.cn`，默认 build tags；`-tags cgo_jemalloc` 另测 | `env/env.txt`、`env/goenv.txt` |
 | etcd 服务端与工具 | 3.7.4，由本地仓库 `~/work/etcd` 的标签 `v3.7.4`（`2e8a5c99e4982c8d4c521be15364ea4c5c68a489`）经 `git archive` 导出后自建 `etcd`/`etcdctl`/`etcdutl`；`etcd --version` 报 Go 1.27.2；**未使用 release 包** | `etcd-bin/`、`env/build-commands.txt` |
 | 隔离工作区 | `~/work/codis-etcd-p0/`：`candidate/`（隔离克隆）、`snapshots/`、`builds/`、`report/`、`env/`、`runtime-probe/`；主仓与 etcd 仓零改动 | `env/main-repo-status.txt`、`env/etcd-repo-status.txt` |
@@ -443,7 +443,7 @@ darwin/arm64，默认 tags，基线与候选同 flags（`-trimpath -buildvcs=fal
 | 项目 | 内容 |
 | --- | --- |
 | 环境 | 单成员 etcd 3.7.4（client URL `https://127.0.0.1:2379`，peer `http://127.0.0.1:2380`，`--client-cert-auth` + 自建 CA）；每个角色一张客户端证书（`CN=dashboard/fe/proxy/admin`）+ 四个 etcd 用户与同名角色：dashboard/proxy/admin 在 `/codis3/` 前缀读写、fe 只读；连接文件用相对路径指向 `tls/` |
-| 组件版本 | Codis `@3a5890d4`（运行期编译版本），codis-server 8.6.3；Dashboard `18080`（并行 B `18081`）、FE 动态 `9090`/静态 `9091`、proxy `19000/11080`、codis-server `6379`/`6479` |
+| 组件版本 | Codis `@3a5890d4`（运行期编译版本；该 SHA 已随历史改写，当前对应 `f9d7524e`），codis-server 8.6.3；Dashboard `18080`（并行 B `18081`）、FE 动态 `9090`/静态 `9091`、proxy `19000/11080`、codis-server `6379`/`6479` |
 | 关键数字 | 取锁成功且 `--show-lock` 返回 `owner_id`/`create_revision`；FE `/list` → `["demo"]` 且 `/api/topom/model?forward=demo` → 200；坏地址在前预检 0.37s 通过、全部不可用 0.03s 失败、缺证书 0.03s、错误密码 0.34s；Dashboard 正常停止后重启 0.69s 取新锁；按 revision 1040 解锁后 C 1.17s 接管（`015d2eef…`/1042）；`GrantedTTL=30`（剩余 26→24→21）；关闭 Proxy 后注册键 0.08s 消失 |
 | 集群复核 | 1024 slot（512+512）、2 group、2 codis-server；`k1`(slot 10)→6379、`k20`(slot 820)→6479 直连核对；`demo-bar` 预置记录 `cmp` 逐字节一致（重启前后各一次）；1029 个键（1024 slots + 2 group + 2 proxy + topom） |
 | 凭据扫描 | 86 个日志/证据文件扫描 5 个口令 + 2 个测试凭据 + 每张客户端私钥的 base64 行 + `PRIVATE KEY` 字样：**全部 0 命中**；三处凭据日志为 `<set>`，配置回显为 `product_auth = "<redacted>"` |
@@ -538,7 +538,7 @@ bash $P0/runtime-probe/scripts/run-e6.sh
 | 项 | 值 |
 | --- | --- |
 | Codis 基线 | `c635ade0424a1448fb251f32b88d64ca7cf9a555`（旧线终点，= `origin/master`） |
-| Codis 交付改动 | 基于 **HEAD `3a5890d42a6366bddc86e1ed218081323600ae90`**（仅多一份契约文档）的工作树，**未提交**；A6 真机在同一工作树构建与验证 |
+| Codis 交付改动 | 基于 **HEAD `3a5890d42a6366bddc86e1ed218081323600ae90`**（仅多一份契约文档；该 SHA 已随历史改写，当前对应 `f9d7524e`）的工作树，**未提交**；A6 真机在同一工作树构建与验证 |
 | etcd server（本地 P0） | 3.7.4，由本地仓库标签 `v3.7.4`（`2e8a5c99e4982c8d4c521be15364ea4c5c68a489`）经 `git archive` 导出后自建 `etcd`/`etcdctl`/`etcdutl`；未使用 release 包 |
 | etcd server（**A6 真机，2026-11-28**） | **v3.7.4 官方 release 包**：本机下载并校验 SHA256 后上传三台主机（`etcd Version 3.7.4 GitSHA 2e8a5c9`，`etcdctl version: 3.7.4`，存储版本 3.7.0）；三成员 HTTP 客户端端口（无 TLS）+ `--auth-token simple` + RBAC（`root`/`dashboard`/`proxy`/`admin`，角色 `codis-rw` 对 `/codis3/` readwrite）；部署于华为云 `c7.xlarge.2`（4C8G，Ubuntu 22.04.5，kernel 5.15.0-186） |
 | etcd client | `go.etcd.io/etcd/client/v3 v3.7.4`（MVS 带入 `api/v3`/`client/pkg/v3` v3.7.4、gRPC v1.83.2、protobuf v1.36.11） |
