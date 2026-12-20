@@ -32,6 +32,7 @@ import (
 var _ models.Client = (*Client)(nil)
 var _ models.PrefixReader = (*Client)(nil)
 var _ models.BatchReader = (*Client)(nil)
+var _ models.SnapshotBatchReader = (*Client)(nil)
 var _ models.BatchWriter = (*Client)(nil)
 
 const (
@@ -637,6 +638,8 @@ func directChildren(path string, keys []string) []string {
 func (c *Client) ReadBatch(paths []string) (map[string][]byte, error) {
 	return c.ReadBatchContext(context.Background(), paths)
 }
+
+func (c *Client) SnapshotBatchLimit() int { return c.txnOpLimit() }
 
 func (c *Client) ReadBatchContext(parent context.Context, paths []string) (map[string][]byte, error) {
 	if err := c.checkOpen(); err != nil {

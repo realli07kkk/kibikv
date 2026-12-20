@@ -63,6 +63,13 @@ type Slot struct {
 	From int `json:"from"`
 	Load
 }
+
+// 每一条输入只代表一个槽。只改值副本，调用方已经按槽号排列时可直接读原数组。
+func (s Slot) unit() Slot {
+	s.Slots = 1
+	return s
+}
+
 type Step struct {
 	Slot
 	To int `json:"to"`
@@ -97,12 +104,16 @@ type measure struct {
 	total, weight float64
 }
 
+func metricScore(val, target, total float64) (score, peak float64) {
+	delta := val - target
+	return delta * delta / target / total, val / target
+}
+
 func (p *Result) score(g *Group, v Load) (score, peak float64) {
 	for i, m := range p.metrics {
-		val := v.value(m.mode)
-		delta := val - g.targets[i]
-		score += delta * delta / g.targets[i] / m.total
-		peak = max(peak, val/g.targets[i])
+		s, r := metricScore(v.value(m.mode), g.targets[i], m.total)
+		score += s
+		peak = max(peak, r)
 	}
 	return score / float64(len(p.metrics)), peak
 }
@@ -121,10 +132,17 @@ func PlanWithCapacity(o Options, ids []int, slots []Slot, limits map[int]Capacit
 	if (o.Mode == Capacity || o.Mode == Composite) && limits == nil {
 		return nil, fmt.Errorf("missing per-slot memory evidence")
 	}
-	ids = slices.Sorted(slices.Values(ids))
-	slots = slices.SortedFunc(slices.Values(slots), func(a, b Slot) int { return cmp.Compare(a.ID, b.ID) })
+	if !slices.IsSorted(ids) {
+		ids = slices.Clone(ids)
+		slices.Sort(ids)
+	}
+	byID := func(a, b Slot) int { return cmp.Compare(a.ID, b.ID) }
+	if !slices.IsSortedFunc(slots, byID) {
+		slots = slices.Clone(slots)
+		slices.SortFunc(slots, byID)
+	}
 	index := make(map[int]int, len(ids))
-	p := &Result{Options: o, Moves: []Step{}, HasCapacity: limits != nil}
+	p := &Result{Options: o, Groups: make([]Group, len(ids)), Moves: make([]Step, 0, o.Limit), HasCapacity: limits != nil}
 	modes := []string{o.Mode}
 	if o.Mode == Composite {
 		modes = []string{Capacity, QPS, Bandwidth}
@@ -145,21 +163,22 @@ func PlanWithCapacity(o Options, ids []int, slots []Slot, limits map[int]Capacit
 			}
 			g.Limit = x.Limit
 		}
-		p.Groups = append(p.Groups, g)
+		p.Groups[i] = g
 	}
 	for id := range o.Weights {
 		if _, ok := index[id]; !ok {
 			return nil, fmt.Errorf("unknown weight group")
 		}
 	}
+	sources := make([]int, len(slots))
 	for i := range slots {
-		s := &slots[i]
-		s.Slots = 1
+		s := slots[i].unit()
 		idx, ok := index[s.From]
 		if !ok || s.ID < 0 || s.ID >= 1024 || i > 0 && slots[i-1].ID == s.ID || !(s.QPS >= 0 && s.QPS <= 1e20 && s.Bandwidth >= 0 && s.Bandwidth <= 1e20 && s.Memory >= 0 && s.Memory <= 1e20) {
 			return nil, fmt.Errorf("invalid slot load or owner")
 		}
 		g := &p.Groups[idx]
+		sources[i] = idx
 		g.Before = g.Before.plus(s.Load, 1)
 	}
 	for i := range p.Groups {
@@ -201,7 +220,8 @@ func PlanWithCapacity(o Options, ids []int, slots []Slot, limits map[int]Capacit
 		p.BeforePeak = max(p.BeforePeak, peak)
 	}
 	largest := 1.0
-	for _, s := range slots {
+	for i := range slots {
+		s := slots[i].unit()
 		for j, m := range p.metrics {
 			if n := s.value(m.mode) / maxTarget[j]; n > largest {
 				hot := s.ID
@@ -210,63 +230,32 @@ func PlanWithCapacity(o Options, ids []int, slots []Slot, limits map[int]Capacit
 			}
 		}
 	}
-	var moved [1024]bool
-	// 每轮选择最能降低加权平方偏差的单槽移动。槽号和目标组升序遍历，同分保留第一项。
+	// 同一源组、同一计分负载的槽可共享候选项。保留完整原始槽用于结果和转移量。
+	candidates, next := p.moveCandidates(slots, sources)
 	prev := make([]float64, len(ids))
+	values := make([]float64, len(ids))
+	pairs := p.newPairSearch(candidates, slots)
 	for len(p.Moves) < o.Limit {
 		var currentPeak, maxScore float64
 		for i := range p.Groups {
 			g := &p.Groups[i]
 			score, peak := p.score(g, g.After)
 			prev[i] = score
+			values[i] = g.After.value(o.Mode)
 			currentPeak = max(currentPeak, peak)
 			maxScore = max(maxScore, score)
 		}
-		best := 1e-12
+		var chosen int
 		var step Step
-		for _, s := range slots {
-			if moved[s.ID] || o.Mode != Composite && s.value(o.Mode) <= 0 {
-				continue
-			}
-			k := index[s.From]
-			from := &p.Groups[k]
-			if from.After.Slots <= 1 {
-				continue
-			}
-			debit, _ := p.score(from, from.After.plus(s.Load, -1))
-			improvement := prev[k] - debit
-			if o.Mode == Composite {
-				improvement -= 0.05 * s.Memory / p.metrics[0].total
-			}
-			// 源组偏差可能增大，但目标组的收益足以抵消。仅在目标组偏差
-			// 降到零也无法胜出时跳过，峰值约束同样按本轮整个集群计算。
-			if improvement+maxScore <= best {
-				continue
-			}
-			for j := range p.Groups {
-				to := &p.Groups[j]
-				if to.ID == s.From {
-					continue
-				}
-				// 不预支出向迁移将释放的内存。按入向数据 1.2 倍预留，峰值限制为容量上限的 85%。
-				if p.HasCapacity && to.Before.Memory+1.2*(to.Incoming+s.Memory) > 0.85*to.Limit {
-					continue
-				}
-				credit, peak := p.score(to, to.After.plus(s.Load, 1))
-				if peak > currentPeak+1e-12 {
-					continue
-				}
-				gain := improvement + prev[j] - credit
-				if gain > best {
-					best = gain
-					step = Step{Slot: s, To: to.ID}
-				}
-			}
+		if pairs != nil {
+			chosen, step = pairs.choose(p, slots, candidates, values, prev, currentPeak)
+		} else {
+			chosen, step = p.chooseMove(slots, candidates, values, prev, currentPeak, maxScore)
 		}
 		if step.To == 0 {
 			break
 		}
-		moved[step.ID] = true
+		candidates[chosen].head = next[candidates[chosen].head]
 		p.Moves = append(p.Moves, step)
 		p.Transfer += step.Memory
 		from, to := &p.Groups[index[step.From]], &p.Groups[index[step.To]]
@@ -284,4 +273,116 @@ func PlanWithCapacity(o Options, ids []int, slots []Slot, limits map[int]Capacit
 		return nil, fmt.Errorf("plan did not improve load")
 	}
 	return p, nil
+}
+
+func (p *Result) chooseMove(slots []Slot, candidates []moveCandidate, values, prev []float64, currentPeak, maxScore float64) (int, Step) {
+	best := 1e-12
+	var step Step
+	chosen := -1
+	for i, c := range candidates {
+		if c.head < 0 {
+			continue
+		}
+		s, k := slots[c.head].unit(), c.from
+		from := &p.Groups[k]
+		if from.After.Slots <= 1 {
+			continue
+		}
+		amount := s.value(p.Mode)
+		var debit float64
+		if p.Mode == Composite {
+			debit, _ = p.score(from, from.After.plus(s.Load, -1))
+		} else {
+			debit, _ = metricScore(max(0, values[k]-amount), from.Target, p.metrics[0].total)
+		}
+		improvement := prev[k] - debit
+		if p.Mode == Composite {
+			improvement -= 0.05 * s.Memory / p.metrics[0].total
+		}
+		// 源组偏差可能增大，但目标组的收益足以抵消。仅在目标组偏差
+		// 降到零也无法胜出时跳过，峰值约束同样按本轮整个集群计算。
+		if improvement+maxScore < best {
+			continue
+		}
+		for j := range p.Groups {
+			to := &p.Groups[j]
+			if j == k || improvement+prev[j] < best {
+				continue
+			}
+			// 不预支出向迁移将释放的内存。按入向数据 1.2 倍预留，峰值限制为容量上限的 85%。
+			if p.HasCapacity && to.Before.Memory+1.2*(to.Incoming+s.Memory) > 0.85*to.Limit {
+				continue
+			}
+			var credit, peak float64
+			if p.Mode == Composite {
+				credit, peak = p.score(to, to.After.plus(s.Load, 1))
+			} else {
+				credit, peak = metricScore(values[j]+amount, to.Target, p.metrics[0].total)
+			}
+			if peak > currentPeak+1e-12 {
+				continue
+			}
+			gain := improvement + prev[j] - credit
+			// 同类的最小槽号会随迁移推进，显式恢复槽号、目标组号升序的同分规则。
+			if gain > best || gain == best && chosen >= 0 && s.ID < step.ID {
+				best = gain
+				chosen = i
+				step = Step{Slot: s, To: to.ID}
+			}
+		}
+	}
+	return chosen, step
+}
+
+type moveCandidate struct {
+	from int // 源组在 Groups 中的位置
+	head int // 该类尚未选择的最小槽在 slots 中的位置
+}
+
+func (p *Result) moveCandidates(slots []Slot, sources []int) ([]moveCandidate, []int) {
+	// 倒序建链，头部始终是最小槽号。只有影响评分、容量准入或
+	// 迁入成本的维度才参与比较，浮点数不舍入。
+	next := make([]int, len(slots))
+	if p.Mode == Weighted && !p.HasCapacity {
+		out := make([]moveCandidate, len(p.Groups))
+		for i := range out {
+			out[i] = moveCandidate{from: i, head: -1}
+		}
+		for i := len(slots) - 1; i >= 0; i-- {
+			c := &out[sources[i]]
+			next[i], c.head = c.head, i
+		}
+		return out, next
+	}
+	type key struct {
+		from                   int
+		memory, qps, bandwidth float64
+	}
+	classes := make(map[key]int)
+	var out []moveCandidate
+	for i := len(slots) - 1; i >= 0; i-- {
+		s := slots[i].unit()
+		if p.Mode != Composite && s.value(p.Mode) <= 0 {
+			continue
+		}
+		k := key{from: sources[i]}
+		if p.HasCapacity {
+			k.memory = s.Memory
+		}
+		if p.Mode == QPS || p.Mode == Composite {
+			k.qps = s.QPS
+		}
+		if p.Mode == Bandwidth || p.Mode == Composite {
+			k.bandwidth = s.Bandwidth
+		}
+		if j, ok := classes[k]; ok {
+			next[i] = out[j].head
+			out[j].head = i
+		} else {
+			classes[k] = len(out)
+			out = append(out, moveCandidate{from: k.from, head: i})
+			next[i] = -1
+		}
+	}
+	return out, next
 }

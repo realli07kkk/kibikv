@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"maps"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/realli07kkk/kibikv/internal/identifier"
 	"github.com/realli07kkk/kibikv/pkg/utils/redis"
 )
 
@@ -69,7 +69,7 @@ type valkeyMeta struct {
 	Values []string `json:"values,omitempty"`
 }
 
-var metadataToken = regexp.MustCompile("^[a-z0-9-]{1,64}$")
+var metadataToken = identifier.MustCompile(1, 64, "[a-z0-9-]+")
 
 func metaStrings(v any, numeric bool) ([]string, bool) {
 	a, ok := v.([]any)

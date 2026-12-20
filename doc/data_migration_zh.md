@@ -110,7 +110,7 @@ flowchart LR
 | `scan_count` | `2000` | SCAN 每次游标往返的 COUNT 提示（`pkg/shake/reader/scan_standalone_reader.go:27-29,59-60`） |
 | `scan_queue_size` | `65536` | scan reader 每分片有界 dump 队列的 key 数，约数 MB，替代了旧的 1 亿容量队列（`pkg/shake/reader/scan_standalone_reader.go:30-33,61-64`） |
 | `scan_dump_parallel` | `4` | 并行读取 DUMP 和过期时间的连接数，上限 16（`pkg/shake/reader/scan_standalone_reader.go:34-38,65-67`） |
-| `writer_parallel` | `4` | 每目标分片的有序写连接数，取值 1..16；0 保持默认（`pkg/shake/writer/redis_standalone_writer.go:21-25,52-55,388-397`；`pkg/migration/spec.go` 的 `validateParallelLimit`） |
+| `writer_parallel` | `4` | 每目标分片的有序写连接数，取值 1..16；0 保持默认（`pkg/shake/writer/redis_standalone_writer.go` 的 `normalizeWriterParallel`；`pkg/migration/spec.go` 的 `validateParallelLimit`） |
 | `stream_rdb` | 按模式 | K6 流式 RDB：`rdb` 模式默认开，`sync` 模式默认关；显式 true/false 覆盖（`pkg/migration/spec.go:124-129`；`pkg/shake/reader/sync_standalone_stream.go:285-299`） |
 | `redis_client_buffer_size` | `256 KiB` | 每条 Redis 连接双向 bufio 大小；上限 1 MiB，非正值回退 256 KiB。dashboard 创建请求不暴露该字段，只有 spec.json 的 `advanced` 能设置（`pkg/shake/config/config.go:78-83`；`pkg/shake/client/redis.go:24-28,50-78`；`pkg/topom/topom_data_migration.go:274-296` 无该字段） |
 
@@ -127,20 +127,21 @@ flowchart LR
 
 写入端（K5）：
 
-- 单 key 命令按 `FNV-1a(key) % writer_parallel` 固定到一条车道，同一个 key 永远走同一条连接，因此同 key 严格 FIFO（`pkg/shake/writer/redis_standalone_writer.go:52-55,459-470`）。
+- 单 key 命令按 `FNV-1a(key) % writer_parallel` 固定到一条车道，同一个 key 永远走同一条连接，因此同 key 严格 FIFO（`pkg/shake/writer/redis_standalone_writer.go` 的 `laneIndex` 和 `route`）。
 - 四类顺序敏感边界分别处理（“排空”指等待本目标分片全部车道 Flush 并收完全部 inflight 应答）：
   1. 通过策略检查的全局命令及显式清库操作，
   2. key 落在不同车道的多 key 命令（`MSET` / `DEL` / `RENAME` 等）；
   3. 各车道独立切换 DB，等 `SELECT` 成功后再发送后续写入，
   4. RDB → AOF 阶段边界及增量确认点。每个源分片向所有目标发送屏障，全部连接确认之前的写入后才推进该源的 `aof_applied_offset`，复制 ACK 使用该位置。
   实现见 `writerLane.switchDbTo`、`redisStandaloneWriter.processWrite`、`writer.Broadcast` 和 `syncStandaloneReader.checkpoint`。
-- 周期保活 PING 在车道间轮询（不固定 0 号车道），且不触发全局栅栏；它不改变 keyspace，因此不破坏上述顺序（`pkg/shake/writer/redis_standalone_writer.go:511-526`；`pkg/migration/worker.go:256-260`）。
-- 明确**不使用 `CLIENT REPLY OFF`**：`off_reply` 仅保留兼容，配置后只打印告警并被忽略；writer 始终校验每条回复，`Close()` 始终等待全部车道排空（`pkg/shake/writer/redis_standalone_writer.go:46-50,335-356,419-435`）。
+- [事务](../pkg/shake/writer/redis_standalone_writer.go)仍独占一个目标连接和分片栅栏。MULTI 必须先收到 OK。只合批其中的子命令，每批同时受流水线条数、256 条、查询缓冲字节和 64 KiB 约束，单条超限命令独占一批。写协程为每批登记一次，唯一的读协程逐条核对 QUEUED，全部成功后才通知写端。所有批次成功后才发送 EXEC，逐项检查执行结果后才确认源端进度。分片限速开启时每条仍消耗一个额度，最多合用 1 毫秒的预约，等待最后一个额度生效后才开始发送。见[事务边界与拒绝注入](../pkg/shake/writer/transaction_test.go)。
+- 周期保活 PING 在车道间轮询（不固定 0 号车道），且不触发全局栅栏；它不改变 keyspace，因此不破坏上述顺序（`pkg/shake/writer/redis_standalone_writer.go` 的 `redisStandaloneWriter.processWrite`；`pkg/migration/worker.go:256-260`）。
+- 明确**不使用 `CLIENT REPLY OFF`**：`off_reply` 仅保留兼容，配置后只打印告警并被忽略；writer 始终校验每条回复，`Close()` 始终等待全部车道排空（`pkg/shake/writer/redis_standalone_writer.go` 的 `processReply` 和 `Close`）。
 
 限速：
 
-- 每个目标分片只有一个 `shardRateLimiter`，由该分片的全部 `writer_parallel` 条车道共享；配置的 `target_redis_max_qps` 是**整个分片**的上限，不会乘以车道数（`pkg/shake/writer/redis_standalone_writer.go:406-414`；`pkg/shake/writer/shard_rate_limiter.go:8-13,30-40`）。
-- 车道按小批量从共享虚拟时间线借用 slot，批量大小随 QPS 自适应（低频时为 1，高频时最多 16），避免低 QPS 下单条车道长时间占住预算（`pkg/shake/writer/shard_rate_limiter.go:42-59,78-116`）。
+- 每个目标分片只有一个 `shardRateLimiter`，由该分片的全部 `writer_parallel` 条车道共享；配置的 `target_redis_max_qps` 是**整个分片**的上限，不会乘以车道数（`pkg/shake/writer/redis_standalone_writer.go` 的 `NewRedisStandaloneWriter`；`pkg/shake/writer/shard_rate_limiter.go` 的 `shardRateLimiter`）。
+- 车道按小批量从共享虚拟时间线借用 slot，批量大小随 QPS 自适应（低频时为 1，高频时最多 16），避免低 QPS 下单条车道长时间占住预算（`pkg/shake/writer/shard_rate_limiter.go` 的 `limiterBatchSize` 和 `laneRate.waitBatch`）。
 - 显式 0（手写 spec.json 的 `target_redis_max_qps: 0` 或字符串 `"unlimited"`）表示**不限速**，限速器为 nil、wait 直接返回；缺省则保留 300000。注意 dashboard 创建请求里该字段是普通 int、无法表达“显式 0”，因此通过 console 传 `0` 仍然表示保留默认 300000（`pkg/shake/writer/shard_rate_limiter.go:61-67`；`pkg/migration/spec.go:91-108,149-175,232-238`；`pkg/topom/topom_data_migration.go:281-283`）。
 
 K3 的 slot 计算：

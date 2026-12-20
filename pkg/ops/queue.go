@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/realli07kkk/kibikv/internal/identifier"
 	"github.com/realli07kkk/kibikv/pkg/utils/localstate"
 )
 
@@ -99,8 +100,8 @@ type Queue struct {
 	broken, stopped bool
 }
 
-var idRE = regexp.MustCompile("^[a-zA-Z0-9_-]{8,64}$")
-var targetRE = regexp.MustCompile("^[a-zA-Z0-9_.:-]{1,96}$")
+var idRE = identifier.MustCompile(8, 64, "[a-zA-Z0-9_-]+")
+var targetRE = identifier.MustCompile(1, 96, "[a-zA-Z0-9_.:-]+")
 var digestRE = regexp.MustCompile("^[a-f0-9]{64}$")
 
 func (s Spec) valid() bool {

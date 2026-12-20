@@ -7,13 +7,14 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
-// reader 是后端连接唯一解码者。前端有序循环一次最多等待一条普通回复。
+// reader 是后端连接唯一解码者。前端有序循环一次只登记一条命令或一个有界拆分批次。
 // 任一链路异常时让客户端感知断连，禁止无声重建已丢失的跟踪状态。
 type trackingLink struct {
 	*dedicatedConn
-	replies        chan *redis.Resp
-	finished       chan struct{}
-	armed, retired atomic.Bool
+	replies  chan *redis.Resp
+	finished chan struct{}
+	armed    atomic.Int32
+	retired  atomic.Bool
 }
 
 func (l *trackingLink) start(s *Session) {
@@ -67,7 +68,7 @@ func (l *trackingLink) read(s *Session) {
 			}
 			continue
 		}
-		if !l.armed.Swap(false) {
+		if l.armed.Add(-1) < 0 {
 			return
 		}
 		select {
@@ -78,18 +79,29 @@ func (l *trackingLink) read(s *Session) {
 	}
 }
 
+func (l *trackingLink) arm(n int, deadline time.Time) bool {
+	return l.ctx.Err() == nil && l.wire.conn.SetWriteDeadline(deadline) == nil && l.armed.CompareAndSwap(0, int32(n))
+}
+
 func (l *trackingLink) exchange(a []*redis.Resp, deadline time.Time) *redis.Resp {
-	if l.ctx.Err() != nil || l.wire.conn.SetWriteDeadline(deadline) != nil || !l.armed.CompareAndSwap(false, true) || l.wire.enc.EncodeMultiBulk(a, true) != nil {
+	if !l.arm(1, deadline) || l.wire.enc.EncodeMultiBulk(a, true) != nil {
 		return nil
 	}
 	timer := time.NewTimer(time.Until(deadline))
 	defer timer.Stop()
+	v := l.receive(timer.C)
+	if v != nil {
+		l.touch()
+	}
+	return v
+}
+
+func (l *trackingLink) receive(timeout <-chan time.Time) *redis.Resp {
 	select {
 	case v := <-l.replies:
-		l.touch()
 		return v
 	case <-l.ctx.Done():
-	case <-timer.C:
+	case <-timeout:
 	}
 	return nil
 }

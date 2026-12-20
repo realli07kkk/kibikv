@@ -455,19 +455,8 @@ func (c *HotKeyCache) storeWithRule(k hotKeyCacheKey, slot int, slotVersion int6
 	}
 	resp := redis.NewBulkBytes(immutable)
 
-	// Pre-encode the reply once, with the same encoder that serves a cache
-	// miss, so a hit is byte-identical by construction and needs no encode.
-	// EncodeToBytes cannot fail for a bulk reply; a defensive failure simply
-	// keeps the entry out of the cache instead of caching a wrong frame.
-	frame, err := redis.EncodeToBytes(resp)
-	if err != nil {
-		return
-	}
-	// The frame is canonical RESP2 produced by the encoder itself, and the
-	// writer must not decode it again. NewResidentFrame hands the entry its one
-	// frame reference, which release returns when the entry leaves its shard.
-	raw := redis.NewResidentFrame(frame)
-	raw.Type, raw.Canonical = resp.Type, true
+	// GET 的预编码帧与 MGET 持有的值分别计费和释放，不再分配中间帧。
+	raw := redis.NewResidentBulk(immutable)
 
 	entry := &hotKeyCacheEntry{
 		key:         k,
@@ -741,7 +730,7 @@ func (s *Router) hotKeyCacheToken(database int32, key []byte) hotKeyCacheToken {
 	}
 	var rule *cacheRule
 	if !s.hotKeyCache.isConfigured(key) {
-		rule = s.hotKeyCache.dynamic(hotKeyCacheKey{database, string(key)})
+		rule = s.hotKeyCache.dynamicKey(database, key)
 		if rule == nil {
 			return hotKeyCacheToken{}
 		}
@@ -912,43 +901,51 @@ func (s *Session) handleRequestMGetWithHotKeyCache(r *Request, d *Router) error 
 		return s.handleRequestMGet(r, d)
 	}
 
-	values := make([]*redis.Resp, nkeys)
-	missed := make([]int, 0, nkeys)
+	var values []*redis.Resp
+	var missed []int
 	var tokens []hotKeyCacheToken
 	type hitClaim struct {
 		token hotKeyCacheToken
 		entry *hotKeyCacheEntry
 	}
 	var hits []hitClaim
-	hasHit := false
-	// Only a miss whose key is eligible for caching needs a backfill token;
-	// while there is none, the aggregation can still forward the parent argv
-	// as-is (zero-split fast path).
-	backfill := false
 
 	for i := 0; i < nkeys; i++ {
 		key := r.Multi[i+1].Value
 		e, token, ok := d.hotKeyCacheLookupCached(r.Database, key, false)
+		// 首个相关键之前都是普通未命中。整条命令与缓存无关时，
+		// 不生成回填表、下标表或临时回复，保留单键原有的应答校验。
+		if missed == nil {
+			if nkeys > 1 && !ok && !token.ok {
+				continue
+			}
+			values = make([]*redis.Resp, nkeys)
+			missed = make([]int, i, nkeys)
+			for j := range i {
+				missed[j] = j
+			}
+		}
 		if ok {
 			values[i] = e.reply(r.resp3)
 			if hits == nil {
 				hits = make([]hitClaim, nkeys)
 			}
 			hits[i] = hitClaim{token, e}
-			hasHit = true
 			continue
 		}
-		if tokens == nil {
-			tokens = make([]hotKeyCacheToken, nkeys)
-		}
-		tokens[i] = token
-		if tokens[i].ok {
-			backfill = true
+		if token.ok {
+			if tokens == nil {
+				tokens = make([]hotKeyCacheToken, nkeys)
+			}
+			tokens[i] = token
 		}
 		missed = append(missed, i)
 	}
 
-	if hasHit {
+	if missed == nil {
+		return s.handleRequestMGet(r, d)
+	}
+	if hits != nil {
 		if err := d.aclDryRunKey(r, r.Multi[1].Value); err != nil || r.Resp != nil {
 			return err
 		}
@@ -986,15 +983,16 @@ func (s *Session) handleRequestMGetWithHotKeyCache(r *Request, d *Router) error 
 		}
 		return nil
 	}
-	sub := r.MakeSubRequest(nkeys)
 	if d.multikeyAggregateEnabled() {
-		allowParent := !backfill && !hasHit
-		if handled, err := s.dispatchMGetAggregated(r, d, sub, missed, values, tokens, allowParent); handled {
+		allowParent := tokens == nil && hits == nil
+		if handled, err := s.dispatchMGetAggregated(r, d, missed, values, tokens, allowParent); handled {
 			return err
 		}
 	}
-	for _, i := range missed {
-		x := &sub[i]
+	sub := r.MakeSubRequest(len(missed))
+	for j, i := range missed {
+		x := &sub[j]
+		x.seed = r.seed + uint32(i)
 		x.Multi = []*redis.Resp{
 			r.Multi[0],
 			r.Multi[i+1],
@@ -1009,8 +1007,8 @@ func (s *Session) handleRequestMGetWithHotKeyCache(r *Request, d *Router) error 
 	r.mirrorRouted = true
 
 	r.Coalesce = func() error {
-		for _, i := range missed {
-			x := &sub[i]
+		for j, i := range missed {
+			x := &sub[j]
 			if err := x.Err; err != nil {
 				return err
 			}
@@ -1019,7 +1017,9 @@ func (s *Session) handleRequestMGetWithHotKeyCache(r *Request, d *Router) error 
 				return ErrRespIsRequired
 			case resp.IsArray() && len(resp.Array) == 1:
 				values[i] = resp.Array[0]
-				d.hotKeyCacheStore(tokens[i], resp.Array[0])
+				if tokens != nil {
+					d.hotKeyCacheStore(tokens[i], resp.Array[0])
+				}
 			default:
 				return fmt.Errorf("bad mget resp: %s array.len = %d", resp.Type, len(resp.Array))
 			}

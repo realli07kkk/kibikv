@@ -18,6 +18,7 @@ type Reader struct {
 	rd   io.Reader
 	rpos int
 	wpos int
+	base uint64 // 当前缓冲区开头在输入流中的位置。
 
 	slice sliceAlloc
 }
@@ -45,6 +46,7 @@ func (b *Reader) fill() error {
 		return b.err
 	}
 	if b.rpos > 0 {
+		b.base += uint64(b.rpos)
 		n := copy(b.buf, b.buf[b.rpos:b.wpos])
 		b.rpos = 0
 		b.wpos = n
@@ -62,6 +64,17 @@ func (b *Reader) fill() error {
 
 // Buffered 返回已从底层读入、尚未交给解码器的字节数。
 func (b *Reader) Buffered() int { return b.buffered() }
+
+// Position 用来校验先前预览的帧是否仍在队首，不能只比较剩余字节数。
+func (b *Reader) Position() uint64 { return b.base + uint64(b.rpos) }
+
+// BufferedBytes 只借用已经读入的连续字节，不触发底层读取。下次读取前必须用完。
+func (b *Reader) BufferedBytes() []byte {
+	if b.err != nil {
+		return nil
+	}
+	return b.buf[b.rpos:b.wpos:b.wpos]
+}
 
 func (b *Reader) buffered() int {
 	return b.wpos - b.rpos
@@ -89,6 +102,7 @@ func (b *Reader) Read(p []byte) (int, error) {
 	if b.buffered() == 0 {
 		if len(p) >= len(b.buf) {
 			n, err := b.rd.Read(p)
+			b.base += uint64(n)
 			if err != nil {
 				b.err = err
 			}
@@ -184,6 +198,11 @@ func (b *Reader) ReadFull(n int) ([]byte, error) {
 		return nil, b.err
 	}
 	var buf = b.slice.Make(n)
+	if n <= b.buffered() {
+		copy(buf, b.buf[b.rpos:b.rpos+n])
+		b.rpos += n
+		return buf, nil
+	}
 	if _, err := io.ReadFull(b, buf); err != nil {
 		return nil, err
 	}
@@ -240,6 +259,45 @@ func (b *Writer) flush() error {
 
 func (b *Writer) available() int {
 	return len(b.buf) - b.wpos
+}
+
+// Available 返回无需调用底层 Write 就能容纳的字节数。
+func (b *Writer) Available() int {
+	if b.err != nil {
+		return 0
+	}
+	return b.available()
+}
+
+// FlushOnce 只尝试一次非阻塞写。返回 0,nil 表示目前不可写。部分成功
+// 时只保留后缀，后续 Flush 可以接手。明确报错后和普通 Flush 一样禁止重用。
+func (b *Writer) FlushOnce(write func([]byte) (int, error)) (int, bool, error) {
+	if b.err != nil || b.wpos == 0 {
+		return 0, b.err == nil, b.err
+	}
+	n, err := write(b.buf[:b.wpos:b.wpos])
+	if n < 0 || n > b.wpos {
+		n = 0
+		if err == nil {
+			err = io.ErrShortWrite
+		}
+	}
+	b.err = err
+	if n > 0 {
+		b.wpos = copy(b.buf, b.buf[n:b.wpos])
+	}
+	return n, b.wpos == 0 && err == nil, err
+}
+
+// Reserve 在当前缓冲中预留整段，不刷出也不扩容。成功后调用方必须
+// 在下一次写操作前填满返回区间。空间不足或已出错时不改变写位置。
+func (b *Writer) Reserve(n int) []byte {
+	if b.err != nil || n < 0 || n > b.available() {
+		return nil
+	}
+	start := b.wpos
+	b.wpos += n
+	return b.buf[start:b.wpos:b.wpos]
 }
 
 func (b *Writer) Write(p []byte) (nn int, err error) {

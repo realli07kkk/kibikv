@@ -257,6 +257,25 @@ func (c *Conn) FlushEncoder() *FlushEncoder {
 	return &FlushEncoder{Conn: c}
 }
 
+// WriteRoom 供写方在借用空闲连接前确认整批编码不会触发阻塞刷出。
+func (c *Conn) WriteRoom() int { return c.Encoder.bw.Available() }
+
+// TryFlush 与普通写共用截止时间和字节计数。调用方独占写缓冲，
+// 在剩余字节交还原写协程前不得写入其他请求。
+func (c *Conn) TryFlush(write func([]byte) (int, error)) (bool, error) {
+	if err := c.refreshWriteDeadline(); err != nil {
+		return false, err
+	}
+	n, complete, err := c.Encoder.bw.FlushOnce(write)
+	if n > 0 {
+		if c.ClientBytes != nil {
+			c.ClientBytes.Out.Add(int64(n))
+		}
+		c.LastWrite = Now()
+	}
+	return complete, err
+}
+
 // refreshReadDeadline guarantees that a read starting now is bounded by
 // ReaderTimeout. The deadline is installed at most once per wall-clock second
 // (and on every call for timeouts below lazyDeadlineMinTimeout). With

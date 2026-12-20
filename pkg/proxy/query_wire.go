@@ -29,6 +29,10 @@ func (w *queryWire) call(args []*redis.Resp, budget *int) (*redis.Resp, error) {
 	if e := w.enc.EncodeMultiBulk(args, true); e != nil {
 		return nil, e
 	}
+	return w.readReply(budget)
+}
+
+func (w *queryWire) readReply(budget *int) (*redis.Resp, error) {
 	if w.resp3 {
 		return decodeRESP3Reply(w.dec, budget)
 	}

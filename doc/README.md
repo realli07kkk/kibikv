@@ -89,6 +89,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 
 ## 性能
 
+- [Mac 单次功能性能对照](validation/mac_functional_10x_zh.md) 以当前架构为基线，列出排除固定标签扫描后的 17 项功能、普通共享连接配对和两项回退的实测结果。
 - [压测与容量基线](../site/content/docs/operations/benchmark.md) 隔离集群、编写清单、预检和结果判读。工具参数见 [kibikv-bench](../tools/kibikv-bench/README.md)。
 - [验证索引](validation/README.md) 区分旧版局部实测、未完成的性能专项与当前版本待验基线。
 

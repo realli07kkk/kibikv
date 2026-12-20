@@ -124,3 +124,130 @@ func BenchmarkPlan(b *testing.B) {
 		}
 	}
 }
+
+// 保留逐槽、逐目标全量枚举作为小样本参照。每步直接比较分数，不做合并或剪枝。
+func exhaustiveMoves(p *Result, slots []Slot) []Step {
+	groups := slices.Clone(p.Groups)
+	byID := map[int]*Group{}
+	for i := range groups {
+		g := &groups[i]
+		g.Incoming, g.After = 0, g.Before
+		byID[g.ID] = g
+	}
+	var moved [1024]bool
+	var steps []Step
+	for len(steps) < p.Limit {
+		var peak float64
+		for _, g := range groups {
+			_, v := p.score(&g, g.After)
+			peak = max(peak, v)
+		}
+		best := 1e-12
+		var step Step
+		for _, s := range slots {
+			s.Slots = 1
+			from := byID[s.From]
+			if moved[s.ID] || from.After.Slots <= 1 || p.Mode != Composite && s.value(p.Mode) <= 0 {
+				continue
+			}
+			old, _ := p.score(from, from.After)
+			debit, _ := p.score(from, from.After.plus(s.Load, -1))
+			gain := old - debit
+			if p.Mode == Composite {
+				gain -= 0.05 * s.Memory / p.metrics[0].total
+			}
+			for _, to := range groups {
+				if to.ID == s.From || p.HasCapacity && to.Before.Memory+1.2*(to.Incoming+s.Memory) > 0.85*to.Limit {
+					continue
+				}
+				prev, _ := p.score(&to, to.After)
+				credit, after := p.score(&to, to.After.plus(s.Load, 1))
+				if v := gain + prev - credit; after <= peak+1e-12 && v > best {
+					best, step = v, Step{Slot: s, To: to.ID}
+				}
+			}
+		}
+		if step.To == 0 {
+			break
+		}
+		moved[step.ID] = true
+		steps = append(steps, step)
+		from, to := byID[step.From], byID[step.To]
+		from.After = from.After.plus(step.Load, -1)
+		to.After = to.After.plus(step.Load, 1)
+		to.Incoming += step.Memory
+	}
+	return steps
+}
+
+func TestPlanCandidatesMatchExhaustive(t *testing.T) {
+	ids := []int{5, 3, 1, 2, 4}
+	limits := map[int]CapacityLimit{1: {130, 180}, 2: {60, 100}, 3: {40, 120}, 4: {35, 50}, 5: {2, 75}}
+	slots := make([]Slot, 20)
+	for i := range slots {
+		from := 1
+		if i >= 12 {
+			from = 2 + i%2
+		}
+		slots[i] = Slot{ID: 2 * i, From: from, Load: Load{
+			Slots: 42, Memory: float64(3 + i%5), QPS: float64(i % 4), Bandwidth: float64(i%3) * 1.25,
+		}}
+	}
+	// 相邻浮点数不得合并，同一评分槽的不同非评分维度仍应原样进入结果。
+	slots[6].QPS = math.Nextafter(slots[6].QPS, 3)
+	for _, mode := range []string{Weighted, QPS, Bandwidth, Capacity, Composite} {
+		for _, cap := range []map[int]CapacityLimit{nil, limits} {
+			if cap == nil && (mode == Capacity || mode == Composite) {
+				continue
+			}
+			for _, weights := range []map[int]int{nil, {1: 1, 3: 3, 5: 2}} {
+				input := slices.Clone(slots)
+				slices.Reverse(input)
+				p, err := PlanWithCapacity(Options{Mode: mode, Limit: 10, Weights: weights}, ids, input, cap)
+				if err != nil {
+					t.Fatal(mode, err)
+				}
+				if want := exhaustiveMoves(p, slots); !slices.Equal(p.Moves, want) {
+					t.Fatalf("模式 %s，权重 %v，含容量 %t\n计划 %v\n穷举 %v", mode, weights, cap != nil, p.Moves, want)
+				}
+				slices.Reverse(input)
+				if !slices.Equal(input, slots) || ids[0] != 5 {
+					t.Fatal("修改调用方输入")
+				}
+				ordered, err := PlanWithCapacity(p.Options, []int{1, 2, 3, 4, 5}, input, cap)
+				if err != nil || !slices.Equal(input, slots) || !slices.Equal(p.Moves, ordered.Moves) ||
+					!slices.Equal(p.Groups, ordered.Groups) || p.BeforeScore != ordered.BeforeScore || p.AfterScore != ordered.AfterScore {
+					t.Fatal("已排序输入被改写或计划不一致", mode, err)
+				}
+			}
+		}
+	}
+}
+
+// 各组权重不同，包含同值、相邻浮点数、峰值收紧和已经移走的同类槽。
+// 逐步比较完整计划，防止缓存把已不可选的槽再次推荐给另一组。
+func TestPairSearchMatchesExhaustive(t *testing.T) {
+	ids := []int{1, 2, 3, 4, 5, 6, 7}
+	slots := make([]Slot, 54)
+	source := make([]int, len(slots))
+	for i := range slots {
+		source[i] = i % 4
+		slots[i] = Slot{ID: i + 17, From: source[i] + 1, Load: Load{QPS: float64(1 + i%11), Bandwidth: float64(1+i%9) * 0.25, Memory: float64(i * i)}}
+	}
+	slots[4].Bandwidth = math.Nextafter(slots[4].Bandwidth, 2)
+	for _, mode := range []string{QPS, Bandwidth} {
+		for _, weights := range []map[int]int{nil, {1: 2, 3: 4, 6: 3, 7: 2}} {
+			plan, err := Plan(Options{Mode: mode, Limit: 17, Weights: weights}, ids, slots)
+			if err != nil {
+				t.Fatal(mode, err)
+			}
+			candidates, _ := plan.moveCandidates(slots, source)
+			if plan.newPairSearch(candidates, slots) == nil || len(plan.Moves) < 3 {
+				t.Fatal("未覆盖多步组对复用")
+			}
+			if want := exhaustiveMoves(plan, slots); !slices.Equal(plan.Moves, want) {
+				t.Fatalf("模式 %s 权重 %v\n得到 %v\n预期 %v", mode, weights, plan.Moves, want)
+			}
+		}
+	}
+}

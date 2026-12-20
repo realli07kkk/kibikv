@@ -263,10 +263,13 @@ func TestRDBAnalysisOptionsAndPrefixHelpers(t *testing.T) {
 	assert.Must(t, len(options.PrefixSeparators) == 2)
 	assert.Must(t, options.PrefixSeparators[0] == "|")
 
-	prefixes := analysisPrefixes(0, "svc:tenant:user:42", []string{":"}, 2)
+	snapshot, err := newRDBAnalysisSnapshot(RDBAnalysisOptions{TopN: 10, MaxDepth: 2, PrefixSeparators: []string{":"}})
+	assert.MustNoError(t, err)
+	snapshot.add(rdbAnalysisTopKeyCaseObject{key: "svc:tenant:user:42", size: 1}.object(), 0)
+	prefixes := snapshot.prefixSummary()
 	assert.Must(t, len(prefixes) == 2)
-	assert.Must(t, prefixes[0] == "db0:svc:*")
-	assert.Must(t, prefixes[1] == "db0:svc:tenant:*")
+	assert.Must(t, prefixes[0].Name == "db0:svc:*")
+	assert.Must(t, prefixes[1].Name == "db0:svc:tenant:*")
 }
 
 func TestRDBAnalysisTopHotKeysSortsByFrequency(t *testing.T) {

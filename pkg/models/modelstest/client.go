@@ -371,6 +371,9 @@ func (c *Client) ResetReadPrefixCallCount() {
 	c.readPrefixCalls.Store(0)
 }
 
+// ReadBatch 在同一把状态读锁内完成。
+func (c *Client) SnapshotBatchLimit() int { return models.MaxSlotNum }
+
 // ReadBatch implements models.BatchReader over the shared state. Existing keys
 // are returned as copies, with a nil value standing for an empty stored value;
 // a missing key is absent from the result, exactly like the etcd backend. Keys

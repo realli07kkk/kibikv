@@ -449,14 +449,16 @@ func TestSlotBatchOperationErrorsMatchPerKeyFallback(t *testing.T) {
 	}
 }
 
-// TestRefillCacheUsesOnePrefixScanPerDirectory pins requirement D2b item 7: a
-// stale slot/group/proxy cache entry costs one prefix scan per directory, not
-// one read per dirty entry.
-func TestRefillCacheUsesOnePrefixScanPerDirectory(t *testing.T) {
+// 稀疏槽一次精确读，组和代理各一次前缀读。冷启动仍按目录取快照。
+func TestRefillCacheUsesOneReadPerDirectory(t *testing.T) {
 	state := modelstest.NewState()
 	client := state.NewClient()
 	topom := openTopomOn(t, client)
 	store := models.NewStore(state.NewClient(), config.ProductName)
+	// Start(false) 后首次加载是冷读。先建立旧视图再模拟部分缓存失效。
+	if _, err := topom.newContext(); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := store.UpdateSlotMapping(&models.SlotMapping{Id: 5, GroupId: 1}); err != nil {
 		t.Fatalf("seed slot: %v", err)
@@ -469,19 +471,24 @@ func TestRefillCacheUsesOnePrefixScanPerDirectory(t *testing.T) {
 	}
 
 	topom.dirtySlotsCache(5)
+	topom.dirtySlotsCache(6)
 	topom.dirtyGroupCache(7)
 	topom.dirtyProxyCache("p9")
 
 	client.ResetReadPrefixCallCount()
+	before := client.ReadBatchCallCount()
 	ctx, err := topom.newContext()
 	if err != nil {
 		t.Fatalf("newContext: %v", err)
 	}
-	if n := client.ReadPrefixCallCount(); n != 3 {
-		t.Fatalf("ReadPrefix calls = %d, want 3 (slots, group, proxy)", n)
+	if n, batch := client.ReadPrefixCallCount(), client.ReadBatchCallCount()-before; n != 2 || batch != 1 {
+		t.Fatalf("ReadPrefix calls = %d, ReadBatch calls = %d, want 2 and 1", n, batch)
 	}
 	if ctx.slots[5].GroupId != 1 {
 		t.Fatalf("slot 5 group = %d, want 1", ctx.slots[5].GroupId)
+	}
+	if ctx.slots[6] == nil || ctx.slots[6].Id != 6 || ctx.slots[6].GroupId != 0 {
+		t.Fatalf("缺失槽应恢复为空映射 %+v", ctx.slots[6])
 	}
 	if ctx.group[7] == nil || ctx.group[7].Id != 7 {
 		t.Fatalf("group 7 = %+v, want the stored group", ctx.group[7])
@@ -496,8 +503,8 @@ func TestRefillCacheUsesOnePrefixScanPerDirectory(t *testing.T) {
 	if _, err := topom.newContext(); err != nil {
 		t.Fatalf("newContext on a warm cache: %v", err)
 	}
-	if n := client.ReadPrefixCallCount(); n != 0 {
-		t.Fatalf("ReadPrefix calls on a warm cache = %d, want 0", n)
+	if n, batch := client.ReadPrefixCallCount(), client.ReadBatchCallCount()-before; n != 0 || batch != 1 {
+		t.Fatalf("warm cache: %d prefix reads, %d additional batch reads", n, batch-1)
 	}
 
 	topom.dirtyCacheAll()
@@ -505,8 +512,8 @@ func TestRefillCacheUsesOnePrefixScanPerDirectory(t *testing.T) {
 	if _, err := topom.newContext(); err != nil {
 		t.Fatalf("newContext on a cold cache: %v", err)
 	}
-	if n := client.ReadPrefixCallCount(); n != 3 {
-		t.Fatalf("ReadPrefix calls on a cold cache = %d, want 3", n)
+	if n, batch := client.ReadPrefixCallCount(), client.ReadBatchCallCount()-before; n != 3 || batch != 1 {
+		t.Fatalf("cold cache: %d prefix reads, %d additional batch reads", n, batch-1)
 	}
 }
 

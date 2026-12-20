@@ -34,6 +34,21 @@ func (d *Decoder) DecodeRESP3(budget *int) (*Resp, error) {
 	}
 	return v, err
 }
+
+// 状态、短整数和小值的载荷与节点一起分配，仍按原规则扣减预算。
+// 不能借用读缓冲，跟踪连接的下一个 Push 可能在这条应答使用前就已到达。
+func boundedValue(typ RespType, n int) *Resp {
+	if n <= 8 {
+		item := new(struct {
+			node Resp
+			data [8]byte
+		})
+		item.node = Resp{Type: typ, Value: item.data[:n:n]}
+		return &item.node
+	}
+	return &Resp{Type: typ, Value: make([]byte, n)}
+}
+
 func (d *Decoder) bounded(left *int, depth int, resp3 bool) (*Resp, error) {
 	const nodeSize = 96
 	if depth > 32 || *left < nodeSize {
@@ -44,15 +59,15 @@ func (d *Decoder) bounded(left *int, depth int, resp3 bool) (*Resp, error) {
 	if e != nil {
 		return nil, e
 	}
-	r := &Resp{Type: RespType(t)}
+	typ := RespType(t)
 	if !resp3 {
-		switch r.Type {
+		switch typ {
 		case TypeString, TypeInt, TypeError, TypeArray, TypeBulkBytes:
 		default:
 			return nil, errors.New("invalid bounded reply")
 		}
 	}
-	switch r.Type {
+	switch typ {
 	case TypeString, TypeInt, TypeError, TypeBoolean, TypeBigNumber, TypeDouble, TypeNull:
 		// 简短状态、数字和错误必须在一行缓冲中放下。
 		line, e := d.br.ReadSlice('\n')
@@ -66,25 +81,27 @@ func (d *Decoder) bounded(left *int, depth int, resp3 bool) (*Resp, error) {
 			return nil, ErrReplyBudget
 		}
 		*left -= len(line)
-		r.Value = append([]byte{}, line[:len(line)-2]...)
+		r := boundedValue(typ, len(line)-2)
+		copy(r.Value, line)
 		if resp3 && !validRESP3Text(r) {
 			return nil, errors.New("invalid RESP3 scalar")
 		}
+		return r, nil
 	case TypeArray, TypeBulkBytes, TypeMap, TypeSet, TypePush, TypeVerbatim, TypeBlobError, TypeAttribute:
 		n, e := d.decodeInt()
 		if e != nil {
 			return nil, e
 		}
 		if n == -1 && !resp3 {
-			return r, nil
+			return &Resp{Type: typ}, nil
 		}
-		if r.Type != TypeBulkBytes && r.Type != TypeBlobError && r.Type != TypeVerbatim {
-			if r.Type == TypeMap || r.Type == TypeAttribute {
+		if typ != TypeBulkBytes && typ != TypeBlobError && typ != TypeVerbatim {
+			if typ == TypeMap || typ == TypeAttribute {
 				if n < 0 || n > MaxArrayLen/2 {
 					return nil, ErrBadArrayLen
 				}
 				n *= 2
-				if r.Type == TypeAttribute {
+				if typ == TypeAttribute {
 					n++
 				}
 			}
@@ -95,13 +112,24 @@ func (d *Decoder) bounded(left *int, depth int, resp3 bool) (*Resp, error) {
 				return nil, ErrReplyBudget
 			}
 			*left -= int(n) * 8
-			r.Array = make([]*Resp, n)
+			var r *Resp
+			if n == 1 {
+				item := new(struct {
+					node Resp
+					ref  [1]*Resp
+				})
+				item.node = Resp{Type: typ, Array: item.ref[:]}
+				r = &item.node
+			} else {
+				r = &Resp{Type: typ, Array: make([]*Resp, n)}
+			}
 			for i := range r.Array {
 				r.Array[i], e = d.bounded(left, depth+1, resp3)
 				if e != nil {
 					return nil, e
 				}
 			}
+			return r, nil
 		} else {
 			if n < 0 || n > MaxBulkBytesLen {
 				return nil, ErrBadBulkBytesLen
@@ -110,22 +138,23 @@ func (d *Decoder) bounded(left *int, depth int, resp3 bool) (*Resp, error) {
 				return nil, ErrReplyBudget
 			}
 			*left -= int(n) + 2
-			b := make([]byte, int(n)+2)
+			r := boundedValue(typ, int(n)+2)
+			b := r.Value
 			if _, e := io.ReadFull(d.br, b); e != nil {
 				return nil, e
 			}
 			if b[n] != '\r' || b[n+1] != '\n' {
 				return nil, ErrBadCRLFEnd
 			}
-			if r.Type == TypeVerbatim && (n < 4 || b[3] != ':') {
+			if typ == TypeVerbatim && (n < 4 || b[3] != ':') {
 				return nil, ErrBadBulkBytesLen
 			}
 			r.Value = b[:n]
+			return r, nil
 		}
 	default:
 		return nil, errors.New("invalid bounded reply")
 	}
-	return r, nil
 }
 
 func validRESP3Text(r *Resp) bool {

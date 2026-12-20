@@ -71,7 +71,14 @@ type redisStandaloneWriterStat struct {
 type pendingReply struct {
 	entry   *entry.Entry
 	size    int64
-	confirm chan any
+	confirm *laneConfirmation
+}
+
+// 一条 lane 同一时间最多等待一个控制命令，或一批事务的 QUEUED。
+// 写端登记之后只等 done，读端归还之前不能改变这批命令。
+type laneConfirmation struct {
+	done   chan any
+	queued []*entry.Entry
 }
 
 // writerLane is one connection of a target shard. A lane owns its connection,
@@ -84,6 +91,7 @@ type writerLane struct {
 
 	ch          chan *entry.Entry
 	chWaitReply chan pendingReply
+	control     laneConfirmation
 
 	// pending counts entries handed to the lane (by the dispatcher or by the
 	// lane's own SELECT) whose reply is still outstanding. A barrier waits for
@@ -205,16 +213,23 @@ func (l *writerLane) waitForRoom(size int64) {
 	l.bpMu.Unlock()
 }
 
+func (l *writerLane) expectControl(e *entry.Entry, queued []*entry.Entry) {
+	if l.control.done == nil {
+		l.control.done = make(chan any, 1)
+	}
+	l.control.queued = queued
+	l.chWaitReply <- pendingReply{entry: e, confirm: &l.control}
+}
+
 // 每条连接只有应答协程读取 socket。控制命令发送后等待对应应答，
 // 避免 SELECT 失败时后面的写入落在旧库。当前条目本身仍计入 pending。
 func (l *writerLane) confirmed(e *entry.Entry) any {
 	l.flush()
-	done := make(chan any, 1)
-	l.chWaitReply <- pendingReply{entry: e, confirm: done}
+	l.expectControl(e, nil)
 	l.client.SendStringsNoFlush(e.Argv)
 	l.client.Flush()
 	atomic.AddInt64(&l.flushCount, 1)
-	return <-done
+	return <-l.control.done
 }
 
 func (l *writerLane) switchDbTo(db int) {
@@ -225,17 +240,45 @@ func (l *writerLane) switchDbTo(db int) {
 	l.db = db
 }
 
+// 仅在 MULTI 已确认后合并发送。同一连接的回复协程按注册顺序返回结果，
+// 所有子命令逐项确认 QUEUED 才允许发送 EXEC。限速仍逐条扣减，低速时一次只发一条。
+func (l *writerLane) queueTransaction(commands []*entry.Entry, rate *laneRate) {
+	limit := min(len(commands), max(1, cap(l.ch)), flushEntriesThreshold)
+	if rate.limiter != nil {
+		// 事务持有全分片栅栏，最多合用 1 ms 时间线内的预约，单次预约大小不变。
+		limit = min(limit, max(1, int(shardRateLimiterMaxBatchSpan/rate.limiter.interval)))
+	}
+	maxBytes := min(config.Opt.Advanced.TargetRedisClientMaxQuerybufLen, int64(flushBytesThreshold))
+	for len(commands) != 0 {
+		n, bytes := 0, int64(0)
+		for n < min(len(commands), limit) {
+			size := int64(proto.StringSliceSize(commands[n].Argv))
+			// 单条超限命令仍独占一次发送，不能永久等空位。
+			if n > 0 && bytes+size > maxBytes {
+				break
+			}
+			bytes += size
+			n++
+		}
+		rate.waitBatch(n)
+		l.expectControl(nil, commands[:n:n])
+		for _, sub := range commands[:n] {
+			l.client.SendStringsNoFlush(sub.Argv)
+		}
+		l.pendingBytes, l.pendingEntries = bytes, n
+		l.flush()
+		<-l.control.done
+		l.control.queued = nil
+		commands = commands[n:]
+	}
+}
+
 // 整个事务占用同一连接。所有子命令在投递前已经完成过滤和路由检查。
 func (l *writerLane) transaction(e *entry.Entry, rate *laneRate) {
 	if l.confirmed(&entry.Entry{CmdName: "MULTI", Argv: []string{"MULTI"}}) != "OK" {
 		log.Panicf("[%s] MULTI rejected", l.name)
 	}
-	for _, sub := range e.Transaction {
-		rate.wait()
-		if l.confirmed(sub) != "QUEUED" {
-			log.Panicf("[%s] transaction command %s rejected", l.name, sub.CmdName)
-		}
-	}
+	l.queueTransaction(e.Transaction, rate)
 	replies, ok := l.confirmed(&entry.Entry{CmdName: "EXEC", Argv: []string{"EXEC"}}).([]interface{})
 	if !ok || len(replies) != len(e.Transaction) {
 		log.Panicf("[%s] invalid EXEC reply", l.name)
@@ -362,20 +405,35 @@ func (l *writerLane) processWrite(ctx context.Context) {
 	}
 }
 
+func (l *writerLane) receiveControl(e *entry.Entry) any {
+	reply, err := l.client.Receive()
+	debugReceiveReply(l.name, reply, e)
+	if err != nil {
+		log.Panicf("[%s] %s failed in db %d: %v", l.name, e.CmdName, e.DbId, err)
+	}
+	return reply
+}
+
 func (l *writerLane) processReply() {
 	defer l.replyWg.Done()
 	for pr := range l.chWaitReply {
 		e := pr.entry
-		reply, err := l.client.Receive()
-		debugReceiveReply(l.name, reply, e)
-
-		if pr.confirm != nil {
-			if err != nil {
-				log.Panicf("[%s] %s failed in db %d: %v", l.name, e.CmdName, e.DbId, err)
+		if c := pr.confirm; c != nil {
+			if c.queued == nil {
+				c.done <- l.receiveControl(e)
+				continue
 			}
-			pr.confirm <- reply
+			// 任一应答被拒立即终止，未收齐时决不能唤醒写端发送 EXEC。
+			for _, sub := range c.queued {
+				if l.receiveControl(sub) != "QUEUED" {
+					log.Panicf("[%s] transaction command %s rejected", l.name, sub.CmdName)
+				}
+			}
+			c.done <- nil
 			continue
 		}
+		reply, err := l.client.Receive()
+		debugReceiveReply(l.name, reply, e)
 		if err != nil && !errors.Is(err, proto.Nil) {
 			// 只允许显式 skip 的全量 RESTORE 跳过冲突，增量冲突必须失败。
 			if !e.Snapshot || !strings.EqualFold(e.CmdName, "RESTORE") ||

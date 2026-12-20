@@ -155,6 +155,9 @@ func (x *crossQuery) prepare(keys []*redis.Resp) *redis.Resp {
 		return e
 	}
 	// 拨号和所有网络等待均在释放路由读锁后。
+	if x.parallelLCS() {
+		return x.prepareLCS()
+	}
 	for _, n := range x.nodes {
 		if e := x.check(); e != nil {
 			return e
@@ -179,7 +182,7 @@ func (x *crossQuery) take(n int) bool {
 	x.remaining -= n
 	return true
 }
-func (x *crossQuery) call(n *crossNode, a []*redis.Resp) *redis.Resp {
+func (x *crossQuery) beginCall() *redis.Resp {
 	if e := x.check(); e != nil {
 		return e
 	}
@@ -187,7 +190,17 @@ func (x *crossQuery) call(n *crossNode, a []*redis.Resp) *redis.Resp {
 	if x.steps > 512 {
 		return redis.NewErrorf("ERR cross-slot page limit exceeded")
 	}
-	v, e := n.wire.call(a, &x.remaining)
+	return nil
+}
+
+func (x *crossQuery) call(n *crossNode, a []*redis.Resp) *redis.Resp {
+	if fail := x.beginCall(); fail != nil {
+		return fail
+	}
+	return crossReply(n.wire.call(a, &x.remaining))
+}
+
+func crossReply(v *redis.Resp, e error) *redis.Resp {
 	if errors.Is(e, redis.ErrReplyBudget) {
 		return crossBudgetError()
 	}

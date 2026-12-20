@@ -107,10 +107,15 @@ func (s *Session) trackInput(r *Request, left int) {
 
 func (f *pipelineFlow) pending() int64 { return f.input.Load() + f.output.Load() }
 
-func (s *Session) waitForPipeline() bool {
+func (s *Session) waitForPipeline(d *Router) bool {
 	f := &s.pipeline
 	if f.high == 0 || f.pending() < f.high {
 		return true
+	}
+	// 前一批回复可在收集本批命令时到达。等待低水位前必须先交出已计费的
+	// 命令，否则光是这些尚未入队的输入就可能阻止下降到一半。
+	if s.hasBufferedCommands() && !s.flushBufferedCommands(d) {
+		return false
 	}
 	// 只有客户端 reader 等待。共享的后端 reader 始终继续按序取回回复。
 	b := &s.localReplies
@@ -167,7 +172,7 @@ func (a *pipelineRequest) reply(n int64) bool {
 	if !f.chargeResponse(n, a.input) {
 		if f.evicted.CompareAndSwap(false, true) {
 			f.shared.disconnected.Add(1)
-			s.broken.Set(true)
+			s.markBroken()
 			// Close 可能涉及 TLS、写锁或独享连接，不能在共享 reader 内执行。
 			go s.CloseWithError(errPipelineBytes)
 		}

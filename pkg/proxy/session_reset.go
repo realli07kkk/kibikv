@@ -107,7 +107,14 @@ type interruptibleWait struct {
 // 阻塞请求有单独的生命周期。复用连接时每次都登记新的等待，停止对应的断连监测。
 func (s *Session) startWaiting(l *dedicatedConn) func() {
 	l.setWaiting(true)
-	done := make(chan struct{})
+	stopWatch := s.watchClient(l)
+	// 未登记后端客户端 ID 的连接不接受 CLIENT UNBLOCK。
+	if l.backendID == 0 {
+		return func() {
+			stopWatch()
+			l.setWaiting(false)
+		}
+	}
 	l.pool.mu.Lock()
 	id := l.slot
 	if l.writes != nil {
@@ -118,9 +125,8 @@ func (s *Session) startWaiting(l *dedicatedConn) func() {
 	}
 	l.interrupt = &interruptibleWait{link: l, slot: id}
 	l.pool.mu.Unlock()
-	go s.watchClient(l, done)
 	return func() {
-		close(done)
+		stopWatch()
 		l.interruptMu.Lock()
 		l.pool.mu.Lock()
 		l.interrupt = nil

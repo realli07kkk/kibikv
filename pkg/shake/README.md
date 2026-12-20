@@ -81,6 +81,7 @@ KibiKV 使用固定的 1024 个槽。Proxy 的全局 `SCAN` 和可选的 Cluster
 
 - `client/redis.go`、`utils/cluster_nodes.go` 选择在线副本、检查槽表并保留实际节点信息。`reader/scan_standalone_reader.go` 区分集群副本和普通副本，优先读取绝对过期时间。
 - `reader/sync_standalone_reader.go`、`sync_standalone_stream.go`、`entry/`、`writer/` 和 `status/status.go` 配合实现事务、同步切库、字节预算、全分片确认屏障和实时统计。复制 ACK 只推进到已确认的完整命令位置。
+- [事务写入](writer/redis_standalone_writer.go)在 MULTI 成功后分批发送同一事务的子命令。逐项确认 QUEUED 后才发送 EXEC，逐项检查执行结果后再确认源端进度。回归见[失败注入和限速检查](writer/transaction_test.go)。
 - `commands/keys.go`、`filter/filter.go` 及 `pkg/migration/worker.go` 区分可裁剪的多键操作和过滤冲突，保留完整事务。
 - `rdb/rdb.go`、`rdb/dump.go`、`rdb/structure/string.go`、`rdb/types/{interface,raw,stream}.go` 处理对象边界、CRC、绝对过期时间、Redis Stream 类型 26 和两套 Hash 字段过期编码。
 - `log/init.go` 和 `utils/file_rotate/aof_writer.go` 收紧临时文件权限并支持日志轮转。集成层负责预检、暂存、停止确认和生命周期管理，详见[数据迁移说明](../../doc/data_migration_zh.md)。

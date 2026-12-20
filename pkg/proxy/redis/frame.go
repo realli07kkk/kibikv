@@ -20,9 +20,9 @@ import (
 //
 // A FrameScanner cuts one client command out of the connection stream without
 // building the []*Resp AST. A RespFrameScanner does the same for one backend
-// reply. Both copy the frame bytes into a RawBuffer whose lifetime is governed
-// by an explicit refcount, so the bytes can travel to the backend writer
-// without aliasing the connection's read buffer.
+// reply. Scan returns a refcounted RawBuffer that can travel to another
+// goroutine. ScanBorrowed may instead return a view into the read buffer.
+// Its caller must take ownership before reading again or handing it off.
 
 // rawSlabSize is the pooled block size. Ordinary single-key commands and
 // replies fit in one slab, so the steady state performs no heap allocation for
@@ -158,10 +158,22 @@ func NewRawBuffer(b []byte) *RawBuffer {
 
 // NewResidentFrame 为长期驻留的回复精确分配空间，不持有临时收发使用的 4 KiB slab。
 func NewResidentFrame(b []byte) *RawBuffer {
+	copyOfFrame := make([]byte, len(b))
+	copy(copyOfFrame, b)
+	return residentFrame(copyOfFrame)
+}
+
+// NewResidentBulk 直接构造长期驻留的规范回复。与输入无共享存储。
+func NewResidentBulk(value []byte) *RawBuffer {
+	rb := residentFrame(bulkFrame(TypeBulkBytes, value))
+	rb.Type, rb.Canonical = TypeBulkBytes, true
+	return rb
+}
+
+func residentFrame(owned []byte) *RawBuffer {
 	rb := rawBufferPool.Get().(*RawBuffer)
 	rb.refcnt.Store(1)
-	rb.buf = make([]byte, len(b))
-	copy(rb.buf, b)
+	rb.buf = owned
 	trackBufferCreated(rb)
 	return rb
 }
@@ -195,6 +207,12 @@ func (b *RawBuffer) Release() bool {
 	slab := b.slab
 	b.buf, b.slab = nil, nil
 	b.Type, b.Canonical = 0, false
+	if slab != nil && len(*slab) == shortFrameSize {
+		b.slab = slab
+		trackBufferReleased(b)
+		shortFramePool.Put(b)
+		return true
+	}
 	if slab != nil {
 		rawSlabPool.Put(slab)
 	}
@@ -411,8 +429,12 @@ type ScannedFrame struct {
 // FrameScanner scans client command frames from one connection decoder. It is
 // not safe for concurrent use: exactly the session reader goroutine owns it.
 type FrameScanner struct {
-	dec     *Decoder
-	builder rawBuilder
+	dec      *Decoder
+	builder  rawBuilder
+	short    shortCommand
+	borrowed []byte
+	peeked   int
+	peekAt   uint64
 }
 
 func NewFrameScanner(d *Decoder) *FrameScanner {
@@ -422,6 +444,33 @@ func NewFrameScanner(d *Decoder) *FrameScanner {
 // Scan reads one complete command frame. The returned RawBuffer is owned by the
 // caller and must be Released.
 func (s *FrameScanner) Scan() (ScannedFrame, error) {
+	f, err := s.ScanBorrowed()
+	if err != nil {
+		return ScannedFrame{}, err
+	}
+	return s.Own(f), nil
+}
+
+// ScanBorrowed 对已在读缓冲的完整小帧先借用字节，调用方必须在下次
+// 读或预览前通过 Own 或 DecodeScanned 取得独立所有权。流式回退仍有 Raw。
+func (s *FrameScanner) ScanBorrowed() (ScannedFrame, error) {
+	s.borrowed = nil
+	n := s.peeked
+	s.peeked = 0
+	br := s.dec.br
+	if c, err := br.PeekByte(); err != nil {
+		return ScannedFrame{}, errors.Trace(err)
+	} else if c == '*' {
+		data := br.BufferedBytes()
+		if n == 0 || n > len(data) || s.peekAt != br.Position() {
+			n = s.short.parse(data)
+		}
+		if n > 0 {
+			s.borrowed = data[:n:n]
+			_ = br.Discard(n) // n 不超过已读入的字节数。
+			return s.short.frame(s.borrowed), nil
+		}
+	}
 	b := &s.builder
 	b.start()
 	f, err := s.scan(b)
@@ -571,6 +620,18 @@ func NewRespFrameScanner(d *Decoder) *RespFrameScanner {
 // Scan reads one complete reply. The returned RawBuffer is owned by the caller
 // and must be Released.
 func (s *RespFrameScanner) Scan() (ScannedReply, error) {
+	br := s.dec.br
+	if _, err := br.PeekByte(); err != nil {
+		return ScannedReply{}, errors.Trace(err)
+	}
+	if data := br.BufferedBytes(); len(data) != 0 {
+		if n := bufferedReplyLen(data); n > 0 {
+			typ := RespType(data[0])
+			raw := canonicalFrame(data[:n], typ)
+			_ = br.Discard(n)
+			return ScannedReply{Raw: raw, Type: typ, Canonical: true}, nil
+		}
+	}
 	b := &s.builder
 	b.start()
 	typ, canonical, err := s.scanValue(b, 0)
@@ -674,6 +735,7 @@ func (s *RespFrameScanner) fail(err error) error {
 // goroutine.
 type FrameDecoder struct {
 	r       sliceReader
+	size    int
 	scratch []byte
 	br      *bufio2.Reader
 	dec     *Decoder
@@ -698,12 +760,14 @@ func NewFrameDecoder(size int) *FrameDecoder {
 	if size <= 0 {
 		size = 8192
 	}
-	fd := &FrameDecoder{scratch: make([]byte, size)}
-	fd.reset()
-	return fd
+	// 只有流式回退或迁移包装才需要暂存，不为每个正常会话预留。
+	return &FrameDecoder{size: size}
 }
 
 func (fd *FrameDecoder) reset() {
+	if fd.scratch == nil {
+		fd.scratch = make([]byte, fd.size)
+	}
 	fd.r.b = nil
 	fd.br = bufio2.NewReaderBuffer(&fd.r, fd.scratch)
 	fd.dec = &Decoder{br: fd.br}
@@ -712,7 +776,7 @@ func (fd *FrameDecoder) reset() {
 // DecodeMultiBulk decodes one command out of p, which must be exactly one
 // complete frame as returned by FrameScanner.
 func (fd *FrameDecoder) DecodeMultiBulk(p []byte) ([]*Resp, error) {
-	if fd.dec.Err != nil {
+	if fd.dec == nil || fd.dec.Err != nil {
 		fd.reset()
 	}
 	fd.r.b = p
@@ -726,7 +790,7 @@ func (fd *FrameDecoder) DecodeMultiBulk(p []byte) ([]*Resp, error) {
 // DecodeResp decodes one reply out of p, which must be exactly one complete
 // frame as returned by RespFrameScanner.
 func (fd *FrameDecoder) DecodeResp(p []byte) (*Resp, error) {
-	if fd.dec.Err != nil {
+	if fd.dec == nil || fd.dec.Err != nil {
 		fd.reset()
 	}
 	fd.r.b = p

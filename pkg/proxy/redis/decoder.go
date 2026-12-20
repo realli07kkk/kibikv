@@ -95,6 +95,24 @@ func (d *Decoder) Decode() (*Resp, error) {
 	return r, d.Err
 }
 
+// DecodeInto 供依次消费多条独立回复的调用方复用顶层节点。已为单元素数组
+// 预留独立节点时可传入一项 single，其余回复始终走普通解码，包括类型不符的错误。
+func (d *Decoder) DecodeInto(dst *Resp, single []*Resp) error {
+	if d.Err != nil {
+		return errors.Trace(ErrFailedDecoder)
+	}
+	if len(single) == 1 && single[0] != nil && bytes.HasPrefix(d.br.BufferedBytes(), []byte("*1\r\n")) {
+		_ = d.br.Discard(4)
+		*dst = Resp{Type: TypeArray, Array: single}
+		dst = single[0]
+	}
+	*dst = Resp{}
+	if _, err := d.decodeInto(dst); err != nil {
+		d.Err = err
+	}
+	return d.Err
+}
+
 func (d *Decoder) DecodeMultiBulk() ([]*Resp, error) {
 	if d.Err != nil {
 		return nil, errors.Trace(ErrFailedDecoder)
@@ -119,11 +137,14 @@ func DecodeMultiBulkFromBytes(p []byte) ([]*Resp, error) {
 }
 
 func (d *Decoder) decodeResp() (*Resp, error) {
+	return d.decodeInto(&Resp{})
+}
+
+func (d *Decoder) decodeInto(r *Resp) (*Resp, error) {
 	b, err := d.br.ReadByte()
 	if err != nil {
 		return nil, errors.Trace(err)
 	}
-	r := &Resp{}
 	r.Type = RespType(b)
 	switch r.Type {
 	default:
@@ -214,17 +235,41 @@ func (d *Decoder) decodeArray() ([]*Resp, error) {
 	case n == -1:
 		return nil, nil
 	}
-	capHint := int(n)
-	if capHint > 1024 {
-		capHint = 1024
-	}
-	array := make([]*Resp, 0, capHint)
-	for i := int64(0); i < n; i++ {
-		r, err := d.decodeResp()
+	return d.decodeElements(int(n), false)
+}
+
+// 每组节点只分配一次，指针和载荷均由调用方持有，下一帧不会复用。
+// 按已读进度分块，避免仅收到超长数组头时为所有元素预留空间。
+func (d *Decoder) decodeElements(n int, bulkOnly bool) ([]*Resp, error) {
+	const blockSize = 128
+	if n == 1 {
+		item := new(struct {
+			value Resp
+			ref   [1]*Resp
+		})
+		r, err := d.decodeInto(&item.value)
 		if err != nil {
 			return nil, err
 		}
-		array = append(array, r)
+		if bulkOnly && r.Type != TypeBulkBytes {
+			return nil, errors.Trace(ErrBadMultiBulkContent)
+		}
+		item.ref[0] = r
+		return item.ref[:], nil
+	}
+	array := make([]*Resp, 0, min(n, 1024))
+	for len(array) < n {
+		block := make([]Resp, min(n-len(array), blockSize))
+		for i := range block {
+			r, err := d.decodeInto(&block[i])
+			if err != nil {
+				return nil, err
+			}
+			if bulkOnly && r.Type != TypeBulkBytes {
+				return nil, errors.Trace(ErrBadMultiBulkContent)
+			}
+			array = append(array, r)
+		}
 	}
 	return array, nil
 }
@@ -273,17 +318,5 @@ func (d *Decoder) decodeMultiBulk() ([]*Resp, error) {
 	case n > MaxArrayLen:
 		return nil, errors.Trace(ErrBadArrayLenTooLong)
 	}
-	// 先收到参数再按需扩容，避免只读到数组头就分配整张参数表。
-	multi := make([]*Resp, 0, min(n, 1024))
-	for range n {
-		r, err := d.decodeResp()
-		if err != nil {
-			return nil, err
-		}
-		if r.Type != TypeBulkBytes {
-			return nil, errors.Trace(ErrBadMultiBulkContent)
-		}
-		multi = append(multi, r)
-	}
-	return multi, nil
+	return d.decodeElements(int(n), true)
 }

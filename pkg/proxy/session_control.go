@@ -91,7 +91,7 @@ func (s *Session) requestDisconnect() bool {
 	if s.Conn == nil || s.broken.IsTrue() || !s.disconnecting.CompareAndSwap(false, true) {
 		return false
 	}
-	s.broken.Set(true)
+	s.markBroken()
 	s.releaseDedicated()
 	if s.reactorClose != nil {
 		s.reactorClose()

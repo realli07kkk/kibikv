@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"math/bits"
 	"strconv"
 
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
@@ -45,14 +46,77 @@ func parseLCS(opts []*redis.Resp) (lcsOptions, *redis.Resp) {
 	return o, nil
 }
 
+func (x *crossQuery) parallelLCS() bool {
+	return x.r.OpStr == "LCS" && x.r.ACLIdentity == nil && len(x.nodes) == 2
+}
+
+// 两个主库先按键序预约。名额不足时一个请求也不写。只并行建立本次
+// 运算的两条短连接，全部返回后才允许读取，结束时仍由 x.close 统一释放。
+func (x *crossQuery) prepareLCS() *redis.Resp {
+	for _, n := range x.nodes {
+		if e := x.check(); e != nil {
+			return e
+		}
+		l, fail := x.d.reserveDedicated(x.r, n.addr, dedicatedPinned, x.version, dedicatedCross)
+		if fail != nil {
+			return fail
+		}
+		n.wire = l
+	}
+	connect := func(n *crossNode) *redis.Resp {
+		_, fail := x.d.connectDedicated(n.wire, x.r, x.version, x.deadline)
+		return fail
+	}
+	done := make(chan *redis.Resp, 1)
+	go func() { done <- connect(x.nodes[1]) }()
+	first := connect(x.nodes[0])
+	last := <-done
+	if first != nil {
+		return first
+	}
+	return last
+}
+
 func (x *crossQuery) lcs(keys []*redis.Resp) *redis.Resp {
 	opts, e := parseLCS(x.r.Multi[3:])
 	if e != nil {
 		return e
 	}
+	args := func(k *redis.Resp) []*redis.Resp {
+		return []*redis.Resp{bulkReply("GETRANGE"), k, bulkReply("0"), bulkReply(strconv.Itoa(maxLCSBytes))}
+	}
+	parallel := x.parallelLCS()
+	if parallel {
+		// 先发出两个有界读取。解码仍按输入顺序，共用一份预算。
+		for i, k := range keys {
+			if fail := x.beginCall(); fail != nil {
+				return fail
+			}
+			l := x.byKey[i].wire
+			if err := l.wire.enc.EncodeMultiBulk(args(k), true); err != nil {
+				l.stop("failed")
+				return crossReply(nil, err)
+			}
+		}
+	}
 	var inputs [2][]byte
 	for i, k := range keys {
-		v := x.call(x.byKey[i], []*redis.Resp{bulkReply("GETRANGE"), k, bulkReply("0"), bulkReply(strconv.Itoa(maxLCSBytes))})
+		var v *redis.Resp
+		if parallel {
+			if e := x.check(); e != nil {
+				return e
+			}
+			l := x.byKey[i].wire
+			reply, err := l.wire.readReply(&x.remaining)
+			if err != nil {
+				l.stop("failed")
+			} else {
+				l.touch()
+			}
+			v = crossReply(reply, err)
+		} else {
+			v = x.call(x.byKey[i], args(k))
+		}
 		if v.IsError() {
 			if bytes.HasPrefix(v.Value, []byte("WRONGTYPE")) {
 				return redis.NewErrorf("ERR The specified keys must contain string values")
@@ -67,33 +131,83 @@ func (x *crossQuery) lcs(keys []*redis.Resp) *redis.Resp {
 	return x.subsequence(inputs[0], inputs[1], opts)
 }
 
-// 先按字节长度限制矩阵，再分配。回溯等长分支保持与目标主库一致。
-func (x *crossQuery) subsequence(a, b []byte, o lcsOptions) *redis.Resp {
-	width := len(b) + 1
-	if len(a)+1 > maxLCSCells/width {
-		return redis.NewErrorf("ERR cross-slot LCS work limit exceeded")
+// 每行相邻两个前缀的 LCS 长度只差 0 或 1。用一位记录一次增长，
+// 一行的置位总数即其长度。LEN 只需滚动更新一行，其余模式保留回溯所需的位。
+func (x *crossQuery) lcsRows(a, b []byte, lengthOnly bool) ([]uint64, int, *redis.Resp) {
+	if len(a) == 0 || len(b) == 0 {
+		return nil, 0, nil
 	}
-	size := (len(a) + 1) * width
-	if !x.take(4 * size) {
-		return crossBudgetError()
+	width := (len(b) + 63) / 64
+	height := len(a)
+	if lengthOnly {
+		height = 1
 	}
-	table := make([]uint32, size)
+	// 只为两边都有的字节建掩码，避免短串与长串比较时分配 256 个长掩码。
+	var present [256]bool
+	for _, c := range a {
+		present[c] = true
+	}
+	var index [256]int
+	masks := make([]uint64, width*min(len(a), len(b), 256))
+	count := 0
+	for j, c := range b {
+		if !present[c] {
+			continue
+		}
+		if index[c] == 0 {
+			count++
+			index[c] = count
+		}
+		masks[(index[c]-1)*width+j/64] |= uint64(1) << (j % 64)
+	}
+	table := make([]uint64, height*width)
+	prev := table[:width]
 	for i, ca := range a {
 		if i%16 == 0 {
 			if e := x.check(); e != nil {
-				return e
+				return nil, 0, e
 			}
 		}
-		for j, cb := range b {
-			p := (i+1)*width + j + 1
-			if ca == cb {
-				table[p] = table[p-width-1] + 1
-			} else {
-				table[p] = max(table[p-width], table[p-1])
-			}
+		row := prev
+		if !lengthOnly {
+			row = table[i*width : (i+1)*width]
 		}
+		if index[ca] == 0 {
+			copy(row, prev)
+			prev = row
+			continue
+		}
+		mask := masks[(index[ca]-1)*width : index[ca]*width]
+		// 旧增长点与本字节的匹配位置构成候选。减去左移一位并补 1 的旧行，
+		// 借位在每个区间的第一个候选处停止。移位进位和减法借位均须跨字传递。
+		shift, borrow := uint64(1), uint64(0)
+		for j, old := range prev {
+			candidates := old | mask[j]
+			diff, next := bits.Sub64(candidates, old<<1|shift, borrow)
+			row[j] = candidates &^ diff
+			shift, borrow = old>>63, next
+		}
+		prev = row
 	}
-	n := int(table[len(table)-1])
+	n := 0
+	for _, word := range prev {
+		n += bits.OnesCount64(word)
+	}
+	return table, n, nil
+}
+
+func (x *crossQuery) subsequence(a, b []byte, o lcsOptions) *redis.Resp {
+	// 继续按原始矩阵扣减逻辑预算，压缩存储不放宽已有准入上限。
+	if len(a)+1 > maxLCSCells/(len(b)+1) {
+		return redis.NewErrorf("ERR cross-slot LCS work limit exceeded")
+	}
+	if !x.take(4 * (len(a) + 1) * (len(b) + 1)) {
+		return crossBudgetError()
+	}
+	table, n, fail := x.lcsRows(a, b, o.length)
+	if fail != nil {
+		return fail
+	}
 	if o.length {
 		return intReply(int64(n))
 	}
@@ -104,10 +218,13 @@ func (x *crossQuery) subsequence(a, b []byte, o lcsOptions) *redis.Resp {
 	matches := make([]*redis.Resp, 0)
 	end := n
 	i, j := len(a), len(b)
+	width := (len(b) + 63) / 64
 	for i > 0 && j > 0 {
 		if a[i-1] != b[j-1] {
-			at := i*width + j
-			if table[at-width] > table[at-1] {
+			// 不匹配时当前值为上、左两者最大值。仅当该列增长时上方严格
+			// 大于左方，平局仍走左方，保持 Valkey 返回的字节和区间顺序。
+			at := (i-1)*width + (j-1)/64
+			if table[at]&(uint64(1)<<((j-1)%64)) != 0 {
 				i--
 			} else {
 				j--

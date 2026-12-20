@@ -877,21 +877,7 @@ func (s *rdbAnalysisSnapshot) add(object rdbmodel.RedisObject, bytesRead int64) 
 		s.flameRoot.otherSize += size
 		return
 	}
-	for _, prefix := range analysisPrefixes(db, entry.Key, s.options.PrefixSeparators, s.options.MaxDepth) {
-		stat := s.prefixStats[prefix]
-		if stat == nil {
-			if len(s.prefixStats) >= rdbAnalysisMaxPrefixes || s.prefixBytes+len(prefix) > rdbAnalysisMaxPrefixBytes {
-				s.truncated = true
-				break
-			}
-			s.prefixBytes += len(prefix)
-			stat = &RDBAnalysisSummary{Name: prefix, DB: db}
-			s.prefixStats[prefix] = stat
-		}
-		stat.Size += size
-		stat.KeyCount++
-	}
-	s.addFlame(db, entry.Key, size)
+	s.addPath(dbStat, entry.Key, size)
 }
 
 func (s *rdbAnalysisSnapshot) typeSummary() []RDBAnalysisSummary {
@@ -924,7 +910,8 @@ func (s *rdbAnalysisSnapshot) prefixSummary() []RDBAnalysisSummary {
 	for _, stat := range s.prefixStats {
 		list = append(list, *stat)
 	}
-	slices.SortStableFunc(list, func(a, b RDBAnalysisSummary) int {
+	// 每个前缀名唯一，按大小和名称已确定全序，联合报告仍按此顺序保留全部明细。
+	slices.SortFunc(list, func(a, b RDBAnalysisSummary) int {
 		if a.Size == b.Size {
 			return cmp.Compare(a.Name, b.Name)
 		}
@@ -1061,33 +1048,55 @@ func (h *rdbAnalysisTopKeys) Pop() any {
 	return rec
 }
 
-func analysisPrefixes(db int, key string, separators []string, maxDepth int) []string {
-	parts := splitAnalysisKey(key, separators)
-	if len(parts) <= 1 {
-		return nil
-	}
-	limit := len(parts) - 1
-	maxDepth = maxRDBAnalysisDepth(maxDepth)
-	if limit > maxDepth {
-		limit = maxDepth
-	}
-	prefixes := make([]string, 0, limit)
+// 同一份键只规范化一次。前缀统计不包含末段，火焰图包含末段。
+// 两种明细各有独立预算，一种停止扩展不能影响另一种。
+func (s *rdbAnalysisSnapshot) addPath(db *RDBAnalysisSummary, key string, size int64) {
+	separators := s.options.PrefixSeparators
 	sep := primaryRDBAnalysisSeparator(separators)
-	for depth := 1; depth <= limit; depth++ {
-		prefixes = append(prefixes, fmt.Sprintf("db%d:%s%s*", db, strings.Join(parts[:depth], sep), sep))
-	}
-	return prefixes
-}
-
-func splitAnalysisKey(key string, separators []string) []string {
-	sep := primaryRDBAnalysisSeparator(separators)
-	normalized := key
 	for i := 1; i < len(separators); i++ {
 		if separators[i] != "" {
-			normalized = strings.ReplaceAll(normalized, separators[i], sep)
+			key = strings.ReplaceAll(key, separators[i], sep)
 		}
 	}
-	return strings.SplitN(normalized, sep, rdbAnalysisMaxDepth+1)
+	s.flameRoot.value += size
+	node := s.flameChild(s.flameRoot, db.Name, size)
+	var scratch [rdbAnalysisMaxKeyBytes + 32]byte
+	path := append(scratch[:0], db.Name...)
+	path = append(path, ':')
+	for range maxRDBAnalysisDepth(s.options.MaxDepth) {
+		part, rest, more := strings.Cut(key, sep)
+		if node != nil {
+			node = s.flameChild(node, part, size)
+		}
+		if !more {
+			break
+		}
+		if path != nil {
+			path = append(path, part...)
+			path = append(path, sep...)
+			if !s.addPrefix(db.DB, append(path, '*'), size) {
+				path = nil
+			}
+		}
+		key = rest
+	}
+}
+
+func (s *rdbAnalysisSnapshot) addPrefix(db int, name []byte, size int64) bool {
+	stat := s.prefixStats[string(name)]
+	if stat == nil {
+		if len(s.prefixStats) >= rdbAnalysisMaxPrefixes || s.prefixBytes+len(name) > rdbAnalysisMaxPrefixBytes {
+			s.truncated = true
+			return false
+		}
+		s.prefixBytes += len(name)
+		// 仅第一次插入时持有独立的字符串，不把临时路径存入结果。
+		stat = &RDBAnalysisSummary{Name: string(name), DB: db}
+		s.prefixStats[stat.Name] = stat
+	}
+	stat.Size += size
+	stat.KeyCount++
+	return true
 }
 
 type rdbAnalysisFlameBuilder struct {
@@ -1101,35 +1110,23 @@ func newRDBAnalysisFlameBuilder(name string) *rdbAnalysisFlameBuilder {
 	return &rdbAnalysisFlameBuilder{name: name, children: make(map[string]*rdbAnalysisFlameBuilder)}
 }
 
-func (s *rdbAnalysisSnapshot) addFlame(db int, key string, size int64) {
-	n := s.flameRoot
-	separators, maxDepth := s.options.PrefixSeparators, s.options.MaxDepth
-	parts := append([]string{fmt.Sprintf("db%d", db)}, splitAnalysisKey(key, separators)...)
-	maxDepth = maxRDBAnalysisDepth(maxDepth)
-	limit := maxDepth + 1
-	if limit > len(parts) {
-		limit = len(parts)
-	}
-	node := n
-	node.value += size
-	for _, part := range parts[:limit] {
-		child := node.children[part]
-		if child == nil {
-			// 达到预算后仍更新已有路径，未保留的分支只累计字节数。
-			if s.flameNodes+1 >= rdbAnalysisMaxFlameNodes || s.flameBytes+len(part) > rdbAnalysisMaxFlameBytes {
-				node.otherSize += size
-				s.truncated = true
-				break
-			}
-			s.flameNodes++
-			s.flameBytes += len(part)
-			part = strings.Clone(part)
-			child = newRDBAnalysisFlameBuilder(part)
-			node.children[part] = child
+func (s *rdbAnalysisSnapshot) flameChild(node *rdbAnalysisFlameBuilder, part string, size int64) *rdbAnalysisFlameBuilder {
+	child := node.children[part]
+	if child == nil {
+		// 达到预算后仍更新已有路径，未保留的分支只累计字节数。
+		if s.flameNodes+1 >= rdbAnalysisMaxFlameNodes || s.flameBytes+len(part) > rdbAnalysisMaxFlameBytes {
+			node.otherSize += size
+			s.truncated = true
+			return nil
 		}
-		child.value += size
-		node = child
+		s.flameNodes++
+		s.flameBytes += len(part)
+		part = strings.Clone(part)
+		child = newRDBAnalysisFlameBuilder(part)
+		node.children[part] = child
 	}
+	child.value += size
+	return child
 }
 
 func (n *rdbAnalysisFlameBuilder) export() *RDBAnalysisFlameNode {
@@ -1137,6 +1134,10 @@ func (n *rdbAnalysisFlameBuilder) export() *RDBAnalysisFlameNode {
 		return nil
 	}
 	out := &RDBAnalysisFlameNode{Name: n.name, Value: n.value, OtherSize: n.otherSize}
+	if len(n.children) == 0 {
+		return out
+	}
+	out.Children = make([]*RDBAnalysisFlameNode, 0, len(n.children))
 	names := make([]string, 0, len(n.children))
 	for name := range n.children {
 		names = append(names, name)

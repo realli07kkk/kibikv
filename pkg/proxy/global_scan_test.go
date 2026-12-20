@@ -214,3 +214,92 @@ func TestGlobalScanRefusesConcurrentUpdate(t *testing.T) {
 		t.Fatal("leak")
 	}
 }
+
+func TestGlobalScanMatchRanges(t *testing.T) {
+	for _, tc := range []struct{ pattern, key string }{
+		{"order:{42}:*", "order:{42}:total"}, {"literal", "literal"}, {"", ""},
+		{"x{}?", "x{}y"}, {"a{b{c}d}*", "a{b{c}d}2"}, {"x{\x00\xff}:[0-9]", "x{\x00\xff}:8"},
+	} {
+		first, end := scanSlotRange([]byte(tc.pattern))
+		want := int(Hash([]byte(tc.key)) % MaxSlotNum)
+		if first != want || end != want+1 {
+			t.Errorf("%q 应定位槽 %d，实际 [%d,%d)", tc.pattern, want, first, end)
+		}
+		r := &Request{Multi: queryArgs("SCAN", "0", "MATCH", tc.pattern), ACLIdentity: aclTestIdentity(1)}
+		o, fail := parseGlobalScan(r)
+		if fail != nil || o.first != 0 || o.end != MaxSlotNum {
+			t.Fatalf("统一 ACL 扫描范围发生变化 %+v", o)
+		}
+	}
+	for _, pattern := range []string{"*", "test:*", "*{42}:*", "{4?}*", "{[1-2]}*", "[a-z]{42}:*", "a{b*}", "a{b\\}c}*", "a\\*b", "\\{42}*", "a}b*{c}"} {
+		if first, end := scanSlotRange([]byte(pattern)); first != 0 || end != MaxSlotNum {
+			t.Fatal("过度缩小范围", pattern)
+		}
+	}
+}
+
+func TestGlobalScanTaggedCursor(t *testing.T) {
+	key := "order:{42}:total"
+	id := int(Hash([]byte(key)) % MaxSlotNum)
+	srv := redistest.NewServer(t, func(args []string) *redis.Resp {
+		if args[0] != "SLOTSSCAN" {
+			return redistest.OK()
+		}
+		if args[1] != strconv.Itoa(id) {
+			t.Errorf("扫描了无关槽 %s", args[1])
+		}
+		if args[2] == "0" {
+			return redistest.Array(redistest.Bulk("97"), redistest.Array(redistest.Bulk("other:{42}")))
+		}
+		return redistest.Array(redistest.Bulk("0"), redistest.Array(redistest.Bulk(key)))
+	})
+	d := newTestRouterWith(t, srv.Addr(), func(c *Config) { c.GlobalScanEnabled = true })
+	s := &Session{config: d.config}
+	match := func(cursor, pattern string) *redis.Resp {
+		return streamCall(t, s, d, "SCAN", cursor, "MATCH", pattern, "COUNT", "3")
+	}
+	const pattern = "order:{42}:*"
+	first := match("0", pattern)
+	if len(first.Array) != 2 || len(first.Array[1].Array) != 0 || string(first.Array[0].Value) == "0" {
+		t.Fatal(first)
+	}
+	cursor := string(first.Array[0].Value)
+	streamRespErrorContains(t, match(cursor, "other:{42}*"), "cursor")
+	next := match(cursor, pattern)
+	if len(next.Array) != 2 || string(next.Array[0].Value) != "0" || len(next.Array[1].Array) != 1 || string(next.Array[1].Array[0].Value) != key || srv.CountCommand("SLOTSSCAN") != 2 {
+		t.Fatal("单槽游标不能漏页或越界", next)
+	}
+	m := d.GetSlot((id + 1) % MaxSlotNum)
+	m.Locked = true
+	mustNoError(t, d.FillSlot(m))
+	streamRespErrorContains(t, match(cursor, pattern), "TRYAGAIN")
+	streamRespErrorContains(t, match("0", pattern), "TRYAGAIN")
+}
+
+func TestPrimaryPlanConflictAndMasterReset(t *testing.T) {
+	a, b := redistest.NewServer(t, nil), redistest.NewServer(t, nil)
+	d := newTestRouterWith(t, a.Addr(), func(c *Config) { c.GlobalScanEnabled = true })
+	old, e := d.planPrimaries()
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustNoError(t, d.SwitchMasters(nil))
+	next, e := d.planPrimaries()
+	if e != nil || next == old || next.version == old.version {
+		t.Fatal("显式刷新未撤销旧视图")
+	}
+	mustNoError(t, d.FillSlots([]*models.Slot{
+		{Id: 0, BackendAddrGroupId: 1, BackendAddr: a.Addr()},
+		{Id: 1, BackendAddrGroupId: 1, BackendAddr: b.Addr()},
+	}))
+	if _, e := d.planPrimaries(); e == nil {
+		t.Fatal("同组不同主库的视图不能按主库汇总")
+	}
+	if _, ok := d.stableVersion(); !ok {
+		t.Fatal("逐槽扫描被不相关的分组冲突改变")
+	}
+	mustNoError(t, d.FillSlot(&models.Slot{Id: 1, BackendAddrGroupId: 1, BackendAddr: a.Addr()}))
+	if p, e := d.planPrimaries(); e != nil || len(p.nodes) != 1 {
+		t.Fatal("同组恢复后未刷新", e)
+	}
+}

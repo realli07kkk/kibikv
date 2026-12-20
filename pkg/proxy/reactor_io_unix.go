@@ -74,3 +74,36 @@ func connWrite(fd int, p []byte) (int, error) {
 		}
 	}
 }
+
+// 只借用 Go 拨出的明文 TCP 套接字，TLS 和包装连接不能绕过其 Write。
+// 描述符仅在回调内有效，始终返回 true，遇到不可写也不进入轮询等待。
+func nonblockingTCPWriter(c net.Conn) func([]byte) (int, error) {
+	tcp, ok := c.(*net.TCPConn)
+	if !ok {
+		return nil
+	}
+	raw, err := tcp.SyscallConn()
+	if err != nil {
+		return nil
+	}
+	// 回调和状态随唯一写端创建一次。调用期间由 backendOutput 独占，
+	// 返回时清除切片，避免在连接缓冲归还后继续引用它。
+	var data []byte
+	var n int
+	write := func(fd uintptr) bool {
+		n, err = connWrite(int(fd), data)
+		return true
+	}
+	return func(frame []byte) (int, error) {
+		data, n, err = frame, 0, nil
+		e := raw.Write(write)
+		data = nil
+		if e != nil {
+			return n, e
+		}
+		if err == errWouldBlock {
+			return 0, nil
+		}
+		return n, err
+	}
+}

@@ -8,11 +8,12 @@ import (
 	"io"
 	"maps"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/realli07kkk/kibikv/internal/identifier"
 )
 
 type Query struct {
@@ -51,7 +52,7 @@ type Result struct {
 }
 
 var ranges = map[string]int64{"5m": 300, "1h": 3600, "6h": 21600, "1d": 86400, "7d": 604800, "30d": 2592000}
-var fieldName = regexp.MustCompile("^[a-z][a-z0-9_]{0,95}$")
+var fieldName = identifier.MustCompile(1, 96, "[a-z][a-z0-9_]*")
 
 func Parse(v url.Values, now time.Time) (Query, error) {
 	q := Query{To: now.Unix(), Scope: v.Get("scope"), Metric: v.Get("metric"), Points: 180, Top: 8, Names: v["name"]}

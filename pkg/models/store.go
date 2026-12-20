@@ -592,8 +592,8 @@ func dirtySlotIds(slots []*SlotMapping) []int {
 
 // LoadSlotMappingsInto resolves only the nil (dirty) entries of slots in place.
 // slots must be indexed by slot id (len(slots) == MaxSlotNum), as the topology
-// cache keeps it. A cache that lost a few slots therefore costs one prefix scan
-// instead of one read per dirty slot, and non-nil entries are never decoded
+// cache keeps it. Sparse refills request only the affected keys when they fit
+// in a single snapshot. Non-nil entries are never decoded
 // again, exactly like the historical LoadSlotMapping loop: a corrupt record only
 // fails the refill that actually needs it. A missing key, or a key that only has
 // nested keys under it, becomes the same zero mapping LoadSlotMapping(sid,
@@ -603,8 +603,9 @@ func (s *Store) LoadSlotMappingsInto(slots []*SlotMapping) error {
 	if len(dirty) == 0 {
 		return nil
 	}
-	if r, ok := s.client.(PrefixReader); ok {
-		values, err := r.ReadPrefix(s.SlotDir())
+	_, exact := s.client.(SnapshotBatchReader)
+	if r, ok := s.client.(PrefixReader); ok && (!exact || len(dirty) > 1) {
+		values, err := s.readDirtySlots(r, dirty)
 		if err != nil {
 			return err
 		}
@@ -634,6 +635,32 @@ func (s *Store) LoadSlotMappingsInto(slots []*SlotMapping) error {
 		}
 	}
 	return nil
+}
+
+// 单槽直接读取。少量槽优先用一次精确事务，避免把 1024 个槽全部取回；
+// 大范围恢复、事务容量不足或能力未知时沿用一次前缀快照。
+func (s *Store) readDirtySlots(prefix PrefixReader, dirty []int) (map[string][]byte, error) {
+	const sparseLimit = 32
+	r, ok := s.client.(SnapshotBatchReader)
+	if !ok || len(dirty) > sparseLimit || len(dirty) > r.SnapshotBatchLimit() {
+		return prefix.ReadPrefix(s.SlotDir())
+	}
+	paths := make([]string, len(dirty))
+	for i, sid := range dirty {
+		paths[i] = s.SlotPath(sid)
+	}
+	values, err := r.ReadBatch(paths)
+	if err != nil {
+		return nil, err
+	}
+	// 精确读取中，存在的空值是损坏记录，必须进入解码校验。只有缺失键
+	// 才与前缀读取中仅有更深层子键的目录一样，按未分配槽处理。
+	for key, value := range values {
+		if value == nil {
+			values[key] = []byte{}
+		}
+	}
+	return values, nil
 }
 
 // dirtyGroupIds returns the sorted keys of the nil group entries.

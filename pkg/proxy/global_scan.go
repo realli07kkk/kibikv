@@ -74,15 +74,30 @@ func (c *scanCursors) get(id uint64, scope [32]byte, now time.Time) (scanPositio
 }
 
 type scanOptions struct {
-	id      uint64
-	count   int
-	kind    string
-	pattern byteGlob
-	scope   [32]byte
+	id         uint64
+	count      int
+	first, end int
+	kind       string
+	pattern    byteGlob
+	scope      [32]byte
+}
+
+// 只有完整的字面量键，或首个通配/转义之前已经闭合的第一个标签，
+// 才能确定所有匹配键必落在同一槽。其他模式保留全扫描，包括标签前的 *。
+func scanSlotRange(pattern []byte) (int, int) {
+	prefix := pattern
+	if i := bytes.IndexAny(pattern, "*?[\\"); i >= 0 {
+		prefix = pattern[:i]
+		if _, ok := hashTagOrKeyWithTag(prefix); !ok {
+			return 0, MaxSlotNum
+		}
+	}
+	id := int(Hash(prefix) % MaxSlotNum)
+	return id, id + 1
 }
 
 func parseGlobalScan(r *Request) (scanOptions, *redis.Resp) {
-	x := scanOptions{count: 10}
+	x := scanOptions{count: 10, end: MaxSlotNum}
 	a := r.Multi
 	if len(a) < 2 {
 		return x, redis.NewErrorf("ERR wrong number of arguments for 'scan' command")
@@ -113,6 +128,10 @@ func parseGlobalScan(r *Request) (scanOptions, *redis.Resp) {
 			}
 			match = v
 			x.pattern = compileByteGlob(v)
+			// 统一 ACL 仍在原来的每个主库检查 SCAN 和逐键权限。
+			if r.ACLIdentity == nil {
+				x.first, x.end = scanSlotRange(v)
+			}
 		case x.kind == "" && bytes.EqualFold(k, []byte("TYPE")):
 			if len(v) == 0 || len(v) > 64 {
 				return x, redis.NewErrorf("ERR invalid SCAN type")
@@ -153,7 +172,7 @@ func (d *Router) globalScan(r *Request) *redis.Resp {
 	if !ok {
 		return topologyRetry()
 	}
-	pos := scanPosition{version: version, scope: opt.scope}
+	pos := scanPosition{version: version, scope: opt.scope, slot: opt.first}
 	if opt.id != 0 {
 		pos, ok = d.scans.get(opt.id, opt.scope, time.Now())
 		if !ok {
@@ -164,7 +183,7 @@ func (d *Router) globalScan(r *Request) *redis.Resp {
 		}
 	}
 	page := scanPage{scanOptions: opt, scanPosition: pos, keys: make([]*redis.Resp, 0, 16), work: 8 << 20}
-	for i := 0; i < scanSlots && page.slot < MaxSlotNum && page.examined < opt.count; i++ {
+	for i := 0; i < scanSlots && page.slot < opt.end && page.examined < opt.count; i++ {
 		q, e := d.primaryQuery(r, page.slot, version)
 		if e != nil {
 			return e
@@ -181,7 +200,7 @@ func (d *Router) globalScan(r *Request) *redis.Resp {
 		page.slot++
 	}
 	var next uint64
-	if page.slot < MaxSlotNum {
+	if page.slot < opt.end {
 		next = d.scans.put(page.scanPosition, time.Now())
 	}
 	return redis.NewArray([]*redis.Resp{redis.NewBulkBytes(strconv.AppendUint(nil, next, 10)), redis.NewArray(page.keys)})

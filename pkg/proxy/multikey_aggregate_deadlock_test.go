@@ -513,8 +513,7 @@ func TestMultiKeyAggregateParallelBackendMerges(t *testing.T) {
 
 // TestMultiKeyAggregateFastPathAllocatesNoSubRequest asserts the literal
 // requirement: the zero-split fast path makes 0 sub-requests and installs no
-// Coalesce, while a command that really splits pays exactly one sub-request per
-// key.
+// Coalesce. A split needs exactly one sub-request per backend group.
 func TestMultiKeyAggregateFastPathAllocatesNoSubRequest(t *testing.T) {
 	keys := aggKeys(1, 6)
 	backend := newKVBackend().serve(t)
@@ -560,8 +559,7 @@ func TestMultiKeyAggregateFastPathAllocatesNoSubRequest(t *testing.T) {
 	}
 	releaseRequest(fast)
 
-	// Two backends: the command really splits, and pays one sub-request per
-	// key.
+	// 六个键分到两个后端，保留两个归并分支。
 	other := newKVBackend().serve(t)
 	splitCfg := newProxyConfig()
 	splitCfg.BackendNumberDatabases = 1
@@ -592,8 +590,11 @@ func TestMultiKeyAggregateFastPathAllocatesNoSubRequest(t *testing.T) {
 	if err := r.Coalesce(); err != nil {
 		t.Fatalf("split coalesce: %v", err)
 	}
-	if n := subRequestsMade(); n != int64(len(args)) {
-		t.Fatalf("split path allocated %d sub-requests, want %d", n, len(args))
+	if n := subRequestsMade(); n != int64(len(splitKeys)) {
+		t.Fatalf("split path allocated %d sub-requests, want %d", n, len(splitKeys))
+	}
+	if !r.Resp.IsArray() || len(r.Resp.Array) != len(args) {
+		t.Fatal("分片归并丢失原始键位置")
 	}
 	releaseRequest(r)
 }

@@ -85,6 +85,27 @@ func TestReadFull(t *testing.T) {
 	}
 }
 
+func TestBufferedPosition(t *testing.T) {
+	r := newReader(4, "abcdefghijklmn")
+	if c, err := r.PeekByte(); err != nil || c != 'a' || r.Position() != 0 {
+		t.Fatal(c, err, r.Position())
+	}
+	owned, err := r.ReadFull(3)
+	if err != nil || r.Position() != 3 || r.Buffered() != 1 {
+		t.Fatal("完整缓冲读取错误", err, r.Position())
+	}
+	if err := r.Discard(1); err != nil {
+		t.Fatal(err)
+	}
+	var data [5]byte
+	if n, err := r.Read(data[:]); err != nil || n != 5 || string(data[:]) != "efghi" || r.Position() != 9 {
+		t.Fatal("直读后位置错误", err, r.Position())
+	}
+	if err := r.Discard(5); err != nil || r.Position() != 14 || string(owned) != "abc" {
+		t.Fatal("跨块后位置或原数据错误", err, r.Position(), string(owned))
+	}
+}
+
 func newWriter(n int, b *bytes.Buffer) *Writer {
 	return &Writer{wr: b, buf: make([]byte, n)}
 }
@@ -134,5 +155,31 @@ func TestWriteString(t *testing.T) {
 		}
 		assert.MustNoError(t, w.Flush())
 		assert.Must(t, b.String() == input)
+	}
+}
+
+func TestReservePreservesBoundaries(t *testing.T) {
+	var dest bytes.Buffer
+	w := NewWriterSize(&dest, 5)
+	if _, e := w.WriteString("A"); e != nil {
+		t.Fatal(e)
+	}
+	if w.Reserve(-1) != nil || w.Reserve(5) != nil || w.available() != 4 || dest.Len() != 0 {
+		t.Fatal("失败的预留改变了状态")
+	}
+	out := w.Reserve(4)
+	if len(out) != 4 || cap(out) != 4 || w.available() != 0 {
+		t.Fatal("跨越当前缓冲边界")
+	}
+	copy(out, "BCDE")
+	if _, e := w.WriteString("FG"); e != nil {
+		t.Fatal(e)
+	}
+	if err := w.Flush(); err != nil || dest.String() != "ABCDEFG" {
+		t.Fatal(err, dest.String())
+	}
+	w.err = io.ErrShortWrite
+	if w.Reserve(1) != nil {
+		t.Fatal("错误后允许继续预留")
 	}
 }

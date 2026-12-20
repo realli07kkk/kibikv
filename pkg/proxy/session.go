@@ -37,26 +37,28 @@ const sessionWriteBatchSize = 128
 // a plain field would need a mutex again, and a plain read of one of these
 // fields would race with loopReader.
 type Session struct {
-	writes          *sessionWrites
-	tracking        *trackingState // 只由有序读循环使用
-	trackingFlags   atomic.Uint32
-	lastWriteMS     atomic.Int64
-	params          *runtimeParameters
-	peerIP          netip.Addr
-	clientNames     atomic.Pointer[clientNames]
-	resp3           atomic.Bool
-	tx              *transaction
-	multiCount      atomic.Int32   // MULTI 期间为排队命令数加一，零值表示未进入事务。
-	subscriptions   *subscriptions // 只由有序读循环持有
-	subCounts       atomic.Pointer[subscriptionCounts]
-	feed            *pushFeed
-	disconnecting   atomic.Bool
-	blocked         atomic.Bool
-	reactorStopping *atomic.Bool
-	reactorClose    func()
-	owner           *Router
-	Id              int64
-	Conn            *redis.Conn
+	writes           *sessionWrites
+	bufferedCommands *bufferedCommands
+	tracking         *trackingState // 只由有序读循环使用
+	trackingFlags    atomic.Uint32
+	lastWriteMS      atomic.Int64
+	params           *runtimeParameters
+	peerIP           netip.Addr
+	clientNames      atomic.Pointer[clientNames]
+	resp3            atomic.Bool
+	tx               *transaction
+	multiCount       atomic.Int32   // MULTI 期间为排队命令数加一，零值表示未进入事务。
+	subscriptions    *subscriptions // 只由有序读循环持有
+	subCounts        atomic.Pointer[subscriptionCounts]
+	feed             *pushFeed
+	disconnecting    atomic.Bool
+	blocked          atomic.Bool
+	reactorStopping  *atomic.Bool
+	reactorDone      <-chan struct{}
+	reactorClose     func()
+	owner            *Router
+	Id               int64
+	Conn             *redis.Conn
 
 	Ops      atomic.Int64
 	flow     connectionFlow
@@ -192,7 +194,7 @@ func (s *Session) CloseWithError(err error) error {
 		}
 	})
 	s.clearACLIdentity()
-	s.broken.Set(true)
+	s.markBroken()
 	s.releaseDedicated()
 	// writer 退出时会等待 reader 关闭队列，先唤醒因大回复暂停的 reader。
 	s.localReplies.Lock()
@@ -345,10 +347,21 @@ func (s *Session) loopReader(tasks *RequestChan, d *Router) (err error) {
 	if rawEnabled {
 		scanner = redis.NewFrameScanner(s.Conn.Decoder)
 		s.frameDecoder = redis.NewFrameDecoder(8192)
+		if !breakOnFailure {
+			if limit := min(maxBufferedCommands, maxPipelineLen, s.config.BackendMaxPipeline); limit >= 2 {
+				s.bufferedCommands = &bufferedCommands{tasks: tasks, pending: make([]*Request, 0, limit)}
+				defer func() {
+					if s.hasBufferedCommands() {
+						s.flushBufferedCommands(d)
+					}
+					s.bufferedCommands = nil
+				}()
+			}
+		}
 	}
 
 	for !s.quit {
-		if !s.waitForPipeline() {
+		if !s.waitForPipeline(d) {
 			return errSessionClosed
 		}
 		var (
@@ -357,13 +370,13 @@ func (s *Session) loopReader(tasks *RequestChan, d *Router) (err error) {
 		)
 		if rawEnabled {
 			var err error
-			frame, err = scanner.Scan()
+			frame, err = scanner.ScanBorrowed()
 			if err != nil {
 				return err
 			}
 			if frame.NArgs == 0 {
 				s.pipeline.discardInput(s.Conn.BufferedInput())
-				frame.Raw.Release()
+				frame.Release()
 				continue
 			}
 		} else {
@@ -380,9 +393,9 @@ func (s *Session) loopReader(tasks *RequestChan, d *Router) (err error) {
 			}
 		}
 		// 后端可以在扫描下一条命令期间补齐上一批大回复，分发前再查一次。
-		if !s.waitForPipeline() {
+		if !s.waitForPipeline(d) {
 			if rawEnabled {
-				frame.Raw.Release()
+				frame.Release()
 			}
 			return errSessionClosed
 		}
@@ -390,7 +403,7 @@ func (s *Session) loopReader(tasks *RequestChan, d *Router) (err error) {
 
 		if tasks.Buffered() > maxPipelineLen {
 			if rawEnabled {
-				frame.Raw.Release()
+				frame.Release()
 			}
 			return s.incrOpFails(nil, ErrTooManyPipelinedRequests)
 		}
@@ -402,6 +415,9 @@ func (s *Session) loopReader(tasks *RequestChan, d *Router) (err error) {
 		s.recordOperationStart(now)
 
 		r := newRequest()
+		if s.bufferedCommands != nil {
+			r.legacyTasks = tasks
+		}
 		if s.pipeline.shared != nil {
 			s.trackInput(r, s.Conn.BufferedInput())
 		}
@@ -415,6 +431,7 @@ func (s *Session) loopReader(tasks *RequestChan, d *Router) (err error) {
 		var err error
 		if rawEnabled {
 			if opstr, flag, raw := s.rawFrameInfo(d, frame); raw {
+				frame = scanner.Own(frame)
 				r.rawRequest = true
 				r.RawKey = frame.HashKey
 				// Ownership of the scanned frame moves to the request; the
@@ -422,8 +439,8 @@ func (s *Session) loopReader(tasks *RequestChan, d *Router) (err error) {
 				r.RawReq.Store(frame.Raw)
 				err = s.handleRequestOp(r, d, opstr, flag)
 			} else {
-				m, derr := s.frameDecoder.DecodeMultiBulk(frame.Raw.Bytes())
-				frame.Raw.Release()
+				m, derr := scanner.DecodeScanned(frame, s.frameDecoder)
+				frame.Release()
 				if derr != nil {
 					releaseRequest(r)
 					return derr
@@ -436,6 +453,22 @@ func (s *Session) loopReader(tasks *RequestChan, d *Router) (err error) {
 			err = s.handleRequest(r, d)
 		}
 
+		if s.hasBufferedCommands() {
+			b := s.bufferedCommands
+			staged := b.pending[len(b.pending)-1] == r
+			if staged && s.anotherBufferedCommand(scanner) {
+				continue
+			}
+			if !s.flushBufferedCommands(d) {
+				if !staged {
+					s.abandonRequest(r)
+				}
+				return errSessionClosed
+			}
+			if staged {
+				continue
+			}
+		}
 		// 临时规则可能在写入途中启用，后续读必须等失效完成才能使用缓存。
 		if r.mirrorRouted && !r.IsReadOnly() {
 			s.pendingCacheWrite.Store(r)
@@ -576,7 +609,10 @@ func (s *Session) loopWriter(tasks *RequestChan, d *Router) (err error) {
 				if e == nil && (r.resumeFeed || r.push != nil && r.push.resume) {
 					s.feed.resume()
 				}
-				s.flow.finished.Add(1)
+				if e != nil {
+					s.markBroken()
+				}
+				s.flow.finish()
 			}
 			if r.latency != nil || len(pending.traces) > 0 {
 				pending.push(r.latency, 0)
@@ -937,6 +973,12 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 		s.rejectTransaction(opstr)
 		return nil
 	}
+	// 收集期间也可能启用临时缓存规则。资格检查前先记下代际。
+	d.beginCacheWrite(r)
+	bufferCommand := s.canBufferCommand(r, d)
+	if !bufferCommand && s.hasBufferedCommands() && !s.flushBufferedCommands(d) {
+		return errSessionClosed
+	}
 	if s.tracking != nil && !s.prepareTracked(r) {
 		return nil
 	}
@@ -956,14 +998,13 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 			}
 			r.writes = s.writes
 			r.writes.rejected = false
-			if s.tx == nil && !transactionControl(opstr) && !s.waitForPrevious(time.Now().Add(dedicatedIOTimeout)) {
+			if s.tx == nil && !transactionControl(opstr) && !s.hasBufferedCommands() && !s.waitForPrevious(time.Now().Add(dedicatedIOTimeout)) {
 				r.Resp = redis.NewErrorf("TRYAGAIN earlier commands still pending")
 				return nil
 			}
 		}
 	}
 	if s.tx != nil || transactionControl(opstr) {
-		d.beginCacheWrite(r)
 		d.startTraffic(r)
 		r.dedicatedReply = true
 		r.Resp = s.transactionCommand(d, r)
@@ -973,8 +1014,11 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 		return s.handleRequestACL(r, d)
 	}
 
-	d.beginCacheWrite(r)
 	d.startTraffic(r)
+	if bufferCommand {
+		s.stageCommand(r)
+		return nil
+	}
 	err := s.handleRequestRoute(r, d)
 	if err == nil && r.mirrorRouted && (r.writes == nil || !r.writes.rejected) && (r.tracking == nil || !r.tracking.rejected) {
 		// The command passed every local check and was really handed to a
@@ -1211,6 +1255,11 @@ func rawPassthroughDecisions() int64 { return rawStats.decided.Load() }
 
 // lookupRawOpInfo 只接受已登记的原始帧命令，不保留借用的命令名。
 func lookupRawOpInfo(op []byte) (string, OpFlag, bool) {
+	return lookupKnownOpInfo(op, rawOps)
+}
+
+// 每次只保留表内的命令名。流水线预览与正式分发共用大小写和非法字节规则。
+func lookupKnownOpInfo(op []byte, table map[string]OpInfo) (string, OpFlag, bool) {
 	var upper [MaxOpStrLen]byte
 	if len(op) == 0 || len(op) > len(upper) {
 		return "", 0, false
@@ -1222,7 +1271,7 @@ func lookupRawOpInfo(op []byte) (string, OpFlag, bool) {
 		}
 		upper[i] = c
 	}
-	if info, ok := rawOps[string(upper[:len(op)])]; ok {
+	if info, ok := table[string(upper[:len(op)])]; ok {
 		return info.Name, info.Flag, true
 	}
 	return "", 0, false
@@ -1232,10 +1281,7 @@ func lookupRawOpInfo(op []byte) (string, OpFlag, bool) {
 // decision "raw bytes are safe here" is made against exactly the snapshot the
 // request is forwarded under.
 //
-// Only the synchronous method is safe with r.Multi == nil: the semi-async
-// migration wrapper reads r.Multi. The AST is therefore decoded from the
-// already scanned frame only when the snapshot says the slot is semi-async,
-// which keeps migration fencing and wrapper responses byte-identical.
+// 只有实际执行半异步迁移包装时才需要完整参数。稳定槽按同一份快照直接投递。
 func (s *Session) dispatchRaw(r *Request, d *Router) error {
 	hkey := r.RawKey
 	slot := &d.slots[int(Hash(hkey)%MaxSlotNum)]
@@ -1243,7 +1289,7 @@ func (s *Session) dispatchRaw(r *Request, d *Router) error {
 	if st == nil {
 		return errSlotLocked
 	}
-	if st.method.GetId() != models.ForwardSync {
+	if st.migrateBC != nil && hkey != nil && st.method.GetId() != models.ForwardSync {
 		multi, err := s.rawMulti(r)
 		if err != nil {
 			stripe.inflight.Add(-1)
@@ -1354,6 +1400,9 @@ func (s *Session) resolveMultiKey(r *Request, d *Router, n int, unitKey func(i i
 	plan := newMultiKeyPlan(d, r.Seed16())
 	for i := 0; i < n; i++ {
 		plan.add(i, r, unitKey(i))
+		if len(plan.failed) != 0 {
+			break
+		}
 	}
 	if len(plan.failed) != 0 || len(plan.groups) == 0 {
 		plan.release()
@@ -1382,17 +1431,23 @@ func (s *Session) forwardParentAsOneShard(r *Request, g *multiKeyGroup) {
 // reply into values (already holding any hot key cache hit) and backfilling the
 // cache through tokens when it is non-nil. allowParentForward permits the
 // zero-split fast path; it is off as soon as a key needs a cache backfill.
-// sub and values may be nil: the command allocates them only when it really
-// splits, so the fast path stays at 0 sub-requests and no Coalesce.
-// handled=false means the caller must use the ordinary per-key split.
-func (s *Session) dispatchMGetAggregated(r *Request, d *Router, sub []Request, missed []int, values []*redis.Resp, tokens []hotKeyCacheToken, allowParentForward bool) (bool, error) {
+// missed 为 nil 时所有键都参与路由。只有在合并成功后才按组数创建子请求。
+func (s *Session) dispatchMGetAggregated(r *Request, d *Router, missed []int, values []*redis.Resp, tokens []hotKeyCacheToken, allowParentForward bool) (bool, error) {
 	plan := newMultiKeyPlan(d, r.Seed16())
-	for _, i := range missed {
-		plan.add(i, r, r.Multi[i+1].Value)
+	n := len(r.Multi) - 1
+	if missed != nil {
+		n = len(missed)
 	}
-	if len(plan.failed) != 0 {
-		plan.release()
-		return false, nil
+	for j := range n {
+		i := j
+		if missed != nil {
+			i = missed[j]
+		}
+		plan.add(i, r, r.Multi[i+1].Value)
+		if len(plan.failed) != 0 {
+			plan.release()
+			return false, nil
+		}
 	}
 	if allowParentForward && len(plan.groups) == 1 {
 		s.forwardParentAsOneShard(r, plan.groups[0])
@@ -1400,9 +1455,7 @@ func (s *Session) dispatchMGetAggregated(r *Request, d *Router, sub []Request, m
 	}
 	// The command really splits: only now are the sub-requests and the reply
 	// assembly buffer allocated.
-	if sub == nil {
-		sub = r.MakeSubRequest(len(r.Multi) - 1)
-	}
+	sub := r.MakeSubRequest(len(plan.groups))
 	if values == nil {
 		values = make([]*redis.Resp, len(r.Multi)-1)
 	}
@@ -1417,8 +1470,8 @@ func (s *Session) dispatchMGetAggregated(r *Request, d *Router, sub []Request, m
 	}
 	r.mirrorRouted = true
 	r.Coalesce = func() error {
-		for _, g := range plan.groups {
-			res := &sub[g.idx[0]]
+		for k, g := range plan.groups {
+			res := &sub[k]
 			if err := res.Err; err != nil {
 				return err
 			}
@@ -1447,6 +1500,39 @@ func (s *Session) dispatchMGetAggregated(r *Request, d *Router, sub []Request, m
 	return true, nil
 }
 
+// 未合并的 MGET、MSET、DEL、UNLINK 和 EXISTS 仍逐键发出原命令。
+// 参数指针一次性分配，各子切片限制容量，追加参数不会覆盖相邻请求。
+func (d *Router) dispatchSplit(r *Request, n, fields int) ([]Request, error) {
+	sub := r.MakeSubRequest(n)
+	width := fields + 1
+	argv := make([]*redis.Resp, n*width)
+	prepare := func(i int) {
+		start, end := i*width, (i+1)*width
+		a := argv[start:end:end]
+		a[0] = r.Multi[0]
+		copy(a[1:], r.Multi[1+i*fields:1+(i+1)*fields])
+		sub[i].Multi = a
+	}
+	// 独享连接须在首次写之前核对整批路由。共享队列可以边准备边发送。
+	if (r.writes != nil || r.tracking != nil) && !d.multikeyAggregateEnabled() {
+		for i := range sub {
+			prepare(i)
+		}
+		if d.pipelineSplit(r, sub) {
+			return sub, nil
+		}
+	}
+	for i := range sub {
+		if sub[i].Multi == nil {
+			prepare(i)
+		}
+		if err := d.dispatchByHashKey(&sub[i], sub[i].Multi[1].Value); err != nil {
+			return nil, err
+		}
+	}
+	return sub, nil
+}
+
 func (s *Session) handleRequestMGet(r *Request, d *Router) error {
 	var nkeys = len(r.Multi) - 1
 	switch {
@@ -1460,46 +1546,11 @@ func (s *Session) handleRequestMGet(r *Request, d *Router) error {
 	// path forwards the parent argv, and the split path allocates the
 	// sub-requests only when it really has to split.
 	if d.multikeyAggregateEnabled() {
-		missed := make([]int, nkeys)
-		for i := range missed {
-			missed[i] = i
-		}
-		if handled, err := s.dispatchMGetAggregated(r, d, nil, missed, nil, nil, true); handled {
+		if handled, err := s.dispatchMGetAggregated(r, d, nil, nil, nil, true); handled {
 			return err
 		}
 	}
-	sub := r.MakeSubRequest(nkeys)
-	for i := range sub {
-		sub[i].Multi = []*redis.Resp{
-			r.Multi[0],
-			r.Multi[i+1],
-		}
-		if err := d.dispatch(&sub[i]); err != nil {
-			return err
-		}
-	}
-	// The parent itself never reaches a backend connection, so mark it as
-	// routed for the mirror: the original multi-key argv is mirrored once.
-	r.mirrorRouted = true
-	r.Coalesce = func() error {
-		var array = make([]*redis.Resp, len(sub))
-		for i := range sub {
-			if err := sub[i].Err; err != nil {
-				return err
-			}
-			switch resp := sub[i].Resp; {
-			case resp == nil:
-				return ErrRespIsRequired
-			case resp.IsArray() && len(resp.Array) == 1:
-				array[i] = resp.Array[0]
-			default:
-				return fmt.Errorf("bad mget resp: %s array.len = %d", resp.Type, len(resp.Array))
-			}
-		}
-		r.Resp = redis.NewArray(array)
-		return nil
-	}
-	return nil
+	return d.forwardSplit(r, nkeys, 1)
 }
 
 // dispatchSumPlan queues an aggregated DEL or EXISTS and sums the per-shard
@@ -1512,7 +1563,7 @@ func (s *Session) dispatchSumPlan(r *Request, plan *multiKeyPlan, name string) e
 		s.forwardParentAsOneShard(r, plan.groups[0])
 		return nil
 	}
-	sub := r.MakeSubRequest(len(r.Multi) - 1)
+	sub := r.MakeSubRequest(len(plan.groups))
 	if err := plan.dispatch(sub, func(dst *Request, idx []int) {
 		dst.Multi = make([]*redis.Resp, 0, 1+len(idx))
 		dst.Multi = append(dst.Multi, r.Multi[0])
@@ -1525,8 +1576,8 @@ func (s *Session) dispatchSumPlan(r *Request, plan *multiKeyPlan, name string) e
 	r.mirrorRouted = true
 	r.Coalesce = func() error {
 		var n int64
-		for _, g := range plan.groups {
-			res := &sub[g.idx[0]]
+		for i := range sub {
+			res := &sub[i]
 			if err := res.Err; err != nil {
 				return err
 			}
@@ -1571,7 +1622,7 @@ func (s *Session) handleRequestMSet(r *Request, d *Router) error {
 				s.forwardParentAsOneShard(r, plan.groups[0])
 				return nil
 			}
-			sub := r.MakeSubRequest(npairs)
+			sub := r.MakeSubRequest(len(plan.groups))
 			if err := plan.dispatch(sub, func(dst *Request, idx []int) {
 				dst.Multi = make([]*redis.Resp, 0, 1+2*len(idx))
 				dst.Multi = append(dst.Multi, r.Multi[0])
@@ -1584,8 +1635,8 @@ func (s *Session) handleRequestMSet(r *Request, d *Router) error {
 			r.mirrorRouted = true
 			r.Coalesce = func() error {
 				var last *redis.Resp
-				for _, g := range plan.groups {
-					res := &sub[g.idx[0]]
+				for i := range sub {
+					res := &sub[i]
 					if err := res.Err; err != nil {
 						return err
 					}
@@ -1608,39 +1659,7 @@ func (s *Session) handleRequestMSet(r *Request, d *Router) error {
 			return nil
 		}
 	}
-	sub := r.MakeSubRequest(npairs)
-	for i := range sub {
-		sub[i].Multi = []*redis.Resp{
-			r.Multi[0],
-			r.Multi[i*2+1],
-			r.Multi[i*2+2],
-		}
-		if err := d.dispatchByHashKey(&sub[i], sub[i].Multi[1].Value); err != nil {
-			return err
-		}
-	}
-	// See handleRequestMGet: mirror the original argv once.
-	r.mirrorRouted = true
-	r.Coalesce = func() error {
-		// 全部分片确认后才发布整条命令的结果，避免缓存广播误用前一片的 OK。
-		var last *redis.Resp
-		for i := range sub {
-			if err := sub[i].Err; err != nil {
-				return err
-			}
-			switch resp := sub[i].Resp; {
-			case resp == nil:
-				return ErrRespIsRequired
-			case resp.IsString():
-				last = resp
-			default:
-				return fmt.Errorf("bad mset resp: %s value.len = %d", resp.Type, len(resp.Value))
-			}
-		}
-		r.Resp = last
-		return nil
-	}
-	return nil
+	return d.forwardSplit(r, npairs, 2)
 }
 
 func (s *Session) handleRequestDel(r *Request, d *Router) error {
@@ -1659,41 +1678,7 @@ func (s *Session) handleRequestDel(r *Request, d *Router) error {
 			return s.dispatchSumPlan(r, plan, r.OpStr)
 		}
 	}
-	sub := r.MakeSubRequest(nkeys)
-	for i := range sub {
-		sub[i].Multi = []*redis.Resp{
-			r.Multi[0],
-			r.Multi[i+1],
-		}
-		if err := d.dispatch(&sub[i]); err != nil {
-			return err
-		}
-	}
-	// See handleRequestMGet: mirror the original argv once.
-	r.mirrorRouted = true
-	r.Coalesce = func() error {
-		var n int64
-		for i := range sub {
-			if err := sub[i].Err; err != nil {
-				return err
-			}
-			switch resp := sub[i].Resp; {
-			case resp == nil:
-				return ErrRespIsRequired
-			case resp.IsInt():
-				v, err := redis.Btoi64(resp.Value)
-				if err != nil {
-					return fmt.Errorf("bad del resp: %s value = %q", resp.Type, resp.Value)
-				}
-				n += v
-			default:
-				return fmt.Errorf("bad del resp: %s value.len = %d", resp.Type, len(resp.Value))
-			}
-		}
-		r.Resp = redis.NewInt(strconv.AppendInt(nil, n, 10))
-		return nil
-	}
-	return nil
+	return d.forwardSplit(r, nkeys, 1)
 }
 
 func (s *Session) handleRequestExists(r *Request, d *Router) error {
@@ -1712,41 +1697,7 @@ func (s *Session) handleRequestExists(r *Request, d *Router) error {
 			return s.dispatchSumPlan(r, plan, "exists")
 		}
 	}
-	sub := r.MakeSubRequest(nkeys)
-	for i := range sub {
-		sub[i].Multi = []*redis.Resp{
-			r.Multi[0],
-			r.Multi[i+1],
-		}
-		if err := d.dispatch(&sub[i]); err != nil {
-			return err
-		}
-	}
-	// See handleRequestMGet: mirror the original argv once.
-	r.mirrorRouted = true
-	r.Coalesce = func() error {
-		var n int64
-		for i := range sub {
-			if err := sub[i].Err; err != nil {
-				return err
-			}
-			switch resp := sub[i].Resp; {
-			case resp == nil:
-				return ErrRespIsRequired
-			case resp.IsInt():
-				v, err := redis.Btoi64(resp.Value)
-				if err != nil {
-					return fmt.Errorf("bad exists resp: %s value = %q", resp.Type, resp.Value)
-				}
-				n += v
-			default:
-				return fmt.Errorf("bad exists resp: %s value.len = %d", resp.Type, len(resp.Value))
-			}
-		}
-		r.Resp = redis.NewInt(strconv.AppendInt(nil, n, 10))
-		return nil
-	}
-	return nil
+	return d.forwardSplit(r, nkeys, 1)
 }
 
 func (s *Session) handleRequestSlotsInfo(r *Request, d *Router) error {

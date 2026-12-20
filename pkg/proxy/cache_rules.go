@@ -166,11 +166,19 @@ func (c *HotKeyCache) dynamic(k hotKeyCacheKey) *cacheRule {
 	return c.autoRuleFor(k)
 }
 
+// 纯静态配置下，未命中名单的长键不需要复制为字符串。
+func (c *HotKeyCache) dynamicKey(db int32, key []byte) *cacheRule {
+	if c.rules.active.Load() == nil && c.auto.Load() == nil {
+		return nil
+	}
+	return c.dynamic(hotKeyCacheKey{db, string(key)})
+}
+
 func (c *HotKeyCache) configured(db int32, key []byte) bool {
 	if r := c.autoMatch(db, key); r != nil && r.Mode == "enforce" {
 		return true
 	}
-	return c.isConfigured(key) || c.dynamic(hotKeyCacheKey{db, string(key)}) != nil
+	return c.isConfigured(key) || c.dynamicKey(db, key) != nil
 }
 
 func (c *HotKeyCache) ruleIndex() cacheRuleIndex {
@@ -441,11 +449,14 @@ func (d *Router) validCachedHit(t hotKeyCacheToken, expires int64) bool {
 		d.slotVersions[t.slot].Int64() == t.slotVersion && d.hotKeyCacheSlotStable(t.slot) && c.version.Int64() == t.cacheVersion
 }
 
-// 静态缓存沿用原始直通限制。仅临时规则生效时，不相干的单键读仍可直通。
+// 只有可能命中、回填或观察的 GET 需要参数树。写请求始终保留失效检查。
 func (d *Router) cacheNeedsDecode(db int32, op string, flag OpFlag, key []byte) bool {
 	if !d.hotKeyCacheEnabled() {
 		return false
 	}
 	c := d.hotKeyCache
-	return c.staticEnabled() || !flag.IsReadOnly() || op == "GET" && (c.autoMatch(db, key) != nil || c.configured(db, key))
+	if !flag.IsReadOnly() {
+		return true
+	}
+	return op == "GET" && (key == nil || c.isConfigured(key) || c.autoMatch(db, key) != nil || c.dynamicKey(db, key) != nil)
 }

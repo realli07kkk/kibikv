@@ -42,6 +42,8 @@ type k5Target struct {
 	// errorKey makes SET/RESTORE of that key fail with errReply.
 	errorKey string
 	errReply string
+	// 在锁内按命令注入事务确认或拒绝，nil 沿用普通写入模拟。
+	reply func([]string) []byte
 
 	// openConns counts the client connections the target still has open. It
 	// lets a test prove that Close releases the writer's sockets.
@@ -143,6 +145,11 @@ func (f *k5Target) apply(connID int, db *int, argv []string) []byte {
 
 	f.seq++
 	f.events = append(f.events, k5Event{seq: f.seq, conn: connID, db: *db, argv: append([]string(nil), argv...)})
+	if f.reply != nil {
+		if reply := f.reply(argv); reply != nil {
+			return reply
+		}
+	}
 
 	if cmd == "SELECT" {
 		next, err := strconv.Atoi(argv[1])

@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"math"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -130,19 +131,6 @@ func (s *Session) stopping() bool {
 	return s.broken.IsTrue() || s.reactorStopping != nil && s.reactorStopping.Load()
 }
 
-// 共享连接已发出的写不能被同一客户端后续的独享命令超越。
-// 此时读循环只提交了当前命令之前的请求，writer 或 Reactor 独立推进 finished。
-func (s *Session) waitForPrevious(deadline time.Time) bool {
-	previous := s.Ops.Load() - 1
-	for s.flow.finished.Load() < previous {
-		if s.stopping() || time.Now().After(deadline) {
-			return false
-		}
-		time.Sleep(time.Millisecond)
-	}
-	return !s.stopping()
-}
-
 func (d *Router) stablePrimary(id int) (string, uint64, bool) {
 	if !d.mu.TryRLock() {
 		return "", 0, false
@@ -176,9 +164,9 @@ func (l *dedicatedConn) pinAt(d *Router, r *Request, v uint64, id int) *slotStri
 }
 
 // 等待期间本会话不解码后续帧。只观察 TCP 断连信号，既不消费 pipeline 字节，也不触碰 TLS 明文。
-func (s *Session) watchClient(l *dedicatedConn, done <-chan struct{}) {
+func (s *Session) watchClient(l *dedicatedConn) func() {
 	if s.Conn == nil {
-		return
+		return func() {}
 	}
 	sock := s.Conn.Sock
 	if tc, ok := sock.(*tls.Conn); ok {
@@ -186,28 +174,38 @@ func (s *Session) watchClient(l *dedicatedConn, done <-chan struct{}) {
 	}
 	sc, ok := sock.(syscall.Conn)
 	if !ok {
-		return
+		return func() {}
 	}
 	raw, err := sc.SyscallConn()
 	if err != nil {
 		l.stop("revoked")
-		return
+		return func() {}
 	}
-	tick := time.NewTicker(100 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		select {
-		case <-done:
+	// 普通 WAIT 在第一次 100 ms 检查前已完成时，无需另起监测协程。
+	// 结束等待时与回调互斥，以免上次等待的检查撤销已交给下一条命令的连接。
+	const interval = 100 * time.Millisecond
+	var mu sync.Mutex
+	var probe *time.Timer
+	mu.Lock()
+	probe = time.AfterFunc(interval, func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if probe == nil || l.ctx.Err() != nil {
 			return
-		case <-l.ctx.Done():
-			return
-		case <-tick.C:
-			var gone bool
-			if s.stopping() || raw.Control(func(fd uintptr) { gone = peerClosed(int(fd)) }) != nil || gone {
-				l.stop("revoked")
-				return
-			}
 		}
+		var gone bool
+		if s.stopping() || raw.Control(func(fd uintptr) { gone = peerClosed(int(fd)) }) != nil || gone {
+			l.stop("revoked")
+			return
+		}
+		probe.Reset(interval)
+	})
+	mu.Unlock()
+	return func() {
+		mu.Lock()
+		probe.Stop()
+		probe = nil
+		mu.Unlock()
 	}
 }
 

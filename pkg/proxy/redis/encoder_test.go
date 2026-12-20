@@ -42,6 +42,14 @@ func TestEncodeString(t *testing.T) {
 	testEncodeAndCheck(t, resp, []byte("+OK\r\n"))
 }
 
+func TestCachedLengthEncodingBounds(t *testing.T) {
+	for _, n := range []int64{minItoa - 1, minItoa, -100, -99, -1, 0, 9, 10, 99, 100, 999, 1000, 9999, 10000, maxItoa - 1, maxItoa, maxItoa + 1} {
+		if got := itoa(n); got != strconv.FormatInt(n, 10) {
+			t.Fatalf("长度 %d 的编码错误 %q", n, got)
+		}
+	}
+}
+
 func TestEncodeError(t *testing.T) {
 	resp := NewError([]byte("Error"))
 	testEncodeAndCheck(t, resp, []byte("-Error\r\n"))
@@ -109,3 +117,26 @@ func BenchmarkEncode4K(b *testing.B)   { benchmarkEncode(b, 1024*4) }
 func BenchmarkEncode16K(b *testing.B)  { benchmarkEncode(b, 1024*16) }
 func BenchmarkEncode32K(b *testing.B)  { benchmarkEncode(b, 1024*32) }
 func BenchmarkEncode128K(b *testing.B) { benchmarkEncode(b, 1024*128) }
+
+func TestScalarEncodingMatchesStream(t *testing.T) {
+	for _, kind := range []RespType{TypeBulkBytes, TypeBlobError, TypeVerbatim, TypeString, TypeError, TypeInt, TypeBoolean, TypeNull, TypeDouble, TypeBigNumber} {
+		for _, v := range [][]byte{nil, {}, []byte("abc\x00\r\n"), bytes.Repeat([]byte{'z'}, 8193)} {
+			r := &Resp{Type: kind, Value: v}
+			var want bytes.Buffer
+			if err := Encode(&want, r); err != nil {
+				t.Fatal(err)
+			}
+			b, err := EncodeToBytes(r)
+			if err != nil || !bytes.Equal(b, want.Bytes()) {
+				t.Fatal(kind, len(v), err)
+			}
+			if kind == TypeBulkBytes {
+				frame := NewResidentBulk(v)
+				clear(v)
+				if !bytes.Equal(frame.Bytes(), want.Bytes()) || frame.Type != kind || !frame.Canonical || cap(frame.Bytes()) != len(frame.Bytes()) || !frame.Release() {
+					t.Fatal("驻留帧或其所有权错误", len(v))
+				}
+			}
+		}
+	}
+}

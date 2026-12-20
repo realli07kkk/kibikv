@@ -5,19 +5,19 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/realli07kkk/kibikv/internal/identifier"
 	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
 const functionPolicy = "valkey-functions"
 const removedLibrary = "-"
 
-var libraryName = regexp.MustCompile("^[a-zA-Z0-9_]{1,128}$")
+var libraryName = identifier.MustCompile(1, 128, "[a-zA-Z0-9_]+")
 
 func libraryDigest(code string) string {
 	hash := sha256.Sum256([]byte(code))

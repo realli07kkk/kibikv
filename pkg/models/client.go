@@ -50,6 +50,13 @@ type BatchReader interface {
 	ReadBatch(paths []string) (map[string][]byte, error)
 }
 
+// SnapshotBatchReader 指明 ReadBatch 保证同一快照的最大键数。
+// 超出该上限的调用可能被拆成多次事务，不能替代一次前缀读取。
+type SnapshotBatchReader interface {
+	BatchReader
+	SnapshotBatchLimit() int
+}
+
 // BatchWriter is an optional write capability: a coordinator may implement it
 // to write a key/value set in batched transactions (etcd Txn(OpPut...)).
 //

@@ -65,32 +65,12 @@ func (w *sessionWrites) forward(bc *BackendConn, r *Request) {
 	if r.Batch != nil {
 		r.Batch.Add(1)
 	}
-	deadline := time.Now().Add(dedicatedIOTimeout)
-	stripe := r.SlotStripe
-	if stripe == nil && len(r.aggFences) > 0 {
-		stripe = r.aggFences[0]
-	}
-	if stripe == nil {
-		w.rejected = true
-		bc.setResponse(r, topologyRetry(), nil)
-		return
-	}
-	id := int(stripe.slotID)
-	_, version, _ := w.router.localPrimary(id)
-	l, fail := w.connection(r, bc.addr, id, version, deadline)
+	l, fail := w.beginWrite(bc, r, r.aggFences)
 	if fail != nil {
 		w.rejected = true
 		bc.setResponse(r, fail, nil)
 		return
 	}
-	if l.wire.conn.SetDeadline(deadline) != nil || !w.current(r) || !l.rememberWrite(w.router, id, r.aggFences) {
-		l.stop("failed")
-		w.rejected = true
-		bc.setResponse(r, barrierLost(), nil)
-		return
-	}
-	w.dirty[bc.addr] = true
-	l.setWaiting(true)
 	budget := dedicatedReplyBudget
 	v, e := l.call(r.Multi, &budget)
 	l.setWaiting(false)
@@ -99,6 +79,31 @@ func (w *sessionWrites) forward(bc *BackendConn, r *Request) {
 		return
 	}
 	bc.setResponse(r, v, nil)
+}
+
+// 在发出首字节前复查身份、连接和本次写涉及的全部槽，保留原连接的复制偏移。
+func (w *sessionWrites) beginWrite(bc *BackendConn, r *Request, extra []*slotStripe) (*dedicatedConn, *redis.Resp) {
+	deadline := time.Now().Add(dedicatedIOTimeout)
+	stripe := r.SlotStripe
+	if stripe == nil && len(extra) > 0 {
+		stripe = extra[0]
+	}
+	if stripe == nil {
+		return nil, topologyRetry()
+	}
+	id := int(stripe.slotID)
+	_, version, _ := w.router.localPrimary(id)
+	l, fail := w.connection(r, bc.addr, id, version, deadline)
+	if fail != nil {
+		return nil, fail
+	}
+	if l.wire.conn.SetDeadline(deadline) != nil || !w.current(r) || !l.rememberWrite(w.router, id, extra) {
+		l.stop("failed")
+		return nil, barrierLost()
+	}
+	w.dirty[bc.addr] = true
+	l.setWaiting(true)
+	return l, nil
 }
 
 func parseWait(r *Request) (time.Duration, bool) {
@@ -215,21 +220,33 @@ func (s *Session) waitForWrites(d *Router, r *Request) *redis.Resp {
 		reply *redis.Resp
 		lost  bool
 	}
-	replies := make(chan waitResult, len(leases))
-	for _, l := range leases {
-		go func() {
-			finish := s.startWaiting(l)
-			budget := 16 << 10
-			reply, e := l.call(r.Multi, &budget)
-			finish()
-			replies <- waitResult{reply: reply, lost: e != nil}
-		}()
+	wait := func(l *dedicatedConn) waitResult {
+		finish := s.startWaiting(l)
+		budget := 16 << 10
+		reply, e := l.call(r.Multi, &budget)
+		finish()
+		return waitResult{reply: reply, lost: e != nil}
+	}
+	// 一个主库直接在当前有序循环等待。多个主库仍独立等待，任一失败时
+	// 可以立刻关闭其他可能无限阻塞的连接。
+	var single waitResult
+	var replies chan waitResult
+	if len(leases) == 1 {
+		single = wait(leases[0])
+	} else {
+		replies = make(chan waitResult, len(leases))
+		for _, l := range leases {
+			go func() { replies <- wait(l) }()
+		}
 	}
 	aof := r.OpStr == "WAITAOF"
 	counts := waitCounts{local: 1, replicas: math.MaxInt32}
 	var fail *redis.Resp
 	for range leases {
-		res := <-replies
+		res := single
+		if replies != nil {
+			res = <-replies
+		}
 		if fail != nil {
 			continue
 		}

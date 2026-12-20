@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,16 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
+
+func TestHistogramCommandBoundaries(t *testing.T) {
+	old := regexp.MustCompile("^[a-z][a-z0-9_-]{0,63}([|][a-z][a-z0-9_-]{0,63})?$")
+	full := strings.Repeat("x", 64)
+	for _, name := range []string{"get", "lcs|len", "a|b|c", "a|", "|a", "hset|0", "0|ok", "get\n", "x|a-1_", "x|Å", "SET", full, full + "a", full + "|" + full, "a" + full + "|a", "a|" + full + "a"} {
+		if validHistogramCommand(name) != old.MatchString(name) {
+			t.Fatalf("直方图命令名称校验改变 %q", name)
+		}
+	}
+}
 
 func TestEngineLatencyValkey(t *testing.T) {
 	a := startMigrationRedis(t, migrationServerBinary(t), "--enable-debug-command", "yes")

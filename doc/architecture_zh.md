@@ -66,13 +66,15 @@ flowchart LR
 - 启动与会话：`Proxy.New` 创建 router、启动 admin/proxy 服务与 metrics reporter，`Proxy.setup` 填入两个 listener 的 model；`serveProxy` accept 后为每个连接创建 `Session`，reader 解码 Redis multi bulk 生成 `Request` 交给 router，writer 等待后端响应后按原序写回。活动 session 注册进进程内 `clientSessionRegistry`，只服务 `CLIENT LIST` 与 `SessionsAlive()`，不进 coordinator、不跨 proxy 同步。
 - 命令分流：`Session.handleRequest` 先处理 `QUIT`、`AUTH` 与鉴权状态，再执行可选 QPS 检查，然后处理 `SELECT`、`CLIENT LIST`、`ACL WHOAMI`、启用后的 `CLUSTER NODES` 等本地命令，`GET`/`MGET`/`MSET`/`DEL`/`UNLINK`/`EXISTS`/`SLOTSINFO`/`SLOTSSCAN`/`SLOTSMAPPING` 走特殊处理，其余命令走 `Router.dispatch`。
 - [主库顺序与预算](runtime_and_recovery_zh.md)由 Router 及会话持有。共享主库按会话选择写队列，副本候选仍按请求选择。按实际输入和待写回复计费，ACL 连接按 DB、并行序号和协议按需创建。物理分片见 [pkg/sharding](../pkg/sharding/)，与客户端发现使用的 CRC16 分开。
-- [独享连接](proxy_stateful_zh.md)由 `pkg/proxy/dedicated.go` 在单进程内按会话、用户和后端地址跟踪。限时跨槽查询使用专用的有界解码链路。连接撤销不复用带状态的套接字，普通命令继续走共享池。
+- Legacy 对读缓冲内已经到齐的小型流水线按实际连接交接。明文 TCP 的空闲后端写协程可交出写权，允许会话直接尝试一次非阻塞写。前端写协程休眠时可等到首条共享回复就绪再唤醒。各条命令分别准入、计费和按序回复。关闭多键合并后仍逐键执行。[共享连接与背压](runtime_and_recovery_zh.md#共享连接与背压)说明选址回退和响应窗口。
+- [独享连接](proxy_stateful_zh.md)由 `pkg/proxy/dedicated.go` 在单进程内按会话、用户和后端地址跟踪。[完成通知](../pkg/proxy/session_flow.go)保证前序交接。写确认和客户端跟踪只在原连接上连续收发，跨主库先按输入顺序发出，逐连接配对。限时跨槽查询使用独立的有界解码链路。撤销后不复用带状态的套接字。
 - 转发与迁移：`Router.dispatchByHashKey` 用 hash key 计算 slot 并调用 `Slot.forward`；迁移中的 slot 由 `forwardSync`/`forwardSemiAsync` 包装，`SLOTSMGRT-EXEC-WRAPPER` 由 `forwardHelper.slotsmgrtExecWrapper` 解析。
 - 默认关闭的本地能力：Hot key cache、QPS limit、brute-force guard、`CLUSTER NODES` 兼容、ACL 多账号，均只影响单个 proxy 进程；观测面是 `/api/proxy/...` 的 stats/model/slots API 与 JSON、InfluxDB、StatsD 上报。
 
 ### KibiKV Dashboard / Topom
 
 - `topom.New` 载入 store 与 cache，`Topom.Start` 启动周期任务：刷新 Redis/proxy stats、处理 slot action、观察 sentinel；启动时通过 `Store.AcquireLock` 用事务（锁键与恢复标记均不存在）抢占不带 lease 的 `/codis3/{product}/topom` 持久锁，同一集群同时只能有一个 active dashboard；锁值含每进程随机的 `owner_id`，正常停止按本次 `create_revision` 释放，异常退出留下的锁由运维用 Admin 查/解锁流程处理。
+- [槽表回读](../pkg/models/store.go)区分全量前缀快照、单槽和少量槽的精确回读。[路由生成](../pkg/topom/context.go)在单次下发内复用稳定组的副本排序，不跨 Proxy 共享优先级。[按块持有的槽表](../pkg/topom/context_test.go)允许独立修改每个槽，跨块遇到同组时仍沿用本次已算出的顺序。
 - 下发：`ReinitProxy` 向 proxy 填充 slot、启动 proxy 并设置 sentinel；局部 slot 变更由 `resyncSlotMappings` 并发调用所有 proxy 的 `FillSlots`。
 - [健康采样](../pkg/topom/topom_stats.go)按单节点采集发起时间记录 `sampled_at` 和 `unixtime`。旧批次只合并仍在原拓扑身份下的样本，不覆盖新状态或移除新成员的结果。定向复探每个节点用独立连接，握手和 `INFO` 共用 200 ms 预算，网络超时和外层计时器到期均记为超时。只有本次复探的结果标记 `probe`，共享快照可保留更新的周期采样。补齐缺失的 `maxmemory` 不刷新角色和采样时间。见[乱序发布与取消测试](../pkg/topom/topom_stats_probe_test.go)。
 - 迁移：`SlotCreateAction*` 在 slot mapping 上写 action，`ProcessSlotAction` 与 `newSlotActionExecutor` 把状态从 pending 推进到 preparing/prepared/migrating/finished，实际搬迁调用 Redis 侧 `SLOTSMGRT*`。
@@ -177,6 +179,7 @@ flowchart LR
 |---|---|
 | `pkg/proxy/proxy.go`、`pkg/proxy/proxy_api.go` | `Proxy`、`New`、`setup`、`Start`、`serveProxy`、`serveAdmin`、`Stats`、`Overview`；`newApiServer`、`ApiClient`、`SetACL`、`SetQPSLimit`、`HotKeyCacheInvalidate`、`FillSlots` |
 | `pkg/proxy/session.go`、`pkg/proxy/slots.go` | `Session`、`serve`、`handleRequest`、`handleRequestMGet`/`MSet`/`Del`/`Exists`、`handleRequestSlotsInfo`/`SlotsScan`/`SlotsMapping`；`Slot`、`blockAndWait`、`unblock`、`forward` |
+| `pkg/proxy/buffered_commands.go`、`shared_pipeline.go`、`shared_split.go`、`backend_output.go`、`backend_replies.go`、`request.go`、`split_pipeline.go` | `canBufferCommand`、`sendShared`、`tryPackedSplit`、`readSplit`、`tryIdleWrite`、`backendReplies`、`RequestChan.publish`、`sendDedicated` |
 | `pkg/proxy/session_auth.go`、`acl.go`、`acl_backend.go` | `Session.handleAuth`、`handleLegacyAuth`、`handleACLAuth`、`ACLSnapshot`、user-bound backend pool、`ACL DRYRUN` |
 | `pkg/proxy/router.go`、`pkg/proxy/forward.go`、`pkg/proxy/backend.go` | `Router`、`dispatch`、`dispatchByHashKey`、`dispatchSlot`、`FillSlot`、`fillSlot`、`SetACL`；`forwardSync`、`forwardSemiAsync`、`forwardHelper.slotsmgrt`/`slotsmgrtExecWrapper`；`BackendConn`、`NewBackendConnWithAuth`、`KeepAlive` |
 | `pkg/proxy/client_list.go`、`pkg/proxy/stats.go` | `clientSessionRegistry`、`handleRequestClientList`、`formatClientList`；`opStats`、`OpStats`、`OpTotal`、`OpRedisErrors`、`OpQPS` |
@@ -214,6 +217,7 @@ flowchart LR
 | `pkg/utils/redis/client.go` | `Client`、`Pool`、`InfoCache`、`NewClient`、`NewClientWithAuthIdentity`、`InfoFull`、`SetMaster`、`SlotsInfo`、`MigrateSlot`、`MigrateSlotAsync` |
 | `pkg/utils/redis/reply.go`、`sentinel.go` | `replyString`、`replyInt`、`replyInts`、`replyStringMap` 等 reply shape 解析；`Sentinel`、`SentinelMaster`、`SentinelGroup`、`Subscribe` |
 | `pkg/utils/version.go`、`version` | clean checkout 版本兜底与 ldflags 注入来源 |
+| [internal/identifier/pattern.go](../internal/identifier/pattern.go) | `MustCompile`、`MatchString` 用字节数和固定字符规则校验有界 ASCII 名称，避免在启动时为每个可选字符展开正则指令。只适用于原规则不接受多字节字符的内部标识符 |
 
 ### extern/valkey-9.2.1（Valkey 9.2.2 KibiKV Server）
 

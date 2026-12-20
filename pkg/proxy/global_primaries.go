@@ -12,28 +12,46 @@ type primaryTarget struct {
 	address string
 }
 type primaryPlan struct {
-	version uint64
-	nodes   []primaryTarget
-	owner   [MaxSlotNum]int
+	version  uint64
+	nodes    []primaryTarget
+	owner    [MaxSlotNum]int
+	conflict bool
 }
 
 func (d *Router) planPrimaries() (*primaryPlan, *redis.Resp) {
-	version, ok := d.stableVersion()
-	if !ok {
+	p := d.primaryView()
+	if p == nil || p.conflict {
 		return nil, topologyRetry()
 	}
-	p := &primaryPlan{version: version}
+	return p, nil
+}
+
+// 同一版槽表只保留地址和归属，绝不缓存连接、身份、授权或查询结果。
+// 即使命中也先取读锁，避开版本已递增而槽尚未替换的窗口。
+// 实际发命令仍通过 primaryQuery 持有对应槽并复查身份及版本。
+func (d *Router) primaryView() *primaryPlan {
+	if !d.mu.TryRLock() {
+		return nil
+	}
+	defer d.mu.RUnlock()
+	if d.closed {
+		return nil
+	}
+	if p := d.primaries.Load(); p != nil {
+		return p
+	}
+	p := &primaryPlan{version: d.topoVersion.Load()}
 	seen := make(map[string]int)
 	groups := make(map[int]string)
 	for id := range d.slots {
 		st := d.slots[id].state.Load()
-		if st.locked || st.migrateBC != nil || st.backendBC == nil {
-			return nil, topologyRetry()
+		if st == nil || st.locked || st.migrateBC != nil || st.backendBC == nil {
+			return nil
 		}
 		addr := st.backendBC.Addr()
 		if st.backendID > 0 {
 			if other, ok := groups[st.backendID]; ok && addr != other {
-				return nil, topologyRetry()
+				p.conflict = true
 			}
 			groups[st.backendID] = addr
 		}
@@ -45,10 +63,10 @@ func (d *Router) planPrimaries() (*primaryPlan, *redis.Resp) {
 		}
 		p.owner[id] = i
 	}
-	if version != d.topoVersion.Load() {
-		return nil, topologyRetry()
+	if d.primaries.CompareAndSwap(nil, p) {
+		return p
 	}
-	return p, nil
+	return d.primaries.Load()
 }
 
 // 每次全局操作最多并发访问八个主库，等待已发请求全部结束后再决定是否返回结果。

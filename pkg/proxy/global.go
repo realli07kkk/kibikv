@@ -77,24 +77,13 @@ func topologyRetry() *redis.Resp {
 	return redis.NewErrorf("TRYAGAIN topology unstable or changed")
 }
 
-// 逐槽原子读取，不跨网络等待持有 Router.mu。路由变化的并发窗口由版本复核覆盖。
+// SCAN 逐槽读取，保留原有的完整、非迁移检查，不额外引入组级约束。
 func (d *Router) stableVersion() (uint64, bool) {
-	// fillSlot 在替换快照之前先递增版本。避免把旧状态绑定到新版本上。
-	if !d.mu.TryRLock() {
+	p := d.primaryView()
+	if p == nil {
 		return 0, false
 	}
-	defer d.mu.RUnlock()
-	if d.closed {
-		return 0, false
-	}
-	v := d.topoVersion.Load()
-	for i := range d.slots {
-		st := d.slots[i].state.Load()
-		if st == nil || st.locked || st.backendBC == nil || st.migrateBC != nil {
-			return 0, false
-		}
-	}
-	return v, d.topoVersion.Load() == v
+	return p.version, true
 }
 
 func (d *Router) queryCurrent(r *Request, version uint64) bool {

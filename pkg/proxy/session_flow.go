@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
@@ -13,6 +14,68 @@ type connectionFlow struct {
 	io       redis.SocketBytes
 	finished atomic.Int64
 	seconds  [2]atomic.Uint64
+
+	// 只有有序读循环会等待。先初始化通道，再发布非零目标。
+	// 普通共享请求不分配通道，写循环也不需要持锁或等待接收者。
+	waiting atomic.Int64
+	wake    chan struct{}
+	timer   *time.Timer
+}
+
+func (f *connectionFlow) notify() {
+	select {
+	case f.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (f *connectionFlow) finish() {
+	if n := f.finished.Add(1); n == f.waiting.Load() {
+		f.notify()
+	}
+}
+
+func (s *Session) markBroken() {
+	s.broken.Set(true)
+	if s.flow.waiting.Load() != 0 {
+		s.flow.notify()
+	}
+}
+
+// 独享连接不能越过共享连接上的前序请求。仍以按序完成计数为准，
+// 注册后复查覆盖提前完成的窗口。迟到或合并的通知只会使读循环再检查一次。
+func (s *Session) waitForPrevious(deadline time.Time) bool {
+	f, previous := &s.flow, s.Ops.Load()-1
+	if f.finished.Load() >= previous {
+		return !s.stopping()
+	}
+	if f.wake == nil {
+		f.wake = make(chan struct{}, 1)
+	}
+	f.waiting.Store(previous)
+	defer f.waiting.Store(0)
+	if f.finished.Load() >= previous {
+		return !s.stopping()
+	}
+	if f.timer == nil {
+		f.timer = time.NewTimer(time.Until(deadline))
+	} else {
+		f.timer.Reset(time.Until(deadline))
+	}
+	defer f.timer.Stop()
+	for !s.stopping() {
+		select {
+		case <-f.wake:
+			if f.finished.Load() >= previous {
+				return !s.stopping()
+			}
+		case <-s.reactorDone:
+			return false
+		case <-f.timer.C:
+			return false
+		}
+	}
+	return false
 }
 
 // 单写者按完整命令计数。秒号和计数一起发布，读取方不会把空闲连接的旧桶当作新流量。

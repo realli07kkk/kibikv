@@ -118,6 +118,32 @@ func TestClientTrackingValkey(t *testing.T) {
 	c.do("SELECT", "1")
 }
 
+func TestClientTrackingSplitPushValkey(t *testing.T) {
+	a, _ := compatibilityKeys(t)
+	b := a + ":second"
+	p, _ := compatibilityProxy(t, func(c *proxy.Config) {
+		enableTracking(c)
+		c.ProxyMultiKeyAggregate = false
+	})
+	c := dialCompatibility(t, p)
+	c.do3("HELLO", "3")
+	c.do3("CLIENT", "TRACKING", "ON")
+	// 先跟踪两个键。写入第一个键产生的失效推送可与第二条后端应答交错。
+	if v := c.do3("MGET", a, b); len(v.Array) != 2 || v.Array[0].Type != redis.TypeNull || v.Array[1].Type != redis.TypeNull {
+		t.Fatal(v)
+	}
+	if v := c.do3("MSET", a, "first", b, "second"); !v.IsString() || string(v.Value) != "OK" {
+		t.Fatal("推送不能占用普通应答的位置", v)
+	}
+	c.invalidated(a)
+	c.invalidated(b)
+	if v := c.do3("MGET", b, a, b); len(v.Array) != 3 || string(v.Array[0].Value) != "second" ||
+		string(v.Array[1].Value) != "first" || string(v.Array[2].Value) != "second" {
+		t.Fatal("拆分后重复键位置错误", v)
+	}
+	c.do3("CLIENT", "TRACKING", "OFF")
+}
+
 func TestClientTrackingModesValkey(t *testing.T) {
 	a, b := compatibilityKeys(t)
 	p, nodes := compatibilityProxy(t, func(c *proxy.Config) {

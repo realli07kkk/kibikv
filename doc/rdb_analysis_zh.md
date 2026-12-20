@@ -75,7 +75,7 @@ rdb_analysis_remote_fetch_max_concurrent = 1
 
 - 解析并发检查和任务登记同时完成。取消会关闭流式输入，删除运行中任务会等解析退出再归还名额。Workspace 只接受普通文件。
 - 每任务最多保留 16,384 个前缀和 4 MiB 前缀名称。火焰图含根节点最多 1,024 个节点，分支名称最多 256 KiB。超出预算后继续累计已有分组，省略的分支计入父节点 `other_size`。前缀排名只覆盖已保留分组。超过 1,024 字节的键名只在大键或热键列表显示截断名称，不参与按名称分组。发生上述省略时返回 `truncated=true`，总对象数和总大小仍按所有匹配对象统计。这些上限只约束聚合明细，解码单个大对象仍需额外内存。
-
+- [分组实现](../pkg/topom/topom_rdb_analysis.go)在 `addPath` 中按配置顺序规范化一次键名。前缀不含末段，火焰图可包含末段。只有新增名称需要持有独立副本。两项预算各自截断，联合报告仍保留按大小、名称排序的完整已接纳前缀。见[库存与独立预算用例](../pkg/topom/rdb_flow_test.go)。
 - 该能力只分析已有 RDB 文件，不会自动对后端 Redis 执行 `BGSAVE`；`Remote Server` 入口同样只下载本机已存在的 `dbfilename`，不生成新快照。
 - 分析任务状态保存在当前 dashboard 进程内，不写入 coordinator；dashboard 重启后任务消失。
 - 分析结果可能包含 key 名，因此 RDB analysis API 都要求 `xauth`。

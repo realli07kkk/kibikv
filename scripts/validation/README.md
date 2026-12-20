@@ -20,6 +20,8 @@
 ```text
 scripts/validation/
 ├── README.md                    # 本文件：脚本总索引
+├── mac_functional.py             # Mac 单次功能对照，只在回环端口执行指定用例
+├── test_mac_functional.py        # 用合成日志核对缺行、重复、结果差异和汇总口径
 ├── requirements.txt             # Python SDK 依赖（官方 redis-py，供 valkey / mirror 使用）
 ├── vlib.py                      # 共享库（进程/RESP/HTTP/证据/配置生成），不直接运行
 ├── env/
@@ -105,6 +107,8 @@ python3 -B scripts/validation/suite/run_suite.py --list
 [独立入口](operations/run_operations.py)按 profile 分组选取用例。构建 TLS 内核、准备本机依赖和选择子集见 [SOP 的独立运维验证](../../doc/validation/linux_validation_sop_zh.md#独立运维验证)。各断言和缺口见[任务对照表](../../doc/validation/script_coverage_zh.md)。
 
 ### 本地 macOS 冒烟
+
+[Mac 功能对照](mac_functional.py)在临时目录编译固定基线和工作树。固定标签扫描不参与任何合计，17 项功能与其中两项普通共享连接独立判定。另用同一客户端、同一对临时主库对比两个独立 Proxy 进程的完整回包，工作量和配对数据不折算进总耗时。脚本退出成功表示功能结果完整，目标是否达到看 JSON 的 `acceptance`。计时边界和运行所需的本机程序见[本地报告](../../doc/validation/mac_functional_10x_zh.md)。
 
 使用同平台二进制和一次性集群。`make build-all` 生成 darwin 产物，etcd 选用 darwin 版本。开发机结果只计本地回归。浏览器调试见[用例开发说明](browser/README.md)，Linux 远端验证见 [SOP](../../doc/validation/linux_validation_sop_zh.md#远端浏览器)。
 

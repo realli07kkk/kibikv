@@ -67,6 +67,7 @@ type Router struct {
 	// the no-argument SLOTSMAPPING reply; slotsMappingCache is nilled in the
 	// same critical section. See slotsMappingResponse / buildSlotsMapping.
 	topoVersion       atomic.Uint64
+	primaries         atomic.Pointer[primaryPlan]
 	slotsMappingCache atomic.Pointer[slotsMappingCacheEntry]
 	slotsMappingBuild sync.Mutex
 
@@ -212,6 +213,7 @@ type slotsMappingCacheEntry struct {
 // write its stale result back once this returns.
 func (s *Router) bumpTopoVersion() {
 	s.topoVersion.Add(1)
+	s.primaries.Store(nil)
 	s.slotsMappingCache.Store(nil)
 }
 

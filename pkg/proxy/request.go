@@ -50,9 +50,13 @@ type Request struct {
 	seed uint32
 	done uint32
 
-	resp3                      bool // 按请求冻结，不由 writer 查询可变会话状态。
-	keepAliveInfo              bool // 内部恢复探测，收到回复后再提交回调。
+	resp3                      bool  // 按请求冻结，不由 writer 查询可变会话状态。
+	splitCount                 uint8 // 共享队列中父请求对应的独立后端帧数。
+	splitErrorAt               uint8 // 本连接首个失败的子命令位置。
+	keepAliveInfo              bool  // 内部恢复探测，收到回复后再提交回调。
 	dedicatedReply             bool
+	legacyTasks                *RequestChan // Legacy 共享收发，子请求只参与后端发送。
+	nextReply                  *Request     // 仅在后端收发交接时使用，取出后立即断开。
 	cacheGeneration            uint64
 	limitOutput, observeOutput *rateRule
 	traffic                    *trafficProbe
@@ -120,11 +124,11 @@ type Request struct {
 	// alloc is the pooled allocation this Request belongs to. It is nil for
 	// Requests that are not pooled (MGET/MSET/DEL subrequests, tests,
 	// internal backend requests).
-	alloc          *requestAlloc
-	account        *pipelineRequest
-	pipelineQueued bool
-	borrows        *aclBorrows
-	aclQueued      bool
+	alloc         *requestAlloc
+	account       *pipelineRequest
+	backendQueued bool
+	borrows       *aclBorrows
+	aclQueued     bool
 }
 
 func (r *Request) encodedReply(resp *redis.Resp) []byte {
@@ -222,6 +226,21 @@ func (r *Request) markDone() {
 	atomic.StoreUint32(&r.done, 1)
 }
 
+// 已经 markDone。先取走通知责任，Done 之后请求可能马上回池，只能访问队列。
+func (r *Request) finishBackend() {
+	if r.backendQueued && r.account != nil {
+		r.account.backendDone()
+	}
+	q := r.legacyTasks
+	wake := q != nil && r.alloc != nil && q.awaiting.Load() == r && q.awaiting.CompareAndSwap(r, nil)
+	if r.Batch != nil {
+		r.Batch.Done()
+	}
+	if wake {
+		q.wake()
+	}
+}
+
 func (r *Request) IsBroken() bool {
 	return r.Broken != nil && r.Broken.IsTrue()
 }
@@ -260,6 +279,7 @@ func (r *Request) MakeSubRequest(n int) []Request {
 		x.Database = r.Database
 		x.UnixNano = r.UnixNano
 		x.resp3 = r.resp3
+		x.legacyTasks = r.legacyTasks
 		x.SessionID = r.SessionID
 		x.writes = r.writes
 		x.tracking, x.cacheNext = r.tracking, r.cacheNext
@@ -298,9 +318,9 @@ type requestRing struct {
 // goroutine (loopReader) pushes and exactly one goroutine (loopWriter) pops.
 //
 // The producer owns head and the consumer owns tail; they are separated by a
-// cache line to avoid false sharing. The consumer is woken through a
-// 1-buffered notify channel, and only on the empty -> non-empty transition, so
-// a burst of pushes costs at most one channel operation.
+// cache line to avoid false sharing. A 1-buffered notify channel coalesces
+// wakeups while the consumer is parked. When its first task has a backend
+// reply pending, the backend can signal readiness without touching the ring.
 //
 // The ring grows without bound: PushBack never drops a request and never takes
 // a lock, which keeps the existing semantics of the previous []*Request based
@@ -313,19 +333,18 @@ type RequestChan struct {
 	_    [56]byte // pad tail to its own 64-byte cache line
 
 	// data is the ring generation published to the consumer. writer is the
-	// producer's own handle on the same object and is only touched by PushBack.
+	// producer's own handle on the same object.
 	data   atomic.Pointer[requestRing]
 	writer *requestRing
 
-	// notify has capacity 1. A producer writes it only when the consumer is
-	// parked (i.e. observed an empty queue and is about to sleep), which is the
-	// empty -> non-empty transition that needs a wakeup. closedCh is closed
-	// once by Close to wake a parked consumer.
+	// Only a parked consumer needs a notification. Close wakes it through
+	// closedCh even when a reply has not arrived yet.
 	notify   chan struct{}
 	closedCh chan struct{}
 	closeOne sync.Once
 	closed   atomic.Bool
 	parked   atomic.Bool
+	awaiting atomic.Pointer[Request] // 首条普通共享请求就绪时才通知已休眠的 writer。
 
 	// consumerGone is set by the consumer goroutine after it finished its final
 	// drain. The producer checks it after Close: if the consumer already left,
@@ -402,13 +421,55 @@ func (c *RequestChan) pushBack(r *Request) (int, bool) {
 	ring := c.writer
 	size := uint64(len(ring.buf))
 	if head-tail >= size {
-		ring = c.grow(ring, head, tail)
+		ring = c.grow(ring, head, tail, 1)
 		size = uint64(len(ring.buf))
 	}
 
 	ring.buf[head&(size-1)] = r
-	// Publish the element before advertising the new head.
-	c.head.Store(head + 1)
+	c.publish(head, head+1, r)
+	return int(head + 1 - tail), true
+}
+
+// 已经收齐的命令一次交接给前端 writer。发布前它不能取走首项，发布后
+// reader 不再访问组内任何请求，包括已经由 writer 回收的请求。
+func (c *RequestChan) pushGroup(group []*Request) bool {
+	if c.closed.Load() {
+		return false
+	}
+	if len(group) == 0 {
+		return true
+	}
+	head, tail := c.head.Load(), c.tail.Load()
+	ring := c.writer
+	n := uint64(len(group))
+	if head-tail+n > uint64(len(ring.buf)) {
+		ring = c.grow(ring, head, tail, n)
+	}
+	start := head & uint64(len(ring.buf)-1)
+	k := copy(ring.buf[start:], group)
+	copy(ring.buf, group[k:])
+	c.publish(head, head+n, group[0])
+	return true
+}
+
+func (c *RequestChan) publish(old, head uint64, first *Request) {
+	// 仅在空队列上推迟一次唤醒。前端请求本身已交给 BackendConn，
+	// 因而正常、断链与清队列都会到达 finishBackend。缓存命中、子请求合并、
+	// 独享连接和本地回复均按原路径通知，不依赖后端设置完成标记。
+	deferWake := first != nil && first.legacyTasks == c && first.alloc != nil && first.backendQueued &&
+		c.parked.Load() && old == c.tail.Load() && c.awaiting.CompareAndSwap(nil, first)
+	if deferWake && first.IsDone() {
+		c.awaiting.CompareAndSwap(first, nil)
+	}
+	c.head.Store(head)
+	// 发布后不再读 first 的字段。若后端已在发布前取走通知，需补一次唤醒。
+	if deferWake && c.awaiting.Load() == first {
+		return
+	}
+	c.wake()
+}
+
+func (c *RequestChan) wake() {
 	// Only wake a parked consumer. A running consumer re-checks the queue after
 	// every pop, so it either drains this element or parks and is woken here.
 	if c.parked.Load() {
@@ -417,17 +478,16 @@ func (c *RequestChan) pushBack(r *Request) (int, bool) {
 		default:
 		}
 	}
-	return int(head + 1 - tail), true
 }
 
 // grow allocates a ring twice as large, copies every live element by absolute
 // index, and publishes it. The caller (producer) then writes into the returned
 // ring. Old generations are never mutated again, so a consumer racing with the
 // swap keeps observing valid elements.
-func (c *RequestChan) grow(old *requestRing, head, tail uint64) *requestRing {
+func (c *RequestChan) grow(old *requestRing, head, tail, count uint64) *requestRing {
 	oldSize := uint64(len(old.buf))
 	newSize := oldSize * 2
-	for newSize <= head-tail {
+	for newSize < head-tail+count {
 		newSize *= 2
 	}
 	buf := make([]*Request, newSize)
@@ -510,15 +570,18 @@ func (c *RequestChan) PopBatch(dst []*Request) int {
 }
 
 func (c *RequestChan) popBatchNonBlocking(dst []*Request) int {
-	n := 0
-	for n < len(dst) {
-		r, ok := c.popOne()
-		if !ok {
-			break
-		}
-		dst[n] = r
-		n++
+	head, tail := c.head.Load(), c.tail.Load()
+	if head == tail {
+		return 0
 	}
+	// 先读 head 再读对应的环。复制完才归还位置，生产者期间只能写其他空位
+	// 或发布更新的环，不能覆盖当前批次。
+	buf := c.data.Load().buf
+	start := tail & uint64(len(buf)-1)
+	n := min(len(dst), int(head-tail))
+	k := copy(dst[:n], buf[start:])
+	copy(dst[k:n], buf)
+	c.tail.Store(tail + uint64(n))
 	return n
 }
 

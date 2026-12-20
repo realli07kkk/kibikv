@@ -53,7 +53,7 @@ func (s *Session) prepareTracked(r *Request) bool {
 		}
 		t.version = plan.version
 	}
-	if !s.waitForPrevious(time.Now().Add(dedicatedIOTimeout)) {
+	if !s.hasBufferedCommands() && !s.waitForPrevious(time.Now().Add(dedicatedIOTimeout)) {
 		r.Resp = redis.NewErrorf("TRYAGAIN earlier commands still pending")
 		return false
 	}

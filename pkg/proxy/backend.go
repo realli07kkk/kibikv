@@ -42,10 +42,6 @@ const (
 	// backendWriteBatchSize is the maximum number of requests loopWriter
 	// dequeues and encodes in one pass before a single Flush.
 	backendWriteBatchSize = 256
-	// backendEmptyFlushInterval / MaxBuffered keep the FlushEncoder semantics
-	// for callers that inspect buffered state; the writer itself forces one
-	// flush per non-empty batch.
-	backendWriteMaxInterval = time.Millisecond
 )
 
 // backendQueueNode is one slot of the MPSC ring. sequence is the classic
@@ -171,6 +167,9 @@ type BackendConn struct {
 	lifecycle atomic.Int32
 	// flushes counts forced backend writes; exposed for batching benchmarks.
 	flushes atomic.Int64
+	// 一条连接至多有一个逐键拆分批次，包含排队到读完最后一条回复的时间。
+	splitBusy atomic.Bool
+	idle      atomic.Pointer[backendOutput]
 
 	retry struct {
 		fails int
@@ -345,18 +344,10 @@ func (bc *BackendConn) PushBack(r *Request) {
 		}
 		return
 	}
-	if bc.lane != nil {
-		bc.lane.refs.Add(1)
-		r.aclQueued = true
+	if r.legacyTasks != nil && (r.rawRequest || r.splitCount != 0) && bc.tryIdleWrite([]*Request{r}) {
+		return
 	}
-	if r.account != nil {
-		r.pipelineQueued = true
-		r.account.enqueue()
-	}
-	r.latency.enqueue()
-	if r.Batch != nil {
-		r.Batch.Add(1)
-	}
+	bc.prepareEnqueue(r)
 	bc.entrants.Add(1)
 	defer bc.entrants.Add(-1)
 	for {
@@ -366,18 +357,35 @@ func (bc *BackendConn) PushBack(r *Request) {
 		}
 		pos, ok := bc.queue.tryEnqueue(r)
 		if ok {
-			// If this request became the head of an idle queue, wake the
-			// writer. Under load later positions do not need to signal: the
-			// head producer already did (or the writer is still draining).
-			if pos == bc.queue.dequeuePos.Load() {
-				select {
-				case bc.notify <- struct{}{}:
-				default:
-				}
-			}
+			bc.wakeWriter(pos)
 			return
 		}
 		bc.waitForSpace()
+	}
+}
+
+func (bc *BackendConn) prepareEnqueue(r *Request) {
+	if bc.lane != nil {
+		bc.lane.refs.Add(1)
+		r.aclQueued = true
+	}
+	r.backendQueued = true
+	if r.account != nil {
+		r.account.enqueue()
+	}
+	r.latency.enqueue()
+	if r.Batch != nil {
+		r.Batch.Add(1)
+	}
+}
+
+// 只有成为队头的生产者需要唤醒空闲 writer。
+func (bc *BackendConn) wakeWriter(pos uint64) {
+	if pos == bc.queue.dequeuePos.Load() {
+		select {
+		case bc.notify <- struct{}{}:
+		default:
+		}
 	}
 }
 
@@ -668,7 +676,12 @@ func (bc *BackendConn) setResponse(r *Request, resp *redis.Resp, err error) erro
 	if r.readHealth != nil {
 		r.observeReplica(resp, nil, err)
 	}
-	if !r.accountResponse(resp) {
+	if r.splitCount != 0 {
+		// 拆分后的原始回复已经逐条计费。关闭、拒绝和中途失败也从这里释放名额。
+		if r.writes == nil && r.tracking == nil {
+			bc.splitBusy.Store(false)
+		}
+	} else if !r.accountResponse(resp) {
 		resp, err = nil, errPipelineBytes
 	}
 	r.Resp, r.Err = resp, err
@@ -689,12 +702,7 @@ func (bc *BackendConn) setResponse(r *Request, resp *redis.Resp, err error) erro
 	if r.aclQueued {
 		bc.lane.release()
 	}
-	if r.pipelineQueued {
-		r.account.backendDone()
-	}
-	if r.Batch != nil {
-		r.Batch.Done()
-	}
+	r.finishBackend()
 	return err
 }
 
@@ -730,12 +738,7 @@ func (bc *BackendConn) setRawResponse(r *Request, raw *redis.RawBuffer, err erro
 	if r.aclQueued {
 		bc.lane.release()
 	}
-	if r.pipelineQueued {
-		r.account.backendDone()
-	}
-	if r.Batch != nil {
-		r.Batch.Done()
-	}
+	r.finishBackend()
 	return err
 }
 
@@ -806,7 +809,7 @@ func (bc *BackendConn) ioError(err error) error {
 	return fmt.Errorf("backend conn failure, %s", err)
 }
 
-func (bc *BackendConn) loopReader(tasks <-chan *Request, c *redis.Conn, round int, releasePeer func(), readerDone chan<- struct{}) (err error) {
+func (bc *BackendConn) loopReader(tasks *backendReplies, c *redis.Conn, round int, releasePeer func(), readerDone chan<- struct{}) (err error) {
 	if releasePeer != nil {
 		defer releasePeer()
 	}
@@ -816,7 +819,7 @@ func (bc *BackendConn) loopReader(tasks <-chan *Request, c *redis.Conn, round in
 		// 先唤醒空闲的 writer，再接收它已经写出、尚未交接的请求。
 		// 反过来会互等到下一条业务命令，且该命令仍会发往已关闭的连接。
 		close(readerDone)
-		for r := range tasks {
+		for r := tasks.take(); r != nil; r = tasks.take() {
 			bc.setResponse(r, nil, ErrBackendConnReset)
 		}
 		log.WarnErrorf(err, "backend conn [%p] to %s, db-%d reader-[%d] exit",
@@ -828,7 +831,13 @@ func (bc *BackendConn) loopReader(tasks <-chan *Request, c *redis.Conn, round in
 	// decoding them into a RESP AST when the request itself was raw.
 	scanner := redis.NewRespFrameScanner(c.Decoder)
 
-	for r := range tasks {
+	for r := tasks.take(); r != nil; r = tasks.take() {
+		if r.splitCount != 0 {
+			if e := bc.readSplit(r, c.Decoder, nil); e != nil {
+				return e
+			}
+			continue
+		}
 		if r.rawRequest {
 			reply, e := scanner.Scan()
 			if e != nil {
@@ -898,14 +907,14 @@ func (bc *BackendConn) loopWriter(round int) (err error) {
 		c.Close()
 		return err
 	}
-	tasks := make(chan *Request, config.BackendMaxPipeline)
+	tasks := newBackendReplies(config.BackendMaxPipeline)
 	readerDone := make(chan struct{})
 	releasePeer := bc.mirror.protectBackendPeer(sock.RemoteAddr())
 	c.BeginReader()
 	c.BeginWriter()
 	go bc.loopReader(tasks, c, round, releasePeer, readerDone)
 	defer func() {
-		close(tasks)
+		close(tasks.ready)
 		c.Close()
 		<-readerDone
 	}()
@@ -917,9 +926,10 @@ func (bc *BackendConn) loopWriter(round int) (err error) {
 	bc.retry.fails = 0
 	bc.retry.delay.Reset()
 
-	p := c.FlushEncoder()
-	p.MaxInterval = backendWriteMaxInterval
-	p.MaxBuffered = cap(tasks) / 2
+	output := &backendOutput{conn: c, replies: tasks}
+	if bc.lane == nil && !bc.resp3 && config.BackendMaxPipeline > 0 {
+		output.write = nonblockingTCPWriter(sock)
+	}
 
 	batch := make([]*Request, backendWriteBatchSize)
 	encoded := make([]*Request, 0, backendWriteBatchSize)
@@ -936,12 +946,8 @@ func (bc *BackendConn) loopWriter(round int) (err error) {
 
 		n := bc.dequeueBatch(batch)
 		if n == 0 {
-			select {
-			case <-done:
-				return nil
-			case <-readerDone:
-				return ErrBackendConnReset
-			case <-bc.notify:
+			if stop, e := bc.parkWriter(output, readerDone); stop {
+				return e
 			}
 			continue
 		}
@@ -955,26 +961,7 @@ func (bc *BackendConn) loopWriter(round int) (err error) {
 				bc.setResponse(r, nil, ErrRequestIsBroken)
 				continue
 			}
-			// A raw request carries its already scanned frame bytes; append
-			// them to the same buffer so raw and AST requests share one write
-			// batch and one flush.
-			if rb := r.RawReq.Load(); rb != nil {
-				if e := p.WriteRaw(rb.Bytes()); e != nil {
-					err = bc.ioError(e)
-					bc.setResponse(r, nil, err)
-					for j := i + 1; j < n; j++ {
-						bc.setResponse(batch[j], nil, ErrBackendConnReset)
-						batch[j] = nil
-					}
-					for _, pr := range encoded {
-						bc.setResponse(pr, nil, ErrBackendConnReset)
-					}
-					return err
-				}
-				encoded = append(encoded, r)
-				continue
-			}
-			if e := p.EncodeMultiBulk(r.Multi); e != nil {
+			if e := r.encodeBackend(c.Encoder); e != nil {
 				err = bc.ioError(e)
 				bc.setResponse(r, nil, err)
 				for j := i + 1; j < n; j++ {
@@ -989,24 +976,14 @@ func (bc *BackendConn) loopWriter(round int) (err error) {
 			encoded = append(encoded, r)
 		}
 
-		if e := p.Flush(true); e != nil {
+		if e := c.Flush(); e != nil {
 			err = bc.ioError(e)
 			for _, pr := range encoded {
 				bc.setResponse(pr, nil, ErrBackendConnReset)
 			}
 			return err
 		}
-		bc.flushes.Add(1)
-
-		// The bytes are on the socket now: only here may a raw request frame
-		// be released. setResponse already cleared any request that never got
-		// this far, so the swap below is the single releasing side.
-		for _, pr := range encoded {
-			pr.releaseRawReq()
-		}
-		for _, pr := range encoded {
-			tasks <- pr
-		}
+		bc.written(tasks, encoded)
 	}
 }
 

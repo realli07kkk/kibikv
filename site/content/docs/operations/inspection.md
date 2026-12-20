@@ -29,6 +29,16 @@ SCAN 0 MATCH order:* COUNT 200 TYPE string
 2. 保持同一 Proxy 进程、账号、ACL 版本、DB、匹配模式和类型。游标有效期为 5 分钟，也可能提前被淘汰。过期、换入口或收到拓扑变更的 `TRYAGAIN` 后，等状态稳定再从头开始。
 3. 读取端按原始键去重。单页过大时减小 COUNT 或简化模式。不要依据一次扫描直接批量删键。
 
+### 按订单号查找同一组键
+
+如果业务键原本就带有相同的哈希标签，例如 `order:{42}:status` 和 `order:{42}:total`，可以把完整标签写在第一个通配符之前。
+
+```text
+SCAN 0 MATCH order:{42}:* COUNT 200 TYPE string
+```
+
+共享身份下，Proxy 可直接扫描这个标签所在的槽。精确键名也适用。若使用 `order:{4?}:*`、`*{42}:*` 等不能确定首个标签的模式，或会话使用统一 ACL，仍按全表扫描。即使只查一个槽，也需要完整稳定的槽表，并继续翻页到游标为 `0`。切勿为加快扫描直接修改存量键名，改变标签可能改变数据归属。
+
 ## 确认内存与对象
 
 先对已知键执行 `MEMORY USAGE order:sample`，再按需使用 `object_enabled` 下的 `OBJECT ENCODING`。`memory_extensions_enabled` 下的 `MEMORY STATS` 汇总各主库、覆盖所有 DB，`MEMORY DOCTOR` 需指定主库地址。

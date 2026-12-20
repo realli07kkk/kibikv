@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"regexp"
 	"slices"
 	"sync"
 
+	"github.com/realli07kkk/kibikv/internal/identifier"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
 	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
@@ -31,7 +31,7 @@ type RuleScope struct {
 	ExpiresAt int64    `json:"expires_at,omitempty"`
 }
 
-var ruleName = regexp.MustCompile("^[a-zA-Z0-9_.:-]{1,96}$")
+var ruleName = identifier.MustCompile(1, 96, "[a-zA-Z0-9_.:-]+")
 
 func (s RuleScope) validate(seen map[string]bool) error {
 	if !ruleName.MatchString(s.ID) || seen[s.ID] {

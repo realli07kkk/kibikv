@@ -97,21 +97,33 @@ type laneRate struct {
 
 // wait blocks until this lane may send one more command.
 func (r *laneRate) wait() {
+	if r.limiter != nil {
+		r.waitBatch(1)
+	}
+}
+
+// 事务的一批在同一次 Flush 中发出。仍逐条占用分片时间线，等到最后一条的
+// 时刻才允许开始写 socket，避免在同一批内反复睡眠。调用方限制合用的预约跨度。
+func (r *laneRate) waitBatch(n int) {
 	if r.limiter == nil {
 		return
 	}
 	if r.slots > 0 && time.Since(r.next) > staleReservation {
 		r.slots = 0
 	}
-	if r.slots == 0 {
-		r.slots, r.next = r.limiter.reserve()
-		if time.Since(r.next) > staleReservation {
-			r.next = time.Now()
+	for n > 0 {
+		if r.slots == 0 {
+			r.slots, r.next = r.limiter.reserve()
+			if time.Since(r.next) > staleReservation {
+				r.next = time.Now()
+			}
 		}
+		k := min(n, r.slots)
+		r.slots -= k
+		n -= k
+		r.next = r.next.Add(time.Duration(k) * r.limiter.interval)
 	}
-	r.slots--
-	if delay := time.Until(r.next); delay > 0 {
+	if delay := time.Until(r.next) - r.limiter.interval; delay > 0 {
 		time.Sleep(delay)
 	}
-	r.next = r.next.Add(r.limiter.interval)
 }

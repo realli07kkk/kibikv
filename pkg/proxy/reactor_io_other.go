@@ -31,3 +31,5 @@ func connRead(fd int, p []byte) (int, error) {
 func connWrite(fd int, p []byte) (int, error) {
 	return 0, errWouldBlock
 }
+
+func nonblockingTCPWriter(net.Conn) func([]byte) (int, error) { return nil }

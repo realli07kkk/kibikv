@@ -718,6 +718,7 @@ func (rt *reactor) addClient(nc net.Conn) {
 	// state the offloaded legacy handlers use, exactly like NewSession does.
 	sess := &Session{
 		reactorStopping: &rt.stopping,
+		reactorDone:     rt.engine.ctx.Done(),
 		owner:           rt.router,
 		params:          rt.router.parameters.Load(),
 		Id:              clientSessionID.Incr(),
@@ -813,7 +814,7 @@ func (rt *reactor) closeClient(c *reactorClient, err error) {
 	if c.closed {
 		return
 	}
-	c.session.broken.Set(true)
+	c.session.markBroken()
 	if c.session.feed != nil {
 		c.session.feed.close()
 	}

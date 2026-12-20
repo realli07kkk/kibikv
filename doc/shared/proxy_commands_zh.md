@@ -22,7 +22,7 @@
 | `OBJECT`、`TIME`、`MEMORY`、`RANDOMKEY` | `object_enabled` 允许对象属性查询，`proxy_time_enabled` 返回当前 Proxy 主机的时间，`memory_extensions_enabled` 开启内存扩展查询，`global_randomkey_enabled` 开启当前 DB 加权抽样 | 内存汇总含所有 DB，DOCTOR 需指定主库，不开放 PURGE。抽样需稳定拓扑和 SLOTSINFO，返回前核验键归属及权限 |
 | `INFO AGGREGATE` | 可选 `global_info_enabled`，汇总主库连接、内存、运行计数与当前 DB 物理键空间 | 指标按白名单输出，不提供跨节点快照。旧的无参及按地址查询保持原样 |
 | `DBSIZE` | 可选 `global_dbsize_enabled`，按主库和槽归属汇总当前 DB 的键数 | 全部槽须稳定，依赖 SLOTSINFO。无跨分片快照，部分失败不返回总数 |
-| `SCAN` | 可选 `global_scan_enabled`，按稳定主库逐槽读取，支持 MATCH、COUNT、TYPE | 游标仅在同一进程、账号和 DB 中有效，拓扑变化需重扫。没有快照隔离或去重保证。空页要继续读取，直到游标回到 0 |
+| `SCAN` | 可选 `global_scan_enabled`，按稳定主库逐槽读取，支持 MATCH、COUNT、TYPE。共享身份的固定标签或字面量匹配可限定为单槽 | 游标仅在同一进程、账号和 DB 中有效，拓扑变化需重扫。没有快照隔离或去重保证。空页要继续读取，直到游标回到 0 |
 | `CLUSTER NODES` | 默认关闭。`cluster_nodes_compat = "self"` 只返回当前 Proxy，`"all"` 从 etcd 的 `/codis3/{product}/online-proxies` 轮询已注册在线 Proxy（需 `etcd_register_online = true`）并均分逻辑 slot `0-16383` | 仅用于 Cluster 客户端初始化。不实现 Redis Cluster 路由、重定向、故障转移、集群总线或 Jodis，也不做 Proxy 间探活。`0-16383` 不改变 1024 slot 的真实路由 |
 | 客户端发现 | `cluster_discovery_enabled` 在 self 或 all 下提供 SLOTS、INFO、KEYSLOT、SHARDS 及 READONLY/READWRITE 握手。`sentinel_discovery_enabled` 可单独提供产品名到当前 Proxy 地址的查询 | 均默认关闭。仅发布逻辑视图，不反映后端健康、主从复制或选主状态，不更改实际读路由 |
 | 命令发现 | `COMMAND`、INFO、LIST、DOCS 和 COUNT 按代理开关、子命令范围返回，GETKEYS 和 GETKEYSANDFLAGS 校验目标 | 每次实际执行仍须满足 ACL、动态策略和路由限制。自定义扩展不在目录中 |

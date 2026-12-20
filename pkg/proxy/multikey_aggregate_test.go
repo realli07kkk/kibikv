@@ -450,18 +450,43 @@ func TestParallelMSetDuplicateOrder(t *testing.T) {
 			}
 			store := newKVBackend()
 			var writes int
+			want := []string{"first", "last"}
 			for _, bc := range conns {
 				for {
 					sub, ok := bc.queue.tryDequeue()
 					if !ok {
 						break
 					}
-					args := make([]string, len(sub.Multi))
-					for i, a := range sub.Multi {
-						args[i] = string(a.Value)
+					// 一个队列项可携带多帧。按真正写出的 RESP 边界计数，
+					// 并检查每帧只含一个键值对，不能以原子 MSET 替代两次写入。
+					var wire, replies bytes.Buffer
+					enc := redis.NewEncoder(&wire)
+					mustNoError(t, sub.encodeBackend(enc))
+					mustNoError(t, enc.Flush())
+					dec := redis.NewDecoder(&wire)
+					replyEnc := redis.NewEncoder(&replies)
+					var v *redis.Resp
+					for wire.Len() != 0 || dec.BufferedInput() != 0 {
+						m, err := dec.DecodeMultiBulk()
+						if err != nil || len(m) != 3 || string(m[0].Value) != "MSET" || string(m[1].Value) != key {
+							t.Fatalf("逐键写入帧异常 %v %v", m, err)
+						}
+						if writes >= len(want) || string(m[2].Value) != want[writes] {
+							t.Fatalf("第 %d 条写入顺序异常，值为 %q", writes+1, m[2].Value)
+						}
+						v = store.handle([]string{"MSET", key, string(m[2].Value)})
+						mustNoError(t, replyEnc.Encode(v, true))
+						writes++
 					}
-					bc.setResponse(sub, store.handle(args), nil)
-					writes++
+					if sub.splitCount == 0 {
+						bc.setResponse(sub, v, nil)
+					} else {
+						reader := redis.NewDecoder(&replies)
+						mustNoError(t, bc.readSplit(sub, reader, nil))
+						if replies.Len() != 0 || reader.BufferedInput() != 0 {
+							t.Fatal("逐键回复没有收齐")
+						}
+					}
 				}
 			}
 			if resp, err := s.handleResponse(r); err != nil || !resp.IsString() || writes != 2 {

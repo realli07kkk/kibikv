@@ -4,9 +4,10 @@ package alert
 import (
 	"fmt"
 	"math"
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/realli07kkk/kibikv/internal/identifier"
 )
 
 const (
@@ -15,8 +16,8 @@ const (
 	maxRecords = 512
 )
 
-var nameRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$`)
-var metricRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,95}$`)
+var nameRE = identifier.MustCompile(1, 64, "[a-zA-Z0-9][a-zA-Z0-9_.-]*")
+var metricRE = identifier.MustCompile(1, 96, "[a-z][a-z0-9_]*")
 var scopes = []string{"cluster", "proxy", "server", "group", "slot", "command", "rule", "error", "migration"}
 var events = []string{"offline", "recovered", "primary", "restart", "replication", "acl", "qps_limit", "policy", "slot_queue", "migration", "cache", "disconnect", "diagnostics", "auth_unlock", "task_result", "task_failed", "smart_balance", "migration_pace", "migration_reconnect", "migration_check", "backup_failed", "backup_done", "persistence_done", "persistence_failed"}
 

@@ -6,6 +6,7 @@ package topom
 import (
 	stdcontext "context"
 	"net"
+	"reflect"
 	"testing"
 	"time"
 
@@ -179,5 +180,63 @@ func TestRouteResolutionReleasesCacheLock(t *testing.T) {
 	}
 	if got := v.lookupIPAddr(t.Context(), "example.invalid:9000"); !got.Equal(net.IPv6loopback) {
 		t.Fatal(got)
+	}
+}
+
+func TestInterleavedReplicaGroups(t *testing.T) {
+	g := &models.Group{Id: 7, Servers: []*models.GroupServer{
+		{Addr: "127.0.0.2:6000", DataCenter: "west"},
+		{Addr: "[::ffff:127.0.0.1]:6001", DataCenter: "west", ReplicaGroup: true},
+		{Addr: "127.0.0.1:6002", DataCenter: "west", ReplicaGroup: true},
+		{Addr: "127.0.0.1:6003", DataCenter: "east", ReplicaGroup: true},
+		{Addr: "127.0.0.4:6004", DataCenter: "west", ReplicaGroup: true},
+	}}
+	snap := &topoSnapshot{group: map[int]*models.Group{7: g, 2: {Id: 2, Servers: []*models.GroupServer{{Addr: "127.0.0.1:7000"}}}},
+		slots: []*models.SlotMapping{{Id: 98, GroupId: 7}, {Id: 15, GroupId: 2}, {Id: 3, GroupId: 7}, {Id: 1, GroupId: 0}}}
+	snap.slots[2].Action.State = models.ActionPending
+	p := &models.Proxy{AdminAddr: "127.0.0.1:7777", DataCenter: "west"}
+	out := snap.toSlotSlice(p)
+	want := [][]string{{g.Servers[1].Addr, g.Servers[2].Addr}, {g.Servers[4].Addr}, {g.Servers[3].Addr}}
+	if !reflect.DeepEqual(out[0].ReplicaGroups, want) || !reflect.DeepEqual(out[2].ReplicaGroups, want) ||
+		out[1].ReplicaGroups != nil || out[3].ReplicaGroups != nil || out[2].Id != 3 || out[0].Id != 98 {
+		t.Fatalf("副本分组、优先级或槽号错误 %+v", out)
+	}
+	out[0].ReplicaGroups[0] = append(out[0].ReplicaGroups[0], "more")
+	out[0].ReplicaGroups[2] = append(out[0].ReplicaGroups[2], "added")
+	out[0].ReplicaGroups = append(out[0].ReplicaGroups, []string{"new"})
+	if !reflect.DeepEqual(out[2].ReplicaGroups, want) || out[0].ReplicaGroups[1][0] != want[1][0] {
+		t.Fatal("追加地址覆盖了相邻槽或其他优先级")
+	}
+	if got := snap.toSlotSlice(nil)[0].ReplicaGroups; !reflect.DeepEqual(got, [][]string{{g.Servers[1].Addr, g.Servers[2].Addr, g.Servers[3].Addr, g.Servers[4].Addr}}) {
+		t.Fatal("无入口时应保留后端顺序", got)
+	}
+}
+
+func TestRouteTemplateAcrossBlocks(t *testing.T) {
+	group := &models.Group{Id: 3, Servers: []*models.GroupServer{
+		{Addr: "127.0.0.1:6200"}, {Addr: "127.0.0.2:6201", ReplicaGroup: true},
+		{Addr: "127.0.0.3:6202", ReplicaGroup: true},
+	}}
+	snap := &topoSnapshot{group: map[int]*models.Group{3: group}}
+	for i := range 259 {
+		m := &models.SlotMapping{Id: 700 - i, GroupId: 3}
+		if i == 127 || i == 256 {
+			m.Action.State = models.ActionPreparing
+		}
+		snap.slots = append(snap.slots, m)
+	}
+	out := snap.toSlotSlice(nil)
+	ctx := snap.newContext()
+	for _, i := range []int{0, 126, 127, 128, 129, 255, 256, 258} {
+		if want := ctx.toSlot(t.Context(), snap.slots[i], nil); !reflect.DeepEqual(out[i], want) {
+			t.Fatalf("块边界 %d 下发内容不一致", i)
+		}
+	}
+	out[128].ReplicaGroups[0][1] = "changed"
+	out[258].ReplicaGroups[0] = nil
+	for _, i := range []int{0, 129, 255, 257} {
+		if !reflect.DeepEqual(out[i], ctx.toSlot(t.Context(), snap.slots[i], nil)) {
+			t.Fatalf("槽 %d 共享其他槽的可写地址", i)
+		}
 	}
 }

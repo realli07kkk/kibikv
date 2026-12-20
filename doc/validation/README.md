@@ -41,6 +41,7 @@
 
 以下结果只用于定位实现与回归用例，不计入 Linux 验收。
 
+- [Mac 单次功能性能对照](mac_functional_10x_zh.md)记录不含固定标签扫描的 17 项本地功能、普通连接配对、分项回退和未验证项。
 - [Valkey 9.2.2 管控与 Proxy 本机验收](valkey9_adaptation_local_zh.md)记录 `0612fe3c` 的实现、命令契约和待验场景。
 - 2026-12-15 的[首轮复核](functional_regression_zh.md#68-local-2026-12-15)和[运维专项回归](functional_regression_zh.md#69-local-2026-12-15)对应当时的脚本集合。新增接管场景见[接管与权限复测](functional_regression_zh.md#610-local-2026-12-15)。
 

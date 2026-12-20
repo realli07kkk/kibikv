@@ -8,9 +8,9 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"regexp"
 	"time"
 
+	"github.com/realli07kkk/kibikv/internal/identifier"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/route"
 	"github.com/realli07kkk/kibikv/pkg/utils"
@@ -19,7 +19,7 @@ import (
 )
 
 var errProxyDraining = errors.New("proxy draining")
-var leaseID = regexp.MustCompile("^[a-zA-Z0-9_-]{20,64}$")
+var leaseID = identifier.MustCompile(20, 64, "[a-zA-Z0-9_-]+")
 
 type drainLease struct {
 	id    string

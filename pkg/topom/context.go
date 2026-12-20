@@ -85,7 +85,12 @@ func (ctx *context) isSlotLocked(m *models.SlotMapping) bool {
 }
 
 func (ctx *context) toSlot(parent stdcontext.Context, m *models.SlotMapping, p *models.Proxy) *models.Slot {
-	slot := &models.Slot{
+	slot := ctx.slotValue(parent, m, p)
+	return &slot
+}
+
+func (ctx *context) slotValue(parent stdcontext.Context, m *models.SlotMapping, p *models.Proxy) models.Slot {
+	slot := models.Slot{
 		Id:     m.Id,
 		Locked: ctx.isSlotLocked(m),
 
@@ -177,6 +182,16 @@ func (ctx *context) resolveRouteIP(parent stdcontext.Context, addr string) net.I
 	return ips[0].IP
 }
 
+// 字面量直接按值比较。与 net.IP.Equal 一样忽略 IPv6 zone，
+// 也把 IPv4 映射地址视作相同的 IPv4。主机名仍使用有时限的视图缓存。
+func (ctx *context) replicaIP(parent stdcontext.Context, address string) netip.Addr {
+	if ap, err := netip.ParseAddrPort(address); err == nil {
+		return ap.Addr().WithZone("").Unmap()
+	}
+	addr, _ := netip.AddrFromSlice(ctx.lookupIPAddr(parent, address))
+	return addr.Unmap()
+}
+
 func (ctx *context) toReplicaGroups(parent stdcontext.Context, gid int, p *models.Proxy) [][]string {
 	g := ctx.group[gid]
 	switch {
@@ -188,35 +203,47 @@ func (ctx *context) toReplicaGroups(parent stdcontext.Context, gid int, p *model
 		return nil
 	}
 	var dc string
-	var ip net.IP
+	var ip netip.Addr
 	if p != nil {
 		dc = p.DataCenter
-		ip = ctx.lookupIPAddr(parent, p.AdminAddr)
+		ip = ctx.replicaIP(parent, p.AdminAddr)
 	}
 	getPriority := func(s *models.GroupServer) int {
-		if ip == nil || dc != s.DataCenter {
+		if !ip.IsValid() || dc != s.DataCenter {
 			return 2
 		}
-		if ip.Equal(ctx.lookupIPAddr(parent, s.Addr)) {
+		if ip == ctx.replicaIP(parent, s.Addr) {
 			return 0
 		} else {
 			return 1
 		}
 	}
-	var groups [3][]string
+	// 同主机、同机房、跨机房分别预留首个地址。同一优先级有多个
+	// 候选时正常扩展，保持各自原有顺序。
+	var groups struct {
+		rows  [3][]string
+		first [3]string
+	}
 	for _, s := range g.Servers {
 		if s.ReplicaGroup {
-			p := getPriority(s)
-			groups[p] = append(groups[p], s.Addr)
+			i := getPriority(s)
+			if groups.rows[i] == nil {
+				groups.rows[i] = groups.first[i : i : i+1]
+			}
+			groups.rows[i] = append(groups.rows[i], s.Addr)
 		}
 	}
-	var replicas [][]string
-	for _, l := range groups {
+	n := 0
+	for _, l := range groups.rows {
 		if len(l) != 0 {
-			replicas = append(replicas, l)
+			groups.rows[n] = l
+			n++
 		}
 	}
-	return replicas
+	if n == 0 {
+		return nil
+	}
+	return groups.rows[:n:n]
 }
 
 func (ctx *context) toSlotSlice(slots []*models.SlotMapping, p *models.Proxy) []*models.Slot {
@@ -225,12 +252,80 @@ func (ctx *context) toSlotSlice(slots []*models.SlotMapping, p *models.Proxy) []
 }
 
 func (ctx *context) toSlotSliceWithin(parent stdcontext.Context, slots []*models.SlotMapping, p *models.Proxy) ([]*models.Slot, error) {
+	// 仅在同一次调用、同一入口内复用副本优先级。迁移各阶段仍逐槽解析。
+	type template struct {
+		base  *models.Slot
+		width int
+	}
+	templates := make(map[int]template)
+	var last template
 	slice := make([]*models.Slot, len(slots))
-	for i, m := range slots {
+	// 槽、副本优先级和地址按块持有。下游只保留一个槽时，不必连带
+	// 保留整张表的可写数据。模板跨块只读，不重复计算同组优先级。
+	const block = 128
+	for start := 0; start < len(slots); start += block {
+		end := min(start+block, len(slots))
+		part, out := slots[start:end], slice[start:end]
+		values := make([]models.Slot, len(part))
+		var rows, addresses int
+		for i, m := range part {
+			if err := parent.Err(); err != nil {
+				return nil, err
+			}
+			switch m.Action.State {
+			case models.ActionNothing, models.ActionPending:
+				if last.base == nil || last.base.BackendAddrGroupId != m.GroupId {
+					last = templates[m.GroupId]
+					if last.base == nil {
+						// 本组首槽直接落在返回数组里，其副本列表已经独立。
+						// 后续同组槽只读这个模板，避免再分配一份完整的临时槽。
+						values[i] = ctx.slotValue(parent, m, p)
+						last.base = &values[i]
+						for _, group := range last.base.ReplicaGroups {
+							last.width += len(group)
+						}
+						templates[m.GroupId] = last
+						out[i] = last.base
+						continue
+					}
+				}
+				rows += len(last.base.ReplicaGroups)
+				addresses += last.width
+				out[i] = last.base
+			default:
+				values[i] = ctx.slotValue(parent, m, p)
+				out[i] = &values[i]
+			}
+		}
+		// 返回的每个槽都能独立修改，包括对两层切片的 append。
 		if err := parent.Err(); err != nil {
 			return nil, err
 		}
-		slice[i] = ctx.toSlot(parent, m, p)
+		groups := make([][]string, rows)
+		addrs := make([]string, addresses)
+		for i, base := range out {
+			slot := &values[i]
+			if slot == base {
+				continue
+			}
+			*slot = *base
+			slot.Id = part[i].Id
+			out[i] = slot
+			if n := len(base.ReplicaGroups); n != 0 {
+				for j, group := range base.ReplicaGroups {
+					k := len(group)
+					if k == 1 {
+						addrs[0] = group[0]
+					} else {
+						copy(addrs, group)
+					}
+					groups[j] = addrs[:k:k]
+					addrs = addrs[k:]
+				}
+				slot.ReplicaGroups = groups[:n:n]
+				groups = groups[n:]
+			}
+		}
 	}
 	if err := parent.Err(); err != nil {
 		return nil, err

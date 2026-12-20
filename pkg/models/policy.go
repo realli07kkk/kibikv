@@ -7,7 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
-	"regexp"
+
+	"github.com/realli07kkk/kibikv/internal/identifier"
 )
 
 // 一个 key 同时保存生效目标和最近版本，避免写入成功但历史记录缺失。
@@ -41,7 +42,7 @@ func (h *PolicyHistory) Next(rules json.RawMessage, now int64) *PolicyHistory {
 	return &PolicyHistory{Policy: p, History: append([]Policy{h.Policy}, h.History[:min(len(h.History), MaxPolicyHistory-1)]...)}
 }
 
-var validPolicyKind = regexp.MustCompile("^[a-z][a-z0-9-]{0,47}$")
+var validPolicyKind = identifier.MustCompile(1, 48, "[a-z][a-z0-9-]*")
 
 func (s *Store) PolicyPath(kind string) string {
 	if !validPolicyKind.MatchString(kind) {

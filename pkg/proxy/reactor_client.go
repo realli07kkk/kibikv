@@ -210,7 +210,7 @@ func (rt *reactor) execute(c *reactorClient, r *Request, idx int, opstr string, 
 // nativeEligible reports whether the reactor can run this command itself. The
 // engine deliberately keeps its fast path narrow: only commands routed by a
 // single hash key to a stable, non-migrating ForwardSync primary, in a session
-// without an ACL identity and with the hot key cache disabled. Everything else
+// where the cache needs no lookup, backfill or invalidation. Everything else
 // keeps the byte-exact legacy execution path on the slow-path pool.
 func (rt *reactor) nativeEligible(r *Request, hkey []byte) bool {
 	opstr := r.OpStr
@@ -410,7 +410,7 @@ func (rt *reactor) flushReady(c *reactorClient) {
 		if r != nil && (r.resumeFeed || r.push != nil && r.push.resume) {
 			c.session.feed.resume()
 		}
-		c.session.flow.finished.Add(1)
+		c.session.flow.finish()
 		if r != nil {
 			if r.latency != nil {
 				r.latency.readyResponse(r, typ, resp, frame)

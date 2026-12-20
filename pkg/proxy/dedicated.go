@@ -144,6 +144,12 @@ func (d *Router) openDedicated(r *Request, addr string, slot int, version uint64
 	if fail != nil {
 		return nil, fail
 	}
+	return d.connectDedicated(l, r, version, deadline)
+}
+
+// 只接收已登记的预约。拨号、身份确认或拓扑检查失败时均归还配额。
+func (d *Router) connectDedicated(l *dedicatedConn, r *Request, version uint64, deadline time.Time) (*dedicatedConn, *redis.Resp) {
+	addr, slot, purpose := l.address, l.slot, l.purpose
 	if !d.dedicatedCurrent(r, addr, slot, version, purpose) {
 		l.close()
 		return nil, topologyRetry()

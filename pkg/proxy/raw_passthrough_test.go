@@ -446,10 +446,31 @@ func TestRawPassthroughFallbacks(t *testing.T) {
 	}
 }
 
-// TestRawPassthroughSemiAsyncMigrationFallback drives a semi-async slot whose
-// migration wrapper answers "not moved": the proxy must decode the AST and
-// forward the original command, and the raw reply path must still return the
-// backend's answer byte for byte.
+func TestRawStableSemiAsync(t *testing.T) {
+	srv := redistest.NewServer(t, func(a []string) *redis.Resp { return redistest.Bulk("ready") })
+	d := newTestRouterWith(t, srv.Addr(), nil)
+	m := d.GetSlot(aggSlot("stock"))
+	m.ForwardMethod = models.ForwardSemiAsync
+	mustNoError(t, d.FillSlot(m))
+	s := &Session{frameDecoder: redis.NewFrameDecoder(8192)}
+	r := newRequest()
+	defer releaseRequest(r)
+	r.rawRequest, r.RawKey, r.OpStr = true, []byte("stock"), "GET"
+	r.RawReq.Store(redis.NewRawBuffer(rawRespCommand("GET", "stock")))
+	defer r.releaseRawReq()
+	mustNoError(t, s.dispatchRaw(r, d))
+	r.Batch.Wait()
+	reply := r.RawResp.Swap(nil)
+	if reply == nil {
+		t.Fatal("未收到原始回复", r.Err)
+	}
+	defer reply.Release()
+	if string(reply.Bytes()) != "$5\r\nready\r\n" || r.Multi != nil || srv.CountCommand("GET") != 1 {
+		t.Errorf("没有迁移源的稳定槽不应二次解析，参数数 %d，回复 %q", len(r.Multi), reply.Bytes())
+	}
+}
+
+// 有迁移源时必须解析参数执行包装。返回 0 时再将原帧发往目标。
 func TestRawPassthroughSemiAsyncMigrationFallback(t *testing.T) {
 	const key = "migrating-key"
 	wrapper := redistest.NewServer(t, func(args []string) *redis.Resp {

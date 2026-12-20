@@ -443,51 +443,37 @@ func (p *multiKeyPlan) release() {
 	}
 }
 
-// dispatch queues the plan. Units that could not be aggregated keep the
-// ordinary per-key path; every group of two or more keys becomes one merged
-// sub-command on the request of its first key, carrying the whole group's
-// routing accounts. build must encode dst.Multi from the original indices.
-//
-// The two phases are part of the deadlock-freedom argument. Phase 1 pushes
-// every merged group, which transfers its routing accounts to a request the
-// backend reader completes; from then on this goroutine holds no account that
-// a blockAndWait is waiting for. Only phase 2 hands the remaining units to the
-// ordinary per-key path, which may block on a locked slot. Pushing first also
-// preserves argv order inside one merged command (a repeated key always falls
-// into the same group), so MSET "later pair wins" semantics are unchanged.
-//
-// The callers fall back to the plain split as soon as one unit fails to
-// resolve (see resolveMultiKey / dispatchMGetAggregated), so the failed branch
-// below is a safety net rather than the usual path: it keeps a key that cannot
-// be merged from ever being dropped.
+// 每个实际目标只占一项。原键位置仍决定参数、回填和副本选择种子。
+// 先交接合并组的全部槽计数，单键先释放试探计数。全部交接后才能
+// 重新路由单键或失败项，否则可能持有一个槽的计数等待另一个槽解锁。
 func (p *multiKeyPlan) dispatch(sub []Request, build func(dst *Request, idx []int)) error {
-	var singles []*multiKeyGroup
-	for _, g := range p.groups {
+	for i, g := range p.groups {
+		dst := &sub[i]
+		dst.seed += uint32(g.idx[0] - i)
 		if len(g.idx) == 1 {
-			// A single key: drop the probe account and take the standard
-			// route, which re-reads the snapshot and re-checks migration.
 			g.fences[0].inflight.Add(-1)
 			g.fences = nil
-			singles = append(singles, g)
 			continue
 		}
-		dst := &sub[g.idx[0]]
 		build(dst, g.idx)
 		dst.aggFences = g.fences
 		g.fences = nil
 		g.read.commit(dst)
 		g.bc.PushBack(dst)
 	}
-	// No account is left in the plan: every merged group transferred its
-	// fences to its queued request, and a single key only held a probe.
-	for _, g := range singles {
-		build(&sub[g.idx[0]], g.idx)
-		if err := p.d.dispatch(&sub[g.idx[0]]); err != nil {
+	for i, g := range p.groups {
+		if len(g.idx) != 1 {
+			continue
+		}
+		build(&sub[i], g.idx)
+		if err := p.d.dispatch(&sub[i]); err != nil {
 			return err
 		}
 	}
-	for _, i := range p.failed {
-		build(&sub[i], []int{i})
+	for j, original := range p.failed {
+		i := len(p.groups) + j
+		sub[i].seed += uint32(original - i)
+		build(&sub[i], []int{original})
 		if err := p.d.dispatch(&sub[i]); err != nil {
 			return err
 		}

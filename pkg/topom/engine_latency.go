@@ -5,18 +5,23 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/realli07kkk/kibikv/internal/identifier"
 	"github.com/realli07kkk/kibikv/pkg/utils/redis"
 )
 
 // 只返回内置事件名称。LATENCY DOCTOR 可能包含动态事件名，不能直接作为日志或页面内容。
 var engineEventNames = strings.Fields("command fast-command command-unblocking fork expire-cycle expire-del eviction-cycle eviction-del eviction-lazyfree active-defrag-cycle aof-fstat aof-fsync-always aof-rename aof-write aof-write-active-child aof-write-alone aof-write-pending-fsync rdb-unlink-temp-file while-blocked-cron module-acquire-GIL cluster-config-close cluster-config-dir-fsync cluster-config-fsync cluster-config-open cluster-config-rename cluster-config-unlink cluster-config-write")
-var histogramCommand = regexp.MustCompile("^[a-z][a-z0-9_-]{0,63}([|][a-z][a-z0-9_-]{0,63})?$")
+var histogramWord = identifier.MustCompile(1, 64, "[a-z][a-z0-9_-]*")
+
+func validHistogramCommand(name string) bool {
+	cmd, sub, hasSub := strings.Cut(name, "|")
+	return histogramWord.MatchString(cmd) && (!hasSub || histogramWord.MatchString(sub))
+}
 
 type engineEvent struct {
 	Name     string `json:"name"`
@@ -119,7 +124,7 @@ func (v *engineDiagnostics) histogram(raw any) bool {
 	}
 	result := []engineHistogram{}
 	for name, row := range rows {
-		if !histogramCommand.MatchString(name) || name != v.Command && !strings.HasPrefix(name, v.Command+"|") {
+		if !validHistogramCommand(name) || name != v.Command && !strings.HasPrefix(name, v.Command+"|") {
 			return false
 		}
 		values, ok := engineReplyFields(row)
@@ -213,7 +218,7 @@ func (s *Topom) engineDiagnostics(parent stdcontext.Context, q url.Values) (*eng
 	if event == "" {
 		event = "command"
 	}
-	if !histogramCommand.MatchString(cmd) || !slices.Contains(engineEventNames, event) {
+	if !validHistogramCommand(cmd) || !slices.Contains(engineEventNames, event) {
 		return nil, bad
 	}
 	snap, e := s.readTopoSnapshot()

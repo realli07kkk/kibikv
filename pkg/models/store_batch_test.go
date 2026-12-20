@@ -332,3 +332,50 @@ func TestLoadGroupsIntoPropagatesPrefixErrors(t *testing.T) {
 		t.Fatalf("LoadProxiesInto error = %v, want the injected error", err)
 	}
 }
+
+type smallSnapshotClient struct{ *modelstest.Client }
+
+func (smallSnapshotClient) SnapshotBatchLimit() int { return 2 }
+
+func TestSparseRefillSnapshotAndIntegrity(t *testing.T) {
+	state := modelstest.NewState()
+	c := state.NewClient()
+	t.Cleanup(func() { _ = c.Close() })
+	s := models.NewStore(smallSnapshotClient{c}, prefixProduct)
+	slots, err := s.SlotMappings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Update(s.SlotPath(1)+"/nested", []byte("legacy")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateSlotMapping(&models.SlotMapping{Id: 2, GroupId: 5}); err != nil {
+		t.Fatal(err)
+	}
+	slots[1], slots[2] = nil, nil
+	c.ResetReadPrefixCallCount()
+	if err := s.LoadSlotMappingsInto(slots); err != nil || slots[1].Id != 1 || slots[1].GroupId != 0 || slots[2].GroupId != 5 || c.ReadPrefixCallCount() != 0 || c.ReadBatchCallCount() != 1 {
+		t.Fatal("稀疏回读未保持缺失语义", err)
+	}
+	// 一次事务放不下，必须仍从同一版本读取。
+	slots[1], slots[2], slots[3] = nil, nil, nil
+	if err := s.LoadSlotMappingsInto(slots); err != nil || c.ReadPrefixCallCount() != 1 || c.ReadBatchCallCount() != 1 {
+		t.Fatal("事务容量不足时应取前缀快照", err)
+	}
+	injected := stderrors.New("read failed")
+	c.SetReadBatchError(injected)
+	slots[1], slots[2] = nil, nil
+	if err := s.LoadSlotMappingsInto(slots); !stderrors.Is(err, injected) || slots[1] != nil || slots[2] != nil || c.ReadPrefixCallCount() != 1 {
+		t.Fatal("精确读失败不能被静默重试或部分回填", err)
+	}
+	c.SetReadBatchError(nil)
+	if err := c.Update(s.SlotPath(2), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LoadSlotMappingsInto(slots); err == nil || slots[2] != nil || slots[1] == nil {
+		t.Fatal("不能把空记录视为槽不存在", err)
+	}
+	if err := s.LoadSlotMappingsInto(slots); err == nil || slots[2] != nil {
+		t.Fatal("单槽也必须拒绝空记录", err)
+	}
+}
