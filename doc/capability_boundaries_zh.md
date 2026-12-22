@@ -129,7 +129,7 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | PITR 运行前提 | Dashboard 与主库同机、共享 PID 命名空间，AOF 目录可读写。外部进程管理器负责拉起主库 | 配有 Sentinel、存在冲突操作或无法证明停机时拒绝执行。维护状态持续到显式 Remove，见 [恢复流程](pitr_flashback_zh.md) |
 | [接管核对](runtime_and_recovery_zh.md) | 保留逐入口下发结果及发布、滚动升级、数据迁移、PITR 的有限操作记录，读取实际路由和主副角色 | 多点采样没有一致快照。持久锁需人工隔离后处理。操作归档不续写任务、不释放维护锁、不恢复本地文件 |
 | [计划切换](planned_failover_zh.md) | 可选内核 FAILOVER TO 或 Sentinel COORDINATED，经预检后锁槽并复核复制历史、角色和路由 | 需要停写、健康复制及一致拓扑。无 FORCE，不在响应未知时重放或自动恢复原主。跨组没有原子切换保证 |
-| HA | `kibikv-ha` 定向复探，按正确上游、断链时间和同一复制历史中的偏移量选择候选。已启用 Sentinel 时由 Sentinel 负责选举 | 不自动移除 Proxy、副本或关闭故障实例。异步复制仍可能丢失尚未复制的写入，需要外部隔离旧主并核对数据 |
+| HA | `kibikv-ha` 定向复探，按正确上游、断链时间和同一复制历史中的偏移量选择候选。已启用 Sentinel 时由 Sentinel 负责选举，[核对主库别名](runtime_and_recovery_zh.md#拓扑变化与确认)有独立时限，身份未明时允许同代重报有限复核，或通过新下发确认别名 | 未核实的地址不能作为同代主库确认。不会自动移除 Proxy、副本或关闭故障实例。异步复制仍可能丢失尚未复制的写入，需要外部隔离旧主并核对数据 |
 
 ## 构建与发布
 
@@ -138,6 +138,7 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | 默认构建 | `make` / `make build-all` 产出当前机器可运行的根 `bin/` 产物；`kibikv-server` 只内嵌 Valkey 9.2.2 并启用 `codis-enabled yes` | 不承诺 Linux 性能基线、fork/RDB、复制、部署包装与最终生产切换结论；不承诺跨大版本 RDB/AOF 兼容；透明分片模式不支持 forkless BGSAVE |
 | 平台矩阵 | 发布入口按 `darwin/arm64`、`linux/amd64`、`linux/arm64` 等目标生成独立目录，每个目录是一个平台的完整产物集合 | 不保证在任意 host 上交叉构建任意 target，完整产物仍依赖目标平台环境或配置好的 C/cgo toolchain；不是纯 Go cross build，proxy 与 KibiKV Server 仍含 C/cgo 边界 |
 | 构建边界 | 构建前检查目标平台与必要工具链，条件不满足直接报错 | 不改变运行期协议、proxy 路由、dashboard 行为或 Valkey 数据格式；不负责 CI 发布流水线、release 包上传或生产部署编排 |
+| [部署前离线检查](build_and_release_zh.md#部署前离线检查) | Admin 对单个 Dashboard 或 Proxy 做开发、预发或生产档检查。Ansible 角色和 systemd 示例可选择严格档位。Proxy 仅在注册或发现生效时检查 etcd 连接 | 默认启动不强制启用。只检查提供的本机输入，不能证明网络隔离、真实授权、对端证书匹配、持久卷或备份可恢复性 |
 
 ## 内嵌引擎与验证状态
 

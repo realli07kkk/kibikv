@@ -1,8 +1,8 @@
 [Unit]
 Description=KibiKV Dashboard [{PRODUCT_NAME}]@{ADMIN_PORT}
 [Service]
-ExecStart={BIN_PATH}/kibikv-dashboard \
-    --config={ETC_PATH}/{INSTANCE}/dashboard.toml --log={LOG_PATH}/{INSTANCE}/dashboard.log
+{PREFLIGHT}ExecStart={BIN_PATH}/kibikv-dashboard \
+    --config={CONFIG_FILE}{ETCD_ARG} --log={LOG_PATH}/{INSTANCE}/dashboard.log
 Restart=always
 [Install]
 WantedBy=default.target

@@ -9,6 +9,8 @@ linkTitle: 管理命令速查
 
 ## 只读排查从哪里开始
 
+服务尚未启动时，用 [`--deployment-preflight` 检查本机配置](/docs/deployment/preflight/)。需要核对实际 etcd 集群与产品命名空间时，另用 [`--etcd-preflight`](../metadata/)。
+
 ```sh
 ./bin/kibikv-admin --dashboard=127.0.0.1:18080 model
 ./bin/kibikv-admin --dashboard=127.0.0.1:18080 recovery

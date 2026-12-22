@@ -22,6 +22,7 @@ import (
 var adminUsage = `
 Usage:
 	kibikv-admin --version
+	kibikv-admin --deployment-preflight=PROFILE (--dashboard-config=FILE|--proxy-config=FILE) [--product=NAME] [--admin-cidr=CIDR] [--etcd-config=FILE] [--etcd=URL[,URL...]]
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH] [config|model|stats|slots]
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH]  --start
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH]  --shutdown
@@ -85,13 +86,17 @@ Examples:
 	kibikv-admin --etcd-config=etcd.toml --product=demo --remove-lock --expected-revision=417 --confirm
 
 Options:
+	--deployment-preflight=PROFILE  offline checks for development, staging or production
+	--dashboard-config=FILE         check the Dashboard TOML without connecting
+	--proxy-config=FILE             check the Proxy TOML without connecting
+	--admin-cidr=CIDR               narrow the management listener to this subnet
 	-a AUTH, --auth=AUTH
 	-x ADDR, --addr=ADDR
 	-t TOKEN, --token=TOKEN
 	-g ID, --gid=ID
 	--etcd=URL[,URL...]         etcd endpoints; takes precedence over --etcd-config
 	--etcd-config=FILE          etcd connection file (endpoints, credentials, TLS)
-	--product=NAME              product whose metadata is accessed directly
+	--product=NAME              product for metadata access or expected name for offline checks
 	--expected-revision=REV     create_revision of the lock --remove-lock may delete
 	--confirm                   confirm a destructive command
 	--server=ADDR
@@ -123,6 +128,10 @@ func main() {
 		fmt.Println("compile:", utils.Compile)
 		fmt.Println("component: kibikv-admin")
 		return
+	}
+	// 预检仅访问本机文件。即使进程设置了 OTLP 端点，也不初始化上报或管理客户端。
+	if cfg.Command == "deployment-preflight" {
+		os.Exit(runDeploymentPreflight(cfg, os.Stdout))
 	}
 	log.SetLevel(log.LevelInfo)
 

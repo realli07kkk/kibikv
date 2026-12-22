@@ -349,6 +349,10 @@ distclean: clean
 gotest: kibikv-deps
 	go test $(VERSION_LDFLAGS) ./cmd/... ./pkg/... ./internal/...
 
+.PHONY: test-valkey-slots
+test-valkey-slots: kibikv-server
+	cd $(VALKEY9_DIR) && ./runtest --single integration/kibikv-slots --clients 1
+
 gobench: kibikv-deps
 	go test $(VERSION_LDFLAGS) -gcflags -l -bench=. -v ./pkg/...
 

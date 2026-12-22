@@ -34,3 +34,14 @@ kibikv_server_port: "{{ codis_server_port | default(6379) }}"
 redis_sentinel_workdir: /data/sentinel-26379
 
 redis_sentinel_port: 26379
+
+# 仅用于 Dashboard 和 Proxy。开发档继续渲染示例，其他档复制部署方提供的完整 TOML。
+# *_config_src 在控制端，其余文件路径在目标机。环境变量只传路径，不在清单中存凭据。
+kibikv_dashboard_profile: development
+kibikv_proxy_profile: development
+kibikv_dashboard_config_src: ""
+kibikv_proxy_config_src: ""
+kibikv_dashboard_etcd_config: ""
+kibikv_proxy_etcd_config: ""
+kibikv_dashboard_environment: {}
+kibikv_proxy_environment: {}

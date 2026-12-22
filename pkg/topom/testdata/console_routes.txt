@@ -1,0 +1,137 @@
+# 方法 路由 允许签名的角色与服务身份。GET 同时覆盖 HEAD，各接口兼容单个尾斜杠。
+GET /topom reader operator dba auditor admin codis-admin
+GET /topom/model reader operator dba auditor admin codis-admin
+GET /topom/stats reader operator dba auditor admin codis-admin
+GET /topom/slots reader operator dba auditor admin codis-admin
+GET /api/topom/model reader operator dba auditor admin codis-admin codis-ha codis-proxy
+GET /api/topom/auth-guard/{xauth} operator dba admin codis-admin
+PUT /api/topom/auth-guard/{xauth} operator admin codis-admin
+GET /api/topom/audit/{xauth} auditor admin codis-admin
+PUT /api/topom/audit/{xauth} admin codis-admin
+GET /api/topom/xping/{xauth} reader operator dba auditor admin codis-admin
+GET /api/topom/stats/{xauth} reader operator dba auditor admin codis-admin
+GET /api/topom/tasks/{xauth} operator dba admin codis-admin
+GET /api/topom/tasks/rollout/{xauth} operator dba admin codis-admin
+PUT /api/topom/tasks/{xauth} admin codis-admin
+GET /api/topom/alerts/{xauth} reader operator dba admin codis-admin
+PUT /api/topom/alerts/{xauth} operator admin codis-admin
+GET /api/topom/monitor/balance/{xauth} reader operator dba admin codis-admin
+GET /api/topom/monitor/capacity/{xauth} reader operator dba admin codis-admin
+GET /api/topom/monitor/history/{xauth} reader operator dba admin codis-admin
+GET /api/topom/monitor/snapshot/{xauth} reader operator dba admin codis-admin
+GET /api/topom/monitor/metrics/{xauth} reader operator dba admin codis-admin
+GET /api/topom/topology/{xauth} reader operator dba auditor admin codis-admin
+GET /api/topom/health/{xauth} reader operator dba auditor admin codis-admin codis-ha
+GET /api/topom/recovery/{xauth} admin codis-admin
+PUT /api/topom/recovery/ack/{xauth} admin codis-admin
+GET /api/topom/slots/{xauth} reader operator dba auditor admin codis-admin
+PUT /api/topom/reload/{xauth} admin codis-admin
+PUT /api/topom/shutdown/{xauth} admin codis-admin
+PUT /api/topom/loglevel/{xauth}/{value} admin codis-admin
+GET /api/topom/rdb-analysis/backups/{xauth} dba admin codis-admin
+PUT /api/topom/rdb-analysis/backups/{xauth} dba admin codis-admin
+GET /api/topom/rdb-analysis/backups/{xauth}/{id} dba admin codis-admin
+GET /api/topom/rdb-analysis/backups/{xauth}/{id}/{gid} dba admin codis-admin
+POST /api/topom/rdb-analysis/upload/{xauth} dba admin codis-admin
+PUT /api/topom/rdb-analysis/start/{xauth} dba admin codis-admin
+PUT /api/topom/rdb-analysis/remote-fetch/{xauth} dba admin codis-admin
+PUT /api/topom/rdb-analysis/cancel/{xauth}/{id} dba admin codis-admin
+PUT /api/topom/rdb-analysis/remove/{xauth}/{id} dba admin codis-admin
+GET /api/topom/rdb-analysis/catalog/{xauth} dba admin codis-admin
+POST /api/topom/rdb-analysis/aggregate/{xauth} dba admin codis-admin
+POST /api/topom/rdb-analysis/compare/{xauth} dba admin codis-admin
+GET /api/topom/rdb-analysis/{xauth}/{id} dba admin codis-admin
+PUT /api/topom/pitr/create/{xauth} dba admin codis-admin
+GET /api/topom/pitr/jobs/{xauth} dba admin codis-admin
+GET /api/topom/pitr/{xauth}/{id} dba admin codis-admin
+PUT /api/topom/pitr/cancel/{xauth}/{id} dba admin codis-admin
+PUT /api/topom/pitr/remove/{xauth}/{id} dba admin codis-admin
+GET /api/topom/data-migration/commands/{xauth} dba admin codis-admin
+POST /api/topom/data-migration/preflight/{xauth} dba admin codis-admin
+GET /api/topom/data-migration/report/{xauth}/{id} dba admin codis-admin
+GET /api/topom/data-migration/check/{xauth}/{id} dba admin codis-admin
+PUT /api/topom/data-migration/check/{xauth}/{id} dba admin codis-admin
+GET /api/topom/data-migration/jobs/{xauth} dba admin codis-admin
+PUT /api/topom/data-migration/create/{xauth} dba admin codis-admin
+GET /api/topom/data-migration/get/{xauth}/{id} dba admin codis-admin
+PUT /api/topom/data-migration/stop/{xauth}/{id} dba admin codis-admin
+PUT /api/topom/data-migration/remove/{xauth}/{id} dba admin codis-admin
+GET /api/topom/data-migration/log/{xauth}/{id} dba admin codis-admin
+GET /api/topom/data-migration/topology/codis/{xauth} dba admin codis-admin
+GET /api/topom/acl/{xauth} admin codis-admin
+PUT /api/topom/acl/{xauth} admin codis-admin
+PUT /api/topom/acl/sync/{xauth} admin codis-admin
+GET /api/topom/acl/inspect/{xauth} admin codis-admin
+GET /api/topom/acl/log/{xauth} admin codis-admin
+PUT /api/topom/acl/repair/{xauth} admin codis-admin
+GET /api/topom/proxy/cache-entries/{xauth} operator dba admin codis-admin
+GET /api/topom/proxy/cache-rules/{xauth} operator dba admin codis-admin
+PUT /api/topom/proxy/cache-rules/{xauth} operator admin codis-admin
+GET /api/topom/diagnostics/report/{xauth} reader operator dba admin codis-admin
+GET /api/topom/diagnostics/sessions/{xauth} reader operator dba admin codis-admin
+PUT /api/topom/diagnostics/sessions/close/{xauth} operator admin codis-admin
+GET /api/topom/diagnostics/trace/{xauth} reader operator dba admin codis-admin
+PUT /api/topom/diagnostics/trace/{xauth} operator admin codis-admin
+GET /api/topom/diagnostics/traffic/{xauth} reader operator dba admin codis-admin
+PUT /api/topom/diagnostics/traffic/memory/{xauth} operator admin codis-admin
+PUT /api/topom/diagnostics/traffic/{xauth} operator admin codis-admin
+GET /api/topom/diagnostics/server-logs/{xauth} reader operator dba admin codis-admin
+GET /api/topom/diagnostics/valkey/{xauth} reader operator dba admin codis-admin
+GET /api/topom/diagnostics/latency/{xauth} reader operator dba admin codis-admin
+PUT /api/topom/diagnostics/latency/{xauth} operator admin codis-admin
+POST /api/topom/access-preview/{xauth} operator admin codis-admin
+GET /api/topom/parameters/{xauth} operator dba admin codis-admin
+PUT /api/topom/parameters/{xauth} admin codis-admin
+GET /api/topom/parameters/tls/{xauth} operator dba admin codis-admin
+PUT /api/topom/parameters/tls/{xauth} admin codis-admin
+GET /api/topom/parameters/functions/{xauth} operator dba admin codis-admin
+PUT /api/topom/parameters/functions/{xauth} admin codis-admin
+GET /api/topom/parameters/valkey/{xauth} operator dba admin codis-admin
+PUT /api/topom/parameters/valkey/{xauth} admin codis-admin
+GET /api/topom/policies/{xauth}/{kind} operator dba admin codis-admin
+PUT /api/topom/policies/{xauth}/{kind} operator admin codis-admin
+GET /api/topom/proxy/qps-limit/{xauth} operator dba admin codis-admin
+PUT /api/topom/proxy/qps-limit/{xauth} operator admin codis-admin
+PUT /api/topom/hot-key-cache/invalidate/{xauth} codis-admin codis-proxy
+PUT /api/topom/proxy/create/{xauth}/{addr} dba admin codis-admin
+PUT /api/topom/proxy/online/{xauth}/{addr} dba admin codis-admin codis-proxy
+PUT /api/topom/proxy/reinit/{xauth}/{token} dba admin codis-admin
+PUT /api/topom/proxy/remove/{xauth}/{token}/{force} dba admin codis-admin
+PUT /api/topom/group/create/{xauth}/{gid} dba admin codis-admin
+PUT /api/topom/group/remove/{xauth}/{gid} dba admin codis-admin
+PUT /api/topom/group/resync/{xauth}/{gid} dba admin codis-admin
+PUT /api/topom/group/resync-all/{xauth} dba admin codis-admin
+PUT /api/topom/group/add/{xauth}/{gid}/{addr} dba admin codis-admin
+PUT /api/topom/group/add/{xauth}/{gid}/{addr}/{datacenter} dba admin codis-admin
+PUT /api/topom/group/del/{xauth}/{gid}/{addr} dba admin codis-admin
+PUT /api/topom/group/promote/{xauth}/{gid}/{addr} dba admin codis-admin codis-ha
+PUT /api/topom/group/failover/{xauth} dba admin codis-admin
+GET /api/topom/group/capabilities/{xauth} dba admin codis-admin
+PUT /api/topom/group/replica-groups/{xauth}/{gid}/{addr}/{value} dba admin codis-admin
+PUT /api/topom/group/replica-groups-all/{xauth}/{value} dba admin codis-admin
+PUT /api/topom/group/action/create/{xauth}/{addr} dba admin codis-admin
+PUT /api/topom/group/action/remove/{xauth}/{addr} dba admin codis-admin
+GET /api/topom/group/info/{addr} dba admin codis-admin
+GET /api/topom/group/info/{xauth}/{addr} dba admin codis-admin
+PUT /api/topom/slots/action/create/{xauth}/{sid}/{gid} dba admin codis-admin
+PUT /api/topom/slots/action/create-some/{xauth}/{src}/{dst}/{num} dba admin codis-admin
+PUT /api/topom/slots/action/create-range/{xauth}/{beg}/{end}/{gid} dba admin codis-admin
+PUT /api/topom/slots/action/remove/{xauth}/{sid} dba admin codis-admin
+GET /api/topom/monitor/balance-effect/{xauth} reader operator dba admin codis-admin
+GET /api/topom/monitor/migration-pace/{xauth} reader operator dba admin codis-admin
+PUT /api/topom/slots/migration-pace/{xauth} dba admin codis-admin
+PUT /api/topom/slots/inspect/{xauth} dba admin codis-admin
+PUT /api/topom/slots/async/{xauth} dba admin codis-admin
+PUT /api/topom/slots/action/interval/{xauth}/{value} dba admin codis-admin
+PUT /api/topom/slots/action/disabled/{xauth}/{value} dba admin codis-admin
+PUT /api/topom/slots/assign/{xauth} dba admin codis-admin
+PUT /api/topom/slots/assign/{xauth}/offline dba admin codis-admin
+PUT /api/topom/slots/smart-balance/{xauth} dba admin codis-admin
+PUT /api/topom/slots/rebalance/{xauth}/{confirm} dba admin codis-admin
+PUT /api/topom/sentinels/add/{xauth}/{addr} dba admin codis-admin
+PUT /api/topom/sentinels/del/{xauth}/{addr}/{force} dba admin codis-admin
+PUT /api/topom/sentinels/resync-all/{xauth} dba admin codis-admin
+GET /api/topom/sentinels/info/{addr} dba admin codis-admin
+GET /api/topom/sentinels/info/{xauth}/{addr} dba admin codis-admin
+GET /api/topom/sentinels/info/{addr}/monitored dba admin codis-admin
+GET /api/topom/sentinels/info/{xauth}/{addr}/monitored dba admin codis-admin

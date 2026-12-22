@@ -2,7 +2,7 @@
 
 KIBIKV_ADMIN="${BASH_SOURCE-$0}"
 KIBIKV_ADMIN="$(dirname "${KIBIKV_ADMIN}")"
-KIBIKV_ADMIN_DIR="$(cd "${KIBIKV_ADMIN}"; pwd)"
+KIBIKV_ADMIN_DIR="$(CDPATH= cd -- "${KIBIKV_ADMIN}" && pwd)" || exit 1
 
 KIBIKV_BIN_DIR=$KIBIKV_ADMIN_DIR/../bin
 KIBIKV_LOG_DIR=$KIBIKV_ADMIN_DIR/../log
@@ -22,7 +22,33 @@ KIBIKV_PROXY_DAEMON_FILE=$KIBIKV_LOG_DIR/kibikv-proxy.out
 
 KIBIKV_PROXY_CONF_FILE=$KIBIKV_CONF_DIR/proxy.toml
 
-KIBIKV_DASHBOARD_ADDR="{{ dashboard_addr }}"
+KIBIKV_DASHBOARD_ADDR={{ dashboard_addr | quote }}
+
+{% set profile = kibikv_proxy_profile | default('development') %}
+{% set etcd_file = kibikv_proxy_etcd_config | default('') %}
+KIBIKV_ETCD_ARGS=()
+{% if etcd_file %}
+KIBIKV_ETCD_ARGS+=(--etcd-config={{ etcd_file | quote }})
+{% endif %}
+{% if profile != 'development' %}
+# 候选配置、已安装配置和进程使用同一工作目录。
+cd -- "$KIBIKV_ADMIN_DIR/.." || exit 1
+{% for name, path in kibikv_proxy_environment.items() %}
+export {{ name }}={{ path | quote }}
+{% endfor %}
+{% endif %}
+check_deployment() {
+    "$KIBIKV_BIN_DIR/kibikv-admin" --deployment-preflight={{ profile | quote }} \
+        --product={{ product_name | quote }} "--proxy-config=${1:-$KIBIKV_PROXY_CONF_FILE}" "${KIBIKV_ETCD_ARGS[@]}"
+}
+
+# restart 先检查再停旧进程，避免仅因文件未变而跳过证书、权限等检查。
+case "$1" in
+    preflight) check_deployment "$2"; exit $? ;;
+{% if profile != 'development' %}
+    start|start-foreground|restart) check_deployment || exit 1 ;;
+{% endif %}
+esac
 
 echo $KIBIKV_PROXY_CONF_FILE
 
@@ -40,11 +66,11 @@ start)
          exit 0
       fi
     fi
-    nohup "$KIBIKV_PROXY_BIN" "--config=${KIBIKV_PROXY_CONF_FILE}" "--dashboard=${KIBIKV_DASHBOARD_ADDR}" \
+    nohup "$KIBIKV_PROXY_BIN" "--config=${KIBIKV_PROXY_CONF_FILE}" "${KIBIKV_ETCD_ARGS[@]}" "--dashboard=${KIBIKV_DASHBOARD_ADDR}" \
     "--log=$KIBIKV_PROXY_LOG_FILE" "--log-level=INFO" "--ncpu=4" "--pidfile=$KIBIKV_PROXY_PID_FILE" > "$KIBIKV_PROXY_DAEMON_FILE" 2>&1 < /dev/null &
     ;;
 start-foreground)
-    "$KIBIKV_PROXY_BIN" "--config=${KIBIKV_PROXY_CONF_FILE}" "--dashboard=${KIBIKV_DASHBOARD_ADDR}" \
+    "$KIBIKV_PROXY_BIN" "--config=${KIBIKV_PROXY_CONF_FILE}" "${KIBIKV_ETCD_ARGS[@]}" "--dashboard=${KIBIKV_DASHBOARD_ADDR}" \
     "--log-level=DEBUG" "--pidfile=$KIBIKV_PROXY_PID_FILE"
     ;;
 stop)
@@ -72,11 +98,11 @@ stop-forced)
     ;;
 restart)
     shift
-    "$0" stop
+    "$KIBIKV_ADMIN_DIR/${0##*/}" stop
     sleep 1
-    "$0" start
+    "$KIBIKV_ADMIN_DIR/${0##*/}" start
     ;;
 *)
-    echo "Usage: $0 {start|start-foreground|stop|stop-forced|restart}" >&2
+    echo "Usage: $0 {preflight [FILE]|start|start-foreground|stop|stop-forced|restart}" >&2
 
 esac

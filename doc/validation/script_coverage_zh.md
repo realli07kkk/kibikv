@@ -35,6 +35,7 @@
 | 运维任务 | 联调证据 | 验证范围和缺口 |
 | --- | --- | --- |
 | 双组建群、客户端读写、命令预检 | `setup`、`cluster-routing` | 搭建双组，按库和分片核对数据。离线命令预检另有独立脚本。 |
+| Dashboard 与 Proxy 部署前离线检查 | 暂无真机联调断言 | [离线 CLI 用例](../../cmd/admin/deployment_test.go)和[服务渲染测试](../../deploy/test_render.py)覆盖本机拒绝路径和两份配置的注册开关组合，[Ansible 替身测试](../../ansible/test_preflight.py)核对工作目录和重启顺序，不计入真机验收。 |
 | FE 静态清单、动态发现与产品缺失 | `setup` | 动态发现后核对 FE `/list` 产品名。缺产品丢失与静态清单异常。 |
 | Proxy 纳管、重初始化、下线与客户端发现 | `cluster-proxy-online-registry`、`cluster-proxy-remove-readd`、`proxy-discovery` | 核对摘除、重新上线和客户端视图。缺显式重初始化失败恢复。 |
 | 独享配额、Pipeline、并行度与内存 | `proxy-stateful` | 验证流水线内 HELLO 切换和回复顺序。缺配额、并行度和内存边界。 |

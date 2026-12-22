@@ -285,6 +285,20 @@ Dashboard 侧配置键（`rdb_analysis_remote_fetch_enabled` / `_auth` / `_timeo
 - RDB HTTP 导出默认关闭、只导出 `dbfilename`，不支持 Range、断点续传、文件压缩或文件加密，复用 RESP 端口。启用原生 TLS 监听时支持 [HTTPS 拉取](tls_zh.md#后端连接)；限速不承诺多连接公平。
 - Proxy 已支持 `HGETDEL` 与 `DELEX`。`MSETEX` 默认拒绝，启用 `same_tag_writes_enabled` 后限同一迁移单元。事务及部分 Cluster 发现命令仅在相应开关下可用，详见[代理命令兼容清单](unsupported_cmds.md)。
 
+## 内核升级核对
+
+更换上游版本或移植定制补丁时，先确定旧版、目标版和本地变更范围。按下列顺序记录结果和未验证项。保留[首次移植清单](valkey9_codis_server_contract_zh.md)作为历史对照，以当前源码和测试裁决实际行为。
+
+| 检查 | 代码与通过条件 |
+| --- | --- |
+| 版本与补丁 | 对照 `src/version.h`、`src/config.c`、`src/server.h`、`src/slots*.c`、DB 生命周期、复制、持久化、网络和 IO 线程改动。同步核对构建版本断言、准入、配置样例与[进程测试版本检查](../pkg/internal/testvalkey/server.go) |
+| 命令与编码 | 比对 `src/commands/` 与重新生成的 `commands.def`、参数个数、键位置、ACL 类别及 RESP 帧。运行 [TestGeneratedKeyTable](../pkg/proxy/internal/commandgen/main_test.go)，审核额外键位和拒绝项。检查 RDB 魔数、DUMP 校验和、类型编码、TTL 及本地 RDB 解析器 |
+| 槽与迁移 | 从仓库根运行 `make test-valkey-slots`。核对 RESP2/3 下的空标签、嵌套花括号和二进制键，跨 DB 的 SWAPDB 与重载，批量恢复原子性、重复键和绝对过期时间 |
+| 复制与中断 | [原生 Tcl 回归](../extern/valkey-9.2.1/tests/integration/kibikv-slots.tcl)还检查全量复制后的索引、确认后源库与副本删除、目标拒绝 SELECT、同标签写入围栏、取消保留和原目标重试。需同时保留源端、目标端和副本的断言 |
+| 线程与跨组件 | 可在已构建的引擎目录运行 `./runtest --single integration/kibikv-slots --clients 1 --io-threads` 核对同组功能。再用本次构建的 Server 按[测试约定](build_and_release_zh.md#测试约定)执行 Go 回归，逐项区分已运行与跳过 |
+
+原生套件在临时目录启动本机进程，只覆盖小规模的确定性功能场景。2026-12-22 在 macOS 用当前 Valkey 9.2.2 源码验证了普通和 IO 线程两种运行方式。哈希用例通过 `HELLO` 切换 RESP2/3。额外的 `--force-resp3 --io-threads` 组合用单独编译的 `SERVER_CFLAGS=-DLOG_REQ_RES` 调试版本通过，普通构建没有测试框架所需的 `client-default-resp` 配置。跨进程强杀、完整 A0–A8、长稳及 Linux 环境仍按下节的独立证据核对。不能从本机结果推导出目标平台发布结论。
+
 ## 真机验证脚本
 
 [引擎脚本](../scripts/validation/valkey/run_valkey_engine.py)对应套件的 `valkey` 步骤。完整 A0–A8 使用[一次性验证集群](validation/linux_validation_sop_zh.md#单机验证)，不含性能和 30 分钟长稳。`--standalone-only` 只覆盖 A0–A6。

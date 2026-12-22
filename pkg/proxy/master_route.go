@@ -3,6 +3,7 @@ package proxy
 import (
 	"maps"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/models"
@@ -29,6 +30,85 @@ func (d *Router) SwitchMasters(masters map[int]string) error {
 	return d.observeMasters(masters, nil)
 }
 
+// 每个绑定都取不可变快照，既看实际路由，也看同址下发水位。
+// A→B→A 会替换 state，仅推进版本会替换 lastDispatch。
+type masterBinding struct {
+	state    *slotState
+	dispatch *models.Slot
+}
+
+type masterView struct {
+	route    MasterRoute
+	alias    aliasCheck
+	addr     string
+	bindings []masterBinding
+}
+
+type masterPlan struct {
+	previous  map[int]*masterView
+	addresses []string
+	ids       map[string]string
+}
+
+func (d *Router) masterViews(masters map[int]string) map[int]*masterView {
+	groups := make(map[int]*masterView)
+	for i := range d.slots {
+		slot := &d.slots[i]
+		st := slot.state.Load()
+		add := func(gid int, bc *sharedBackendConn) {
+			if bc == nil || masters[gid] == "" {
+				return
+			}
+			g := groups[gid]
+			if g == nil {
+				g = &masterView{route: d.masters[gid], alias: d.aliasChecks[gid]}
+				groups[gid] = g
+			}
+			g.addr = bc.Addr()
+			g.bindings = append(g.bindings, masterBinding{st, slot.lastDispatch})
+		}
+		add(st.backendID, st.backendBC)
+		add(st.migrateID, st.migrateBC)
+	}
+	return groups
+}
+
+func (v *masterView) next(epoch int64, observed bool) (models.MasterEvidence, bool) {
+	old := v.route.Evidence
+	if !observed {
+		return old, old.Source == ""
+	}
+	next := old.Election(epoch)
+	return next, next.Supersedes(old)
+}
+
+// 只有原选举的同址重报能重试未决身份。同代异址报告不能发起新选举。
+func (d *Router) planMasters(masters map[int]string, epochs map[int]int64) *masterPlan {
+	p := &masterPlan{previous: d.masterViews(masters)}
+	for gid, v := range p.previous {
+		epoch, ok := epochs[gid]
+		if v.retryAlias(masters[gid], epoch, ok) {
+			p.addresses = append(p.addresses, v.addr, v.alias.previous)
+		} else if _, apply := v.next(epoch, ok); apply && masters[gid] != v.addr {
+			p.addresses = append(p.addresses, masters[gid], v.addr)
+		}
+	}
+	return p
+}
+
+// 调用方持有 Router.mu，来自 Proxy 的调用还持有外层锁。探测期间释放两者，
+// 返回前依照 Proxy → Router 的顺序恢复，随后才能核对监控和各组的快照。
+func (p *masterPlan) resolve(d *Router, outer sync.Locker, source *redis.Sentinel) {
+	auth := d.config.BackendAuthIdentity()
+	d.mu.Unlock()
+	defer d.mu.Lock()
+	if outer != nil {
+		outer.Unlock()
+		defer outer.Lock()
+	}
+	p.ids = d.masterProbe.Resolve(source, auth, p.addresses)
+}
+
 func (d *Router) observeMasters(masters map[int]string, epochs map[int]int64) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -40,56 +120,94 @@ func (d *Router) observeMasters(masters map[int]string, epochs map[int]int64) er
 		d.bumpTopoVersion()
 		return nil
 	}
-	cache := &redis.InfoCache{AuthIdentity: d.config.BackendAuthIdentity(), Timeout: 100 * time.Millisecond}
-	current := make(map[int]string)
-	for i := range d.slots {
-		st := d.slots[i].state.Load()
-		if st.backendBC != nil && masters[st.backendID] != "" {
-			current[st.backendID] = st.backendBC.Addr()
-		}
-		if st.migrateBC != nil && masters[st.migrateID] != "" {
-			current[st.migrateID] = st.migrateBC.Addr()
+	p := d.planMasters(masters, epochs)
+	if len(p.addresses) > 0 {
+		p.resolve(d, nil, nil)
+		if d.closed || d.backendCtx.Err() != nil {
+			return ErrClosedRouter
 		}
 	}
-	changes := make(map[int]string)
-	for gid, prev := range current {
-		addr := masters[gid]
-		state := d.masters[gid]
-		epoch, ok := epochs[gid]
-		if ok {
-			next := state.Evidence.Election(epoch)
-			if !next.Supersedes(state.Evidence) {
-				// 同代同址重放也不解除尚未获 Dashboard 确认的副本读保护。
-				continue
+	return d.commitMasters(p, masters, epochs)
+}
+
+// 调用方持有写锁。组内任一侧发生变化时整组放弃，未变的组仍可生效。
+func (p *masterPlan) recheck(d *Router, masters map[int]string) error {
+	var err error
+	if len(p.addresses) > 0 {
+		current := d.masterViews(masters)
+		for gid, prev := range p.previous {
+			now := current[gid]
+			if now == nil || prev.route != now.route || prev.alias != now.alias || !slices.Equal(prev.bindings, now.bindings) {
+				delete(p.previous, gid)
+				err = errStaleMasterProbe
 			}
-			state.Evidence = next
-		} else if state.Evidence.Source != "" {
-			// 已经有带代际的事实时，旧版无代际通知不能覆盖它。
+		}
+		if len(p.previous) != len(current) {
+			err = errStaleMasterProbe
+		}
+		if err != nil {
+			d.masterProbe.Discard()
+		}
+	}
+	return err
+}
+
+// previous 只留下通过复核的组，供 Proxy 同步监控视图。
+func (d *Router) commitMasters(p *masterPlan, masters map[int]string, epochs map[int]int64) error {
+	err := p.recheck(d, masters)
+	changes := make(map[int]string)
+	for gid, v := range p.previous {
+		addr := masters[gid]
+		state := v.route
+		epoch, observed := epochs[gid]
+		if v.retryAlias(addr, epoch, observed) {
+			switch compareIdentity(p.ids, addr, v.alias.previous) {
+			case identityUnresolved:
+				check := v.alias
+				check.retries++
+				d.aliasChecks[gid] = check
+			case identityDifferent:
+				delete(d.aliasChecks, gid)
+			case identitySame:
+				d.confirmAlias(gid, v.alias.previous)
+				changes[gid] = v.alias.previous
+			}
 			continue
 		}
-		if addr != prev {
-			if id := cache.GetRunId(addr); id != "" && id == cache.GetRunId(prev) {
-				addr = prev
+		next, apply := v.next(epoch, observed)
+		if !apply {
+			continue
+		}
+		state.Evidence = next
+		delete(d.aliasChecks, gid)
+		if addr != v.addr {
+			switch compareIdentity(p.ids, addr, v.addr) {
+			case identitySame:
+				addr = v.addr
+			case identityUnresolved:
+				// 先保留可用的选举结果，不把超时或未执行当成已确认异主。
+				if observed && gid > 0 {
+					d.aliasChecks[gid] = aliasCheck{previous: v.addr}
+				}
 			}
 		}
-		if addr != prev {
+		if addr != v.addr {
 			state.Since = time.Now().Unix()
 			state.Conflict = ""
 			changes[gid] = addr
 		}
-		if gid > 0 && (ok || addr != prev) {
+		if gid > 0 && (observed || addr != v.addr) {
 			state.Addr = addr
 			d.masters[gid] = state
 		}
 	}
-	if len(changes) == 0 {
-		return nil
+	if len(changes) > 0 {
+		defer d.pruneUserBackendPools()
+		batch := d.hotKeyCacheBeginSlotsBatch()
+		defer d.hotKeyCacheEndSlotsBatch(batch)
+		d.finishMasterUpdate(changes)
 	}
-	defer d.pruneUserBackendPools()
-	batch := d.hotKeyCacheBeginSlotsBatch()
-	defer d.hotKeyCacheEndSlotsBatch(batch)
-	d.finishMasterUpdate(changes)
-	return nil
+	return err
 }
 
 type slotMaster struct {
@@ -98,10 +216,14 @@ type slotMaster struct {
 	proof models.MasterEvidence
 }
 
-func (d *Router) applyDashboardSlot(m *models.Slot, method forwardMethod, updated map[int]string) error {
+func slotMasters(m *models.Slot) [2]slotMaster {
+	return [2]slotMaster{{m.BackendAddrGroupId, m.BackendAddr, m.BackendMaster}, {m.MigrateFromGroupId, m.MigrateFrom, m.MigrateMaster}}
+}
+
+func (d *Router) applyDashboardSlot(m *models.Slot, method forwardMethod, updated map[int]string, aliases map[int]slotMaster) error {
 	slot := &d.slots[m.Id]
 	old := slot.state.Load()
-	targets := [2]slotMaster{{m.BackendAddrGroupId, m.BackendAddr, m.BackendMaster}, {m.MigrateFromGroupId, m.MigrateFrom, m.MigrateMaster}}
+	targets := slotMasters(m)
 	// 迁槽可能同时更换两个主库。两端全部核对后，才可改变任一端的事实或解除锁。
 	if old.switched && (old.backendID != m.BackendAddrGroupId || old.migrateID != m.MigrateFromGroupId) {
 		return dispatchConflictError("slot %d has unconfirmed master change", m.Id)
@@ -114,7 +236,8 @@ func (d *Router) applyDashboardSlot(m *models.Slot, method forwardMethod, update
 			continue
 		}
 		state, ok := d.masters[x.gid]
-		if !ok || x.proof.Supersedes(state.Evidence) || x.addr == state.Addr && (x.proof == state.Evidence || x.proof.Source == "") {
+		if !ok || x.proof.Supersedes(state.Evidence) || x.addr == state.Addr && (x.proof == state.Evidence || x.proof.Source == "") ||
+			x.proof == state.Evidence && aliases[x.gid] == x {
 			continue
 		}
 		state.Conflict = x.addr
@@ -133,6 +256,12 @@ func (d *Router) applyDashboardSlot(m *models.Slot, method forwardMethod, update
 		if x.addr == "" || x.gid <= 0 {
 			continue
 		}
+		if state := d.masters[x.gid]; aliases[x.gid] == x && x.proof == state.Evidence && x.addr != state.Addr {
+			d.confirmAlias(x.gid, x.addr)
+			updated[x.gid] = x.addr
+		}
+		// Dashboard 已认可当前地址或提供了更新的证据，不再按旧别名回切。
+		delete(d.aliasChecks, x.gid)
 		if route, ok := d.masters[x.gid]; ok && route.Addr == x.addr && route.Since != 0 {
 			updated[x.gid] = x.addr
 		}
@@ -194,6 +323,7 @@ func (d *Router) finishMasterUpdate(updated map[int]string) {
 	for gid, state := range d.masters {
 		if !active[gid] {
 			delete(d.masters, gid)
+			delete(d.aliasChecks, gid)
 			continue
 		}
 		if pending[gid] && state.Since == 0 {

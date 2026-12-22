@@ -46,7 +46,8 @@ Group 和 Sentinel 的实时查询分别使用 `/api/topom/group/info/{xauth}/{a
 - 口令以独立 24 字节随机盐和 600000 次 PBKDF2-HMAC-SHA256 派生结果保存，参考 [OWASP 口令存储指南](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)。FE 同时验证最多 4 个登录请求，每个直连 IP 一分钟内最多尝试 10 次，成功后清空该 IP 计数。经过网关时限流按网关地址统计。
 - 最多 4096 个本地会话，有效期 8 小时。重启、退出或账号变更后原会话失效。Cookie 使用 Secure、HttpOnly 和 SameSite=Strict。写接口检查来源及 `X-Codis-Console: 1` 请求头。参见 [会话管理](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) 和 [CSRF 防护](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)。
 - FE 转发时去除外来身份头，依角色用 HMAC 绑定身份、产品、方法、Host、URI、Content-Type 及 JSON 摘要。允许时钟偏差 30 秒。单个 Dashboard 进程在有效期内拒绝重放，最多保留 65536 个随机数，满时拒绝新请求。JSON 管理请求体最多 8 MiB。流量、延迟和 QPS 配置的 PUT 请求体另限 8 KiB。RDB 上传仍为流式传输，签名只覆盖请求元数据，文件内容完整性依赖受保护的传输链路。
-- 新增 API 应同步更新 [服务端路由权限](../pkg/consoleauth/roles.go) 和 FE 入口。管理账号和会话逻辑在 [console_users.go](../cmd/fe/console_users.go)，签名校验在 [proof.go](../pkg/consoleauth/proof.go)。
+- 新增产品管理 API 统一通过 [registerConsoleRoutes](../pkg/topom/topom_api.go) 注册。先核对 [服务端路由权限](../pkg/consoleauth/roles.go) 和 FE 入口，再独立审阅[各接口应允许的身份](../pkg/topom/testdata/console_routes.txt)。运行 `go test ./pkg/topom -run '^TestConsoleRoutePermissions$'`，按实际注册的方法和路径检查漏项、残留、重复、GET 对应的 HEAD、尾斜杠、五种角色和三种服务身份的签名与验签，并拒绝未知身份。此表不替代处理函数内部的产品、状态、地址与 xauth 约束。
+- 管理账号和会话逻辑在 [console_users.go](../cmd/fe/console_users.go)，签名校验在 [proof.go](../pkg/consoleauth/proof.go)。组件启动前可用[离线预检](build_and_release_zh.md#部署前离线检查)检查本机身份文件，实际产品授权和密钥派生关系仍需在线核对。
 
 ## 真机验证脚本
 

@@ -17,7 +17,7 @@
 | [Dashboard](../pkg/topom/telemetry.go) | 拓扑、代理、服务节点和作业的最新数值，槽队列、探测延后与跳过。协调器实现 `CoordinatorReporter` 时导出 RPC 耗时、请求、超时、拒绝和写入结果。记录受限运维事件和[控制台任务](../pkg/topom/tasks.go) |
 | [HA](../cmd/ha/main.go) | 最近成功轮询的代理存活数、服务节点同步就绪数和总数。失败后只标记样本不可用。模型读取、健康轮询、定向探测和提升操作记录耗时和结果 |
 | [FE](../cmd/fe/main.go) | 静态入口、列表、控制台与 API 分类，按方法和状态记录耗时。通过 W3C Trace Context 关联转发到 Dashboard 的请求 |
-| [Admin](../cmd/admin/main.go) | 按 Proxy、Dashboard 或协调器区分一次 CLI 操作，不记录参数。解析失败、帮助和版本查询在初始化之前退出 |
+| [Admin](../cmd/admin/main.go) | 按 Proxy、Dashboard 或协调器区分一次 CLI 操作，不记录参数。解析失败、帮助、版本和 `--deployment-preflight` 在初始化之前退出。离线预检只输出本机 JSON，不生成 OTLP 数据 |
 | [Shake](../cmd/shake/main.go) | 实际迁移 worker 记录任务时长、成功状态、[读写条目总数和速率](../pkg/shake/status/status.go)。不导出源、目标和任务文件，离线检查不启动上报 |
 
 ### Proxy 的采样口径
@@ -45,6 +45,7 @@
 - [etcd](../pkg/models/etcd/metrics.go) 的一元 RPC 在挂接观察器后记录耗时分布和失败码，启动早期的请求可能已计入原始总数。Proxy 的[注册与续租](../pkg/proxy/etcdonline/registry.go)单独记录注册状态、估计 TTL、有效回执及其年龄、续租异常退出、重试和补登记。Dashboard 的锁值表示最近一次获取或[所有权检查](../pkg/topom/route_dispatch.go)已确认，检查失败或释放时为 0。没有额外轮询锁。
 - [HA 轮询](../cmd/ha/telemetry.go)的 `source=ha` 从首次疑似主库异常计到定向复探确认，恢复或主库变化后丢弃旧起点。选举耗时只含本地候选选择，未选出候选时 `success=false`。禁用自动维护时不执行这两步。
 - [Dashboard](../pkg/topom/telemetry_ha.go) 对每台已配置 Sentinel 增加一个[独立只读订阅](../pkg/utils/redis/sentinel_metrics.go)，仅在启用指标时建立。按单台、单组配对 `+sdown` 到 `+odown`，以及 `+try-failover` 到 `+elected-leader` 或 `-failover-abort-not-elected`。解除下线只清理检测起点，换连接或切主才清空整组。不同观察者可能同时记录同一次事件，缺少一端时没有样本。订阅失败单独计数，不阻塞已有切主通知。
+- [主库地址核对](../pkg/internal/masterprobe/probe.go)在 Proxy 和 Dashboard 分别计时。只统计需要解析别名的轮次，按结果累计去重地址数。监控已替换或相关组在提交前变化时另计过期批次。Proxy 的[别名复核](../pkg/proxy/master_alias.go)复用相同的探测指标，另报仍待复核的组数和同代际校正地址的累计次数。重试用尽但身份仍未明时保留计数。确认异主和组移除也会降低待复核数，只有实际校正地址才增加收敛次数。只记录固定类别，不包含地址、组号、凭据和 run_id。见[地址字典](shared/otel_metrics_zh.md#主库地址核对)。
 - 路由收敛计时覆盖普通提升、计划切主和 Sentinel 接管最终一次下发调用到代理回执或错误。按 `source=promotion|planned|sentinel` 和 `success` 分开，跳过空代理和空槽。Sentinel 路径按组和代际关联本进程实际观测到的主库地址变化，跳过同地址的首次同步。重启前遗留的路由补发缺少本地起点，不计入该样本。各段时间不代表实际故障发生到业务完全恢复的时长。
 
 ### 自身可观测性
@@ -90,7 +91,7 @@ go test -mod=readonly -race -count=1 ./pkg/telemetry ./pkg/proxy ./pkg/topom ./p
 
 2026-12-22 在 Apple Silicon Mac 做功能联调，使用内存协调器、临时 KibiKV Server、Proxy 和 Dashboard 实例以及独立 FE、HA、Admin 与 Shake 进程。两种协议经本机 Collector 写入 VictoriaMetrics、VictoriaLogs、VictoriaTraces。按实例 ID 核对三种信号，检查 GET 阶段、Server 内存、FE 到 Dashboard 的父子 span、HA 就绪数和 16 条迁移写入。同日追加原生 etcd 的注册续租、RPC 和 Dashboard 锁状态检查，在 VictoriaMetrics 回读结果。[切主用例](../pkg/topom/telemetry_ha_test.go)另用三个本机 Sentinel 执行计划切换和临时主库停机后的自动切换，从测试接收器核对选举和最终路由计时，切换后通过 Proxy 读取原数据。自动切换的一次实测收到三个故障确认、一个成功选举和一次成功路由下发。
 
-与接入前的 `e16f98d6` 对照，同一帧的旧 Prometheus 数据和 OTLP 记录按资源与字段核对。9 类资源覆盖 202 个不同字段、275 个资源类型与字段组合，含专门触发或构造的样本。首帧 94 个、连续采样后 130 个、启用诊断并产生请求后 137 个。加上六个组件共用和独有的 118 个固定名称，合计 320 个名称，分为 230 个 Gauge、76 个累计单调 Sum 和 14 个 Histogram。按名称去重，不含直方图展开的桶或属性组合。该统计描述本次版本的可导出范围，不能据此推断任一运行实例会同时产生全部指标。
+与接入前的 `e16f98d6` 对照，同一帧的旧 Prometheus 数据和 OTLP 记录按资源与字段核对。9 类资源覆盖 202 个不同字段、275 个资源类型与字段组合，含专门触发或构造的样本。首帧 94 个、连续采样后 130 个、启用诊断并产生请求后 137 个。加上六个组件共用和独有的 118 个固定名称，合计 320 个名称，分为 230 个 Gauge、76 个累计单调 Sum 和 14 个 Histogram。按名称去重，不含直方图展开的桶或属性组合。以上为引入主库地址核对指标前的统计，现行数量见[共享字典](shared/otel_metrics_zh.md)。这些数据描述当时版本的可导出范围，不能据此推断任一运行实例会同时产生全部指标。
 
 配套模板在本机 Grafana 13.4.0 通过文件预置加载。2026-12-22 用独立 Collector 将合成 OTLP 数据写入临时 VictoriaMetrics，核对全部资源组合及直方图三类查询。另在原生验收环境使用独立演示数据源回读 13 张看板、609 条面板查询及 42 条变量查询，检查浏览器中的产品筛选、跨页跳转和折叠分组。这些验证确认模板和查询可用，不能证明线上已发生所有故障。
 

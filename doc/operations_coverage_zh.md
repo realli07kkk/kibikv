@@ -36,6 +36,7 @@
 | 控制台或部署任务 | 工程依据 | 用户指南 |
 | --- | --- | --- |
 | 双组建群、客户端读写、命令预检 | [入门](tutorial_zh.md) · [能力边界](capability_boundaries_zh.md) | [建群](../site/content/docs/quick-start/cluster.md) · [命令检查](../site/content/docs/reference/commands.md) |
+| Dashboard 与 Proxy 部署前离线检查 | [部署档位](build_and_release_zh.md#部署前离线检查) · [Admin](../cmd/admin/deployment.go) | [部署前离线检查](../site/content/docs/deployment/preflight.md) |
 | FE 静态清单、动态发现与产品缺失 | [FE](../cmd/fe/main.go) | [产品发现](../site/content/docs/deployment/discovery.md) |
 | Proxy 纳管、重初始化、下线与客户端发现 | [资源操作](../cmd/fe/assets/resources.js) · [协议扩展](proxy_protocol_extensions_zh.md) | [纳管与下线](../site/content/docs/operations/proxies.md) · [注册与发现](../site/content/docs/operations/discovery.md) |
 | 独享配额、Pipeline、并行度与内存 | [有状态连接](proxy_stateful_zh.md) · [Proxy 配置](../config/proxy.toml) | [连接与调优](../site/content/docs/operations/proxy-tuning.md) |

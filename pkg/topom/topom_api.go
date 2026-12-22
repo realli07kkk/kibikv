@@ -41,6 +41,25 @@ func newApiServer(t *Topom) http.Handler {
 	r.NotFound("/debug")
 	r.Any("/debug/{rest...}", utils.ServeDebugHTTP)
 
+	api.registerConsoleRoutes(r)
+	return httpx.Chain(r,
+		httpx.Recovery(),
+		t.consoleAuth,
+		httpx.AuditLog(t, t.XAuth),
+		t.audit.Middleware(t.auditState),
+		httpx.Gzip(),
+		httpx.ContentType("application/json; charset=utf-8"),
+	)
+}
+
+// 产品管理接口在同一处注册。权限契约测试用实际的 HTTP 方法和路径逐项核对身份。
+type consoleRoutes interface {
+	Get(string, http.HandlerFunc)
+	Put(string, http.HandlerFunc)
+	Post(string, http.HandlerFunc)
+}
+
+func (api *apiServer) registerConsoleRoutes(r consoleRoutes) {
 	r.Get("/topom", api.Overview)
 	r.Get("/topom/model", api.Model)
 	r.Get("/topom/stats", api.StatsNoXAuth)
@@ -186,15 +205,6 @@ func newApiServer(t *Topom) http.Handler {
 	r.Get("/api/topom/sentinels/info/{xauth}/{addr}", api.InfoSentinel)
 	r.Get("/api/topom/sentinels/info/{addr}/monitored", api.cachedInfo(true, true))
 	r.Get("/api/topom/sentinels/info/{xauth}/{addr}/monitored", api.InfoSentinelMonitored)
-
-	return httpx.Chain(r,
-		httpx.Recovery(),
-		t.consoleAuth,
-		httpx.AuditLog(t, t.XAuth),
-		t.audit.Middleware(t.auditState),
-		httpx.Gzip(),
-		httpx.ContentType("application/json; charset=utf-8"),
-	)
 }
 
 func (s *apiServer) verifyXAuth(req *http.Request) error {

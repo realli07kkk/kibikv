@@ -573,7 +573,7 @@ func (s *Topom) promoteServer(gid int, addr, resumeState string, guard *promotio
 	}
 }
 
-func (s *Topom) trySwitchGroupMaster(gid int, master string, epoch int64, observed bool, cache *redis.InfoCache) error {
+func (s *Topom) trySwitchGroupMaster(gid int, election masterElection, ids map[string]string) error {
 	ctx, err := s.newContext()
 	if err != nil {
 		return err
@@ -583,35 +583,14 @@ func (s *Topom) trySwitchGroupMaster(gid int, master string, epoch int64, observ
 		return err
 	}
 
-	next := g.Master
-	if g.Election != nil && (!observed || epoch < g.Election.Evidence.Epoch || epoch == g.Election.Evidence.Epoch && master != g.Election.Addr) {
+	next, apply := election.next(g)
+	if !apply {
 		return nil
 	}
-	if observed {
-		next = g.Master.Election(epoch)
-		if !next.Supersedes(g.Master) {
-			return nil
-		}
-	} else if g.Master.Source != "" {
-		return nil
-	}
-	var index = func() int {
-		for i, x := range g.Servers {
-			if x.Addr == master {
-				return i
-			}
-		}
-		for i, x := range g.Servers {
-			rid1 := cache.GetRunId(master)
-			rid2 := cache.GetRunId(x.Addr)
-			if rid1 != "" && rid1 == rid2 {
-				return i
-			}
-		}
-		return -1
-	}()
-	if index == -1 {
-		return errors.Errorf("group-[%d] doesn't have server %s with runid = '%s'", g.Id, master, cache.GetRunId(master))
+	observed := election.observed
+	index := election.member(g, ids)
+	if index < 0 {
+		return errors.Errorf("group-[%d] doesn't have server %s with runid = '%s'", g.Id, election.addr, ids[election.addr])
 	}
 	if index == 0 && next == g.Master {
 		return nil

@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/realli07kkk/kibikv/pkg/internal/masterprobe"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	proxyredis "github.com/realli07kkk/kibikv/pkg/proxy/redis"
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
@@ -62,7 +63,10 @@ type Router struct {
 	proxyMaxEpoch int64
 
 	// 仅控制面持 mu 读取。业务请求仍只读槽快照。
-	masters map[int]MasterRoute
+	masters         map[int]MasterRoute
+	masterProbe     *masterprobe.Prober
+	aliasChecks     map[int]aliasCheck
+	aliasRecoveries int64
 
 	// topoVersion is bumped under mu by every topology mutation that can change
 	// the no-argument SLOTSMAPPING reply; slotsMappingCache is nilled in the
@@ -97,6 +101,8 @@ type Router struct {
 
 func NewRouter(config *Config) *Router {
 	s := &Router{config: config, sessions: newSessionMonitor(), masters: make(map[int]MasterRoute)}
+	s.masterProbe = masterprobe.New()
+	s.aliasChecks = make(map[int]aliasCheck)
 	s.extensions, _ = config.extensionTable()
 	s.backendCtx, s.cancelBackends = context.WithCancel(context.Background())
 	s.pool.primary = newSharedBackendConnPool(s.backendCtx, config, config.BackendPrimaryParallel, config.BackendAuthIdentity())
@@ -142,6 +148,7 @@ func (s *Router) Start() {
 
 func (s *Router) Close() {
 	s.cancelBackends()
+	s.masterProbe.Close()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -548,20 +555,16 @@ func (s *Router) FillSlot(m *models.Slot) error {
 // A slot rejected by level 2 or the master evidence check does not prevent other slots in the
 // batch from being applied; the first rejection is returned after the batch.
 func (s *Router) FillSlots(slots []*models.Slot) error {
+	return s.fillSlots(slots, nil)
+}
+
+// owner 非空时调用方已持有 Proxy.mu。只有别名探测能在应用批次前暂时释放两把锁。
+func (s *Router) fillSlots(slots []*models.Slot, owner *Proxy) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	defer s.pruneUserBackendPools()
 	if s.closed {
 		return ErrClosedRouter
 	}
-
-	// One topology push invalidates the hot key cache once for the whole
-	// batch: every slot invalidation below only records a bitmap bit and the
-	// whole push performs exactly one cache scan, including when the batch
-	// fails midway. Router.FillSlot and Proxy.FillSlot(s) all reach this
-	// point, so this is the single batching choke point for slot updates.
-	batch := s.hotKeyCacheBeginSlotsBatch()
-	defer s.hotKeyCacheEndSlotsBatch(batch)
 
 	// A nil entry or an out-of-range slot id is a malformed request: reject the
 	// batch before anything is applied.
@@ -580,9 +583,22 @@ func (s *Router) FillSlots(slots []*models.Slot) error {
 	if err := s.checkDispatchEpochBatch(slots); err != nil {
 		return err
 	}
+	aliases, err := s.dashboardAliases(slots, owner)
+	if err != nil {
+		return err
+	}
 
+	// 探测和复核完成后才开始缓存批次，避免与锁外等待期间的其他下发嵌套。
+	defer s.pruneUserBackendPools()
+	batch := s.hotKeyCacheBeginSlotsBatch()
+	defer s.hotKeyCacheEndSlotsBatch(batch)
 	updated := make(map[int]string)
-	defer func() { s.finishMasterUpdate(updated) }()
+	defer func() {
+		s.finishMasterUpdate(updated)
+		if owner != nil {
+			owner.syncConfirmedAliases(aliases)
+		}
+	}()
 	var firstErr error
 	for _, m := range slots {
 		var method forwardMethod
@@ -607,7 +623,7 @@ func (s *Router) FillSlots(slots []*models.Slot) error {
 			// a sentinel failover since) and do not touch the watermarks.
 			continue
 		}
-		if err := s.applyDashboardSlot(m, method, updated); err != nil {
+		if err := s.applyDashboardSlot(m, method, updated, aliases); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}

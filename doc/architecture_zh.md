@@ -92,10 +92,11 @@ flowchart LR
 
 ### 运维入口：kibikv-fe / kibikv-admin / kibikv-ha
 
+- [部署前离线检查](build_and_release_zh.md#部署前离线检查)只读取本机的组件和身份配置。Admin 在初始化遥测、管理客户端和协调器之前完成该分支，与在线的 `--etcd-preflight` 分开。
 - `kibikv-fe` 的 `StaticLoader` 读取 dashboard 列表文件，`DynamicLoader` 通过 coordinator 发现 dashboard。`ReverseProxy` 按 product 转发管理请求，包括 ACL、QPS Limit、RDB Analysis、PITR 和数据迁移。
 - `kibikv-admin` 的常规管理命令通过 proxy 或 dashboard API 执行。直接访问元数据的 `--dashboard-list`、`--config-dump`、`--config-restore`（带 `--confirm`）、`--show-lock`、`--remove-lock`（带 `--expected-revision` 与 `--confirm`）要求至少给出一个共享参数（`--etcd`/`--etcd-config`）；`--config-convert` 是纯文件转换。
 - `kibikv-ha` 周期读取 Dashboard 的 `Health`，仅在定向复探确认故障后请求升主。Dashboard 在持有组写入权限时复核候选实例、复制历史和旧主状态。检查失败时保留现状，不会自动删除 Proxy、删除副本或直接连接后端关机。
-- Dashboard 与 Proxy 的 Sentinel 监控在多数成员响应后，逐组比较本轮最高 `config-epoch`。同代际地址冲突或低于本次监控已见代际的组不发布，其他组独立处理。此处多数指响应数，不要求多数成员同时报告最新代际。监控会话重建后重新采集。Dashboard 把已接受代际保存在组记录中，Proxy 在任一槽仍引用该组时保留进程内的代际下界。普通重同步即使序号更高，也不能覆盖冲突的新主。持锁应用前复核监控实例，防止旧订阅的迟到结果撤销新路由。见[路由顺序和接管](runtime_and_recovery_zh.md)、[Sentinel.MastersWithEpoch](../pkg/utils/redis/sentinel.go) 与[切换指南](../site/content/docs/operations/ha.md)。
+- Dashboard 与 Proxy 的 Sentinel 监控在多数成员响应后，逐组比较本轮最高 `config-epoch`。同代际地址冲突或低于本次监控已见代际的组不发布，其他组独立处理。此处多数指响应数，不要求多数成员同时报告最新代际。监控会话重建后重新采集。Dashboard 把已接受代际保存在组记录中，Proxy 在任一槽仍引用该组时保留进程内的代际下界。普通重同步即使序号更高，也不能覆盖冲突的新主。对同一选举的地址分歧，Proxy 只在本轮确认两端属于同一进程后才校正地址。持锁应用前复核监控实例，防止旧订阅的迟到结果撤销新路由。见[路由顺序和接管](runtime_and_recovery_zh.md)、[Sentinel.MastersWithEpoch](../pkg/utils/redis/sentinel.go) 与[切换指南](../site/content/docs/operations/ha.md)。
 - 同步任务在发送复制指令前核对组版本，迁槽从准入到末批完成期间预留源组与目标组。切主状态持久化，Dashboard 每 5 秒按原候选重试。Proxy 等待锁槽超过 3 秒返回 `TRYAGAIN`，不会自行解锁。切主、PITR、未补发的槽和待重新纳管的 Proxy 都会阻止 Shake 使用不稳定的自动拓扑。
 - [SetMaster](../pkg/utils/redis/client.go) 先确认 `MULTI`，再将复制身份、`SLAVEOF`、配置落盘和清理普通连接一起入队。每条都确认 `QUEUED` 后才发送 `EXEC`，逐项检查结果，异常时丢弃连接。执行期出错可能已有部分变更生效。升主和同步动作仍要回读真实角色或上游。
 - [复制调度器](../pkg/topom/topom_action.go) 按原序选择当前可执行组的 `pending` 动作。准备或结束时遇到存储异常，只回读并按原组版本补记结果。新任期启动后台调度前，将旧任期的 `syncing` 记为 `synced_failed`，保留复制身份信息，避免重复发送变更。保存失败时放弃本次接管，回归见 [sync_recovery_test.go](../pkg/topom/sync_recovery_test.go)。
@@ -169,6 +170,7 @@ flowchart LR
 
 | 路径 | 符号 / 关键内容 |
 |---|---|
+| `cmd/admin/deployment.go` | `runDeploymentPreflight` 按组件加载本机配置，分级检查身份、管理网、文件、资源上限和备份策略 |
 | `cmd/proxy/main.go`、`cmd/dashboard/main.go` | `main`：proxy 解析参数与配置并按 `--dashboard`、`--etcd`、`--fillslots` 三种自动上线方式之一启动（全部省略则等待手动纳管）；dashboard 创建 etcd client、`topom.New` 并在启动时抢占持久拓扑锁（冲突退避、拒绝退出、未知回读） |
 | `cmd/admin/main.go`、`cmd/admin/proxy.go`、`cmd/admin/dashboard.go`、`cmd/admin/pitr.go`、`cmd/admin/rdb_analysis_remote_fetch.go` | CLI 参数分发、proxy/dashboard 操作、ACL view 读取与提交（dry-run redaction）、`--pitr-*`、`--rdb-analysis-remote-fetch`、`--show-lock`/`--remove-lock --expected-revision` |
 | `cmd/fe/main.go`、`cmd/fe/assets/{index.html,acl.js,qps-limit.js,rdb-analysis.js,pitr.js,data-migration.js}`、`cmd/ha/main.go`、`cmd/internal/coordinator/args.go` | `StaticLoader`/`DynamicLoader`/`ReverseProxy` 与 FE 各配置区域（动态来源首刷 3×2s、拒绝即退出）；`main`、`HealthyChecker.Maintains` 巡检；`Args`/`Flags`（`--etcd`/`--etcd-config`、旧参数按名称拒绝并提示旧线 SHA、地址优先级解析）与 `DeprecatedCoordinatorSHA` |
@@ -179,9 +181,11 @@ flowchart LR
 | 路径 | 符号 / 关键内容 |
 |---|---|
 | `pkg/proxy/proxy.go`、`pkg/proxy/proxy_api.go` | `Proxy`、`New`、`setup`、`Start`、`serveProxy`、`serveAdmin`、`Stats`、`Overview`；`newApiServer`、`ApiClient`、`SetACL`、`SetQPSLimit`、`HotKeyCacheInvalidate`、`FillSlots` |
-| `pkg/proxy/session.go`、`pkg/proxy/slots.go` | `Session`、`serve`、`handleRequest`、`handleRequestMGet`/`MSet`/`Del`/`Exists`、`handleRequestSlotsInfo`/`SlotsScan`/`SlotsMapping`；`Slot`、`blockAndWait`、`unblock`、`forward` |
+| `pkg/proxy/session.go`、`pkg/proxy/slots.go` | `Session`、`serve`、`handleRequest`、`handleRequestSlotsInfo`/`SlotsScan`/`SlotsMapping`。槽引用和转发见 `Slot`、`blockAndWait`、`unblock`、`forward` |
+| `pkg/proxy/multikey.go`、`pkg/proxy/hot_key_cache.go` | `Router.resolveMultiKey`、`dispatchMGet`、`dispatchMSet`、`dispatchCount` 和 `multiKeyPlan.fetch` 统一分组、拆分回退及缓存未命中回填。见[双引擎回归](runtime_and_recovery_zh.md#协议和回归) |
 | `pkg/proxy/buffered_commands.go`、`shared_pipeline.go`、`shared_split.go`、`backend_output.go`、`backend_replies.go`、`request.go`、`split_pipeline.go` | `canBufferCommand`、`sendShared`、`tryPackedSplit`、`readSplit`、`tryIdleWrite`、`backendReplies`、`RequestChan.publish`、`sendDedicated` |
 | `pkg/proxy/session_auth.go`、`acl.go`、`acl_backend.go` | `Session.handleAuth`、`handleLegacyAuth`、`handleACLAuth`、`ACLSnapshot`、user-bound backend pool、`ACL DRYRUN` |
+| `pkg/internal/masterprobe/probe.go`、`pkg/proxy/master_route.go`、`pkg/proxy/master_alias.go`、`pkg/topom/master_election.go`、`pkg/utils/redis/sentinel_watch.go` | 两端共用订阅和有界地址核对，独立复核选举与路由快照。见[主库与槽](runtime_and_recovery_zh.md#主库与槽) |
 | `pkg/proxy/router.go`、`pkg/proxy/forward.go`、`pkg/proxy/backend.go` | `Router`、`dispatch`、`dispatchByHashKey`、`dispatchSlot`、`FillSlot`、`fillSlot`、`SetACL`；`forwardSync`、`forwardSemiAsync`、`forwardHelper.slotsmgrt`/`slotsmgrtExecWrapper`；`BackendConn`、`NewBackendConnWithAuth`、`KeepAlive` |
 | `pkg/proxy/client_list.go`、`pkg/proxy/stats.go` | `clientSessionRegistry`、`handleRequestClientList`、`formatClientList`；`opStats`、`OpStats`、`OpTotal`、`OpRedisErrors`、`OpQPS` |
 | `pkg/proxy/cluster_nodes.go`、`stream_commands.go`、`key_routes.go`、`command_policy.go`、`mapper.go` | `clusterNodesProvider`、`loadOnlineNodes`（读 `/codis3/{product}/online-proxies`）、`normalizeClusterNodes`；`streamCommandSpecs`、`registerStreamCommandOps`、`resolveStreamRoute`、`Router.handleRequestStream`；`OpFlag`、`OpInfo` 与命令 allow-list |

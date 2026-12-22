@@ -1,12 +1,38 @@
 ---
+- name: Check proxy deployment settings
+  assert:
+    that:
+      - kibikv_proxy_profile in ['development', 'staging', 'production']
+      - kibikv_proxy_profile == 'development' or kibikv_proxy_config_src | length > 0
+      - kibikv_proxy_environment.keys() | difference(['KIBIKV_DASHBOARD_KEY_FILE', 'KIBIKV_DASHBOARD_TLS_CA_FILE', 'KIBIKV_DASHBOARD_TLS_CERT_FILE', 'KIBIKV_DASHBOARD_TLS_KEY_FILE']) | length == 0
+    fail_msg: Check proxy profile, protected configuration source and identity file variables.
+
+- name: Copy the offline deployment checker
+  copy: src={{ kibikv_dir }}/bin/kibikv-admin dest={{ kibikv_install_dir }}/bin/kibikv-admin mode=0755
+  when: kibikv_proxy_profile != 'development'
+
 - name: Copy kibikv-proxy binary
   copy: src={{ kibikv_dir }}/bin/kibikv-proxy dest={{ kibikv_install_dir }}/bin/kibikv-proxy mode=0755
 
-- name: Copy kibikv-proxy configuration
-  template: src=proxy.toml dest={{ kibikv_install_dir }}/config/proxy.toml
-
 - name: Copy kibikv-proxy admin script
   template: src=kibikv-proxy-admin.sh dest={{ kibikv_install_dir }}/admin/kibikv-proxy-admin.sh mode=0755
+
+- name: Render kibikv-proxy development configuration
+  template:
+    src: proxy.toml
+    dest: "{{ kibikv_install_dir }}/config/proxy.toml"
+    mode: "0600"
+  diff: false
+  when: kibikv_proxy_profile == 'development'
+
+- name: Check protected kibikv-proxy configuration before replacing the active file
+  copy:
+    src: "{{ kibikv_proxy_config_src }}"
+    dest: "{{ kibikv_install_dir }}/config/proxy.toml"
+    mode: "0600"
+    validate: "{{ (kibikv_install_dir ~ '/admin/kibikv-proxy-admin.sh') | quote }} preflight %s"
+  diff: false
+  when: kibikv_proxy_profile != 'development'
 
 - name: Install compatibility links
   include_tasks: "{{ playbook_dir }}/roles/common/tasks/aliases.yml"

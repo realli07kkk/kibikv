@@ -3,11 +3,60 @@ package redis
 import (
 	"net"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis/redistest"
 )
+
+// 即使 SENTINEL masters 的处理比订阅退出晚，WatchMasters 返回后也不能再回调使用方。
+func TestSentinelWatchMastersJoinsQueries(t *testing.T) {
+	s := NewSentinel("prod", "")
+	defer s.Cancel()
+	server := redistest.NewServer(t, func(args []string) *redistest.Resp {
+		switch strings.ToUpper(args[0]) {
+		case "SUBSCRIBE":
+			return redistest.Array(redistest.Bulk("subscribe"), redistest.Bulk("+switch-master"), redistest.Int("1"))
+		case "SENTINEL":
+			return redistest.Error("ERR unavailable")
+		}
+		return redistest.OK()
+	})
+	entered, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	s.ErrFunc = func(_ error, format string, _ ...any) {
+		if strings.Contains(format, "masters failed") {
+			close(entered)
+			<-release
+		}
+	}
+	go func() {
+		defer close(done)
+		s.WatchMasters([]string{server.Addr()}, func(map[int]string, map[int]int64, *Sentinel) error {
+			t.Error("获取主库失败仍发布结果")
+			return nil
+		})
+	}()
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("未执行 Sentinel 查询")
+	}
+	s.Cancel()
+	select {
+	case <-done:
+		t.Fatal("监控已退出但查询还在回调")
+	case <-time.After(30 * time.Millisecond):
+	}
+	unblock()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("取消后未收回订阅与查询")
+	}
+}
 
 func TestSentinelCancelAfterSubscription(t *testing.T) {
 	server := redistest.NewServer(t, func(args []string) *redistest.Resp {

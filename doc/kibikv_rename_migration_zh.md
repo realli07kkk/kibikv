@@ -24,6 +24,7 @@ KibiKV 从豌豆荚及 CodisLabs 的 [Codis](https://github.com/CodisLabs/codis)
 - `admin/kibikv-*-admin.sh` 提供旧入口链接。旧进程的 PID 文件、日志轮转和采集规则需要逐项核对。新日志文件以 `kibikv-` 开头。请先用原有的管理方式停止旧进程。
 - [systemd 模板](../deploy/templates/)的新安装目录默认为 `/opt/kibikv`，实例目录使用 `<地址>_<端口>`。`kibikv_dashboard_<端口>.service` 与 `kibikv_proxy_<端口>.service` 在启用时提供原 `codis_*.service` 别名。旧服务文件仍存在时，应先备份并检查名称、用户、权限、路径和自动重启策略。保留原单元并使用兼容命令，或停用旧单元后切换到新单元，避免两个管理器重复拉起同一实例。切换单元后重新加载 systemd 并核对实际的 ExecStart。
 - [Ansible](../ansible/) 支持旧 `codis-*` 主机组和角色名。新部署使用 `kibikv-*`。原 `codis_dir`、`codis_install_dir`、`codis_server_workdir`、`codis_server_port` 可作为对应新变量的回退值。旧主机组继续沿用旧用户、路径和产品默认值。变更主机组前显式固定这些变量。角色只为缺失的旧入口建立链接，已有旧二进制和自定义链接请自行核对版本。角色会写配置和重启服务，升级时先在副本上渲染并审阅。
+- Ansible 和 systemd 示例继续默认使用开发档。选择[预发或生产档](build_and_release_zh.md#部署前离线检查)时先在旧进程运行期间检查候选配置。保留原产品名、密钥和 etcd 命名空间，沿用旧示例名时用 `--product` 明确核对。为新旧版本分别保留匹配的管理工具，旧版 Admin 不识别新增的离线预检。
 
 ## 应当保持原值的契约
 

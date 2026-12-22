@@ -14,7 +14,7 @@ RESOURCES = {"cluster": "total", "server": "db-a:6379", "proxy": "proxy-a:19000"
              "slot": "512", "migration": "import-01", "rule": "read-routing:reports", "command": "GET",
              "error": "BUSY"}
 ATTRS = {"pool": "shared", "phase": "io", "command": "GET", "stage": "total", "signal": "traces",
-         "source": "sentinel", "success": "true", "operation": "ha.health", "reactor": "0",
+         "source": "sentinel", "result": "ok", "success": "true", "operation": "ha.health", "reactor": "0",
          "queue": "backend", "code": "Unavailable", "http.route": "/api/model",
          "http.request.method": "GET", "http.response.status_code": "200"}
 STEP = 30
@@ -46,6 +46,8 @@ def labels(m):
             yield dict(fields, resource="db-b:6379")
         if "command" in fields:
             yield dict(fields, command="SET")
+        if "result" in fields:
+            yield dict(fields, result="timeout")
         if "signal" in fields:
             yield dict(fields, signal="logs")
             if "queue" not in m.key:
@@ -71,7 +73,15 @@ def values(m, series, last):
                  "monitor_age_seconds": 4, "monitor_dropped": 0, "coordinator_lease_ttl_seconds": 30 - n % 10,
                  "gc_cpu_fraction": 0.012 + 0.01 * burst, "migration_paused": 0, "active_defrag_running": 0,
                  "rdb_bgsave_in_progress": 0, "aof_rewrite_in_progress": 0, "aof_rewrite_scheduled": 0}
-        if m.kind == "Sum":
+        if k == "ha_identity_addresses_total":
+            yield n * 2 if series["result"] == "ok" else max(0, min(6, n - 75))
+        elif k == "ha_identity_stale_total":
+            yield int(n >= 78)
+        elif k == "ha_identity_pending_groups":
+            yield int(76 <= n < 84)
+        elif k == "ha_identity_recovered_total":
+            yield int(n >= 84)
+        elif m.kind == "Sum":
             yield int((n + POINTS) * (phase + 1) + n ** 2 / 10) * (1000 if m.unit in ("us", "By") else 1)
         elif k in fixed:
             yield fixed[k]

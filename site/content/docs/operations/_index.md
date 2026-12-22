@@ -47,7 +47,7 @@ no_list: true
 - 在「参数管理」[比较节点差异、下发参数组或回滚](parameters/)。
 - 在「任务中心」[安排定时任务与结果通知](tasks/)，处理重启后待核对的任务。
 - 变更版本前检查[同代升级与回退](/docs/deployment/upgrade/)，满足排空条件后分批做[Proxy 滚动升级](rollout/)。
-- 需要从命令行排障或维护，查阅[kibikv-admin 命令速查](admin/)。
+- 替换配置或重启前，先做[部署前离线检查](/docs/deployment/preflight/)。需要从命令行排障或维护，查阅[kibikv-admin 命令速查](admin/)。
 
 ## 备份、分析与恢复
 

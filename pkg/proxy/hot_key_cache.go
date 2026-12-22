@@ -891,14 +891,14 @@ func (s *Router) handleRequestGet(r *Request) error {
 	return nil
 }
 
-func (s *Session) handleRequestMGetWithHotKeyCache(r *Request, d *Router) error {
+func (d *Router) dispatchMGetWithHotKeyCache(r *Request) error {
 	nkeys := len(r.Multi) - 1
 	switch {
 	case nkeys == 0:
 		r.Resp = redis.NewErrorf("ERR wrong number of arguments for 'MGET' command")
 		return nil
 	case r.readRule != nil || !d.hotKeyCacheEnabled():
-		return s.handleRequestMGet(r, d)
+		return d.dispatchMGet(r)
 	}
 
 	var values []*redis.Resp
@@ -943,7 +943,7 @@ func (s *Session) handleRequestMGetWithHotKeyCache(r *Request, d *Router) error 
 	}
 
 	if missed == nil {
-		return s.handleRequestMGet(r, d)
+		return d.dispatchMGet(r)
 	}
 	if hits != nil {
 		if err := d.aclDryRunKey(r, r.Multi[1].Value); err != nil || r.Resp != nil {
@@ -951,7 +951,7 @@ func (s *Session) handleRequestMGetWithHotKeyCache(r *Request, d *Router) error 
 		}
 		for _, hit := range hits {
 			if hit.entry != nil && !d.validCachedHit(hit.token, hit.entry.expireAt) {
-				return s.handleRequestMGet(r, d)
+				return d.dispatchMGet(r)
 			}
 		}
 		var cachedBytes int64
@@ -983,11 +983,8 @@ func (s *Session) handleRequestMGetWithHotKeyCache(r *Request, d *Router) error 
 		}
 		return nil
 	}
-	if d.multikeyAggregateEnabled() {
-		allowParent := tokens == nil && hits == nil
-		if handled, err := s.dispatchMGetAggregated(r, d, missed, values, tokens, allowParent); handled {
-			return err
-		}
+	if plan := d.resolveMultiKey(r, 1, missed); plan != nil {
+		return plan.fetch(r, values, tokens, tokens == nil && hits == nil)
 	}
 	sub := r.MakeSubRequest(len(missed))
 	for j, i := range missed {

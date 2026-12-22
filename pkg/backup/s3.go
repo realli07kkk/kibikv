@@ -56,6 +56,16 @@ var errVerify = errors.New("S3 readback verification failed")
 var bucketRE = regexp.MustCompile("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
 var regionRE = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9-]{0,62}$")
 
+// ValidateS3Config 仅校验本机配置和凭据文件，不访问对象存储。
+func ValidateS3Config(path string) error {
+	store, err := loadStore(path)
+	if err != nil {
+		return err
+	}
+	store.close()
+	return nil
+}
+
 func loadStore(path string) (*objectStore, error) {
 	st, err := os.Stat(path)
 	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || st.Size() > 64<<10 {

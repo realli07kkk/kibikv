@@ -208,7 +208,10 @@ def check(out):
         if not names or missing:
             raise SystemExit(f"OTel 指标字典未完整进入{source}，缺少 {len(missing)} 项 {sorted(missing)[:4]}")
 
-    for route, marker in (("reference/commands", "global_scan_enabled"),
+    for route, marker in (("deployment/preflight", "deployment-preflight"),
+                          ("deployment/preflight", "proxy.protected.toml"),
+                          ("operations/ha", "dispatch_conflict"),
+                          ("reference/commands", "global_scan_enabled"),
                           ("reference/defaults", "dedicated_max_connections"),
                           ("reference/defaults", "session_pipeline_bytes"),
                           ("reference/defaults", "acl_backend_max_per_user"),
@@ -220,6 +223,9 @@ def check(out):
                           ("operations/proxy-qps", "ERR proxy qps limit exceeded"),
                           ("monitoring/history", "KIBIKV_OTEL_ENABLED"),
                           ("monitoring/history", "kibikv_ha_route_convergence_duration_seconds"),
+                          ("monitoring/history", "kibikv_ha_identity_probe_duration_seconds"),
+                          ("monitoring/history", "kibikv_ha_identity_pending_groups"),
+                          ("monitoring/history", "kibikv_ha_identity_recovered_total"),
                           ("monitoring/history", "kibikv_reactor_queue_depth"),
                           ("monitoring/grafana", "请求分阶段耗时"),
                           ("operations/rate-limit", "ERR proxy rate limit exceeded"),

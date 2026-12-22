@@ -12,6 +12,7 @@
 | --- | --- |
 | `make` / `make build-all` / `make build-host` | host build，产物平铺在根 `bin/`，并刷新 `config/` 下的默认配置 |
 | `make gotest` | 用版本 ldflags 执行 `go test ./cmd/... ./pkg/... ./internal/...` |
+| `make test-valkey-slots` | 先执行 `kibikv-server` 构建，再用 Tcl 运行[内核槽与迁移契约](valkey_kibikv_server_zh.md#内核升级核对)。需要 Tcl 8.5、8.6 或 9.0 和本机回环端口 |
 | `make gobench` | 在 `./pkg/...` 上跑 benchmark（`-gcflags -l -bench=. -v`） |
 | `make kibikv-dashboard` | 只构建 dashboard，并用新二进制重写 `config/dashboard.toml` |
 | `make kibikv-proxy` | 只构建 proxy（带 `cgo_jemalloc`），并重写 `config/proxy.toml`；Linux 上会先跑 `jemalloc-config` |
@@ -131,6 +132,44 @@ make build-no-redis-platform TARGET_OS=darwin TARGET_ARCH=arm64
 
 两个不要：不要为了通用 C 交叉编译去改 `extern/valkey-9.2.1/src/Makefile`（平台检测归上游维护）；不要把不同平台的产物平铺进根 `bin/` 的文件名空间。
 
+## 部署前离线检查
+
+[`kibikv-admin --deployment-preflight`](../cmd/admin/deployment.go) 是独立的本机命令。用法、档位和排障见[用户指南](../site/content/docs/deployment/preflight.md)。仅接受一份 Dashboard 或 Proxy 配置。命令分派早于遥测与管理客户端初始化。报告只输出固定检查名、等级和处理提示，避免把 TOML 原文、文件路径、凭据和 SDK 错误写入日志。
+
+组件沿用各自的默认值与 `Validate`。开发档保留额外字段兼容性，预发和生产档通过 `LoadStrict` 拒绝未识别字段。etcd 沿用 [Args.Build](../cmd/internal/coordinator/args.go) 的实际启动优先级。检查 TLS、密钥和 S3 设置时复用运行时加载器，不拨号、不运行备份或外部工具。存量产品不要改名，遇到示例名称时通过 `--product` 明确核对命名空间。命令不会推断启动时另行覆盖的参数，实际使用的产品、目录、凭据和环境应与检查一致。
+
+### Ansible 角色
+
+[默认变量](../ansible/group_vars/all) 按角色独立选择档位。开发档继续渲染旧模板。其他档位由操作者在控制端提供完整 TOML，在目标端预置身份、证书、连接文件和数据目录。以下示例只列文件位置，实际监听地址和产品名还要与清单一致。
+
+```yaml
+product_name: orders
+kibikv_dashboard_profile: production
+kibikv_dashboard_config_src: /secure/inventory/orders/dashboard.toml
+kibikv_dashboard_etcd_config: /etc/kibikv/etcd.toml
+kibikv_dashboard_environment:
+  KIBIKV_PROXY_ADMIN_TLS_CA_FILE: /etc/kibikv/tls/proxy-ca.pem
+  KIBIKV_PROXY_ADMIN_TLS_CERT_FILE: /etc/kibikv/tls/dashboard-client.pem
+  KIBIKV_PROXY_ADMIN_TLS_KEY_FILE: /etc/kibikv/tls/dashboard-client.key
+kibikv_proxy_profile: production
+kibikv_proxy_config_src: /secure/inventory/orders/proxy.toml
+kibikv_proxy_environment:
+  KIBIKV_DASHBOARD_KEY_FILE: /etc/kibikv/keys/codis-proxy.key
+  KIBIKV_DASHBOARD_TLS_CA_FILE: /etc/kibikv/tls/dashboard-ca.pem
+```
+
+预发和生产档的管理脚本以安装根目录 `kibikv_install_dir` 为工作目录。候选文件参数、服务配置中按工作目录解析的路径和身份环境变量均以此为基准，建议使用绝对路径。开发档保留调用者的工作目录。需要在线注册的 Proxy 另设 `kibikv_proxy_etcd_config`。预发和生产档用同一管理脚本对待安装文件执行 `copy.validate`，并在 `start`、`start-foreground`、`restart` 之前复验现有文件，防止只更换证书或权限时跳过检查。首次检查失败时不停止旧进程。角色会先更新二进制和管理脚本，校验失败不代表整个部署事务已回滚。手动执行 `preflight [FILE]` 不替换文件，开发档的独立 Proxy 主机需要自行提供同版本 Admin。
+
+Dashboard 管理脚本的手工 `remove-lock` 传入连接文件时，会先执行在线 `--etcd-preflight`。直接访问协调器的 Admin 不能从 Dashboard 配置补全地址，连接文件必须明确列出端点。原有的人工核对、指定 `create_revision` 仍然必要。离线部署检查本身不触发此流程。
+
+### systemd 示例
+
+两套产品目录保留原渲染入口，共用 [render.py](../deploy/render.py)。产品 JSON 可设置 `deployment_profile`。开发档输出权限为 0600 的 TOML。其他档位拒绝非空 `product_auth`，只生成单元和运维脚本，引用独立提供的 `*.protected.toml`、`*.env` 与需要的 `etcd.toml`。启动前同一进程环境中的 `ExecStartPre` 使用与 `ExecStart` 一致的路径。systemd 重启时旧进程可能已停止，替换前仍需单独执行候选配置预检。给管理脚本另配管理工具的子密钥与 TLS 身份。
+
+预发和生产档中，两个命令始终传入实例目录下的 `--etcd-config` 路径。Dashboard 需要该文件。Proxy 注册只看 `proxy.protected.toml` 的 `etcd_register_online`，产品 JSON 的同名字段只用于生成开发档配置。按 [Proxy 启动分支](../cmd/proxy/main.go)，单独指定连接文件不会启用注册或发现。Proxy 未注册且未通过 `--etcd` 发现 Dashboard 时，预检和启动都不读取该文件。切换注册状态前重新预检。
+
+检查入口为 `go test -mod=readonly ./cmd/admin -run '^TestDeployment'` 和 `python3 -B -m unittest deploy.test_render`。[渲染测试](../deploy/test_render.py)用 Go 构建临时 Admin，以 OpenSSL 生成测试证书，交叉验证 JSON 和受保护 TOML 的四种注册组合及缺少连接文件时的结果。在已安装 Jinja2 的 Ansible 环境执行 `python3 -B ansible/test_preflight.py`，用替身程序检查脚本的退出顺序和参数。以上两种部署入口均只覆盖 Dashboard 与 Proxy。主机隔离、FE 登录、Server 与 Sentinel、etcd 多数派、文件系统挂载和实际恢复能力另行核对。
+
 ## 发布检查
 
 - 完整本机构建、平台构建和不含引擎的平台构建都会调用 [package_licenses.py](../scripts/package_licenses.py)。保留每个发行目录的 `LICENSE`、`MIT-LICENSE.txt`、`wandoujia_license.txt`、`AUTHORS.md`、`THIRD_PARTY_NOTICES.md`、`licenses/` 及前端运行依赖中的授权文本。单组件目标用于开发，请用完整产物准备发行。
@@ -141,7 +180,7 @@ make build-no-redis-platform TARGET_OS=darwin TARGET_ARCH=arm64
 
 ## 测试约定
 
-- `make gotest` 覆盖 `./cmd/... ./pkg/... ./internal/...`。独立压测模块需另行执行 `make -C tools/kibikv-bench test vet`。启动本机 etcd 集成测试时，将 `KIBIKV_ETCD_SERVER_BINARY` 指向独立的 etcd 3.7.x 可执行文件。
+- `make gotest` 覆盖 `./cmd/... ./pkg/... ./internal/...`。独立压测模块需另行执行 `make -C tools/kibikv-bench test vet`。启动本机 etcd 集成测试时，将 `KIBIKV_ETCD_SERVER_BINARY` 指向独立的 etcd 3.7.x 可执行文件。[集成测试入口](../pkg/internal/testetcd/server.go)兼容旧变量 `CODIS_ETCD_SERVER_BINARY`。均未设置时跳过，明确指定的路径缺失、为目录或不可执行时直接失败，不搜索 PATH。
 - 运行跨组件回归前执行 `make kibikv-server`，再执行 `KIBIKV_TEST_KIBIKV_SERVER="$PWD/bin/kibikv-server" make gotest`。仅使用当前仓库构建的 Valkey 9.2.2，无需另外下载、安装或启动 Redis。未设置变量时，通信集成用例跳过，迁移、Shake 及 `K5_MEASURE=1` 吞吐测试使用仓库 `bin/kibikv-server`，产物缺失时跳过。显式路径无效、实际文件名不符或版本错误时测试失败。
 - 改代理、拓扑、store 等核心包时先跑目标包缩小反馈，例如 `go test ./pkg/proxy -run TestName`，确认通过后再按风险扩大范围。
 - 涉及外部 binary 的 `os/exec` 测试不要硬编码 `/bin/xxx`：darwin 上 `/bin/true`、`/bin/false` 常落在 `/usr/bin/`。用 `exec.LookPath` 或多路径 fallback helper 取可执行文件位置。

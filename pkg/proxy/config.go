@@ -612,6 +612,15 @@ func NewDefaultConfig() *Config {
 }
 
 func (c *Config) LoadFromFile(path string) error {
+	return c.loadFile(path, false)
+}
+
+// LoadStrict 供离线部署预检使用，拒绝未识别的字段。保留原启动路径对额外字段的兼容。
+func (c *Config) LoadStrict(path string) error {
+	return c.loadFile(path, true)
+}
+
+func (c *Config) loadFile(path string, strict bool) error {
 	md, err := toml.DecodeFile(path, c)
 	if err != nil {
 		return errors.Trace(err)
@@ -621,6 +630,9 @@ func (c *Config) LoadFromFile(path string) error {
 		if md.IsDefined(name) {
 			c.deprecatedJodis = append(c.deprecatedJodis, name)
 		}
+	}
+	if strict && len(md.Undecoded()) > 0 {
+		return errors.New("unrecognized configuration field")
 	}
 	return c.Validate()
 }

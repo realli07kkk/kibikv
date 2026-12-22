@@ -6,6 +6,7 @@ package proxy
 import (
 	"context"
 	stderrors "errors"
+	"maps"
 	"math"
 	"net"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -626,12 +628,7 @@ func (s *Proxy) Slots() []*models.Slot {
 }
 
 func (s *Proxy) FillSlot(m *models.Slot) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed {
-		return ErrClosedProxy
-	}
-	return s.router.FillSlot(m)
+	return s.FillSlots([]*models.Slot{m})
 }
 
 func (s *Proxy) FillSlots(slots []*models.Slot) error {
@@ -643,7 +640,7 @@ func (s *Proxy) FillSlots(slots []*models.Slot) error {
 	// Router.FillSlots folds the whole push into one hot key cache scan, so
 	// every caller (this one, Proxy.FillSlot, Router.FillSlot) shares the same
 	// batch path without nesting a second batch here.
-	return s.router.FillSlots(slots)
+	return s.router.fillSlots(slots, s)
 }
 
 func (s *Proxy) SwitchMasters(masters map[int]string) error {
@@ -654,31 +651,62 @@ func (s *Proxy) switchObservedMasters(masters map[int]string, source *redis.Sent
 	return s.switchMasterEpochs(masters, nil, source)
 }
 
+var errStaleMasterProbe = errors.New("master observation changed during identity probe")
+
 func (s *Proxy) switchMasterEpochs(masters map[int]string, epochs map[int]int64, source *redis.Sentinel) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return ErrClosedProxy
 	}
-	// 取回主地址和拿到锁之间可能已重建监控。旧订阅不能覆盖新路由。
-	if source != nil && source != s.ha.monitor {
+	if source != nil && (source != s.ha.monitor || source.IsCanceled()) {
 		return nil
 	}
-	if len(masters) != 0 {
-		if err := s.router.observeMasters(masters, epochs); err != nil {
-			return err
-		}
+	d := s.router
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return ErrClosedRouter
 	}
+	if len(masters) == 0 {
+		s.ha.masters = make(map[int]string)
+		return nil
+	}
+	p := d.planMasters(masters, epochs)
+	merge := false
+	if len(p.addresses) > 0 {
+		monitor, previous := s.ha.monitor, s.ha.masters
+		p.resolve(d, &s.mu, source)
+		if s.closed {
+			return ErrClosedProxy
+		}
+		if d.closed || d.backendCtx.Err() != nil {
+			return ErrClosedRouter
+		}
+		if monitor != s.ha.monitor || source != nil && source.IsCanceled() {
+			d.masterProbe.Discard()
+			return nil
+		}
+		merge = !maps.Equal(previous, s.ha.masters)
+	}
+	err := d.commitMasters(p, masters, epochs)
 	accepted := make(map[int]string, len(masters))
-	routes := s.router.masterRoutes()
+	// 完整的新一轮替换旧列表。探测时另有更新或部分组过期时，只合并复核通过的组。
+	merge = merge || err != nil
+	if merge {
+		maps.Copy(accepted, s.ha.masters)
+	}
 	for gid, addr := range masters {
-		if r, ok := routes[gid]; ok {
+		if merge && p.previous[gid] == nil {
+			continue
+		}
+		if r, ok := d.masters[gid]; ok {
 			addr = r.Addr
 		}
 		accepted[gid] = addr
 	}
 	s.ha.masters = accepted
-	return nil
+	return err
 }
 
 func (s *Proxy) GetSentinels() ([]string, map[int]string) {
@@ -687,7 +715,7 @@ func (s *Proxy) GetSentinels() ([]string, map[int]string) {
 	if s.closed {
 		return nil, nil
 	}
-	return s.ha.servers, s.ha.masters
+	return slices.Clone(s.ha.servers), maps.Clone(s.ha.masters)
 }
 
 func (s *Proxy) SetSentinels(servers []string) error {
@@ -696,7 +724,7 @@ func (s *Proxy) SetSentinels(servers []string) error {
 	if s.closed {
 		return ErrClosedProxy
 	}
-	s.ha.servers = servers
+	s.ha.servers = slices.Clone(servers)
 	log.Warnf("[%p] set sentinels = %v", s, s.ha.servers)
 
 	s.rewatchSentinels(s.ha.servers)
@@ -730,82 +758,9 @@ func (s *Proxy) rewatchSentinels(servers []string) {
 		s.ha.monitor.ErrFunc = log.WarnErrorf
 		monitor := s.ha.monitor
 		s.startBackgroundLocked("sentinel watcher", func() {
-			s.watchSentinels(monitor, servers)
+			monitor.WatchMasters(servers, s.switchMasterEpochs)
 		})
 	}
-}
-
-// watchSentinels keeps the sentinel subscription and the master fetch on two
-// goroutines so a slow fetch cannot delay the subscription, and joins them
-// before returning: the registered task only completes when both are gone.
-func (s *Proxy) watchSentinels(p *redis.Sentinel, servers []string) {
-	var wg sync.WaitGroup
-	var trigger = make(chan struct{}, 1)
-
-	delayUntil := func(deadline time.Time) bool {
-		for !p.IsCanceled() {
-			var d = time.Until(deadline)
-			if d <= 0 {
-				return true
-			}
-			if !s.sleepFor(min(d, time.Second)) {
-				return false
-			}
-		}
-		return false
-	}
-
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		// A panic here must not leave the master-fetch goroutine waiting on a
-		// trigger that nobody closes.
-		defer utils.Recover("sentinel subscribe watcher")
-		defer close(trigger)
-		callback := func() {
-			select {
-			case trigger <- struct{}{}:
-			default:
-			}
-		}
-		for !p.IsCanceled() && !s.IsClosed() {
-			timeout := time.Minute * 15
-			retryAt := time.Now().Add(time.Second * 10)
-			if !p.Subscribe(servers, timeout, callback) {
-				if !delayUntil(retryAt) {
-					return
-				}
-			} else {
-				callback()
-			}
-		}
-	}()
-
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		defer utils.Recover("sentinel masters watcher")
-		for range trigger {
-			var success int
-			for i := 0; i != 10 && !p.IsCanceled() && success != 2; i++ {
-				timeout := time.Second * 5
-				masters, epochs, err := p.MastersWithEpoch(servers, timeout)
-				if err != nil {
-					log.WarnErrorf(err, "[%p] fetch group masters failed", s)
-				} else {
-					if !p.IsCanceled() {
-						s.switchMasterEpochs(masters, epochs, p)
-					}
-					success += 1
-				}
-				if !delayUntil(time.Now().Add(time.Second * 5)) {
-					return
-				}
-			}
-		}
-	}()
-
-	wg.Wait()
 }
 
 // serveAdmin owns the admin HTTP server and shuts the proxy down if it fails.

@@ -403,6 +403,10 @@ func (s *Sentinel) Masters(sentinels []string, timeout time.Duration) (map[int]s
 // 不能在返回地址后再查询下一轮可能已经覆盖的 observed。
 func (s *Sentinel) MastersWithEpoch(sentinels []string, timeout time.Duration) (map[int]string, map[int]int64, error) {
 	cntx, cancel := context.WithTimeout(s.Context, timeout)
+	// 取消会中断正在读取的连接，返回前还要收回查询协程和它们的日志回调。
+	// results 可容纳所有结果，超时停止收票不会让发送者阻塞。
+	var wg sync.WaitGroup
+	defer wg.Wait()
 	defer cancel()
 
 	timeout += time.Second * 5
@@ -410,14 +414,14 @@ func (s *Sentinel) MastersWithEpoch(sentinels []string, timeout time.Duration) (
 
 	var majority = 1 + len(sentinels)/2
 
-	for i := range sentinels {
-		go func(sentinel string) {
+	for _, sentinel := range sentinels {
+		wg.Go(func() {
 			masters, err := s.mastersDispatch(cntx, sentinel, timeout)
 			if err != nil {
 				s.errorf(err, "sentinel-[%s] masters failed", sentinel)
 			}
 			results <- masters
-		}(sentinels[i])
+		})
 	}
 
 	current := make(map[int]masterObservation)

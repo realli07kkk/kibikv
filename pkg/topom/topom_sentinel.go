@@ -4,7 +4,8 @@
 package topom
 
 import (
-	"time"
+	"maps"
+	"slices"
 
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
@@ -115,26 +116,64 @@ func (s *Topom) switchMasterEpochs(masters map[int]string, epochs map[int]int64,
 	if s.closed {
 		return ErrClosedTopom
 	}
-	if source != nil && source != s.ha.monitor {
+	if source != nil && (source != s.ha.monitor || source.IsCanceled()) {
 		return nil
 	}
+	if _, err := s.newContext(); err != nil {
+		return err
+	}
+	plan := planElections(s.topo.Load(), masters, epochs)
+	merge := false
+	if len(plan.addresses) > 0 {
+		monitor := s.ha.monitor
+		previous := maps.Clone(s.ha.masters)
+		s.resolveElections(plan, source)
+		if s.closed {
+			return ErrClosedTopom
+		}
+		if monitor != s.ha.monitor || source != nil && source.IsCanceled() {
+			s.ha.probe.Discard()
+			return nil
+		}
+		if _, err := s.newContext(); err != nil {
+			return err
+		}
+		merge = !maps.Equal(previous, s.ha.masters)
+	}
+
 	accepted := make(map[int]string, len(masters))
+	current := s.topo.Load()
 	var first error
-	cache := &redis.InfoCache{AuthIdentity: s.config.BackendAuthIdentity(), Timeout: time.Millisecond * 100}
-	for gid, master := range masters {
-		epoch, observed := epochs[gid]
-		if err := s.trySwitchGroupMaster(gid, master, epoch, observed, cache); err != nil {
+	stale := false
+	for gid, e := range plan.elections {
+		if !plan.current(gid, current) {
+			stale = true
+			if first == nil {
+				first = errors.Errorf("group-[%d] changed during identity probe", gid)
+			}
+			continue
+		}
+		if err := s.trySwitchGroupMaster(gid, e, plan.ids); err != nil {
 			log.WarnErrorf(err, "sentinel switch group master failed")
 			if first == nil {
 				first = err
 			}
 		}
-		if snap := s.topo.Load(); snap != nil {
-			if g := snap.group[gid]; g != nil && len(g.Servers) > 0 {
-				accepted[gid] = g.Servers[0].Addr
-				if g.Election != nil {
-					accepted[gid] = g.Election.Addr
-				}
+		if g := s.topo.Load().group[gid]; g != nil && len(g.Servers) > 0 {
+			accepted[gid] = g.Servers[0].Addr
+			if g.Election != nil {
+				accepted[gid] = g.Election.Addr
+			}
+		}
+	}
+	if stale {
+		s.ha.probe.Discard()
+	}
+	if merge || stale {
+		for gid, addr := range s.ha.masters {
+			g := current.group[gid]
+			if _, ok := accepted[gid]; !ok && g != nil && len(g.Servers) > 0 {
+				accepted[gid] = addr
 			}
 		}
 	}
@@ -216,7 +255,7 @@ func (s *Topom) resumeMasterChanges() error {
 				e.Evidence.Generation != g.Master.Generation {
 				return errors.Errorf("group-[%d] invalid pending election", gid)
 			}
-			if err := s.trySwitchGroupMaster(gid, e.Addr, e.Evidence.Epoch, true, &redis.InfoCache{AuthIdentity: s.config.BackendAuthIdentity(), Timeout: 100 * time.Millisecond}); err != nil {
+			if err := s.trySwitchGroupMaster(gid, masterElection{e.Addr, e.Evidence.Epoch, true}, nil); err != nil {
 				return err
 			}
 		}
@@ -225,10 +264,7 @@ func (s *Topom) resumeMasterChanges() error {
 }
 
 func (s *Topom) rewatchSentinels(servers []string) {
-	if s.ha.monitor != nil {
-		s.ha.monitor.Cancel()
-		s.ha.monitor = nil
-	}
+	s.ha.stop()
 	if len(servers) == 0 {
 		s.ha.masters = nil
 		s.publishStatsView()
@@ -236,64 +272,19 @@ func (s *Topom) rewatchSentinels(servers []string) {
 		s.ha.monitor = redis.NewSentinelWithAuthIdentity(s.config.ProductName, s.config.BackendAuthIdentity()).WithTLS(s.config.SentinelTLS())
 		s.ha.monitor.LogFunc = log.Warnf
 		s.ha.monitor.ErrFunc = log.WarnErrorf
-		if !s.closed && s.otel.MetricsEnabled() {
-			monitor := s.ha.monitor
+		if s.closed {
+			s.ha.stop()
+			return
+		}
+		monitor := s.ha.monitor
+		if s.otel.MetricsEnabled() {
 			f := &s.observations.failover
 			for _, server := range servers {
 				s.bg.Go(func() { monitor.ObserveElection(server, f.observe, func() { f.subscriptionErrors.Add(1) }) })
 			}
 		}
-		go func(p *redis.Sentinel) {
-			var trigger = make(chan struct{}, 1)
-			delayUntil := func(deadline time.Time) {
-				for !p.IsCanceled() {
-					var d = deadline.Sub(time.Now())
-					if d <= 0 {
-						return
-					}
-					time.Sleep(min(d, time.Second))
-				}
-			}
-			go func() {
-				defer close(trigger)
-				callback := func() {
-					select {
-					case trigger <- struct{}{}:
-					default:
-					}
-				}
-				for !p.IsCanceled() {
-					timeout := time.Minute * 15
-					retryAt := time.Now().Add(time.Second * 10)
-					if !p.Subscribe(servers, timeout, callback) {
-						delayUntil(retryAt)
-					} else {
-						callback()
-					}
-				}
-			}()
-			go func() {
-				for range trigger {
-					var success int
-					for i := 0; i != 10 && !p.IsCanceled() && success != 2; i++ {
-						timeout := time.Second * 5
-						masters, epochs, err := p.MastersWithEpoch(servers, timeout)
-						if err != nil {
-							log.WarnErrorf(err, "fetch group masters failed")
-						} else {
-							if !p.IsCanceled() {
-								if err := s.switchMasterEpochs(masters, epochs, p); err != nil {
-									log.WarnErrorf(err, "publish sentinel masters failed")
-								} else {
-									success++
-								}
-							}
-						}
-						delayUntil(time.Now().Add(time.Second * 5))
-					}
-				}
-			}()
-		}(s.ha.monitor)
+		targets := slices.Clone(servers)
+		s.bg.Go(func() { monitor.WatchMasters(targets, s.switchMasterEpochs) })
 	}
 	log.Warnf("rewatch sentinels = %v", servers)
 }

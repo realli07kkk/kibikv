@@ -23,6 +23,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/audit"
 	"github.com/realli07kkk/kibikv/pkg/backup"
 	"github.com/realli07kkk/kibikv/pkg/consoleauth"
+	"github.com/realli07kkk/kibikv/pkg/internal/masterprobe"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/ops"
 	"github.com/realli07kkk/kibikv/pkg/route"
@@ -51,6 +52,7 @@ import (
 // maps, ha.masters, aclSync, online/closed and topology publication. Route
 // dispatch keeps topoWriteMu and reserves the affected groups while releasing
 // mu for journal writes and network I/O. Recheck the snapshot before commit.
+// Sentinel 别名探测期间同时释放 mu 与 topoWriteMu，复核监控实例、组版本和主库事实后再提交。
 //
 // The per-context ctx.hosts mutex (context.go) is leaf-level and is never held
 // while acquiring either Topom mutex.
@@ -236,12 +238,7 @@ type Topom struct {
 	// integration console; like the other managers it is process-local.
 	dataMigration *DataMigrationManager
 
-	ha struct {
-		redisp *redis.Pool
-
-		monitor *redis.Sentinel
-		masters map[int]string
-	}
+	ha sentinelController
 }
 
 var ErrClosedTopom = errors.New("use of closed topom")
@@ -274,6 +271,7 @@ func New(client models.Client, config *Config) (*Topom, error) {
 	s.action.redisp = redis.NewPoolWithAuthIdentity(config.BackendAuthIdentity(), config.MigrationTimeout.Duration())
 	s.action.progress.status.Store("")
 
+	s.ha.probe = masterprobe.New()
 	s.ha.redisp = redis.NewPoolWithAuthIdentity(redis.RedisAuthIdentity{TLS: config.SentinelTLS()}, time.Second*5)
 
 	s.model = &models.Topom{
@@ -378,8 +376,9 @@ func (s *Topom) Close() error {
 	if s.ladmin != nil {
 		s.ladmin.Close()
 	}
-	if s.ha.monitor != nil {
-		s.ha.monitor.Cancel()
+	s.ha.stop()
+	if s.ha.probe != nil {
+		s.ha.probe.Close()
 	}
 	if s.rdbAnalysis != nil {
 		s.rdbAnalysis.Close()

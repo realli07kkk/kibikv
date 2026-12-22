@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/realli07kkk/kibikv/internal/compat"
+	"github.com/realli07kkk/kibikv/pkg/internal/testetcd"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/models/etcd"
 )
@@ -29,18 +29,6 @@ import (
 // temporary data directory. They are skipped unless KIBIKV_ETCD_SERVER_BINARY
 // names the etcd binary, exactly like pkg/models/etcd's integration tests.
 const integrationTTL = 2 * time.Second
-
-func etcdServerBinary(t *testing.T) string {
-	t.Helper()
-	bin := compat.Env("KIBIKV_ETCD_SERVER_BINARY", "CODIS_ETCD_SERVER_BINARY")
-	if bin == "" {
-		t.Skip("KIBIKV_ETCD_SERVER_BINARY is not set; skipping etcd integration test")
-	}
-	if info, err := os.Stat(bin); err != nil || info.IsDir() {
-		t.Skipf("KIBIKV_ETCD_SERVER_BINARY = %q is not an executable file", bin)
-	}
-	return bin
-}
 
 func freeTCPPort(t *testing.T) string {
 	t.Helper()
@@ -81,7 +69,7 @@ type integrationServer struct {
 
 func startIntegrationServer(t *testing.T) *integrationServer {
 	t.Helper()
-	bin := etcdServerBinary(t)
+	bin := testetcd.Server(t)
 	clientPort := freeTCPPort(t)
 	peerPort := freeTCPPort(t)
 	dir := t.TempDir()

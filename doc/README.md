@@ -44,7 +44,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 
 ## KibiKV Server（内嵌引擎）
 
-- [KibiKV Server](valkey_kibikv_server_zh.md) 说明内嵌 Valkey 9.2.2（`extern/valkey-9.2.1/`）的配置、槽与标签、迁移命令、ACL、RDB 导出和线程约束。
+- [KibiKV Server](valkey_kibikv_server_zh.md) 说明内嵌 Valkey 9.2.2（`extern/valkey-9.2.1/`）的配置、槽与标签、迁移命令、ACL、RDB 导出、线程约束和[内核升级核对](valkey_kibikv_server_zh.md#内核升级核对)。
 - [valkey9_release_notes_zh.md](valkey9_release_notes_zh.md) 说明内嵌 Redis 8 停用后的构建、部署、数据边界与验证入口。
 - [rdb_analysis_zh.md](rdb_analysis_zh.md)：Dashboard RDB 分析（本地/远程拉取、跨组报告与历史对比、RDB 解析器 fork）
 
@@ -68,7 +68,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 - [tasks_zh.md](tasks_zh.md) 运维队列、定时调度、结果通知、状态汇总与重启核对。
 - [parameters_zh.md](parameters_zh.md) 参数目录、跨节点对比、动态参数组、模板、Valkey 函数库发布与补齐、版本差异与回滚。
 - [tls_zh.md](tls_zh.md) Proxy、Dashboard、FE 入口、Valkey 后端、Sentinel、镜像 TLS、双向认证及证书轮换。
-- [console_roles_zh.md](console_roles_zh.md) 控制台登录、产品角色、内部服务签名及账号审计。
+- [console_roles_zh.md](console_roles_zh.md) 控制台登录、产品角色、管理路由权限核对、内部服务签名及账号审计。
 - [audit_zh.md](audit_zh.md) 管理变更和业务请求审计、临时过滤、文件轮转、缺口与检索导出。
 - [alerts_zh.md](alerts_zh.md) 告警规则、抑制与恢复、通知渠道配置、本地存储和处理历史。
 - [history_monitoring_zh.md](history_monitoring_zh.md) 历史趋势、资源对比、诊断快照、事件、CSV 导出和 Prometheus 抓取。
@@ -80,7 +80,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 
 ## 构建与验证
 
-- [build_and_release_zh.md](build_and_release_zh.md) 根模块及独立压测模块、八个组件、Proxy 的 jemalloc 绑定、Valkey 工具、许可打包与多平台构建。
+- [build_and_release_zh.md](build_and_release_zh.md) 根模块及独立压测模块、八个组件、Proxy 的 jemalloc 绑定、Valkey 工具、许可打包、多平台构建和[部署前离线检查](build_and_release_zh.md#部署前离线检查)。
 - [Mac 原生观测环境](../deploy/observability/README.md) 下载、启动和停止本地 Collector、Victoria 三个后端与 Grafana，验证 OTLP 读写并区分在线存储与 S3 归档。
 - [Linux 真机功能验证 SOP](validation/linux_validation_sop_zh.md) 单机与三机部署、就绪判据、执行、故障恢复、回收和[报告模板](validation/linux_validation_sop_zh.md#标准报告模板)的唯一维护入口。
 - [文档 Review 记录](documentation_review_zh.md) 按轮次登记文档漂移核对的 commit、范围、通过项、待修复项与未覆盖项，附可复用的[核对方法](documentation_review_zh.md#核对方法)。

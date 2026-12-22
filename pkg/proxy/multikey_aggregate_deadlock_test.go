@@ -409,7 +409,6 @@ func TestMultiKeyAggregateLockedSlotFallsBackToSplit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	sess := &Session{Id: 1, config: cfg}
 	parent := newRequest()
 	parent.SessionID = 1
 	parent.Multi = redisMultiBulk(append([]string{"MGET", stable}, keys...)...)
@@ -417,9 +416,7 @@ func TestMultiKeyAggregateLockedSlotFallsBackToSplit(t *testing.T) {
 
 	verdict := make(chan *multiKeyPlan, 1)
 	go func() {
-		verdict <- sess.resolveMultiKey(parent, router, 1+len(keys), func(i int) []byte {
-			return parent.Multi[i+1].Value
-		})
+		verdict <- router.resolveMultiKey(parent, 1, nil)
 	}()
 	select {
 	case plan := <-verdict:
@@ -532,7 +529,7 @@ func TestMultiKeyAggregateFastPathAllocatesNoSubRequest(t *testing.T) {
 		r.SessionID = sess.session.Id
 		r.seed = 12345
 		r.Broken = &sess.session.broken
-		if err := sess.session.handleRequestMGet(r, router); err != nil {
+		if err := router.dispatchMGet(r); err != nil {
 			t.Fatalf("%v: %v", args, err)
 		}
 		r.Batch.Wait()
@@ -580,7 +577,7 @@ func TestMultiKeyAggregateFastPathAllocatesNoSubRequest(t *testing.T) {
 	r.SessionID = splitSess.session.Id
 	r.seed = 999
 	r.Broken = &splitSess.session.broken
-	if err := splitSess.session.handleRequestMGet(r, splitRouter); err != nil {
+	if err := splitRouter.dispatchMGet(r); err != nil {
 		t.Fatalf("split: %v", err)
 	}
 	r.Batch.Wait()
@@ -647,7 +644,7 @@ func TestMultiKeyAggregateFenceHoldsMergedCommand(t *testing.T) {
 			r.Broken = &sess.broken
 
 			done := make(chan error, 1)
-			go func() { done <- sess.handleRequestMGet(r, router) }()
+			go func() { done <- router.dispatchMGet(r) }()
 			select {
 			case <-entered:
 			case <-time.After(5 * time.Second):

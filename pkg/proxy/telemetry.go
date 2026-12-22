@@ -104,9 +104,19 @@ func (x *proxyTelemetry) consume(ctx context.Context, p *telemetry.Provider) {
 	}
 }
 
+func (d *Router) collectMasterIdentity(m *telemetry.Snapshot) {
+	d.masterProbe.Collect(m)
+	d.mu.RLock()
+	pending, recovered := len(d.aliasChecks), d.aliasRecoveries
+	d.mu.RUnlock()
+	m.Gauge("kibikv_ha_identity_pending_groups", float64(pending))
+	m.Counter("kibikv_ha_identity_recovered_total", recovered)
+}
+
 // 复用计数器，保持原有统计刷新和重置语义。对应 Dashboard 的速率为不同指标。
 func (s *Proxy) collectTelemetry(m *telemetry.Snapshot) {
 	x := s.Stats(StatsCmds | StatsRuntime)
+	s.router.collectMasterIdentity(m)
 	if r := x.Registration; r != nil {
 		registered := 0.
 		if r.Registered {

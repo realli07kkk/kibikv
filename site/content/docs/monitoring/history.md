@@ -81,6 +81,10 @@ env KIBIKV_OTEL_ENABLED=true \
 2. `kibikv_ha_election_duration_seconds` 区分 HA 本地副本选择和 Sentinel 选举。按 `success` 分开统计。HA 只巡检时没有候选选择样本。
 3. `kibikv_ha_route_convergence_duration_seconds` 记录 Dashboard 最终下发路由到收到回执或报错的单次耗时。来源为普通提升、计划切换或 Sentinel 接管。没有代理或受影响的槽时不计时。Sentinel 首次同步时主库地址未变化，或 Dashboard 重启后补发旧路由时，不产生切主耗时样本。
 
+主库地址不一致时，另查 `kibikv_ha_identity_probe_duration_seconds`，按组件和实例核对 `kibikv_ha_identity_addresses_total` 的各类结果。无需核对地址别名的轮次不会产生探测样本。探测期间状态变化会丢弃过期结果，查看 `kibikv_ha_identity_stale_total`。Proxy 同代际重报和新下发中的复核也会计入探测。下发时发生的复核可能与路由下发计时重叠。
+
+按 Proxy 实例查看 `kibikv_ha_identity_pending_groups`，持续非零时检查[主库信息不一致](../../operations/ha/#主库信息不一致时)。`kibikv_ha_identity_recovered_total` 增加表示确认别名后实际校正了地址。待复核组数下降还可能来自确认异主或更高代际，仍需核对各槽回执。
+
 启用 Dashboard 指标后，每台已登记的 Sentinel 会增加一个只读订阅。订阅权限不足或连接中断时查 `kibikv_ha_subscription_failures_total`。该订阅独立于原有切主通知。多台 Sentinel 可以观测到同一次故障，不能按样本数推算故障次数。业务恢复时间请用客户端成功读写的时间核对。
 
 ## 对照入口积压与切主

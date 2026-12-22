@@ -315,6 +315,15 @@ func NewDefaultConfig() *Config {
 }
 
 func (c *Config) LoadFromFile(path string) error {
+	return c.loadFile(path, false)
+}
+
+// LoadStrict 供离线部署预检使用，拒绝未识别的字段。保留原启动路径对额外字段的兼容。
+func (c *Config) LoadStrict(path string) error {
+	return c.loadFile(path, true)
+}
+
+func (c *Config) loadFile(path string, strict bool) error {
 	blob, err := os.ReadFile(path)
 	if err != nil {
 		return errors.New("invalid config file: file is not readable")
@@ -324,6 +333,9 @@ func (c *Config) LoadFromFile(path string) error {
 		return tomlDecodeError(err)
 	}
 	c.coordinatorAuthSet = md.IsDefined("coordinator_auth")
+	if strict && len(md.Undecoded()) > 0 {
+		return errors.New("unrecognized configuration field")
+	}
 	return c.Validate()
 }
 

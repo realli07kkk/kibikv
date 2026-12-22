@@ -39,6 +39,7 @@ module:
     - { source: ../doc/pictures/grafana-control.png, target: assets/images/grafana-control.png }
     - { source: ../doc/pictures/grafana-ha.png, target: assets/images/grafana-ha.png }
     - { source: ../doc/pictures/grafana-election.png, target: assets/images/grafana-election.png }
+    - { source: ../doc/pictures/grafana-identity.png, target: assets/images/grafana-identity.png }
     - { source: ../doc/pictures/grafana-migration.png, target: assets/images/grafana-migration.png }
     - { source: ../doc/pictures/grafana-runtime.png, target: assets/images/grafana-runtime.png }
     - { source: ../doc/pictures/grafana-export.png, target: assets/images/grafana-export.png }

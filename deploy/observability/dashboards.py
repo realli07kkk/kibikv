@@ -49,7 +49,7 @@ BOARDS = {
     "control": ("控制面与 etcd", "区分 Dashboard 一元 RPC、锁所有权和 Proxy 在线注册，缺少续租样本时先看注册开关。",
                 "ha runtime cluster",
                 "monitor_fresh monitor_age_seconds dashboard_pending_slots coordinator_lock_held coordinator_registered coordinator_lease_ttl_seconds"),
-    "ha": ("高可用与切换", "产品筛选只作用于 Dashboard。HA 巡检进程由 HA 实例单独选择。多台 Sentinel 可报告同一故障。",
+    "ha": ("高可用与切换", "产品筛选作用于 Dashboard 和 Proxy。HA 巡检进程由 HA 实例单独选择。多台 Sentinel 可报告同一故障。",
            "control topology ingress",
            "ha_health_available ha_proxies_alive ha_servers_ready ha_subscription_failures_total"),
     "migration": ("数据迁移", "作业按产品和作业 ID 筛选。Shake 没有产品标签，使用独立的进程选择器。",

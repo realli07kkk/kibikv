@@ -1,12 +1,12 @@
 ## KibiKV 原生 OpenTelemetry 指标字典
 
-这份字典覆盖 320 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。118 个由 Go 组件直接上报，202 个由 Dashboard 从集群监控帧转换。不同资源可以使用同一个名称，共有 275 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
+这份字典覆盖 325 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。123 个由 Go 组件直接上报，202 个由 Dashboard 从集群监控帧转换。不同资源可以使用同一个名称，共有 275 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
 
 ## 读数约定
 
-- **Gauge**（230 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
-- **Sum**（76 个）是单调累加的累计值。按实例和标签分开计算增量或速率，再按需要聚合。实例重启或手动清零可能重置基线。只有一个样本的短任务请查原值。
-- **Histogram**（14 个）是以秒计的累计耗时分布。在配套 VictoriaMetrics 中，`_count` 为样本数，`_sum` 为耗时之和，`_bucket` 按 `le` 标记不超过桶边界的样本数。区间均值用同段耗时增量除以样本增量，分位数从桶计算。没有新样本时不应解释为零延迟。
+- **Gauge**（231 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
+- **Sum**（79 个）是单调累加的累计值。按实例和标签分开计算增量或速率，再按需要聚合。实例重启或手动清零可能重置基线。只有一个样本的短任务请查原值。
+- **Histogram**（15 个）是以秒计的累计耗时分布。在配套 VictoriaMetrics 中，`_count` 为样本数，`_sum` 为耗时之和，`_bucket` 按 `le` 标记不超过桶边界的样本数。区间均值用同段耗时增量除以样本增量，分位数从桶计算。没有新样本时不应解释为零延迟。
 - **单位**沿用 OTLP 元数据。`1` 表示数量、状态、标识或无量纲比值，`1/s` 表示每秒次数，`{cpu}` 表示核数，`%` 表示百分数。`By` 表示字节，`By/s` 和 `KiBy/s` 分别表示字节每秒和 KiB 每秒。`s`、`us` 表示秒和微秒，`ms/s` 与 `us/s` 表示每秒累计的毫秒和微秒。
 - **资源**用 `service.name` 区分 `kibikv-proxy`、`kibikv-dashboard`、`kibikv-ha`、`kibikv-fe`、`kibikv-admin` 和 `kibikv-shake`，另有 `service.instance.id`、`service.version` 和 `kibikv.component`。每次初始化生成新实例标识。仅 Proxy 和 Dashboard 带 `kibikv.product`。表中「通用」指全部六种组件，短任务可能只在退出时上报一次。
 - **时间窗口**由代理即时统计、Dashboard 周期采集和 OTLP 导出分别决定。Dashboard 对累计值求差需要同一进程的连续有效帧，首次采集、计数回退、重启或间隔超过两个采集周期时可能缺测。扩展探测失效时仍可能有部分基础数据。
@@ -107,6 +107,16 @@
 | `kibikv_ha_election_duration_seconds` | 候选选择与选举耗时 | Histogram | `s` | HA、Dashboard | `source`、`success` | HA 记录本地选择副本所用时间，Sentinel 记录发起选举到当选或未当选。按来源和成功标记分开分析。 |
 | `kibikv_ha_route_convergence_duration_seconds` | 路由下发耗时 | Histogram | `s` | Dashboard | `source`、`success` | Dashboard 最终下发变更路由至收到回执或报错的单次耗时，区分普通提升、计划切主与 Sentinel。没有受影响的槽或代理时不计。 |
 | `kibikv_ha_subscription_failures_total` | 选举订阅失败 | Sum | `1` | Dashboard | `source` | Dashboard 独立监听 Sentinel 选举事件失败的次数。上升时检查订阅权限和网络，原有切主通知通道独立。 |
+
+### 主库地址核对
+
+| 指标名 | 简称 | 类型 | 单位 | 组件 | 额外属性 | 含义与判读 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `kibikv_ha_identity_probe_duration_seconds` | 地址核对耗时 | Histogram | `s` | Dashboard、Proxy | — | 每轮主库别名探测耗时，含 Proxy 同代重报和下发复核。包括排队、连接、认证和 INFO，截止或取消也计入。无需探测时无新样本，不含获取拓扑锁和路由提交。 |
+| `kibikv_ha_identity_addresses_total` | 核对地址数 | Sum | `1` | Dashboard、Proxy | `result` | 每轮按地址去重。ok 取得非空 run_id，failed 表示请求失败或缺少标识，timeout 表示探测超时，canceled 表示执行中取消，skipped 表示截止或取消前未开始。取得标识不代表两个地址相同。 |
+| `kibikv_ha_identity_stale_total` | 过期核对批次 | Sum | `1` | Dashboard、Proxy | — | 监控实例失效、下发任期过期或相关组状态变化，导致至少一组结果作废的探测批次。每轮最多一次，进程关闭不计。持续增加时核对拓扑变更与订阅重建记录。 |
+| `kibikv_ha_identity_pending_groups` | 待复核组数 | Gauge | `1` | Proxy | — | 采用选举地址后仍未核实旧地址身份的组数，包含已用尽重试次数的组。确认同址或异主、Dashboard 接受当前地址、选举更新或组退出时移除。与等待下发确认的槽数不同。 |
+| `kibikv_ha_identity_recovered_total` | 别名收敛次数 | Sum | `1` | Proxy | — | 同代际重报或 Dashboard 下发经核对确认同一进程并实际校正主地址的累计组次，每组每次变更只计一次。首次直接识别、异主、失效结果和同址下发不计。 |
 
 ### Shake 迁移进程
 

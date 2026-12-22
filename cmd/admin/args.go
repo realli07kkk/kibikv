@@ -69,8 +69,12 @@ type adminConfig struct {
 	TruncateTS cli.String
 	Job        cli.String
 
-	ConfigConvert cli.String
-	ConfigRestore cli.String
+	DeploymentPreflight cli.String
+	DashboardConfig     cli.String
+	ProxyConfig         cli.String
+	AdminCIDR           cli.String
+	ConfigConvert       cli.String
+	ConfigRestore       cli.String
 
 	Start         cli.Bool
 	Shutdown      cli.Bool
@@ -185,6 +189,10 @@ func newAdminFlagSet(cfg *adminConfig) *flag.FlagSet {
 	fs.Var(&cfg.Regex, "regex", "key regex")
 	fs.Var(&cfg.TruncateTS, "truncate-ts", "truncate timestamp")
 	fs.Var(&cfg.Job, "job", "pitr job id")
+	fs.Var(&cfg.DeploymentPreflight, "deployment-preflight", "check deployment profile offline")
+	fs.Var(&cfg.DashboardConfig, "dashboard-config", "dashboard configuration file")
+	fs.Var(&cfg.ProxyConfig, "proxy-config", "proxy configuration file")
+	fs.Var(&cfg.AdminCIDR, "admin-cidr", "allowed management subnet")
 	fs.Var(&cfg.ConfigConvert, "config-convert", "convert config file")
 	fs.Var(&cfg.ConfigRestore, "config-restore", "restore config file")
 
@@ -578,15 +586,20 @@ func parseAdminDashboardMode(cfg *adminConfig, parsed *cli.Args, positional stri
 }
 
 func parseAdminTailMode(cfg *adminConfig, parsed *cli.Args) error {
-	commands := []string{"etcd-preflight", "show-lock", "remove-lock", "config-dump", "config-convert", "config-restore", "dashboard-list"}
+	commands := []string{"deployment-preflight", "etcd-preflight", "show-lock", "remove-lock", "config-dump", "config-convert", "config-restore", "dashboard-list"}
 	cmd, err := parsed.ExactlyOne(commands...)
 	if err != nil {
-		return fmt.Errorf("exactly one of --show-lock, --remove-lock, --config-dump, --config-convert, --config-restore, --dashboard-list, --etcd-preflight is required")
+		return fmt.Errorf("exactly one of --show-lock, --remove-lock, --config-dump, --config-convert, --config-restore, --dashboard-list, --etcd-preflight, --deployment-preflight is required")
 	}
 	cfg.Command = cmd
 
 	allowed := []string{"v"}
 	switch cmd {
+	case "deployment-preflight":
+		if err := validateDeploymentArgs(cfg, parsed); err != nil {
+			return err
+		}
+		allowed = append(allowed, cmd, "dashboard-config", "proxy-config", "admin-cidr", "product")
 	case "etcd-preflight":
 		allowed = append(allowed, "etcd-preflight", "product")
 	case "show-lock":
@@ -629,7 +642,7 @@ func parseAdminTailMode(cfg *adminConfig, parsed *cli.Args) error {
 	if err := parsed.Only(allowed...); err != nil {
 		return err
 	}
-	if !ok {
+	if !ok && cmd != "deployment-preflight" {
 		return fmt.Errorf("at least one of --etcd, --etcd-config is required")
 	}
 	cfg.CoordinatorArg = coordinator

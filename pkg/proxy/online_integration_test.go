@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/realli07kkk/kibikv/internal/compat"
+	"github.com/realli07kkk/kibikv/pkg/internal/testetcd"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/models/etcd"
 	"github.com/realli07kkk/kibikv/pkg/proxy/etcdonline"
@@ -42,18 +42,6 @@ const (
 	a5TTL     = 2 * time.Second
 	a5Refresh = 200 * time.Millisecond
 )
-
-func a5EtcdBinary(t *testing.T) string {
-	t.Helper()
-	bin := compat.Env("KIBIKV_ETCD_SERVER_BINARY", "CODIS_ETCD_SERVER_BINARY")
-	if bin == "" {
-		t.Skip("KIBIKV_ETCD_SERVER_BINARY is not set; skipping etcd integration test")
-	}
-	if info, err := os.Stat(bin); err != nil || info.IsDir() {
-		t.Skipf("KIBIKV_ETCD_SERVER_BINARY = %q is not an executable file", bin)
-	}
-	return bin
-}
 
 func a5FreePort(t *testing.T) string {
 	t.Helper()
@@ -102,10 +90,11 @@ type a5Server struct {
 
 func a5StartServer(t *testing.T) *a5Server {
 	t.Helper()
+	bin := testetcd.Server(t)
 	clientPort := a5FreePort(t)
 	peerPort := a5FreePort(t)
 	srv := &a5Server{
-		bin:          a5EtcdBinary(t),
+		bin:          bin,
 		dataDir:      t.TempDir(),
 		endpoint:     "http://127.0.0.1:" + clientPort,
 		peerEndpoint: "http://127.0.0.1:" + peerPort,

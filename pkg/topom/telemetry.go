@@ -69,6 +69,7 @@ func (s *Topom) collectTelemetry(m *telemetry.Snapshot) {
 	m.Counter("kibikv_monitor_collect_failures_total", d.captureFailures.Load())
 	m.Counter("kibikv_monitor_proxy_probe_failures_total", d.proxyProbeFailures.Load())
 	d.failover.collect(m)
+	s.ha.probe.Collect(m)
 	if _, ok := s.store.Client().(telemetry.RPCObserver); ok {
 		d.rpc.Collect(m)
 	}

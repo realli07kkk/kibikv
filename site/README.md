@@ -8,7 +8,7 @@
 | --- | --- |
 | 产品介绍 | [KibiKV 是什么](content/docs/introduction/_index.md) · [与 Redis、Redis Cluster 和 Codis 的区别](content/docs/introduction/compare.md) |
 | 快速开始 | [选择体验方式](content/docs/quick-start/_index.md) · [预览控制台](content/docs/quick-start/console.md) · [本地搭建双组集群](content/docs/quick-start/cluster.md) |
-| 安装部署 | [安装部署](content/docs/deployment/_index.md) · [FE 产品发现与管理入口](content/docs/deployment/discovery.md) · [同代升级与回退](content/docs/deployment/upgrade.md) |
+| 安装部署 | [安装部署](content/docs/deployment/_index.md) · [部署前离线检查](content/docs/deployment/preflight.md) · [FE 产品发现与管理入口](content/docs/deployment/discovery.md) · [同代升级与回退](content/docs/deployment/upgrade.md) |
 | 应用开发 | [连接 Proxy、读写与多键操作](content/docs/development/_index.md) |
 | 控制台 | [定位业务地址与槽归属](content/docs/console/_index.md) |
 | 集群运维 | [集群运维](content/docs/operations/_index.md) · [ACL 用户与 DB 绑定](content/docs/operations/acl.md) · [Proxy QPS 限流](content/docs/operations/proxy-qps.md) · [多维限流与带宽控制](content/docs/operations/rate-limit.md) · [治理策略与回滚](content/docs/operations/policies.md) |

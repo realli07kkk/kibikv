@@ -879,7 +879,7 @@ func TestMultiKeyAggregateFastPathNoSubRequest(t *testing.T) {
 	r.seed = 12345
 	r.Broken = &sess.session.broken
 
-	if err := sess.session.handleRequestMGet(r, router); err != nil {
+	if err := router.dispatchMGet(r); err != nil {
 		t.Fatalf("handleRequestMGet: %v", err)
 	}
 	if r.Coalesce != nil {
@@ -1190,7 +1190,7 @@ func benchMultiKeyArgs(cmd string, keys []string, values bool) []string {
 	return args
 }
 
-func benchMultiKeyRouter(tb testing.TB, aggregate bool, nShards int) (*Router, *Session, []*redistest.Server) {
+func benchMultiKeyRouter(tb testing.TB, aggregate bool, nShards int) (*Router, []*redistest.Server) {
 	tb.Helper()
 	addrs := make([]string, nShards)
 	srvs := make([]*redistest.Server, nShards)
@@ -1229,18 +1229,12 @@ func benchMultiKeyRouter(tb testing.TB, aggregate bool, nShards int) (*Router, *
 		}
 	}
 	router.Start()
-	client, server := net.Pipe()
-	tb.Cleanup(func() {
-		client.Close()
-		server.Close()
-	})
-	sess := NewSession(server, cfg)
-	return router, sess, srvs
+	return router, srvs
 }
 
 func benchMultiKey(b *testing.B, aggregate bool, nShards int, cmd string) {
 	b.Helper()
-	router, sess, _ := benchMultiKeyRouter(b, aggregate, nShards)
+	router, _ := benchMultiKeyRouter(b, aggregate, nShards)
 	keys := aggKeys(nShards, 100/nShards+1)
 	var flat []string
 	for i := range keys {
@@ -1261,9 +1255,9 @@ func benchMultiKey(b *testing.B, aggregate bool, nShards int, cmd string) {
 		var err error
 		switch cmd {
 		case "MGET":
-			err = sess.handleRequestMGet(r, router)
+			err = router.dispatchMGet(r)
 		case "MSET":
-			err = sess.handleRequestMSet(r, router)
+			err = router.dispatchMSet(r)
 		}
 		if err != nil {
 			b.Fatal(err)
@@ -1321,7 +1315,7 @@ func TestMultiKeyAggregateCommandCounts(t *testing.T) {
 	for _, shards := range []int{1, 4} {
 		for _, cmd := range []string{"MGET", "MSET"} {
 			for _, aggregate := range []bool{false, true} {
-				router, sess, srvs := benchMultiKeyRouter(t, aggregate, shards)
+				router, srvs := benchMultiKeyRouter(t, aggregate, shards)
 				keys := aggKeys(shards, 100/shards+1)
 				var flat []string
 				for i := range keys {
@@ -1336,9 +1330,9 @@ func TestMultiKeyAggregateCommandCounts(t *testing.T) {
 				r.seed = 1
 				var err error
 				if cmd == "MGET" {
-					err = sess.handleRequestMGet(r, router)
+					err = router.dispatchMGet(r)
 				} else {
-					err = sess.handleRequestMSet(r, router)
+					err = router.dispatchMSet(r)
 				}
 				if err != nil {
 					t.Fatal(err)

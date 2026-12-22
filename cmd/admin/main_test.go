@@ -807,6 +807,8 @@ func TestAdminOptionsAfterPositional(t *testing.T) {
 func TestAdminUsageLinesParse(t *testing.T) {
 	lines := [][]string{
 		{"--version"},
+		{"--deployment-preflight=staging", "--dashboard-config=dashboard.toml", "--etcd-config=etcd.toml", "--product=orders"},
+		{"--deployment-preflight=production", "--proxy-config=proxy.toml", "--admin-cidr=10.0.0.0/8"},
 		{"--proxy=127.0.0.1:11080"},
 		{"--proxy=127.0.0.1:11080", "config"},
 		{"--proxy=127.0.0.1:11080", "--start"},
@@ -868,7 +870,8 @@ func TestAdminUsageLinesParse(t *testing.T) {
 		{"--dashboard-list", "--etcd-config=/etc/etcd.toml"},
 	}
 	want := []string{
-		"version", "", "config", "start", "shutdown", "log-level", "fillslots", "reset-stats", "forcegc",
+		"version", "deployment-preflight", "deployment-preflight",
+		"", "config", "start", "shutdown", "log-level", "fillslots", "reset-stats", "forcegc",
 		"", "group", "shutdown", "reload", "log-level", "slots-assign", "slots-status",
 		"list-proxy", "create-proxy", "online-proxy", "remove-proxy", "reinit-proxy",
 		"proxy-status", "list-group", "create-group", "remove-group", "resync-group",
