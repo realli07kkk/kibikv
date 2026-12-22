@@ -13,17 +13,21 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/realli07kkk/kibikv/cmd/internal/cli"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	etcdclient "github.com/realli07kkk/kibikv/pkg/models/etcd"
+	"github.com/realli07kkk/kibikv/pkg/telemetry"
 	"github.com/realli07kkk/kibikv/pkg/utils"
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
@@ -255,12 +259,45 @@ func main() {
 		}
 	}
 
+	otel, err := telemetry.Open("fe", "", nil)
+	if err != nil {
+		log.PanicError(err, "configure telemetry")
+	}
+	defer otel.Close()
 	h := http.NewServeMux()
-	h.Handle("/", m)
+	h.Handle("/", observeFE(otel, m))
 	hs := utils.NewAdminHTTPServer(h)
-	if err := hs.Serve(tlsconfig.Listener(l, inbound)); err != nil {
+	if otel != nil {
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+		go func() {
+			<-ctx.Done()
+			hs.Close()
+		}()
+	}
+	if err := hs.Serve(tlsconfig.Listener(l, inbound)); err != nil && err != http.ErrServerClosed {
 		log.PanicErrorf(err, "serve %s failed", listen)
 	}
+}
+
+// FE 在同一个处理器内分派静态文件、控制台和转发请求，只记录有限的路由类别。
+func observeFE(otel *telemetry.Provider, next http.Handler) http.Handler {
+	if otel == nil {
+		return next
+	}
+	return otel.HTTP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch path := r.URL.Path; {
+		case path == "/list" || path == "/list/":
+			r.Pattern = "/list"
+		case strings.HasPrefix(path, "/console/"):
+			r.Pattern = "/console/{action}"
+		case strings.HasPrefix(path, "/api/"):
+			r.Pattern = "/api/{path...}"
+		default:
+			r.Pattern = "/"
+		}
+		next.ServeHTTP(w, r)
+	}))
 }
 
 // feServer is the kibikv-fe HTTP stack. It keeps the martini middleware order:

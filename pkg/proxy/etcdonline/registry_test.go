@@ -581,12 +581,20 @@ func TestKeepAliveStreamCloseReconfirmsOwnership(t *testing.T) {
 		_, keepAlive, _ := f.counts()
 		return keepAlive >= 1 && f.lastStream() != nil
 	})
+	f.lastStream() <- &clientv3.LeaseKeepAliveResponse{TTL: 30}
+	eventually(t, time.Second, "renewal ack", func() bool {
+		v := r.OnlineStats()
+		return v.KeepAliveResponses == 1 && v.EstimatedTTL > 0 && v.LastKeepAliveUnix > 0
+	})
 	close(f.lastStream())
 
 	eventually(t, time.Second, "keepalive restarted after the stream closed", func() bool {
 		_, keepAlive, _ := f.counts()
 		return keepAlive >= 2 && f.lastStream() != nil
 	})
+	if r.OnlineStats().KeepAliveFailures != 1 {
+		t.Fatal("missing stream failure")
+	}
 	calls := f.callLog()
 	read := "read:" + models.OnlineProxyPath(testProduct, "t")
 	if !slices.Contains(calls, read) {

@@ -21,6 +21,7 @@ import (
 const MaxSlotNum = models.MaxSlotNum
 
 type Router struct {
+	metrics        *proxyTelemetry
 	extensions     map[string]struct{}
 	backendCtx     context.Context
 	cancelBackends context.CancelFunc
@@ -467,6 +468,9 @@ func (s *Router) userBackendPool(replica bool, identity *SessionACLIdentity) *sh
 	pool := newSharedBackendConnPool(s.backendCtx, s.config, parallel, auth)
 	pool.mirror = s.mirror
 	pool.quota = &s.aclPools
+	if s.metrics != nil {
+		pool.metrics = &s.metrics.shared
+	}
 
 	next := make(map[userBackendPoolKey]*sharedBackendConnPool, len(pools)+1)
 	for k, v := range pools {

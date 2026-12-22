@@ -170,11 +170,18 @@ func (rt *reactor) dialBackend(be *reactorBackend) {
 	be.cancelDial = cancel
 	key := be.key
 	bc := be.bc
+	var metrics *backendMetrics
+	if rt.metrics != nil {
+		metrics = &rt.router.metrics.reactor
+	}
+	retry := be.dialFails > 0
 	rt.engine.dialWG.Add(1)
 	go func() {
 		defer rt.engine.dialWG.Done()
 		defer cancel()
+		start := metrics.begin(retry)
 		rc, err := dialReactorBackend(ctx, key, bc, rt.config)
+		metrics.connected(start, err)
 		rt.post(reactorMsg{kind: msgDial, backend: be, rc: rc, err: err})
 	}()
 }

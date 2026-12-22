@@ -9,6 +9,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。客户端连接 KibiKV 
 | 术语 | 含义 | 位置 |
 |---|---|---|
 | KibiKV Proxy | 面向客户端的 Redis 协议代理：认证、命令解析、slot 路由、pipeline 写回和运行期指标 | `cmd/proxy/main.go`、`pkg/proxy/proxy.go` |
+| [OpenTelemetry](opentelemetry_zh.md) | 可选的进程内 SDK，通过 OTLP 导出组件指标、结构化事件和链路。Dashboard 复用拓扑与 INFO 样本并独立观察 Sentinel 事件，Proxy 后台处理请求样本，Reactor 只发布原子统计 | `pkg/telemetry/`、`pkg/proxy/telemetry.go`、`pkg/proxy/telemetry_io.go`、`pkg/topom/telemetry.go`、`pkg/topom/telemetry_ha.go` |
 | Topom / KibiKV Dashboard | 集群拓扑管理进程，持有 store、cache、slot action、stats 和 HA 状态，对外暴露管理 HTTP API | `cmd/dashboard/main.go`、`pkg/topom/topom.go` |
 | Coordinator / Store | 集群元数据的外部存储抽象：读写、前缀列表、带 revision 的持久锁与带 lease 的在线记录；唯一后端是外部部署的 etcd 3.7.x | `pkg/models/client.go`、`pkg/models/store.go`、`pkg/models/etcd` |
 | Slot / Group | Slot 是路由分片单位，固定 1024 个，模型常量与 proxy 内部状态分属两层；Group 是一组后端 Redis Server，第一台按现有代码语义承担 master 位置 | `pkg/models/slots.go`、`pkg/proxy/slots.go`、`pkg/models/group.go` |

@@ -210,6 +210,12 @@ func (e *reactorEngine) start() error {
 		}
 	}
 	e.slow = newSlowPathPool(e.opts.slowWorkers, e.opts.slowQueue)
+	if x := e.router.metrics; x != nil {
+		for _, rt := range e.reactors {
+			rt.metrics = new(reactorMetrics)
+		}
+		x.engine.Store(e)
+	}
 	for _, rt := range e.reactors {
 		e.wg.Add(1)
 		go rt.serve()
@@ -398,11 +404,12 @@ func (rt *reactor) call(fn func()) bool {
 
 // reactor is one share-nothing event loop.
 type reactor struct {
-	id     int
-	engine *reactorEngine
-	config *Config
-	router *Router
-	poller reactorPoller
+	metrics *reactorMetrics
+	id      int
+	engine  *reactorEngine
+	config  *Config
+	router  *Router
+	poller  reactorPoller
 
 	clients  map[int]*reactorClient
 	order    []*reactorClient
@@ -461,6 +468,9 @@ func (rt *reactor) post(m reactorMsg) bool {
 		return false
 	}
 	rt.inbox = append(rt.inbox, m)
+	if rt.metrics != nil {
+		rt.metrics.inbox.Store(int64(len(rt.inbox)))
+	}
 	rt.poller.Notify()
 	rt.inboxMu.Unlock()
 	return true
@@ -491,8 +501,12 @@ func (rt *reactor) serve() {
 }
 
 func (rt *reactor) loop() {
+	var active time.Time
 	for {
 		rt.now = time.Now()
+		if rt.metrics != nil && active.IsZero() {
+			active = rt.now
+		}
 		rt.drainInbox()
 		if rt.stopFlag.Load() {
 			return
@@ -500,11 +514,18 @@ func (rt *reactor) loop() {
 		rt.flushDirty()
 		rt.sweep()
 		rt.processParkedClients()
+		if rt.metrics != nil {
+			rt.metrics.loop.Observe(time.Since(active))
+			active = time.Time{}
+		}
 		if len(rt.dirtyClients) != 0 || len(rt.dirtyBackends) != 0 || len(rt.holding) != 0 {
 			continue
 		}
 		timeout := rt.nextTimeout()
 		n, err := rt.poller.Wait(timeout, rt.evs)
+		if rt.metrics != nil {
+			active = time.Now()
+		}
 		if err != nil {
 			if err == errPollerClosed {
 				return
@@ -544,6 +565,9 @@ func (rt *reactor) drainInbox() {
 	}
 	msgs := rt.inbox
 	rt.inbox = nil
+	if rt.metrics != nil {
+		rt.metrics.inbox.Store(0)
+	}
 	rt.inboxMu.Unlock()
 
 	for i := range msgs {
@@ -641,6 +665,9 @@ func (rt *reactor) processParkedClients() {
 			c := batch[i]
 			batch[i] = nil
 			c.parked = false
+			if rt.metrics != nil {
+				rt.metrics.parked.Add(-1)
+			}
 			if !c.closed {
 				rt.processClientInput(c)
 			}
@@ -687,6 +714,14 @@ func (rt *reactor) shutdown() {
 		rt.spareClients = nil
 		rt.spareBackends = nil
 		rt.spareHolding = nil
+		// 关闭后还会有一次导出。保留累计计数，清除已经排空的积压。
+		if m := rt.metrics; m != nil {
+			m.inbox.Store(0)
+			m.ring.Store(0)
+			m.backend.Store(0)
+			m.parked.Store(0)
+			m.bytes.Store(0)
+		}
 	})
 }
 
@@ -832,6 +867,7 @@ func (rt *reactor) closeClient(c *reactorClient, err error) {
 		return
 	}
 	c.closed = true
+	rt.finishWritePause(c)
 	if c.rateTimer != nil {
 		c.rateTimer.Stop()
 		c.rateTimer = nil
@@ -894,6 +930,10 @@ func (rt *reactor) sweep() {
 	if rt.now.Before(rt.sweepAt) {
 		return
 	}
+	// 以定时扫描的应执行时刻衡量调度滞后，正常的 poll 休眠不计入忙时。
+	if rt.metrics != nil && !rt.sweepAt.IsZero() {
+		rt.metrics.lag.Observe(rt.now.Sub(rt.sweepAt))
+	}
 	rt.sweepAt = rt.now.Add(reactorSweepPeriod)
 
 	// FillSlots 可能持有路由锁等待在途请求，Proxy.Close 还没有机会调用
@@ -906,6 +946,7 @@ func (rt *reactor) sweep() {
 		return
 	}
 
+	var queued, backend, output int64
 	var backendTimeout = rt.config.BackendRecvTimeout.Duration()
 	var stale []*reactorBackend
 	for i := 0; i < len(rt.order); {
@@ -916,12 +957,19 @@ func (rt *reactor) sweep() {
 		}
 		if len(c.out)-c.outOff > 0 && !c.blockedSince.IsZero() && c.sendTimeout > 0 &&
 			rt.now.Sub(c.blockedSince) >= c.sendTimeout {
+			if rt.metrics != nil {
+				rt.metrics.slowClients.Add(1)
+			}
 			rt.closeClient(c, errReactorSlowClient)
 			continue
 		}
 		if c.recvTimeout > 0 && rt.now.Sub(c.lastRead) >= c.recvTimeout && !c.waiting && c.session.subCounts.Load() == nil {
 			rt.closeClient(c, errReactorIdleClient)
 			continue
+		}
+		if rt.metrics != nil {
+			queued += int64(c.count)
+			output += int64(c.pendingOutput())
 		}
 		i++
 	}
@@ -948,6 +996,9 @@ func (rt *reactor) sweep() {
 				continue
 			}
 		}
+		if rt.metrics != nil {
+			backend += int64(be.outstanding())
+		}
 		if be.conn == nil {
 			if !be.dialing && !rt.now.Before(be.nextDial) {
 				rt.dialBackend(be)
@@ -972,8 +1023,16 @@ func (rt *reactor) sweep() {
 		}
 		if backendTimeout > 0 && be.outstanding() > 0 &&
 			rt.now.Sub(be.lastActivity) >= backendTimeout {
+			if rt.metrics != nil {
+				rt.router.metrics.reactor.ioTimeouts.Add(1)
+			}
 			rt.dropBackend(be, errors.New("backend recv timeout"), true)
 		}
+	}
+	if rt.metrics != nil {
+		rt.metrics.backend.Store(backend)
+		rt.metrics.ring.Store(queued)
+		rt.metrics.bytes.Store(output)
 	}
 	for _, be := range stale {
 		rt.dropBackend(be, nil, false)
@@ -1087,6 +1146,7 @@ type reactorClient struct {
 	readyBytes   int
 	lastRead     time.Time
 	blockedSince time.Time
+	pauseStarted time.Time
 	sendTimeout  time.Duration
 	recvTimeout  time.Duration
 

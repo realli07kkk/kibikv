@@ -22,6 +22,7 @@ type historyCollector struct {
 	store    atomic.Pointer[monitor.Store]
 	degraded atomic.Bool
 	latest   atomic.Pointer[monitor.Frame]
+	export   atomic.Pointer[exportFrame]
 	mu       sync.Mutex
 	previous map[string]counterSample
 	up       map[string]bool
@@ -70,6 +71,7 @@ func (h *historyCollector) frame(now time.Time) *frameBuilder {
 
 // 运维事件必须传固定动作名和公开资源标识，不能传原始请求体或错误文本。
 func (s *Topom) recordEvent(kind, resource, detail string) {
+	s.telemetryEvent(kind)
 	if !s.config.HistoryEnabled && !s.config.AlertsEnabled {
 		return
 	}
@@ -141,6 +143,17 @@ func (f *frameBuilder) delta(id, boot string, values map[string]float64) map[str
 }
 
 func (s *Topom) captureHistory(now time.Time) {
+	observed := s.otel.MetricsEnabled()
+	complete := false
+	if observed {
+		started := time.Now()
+		defer func() {
+			s.observations.capture.Observe(time.Since(started))
+			if !complete && !s.IsClosed() {
+				s.observations.captureFailures.Add(1)
+			}
+		}()
+	}
 	h := &s.history
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -163,7 +176,12 @@ func (s *Topom) captureHistory(now time.Time) {
 		return
 	}
 	f := h.frame(now)
-	if last := h.latest.Load(); last != nil && f.At-last.At > int64((2*s.config.HistoryPeriod.Duration()).Seconds()) {
+	period := s.monitorPeriod()
+	last := h.latest.Load()
+	if prev := h.export.Load(); prev != nil {
+		last = prev.frame
+	}
+	if last != nil && f.At-last.At > int64((2*period).Seconds()) {
 		h.previous = nil
 	}
 	f.Topology = topologyDigest(snap)
@@ -182,7 +200,8 @@ func (s *Topom) captureHistory(now time.Time) {
 		}
 	}
 	f.topologyMetrics(s, snap)
-	if len(f.diagnostics) > 0 {
+	local := s.config.HistoryEnabled || s.config.AlertsEnabled
+	if local && len(f.diagnostics) > 0 {
 		f.Diagnostics, _ = json.Marshal(f.diagnostics)
 	}
 	for id := range h.downAt {
@@ -191,6 +210,19 @@ func (s *Topom) captureHistory(now time.Time) {
 		}
 	}
 	h.previous, h.up, h.state = f.counters, f.up, f.state
+	if s.otel.MetricsEnabled() {
+		for _, token := range tokens {
+			if samples[token] == nil {
+				s.observations.proxyProbeFailures.Add(1)
+			}
+		}
+		h.export.Store(&exportFrame{f.Frame, period})
+		complete = true
+	}
+	// OTLP 独立采集不得解锁管理接口，也不影响容量分析和告警。
+	if !local {
+		return
+	}
 	h.latest.Store(f.Frame)
 	if a := s.alerts.Load(); a != nil {
 		a.Observe(f.Frame)

@@ -72,13 +72,26 @@ func (s *Topom) confirmOwnership() error {
 	return s.confirmOwnershipContext(stdcontext.Background())
 }
 
-func (s *Topom) confirmOwnershipContext(ctx stdcontext.Context) error {
+func (s *Topom) confirmOwnershipContext(ctx stdcontext.Context) (result error) {
 	if s.closedFlag.Load() {
 		return ErrClosedTopom
 	}
 	revision := s.lockRevision.Load()
 	if revision <= 0 {
 		return ErrNotOnline
+	}
+	if s.otel.MetricsEnabled() {
+		defer func() {
+			if revision != s.lockRevision.Load() {
+				return
+			}
+			if result != nil {
+				s.observations.lockCheckFailures.Add(1)
+				s.observations.lockConfirmed.Store(0)
+			} else {
+				s.observations.lockConfirmed.Store(1)
+			}
+		}()
 	}
 	info, err := s.store.ShowLockContext(ctx)
 	if err != nil {

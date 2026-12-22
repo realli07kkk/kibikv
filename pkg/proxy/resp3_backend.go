@@ -28,7 +28,7 @@ func (bc *BackendConn) forProtocol(resp3 bool) *BackendConn {
 	if bc.lane != nil && !bc.lane.quota.reserve(bc.config, bc.auth.Username, bc.addr) {
 		return nil
 	}
-	child := newLeasedBackend(bc.ctx, bc.addr, bc.database, bc.config, bc.auth, bc.mirror, resp3, bc.lane)
+	child := newLeasedBackend(bc.ctx, bc.addr, bc.database, bc.config, bc.auth, bc.mirror, resp3, bc.lane, bc.metrics)
 	bc.twin.Store(child)
 	return child
 }

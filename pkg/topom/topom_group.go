@@ -553,7 +553,7 @@ func (s *Topom) promoteServer(gid int, addr, resumeState string, guard *promotio
 
 		slots := ctx.getSlotMappingsByGroupId(g.Id)
 
-		if err := s.resyncSlotMappings(ctx, slots...); err != nil {
+		if err := s.publishFailoverRoutes(routePromotion, ctx, slots); err != nil {
 			log.Warnf("group-[%d] resync to finished failed", g.Id)
 			return err
 		}
@@ -654,7 +654,13 @@ func (s *Topom) trySwitchGroupMaster(gid int, master string, epoch int64, observ
 	g.Servers[0], g.Servers[index] = g.Servers[index], g.Servers[0]
 	g.Master = next
 	g.OutOfSync = true
-	return s.storeUpdateGroup(g)
+	if err := s.storeUpdateGroup(g); err != nil {
+		return err
+	}
+	if g.MasterPending && s.otel.MetricsEnabled() {
+		s.observations.failover.switchedMaster(g)
+	}
+	return nil
 }
 
 func (s *Topom) EnableReplicaGroups(gid int, addr string, value bool) error {

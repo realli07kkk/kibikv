@@ -4,10 +4,13 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"sync"
 
 	"github.com/realli07kkk/kibikv/pkg/consoleauth"
+	"github.com/realli07kkk/kibikv/pkg/telemetry"
 	"github.com/realli07kkk/kibikv/pkg/utils"
 	"github.com/realli07kkk/kibikv/pkg/utils/log"
 	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
@@ -127,6 +130,31 @@ func main() {
 		log.SetLevel(log.LevelDebug)
 	}
 
+	otel, err := telemetry.Open("admin", "", nil)
+	if err != nil {
+		log.PanicError(err, "configure telemetry")
+	}
+	operation := "admin.coordinator"
+	if cfg.Proxy.Provided {
+		operation = "admin.proxy"
+	} else if cfg.Dashboard.Provided {
+		operation = "admin.dashboard"
+	}
+	ok := false
+	if otel != nil {
+		done := otel.Begin(context.Background(), operation)
+		var once sync.Once
+		finish := func(success bool) {
+			once.Do(func() {
+				done(success)
+				otel.Close()
+			})
+		}
+		logger := log.GetStdLog()
+		logger.SetBeforeExit(func() { finish(false) })
+		defer logger.SetBeforeExit(nil)
+		defer func() { finish(ok) }()
+	}
 	switch {
 	case cfg.Proxy.Provided:
 		if err := rpc.ConfigureProxyAdminClient(); err != nil {
@@ -141,4 +169,5 @@ func main() {
 	default:
 		new(cmdAdmin).Main(cfg)
 	}
+	ok = true
 }

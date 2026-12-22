@@ -102,13 +102,15 @@ type CoordinatorReporter interface{ CoordinatorStats() *CoordinatorStats }
 
 // OnlineStats 是注册协程的最近观测，剩余寿命按最后一次续约应答估算。
 type OnlineStats struct {
-	Registered        bool              `json:"registered"`
-	LastConfirmedUnix int64             `json:"last_confirmed_unix"`
-	LastKeepAliveUnix int64             `json:"last_keepalive_unix"`
-	EstimatedTTL      int64             `json:"estimated_ttl_seconds"`
-	Retries           uint64            `json:"retries"`
-	Repairs           uint64            `json:"repairs"`
-	RPC               *CoordinatorStats `json:"rpc,omitempty"`
+	KeepAliveResponses uint64            `json:"-"`
+	KeepAliveFailures  uint64            `json:"-"`
+	Registered         bool              `json:"registered"`
+	LastConfirmedUnix  int64             `json:"last_confirmed_unix"`
+	LastKeepAliveUnix  int64             `json:"last_keepalive_unix"`
+	EstimatedTTL       int64             `json:"estimated_ttl_seconds"`
+	Retries            uint64            `json:"retries"`
+	Repairs            uint64            `json:"repairs"`
+	RPC                *CoordinatorStats `json:"rpc,omitempty"`
 }
 
 type OnlineReporter interface{ OnlineStats() *OnlineStats }

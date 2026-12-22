@@ -1,0 +1,6168 @@
+{
+  "uid": "kibikv-server",
+  "title": "KibiKV 03 · 存储节点",
+  "description": "先看角色、内存和复制延迟，再检查 I/O 线程、脚本和连接。",
+  "schemaVersion": 39,
+  "editable": true,
+  "tags": [
+    "KibiKV",
+    "OpenTelemetry",
+    "存储节点"
+  ],
+  "timezone": "browser",
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "graphTooltip": 1,
+  "links": [
+    {
+      "type": "link",
+      "title": "全局总览",
+      "url": "/d/kibikv-overview",
+      "targetBlank": false,
+      "includeVars": true,
+      "keepTime": true,
+      "icon": "dashboard"
+    },
+    {
+      "type": "link",
+      "title": "存储组与槽",
+      "url": "/d/kibikv-topology",
+      "targetBlank": false,
+      "includeVars": true,
+      "keepTime": true,
+      "icon": "dashboard"
+    },
+    {
+      "type": "link",
+      "title": "持久化与内存",
+      "url": "/d/kibikv-storage",
+      "targetBlank": false,
+      "includeVars": true,
+      "keepTime": true,
+      "icon": "dashboard"
+    },
+    {
+      "type": "link",
+      "title": "高可用与切换",
+      "url": "/d/kibikv-ha",
+      "targetBlank": false,
+      "includeVars": true,
+      "keepTime": true,
+      "icon": "dashboard"
+    },
+    {
+      "type": "dashboards",
+      "title": "全部专题",
+      "asDropdown": true,
+      "tags": [
+        "KibiKV"
+      ],
+      "includeVars": true,
+      "keepTime": true,
+      "targetBlank": false
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "type": "datasource",
+        "name": "ds",
+        "label": "数据源",
+        "query": "prometheus",
+        "refresh": 1,
+        "current": {
+          "text": "VictoriaMetrics",
+          "value": "kibikv-metrics"
+        },
+        "options": []
+      },
+      {
+        "name": "product",
+        "type": "query",
+        "label": "产品",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "$ds"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "regex": "/choice=\"([^\"]+)\"/",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": [],
+        "definition": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"kibikv.product\"!=\"\"}[$__range]), \"choice\", \"$1\", \"kibikv.product\", \"(.+)\")))",
+        "query": {
+          "query": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"kibikv.product\"!=\"\"}[$__range]), \"choice\", \"$1\", \"kibikv.product\", \"(.+)\")))",
+          "refId": "StandardVariableQuery"
+        }
+      },
+      {
+        "name": "dashboard_id",
+        "type": "query",
+        "label": "Dashboard 实例",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "$ds"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "regex": "/choice=\"([^\"]+)\"/",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": [],
+        "definition": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\"}[$__range]), \"choice\", \"$1\", \"service.instance.id\", \"(.+)\")))",
+        "query": {
+          "query": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\"}[$__range]), \"choice\", \"$1\", \"service.instance.id\", \"(.+)\")))",
+          "refId": "StandardVariableQuery"
+        }
+      },
+      {
+        "name": "server",
+        "type": "query",
+        "label": "节点",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "$ds"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "regex": "/choice=\"([^\"]+)\"/",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": [],
+        "definition": "query_result(count by (choice) (label_replace(last_over_time(kibikv_monitor_online{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\"}[$__range]), \"choice\", \"$1\", \"resource\", \"(.+)\")))",
+        "query": {
+          "query": "query_result(count by (choice) (label_replace(last_over_time(kibikv_monitor_online{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\"}[$__range]), \"choice\", \"$1\", \"resource\", \"(.+)\")))",
+          "refId": "StandardVariableQuery"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "title": "在线状态",
+      "description": "Proxy 在线且未关闭、Server 信息有效或组的主库信息有效时为 1，否则为 0。空组为 0。\n\nkibikv_monitor_online · Gauge · 1 · scope=server",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "无样本",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "color": "red",
+                  "text": "离线",
+                  "index": 0
+                },
+                "1": {
+                  "color": "green",
+                  "text": "在线",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "min": 0,
+          "max": 1,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kibikv_monitor_online{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+          "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      }
+    },
+    {
+      "title": "主库标志",
+      "description": "节点是拓扑当前组的第一台时为 1，其余成员为 0。与服务端实际角色需分别核验。\n\nkibikv_monitor_primary · Gauge · 1 · scope=server",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "无样本",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#60CEC2"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "min": 0,
+          "max": 1,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kibikv_monitor_primary{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+          "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "id": 2,
+      "gridPos": {
+        "x": 4,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      }
+    },
+    {
+      "title": "操作速率",
+      "description": "集群取在线代理 QPS 之和，代理用自身采样值，组取主库值，节点用 INFO 瞬时值，命令取各代理调用差分之和。\n\nkibikv_monitor_qps · Gauge · 1/s · scope=server",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "noValue": "无样本",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#96A8FF"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kibikv_monitor_qps{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+          "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "id": 3,
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      }
+    },
+    {
+      "title": "内存使用率",
+      "description": "已用内存除以正容量上限再乘 100。集群要求每个组都提供两项数据，不能用各组百分比的均值代替。\n\nkibikv_monitor_memory_percent · Gauge · % · scope=server",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "无样本",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#70B5FF"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kibikv_monitor_memory_percent{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+          "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "id": 4,
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      }
+    },
+    {
+      "title": "存储命中率",
+      "description": "节点命中速率除以命中与未命中速率之和再乘 100，组取主库。没有查找时缺测。\n\nkibikv_monitor_hit_percent · Gauge · % · scope=server",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "无样本",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#60CEC2"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kibikv_monitor_hit_percent{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+          "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "id": 5,
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      }
+    },
+    {
+      "title": "复制或迁移积压",
+      "description": "节点取可比较的主副本偏移差，组和集群取有效副本最大差距。迁移作业取非终态各分片已接收与已应用或已发送 AOF 偏移的非负差值之和。\n\nkibikv_monitor_lag_bytes · Gauge · By · scope=server",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "noValue": "无样本",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#96A8FF"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kibikv_monitor_lag_bytes{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+          "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "id": 6,
+      "gridPos": {
+        "x": 20,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      }
+    },
+    {
+      "type": "row",
+      "title": "拓扑与可用性",
+      "collapsed": false,
+      "panels": [],
+      "id": 7,
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "title": "在线状态",
+      "description": "Proxy 在线且未关闭、Server 信息有效或组的主库信息有效时为 1，否则为 0。空组为 0。\n\nkibikv_monitor_online · Gauge · 1 · scope=server",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "无样本",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "color": "red",
+                  "text": "离线",
+                  "index": 0
+                },
+                "1": {
+                  "color": "green",
+                  "text": "在线",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "axisLabel": "",
+            "scaleDistribution": {
+              "type": "linear"
+            }
+          },
+          "min": 0,
+          "max": 1,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true,
+          "height": 70
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 480
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kibikv_monitor_online{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+          "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 8,
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 12,
+        "h": 9
+      }
+    },
+    {
+      "title": "恢复前异常时长",
+      "description": "从观察到离线到恢复的秒数，只在状态由离线转为在线的那一帧出现。\n\nkibikv_monitor_recovery_seconds · Gauge · s · scope=server",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "无样本",
+          "mappings": [],
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "axisLabel": "",
+            "scaleDistribution": {
+              "type": "linear"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true,
+          "height": 70
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 480
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kibikv_monitor_recovery_seconds{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+          "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 9,
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 12,
+        "h": 9
+      }
+    },
+    {
+      "title": "所属组号",
+      "description": "该存储节点在当前拓扑内的逻辑组编号。用作标识，不能相加。\n\nkibikv_monitor_group · Gauge · 1 · scope=server",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "无样本",
+          "mappings": [],
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "axisLabel": "",
+            "scaleDistribution": {
+              "type": "linear"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true,
+          "height": 70
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 480
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kibikv_monitor_group{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+          "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 10,
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 9
+      }
+    },
+    {
+      "title": "主库标志",
+      "description": "节点是拓扑当前组的第一台时为 1，其余成员为 0。与服务端实际角色需分别核验。\n\nkibikv_monitor_primary · Gauge · 1 · scope=server",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "无样本",
+          "mappings": [],
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "axisLabel": "",
+            "scaleDistribution": {
+              "type": "linear"
+            }
+          },
+          "min": 0,
+          "max": 1,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true,
+          "height": 70
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 480
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kibikv_monitor_primary{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+          "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 11,
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 9
+      }
+    },
+    {
+      "type": "row",
+      "title": "业务吞吐与错误",
+      "collapsed": true,
+      "panels": [
+        {
+          "title": "操作速率",
+          "description": "集群取在线代理 QPS 之和，代理用自身采样值，组取主库值，节点用 INFO 瞬时值，命令取各代理调用差分之和。\n\nkibikv_monitor_qps · Gauge · 1/s · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_qps{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 13,
+          "gridPos": {
+            "x": 0,
+            "y": 24,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "客户端连接",
+          "description": "集群取在线代理活跃会话之和，代理取本机活跃会话，节点取服务端已连接客户端数。前后端连接不能相加。\n\nkibikv_monitor_connections · Gauge · 1 · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_connections{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 14,
+          "gridPos": {
+            "x": 12,
+            "y": 24,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "节点入流量",
+          "description": "存储节点 INFO 报告的瞬时网络接收量，单位为每秒 1024 字节。\n\nkibikv_monitor_input_kbps · Gauge · KiBy/s · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "Bps",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_input_kbps{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"} * 1024",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 15,
+          "gridPos": {
+            "x": 0,
+            "y": 33,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "节点出流量",
+          "description": "存储节点 INFO 报告的瞬时网络发送量，单位为每秒 1024 字节。\n\nkibikv_monitor_output_kbps · Gauge · KiBy/s · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "Bps",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_output_kbps{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"} * 1024",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 16,
+          "gridPos": {
+            "x": 12,
+            "y": 33,
+            "w": 12,
+            "h": 9
+          }
+        }
+      ],
+      "id": 12,
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "row",
+      "title": "资源与内存",
+      "collapsed": true,
+      "panels": [
+        {
+          "title": "CPU使用核数",
+          "description": "代理沿用自身资源采样，节点用进程用户态和内核态 CPU 秒数差分，组取主库。1 表示占用一个核。\n\nkibikv_monitor_cpu_cores · Gauge · {cpu} · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "suffix: 核",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_cpu_cores{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 18,
+          "gridPos": {
+            "x": 0,
+            "y": 25,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "常驻内存",
+          "description": "节点取 INFO 的 used_memory_rss，代理取原有资源统计。macOS 上代理读数可能为零，优先对照进程 RSS。\n\nkibikv_monitor_rss_bytes · Gauge · By · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_rss_bytes{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 19,
+          "gridPos": {
+            "x": 12,
+            "y": 25,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "已用内存",
+          "description": "节点取 used_memory，组取主库，集群按可用主库求和。缺测组不计入合计。\n\nkibikv_monitor_used_bytes · Gauge · By · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_used_bytes{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 20,
+          "gridPos": {
+            "x": 0,
+            "y": 34,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "内存上限",
+          "description": "节点取 maxmemory，组取主库，集群仅累加正上限。节点零值表示未设置该上限。\n\nkibikv_monitor_capacity_bytes · Gauge · By · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_capacity_bytes{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 21,
+          "gridPos": {
+            "x": 12,
+            "y": 34,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "内存使用率",
+          "description": "已用内存除以正容量上限再乘 100。集群要求每个组都提供两项数据，不能用各组百分比的均值代替。\n\nkibikv_monitor_memory_percent · Gauge · % · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_memory_percent{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 22,
+          "gridPos": {
+            "x": 0,
+            "y": 43,
+            "w": 24,
+            "h": 9
+          }
+        }
+      ],
+      "id": 17,
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "row",
+      "title": "认证与审计",
+      "collapsed": true,
+      "panels": [
+        {
+          "title": "ACL受管项漂移",
+          "description": "最新有效 ACL 检查发现节点受管状态偏离为 1，检查正常为 0。缺少对应拓扑或版本的有效检查时缺测。\n\nkibikv_monitor_acl_managed_drift · Gauge · 1 · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "0": {
+                      "color": "green",
+                      "text": "正常",
+                      "index": 0
+                    },
+                    "1": {
+                      "color": "red",
+                      "text": "异常",
+                      "index": 1
+                    }
+                  }
+                }
+              ],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "red",
+                    "value": 1
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "stepAfter",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              },
+              "min": 0,
+              "max": 1,
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_acl_managed_drift{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 24,
+          "gridPos": {
+            "x": 0,
+            "y": 26,
+            "w": 24,
+            "h": 9
+          }
+        }
+      ],
+      "id": 23,
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "row",
+      "title": "存储命中与淘汰",
+      "collapsed": true,
+      "panels": [
+        {
+          "title": "键空间命中速率",
+          "description": "节点 INFO 的 keyspace_hits 计数每秒增量。它描述存储端查找。\n\nkibikv_monitor_hits_per_second · Gauge · 1/s · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_hits_per_second{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 26,
+          "gridPos": {
+            "x": 0,
+            "y": 27,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "键空间未命中速率",
+          "description": "节点 INFO 的 keyspace_misses 计数每秒增量。\n\nkibikv_monitor_misses_per_second · Gauge · 1/s · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_misses_per_second{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 27,
+          "gridPos": {
+            "x": 12,
+            "y": 27,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "存储命中率",
+          "description": "节点命中速率除以命中与未命中速率之和再乘 100，组取主库。没有查找时缺测。\n\nkibikv_monitor_hit_percent · Gauge · % · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_hit_percent{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 28,
+          "gridPos": {
+            "x": 0,
+            "y": 36,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "累计过期键数",
+          "description": "节点自统计起点以来因到期而移除的键数。\n\nkibikv_monitor_expired_total · Sum · 1 · scope=server\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_expired_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "累计 · {{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "rate(kibikv_monitor_expired_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}[$__rate_interval])",
+              "legendFormat": "每秒 · {{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 29,
+          "gridPos": {
+            "x": 12,
+            "y": 36,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "键过期速率",
+          "description": "节点每秒新增的过期键数，组取主库。集中升高时核对 TTL 分布。\n\nkibikv_monitor_expirations_per_second · Gauge · 1/s · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_expirations_per_second{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 30,
+          "gridPos": {
+            "x": 0,
+            "y": 45,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "累计淘汰键数",
+          "description": "节点因内存约束和淘汰策略而驱逐的累计键数。\n\nkibikv_monitor_evicted_total · Sum · 1 · scope=server\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_evicted_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "累计 · {{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "rate(kibikv_monitor_evicted_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}[$__rate_interval])",
+              "legendFormat": "每秒 · {{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 31,
+          "gridPos": {
+            "x": 12,
+            "y": 45,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "键淘汰速率",
+          "description": "节点每秒新增的淘汰键数，组取主库。结合内存上限和使用率判断压力。\n\nkibikv_monitor_evictions_per_second · Gauge · 1/s · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_evictions_per_second{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 32,
+          "gridPos": {
+            "x": 0,
+            "y": 54,
+            "w": 24,
+            "h": 9
+          }
+        }
+      ],
+      "id": 25,
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "row",
+      "title": "复制与压缩",
+      "collapsed": true,
+      "panels": [
+        {
+          "title": "主复制偏移",
+          "description": "节点 INFO 的 master_repl_offset，组取当前主库。跨复制历史直接相减没有意义。\n\nkibikv_monitor_replication_offset · Gauge · By · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_replication_offset{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 34,
+          "gridPos": {
+            "x": 0,
+            "y": 28,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "副本复制偏移",
+          "description": "副本上报的 slave_repl_offset 字节位置。先确认上游及复制历史再与主库比较。\n\nkibikv_monitor_replica_offset · Gauge · By · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_replica_offset{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 35,
+          "gridPos": {
+            "x": 8,
+            "y": 28,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "上游链路状态",
+          "description": "副本报告上游链路 up 时为 1，其他已报告状态为 0。没有上游状态时缺测。\n\nkibikv_monitor_link_up · Gauge · 1 · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "0": {
+                      "color": "red",
+                      "text": "断开",
+                      "index": 0
+                    },
+                    "1": {
+                      "color": "green",
+                      "text": "连通",
+                      "index": 1
+                    }
+                  }
+                }
+              ],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "red",
+                    "value": null
+                  },
+                  {
+                    "color": "green",
+                    "value": 1
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "stepAfter",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              },
+              "min": 0,
+              "max": 1,
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_link_up{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 36,
+          "gridPos": {
+            "x": 16,
+            "y": 28,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "距上游通信时长",
+          "description": "副本报告距上次与主库通信的秒数，组取有效副本中最大值。负值省略。\n\nkibikv_monitor_last_io_seconds · Gauge · s · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_last_io_seconds{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 37,
+          "gridPos": {
+            "x": 0,
+            "y": 37,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "复制或迁移积压",
+          "description": "节点取可比较的主副本偏移差，组和集群取有效副本最大差距。迁移作业取非终态各分片已接收与已应用或已发送 AOF 偏移的非负差值之和。\n\nkibikv_monitor_lag_bytes · Gauge · By · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_lag_bytes{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 38,
+          "gridPos": {
+            "x": 8,
+            "y": 37,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "复制积压缓冲上限",
+          "description": "节点配置的复制 backlog 字节容量，决定可保留的增量历史规模。\n\nkibikv_monitor_repl_backlog_size · Gauge · By · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_repl_backlog_size{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 39,
+          "gridPos": {
+            "x": 16,
+            "y": 37,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "复制历史字节数",
+          "description": "复制 backlog 当前有效的历史数据字节数。可用于判断部分重同步可利用的历史范围。\n\nkibikv_monitor_repl_backlog_histlen · Gauge · By · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_repl_backlog_histlen{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 40,
+          "gridPos": {
+            "x": 0,
+            "y": 46,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "压缩复制链路数",
+          "description": "当前已协商复制压缩且具备有效计数的副本链路数。没有压缩链路时省略。\n\nkibikv_monitor_repl_compressed_links · Gauge · 1 · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_repl_compressed_links{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 41,
+          "gridPos": {
+            "x": 8,
+            "y": 46,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "压缩后复制量",
+          "description": "当前压缩链路各自累计的压缩后字节总和。连接断开或重建后可能下降。\n\nkibikv_monitor_repl_compressed_bytes · Gauge · By · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_repl_compressed_bytes{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 42,
+          "gridPos": {
+            "x": 16,
+            "y": 46,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "压缩前复制量",
+          "description": "当前压缩链路各自累计的原始字节总和。与压缩后字节使用同一组链路。\n\nkibikv_monitor_repl_uncompressed_bytes · Gauge · By · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_repl_uncompressed_bytes{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 43,
+          "gridPos": {
+            "x": 0,
+            "y": 55,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "复制压缩比",
+          "description": "各链路压缩后总字节除以压缩前总字节，原始字节为零时缺测。小于 1 表示节省。\n\nkibikv_monitor_repl_compression_ratio · Gauge · 1 · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_repl_compression_ratio{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 44,
+          "gridPos": {
+            "x": 8,
+            "y": 55,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "复制节省比例",
+          "description": "1 减去按字节加权的压缩比再乘 100。负值表示压缩后的字节数反而更多。\n\nkibikv_monitor_repl_compression_saved_percent · Gauge · % · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_repl_compression_saved_percent{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 45,
+          "gridPos": {
+            "x": 16,
+            "y": 55,
+            "w": 8,
+            "h": 9
+          }
+        }
+      ],
+      "id": 33,
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "row",
+      "title": "脚本与函数",
+      "collapsed": true,
+      "panels": [
+        {
+          "title": "已缓存脚本",
+          "description": "当前脚本字典中的 EVAL 系列脚本数量。\n\nkibikv_monitor_number_of_cached_scripts · Gauge · 1 · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_number_of_cached_scripts{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 47,
+          "gridPos": {
+            "x": 0,
+            "y": 29,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "已加载函数",
+          "description": "当前节点函数库中已注册的函数总数。\n\nkibikv_monitor_number_of_functions · Gauge · 1 · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_number_of_functions{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 48,
+          "gridPos": {
+            "x": 8,
+            "y": 29,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "已加载函数库",
+          "description": "当前节点已加载的函数库数量，一个库可以包含多个函数。\n\nkibikv_monitor_number_of_libraries · Gauge · 1 · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_number_of_libraries{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 49,
+          "gridPos": {
+            "x": 16,
+            "y": 29,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "脚本与函数缓存",
+          "description": "脚本缓存及函数库缓存占用的总字节数，已包含 EVAL 脚本缓存。\n\nkibikv_monitor_used_memory_scripts · Gauge · By · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_used_memory_scripts{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 50,
+          "gridPos": {
+            "x": 0,
+            "y": 38,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "EVAL脚本缓存",
+          "description": "EVAL 系列脚本缓存和相关结构所占字节数。\n\nkibikv_monitor_used_memory_scripts_eval · Gauge · By · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_used_memory_scripts_eval{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 51,
+          "gridPos": {
+            "x": 8,
+            "y": 38,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "EVAL虚拟机",
+          "description": "EVAL 脚本执行虚拟机当前使用的内存字节数，与脚本缓存分开统计。\n\nkibikv_monitor_used_memory_vm_eval · Gauge · By · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_used_memory_vm_eval{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 52,
+          "gridPos": {
+            "x": 16,
+            "y": 38,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "函数虚拟机",
+          "description": "函数执行虚拟机使用的内存字节数。对照函数及函数库数量判断增长来源。\n\nkibikv_monitor_used_memory_vm_functions · Gauge · By · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_used_memory_vm_functions{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 53,
+          "gridPos": {
+            "x": 0,
+            "y": 47,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "累计脚本淘汰",
+          "description": "节点因脚本缓存淘汰策略移除的脚本数量。与数据键淘汰分别计数。\n\nkibikv_monitor_evicted_scripts · Sum · 1 · scope=server\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_evicted_scripts{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "累计 · {{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "rate(kibikv_monitor_evicted_scripts{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}[$__rate_interval])",
+              "legendFormat": "每秒 · {{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 54,
+          "gridPos": {
+            "x": 8,
+            "y": 47,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "脚本淘汰速率",
+          "description": "相邻有效 INFO 样本中每秒新增的脚本淘汰数，持续增长时检查脚本生成方式。\n\nkibikv_monitor_script_evictions_per_second · Gauge · 1/s · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_script_evictions_per_second{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 55,
+          "gridPos": {
+            "x": 16,
+            "y": 47,
+            "w": 8,
+            "h": 9
+          }
+        }
+      ],
+      "id": 46,
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "row",
+      "title": "I/O 线程与事件循环",
+      "collapsed": true,
+      "panels": [
+        {
+          "title": "多线程I/O启用",
+          "description": "节点活跃 I/O 线程数大于一时为 1，否则为 0。该值不能作为线程数量读取。\n\nkibikv_monitor_io_threads_active · Gauge · 1 · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "stepAfter",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              },
+              "min": 0,
+              "max": 1,
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_io_threads_active{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 57,
+          "gridPos": {
+            "x": 0,
+            "y": 30,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "线程累计读取",
+          "description": "交由 I/O 线程处理的读取操作累计次数。一次读取可携带多条命令。\n\nkibikv_monitor_io_threaded_reads_processed · Sum · 1 · scope=server\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_io_threaded_reads_processed{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "累计 · {{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "rate(kibikv_monitor_io_threaded_reads_processed{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}[$__rate_interval])",
+              "legendFormat": "每秒 · {{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 58,
+          "gridPos": {
+            "x": 12,
+            "y": 30,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "线程累计写出",
+          "description": "交由 I/O 线程处理的网络写出累计次数，与业务写命令数分开统计。\n\nkibikv_monitor_io_threaded_writes_processed · Sum · 1 · scope=server\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_io_threaded_writes_processed{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "累计 · {{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "rate(kibikv_monitor_io_threaded_writes_processed{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}[$__rate_interval])",
+              "legendFormat": "每秒 · {{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 59,
+          "gridPos": {
+            "x": 0,
+            "y": 39,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "线程累计接入",
+          "description": "交由 I/O 线程处理的连接接入累计次数。\n\nkibikv_monitor_io_threaded_accept_processed · Sum · 1 · scope=server\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_io_threaded_accept_processed{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "累计 · {{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "rate(kibikv_monitor_io_threaded_accept_processed{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}[$__rate_interval])",
+              "legendFormat": "每秒 · {{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 60,
+          "gridPos": {
+            "x": 12,
+            "y": 39,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "线程累计轮询",
+          "description": "由 I/O 线程完成的事件轮询累计次数。\n\nkibikv_monitor_io_threaded_poll_processed · Sum · 1 · scope=server\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_io_threaded_poll_processed{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "累计 · {{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "rate(kibikv_monitor_io_threaded_poll_processed{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}[$__rate_interval])",
+              "legendFormat": "每秒 · {{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 61,
+          "gridPos": {
+            "x": 0,
+            "y": 48,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "线程读取速率",
+          "description": "每秒由 I/O 线程处理的读取操作次数。\n\nkibikv_monitor_io_threaded_reads_per_second · Gauge · 1/s · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_io_threaded_reads_per_second{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 62,
+          "gridPos": {
+            "x": 12,
+            "y": 48,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "线程写出速率",
+          "description": "每秒由 I/O 线程处理的网络写出次数。\n\nkibikv_monitor_io_threaded_writes_per_second · Gauge · 1/s · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_io_threaded_writes_per_second{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 63,
+          "gridPos": {
+            "x": 0,
+            "y": 57,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "线程接入速率",
+          "description": "每秒交由 I/O 线程处理的连接接入次数。\n\nkibikv_monitor_io_threaded_accepts_per_second · Gauge · 1/s · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_io_threaded_accepts_per_second{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 64,
+          "gridPos": {
+            "x": 12,
+            "y": 57,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "线程轮询速率",
+          "description": "每秒由 I/O 线程完成的事件轮询次数。\n\nkibikv_monitor_io_threaded_polls_per_second · Gauge · 1/s · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_io_threaded_polls_per_second{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 65,
+          "gridPos": {
+            "x": 0,
+            "y": 66,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "节点循环频率",
+          "description": "存储节点自己的短窗口每秒事件循环轮数。与 Proxy Reactor 的循环计时区分。\n\nkibikv_monitor_instantaneous_eventloop_cycles_per_sec · Gauge · s · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_instantaneous_eventloop_cycles_per_sec{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 66,
+          "gridPos": {
+            "x": 12,
+            "y": 66,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "节点单轮耗时",
+          "description": "存储节点在近期窗口内每轮事件循环的平均微秒数。结合循环频率看单轮处理压力。\n\nkibikv_monitor_instantaneous_eventloop_duration_usec · Gauge · us · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "µs",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_instantaneous_eventloop_duration_usec{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 67,
+          "gridPos": {
+            "x": 0,
+            "y": 75,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "累计优先循环",
+          "description": "进入优先事件处理路径的累计轮数。\n\nkibikv_monitor_eventloop_priority_cycles · Sum · 1 · scope=server\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_eventloop_priority_cycles{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "累计 · {{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "rate(kibikv_monitor_eventloop_priority_cycles{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}[$__rate_interval])",
+              "legendFormat": "每秒 · {{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 68,
+          "gridPos": {
+            "x": 12,
+            "y": 75,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "优先循环速率",
+          "description": "相邻节点样本间每秒增加的优先事件循环轮数。\n\nkibikv_monitor_priority_cycles_per_second · Gauge · 1/s · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_priority_cycles_per_second{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 69,
+          "gridPos": {
+            "x": 0,
+            "y": 84,
+            "w": 24,
+            "h": 9
+          }
+        }
+      ],
+      "id": 56,
+      "gridPos": {
+        "x": 0,
+        "y": 29,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "row",
+      "title": "存储节点接入",
+      "collapsed": true,
+      "panels": [
+        {
+          "title": "优先连接数",
+          "description": "当前以优先客户端身份连接节点的客户端数量。\n\nkibikv_monitor_connected_priority_clients · Gauge · 1 · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_connected_priority_clients{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 71,
+          "gridPos": {
+            "x": 0,
+            "y": 31,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "累计拒绝连接",
+          "description": "节点 INFO 记录的累计连接拒绝数，排查时检查客户端连接上限和预留。\n\nkibikv_monitor_rejected_connections · Sum · 1 · scope=server\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_rejected_connections{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "累计 · {{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "rate(kibikv_monitor_rejected_connections{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}[$__rate_interval])",
+              "legendFormat": "每秒 · {{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 72,
+          "gridPos": {
+            "x": 12,
+            "y": 31,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "节点连接拒绝速率",
+          "description": "节点每秒新增的连接拒绝次数。\n\nkibikv_monitor_rejected_connections_per_second · Gauge · 1/s · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_rejected_connections_per_second{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 73,
+          "gridPos": {
+            "x": 0,
+            "y": 40,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "优先连接累计拒绝",
+          "description": "节点对优先连接单独记录的累计拒绝次数。应同时检查优先客户端分类和容量。\n\nkibikv_monitor_rejected_priority_connections · Sum · 1 · scope=server\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_rejected_priority_connections{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "累计 · {{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "rate(kibikv_monitor_rejected_priority_connections{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}[$__rate_interval])",
+              "legendFormat": "每秒 · {{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 74,
+          "gridPos": {
+            "x": 12,
+            "y": 40,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "优先连接拒绝速率",
+          "description": "每秒新增的优先客户端拒绝连接次数。\n\nkibikv_monitor_priority_rejections_per_second · Gauge · 1/s · scope=server",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_monitor_priority_rejections_per_second{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"server\",resource=~\"$server\"}",
+              "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 75,
+          "gridPos": {
+            "x": 0,
+            "y": 49,
+            "w": 24,
+            "h": 9
+          }
+        }
+      ],
+      "id": 70,
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 24,
+        "h": 1
+      }
+    }
+  ]
+}

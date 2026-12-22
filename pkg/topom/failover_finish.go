@@ -120,7 +120,7 @@ func (s *Topom) finishPlanned(ctx stdcontext.Context, gid int, id string, keep b
 	release := s.topo.Load().newContext()
 	release.group = maps.Clone(c.group)
 	release.group[gid] = next
-	if err := s.resyncSlotMappingsByGroupId(release, gid); err != nil {
+	if err := s.publishFailoverRoutes(routePlanned, release, release.getSlotMappingsByGroupId(gid)); err != nil {
 		return nil, fmt.Errorf("physical role verified, proxy publish incomplete, verify again")
 	}
 	if err := s.savePlannedGroup(next); err != nil {

@@ -28,8 +28,16 @@ SERVICES = {
 PASSWORD = RUNTIME / "grafana-admin-password"
 
 
+def enable_demo():
+    # 验收用另一个本机进程和独立数据目录，不改变 Collector 的三个出口。
+    from demo import PORT
+    grafana = SERVICES.pop("grafana")
+    SERVICES["demo"] = ((PORT,), "/health")
+    SERVICES["grafana"] = grafana
+
+
 def command(name):
-    binary = str(executable(name))
+    binary = str(executable("metrics" if name == "demo" else name))
     if name == "collector":
         return [binary, "--config", str(ROOT / "otelcol.yaml")]
     if name == "grafana":
@@ -51,6 +59,13 @@ def environment(name):
         for section in ("datasources", "dashboards", "plugins", "alerting"):
             (provisioning / section).mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "provisioning/datasources/local.yaml", provisioning / "datasources/local.yaml")
+        shutil.copyfile(ROOT / "provisioning/dashboards/kibikv.yaml", provisioning / "dashboards/kibikv.yaml")
+        demo_source = provisioning / "datasources/kibikv-demo.yaml"
+        if "demo" in SERVICES:
+            from demo import datasource
+            demo_source.write_text(json.dumps(datasource()), encoding="utf-8")
+        else:
+            demo_source.unlink(missing_ok=True)
         if not PASSWORD.exists():
             with PASSWORD.open("x") as f:
                 f.write(secrets.token_urlsafe(24) + "\n")
@@ -61,6 +76,7 @@ def environment(name):
             GF_PATHS_LOGS=str(RUNTIME / "logs"),
             GF_PATHS_PLUGINS=str(home("logs-plugin")),
             GF_PATHS_PROVISIONING=str(provisioning),
+            KIBIKV_DASHBOARDS=str(ROOT / "dashboards"),
             GF_SECURITY_ADMIN_PASSWORD=PASSWORD.read_text().strip(),
             GF_ANALYTICS_REPORTING_ENABLED="false",
             GF_ANALYTICS_CHECK_FOR_UPDATES="false",
@@ -204,9 +220,11 @@ def stop(names):
         raise RuntimeError("\n".join(errors))
 
 
-def start():
+def start(demo=False):
     download()
     missing = preflight()
+    if demo and "grafana" not in missing and not (RUNTIME / "provisioning/datasources/kibikv-demo.yaml").exists():
+        raise RuntimeError("当前 Grafana 未预置示例数据源。请先 stop，再 start --demo")
     for directory in ("logs", "data"):
         (RUNTIME / directory).mkdir(exist_ok=True)
     started = []
@@ -214,11 +232,19 @@ def start():
         for name in missing:
             launch(name)
             started.append(name)
+        if demo:
+            from demo import seed
+            if not running("demo"):
+                raise RuntimeError("无法核实独立样例库，未写入")
+            url = seed()
     except BaseException:
         stop(started)
         raise
     print("OTLP gRPC 127.0.0.1:4317，HTTP http://127.0.0.1:4318")
     print(f"Grafana http://127.0.0.1:3000，用户 admin，初始密码见 {PASSWORD}")
+    print("KibiKV 总览 http://127.0.0.1:3000/d/kibikv-overview")
+    if demo:
+        print("KibiKV 合成样例", url)
 
 
 def status():
@@ -235,7 +261,11 @@ def status():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("download", "start", "status", "verify", "stop"))
-    action = parser.parse_args().action
+    parser.add_argument("--demo", action="store_true", help="start 时用独立 VictoriaMetrics 载入看板演示数据")
+    args = parser.parse_args()
+    action = args.action
+    if args.demo and action != "start":
+        parser.error("--demo 仅用于 start")
     os.umask(0o077)
     RUNTIME.mkdir(mode=0o700, exist_ok=True)
     with (RUNTIME / "stack.lock").open("a") as lock:
@@ -243,10 +273,12 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise RuntimeError("另一个观测脚本正在执行") from None
+        if args.demo or pid_file("demo").exists():
+            enable_demo()
         if action == "download":
             download()
         elif action == "start":
-            start()
+            start(args.demo)
         elif action == "stop":
             stop(list(SERVICES))
         elif not status():

@@ -10,20 +10,22 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 | --- | --- | --- |
 | 架构、设计取舍、代码锚点、实施记录、历史兼容、真机计划与证据 | 仅在 `doc/`，面向维护者和开发 Agent | 对外只说明当前可用行为、适用版本和限制。验收状态以[真机索引](validation/README.md)为准 |
 | 入门、按任务操作、控制台教程、故障处理 | 新内容写入 `site/content/docs/`，供应用开发者、DBA、运维人员和外部 Agent 使用 | 工程页链接对应指南。保留已有中英文教程、手册与历史章节，维护其中仍适用的工程说明，不再平行新增同一套操作步骤 |
-| 配置默认值、命令边界、接口清单 | 先核实当前版本代码、配置和测试。默认值来自组件配置源，公共参考表在下方列出的单一文件维护 | 工程页使用相对链接。站点按文件挂载，按字段取值或用 OINK `include` 嵌入，不复制整表 |
+| 配置默认值、命令边界、接口清单、指标字典 | 先核实当前版本代码、配置和测试。默认值来自组件配置源，公共参考表在下方列出的单一文件维护 | 工程页使用相对链接。站点按文件挂载，按字段取值或用 OINK `include` 嵌入，不复制整表 |
 
 ### 变更时怎么做
 
 1. **判断读者是否受影响。** 改命令、开关、默认值、返回错误、权限、控制台入口、部署或升级步骤时，在同一变更里检查两边。纯内部重构只更新受影响的工程说明。只改用户措辞时检查事实，不要求工程页跟着改写。
-2. **先改事实来源。** 配置改组件的 `DefaultConfig`，按[构建说明](build_and_release_zh.md)刷新示例并检查差异。站点只取 [defaults.html](../site/layouts/_shortcodes/defaults.html) 列出的布尔、数值和通过格式检查的非敏感字段。共同限制、接口和默认值只维护一次，用户示例明确标注自选值。发现历史文档与当前实现冲突时保留历史版本标识，修正现行说明。
-3. **按用途补齐上下文。** 工程页说明实现、约束和回归依据，用户页说明前置条件、操作、成功判据、失败处置和兼容影响。例如改镜像触发条件时核对[工程手册](proxy_mirror_zh.md)、[能力边界](capability_boundaries_zh.md)与[影子流量指南](../site/content/docs/operations/mirror.md)。设计稿和真机记录仍保留原时间与版本。
-4. **维护入口。** 工程文档和共享片段新增、移动或删除时同步更新本索引或子索引。用户页在所属栏目的 `_index.md` 下按 `weight` 排序，维护标题、摘要、前后链接。增删、移动页面或栏目时同步[站点目录](../site/README.md)。涉及首页入口时核对 `site/data/home.yaml` 和首页 Markdown。变更控制台、管理命令、治理策略或运维开关时，按[运维覆盖清单](operations_coverage_zh.md)检查[运维首页](../site/content/docs/operations/_index.md)与[控制台导航](../site/content/docs/console/_index.md)。
-5. **验证并交代结果。** 复测受影响的示例。站点或共享输入有变更时，执行 `python3 site/check.py`，预览并用中文搜索相关词。核对网页、搜索、单页 Markdown、`llms.txt`、`navigation.json`、`docs/llms-full.txt`。交付说明两边改了什么，只有一边需要改时写明原因，列出未验证的行为。系统性的漂移核对按[文档 Review 记录](documentation_review_zh.md#核对方法)执行，历次结果与待修复项也在该页登记。
+2. **检查指标影响。** 新增功能、调整行为或修复缺陷时，即使没改埋点，也要按[指标检查清单](opentelemetry_zh.md#变更时的指标检查)核对[指标字典](shared/otel_metrics_zh.md)是否仍符合实际统计口径，评估新路径和失败场景是否需要新增指标。在同一变更中补齐受影响的埋点、测试、字典、看板和用户说明。
+3. **先改事实来源。** 配置改组件的 `DefaultConfig`，按[构建说明](build_and_release_zh.md)刷新示例并检查差异。站点只取 [defaults.html](../site/layouts/_shortcodes/defaults.html) 列出的布尔、数值和通过格式检查的非敏感字段。共同限制、接口和默认值只维护一次，用户示例明确标注自选值。发现历史文档与当前实现冲突时保留历史版本标识，修正现行说明。
+4. **按用途补齐上下文。** 工程页说明实现、约束和回归依据，用户页说明前置条件、操作、成功判据、失败处置和兼容影响。例如改镜像触发条件时核对[工程手册](proxy_mirror_zh.md)、[能力边界](capability_boundaries_zh.md)与[影子流量指南](../site/content/docs/operations/mirror.md)。设计稿和真机记录仍保留原时间与版本。
+5. **维护入口。** 工程文档和共享片段新增、移动或删除时同步更新本索引或子索引。用户页在所属栏目的 `_index.md` 下按 `weight` 排序，维护标题、摘要、前后链接。增删、移动页面或栏目时同步[站点目录](../site/README.md)。涉及首页入口时核对 `site/data/home.yaml` 和首页 Markdown。变更控制台、管理命令、治理策略或运维开关时，按[运维覆盖清单](operations_coverage_zh.md)检查[运维首页](../site/content/docs/operations/_index.md)与[控制台导航](../site/content/docs/console/_index.md)。
+6. **验证并交代结果。** 复测受影响的示例。站点或共享输入有变更时，执行 `python3 site/check.py`，预览并用中文搜索相关词。核对网页、搜索、单页 Markdown、`llms.txt`、`navigation.json`、`docs/llms-full.txt`。交付说明两边改了什么，只有一边需要改时写明原因，列出未验证的行为。系统性的漂移核对按[文档 Review 记录](documentation_review_zh.md#核对方法)执行，历次结果与待修复项也在该页登记。
 
 ### 共享来源与发布范围
 
 - [shared/proxy_commands_zh.md](shared/proxy_commands_zh.md) 维护[能力边界](capability_boundaries_zh.md#协议兼容)与[用户命令参考](../site/content/docs/reference/commands.md)共用的协议限制表。详细拒绝项与例外仍查 [unsupported_cmds.md](unsupported_cmds.md)。
 - [shared/migration_api_zh.md](shared/migration_api_zh.md) 维护[工程迁移说明](data_migration_zh.md#http-api)与[用户 API 参考](../site/content/docs/migration/api.md)共用的 HTTP 接口表。
+- [shared/otel_metrics_zh.md](shared/otel_metrics_zh.md) 按指标名查含义、类型、单位和标签，供[用户参考](../site/content/docs/monitoring/metrics.md)和 [Grafana 看板生成器](../deploy/observability/dashboards.py)共用。
 - [站点构建与检查](../site/README.md) 说明 Hugo Module、挂载清单、链接与图片路径、预览及发布前检查。仅 `site/content/` 是页面源。禁止把整个 `doc/`、配置目录、工程索引或验收资料挂载到公开内容和静态文件中。搜索排除选项无法控制 Agent 索引。
 
 ## 入门与使用
@@ -70,6 +72,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 - [audit_zh.md](audit_zh.md) 管理变更和业务请求审计、临时过滤、文件轮转、缺口与检索导出。
 - [alerts_zh.md](alerts_zh.md) 告警规则、抑制与恢复、通知渠道配置、本地存储和处理历史。
 - [history_monitoring_zh.md](history_monitoring_zh.md) 历史趋势、资源对比、诊断快照、事件、CSV 导出和 Prometheus 抓取。
+- [opentelemetry_zh.md](opentelemetry_zh.md) 六个 Go 组件的原生 OTLP 信号、指标字典、Grafana 模板维护、采样和数据边界、故障行为与本机联调。
 - [online_diagnostics_zh.md](online_diagnostics_zh.md) 实例健康报告、在线延迟分布、慢请求、槽热力图、热键、业务流量、客户端会话及节点采样边界。
 - [kibikv_acl_zh.md](kibikv_acl_zh.md) KibiKV 统一 ACL 管理、revision 同步、DB 绑定与运维恢复。
 - [pitr_flashback_zh.md](pitr_flashback_zh.md)：PITR 数据闪回（AOF 时间点恢复、9 步状态机、切换手顺与运维须知）

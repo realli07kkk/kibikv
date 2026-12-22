@@ -88,6 +88,9 @@ func (rt *reactor) processClientInput(c *reactorClient) {
 		if dispatched >= reactorMaxCommandsPerPass && len(c.in)-c.inOff > 0 {
 			c.parked = true
 			rt.holding = append(rt.holding, c)
+			if rt.metrics != nil {
+				rt.metrics.parked.Add(1)
+			}
 			break
 		}
 	}
@@ -478,8 +481,14 @@ func (rt *reactor) updateInterest(c *reactorClient) {
 		if !c.writePaused && f.shared != nil {
 			f.shared.pauses.Add(1)
 		}
+		if !c.writePaused && rt.metrics != nil {
+			c.pauseStarted = time.Now()
+			rt.metrics.pauses.Add(1)
+			rt.metrics.paused.Add(1)
+		}
 		c.writePaused = true
 	} else if c.writePaused && level <= c.writeHighWater/2 && (f.high == 0 || f.pending() <= f.high/2) {
+		rt.finishWritePause(c)
 		c.writePaused = false
 	}
 	if c.count >= c.ringMax {
@@ -524,6 +533,9 @@ func (rt *reactor) flushClient(c *reactorClient) bool {
 			c.blockedSince = time.Time{}
 		}
 		if err == errWouldBlock {
+			if rt.metrics != nil {
+				rt.metrics.wouldBlock.Add(1)
+			}
 			if c.blockedSince.IsZero() {
 				c.blockedSince = rt.now
 			}
@@ -597,6 +609,9 @@ func (rt *reactor) submitSlow(job *slowJob) {
 		return
 	}
 	if !rt.engine.slow.submit(job) {
+		if rt.metrics != nil {
+			rt.metrics.rejected.Add(1)
+		}
 		c.slowInFlight = false
 		rt.finishLocalError(c, r, idx, errReactorSlowUnavailable)
 		c.closing = true

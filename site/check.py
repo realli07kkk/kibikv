@@ -188,6 +188,26 @@ def check(out):
     task_count = check_operations(out, docs)
     check_proxy_flags(out)
 
+    # 每张预置看板应在图解中有一张同名主图，局部示意图可按需增加。
+    templates = SITE.parent / "deploy/observability/dashboards"
+    screenshots = {f"grafana-{p.stem.removeprefix('kibikv-')}.png" for p in templates.glob("kibikv-*.json")}
+    for filename in ("index.html", "index.md"):
+        guide = (out / "docs/monitoring/grafana" / filename).read_text(encoding="utf-8")
+        missing = screenshots - set(re.findall(r"grafana-[a-z0-9-]+\.png", guide))
+        if not screenshots or missing:
+            raise SystemExit(f"Grafana 看板图解 {filename} 缺少模板或截图 {sorted(missing)}")
+
+    # 面板和用户页使用同一张表。整表比对可发现很长的页面在搜索或 Agent 输出中被截断。
+    metrics = (SITE.parent / "doc/shared/otel_metrics_zh.md").read_text(encoding="utf-8")
+    names = set(re.findall(r"^\| `(kibikv_[a-z0-9_]+)`", metrics, re.M))
+    page = out / "docs/monitoring/metrics"
+    for source, body in (("HTML", (page / "index.html").read_text(encoding="utf-8")),
+                         ("Markdown", (page / "index.md").read_text(encoding="utf-8")),
+                         ("Agent", bundle), ("搜索", results[BASE + "docs/monitoring/metrics/index.md"])):
+        missing = names - set(re.findall(r"kibikv_[a-z0-9_]+", body))
+        if not names or missing:
+            raise SystemExit(f"OTel 指标字典未完整进入{source}，缺少 {len(missing)} 项 {sorted(missing)[:4]}")
+
     for route, marker in (("reference/commands", "global_scan_enabled"),
                           ("reference/defaults", "dedicated_max_connections"),
                           ("reference/defaults", "session_pipeline_bytes"),
@@ -198,6 +218,10 @@ def check(out):
                           ("operations/acl", "proxy_enforcing"),
                           ("operations/benchmark", "avg_unique_shards_per_batch"),
                           ("operations/proxy-qps", "ERR proxy qps limit exceeded"),
+                          ("monitoring/history", "KIBIKV_OTEL_ENABLED"),
+                          ("monitoring/history", "kibikv_ha_route_convergence_duration_seconds"),
+                          ("monitoring/history", "kibikv_reactor_queue_depth"),
+                          ("monitoring/grafana", "请求分阶段耗时"),
                           ("operations/rate-limit", "ERR proxy rate limit exceeded"),
                           ("migration/api", "/api/topom/data-migration/preflight/")):
         page = out / "docs" / route

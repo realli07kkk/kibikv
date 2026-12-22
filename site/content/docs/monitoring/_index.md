@@ -13,7 +13,8 @@ description: 从业务延迟异常出发，检查节点覆盖、采样窗口、�
 | P99 升高、某条命令变慢 | [请求延迟](latency/) · [条件追踪](trace/) · [Server 慢日志与大请求](server-logs/) |
 | 单组带宽高、大键或热键集中 | [热点与流量](traffic/) · [限时热键缓存](/docs/operations/hot-key-cache/) · [RDB 分析](/docs/operations/rdb/) |
 | 短连接、积压或频繁断开 | [客户端会话](sessions/) · [连接保护](/docs/operations/connection-limit/) |
-| 复盘异常窗口或接入 Prometheus | [历史趋势、快照与指标导出](history/) · [变更和访问审计](/docs/security/audit/) |
+| 从 Grafana 总览定位异常，核对标签与统计范围 | [Grafana 看板图解](grafana/) · [OpenTelemetry 指标字典](metrics/) |
+| 复盘异常窗口，接入 OpenTelemetry 或 Prometheus | [历史趋势、快照与指标导出](history/) · [变更和访问审计](/docs/security/audit/) |
 
 ## 先确定影响范围
 

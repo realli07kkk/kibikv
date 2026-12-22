@@ -41,7 +41,7 @@
 | 独享配额、Pipeline、并行度与内存 | [有状态连接](proxy_stateful_zh.md) · [Proxy 配置](../config/proxy.toml) | [连接与调优](../site/content/docs/operations/proxy-tuning.md) |
 | 版本、命令及参数差异与严格准入 | [兼容性检查](valkey_kibikv_server_zh.md#版本差异与严格准入) | [检查内核兼容性](../site/content/docs/operations/server.md#检查内核兼容性) |
 | Server 准入、持久化、Group 和复制动作 | [引擎](valkey_kibikv_server_zh.md) · [资源操作](../cmd/fe/assets/resources.js) | [Server](../site/content/docs/operations/server.md) · [Group](../site/content/docs/operations/groups.md) |
-| 计划切换、Sentinel 协调选举和结果核对 | [切换状态](planned_failover_zh.md) | [发起计划切换](../site/content/docs/operations/ha.md#发起计划切换) |
+| 计划切换、Sentinel 协调选举和结果核对 | [切换状态](planned_failover_zh.md) · [OTLP 分段计时](opentelemetry_zh.md#协调器与故障切换) | [发起计划切换](../site/content/docs/operations/ha.md#发起计划切换) · [耗时核对](../site/content/docs/monitoring/history.md#核对切主耗时) |
 | Sentinel、HA 巡检、手动提升与旧主处置 | [HA](../cmd/ha/main.go) · [拓扑](architecture_zh.md) | [主副本切换](../site/content/docs/operations/ha.md) |
 | 全局 SCAN、DBSIZE、INFO 和内存查询 | [协议扩展](proxy_protocol_extensions_zh.md) | [逻辑库巡查](../site/content/docs/operations/inspection.md) |
 | 自动 Rebalance、计划扩缩容 | [Slots](../cmd/fe/assets/slots.js) | [扩容与缩容](../site/content/docs/operations/scale.md) |
@@ -80,7 +80,7 @@
 | 热力图、大小请求、候选内存与条件追踪 | [在线诊断](online_diagnostics_zh.md) | [流量](../site/content/docs/monitoring/traffic.md) · [追踪](../site/content/docs/monitoring/trace.md) |
 | 会话分组、短连、独享连接和批量终止 | [在线诊断](online_diagnostics_zh.md) | [客户端会话](../site/content/docs/monitoring/sessions.md) |
 | Server 慢日志和大请求日志 | [在线诊断](online_diagnostics_zh.md) | [Server 日志](../site/content/docs/monitoring/server-logs.md) |
-| 历史对比、快照、CSV、Prometheus 与主动上报 | [监控](history_monitoring_zh.md) | [历史与指标](../site/content/docs/monitoring/history.md) |
+| 历史对比、快照、CSV、Prometheus 与主动上报 | [监控](history_monitoring_zh.md) · [OpenTelemetry](opentelemetry_zh.md) | [历史与指标](../site/content/docs/monitoring/history.md) · [Grafana 看板图解](../site/content/docs/monitoring/grafana.md) · [指标字典](../site/content/docs/monitoring/metrics.md) |
 | 告警、静默、抑制、通知与恢复 | [告警](alerts_zh.md) | [告警中心](../site/content/docs/monitoring/alerts.md) |
 
 ## 后续增量检查

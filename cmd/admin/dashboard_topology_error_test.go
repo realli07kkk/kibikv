@@ -18,6 +18,8 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/realli07kkk/kibikv/internal/oteltest"
 )
 
 const (
@@ -45,6 +47,20 @@ func TestKibiKVAdminTopologyErrorHelperProcess(t *testing.T) {
 // reported as the topology call while keeping the panic/exit semantics: the
 // helper exits 1 with the log.PanicErrorf message on stderr.
 func TestAdminListGroupTopologyErrorNamesTheCall(t *testing.T) {
+	checkTopologyFailure(t)
+}
+
+func TestOTelAdminFailure(t *testing.T) {
+	recv := oteltest.Start(t)
+	checkTopologyFailure(t)
+	recv.Close()
+	if recv.Spans["admin.dashboard"] == nil || recv.Logs["operation.failed"] == nil || recv.Contains("topology unavailable") {
+		t.Fatal("expected a redacted failure before exit")
+	}
+}
+
+func checkTopologyFailure(t *testing.T) {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/api/topom/model":

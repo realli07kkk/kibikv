@@ -149,9 +149,10 @@ type Logger struct {
 	level LogLevel
 	trace LogLevel
 
-	mu     sync.Mutex
-	out    io.WriteCloser
-	closed bool
+	mu         sync.Mutex
+	out        io.WriteCloser
+	closed     bool
+	beforeExit func()
 
 	flags  atomic.Int64
 	prefix atomic.Value // string
@@ -262,6 +263,14 @@ func (l *Logger) SetLevelString(s string) bool {
 
 func (l *Logger) SetTraceLevel(v LogLevel) {
 	l.trace.Set(v)
+}
+
+// SetBeforeExit 在 Panic 系列写完日志、调用 os.Exit 前执行清理。
+// 回调不接收日志或错误正文，调用方负责限制等待时间。
+func (l *Logger) SetBeforeExit(fn func()) {
+	l.mu.Lock()
+	l.beforeExit = fn
+	l.mu.Unlock()
 }
 
 // Close is idempotent. It never closes os.Stdout/os.Stderr, even when they
@@ -513,6 +522,14 @@ func (l *Logger) output(traceskip int, err error, t LogType, s string) {
 		attrs = append(attrs, slog.Any(attrKeyStack, stack))
 	}
 	l.slog.LogAttrs(context.Background(), slogLevelOf(t), s, attrs...)
+	if t == TYPE_PANIC {
+		l.mu.Lock()
+		fn := l.beforeExit
+		l.mu.Unlock()
+		if fn != nil {
+			fn()
+		}
+	}
 }
 
 func Flags() int {

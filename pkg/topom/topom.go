@@ -26,6 +26,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/ops"
 	"github.com/realli07kkk/kibikv/pkg/route"
+	"github.com/realli07kkk/kibikv/pkg/telemetry"
 	"github.com/realli07kkk/kibikv/pkg/utils"
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 	"github.com/realli07kkk/kibikv/pkg/utils/log"
@@ -58,14 +59,16 @@ import (
 // hotKeyCacheFanoutTargets, shardTopologySnapshot) take no mutex at all: they
 // load the immutable snapshot published in topo/statsView with one atomic load.
 type Topom struct {
-	peerTLSMu sync.Mutex
-	verifier  *consoleauth.Verifier
-	audit     *audit.Log
-	alerts    atomic.Pointer[alert.Engine]
-	history   historyCollector
-	tasks     atomic.Pointer[ops.Queue]
-	backups   atomic.Pointer[backup.Manager]
-	taskSlots slotObservation
+	peerTLSMu    sync.Mutex
+	verifier     *consoleauth.Verifier
+	audit        *audit.Log
+	alerts       atomic.Pointer[alert.Engine]
+	history      historyCollector
+	otel         *telemetry.Provider
+	observations dashboardMetrics
+	tasks        atomic.Pointer[ops.Queue]
+	backups      atomic.Pointer[backup.Manager]
+	taskSlots    slotObservation
 	// topoWriteMu serializes topology writes; see the lock ordering above.
 	topoWriteMu sync.Mutex
 	// 复制调度器一次只处理一个动作。补写结果与执行新动作互斥，
@@ -311,6 +314,15 @@ func New(client models.Client, config *Config) (*Topom, error) {
 	}
 
 	s.audit = audit.Open(config.Settings, config.ProductName, "dashboard/"+s.model.AdminAddr)
+	provider, err := telemetry.Open("dashboard", config.ProductName, s.collectTelemetry)
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	s.otel = provider
+	if c, ok := s.store.Client().(telemetry.RPCObserver); ok && provider.MetricsEnabled() {
+		c.SetRPCObserver(s.observations.rpc.Observe)
+	}
 	log.Warnf("create new topom:\n%s", s.model.Encode())
 
 	go s.serveAdmin()
@@ -360,6 +372,7 @@ func (s *Topom) Close() error {
 	s.closed = true
 	s.closedFlag.Store(true)
 	defer close(s.closeDone)
+	defer s.otel.Close()
 	close(s.exit.C)
 
 	if s.ladmin != nil {
@@ -418,6 +431,9 @@ func (s *Topom) Close() error {
 			err = errors.Errorf("store: release lock of %s failed: %w", s.config.ProductName, e)
 		}
 	}
+	if c, ok := s.store.Client().(telemetry.RPCObserver); ok && s.otel.MetricsEnabled() {
+		c.SetRPCObserver(nil)
+	}
 	s.store.Close()
 	return err
 }
@@ -434,6 +450,7 @@ func (s *Topom) releaseLock() error {
 	s.online = false
 	s.onlineFlag.Store(false)
 	s.lockRevision.Store(0)
+	s.observations.lockConfirmed.Store(0)
 	return s.store.ReleaseLock(owner)
 }
 
@@ -450,6 +467,7 @@ func (s *Topom) Start(routines bool) error {
 	} else {
 		owner, err := s.store.AcquireLock(s.model)
 		if err != nil {
+			s.observations.lockAcquireFailures.Add(1)
 			log.ErrorErrorf(err, "store: acquire lock of %s failed", s.config.ProductName)
 			return errors.Errorf("store: acquire lock of %s failed: %w", s.config.ProductName, err)
 		}
@@ -458,6 +476,7 @@ func (s *Topom) Start(routines bool) error {
 		s.lock = owner
 		s.online = true
 		s.lockRevision.Store(owner.CreateRevision)
+		s.observations.lockConfirmed.Store(1)
 		if c, ok := s.store.Client().(models.DashboardWriter); ok {
 			c.BindDashboard(s.config.ProductName, owner.CreateRevision)
 		}
@@ -519,8 +538,8 @@ func (s *Topom) Start(routines bool) error {
 	if !routines {
 		return nil
 	}
-	if s.config.HistoryEnabled || s.config.AlertsEnabled {
-		s.startPeriodic("monitoring history", s.config.HistoryPeriod.Duration(), func() { s.captureHistory(time.Now()) })
+	if s.config.HistoryEnabled || s.config.AlertsEnabled || s.otel.MetricsEnabled() {
+		s.startPeriodic("monitoring history", s.monitorPeriod(), func() { s.captureHistory(time.Now()) })
 	}
 	if q := s.tasks.Load(); q != nil {
 		s.startPeriodic("operations tasks", time.Second, func() { now := time.Now().Unix(); q.Observe(s.taskObservations(now), now); q.Tick(now) })
@@ -926,7 +945,7 @@ func (s *Topom) serveAdmin() {
 
 	eh := make(chan error, 1)
 	h := http.NewServeMux()
-	h.Handle("/", newApiServer(s))
+	h.Handle("/", s.otel.HTTP(newApiServer(s)))
 	hs := utils.NewAdminHTTPServer(h)
 	go func(l net.Listener) {
 		var err error

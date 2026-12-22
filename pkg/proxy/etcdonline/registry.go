@@ -90,11 +90,12 @@ type Options struct {
 // proxy accepts traffic, Register runs in its own goroutine, and Close owns
 // the shutdown order.
 type Registry struct {
-	product string
-	token   string
-	addr    string
-	key     string
-	value   []byte
+	observer func(time.Duration, uint32)
+	product  string
+	token    string
+	addr     string
+	key      string
+	value    []byte
 
 	// ttl, stopWait and retry are fixed in production; package tests override
 	// them to shorten waits.
@@ -241,6 +242,11 @@ func (r *Registry) connect() error {
 		return nil
 	}
 	r.client = client
+	if target, ok := client.(interface {
+		SetRPCObserver(func(time.Duration, uint32))
+	}); ok && r.observer != nil {
+		target.SetRPCObserver(r.observer)
+	}
 	log.Infof("online registration %s: connected to the coordinator", r.key)
 	return nil
 }
@@ -265,7 +271,14 @@ func (r *Registry) keepAlive(ctx context.Context, leaseID int64) {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	defer func() { r.mu.Lock(); r.stats.Registered = false; r.mu.Unlock() }()
+	defer func() {
+		r.mu.Lock()
+		r.stats.Registered = false
+		if ctx.Err() == nil && !r.closed {
+			r.stats.KeepAliveFailures++
+		}
+		r.mu.Unlock()
+	}()
 	ch, err := client.KeepAlive(ctx, leaseID)
 	if err != nil {
 		log.WarnErrorf(err, "online registration %s: keepalive of lease %d failed", r.key, leaseID)
@@ -314,6 +327,7 @@ func (r *Registry) keepAlive(ctx context.Context, leaseID int64) {
 				r.mu.Lock()
 				now := time.Now()
 				r.stats.LastKeepAliveUnix = now.Unix()
+				r.stats.KeepAliveResponses++
 				r.expires = now.Add(time.Duration(ack.TTL) * time.Second)
 				r.mu.Unlock()
 			}
@@ -334,6 +348,18 @@ func (r *Registry) confirm(repaired bool) {
 	r.stats.LastConfirmedUnix = time.Now().Unix()
 	if repaired {
 		r.stats.Repairs++
+	}
+}
+
+// 注册客户端可以延迟创建，也可以由调用方直接提供。
+func (r *Registry) SetRPCObserver(fn func(time.Duration, uint32)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.observer = fn
+	if target, ok := r.client.(interface {
+		SetRPCObserver(func(time.Duration, uint32))
+	}); ok {
+		target.SetRPCObserver(fn)
 	}
 }
 

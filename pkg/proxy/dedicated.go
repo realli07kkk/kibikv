@@ -163,10 +163,19 @@ func (d *Router) connectDedicated(l *dedicatedConn, r *Request, version uint64, 
 		return nil, redis.NewErrorf("ERR invalid dedicated identity")
 	}
 	dial := net.Dialer{Deadline: deadline, Timeout: 5 * time.Second}
+	var metrics *backendMetrics
+	if d.metrics != nil {
+		metrics = &d.metrics.dedicated
+	}
+	start := metrics.begin(false)
 	sock, e := d.config.BackendTLS().Dial(l.ctx, &dial, "tcp", addr)
+	metrics.connected(start, e)
 	if e != nil {
 		l.stop("failed")
 		return nil, redis.NewErrorf("ERR dedicated connection failed")
+	}
+	if metrics != nil {
+		sock = measuredDedicated{sock, metrics}
 	}
 	w := &queryWire{conn: sock, enc: redis.NewEncoder(sock), dec: redis.NewDecoder(sock), releasePeer: d.mirror.protectBackendPeer(sock.RemoteAddr())}
 	p := l.pool

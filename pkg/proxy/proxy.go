@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/telemetry"
 	"github.com/realli07kkk/kibikv/pkg/utils"
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 	"github.com/realli07kkk/kibikv/pkg/utils/log"
@@ -31,6 +32,7 @@ import (
 )
 
 type Proxy struct {
+	otel      *telemetry.Provider
 	peerTLSMu sync.Mutex
 	mu        sync.Mutex
 
@@ -177,6 +179,10 @@ func New(config *Config, opts ...Option) (*Proxy, error) {
 	}
 
 	s.router.audit.init(config, s.model.ProxyAddr)
+	if err := s.startTelemetry(); err != nil {
+		s.Close()
+		return nil, err
+	}
 	log.Warnf("[%p] create new proxy:\n%s", s, s.model.Encode())
 
 	applyProxyMemoryLimit(config)
@@ -346,6 +352,9 @@ func (s *Proxy) startRegisterLocked() bool {
 	}
 	s.registryStarted = true
 	registry := s.onlineRegistry
+	if r, ok := registry.(telemetry.RPCObserver); ok && s.router.metrics != nil {
+		r.SetRPCObserver(s.router.metrics.rpc.Observe)
+	}
 	s.startBackgroundLocked("online registry", func() {
 		registry.Register(s.ctx)
 	})
@@ -485,6 +494,7 @@ func (s *Proxy) Close() error {
 	s.mu.Unlock()
 
 	s.bg.Wait()
+	s.otel.Close()
 	if s.router != nil {
 		s.router.audit.close()
 	}
@@ -812,7 +822,7 @@ func (s *Proxy) serveAdmin() {
 
 	eh := make(chan error, 1)
 	h := http.NewServeMux()
-	h.Handle("/", newApiServer(s))
+	h.Handle("/", s.otel.HTTP(newApiServer(s)))
 	hs := utils.NewAdminHTTPServer(h)
 	go func(l net.Listener) {
 		var err error

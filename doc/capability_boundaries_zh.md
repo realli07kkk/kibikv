@@ -50,6 +50,8 @@ KibiKV 通过 Proxy 将 Redis 协议请求分发到定制 Valkey 服务器。下
 
 [Dashboard 本地历史](history_monitoring_zh.md) 默认关闭。按保留期与空间上限淘汰旧样本，支持趋势、事件、导出和 Prometheus 抓取。代理诊断窗口需单独启用。跨 Dashboard 的历史不自动复制。
 
+[原生 OpenTelemetry](opentelemetry_zh.md) 独立启用。六个 Go 组件可向外部 Collector 发送指标、受限事件和链路。Server 通过 Dashboard 的 INFO 采集覆盖。链路可跨 FE 和 Dashboard 传递，Redis 客户端请求单独采样。可观测后端建连、Reactor 队列与背压、etcd 续租和导出状态。切换分段耗时依赖复探、Sentinel 事件配对或代理回执，不能推断业务中断总时长。没有原始日志转发、全量业务审计或本地重放队列。
+
 ## 在线诊断
 
 [槽归属巡检](online_diagnostics_zh.md#槽归属巡检与异步批次)按 DB 检查稳定槽和主库物理分布，提供单节点索引检查及当前异步批次控制。无全局快照，不自动修复或删除数据。

@@ -191,7 +191,7 @@ func (p *sharedBackendConnPool) userConn(addr string, db int32, seed uint, repli
 			lane.last.Store(redis.NowUnixNano())
 			next := make([]*BackendConn, p.parallel)
 			copy(next, lanes)
-			next[index] = newLeasedBackend(p.ctx, addr, int(db), p.config, p.auth, p.mirror, resp3, lane)
+			next[index] = newLeasedBackend(p.ctx, addr, int(db), p.config, p.auth, p.mirror, resp3, lane, p.metrics)
 			shared.conns[db].Store(&next)
 			lanes = next
 		} else if borrow != nil && !replica {

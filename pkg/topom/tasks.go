@@ -50,7 +50,14 @@ func checkTaskSpec(snap *topoSnapshot, x ops.Spec) error {
 	return nil
 }
 
-func (s *Topom) runTask(ctx stdcontext.Context, x ops.Spec, report ops.Report) ops.Result {
+func (s *Topom) runTask(ctx stdcontext.Context, x ops.Spec, report ops.Report) (result ops.Result) {
+	operation := "dashboard.task"
+	switch x.Kind {
+	case ops.Health, ops.Balance, ops.Probe, ops.Publish, ops.Rollout:
+		operation += "." + x.Kind
+	}
+	finish := s.otel.Begin(ctx, operation)
+	defer func() { finish(result.State == ops.Succeeded) }()
 	failed := ops.Result{State: ops.Failed, Message: "未能读取集群状态"}
 	if !s.IsOnline() || ctx.Err() != nil {
 		return failed

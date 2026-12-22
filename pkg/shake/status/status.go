@@ -126,6 +126,14 @@ func counterFor(cmd string) *cmdCounter {
 	return v.(*cmdCounter)
 }
 
+// Totals 只采集计数和速率，不读取迁移源、目标地址或命令参数。
+func Totals() EntryCount {
+	read, written := totalCounts()
+	stateMu.RLock()
+	defer stateMu.RUnlock()
+	return EntryCount{ReadCount: read, WriteCount: written, ReadOps: totalOps.ReadOps, WriteOps: totalOps.WriteOps}
+}
+
 // totalCounts sums every counter atomically.
 func totalCounts() (readCount, writeCount uint64) {
 	for i := 0; i < fixedCmdCount; i++ {

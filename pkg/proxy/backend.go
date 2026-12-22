@@ -139,15 +139,16 @@ func (q *backendQueue) full() bool {
 }
 
 type BackendConn struct {
-	lane   *aclLane
-	resp3  bool
-	twinMu sync.Mutex
-	twin   atomic.Pointer[BackendConn]
-	stop   sync.Once
-	ctx    context.Context
-	cancel context.CancelFunc
-	addr   string
-	mirror *mirrorSink
+	metrics *backendMetrics
+	lane    *aclLane
+	resp3   bool
+	twinMu  sync.Mutex
+	twin    atomic.Pointer[BackendConn]
+	stop    sync.Once
+	ctx     context.Context
+	cancel  context.CancelFunc
+	addr    string
+	mirror  *mirrorSink
 
 	// queue is the MPSC input ring. queueMu serializes the single consumer
 	// (loopWriter) with the retry/close drains; notify is a 1-buffered wakeup
@@ -204,11 +205,11 @@ func NewBackendConnWithAuth(addr string, database int, config *Config, auth Redi
 }
 
 func newProtocolBackend(parent context.Context, addr string, database int, config *Config, auth RedisAuthIdentity, mirror *mirrorSink, resp3 bool) *BackendConn {
-	return newLeasedBackend(parent, addr, database, config, auth, mirror, resp3, nil)
+	return newLeasedBackend(parent, addr, database, config, auth, mirror, resp3, nil, nil)
 }
 
-func newLeasedBackend(parent context.Context, addr string, database int, config *Config, auth RedisAuthIdentity, mirror *mirrorSink, resp3 bool, lane *aclLane) *BackendConn {
-	bc := &BackendConn{resp3: resp3, lane: lane,
+func newLeasedBackend(parent context.Context, addr string, database int, config *Config, auth RedisAuthIdentity, mirror *mirrorSink, resp3 bool, lane *aclLane, metrics *backendMetrics) *BackendConn {
+	bc := &BackendConn{resp3: resp3, lane: lane, metrics: metrics,
 		addr: addr, config: config, auth: auth, database: database, mirror: mirror,
 	}
 	bc.ctx, bc.cancel = context.WithCancel(parent)
@@ -806,6 +807,7 @@ func (bc *BackendConn) ioError(err error) error {
 	if bc.ctx.Err() != nil {
 		return ErrBackendConnReset
 	}
+	bc.metrics.checkIO(err)
 	return fmt.Errorf("backend conn failure, %s", err)
 }
 
@@ -895,8 +897,10 @@ func (bc *BackendConn) loopWriter(round int) (err error) {
 			bc, bc.addr, bc.database, round)
 	}()
 	config := bc.config
+	start := bc.metrics.begin(round > 0)
 	sock, err := config.BackendTLS().Dial(bc.ctx, &net.Dialer{Timeout: 5 * time.Second}, "tcp", bc.addr)
 	if err != nil {
+		bc.metrics.connected(start, err)
 		return err
 	}
 	// 握手阶段也可能无限等待读写。取消时只关套接字，缓冲区始终由使用者释放。
@@ -904,9 +908,11 @@ func (bc *BackendConn) loopWriter(round int) (err error) {
 	defer stop()
 	c := redis.NewConn(sock, config.BackendRecvBufsize.AsInt(), config.BackendSendBufsize.AsInt())
 	if err := bc.prepareBackend(c, config); err != nil {
+		bc.metrics.connected(start, err)
 		c.Close()
 		return err
 	}
+	bc.metrics.connected(start, nil)
 	tasks := newBackendReplies(config.BackendMaxPipeline)
 	readerDone := make(chan struct{})
 	releasePeer := bc.mirror.protectBackendPeer(sock.RemoteAddr())
@@ -1040,7 +1046,7 @@ func (s *sharedBackendConn) initDB(database int32) []*BackendConn {
 	}
 	parallel := make([]*BackendConn, s.owner.parallel)
 	for i := range parallel {
-		parallel[i] = newProtocolBackend(s.owner.ctx, s.addr, int(database), s.owner.config, s.auth, s.owner.mirror, false)
+		parallel[i] = newLeasedBackend(s.owner.ctx, s.addr, int(database), s.owner.config, s.auth, s.owner.mirror, false, nil, s.owner.metrics)
 	}
 	s.conns[database].Store(&parallel)
 	return parallel
@@ -1166,6 +1172,7 @@ func (s *sharedBackendConn) BackendConn(database int32, seed uint, must bool) *B
 }
 
 type sharedBackendConnPool struct {
+	metrics  *backendMetrics
 	quota    *aclPoolQuota
 	retired  atomic.Bool
 	ctx      context.Context

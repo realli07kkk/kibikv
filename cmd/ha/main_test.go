@@ -9,6 +9,18 @@ import (
 	"github.com/realli07kkk/kibikv/cmd/internal/cli"
 )
 
+func TestOTelHealthSample(t *testing.T) {
+	hc := &HealthyChecker{
+		pstatus: map[string]int{"a": CodeAlive, "b": CodeMissing},
+		sstatus: map[string]int{"m": CodeSyncReady, "s": CodeSyncBroken, "s2": CodeTimeout},
+	}
+	v := hc.sampleHealth()
+	hc.sstatus["s"] = CodeSyncReady
+	if *v != (healthSample{proxies: 2, proxiesAlive: 1, servers: 3, serversReady: 1}) {
+		t.Fatal(v)
+	}
+}
+
 // parseHAUsage drives the typed parser, mirroring main() except that argv is
 // explicit.
 func parseHAUsage(t *testing.T, argv ...string) *haConfig {

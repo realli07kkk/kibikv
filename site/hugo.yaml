@@ -19,12 +19,29 @@ module:
     # 逐文件引入。工程文档不挂到 content，配置文件不挂到 static。
     - { source: ../doc/shared/proxy_commands_zh.md, target: assets/shared/proxy_commands_zh.md }
     - { source: ../doc/shared/migration_api_zh.md, target: assets/shared/migration_api_zh.md }
+    - { source: ../doc/shared/otel_metrics_zh.md, target: assets/shared/otel_metrics_zh.md }
     - { source: ../config/proxy.toml, target: assets/defaults/proxy.toml }
     - { source: ../config/dashboard.toml, target: assets/defaults/dashboard.toml }
     - { source: ../doc/pictures/architecture.png, target: assets/images/architecture.png }
     - { source: ../doc/pictures/console-overview.png, target: assets/images/console-overview.png }
     - { source: ../doc/pictures/console-slots.png, target: assets/images/console-slots.png }
     - { source: ../doc/pictures/console-proxies.png, target: assets/images/console-proxies.png }
+    - { source: ../doc/pictures/grafana-overview.png, target: assets/images/grafana-overview.png }
+    - { source: ../doc/pictures/grafana-cluster.png, target: assets/images/grafana-cluster.png }
+    - { source: ../doc/pictures/grafana-topology.png, target: assets/images/grafana-topology.png }
+    - { source: ../doc/pictures/grafana-server.png, target: assets/images/grafana-server.png }
+    - { source: ../doc/pictures/grafana-storage.png, target: assets/images/grafana-storage.png }
+    - { source: ../doc/pictures/grafana-ingress.png, target: assets/images/grafana-ingress.png }
+    - { source: ../doc/pictures/grafana-proxy.png, target: assets/images/grafana-proxy.png }
+    - { source: ../doc/pictures/grafana-phases.png, target: assets/images/grafana-phases.png }
+    - { source: ../doc/pictures/grafana-reactor.png, target: assets/images/grafana-reactor.png }
+    - { source: ../doc/pictures/grafana-policy.png, target: assets/images/grafana-policy.png }
+    - { source: ../doc/pictures/grafana-control.png, target: assets/images/grafana-control.png }
+    - { source: ../doc/pictures/grafana-ha.png, target: assets/images/grafana-ha.png }
+    - { source: ../doc/pictures/grafana-election.png, target: assets/images/grafana-election.png }
+    - { source: ../doc/pictures/grafana-migration.png, target: assets/images/grafana-migration.png }
+    - { source: ../doc/pictures/grafana-runtime.png, target: assets/images/grafana-runtime.png }
+    - { source: ../doc/pictures/grafana-export.png, target: assets/images/grafana-export.png }
 
 markup:
   goldmark:

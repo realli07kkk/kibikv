@@ -7,6 +7,8 @@ import secrets
 import time
 import urllib.parse
 
+from packages import ROOT
+
 
 def request(port, path, payload=None, password=None, timeout=4):
     # 固定回环地址，不走环境代理，也不跟随重定向。
@@ -39,6 +41,16 @@ def verify(password):
         if result.get("status") != "OK":
             raise RuntimeError(f"Grafana 数据源 {name} 不可用，{result.get('message')}")
     print("Grafana 三个数据源健康检查通过")
+    templates = sorted((ROOT / "dashboards").glob("kibikv-*.json"))
+    if not templates:
+        raise RuntimeError("缺少 KibiKV 看板模板")
+    for template in templates:
+        uid = template.stem
+        response = json.loads(request(3000, "/api/dashboards/uid/" + uid, password=password))
+        board = response["dashboard"]
+        if board.get("uid") != uid or not board.get("panels"):
+            raise RuntimeError(f"Grafana 看板 {uid} 未正确加载")
+    print(f"Grafana 已加载 {len(templates)} 个 KibiKV 看板")
 
     trace_id = secrets.token_hex(16)
     span_id = secrets.token_hex(8)

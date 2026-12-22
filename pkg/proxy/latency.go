@@ -207,6 +207,7 @@ type latencyWindow struct {
 }
 
 type latencyRecorder struct {
+	export  *proxyTelemetry
 	run     atomic.Pointer[latencyRun]
 	mu      sync.Mutex
 	windows [latencyPeriods]latencyWindow
@@ -298,6 +299,7 @@ func (d *latencyRecorder) add(run *latencyRun, r SlowRequest) {
 
 // 样本脱离 Request 池存在。只保留静态命令名、拓扑地址和数字，绝不持有请求参数。
 type latencyTrace struct {
+	export             *proxyTelemetry
 	business           *auditProbe
 	detail             *traceProbe
 	recorder           *latencyRecorder
@@ -316,6 +318,17 @@ type latencyProbe struct {
 }
 
 func (d *latencyRecorder) sample() *latencyProbe {
+	p := d.diagnosticSample()
+	if x := d.export; x != nil && (x.every == 1 || rand.IntN(x.every) == 0) {
+		if p == nil {
+			p = &latencyProbe{trace: &latencyTrace{start: time.Now(), event: SlowRequest{Slot: -1}}, slot: -1}
+		}
+		p.trace.export = x
+	}
+	return p
+}
+
+func (d *latencyRecorder) diagnosticSample() *latencyProbe {
 	run := d.run.Load()
 	if run == nil || run.expired.Load() || (run.policy.SampleEvery > 1 && rand.IntN(run.policy.SampleEvery) != 0) {
 		return nil
@@ -414,6 +427,9 @@ func (p *latencyProbe) ready(r *Request, typ redis.RespType) {
 }
 
 func (t *latencyTrace) drop() {
+	if t.export != nil {
+		t.export.dropped.Add(1)
+	}
 	if t.business != nil {
 		t.business.drop()
 	}
@@ -438,6 +454,9 @@ func (t *latencyTrace) finish(now time.Time, failed bool) {
 	event.At = now.UnixMilli()
 	event.Write = now.Sub(t.ready).Microseconds()
 	event.Total = now.Sub(t.start).Microseconds()
+	if t.export != nil {
+		t.export.submit(t.start, now, event)
+	}
 	if t.run != nil {
 		t.recorder.add(t.run, event)
 	}

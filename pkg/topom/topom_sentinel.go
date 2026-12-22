@@ -185,7 +185,7 @@ func (s *Topom) publishMasterChanges() error {
 			slots = append(slots, m)
 		}
 	}
-	if err := s.resyncSlotMappings(ctx, slots...); err != nil {
+	if err := s.publishSentinelRoutes(ctx, slots, pending); err != nil {
 		return err
 	}
 	for _, gid := range pending {
@@ -199,6 +199,7 @@ func (s *Topom) publishMasterChanges() error {
 			s.dirtyGroupCache(gid)
 			return err
 		}
+		delete(s.observations.failover.switched, gid)
 	}
 	return nil
 }
@@ -235,6 +236,13 @@ func (s *Topom) rewatchSentinels(servers []string) {
 		s.ha.monitor = redis.NewSentinelWithAuthIdentity(s.config.ProductName, s.config.BackendAuthIdentity()).WithTLS(s.config.SentinelTLS())
 		s.ha.monitor.LogFunc = log.Warnf
 		s.ha.monitor.ErrFunc = log.WarnErrorf
+		if !s.closed && s.otel.MetricsEnabled() {
+			monitor := s.ha.monitor
+			f := &s.observations.failover
+			for _, server := range servers {
+				s.bg.Go(func() { monitor.ObserveElection(server, f.observe, func() { f.subscriptionErrors.Add(1) }) })
+			}
+		}
 		go func(p *redis.Sentinel) {
 			var trigger = make(chan struct{}, 1)
 			delayUntil := func(deadline time.Time) {

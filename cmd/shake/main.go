@@ -20,6 +20,8 @@ import (
 
 	"github.com/realli07kkk/kibikv/pkg/migration"
 	"github.com/realli07kkk/kibikv/pkg/shake/log"
+	"github.com/realli07kkk/kibikv/pkg/shake/status"
+	"github.com/realli07kkk/kibikv/pkg/telemetry"
 	"github.com/realli07kkk/kibikv/pkg/utils"
 )
 
@@ -80,7 +82,22 @@ func main() {
 	defer cancel()
 	go waitShutdown(cancel)
 
-	if err := migration.Run(ctx, spec); err != nil {
+	otel, err := telemetry.Open("shake", "", func(m *telemetry.Snapshot) {
+		v := status.Totals()
+		m.Counter("kibikv_shake_read_entries_total", int64(v.ReadCount))
+		m.Counter("kibikv_shake_written_entries_total", int64(v.WriteCount))
+		m.Gauge("kibikv_shake_read_ops", v.ReadOps)
+		m.Gauge("kibikv_shake_write_ops", v.WriteOps)
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "ERROR:", err)
+		os.Exit(2)
+	}
+	done := otel.Begin(ctx, "shake.migration")
+	err = migration.Run(ctx, spec)
+	done(err == nil)
+	otel.Close()
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "ERROR:", err)
 		os.Exit(1)
 	}

@@ -4,16 +4,21 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"os/signal"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/consoleauth"
+	"github.com/realli07kkk/kibikv/pkg/telemetry"
 	"github.com/realli07kkk/kibikv/pkg/topom"
 	"github.com/realli07kkk/kibikv/pkg/utils"
 	"github.com/realli07kkk/kibikv/pkg/utils/log"
@@ -90,15 +95,34 @@ func main() {
 		log.PanicError(err, "configure dashboard identity")
 	}
 	client := topom.NewApiClient(dashboard)
+	var latest atomic.Pointer[healthSample]
+	var timing haTiming
+	otel, err := telemetry.Open("ha", "", func(m *telemetry.Snapshot) { latest.Load().collect(m); timing.collect(m) })
+	if err != nil {
+		log.PanicError(err, "configure telemetry")
+	}
+	defer otel.Close()
+	ctx := context.Background()
+	if otel != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+	}
 
 	var backoff time.Duration
 	ready := false
-	for {
+	for ctx.Err() == nil {
 		if backoff > 0 {
-			time.Sleep(backoff + rand.N(backoff/4))
+			select {
+			case <-time.After(backoff + rand.N(backoff/4)):
+			case <-ctx.Done():
+				return
+			}
 		}
 		if !ready {
+			done := otel.Begin(ctx, "ha.model")
 			t, err := client.Model()
+			done(err == nil)
 			if err != nil {
 				log.WarnErrorf(err, "rpc fetch model failed")
 				backoff = nextBackoff(backoff)
@@ -107,19 +131,32 @@ func main() {
 			client.SetXAuth(t.ProductName)
 			ready = true
 		}
+		done := otel.Begin(ctx, "ha.health")
 		hc := newHealthyChecker(client)
+		done(hc != nil)
 		if hc == nil {
+			latest.Store(nil)
 			backoff = nextBackoff(backoff)
 			ready = false
 			continue
 		}
 		backoff = 0
+		hc.otel = otel
+		if otel.MetricsEnabled() {
+			hc.timing = &timing
+		}
 		hc.LogProxyStats()
 		hc.LogGroupStats()
-		if maintains {
+		if maintains && ctx.Err() == nil {
 			hc.Maintains(client, maxdownSeconds(interval))
 		}
-		time.Sleep(interval)
+		if otel.MetricsEnabled() {
+			latest.Store(hc.sampleHealth())
+		}
+		select {
+		case <-time.After(interval):
+		case <-ctx.Done():
+		}
 	}
 }
 
@@ -168,6 +205,8 @@ const (
 // stats payload. It keeps the group/proxy topology plus the derived per-server
 // and per-proxy status codes.
 type HealthyChecker struct {
+	timing  *haTiming
+	otel    *telemetry.Provider
 	groups  []*topom.GroupHealth
 	proxies []*topom.ProxyHealth
 	pstatus map[string]int
@@ -177,6 +216,38 @@ type HealthyChecker struct {
 	// (up to one refresh period old) sample of the same address.
 	serverHealth map[string]*topom.ServerHealth
 	health       map[string]*topom.ServerHealth
+}
+
+// 只保留本轮分类后的总数。定向复测会修改 sstatus，不能将原 map 交给异步导出器。
+type healthSample struct {
+	proxies, servers, proxiesAlive, serversReady int
+}
+
+func (hc *HealthyChecker) sampleHealth() *healthSample {
+	v := &healthSample{proxies: len(hc.pstatus), servers: len(hc.sstatus)}
+	for _, code := range hc.pstatus {
+		if code == CodeAlive {
+			v.proxiesAlive++
+		}
+	}
+	for _, code := range hc.sstatus {
+		if code == CodeSyncReady {
+			v.serversReady++
+		}
+	}
+	return v
+}
+
+func (v *healthSample) collect(m *telemetry.Snapshot) {
+	if v == nil {
+		m.Gauge("kibikv_ha_health_available", 0)
+		return
+	}
+	m.Gauge("kibikv_ha_health_available", 1)
+	m.Gauge("kibikv_ha_proxies", float64(v.proxies))
+	m.Gauge("kibikv_ha_proxies_alive", float64(v.proxiesAlive))
+	m.Gauge("kibikv_ha_servers", float64(v.servers))
+	m.Gauge("kibikv_ha_servers_ready", float64(v.serversReady))
 }
 
 func newHealthyChecker(client *topom.ApiClient) *HealthyChecker {
@@ -309,7 +380,9 @@ func (hc *HealthyChecker) probeSuspectedGroups(client *topom.ApiClient) {
 	if len(gids) == 0 {
 		return
 	}
+	done := hc.otel.Begin(context.Background(), "ha.probe")
 	h, err := client.Health(gids, true)
+	done(err == nil && h != nil && h.Servers != nil)
 	if err != nil {
 		log.WarnErrorf(err, "targeted health probe failed")
 		return
@@ -400,20 +473,41 @@ func (hc *HealthyChecker) masterFaulty(g *topom.GroupHealth) bool {
 // 健康检查不能证明一个实例已经隔离，故障节点仍由 Dashboard 纳管。
 // 只在同一轮复探明确确认主库故障及副本身份后执行自动升主。
 func (hc *HealthyChecker) Maintains(client *topom.ApiClient, maxdown int) {
+	if hc.timing != nil {
+		hc.timing.suspect(hc, time.Now())
+	}
 	hc.probeSuspectedGroups(client)
 	var wg sync.WaitGroup
 	for _, g := range hc.groups {
+		confirmed := false
+		if hc.timing != nil && len(g.Servers) > 0 {
+			confirmed = hc.timing.confirm(g.Id, hc.health[g.Servers[0]], time.Now())
+		}
 		if g.Promoting != "" || g.Maintenance || g.Syncing || g.Sentinel || !hc.masterFaulty(g) {
 			continue
 		}
+		var start time.Time
+		if confirmed {
+			start = time.Now()
+		}
 		addr := topom.PromotionCandidate(g.Servers, hc.health, maxdown)
+		if confirmed {
+			result := 0
+			if addr == "" {
+				result = 1
+			}
+			hc.timing.selection[result].Observe(time.Since(start))
+		}
 		if addr == "" {
 			log.Warnf("no confirmed promotion candidate for group-[%d]", g.Id)
 			continue
 		}
 		wg.Go(func() {
 			defer utils.Recover("promote group")
-			if err := client.PromoteReplica(g.Id, addr, g.Servers[0], hc.health[addr], maxdown); err != nil {
+			done := hc.otel.Begin(context.Background(), "ha.promote")
+			err := client.PromoteReplica(g.Id, addr, g.Servers[0], hc.health[addr], maxdown)
+			done(err == nil)
+			if err != nil {
 				log.ErrorErrorf(err, "promote group-[%d] failed", g.Id)
 			}
 		})
