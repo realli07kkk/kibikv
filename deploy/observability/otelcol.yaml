@@ -1,0 +1,50 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 127.0.0.1:4317
+      http:
+        endpoint: 127.0.0.1:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 256
+    spike_limit_mib: 64
+
+exporters:
+  otlp_http/metrics:
+    metrics_endpoint: http://127.0.0.1:8428/opentelemetry/v1/metrics
+    sending_queue:
+      batch: {}
+  otlp_http/logs:
+    logs_endpoint: http://127.0.0.1:9428/insert/opentelemetry/v1/logs
+    sending_queue:
+      batch: {}
+  otlp_http/traces:
+    traces_endpoint: http://127.0.0.1:10428/insert/opentelemetry/v1/traces
+    sending_queue:
+      batch: {}
+
+extensions:
+  health_check:
+    endpoint: 127.0.0.1:13133
+
+service:
+  extensions: [health_check]
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [otlp_http/metrics]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [otlp_http/logs]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [otlp_http/traces]

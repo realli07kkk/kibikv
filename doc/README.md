@@ -78,6 +78,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 ## 构建与验证
 
 - [build_and_release_zh.md](build_and_release_zh.md) 根模块及独立压测模块、八个组件、Proxy 的 jemalloc 绑定、Valkey 工具、许可打包与多平台构建。
+- [Mac 原生观测环境](../deploy/observability/README.md) 下载、启动和停止本地 Collector、Victoria 三个后端与 Grafana，验证 OTLP 读写并区分在线存储与 S3 归档。
 - [Linux 真机功能验证 SOP](validation/linux_validation_sop_zh.md) 单机与三机部署、就绪判据、执行、故障恢复、回收和[报告模板](validation/linux_validation_sop_zh.md#标准报告模板)的唯一维护入口。
 - [文档 Review 记录](documentation_review_zh.md) 按轮次登记文档漂移核对的 commit、范围、通过项、待修复项与未覆盖项，附可复用的[核对方法](documentation_review_zh.md#核对方法)。
 

@@ -2,6 +2,8 @@
 
 「集群总览 → 历史监控」读取 Dashboard 周期快照。默认关闭。实时概览和已有 Proxy InfluxDB、StatsD 上报独立工作。不自动打开代理诊断或 Valkey 特性。
 
+开发时可单独运行 [Mac 原生观测环境](../deploy/observability/README.md) 验证 OTLP 接收和查询。脚本使用合成信号，不会采集这里的管理接口或改动产品开关。
+
 ## 配置
 
 在 Dashboard 配置中启用，重启 Dashboard 后生效。目录由该进程独占，应限制读写权限并单独监控可用空间。各产品使用不同子目录。
