@@ -65,7 +65,7 @@ func (m *Manager) input(ctx context.Context, g Group) (io.ReadCloser, int64, err
 	return m.hooks.Remote(ctx, g)
 }
 
-// 完整解码包含文件尾的输入，在解析时核对原始键的槽归属，不保留任何键或值。
+// 完整解码包含文件尾的输入，在解析时核对原始键的 slot 归属，不保留任何键或值。
 func (m *Manager) inspect(ctx context.Context, f *os.File, file *File, topology Topology) bool {
 	var head [9]byte
 	var tail [8]byte

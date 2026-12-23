@@ -29,8 +29,8 @@ dashboard.component('healthReport', {
                     <span>Proxy 样本 <strong>{{$ctrl.c.proxy_samples}} / {{$ctrl.c.proxies}}</strong></span>
                     <span>Server 样本 <strong>{{$ctrl.c.server_samples}} / {{$ctrl.c.servers}}</strong></span>
                     <span>主节点样本 <strong>{{$ctrl.c.primary_samples}} / {{$ctrl.c.groups}}</strong></span>
-                    <span>有效归属 <strong>{{$ctrl.c.assigned}} / 1024 槽</strong></span>
-                    <span>队列 <strong>{{$ctrl.c.pending}} 槽</strong></span>
+                    <span>有效归属 <strong>{{$ctrl.c.assigned}} / 1024 个 slot</strong></span>
+                    <span>队列 <strong>{{$ctrl.c.pending}} 个 slot</strong></span>
                 </div>
                 <p class="form-hint">节点样本须在 {{$ctrl.c.fresh_seconds}} 秒内。{{$ctrl.c.latency}} 台 Proxy 有延迟样本。扩展快照{{$ctrl.sources[$ctrl.c.snapshot_state]}}
                     <span ng-if="$ctrl.c.snapshot_at"> · {{$ctrl.c.snapshot_at * 1000 | date:'MM-dd HH:mm:ss'}}</span>。未覆盖的指标无法判断。</p>

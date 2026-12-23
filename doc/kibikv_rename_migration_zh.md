@@ -30,9 +30,9 @@ KibiKV 从豌豆荚及 CodisLabs 的 [Codis](https://github.com/CodisLabs/codis)
 
 | 范围 | 保留项和原因 |
 | --- | --- |
-| 产品和拓扑 | `/codis3/{product}/` 下的组、槽、ACL、revision、拓扑锁、配置和在线记录定位同一个集群。禁止新建 `/kibikv` 前缀替代它 |
+| 产品和拓扑 | `/codis3/{product}/` 下的组、slot、ACL、revision、拓扑锁、配置和在线记录定位同一个集群。禁止新建 `/kibikv` 前缀替代它 |
 | 认证 | `Codis-XAuth`、`Codis-Token` 的输入和签名算法，以及 `X-Codis-*` 请求头、`codis-admin`、`codis-ha`、`codis-proxy` 服务身份及对应 `.key` 文件用于校验原有凭据 |
-| Valkey 与客户端 | 原 `codis-enabled`、`codis-migration-auth-*`、`codis-rdb-export-*`，`SLOTS*`、`SLOTSMGRT*`、`SLOTSRESTORE*` 和 HELLO 的 `codis-proxy`。保持 CRC32、Hash Tag、1024 槽、迁移 ACK 和 DB 语义 |
+| Valkey 与客户端 | 原 `codis-enabled`、`codis-migration-auth-*`、`codis-rdb-export-*`，`SLOTS*`、`SLOTSMGRT*`、`SLOTSRESTORE*` 和 HELLO 的 `codis-proxy`。保持 CRC32、Hash Tag、1024 个 slot、迁移 ACK 和 DB 语义 |
 | 备份和恢复 | `GET /codis/rdb/latest`、`X-Codis-RDB-Auth`、`X-Codis-SHA256`、对象元数据 `codis-sha256`。RDB、AOF、清单、任务文件与 S3 对象前缀不因改名重写 |
 | API 和配置 | `codis_acl_enabled` 等 TOML 与 JSON 字段、管理路由、`topology/codis`、迁移端点 `kind="codis"` 和 `codis_scope`、部分可被程序识别的旧错误文本。界面中的 KibiKV 集群仍使用该拓扑类型 |
 | 监控和本地状态 | 保留 `codis_` 指标、`codis_usage`、历史文件名、`/tmp/codis-rdb-analysis` 和 `/tmp/codis-data-migration` 等默认路径，防止看板、告警或本地记录断开 |
@@ -53,9 +53,9 @@ KibiKV 从豌豆荚及 CodisLabs 的 [Codis](https://github.com/CodisLabs/codis)
 
 ## 升级和验收
 
-1. **做基线记录。** 记录版本、产品、各服务的可执行路径、工作目录、端口、用户、主副本、1024 个槽的归属、在线 Proxy、ACL revision 和正在运行的任务。核实 etcd 与业务数据备份可以恢复。单独保护配置、账号目录、密钥、监控、任务、备份目录与 S3 设置，避免密钥进入静态目录或代码库。
+1. **做基线记录。** 记录版本、产品、各服务的可执行路径、工作目录、端口、用户、主副本、1024 个 slot 的归属、在线 Proxy、ACL revision 和正在运行的任务。核实 etcd 与业务数据备份可以恢复。单独保护配置、账号目录、密钥、监控、任务、备份目录与 S3 设置，避免密钥进入静态目录或代码库。
 2. **在独立目录准备新版本。** 在干净检出中执行 `make`。默认配置会重新生成，不能直接覆盖线上配置。逐项比对原 TOML，保留未更名的配置和目录。验证新旧命令版本、文件属主、FE 静态文件和许可证。改名本身无需重启存储进程或转换数据。
-3. **控制变更窗口。** 等待迁槽、切主、Shake、备份、PITR 等任务稳定或结束。避免新的拓扑写入，协调 HA 和进程管理器。向原 Dashboard 发送正常停止信号并确认进程退出。对改名前后的本地版本，管理接口 `--shutdown` 均曾在进程退出时返回 EOF。此时根据进程、日志和锁判断结果，不能据此强制删锁。
+3. **控制变更窗口。** 等待 slot 迁移、切主、Shake、备份、PITR 等任务稳定或结束。避免新的拓扑写入，协调 HA 和进程管理器。向原 Dashboard 发送正常停止信号并确认进程退出。对改名前后的本地版本，管理接口 `--shutdown` 均曾在进程退出时返回 EOF。此时根据进程、日志和锁判断结果，不能据此强制删锁。
 4. **核对持久锁。** 在已配置权限的管理机将下列变量设为现有集群的实际值，先执行只读检查。
 
    ```sh
@@ -63,15 +63,15 @@ KibiKV 从豌豆荚及 CodisLabs 的 [Codis](https://github.com/CodisLabs/codis)
    ```
 
    正常停止后应返回 `null`。旧实例仍在运行、有新的持有者或锁状态未知时停止切换。异常遗留锁按[人工恢复流程](tutorial_zh.md)核对实例隔离和 `create_revision`。
-5. **启动同一产品的 Dashboard。** 配套部署 Shake。对比组、槽、ACL 与待处理任务。遇到空拓扑先核对产品、etcd 端点及权限，不执行初始化、恢复或 Rebalance。用 `kibikv-admin --dashboard="$ADMIN_ADDR" --slots-status` 检查原有槽表。
+5. **启动同一产品的 Dashboard。** 配套部署 Shake。对比组、slot、ACL 与待处理任务。遇到空拓扑先核对产品、etcd 端点及权限，不执行初始化、恢复或 Rebalance。用 `kibikv-admin --dashboard="$ADMIN_ADDR" --slots-status` 检查原有 slot 表。
 6. **逐批切换其余进程。** 保持原认证和安全策略，先核对管理工具、HA 与 FE，再按容量逐个摘流、更新、验收和恢复 Proxy。核查在线注册、客户端读写、监控、权限、备份清单及任务目录。更名切换期间不额外开启新协议或调整分片。
 
 ## 回滚
 
-保留原二进制、FE 资源、配置和服务文件。停止新任务并核对所有进行中的变更。逐个摘流，恢复旧 Proxy 和原管理组件。切换 Dashboard 前同样等待当前进程退出、确认持久锁已释放，确保任一时刻只有一个持锁实例。恢复相匹配的旧 Dashboard、Shake、FE、身份文件和环境变量。继续使用原产品名、etcd 与数据目录，复核槽表和业务读写。**回退程序不会撤销迁槽、切主、数据写入或其他已完成的运维动作。** 不要用旧拓扑快照直接覆盖正在变化的集群。
+保留原二进制、FE 资源、配置和服务文件。停止新任务并核对所有进行中的变更。逐个摘流，恢复旧 Proxy 和原管理组件。切换 Dashboard 前同样等待当前进程退出、确认持久锁已释放，确保任一时刻只有一个持锁实例。恢复相匹配的旧 Dashboard、Shake、FE、身份文件和环境变量。继续使用原产品名、etcd 与数据目录，复核 slot 表和业务读写。**回退程序不会撤销 slot 迁移、切主、数据写入或其他已完成的运维动作。** 不要用旧拓扑快照直接覆盖正在变化的集群。
 
 ## 验证范围和历史记录
 
-改名期间在 macOS 的隔离回环环境用改名前版本创建拓扑，再以新 Dashboard 和两代 Proxy 读取同一份数据、迁槽并回退到旧 Dashboard。此验证面向同代升级，未覆盖任意上游版本、生产环境、跨主机故障或所有云对象存储。Linux 真机结果以[验证索引](validation/README.md)中每次记录的版本为准。
+改名期间在 macOS 的隔离回环环境用改名前版本创建拓扑，再以新 Dashboard 和两代 Proxy 读取同一份数据、迁移 slot 并回退到旧 Dashboard。此验证面向同代升级，未覆盖任意上游版本、生产环境、跨主机故障或所有云对象存储。Linux 真机结果以[验证索引](validation/README.md)中每次记录的版本为准。
 
 历史文档、早期截图和测试证据保留原标识。可在本地用 `git show 101a8ffc:README.md` 或 `git ls-tree 101a8ffc:doc/pictures` 查看改名前的首页和插图。当前品牌素材见[矢量源文件与导出方法](../assets/brand/README.md)。

@@ -34,7 +34,7 @@ dashboard.component('requestTrace', {
                     </select></label>
                     <label class="form-label">Key<input class="form-control" type="password" autocomplete="new-password" ng-model="$ctrl.match.key" ng-trim="false"></label>
                     <label><input type="checkbox" ng-model="$ctrl.match.key_base64"> Base64</label>
-                    <label class="form-label">Slot<input class="form-control" type="number" min="0" max="1023" ng-model="$ctrl.match.slot"></label>
+                    <label class="form-label">slot<input class="form-control" type="number" min="0" max="1023" ng-model="$ctrl.match.slot"></label>
                     <label class="form-label">Group<input class="form-control" type="number" min="1" max="9999" ng-model="$ctrl.match.group"></label>
                 </div>
                 <div class="diag-controls">
@@ -66,7 +66,7 @@ dashboard.component('requestTrace', {
                 <input class="form-control" type="search" placeholder="筛选当前结果" aria-label="筛选追踪结果" ng-model="$ctrl.query"></header>
             <p ng-if="!$ctrl.view.records.length" class="form-hint">暂无符合条件的请求。</p>
             <div class="diag-scroll" ng-if="$ctrl.view.records.length"><table class="diag-table" aria-label="请求追踪记录">
-                <thead><tr><th>时间 / 节点 / 批次</th><th>账号 / 会话 / 来源指纹</th><th>命令 / DB</th><th>Key 指纹 / 槽 / 组</th><th>请求 / 回复 (B)</th><th>结果</th><th>总耗时 / 分支</th></tr></thead>
+                <thead><tr><th>时间 / 节点 / 批次</th><th>账号 / 会话 / 来源指纹</th><th>命令 / DB</th><th>Key 指纹 / slot / 组</th><th>请求 / 回复 (B)</th><th>结果</th><th>总耗时 / 分支</th></tr></thead>
                 <tbody><tr ng-repeat="r in $ctrl.view.records | filter:$ctrl.query">
                     <td>{{$ctrl.date(r.at_ms)}}<br>{{r.proxy}} · {{r.capture_id | limitTo:10}}</td>
                     <td>{{r.user}} · #{{r.client_id}}<br>{{r.source_id | limitTo:12}}</td>

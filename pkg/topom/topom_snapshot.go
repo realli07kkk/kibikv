@@ -101,7 +101,7 @@ func (s *Topom) publishTopoSnapshot() {
 		if m == nil {
 			return
 		}
-		// 复用内容相同的不可变槽，变更后再恢复原值也会得到新指针。
+		// 复用内容相同的不可变 slot，变更后再恢复原值也会得到新指针。
 		if old != nil && i < len(old.slots) && old.slots[i] != nil && *old.slots[i] == *m {
 			slots[i] = old.slots[i]
 		} else {

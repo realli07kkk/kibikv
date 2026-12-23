@@ -5,7 +5,7 @@
 | 任务 | 执行顺序 |
 | --- | --- |
 | 常规功能回归 | [开机前](#开机前) → [准备环境](#准备环境) → [单机验证](#单机验证) → [就绪核对](#就绪核对) → [远端浏览器](#远端浏览器) → [收尾](#收尾) → [报告](#报告) |
-| 指定三机、跨机复制或迁槽、整机故障、etcd 多数派 | 开机前 → 准备环境 → [三机部署](#三机部署) → 就绪核对 → [三机验证](#三机验证) → 按范围验证浏览器 → 收尾 → 报告 |
+| 指定三机、跨机复制或 slot 迁移、整机故障、etcd 多数派 | 开机前 → 准备环境 → [三机部署](#三机部署) → 就绪核对 → [三机验证](#三机验证) → 按范围验证浏览器 → 收尾 → 报告 |
 | 同时要求功能全量与三机专项 | 为两条路径分别分配 `RUN_ID`、独立产品与清单。可先在 host1 完成单机回归并拆除，再建三机。分别列结果，不能把 host1 本地用例算作跨机验证。 |
 
 ## 开机前
@@ -72,7 +72,7 @@ python3 -B -m unittest -b scripts/validation/*/test_*.py
 
 ## 单机验证
 
-**host1 布局。** 一个本地 etcd、一个 Dashboard、一个 FE、两个 Proxy、两组各一主一副本。组 1 占槽 0–511，组 2 占槽 512–1023。默认回环监听、动态端口，启用 AOF/PITR、RDB 导出与 Proxy 在线注册。Dashboard 按任务拉起 `kibikv-shake`，HA 只在最后的故障场景启动。以本轮脚本清单核对地址，不能套用三机端口。
+**host1 布局。** 一个本地 etcd、一个 Dashboard、一个 FE、两个 Proxy、两组各一主一副本。组 1 占 slot 0–511，组 2 占 slot 512–1023。默认回环监听、动态端口，启用 AOF/PITR、RDB 导出与 Proxy 在线注册。Dashboard 按任务拉起 `kibikv-shake`，HA 只在最后的故障场景启动。以本轮脚本清单核对地址，不能套用三机端口。
 
 ### 独立运维验证
 
@@ -134,7 +134,7 @@ PY
 | `env-host → build → gate → security` | 主机信息完整。`make build-all`、产物版本与默认配置、CLI、`make gotest`、同步与半异步迁移、Go 与前端审计逐项检查。单列 Go 顶层测试跳过理由和审计例外。 |
 | `operations → tls` | 按选中清单核对全部 ID、拒绝原因、实际读回与清理记录。`ops-recovery` 须确认新任期可核对旧记录、维护保护与版本拒绝生效、归档未重放任务，主库进程与前后探针保持不变。确认隔离产品已回收。 |
 | `setup → env-cluster` | 对照下方就绪表复核 `setup-<id>.json`、`env-cluster-<id>.json` 的身份、锁、租约和探针。 |
-| `valkey → cluster → proxy` | 内核 A0–A8、入组拒绝、拓扑、真实单槽与范围迁移、再均衡、Proxy 摘除与重入。迁移键及范围外对照键核对主从。`proxy-stateful` 的 `data.engines` 应含 `legacy` 和 `reactor`，核实无回退。 |
+| `valkey → cluster → proxy` | 内核 A0–A8、入组拒绝、拓扑、真实单 slot 与范围迁移、再均衡、Proxy 摘除与重入。迁移键及范围外对照键核对主从。`proxy-stateful` 的 `data.engines` 应含 `legacy` 和 `reactor`，核实无回退。 |
 | `acl → qps → mirror` | 全新 ACL 修订，验证权限、撤权和重推。限流回执与主库实际增量一致，镜像异常隔离，恢复原配置。 |
 | `pitr → rdb → migration` | PITR 会停主、截断 AOF，验证重启、主从及解锁。RDB 核对多组与历史差异。迁移核对端点、终态逐键结果、差异反例及任务清理。 |
 | `ha → teardown` | 先确认无其他 HA、复制追平、组已同步和探针已复制。验证主库进程故障、升主、错误窗口、旧主保留及人工恢复。最后核实拆除。 |
@@ -161,7 +161,7 @@ PY
 | host1 18080、8080 | 18080 允许 FE、运维和两个 Proxy，8080 允许运维。远端浏览器临时规则见下文 |
 | host2、host3 11080 | host1 的 Dashboard 与运维工具 |
 | host2、host3 19000 | host1 的验证客户端。测 host1 故障时临时加 host2 探针 |
-| host2、host3 6379、6380 | 本轮三台私网 IP，支持管理、复制、双向迁槽及取证 |
+| host2、host3 6379、6380 | 本轮三台私网 IP，支持管理、复制、双向 slot 迁移及取证 |
 | SSH 22 | 优先已有私网通道。如需 EIP，仅 host1，来源限执行者当前出口 `/32`，由 host1 管理另外两机 |
 
 除明确放行的 SSH、FE 和 Dashboard 外均不开放公网。用私有文件保存运行配置，运行账号可读写实例目录和需要 `CONFIG REWRITE` 的文件。每进程一个本轮专属 systemd unit，记录 unit 名、启动参数、工作目录、重启策略、PID 与日志位置。unit 的 `WorkingDirectory` 设为本机 `ROOT`，`ExecStart` 使用下文命令展开后的绝对路径、实际 IP 与角色。Bash 数组不能直接写入 unit。按顺序以前台模式启动，逐步验收。
@@ -219,7 +219,7 @@ bin/kibikv-admin --etcd-config="$C/etcd-admin.toml" --show-lock \
 
 ### 三、初始化拓扑
 
-在 host1 对空产品执行一次。每组先主后从，`--slots-assign` 仅用于空槽初始化。命令结果不明时先回读，避免重复提交。
+在 host1 对空产品执行一次。每组先主后从，`--slots-assign` 仅用于空 slot 初始化。命令结果不明时先回读，避免重复提交。
 
 ```bash
 admin --create-group --gid=1
@@ -238,7 +238,7 @@ admin --group-status
 admin --slots-status >"$OUT/slots-initial.json"
 ```
 
-确认槽归属和复制收敛后再纳管 Proxy。等待期间可重读 `admin stats`，检查 `group.models`、`group.stats` 和 `slots`，不要重复创建同步动作。
+确认 slot 归属和复制收敛后再纳管 Proxy。等待期间可重读 `admin stats`，检查 `group.models`、`group.stats` 和 `slots`，不要重复创建同步动作。
 
 ### 四、Proxy 与 FE
 
@@ -261,9 +261,9 @@ bin/kibikv-fe --listen="$H1:8080" --assets-dir="$ROOT/bin/assets" --etcd-config=
 | 检查 | 就绪条件 | 证据 |
 | --- | --- | --- |
 | 身份与锁 | 版本、实际监听、通告地址、产品和拓扑符合计划。首次部署前缀为空。唯一 Dashboard 持有当前产品的锁 | 单机建群清单中的 `coordinator.namespace_keys_before` 和环境报告中的 `runtime_config.coordinator.topom_lock`。三机保存成员表、端点状态、`--show-lock` |
-| 组与槽 | 两组各一主一副本，顺序、上游和复制链路正确，无 `out_of_sync`，同步动作为空或 `synced`。1024 个不重复 ID 完整覆盖 0–1023，初始各组 512 个，无锁、无残留迁移 | `--group-status`、`admin stats`、`--slots-status` 的 `backend_addr_group_id`、`backend_addr`、`locked`、`migrate_from`，四节点 `INFO replication` |
-| 双 Proxy | 两台均 `online=true`，两条不同 token 和地址的在线记录带有效租约。各自 `CLUSTER NODES` 列出两个已连接节点，只有本机标 `myself`。SDK 逻辑槽 0–16383 无缺口或重叠，与 1024 个业务槽分开核对 | 单机 `registry.views`、`registry.leases`。三机保存 `--proxy-status`、各管理端 `/proxy/stats`、在线键与租约 |
-| 业务与 FE | 每个 Proxy 各写读两个分属不同组的临时键，直连对应主从核实值，删除探针。FE `/list` 包含本轮产品 | 单机 `status=ready`、4 条 `routing_checks` 和建群日志。三机保存每次探针的时间、入口、槽、落点与读回值 |
+| 组与 slot | 两组各一主一副本，顺序、上游和复制链路正确，无 `out_of_sync`，同步动作为空或 `synced`。1024 个不重复 ID 完整覆盖 0–1023，初始各组 512 个，无锁、无残留迁移 | `--group-status`、`admin stats`、`--slots-status` 的 `backend_addr_group_id`、`backend_addr`、`locked`、`migrate_from`，四节点 `INFO replication` |
+| 双 Proxy | 两台均 `online=true`，两条不同 token 和地址的在线记录带有效租约。各自 `CLUSTER NODES` 列出两个已连接节点，只有本机标 `myself`。SDK 逻辑 slot 0–16383 无缺口或重叠，与 1024 个业务 slot 分开核对 | 单机 `registry.views`、`registry.leases`。三机保存 `--proxy-status`、各管理端 `/proxy/stats`、在线键与租约 |
+| 业务与 FE | 每个 Proxy 各写读两个分属不同组的临时键，直连对应主从核实值，删除探针。FE `/list` 包含本轮产品 | 单机 `status=ready`、4 条 `routing_checks` 和建群日志。三机保存每次探针的时间、入口、slot、落点与读回值 |
 
 三机在 host1 保存基线。以下 `phase` 每轮更换，采样包括各主机的 `ss -ltnp`、unit 实况和日志。对照上表，不能只检查命令能否返回。
 
@@ -320,7 +320,7 @@ done >"$phase/routing.txt" 2>&1
 | 场景 | 操作与判据 |
 | --- | --- |
 | 跨机复制 | 按上表对照两组的实际落点，在另一 Proxy 读回同值。故障前确认探针已在目标副本可读。分别记录复制 ID、偏移、全量同步状态和恢复后读回值。 |
-| 跨机迁槽 | 以 `sop:$RUN_ID:{42}` 为例，先实测槽 136 当前属于组 1，另置组 2 对照键。写完保留未改动的基准键，再执行 `admin --slot-action --create --sid=136 --gid=2`。等待动作清空、锁释放、归属为组 2 且连续稳定至少 1.5 秒，按需 `admin --resync-group --all`。两 Proxy 读值不变，目标主从有键、源主从无键、对照键不变。用同一命令改为 `--gid=1` 迁回，重新核验并只删除本轮测试键。禁止用 `--slots-assign` 代替带数据迁槽。 |
+| 跨机 slot 迁移 | 以 `sop:$RUN_ID:{42}` 为例，先实测 slot 136 当前属于组 1，另置组 2 对照键。写完保留未改动的基准键，再执行 `admin --slot-action --create --sid=136 --gid=2`。等待动作清空、锁释放、归属为组 2 且连续稳定至少 1.5 秒，按需 `admin --resync-group --all`。两 Proxy 读值不变，目标主从有键、源主从无键、对照键不变。用同一命令改为 `--gid=1` 迁回，重新核验并只删除本轮测试键。禁止用 `--slots-assign` 代替带数据 slot 迁移。 |
 | 数据节点故障 | 只在授权窗口操作。确认可隔离旧主，记录停止对象。事先调整目标 unit 重启策略，避免干扰观察窗口，无 Sentinel 时在 host1 单独运行 `bin/kibikv-ha --dashboard="$H1:18080"`，确认已发现目标。先从存活入口探测两个组，再按计划停止一个主库进程或隔离一台数据主机，两种结果分开记。验证存活 etcd 多数派、受影响组的副本提升、另一组的读写、客户端换入口和旧主隔离。 |
 | host1 整机故障 | 先让 host2 独立运行两入口探针并就地留证，确认恢复通道不依赖 host1。验证剩余两个 etcd 成员、已有 Proxy 路由、数据读写。单实例 Dashboard、FE、HA 会随 host1 中断。恢复后先核实锁归属再恢复服务，取回 host2 时间线。 |
 | etcd 三成员 A6 | 只在明确要求时逐项执行。① leader 切换，核对新 leader 与原锁。② 隔离一个成员的 peer 流量，保留客户端通路，观察多数派、在线租约及两入口读写。③ 失去多数派后恢复，核对依赖存储的操作有界失败、未出现第二个锁持有者、恢复后 owner 与创建修订符合预期。④ 正常退出放在最后，核对 Proxy 在线键撤销和 Dashboard 锁释放。四项分别判定，单成员结果不能代替。 |
@@ -471,7 +471,7 @@ python3 -B scripts/validation/env/teardown_cluster.py --cluster "$OUT/fe.cluster
 - 资源状态　<已销毁/已停机保留/运行中保留/清理异常，保留期限>
 
 ## 环境与部署
-| 角色 | 系统/内核/架构 | CPU/内存/磁盘 | 组件、监听与通告端口 | 组、主从、槽 | 配置与产物摘要 | 环境证据 |
+| 角色 | 系统/内核/架构 | CPU/内存/磁盘 | 组件、监听与通告端口 | 组、主从、slot | 配置与产物摘要 | 环境证据 |
 | --- | --- | --- | --- | --- | --- | --- |
 | <hostN> | ... | ... | ... | ... | ... | ... |
 

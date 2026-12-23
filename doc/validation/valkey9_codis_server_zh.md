@@ -1,6 +1,6 @@
 # Valkey 9.2.1 Codis Server · Linux 真机验证记录（2026-12-04，ENV-03）
 
-> **历史资料**　按当轮版本保留命令、环境和结果。执行新任务请使用 [Linux 真机功能验证 SOP](linux_validation_sop_zh.md)。 后续实测见 [ENV-05 Valkey 9.2.2 引擎复验](env05_linux_regression_zh.md#引擎与迁槽)。
+> **历史资料**　按当轮版本保留命令、环境和结果。执行新任务请使用 [Linux 真机功能验证 SOP](linux_validation_sop_zh.md)。 后续实测见 [ENV-05 Valkey 9.2.2 引擎复验](env05_linux_regression_zh.md#引擎与-slot-迁移)。
 
 本文记录 [Valkey 9.2.1 引擎契约](../valkey9_codis_server_contract_zh.md) A0–A8 在 Linux 真机环境上的脚本化验证结果。性能基准与 A6 30 分钟长稳压测不在本轮范围（按要求暂不执行性能测试）。
 

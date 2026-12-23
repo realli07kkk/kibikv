@@ -68,7 +68,7 @@ async function batch(addr, commands) {
   expect(response.endsWith('+OK\r\n')).toBe(true);
 }
 
-test('热点诊断分开统计客户端、槽与后端，支持二进制键和读写归因 @serverOnly', async ({ page, request }) => {
+test('热点诊断分开统计客户端、slot 与后端，支持二进制键和读写归因 @serverOnly', async ({ page, request }) => {
   const ctx = loadContext();
   test.skip(ctx.remote || !ctx.cluster?.proxies?.length, SERVER_ONLY_SKIP);
   const path = `/api/topom/diagnostics/traffic/${ctx.xauth}`;
@@ -120,7 +120,7 @@ test('热点诊断分开统计客户端、槽与后端，支持二进制键和�
       await page.screenshot({path: brandEnv('DIAG_SCREENSHOT'), fullPage: true});
     }
     await panel.getByLabel('热力指标').selectOption({ label: '流量' });
-    await panel.getByLabel('槽', {exact: true}).fill('34');
+    await panel.getByLabel('slot', {exact: true}).fill('34');
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText('可评估短缓存');
     await panel.locator('canvas').press('Escape');

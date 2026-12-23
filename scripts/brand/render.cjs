@@ -92,7 +92,7 @@ async function main() {
         ['logo.svg', lockup(ink, true)], ['logo-light.svg', light],
         ['logo-dark.svg', dark], ['icon-mono.svg', mono]
     ]);
-    // 架构图只同步标识，示例槽位和组件仍由原始 SVG 描述。
+    // 架构图只同步标识，示例 slot 位置和组件仍由原始 SVG 描述。
     const pictures = path.resolve(__dirname, '../../doc/pictures');
     const diagram = path.join(pictures, 'architecture.svg');
     const source = fs.readFileSync(diagram, 'utf8');

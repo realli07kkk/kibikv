@@ -84,7 +84,7 @@ func (s *Topom) pendingRoutes(gid int) bool {
 	return false
 }
 
-// 只从当前已提交的稳定拓扑构造新下发。不会重演旧批次中的锁槽、升主或解除维护。
+// 只从当前已提交的稳定拓扑构造新下发。不会重演旧批次中的 slot 锁、升主或解除维护。
 // 有独立状态机的操作由原状态机及人工核对负责。
 func (s *Topom) reconcileRoutes() {
 	if s.closedFlag.Load() || !s.topoWriteMu.TryLock() {

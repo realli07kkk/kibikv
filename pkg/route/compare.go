@@ -7,7 +7,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
-// Comparison 的内容比较不依赖推送序号。未带证据的旧代理也能逐槽检查地址。
+// Comparison 的内容比较不依赖推送序号。未带证据的旧代理也能逐 slot 检查地址。
 type Comparison struct {
 	Expected  string `json:"expected_sha256"`
 	Effective string `json:"effective_sha256"`

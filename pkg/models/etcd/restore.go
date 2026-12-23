@@ -139,7 +139,7 @@ func (c *Client) verifyRestore(batches [][]batchKeyValue, count int) error {
 }
 
 // TopologySnapshot 将三次目录读和恢复状态检查固定在同一个 MVCC 版本。
-// Store 仍然负责原有的解码和缺省槽填充。
+// Store 仍然负责原有的解码和缺省 slot 填充。
 func (c *Client) TopologySnapshot(product string) (models.Client, error) {
 	if err := c.checkOpen(); err != nil {
 		return nil, err

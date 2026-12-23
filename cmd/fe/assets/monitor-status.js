@@ -82,7 +82,7 @@ dashboard.component('monitorStatus', {
                 }
                 c.v = v;
                 c.rows = [['Proxy 样本', h.proxy_samples, h.proxies], ['Server 样本', h.server_samples, h.servers],
-                    ['主库样本',h.primary_samples,h.groups], ['有效槽',h.assigned,1024]]
+                    ['主库样本',h.primary_samples,h.groups], ['有效 slot',h.assigned,1024]]
                     .map(([title,count,total])=>({title,count,total,check:!total || count!==total}));
                 c.m = v.monitor;
                 c.a = c.m?.alerts;

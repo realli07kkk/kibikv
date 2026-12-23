@@ -51,7 +51,7 @@ Proxy、Dashboard 和 FE 可显式使用 `--ncpu=auto`，让 Go 按运行时策�
 先在隔离环境建立[压测基线](../benchmark/)，一次只调整一项，保留原配置和返回值样本。
 
 - `proxy_raw_passthrough` 允许普通单键请求直接转发原始协议帧。启用静态热键缓存后，与缓存无关的只读请求仍可直通。可能命中、回填或参与观察的 GET 和需要失效检查的写入仍解析参数。
-- `proxy_multikey_aggregate` 可将稳定槽上指向同一后端的 MGET、MSET、DEL 和 EXISTS 合并。单后端 MSET 的原子性和错误返回可能变化，先验证写入结果、迁槽和镜像。跨组仍没有全局原子性。
+- `proxy_multikey_aggregate` 可将稳定 slot 上指向同一后端的 MGET、MSET、DEL 和 EXISTS 合并。单后端 MSET 的原子性和错误返回可能变化，先验证写入结果、slot 迁移和镜像。跨组仍没有全局原子性。
 - `proxy_engine = "reactor"` 属于实验选项，需同时开启 `proxy_engine_experimental`。它依赖 Linux epoll，其他平台可能回退到 legacy。核对启动日志，不要用其他平台的结果推断线上性能。
 
 关闭 `proxy_multikey_aggregate` 时，后端仍逐键执行。普通共享连接可以一起发送已到达的命令，客户端仍按提交顺序收到回复。排查执行次数时，按后端实际收到的命令核对，不能用网络写入次数代替。
@@ -64,15 +64,15 @@ Proxy、Dashboard 和 FE 可显式使用 `--ncpu=auto`，让 Go 按运行时策�
 
 1. 让业务账号具备实际写命令和所需等待命令权限。若还开启 CLIENT UNBLOCK，服务身份还需 INFO SERVER 和 CLIENT ID 权限。核对副本在线状态。要求本机落盘时要先启用 AOF。
 2. 用**同一个连接**写入和确认。例如先发 `SET order:{17} paid`，成功后发 `WAIT 1 2000`，返回 1 或更大代表涉及的每个主库至少有一个副本确认。也可发 `WAITAOF 1 1 2000`，核对两项均至少为 1。多个主库的确认数分别取最小值。超时单位为毫秒，0 表示无限等待。建议显式设置业务超时。
-3. 在 EXEC 之后等待，不能在事务内部排队等待。不要在中间切换 DB、协议或身份，不要归还连接池。没有已保留的写入、写过的槽发生实际变更或原连接失效时无法确认。无关槽变化不影响本次等待，先核对实际数据。BUSY 时检查配额，等待超时或返回错误都不代表原写入已撤销。不要直接重放。需要结束无限等待时可[解除阻塞](../../monitoring/sessions/#解除等待或重置会话)。
+3. 在 EXEC 之后等待，不能在事务内部排队等待。不要在中间切换 DB、协议或身份，不要归还连接池。没有已保留的写入、写过的 slot 发生实际变更或原连接失效时无法确认。无关 slot 变化不影响本次等待，先核对实际数据。BUSY 时检查配额，等待超时或返回错误都不代表原写入已撤销。不要直接重放。需要结束无限等待时可[解除阻塞](../../monitoring/sessions/#解除等待或重置会话)。
 4. 回退时先停止应用使用这两个命令，然后关闭两个开关并滚动重启。普通共享写入恢复后再核对池占用。
 
 ## 启用客户端缓存失效
 
-仅对能处理 RESP3 Push 并在掉线时主动清缓存的 SDK 开启。先用独立 Proxy 灰度，在配置中同时打开 `resp3_enabled = true` 和 `client_tracking_enabled = true`。每个跟踪会话会在**每个持槽主库**占用一条 `tracking` 独享连接。预留连接数、内存和限额，使用写确认还需另计写连接。只读副本策略与跟踪读取冲突。
+仅对能处理 RESP3 Push 并在掉线时主动清缓存的 SDK 开启。先用独立 Proxy 灰度，在配置中同时打开 `resp3_enabled = true` 和 `client_tracking_enabled = true`。每个跟踪会话会在**每个持有 slot 的主库**占用一条 `tracking` 独享连接。预留连接数、内存和限额，使用写确认还需另计写连接。只读副本策略与跟踪读取冲突。
 
-1. 业务账号需要 HELLO、相应 CLIENT 子命令和实际读取权限。确保所有槽就绪。在同一连接依次发送 `HELLO 3`、`CLIENT TRACKING ON OPTIN`、`CLIENT CACHING YES`、`GET order:{17}`。最后两条要连续发送。可用 `CLIENT TRACKINGINFO` 查看模式。
-2. 从第二条连接修改测试键。第一条连接应收到 `invalidate` 推送。遇到键数组时删除对应本地条目，收到 null 时清空全部。推送丢失、连接中断或槽变动时清空缓存并重新握手。BUSY 时先核对所有主库的独享额度。观察命中率、延迟和断线次数后再扩大范围。
+1. 业务账号需要 HELLO、相应 CLIENT 子命令和实际读取权限。确保所有 slot 就绪。在同一连接依次发送 `HELLO 3`、`CLIENT TRACKING ON OPTIN`、`CLIENT CACHING YES`、`GET order:{17}`。最后两条要连续发送。可用 `CLIENT TRACKINGINFO` 查看模式。
+2. 从第二条连接修改测试键。第一条连接应收到 `invalidate` 推送。遇到键数组时删除对应本地条目，收到 null 时清空全部。推送丢失、连接中断或 slot 变动时清空缓存并重新握手。BUSY 时先核对所有主库的独享额度。观察命中率、延迟和断线次数后再扩大范围。
 3. 按需改用 `ON` 自动登记，或 `ON OPTOUT` 配合 `CLIENT CACHING NO` 跳过下一条。NOLOOP 会跳过自身写入的通知，应用要同步处理本地缓存，启用 WAIT 或 WAITAOF 后不能选它。使用事务、订阅、阻塞读取、切库或换账号前要先关闭跟踪。推送只发往当前连接，不能用 REDIRECT。
 4. 仅共享身份、允许看到其他键名的受信场景，才考虑开启 `client_tracking_bcast_enabled` 并使用 `ON BCAST PREFIX order:`。省略 PREFIX 会收到全部键名，可能涉及其他 DB。KibiKV ACL 会话禁止 BCAST。
 5. 停用时先发 `CLIENT TRACKING OFF`，清空应用缓存，确认 GETREDIR 为 -1，再关闭两个 tracking 开关并滚动重启。

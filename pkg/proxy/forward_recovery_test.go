@@ -57,10 +57,10 @@ func TestMigrationRetryReleasesOldRoute(t *testing.T) {
 				t.Fatal("源端持续要求重试，旧路由无法释放")
 			}
 			if got := string(c.readN(1)); got != "-TRYAGAIN slot is locked\r\n" {
-				t.Fatalf("换槽回执 %q", got)
+				t.Fatalf("切换 slot 回执 %q", got)
 			}
 			if slot.inflightTotal() != 0 || source.CountCommand("SLOTSMGRT-EXEC-WRAPPER") != 1 || target.CountCommand("INCR") != 0 {
-				t.Fatal("换槽期间泄漏请求或重复执行了写入")
+				t.Fatal("切换 slot 期间泄漏请求或重复执行了写入")
 			}
 			if got := string(c.roundTrip(rawRespCommand("INCR", "counter"))); got != ":1\r\n" || target.CountCommand("INCR") != 1 {
 				t.Fatalf("客户端重试未转到新路由 %q", got)

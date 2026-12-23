@@ -449,7 +449,7 @@ func TestSlotBatchOperationErrorsMatchPerKeyFallback(t *testing.T) {
 	}
 }
 
-// 稀疏槽一次精确读，组和代理各一次前缀读。冷启动仍按目录取快照。
+// 稀疏 slot 一次精确读，组和代理各一次前缀读。冷启动仍按目录取快照。
 func TestRefillCacheUsesOneReadPerDirectory(t *testing.T) {
 	state := modelstest.NewState()
 	client := state.NewClient()
@@ -488,7 +488,7 @@ func TestRefillCacheUsesOneReadPerDirectory(t *testing.T) {
 		t.Fatalf("slot 5 group = %d, want 1", ctx.slots[5].GroupId)
 	}
 	if ctx.slots[6] == nil || ctx.slots[6].Id != 6 || ctx.slots[6].GroupId != 0 {
-		t.Fatalf("缺失槽应恢复为空映射 %+v", ctx.slots[6])
+		t.Fatalf("缺失 slot 应恢复为空映射 %+v", ctx.slots[6])
 	}
 	if ctx.group[7] == nil || ctx.group[7].Id != 7 {
 		t.Fatalf("group 7 = %+v, want the stored group", ctx.group[7])

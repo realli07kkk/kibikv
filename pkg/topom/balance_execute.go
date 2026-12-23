@@ -13,7 +13,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
 )
 
-// 预览凭据由当前 Dashboard 持有。请求只提交一次性标识，不能传入自选的槽映射。
+// 预览凭据由当前 Dashboard 持有。请求只提交一次性标识，不能传入自选的 slot 映射。
 type balanceTicket struct {
 	user    string
 	preview *balancePreview
@@ -86,7 +86,7 @@ func (s *Topom) executeBalance(id, user string) (*balancePreview, error) {
 	return next, nil
 }
 
-// 仅把已核对的动作放入原有槽迁移队列。网络采样不在拓扑锁内进行。
+// 仅把已核对的动作放入原有 slot 迁移队列。网络采样不在拓扑锁内进行。
 func (s *Topom) queueBalance(v *balancePreview, expires int64) error {
 	s.topoWriteMu.Lock()
 	defer s.topoWriteMu.Unlock()

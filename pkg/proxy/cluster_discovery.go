@@ -8,7 +8,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
-// Redis 逻辑槽只用于客户端发现。与内部 CRC32 不同，空标签必须回退到完整键。
+// Redis 逻辑 slot 只用于客户端发现。与内部 CRC32 不同，空标签必须回退到完整键。
 func logicalKeySlot(key []byte) int64 {
 	if tag := hashTagOrKey(key); len(tag) != 0 {
 		key = tag
@@ -45,7 +45,7 @@ func discoveryAddress(addr string) (string, int64, bool) {
 func bulkReply(value string) *redis.Resp           { return redis.NewBulkBytes([]byte(value)) }
 func arrayReply(values ...*redis.Resp) *redis.Resp { return redis.NewArray(values) }
 
-// 只在拓扑刷新时建立不可变回复。每段逻辑槽恰好一个等价入口，不暴露后端或虚构副本。
+// 只在拓扑刷新时建立不可变回复。每段逻辑 slot 恰好一个等价入口，不暴露后端或虚构副本。
 func (s *clusterNodesState) buildDiscovery(tls bool) {
 	if len(s.nodes) == 0 {
 		return

@@ -90,7 +90,7 @@ func TestHealthDuringSlowGroupResync(t *testing.T) {
 	}
 }
 
-// 使用真实的迁槽执行器初始化和 QPS 发布，观察迁槽批次循环的退出条件。
+// 使用真实的 slot 迁移执行器初始化和 QPS 发布，观察 slot 迁移批次循环的退出条件。
 // 无须实际移动任何键，故不对重新扫描耗时或吞吐作推断。
 func TestMigrationUnaffectedByQPS(t *testing.T) {
 	tm := openRouteTestTopom(t)

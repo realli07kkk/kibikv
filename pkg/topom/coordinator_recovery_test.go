@@ -84,7 +84,7 @@ func TestDashboardReacquiresWithFreshTopology(t *testing.T) {
 	view, e := s.Stats()
 	assert.MustNoError(t, e)
 	if view.Slots[7].GroupId != 2 {
-		t.Error("接管后仍发布前一任期的槽位")
+		t.Error("接管后仍发布前一任期的 slot")
 	}
 }
 
@@ -208,7 +208,7 @@ func TestAssignOfflinePartialCommitReconcilesProxy(t *testing.T) {
 	slots, e := api.Slots()
 	assert.MustNoError(t, e)
 	if slots[0].BackendAddrGroupId != 0 || slots[128].BackendAddrGroupId != 1 {
-		t.Fatal("Proxy 和已提交槽位不一致")
+		t.Fatal("Proxy 和已提交 slot 不一致")
 	}
 }
 
@@ -228,7 +228,7 @@ func TestSlotCreateSomeResume(t *testing.T) {
 	assert.MustNoError(t, e)
 	for _, m := range slots {
 		if (m.Action.State == models.ActionPending) != (m.Id < 129) {
-			t.Fatalf("重试选错槽位 %d", m.Id)
+			t.Fatalf("重试选错 slot %d", m.Id)
 		}
 	}
 }

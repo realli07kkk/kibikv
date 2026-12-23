@@ -40,7 +40,7 @@ func TestPlanEvaluatesClusterGainAndPeak(t *testing.T) {
 		weights   map[int]int
 		wantMoves int
 	}{
-		// 第三组只有一个大槽，无法拆分。第一组虽已达标，仍可给空组让出一半流量。
+		// 第三组只有一个大 slot，无法拆分。第一组虽已达标，仍可给空组让出一半流量。
 		{"at_target", 50, 50, 200, nil, 1},
 		// 第二组接收后达到自身目标，超过前两组原峰值，但仍低于第三组的峰值。
 		{"weighted", 10, 70, 130, map[int]int{1: 10, 3: 10}, 1},
@@ -125,7 +125,7 @@ func BenchmarkPlan(b *testing.B) {
 	}
 }
 
-// 保留逐槽、逐目标全量枚举作为小样本参照。每步直接比较分数，不做合并或剪枝。
+// 保留逐 slot、逐目标全量枚举作为小样本参照。每步直接比较分数，不做合并或剪枝。
 func exhaustiveMoves(p *Result, slots []Slot) []Step {
 	groups := slices.Clone(p.Groups)
 	byID := map[int]*Group{}
@@ -193,7 +193,7 @@ func TestPlanCandidatesMatchExhaustive(t *testing.T) {
 			Slots: 42, Memory: float64(3 + i%5), QPS: float64(i % 4), Bandwidth: float64(i%3) * 1.25,
 		}}
 	}
-	// 相邻浮点数不得合并，同一评分槽的不同非评分维度仍应原样进入结果。
+	// 相邻浮点数不得合并，同一评分 slot 的不同非评分维度仍应原样进入结果。
 	slots[6].QPS = math.Nextafter(slots[6].QPS, 3)
 	for _, mode := range []string{Weighted, QPS, Bandwidth, Capacity, Composite} {
 		for _, cap := range []map[int]CapacityLimit{nil, limits} {
@@ -224,8 +224,8 @@ func TestPlanCandidatesMatchExhaustive(t *testing.T) {
 	}
 }
 
-// 各组权重不同，包含同值、相邻浮点数、峰值收紧和已经移走的同类槽。
-// 逐步比较完整计划，防止缓存把已不可选的槽再次推荐给另一组。
+// 各组权重不同，包含同值、相邻浮点数、峰值收紧和已经移走的同类 slot。
+// 逐步比较完整计划，防止缓存把已不可选的 slot 再次推荐给另一组。
 func TestPairSearchMatchesExhaustive(t *testing.T) {
 	ids := []int{1, 2, 3, 4, 5, 6, 7}
 	slots := make([]Slot, 54)

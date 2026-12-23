@@ -191,7 +191,7 @@ SUNION, SINTER, SDIFF and SINTERCARD using bounded SSCAN reads.
 mixed set and sorted-set inputs. `cross_slot_lcs_enabled` permits LCS for strings
 up to 64 KiB each with a limit of 2,097,152 matrix cells. These operations
 have no snapshot isolation. Cross-slot STORE and SMOVE remain blocked. See the
-[resource limits](proxy_protocol_extensions_zh.md#跨槽只读运算与-touch).
+[resource limits](proxy_protocol_extensions_zh.md#跨-slot-只读运算与-touch).
 
 By default the proxy checks all declared keys, including destinations. Distinct keys
 must have the same hash tag. Requests with mismatched tags return CROSSSLOT

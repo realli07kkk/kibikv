@@ -119,7 +119,7 @@ func TestStableGroupKeepsSessionValkey(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "other-group":
-				// 改另一个组的单槽锁定位，保持 key 所属的整个组不变。
+				// 改另一个组的单 slot 锁定位，保持 key 所属的整个组不变。
 				sid := 1 - idx
 				slot := p.Slots()[sid]
 				slot.Locked = true

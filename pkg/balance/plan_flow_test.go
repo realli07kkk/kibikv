@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// 一次扩容预览，原有 12 组按槽号连续分段，新增 4 组。记录完整结果的
-// 摘要，跨版本对照时除了迁槽数，还能核对顺序、权重、转移量和评分。
+// 一次扩容预览，原有 12 组按 slot 号连续分段，新增 4 组。记录完整结果的
+// 摘要，跨版本对照时除了 slot 迁移数，还能核对顺序、权重、转移量和评分。
 func TestExpansionPlan(t *testing.T) {
 	var ids []int
 	for id := 1; id <= 16; id++ {
@@ -32,7 +32,7 @@ func TestExpansionPlan(t *testing.T) {
 			var seen [1024]bool
 			for _, m := range p.Moves {
 				if seen[m.ID] || m.From != slots[m.ID].From || m.To == m.From || m.Bandwidth != slots[m.ID].Bandwidth {
-					t.Fatalf("计划重复或槽来源有误 %+v", m)
+					t.Fatalf("计划重复或 slot 来源有误 %+v", m)
 				}
 				seen[m.ID] = true
 			}

@@ -122,8 +122,8 @@ var parameterNotes = map[string][3]string{
 	"codis_acl_enabled":                  {"安全", "", "允许接收统一 ACL。"},
 	"session_auth_bruteforce_enabled":    {"安全", "", "客户端 AUTH 暴力破解防护。"},
 	"etcd_register_online":               {"发现", "", "登记已上线的 Proxy。"},
-	"migration_method":                   {"迁槽", "", "迁槽转发方式。"},
-	"migration_timeout":                  {"迁槽", "ms", "迁槽后端操作超时。"},
+	"migration_method":                   {"slot 迁移", "", "slot 迁移转发方式。"},
+	"migration_timeout":                  {"slot 迁移", "ms", "slot 迁移后端操作超时。"},
 	"stats_refresh_period":               {"监控", "ms", "节点状态刷新周期。"},
 	"history_enabled":                    {"监控", "", "采集并保存历史指标。"},
 	"history_period":                     {"监控", "ms", "历史与告警采集周期。"},
@@ -151,7 +151,7 @@ func parameterDefinitions() []ParameterDefinition {
 				d.Category = "连接"
 				if component == "dashboard" {
 					d.Activation = "new_batch"
-					d.Category = "迁槽"
+					d.Category = "slot 迁移"
 				}
 			}
 			if name == "proxy_qps_limit" {

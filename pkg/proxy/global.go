@@ -57,7 +57,7 @@ func decimalUint(b []byte) (uint64, bool) {
 }
 
 // 全局查询会用内部 RESP2 或独享连接，无法依赖 RESP3 业务连接的入队顺序。
-// 在占用全局查询名额和槽计数之前等待，超时不发送任何子请求。
+// 在占用全局查询名额和 slot 计数之前等待，超时不发送任何子请求。
 func (s *Session) runGlobalQuery(r *Request, query func(*Request) *redis.Resp) *redis.Resp {
 	if r.resp3 && !s.waitForPrevious(time.Now().Add(dedicatedIOTimeout)) {
 		return redis.NewErrorf("TRYAGAIN earlier commands still pending")
@@ -77,7 +77,7 @@ func topologyRetry() *redis.Resp {
 	return redis.NewErrorf("TRYAGAIN topology unstable or changed")
 }
 
-// SCAN 逐槽读取，保留原有的完整、非迁移检查，不额外引入组级约束。
+// SCAN 逐 slot 读取，保留原有的完整、非迁移检查，不额外引入组级约束。
 func (d *Router) stableVersion() (uint64, bool) {
 	p := d.primaryView()
 	if p == nil {
@@ -100,7 +100,7 @@ func (d *Router) identityCurrent(r *Request) bool {
 	return !r.ACLIdentity.Stale.Load() && d.aclIdentityCurrent(r.ACLIdentity)
 }
 
-// 获取当前主库并保留迁槽屏障，直到所有子查询返回。多个槽只能使用非阻塞的快照获取。
+// 获取当前主库并保留 slot 迁移屏障，直到所有子查询返回。多个 slot 只能使用非阻塞的快照获取。
 type primaryQuery struct {
 	backend *BackendConn
 	service *sharedBackendConn

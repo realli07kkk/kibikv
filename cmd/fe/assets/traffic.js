@@ -41,7 +41,7 @@ dashboard.component('trafficPanel', {
 
             <section class="card" ng-show="$ctrl.v.sample_every">
                 <header class="card-header">
-                    <div><h2 class="card-title">槽热力图 · 1024 槽</h2><p>每行 64 槽。颜色越深，当前指标越高。选中槽可筛选下方热键。</p></div>
+                    <div><h2 class="card-title">slot 热力图 · 1024 个 slot</h2><p>每行 64 个 slot。颜色越深，当前指标越高。选中 slot 可筛选下方热键。</p></div>
                     <select class="form-control diag-filter" ng-model="$ctrl.metric" ng-change="$ctrl.draw()" aria-label="热力指标"
                         ng-options="opt.key as opt.text for opt in $ctrl.metrics"></select>
                 </header>
@@ -54,21 +54,21 @@ dashboard.component('trafficPanel', {
                     <div><span>未拆分流量</span><strong>{{$ctrl.size($ctrl.v.totals.unassigned_input + $ctrl.v.totals.unassigned_output)}}</strong></div>
                 </div>
                 <canvas class="traffic-grid" width="1024" height="256" tabindex="0" ng-click="$ctrl.pick($event)" ng-keydown="$ctrl.move($event)"
-                    ng-mousemove="$ctrl.hover($event)" ng-mouseleave="$ctrl.draw()" aria-label="槽热力图，方向键移动，Esc 清除选择"></canvas>
+                    ng-mousemove="$ctrl.hover($event)" ng-mouseleave="$ctrl.draw()" aria-label="slot 热力图，方向键移动，Esc 清除选择"></canvas>
                 <div class="traffic-caption">
-                    <div ng-if="$ctrl.focus" aria-live="polite">槽 <b>{{$ctrl.focus.id}}</b> · Group {{$ctrl.focus.group}} · 读 {{$ctrl.focus.reads}} · 写 {{$ctrl.focus.writes}} ·
+                    <div ng-if="$ctrl.focus" aria-live="polite">slot <b>{{$ctrl.focus.id}}</b> · Group {{$ctrl.focus.group}} · 读 {{$ctrl.focus.reads}} · 写 {{$ctrl.focus.writes}} ·
                         入 {{$ctrl.size($ctrl.focus.input)}} · 出 {{$ctrl.size($ctrl.focus.output)}} · P99 {{$ctrl.focus.samples ? $ctrl.focus.p99_us + ' µs' : '—'}} {{$ctrl.focus.unstable ? ' · 归属不稳定' : ''}}</div>
                     <div class="traffic-scale">0 <i></i> {{$ctrl.maxLabel}}</div>
                 </div>
                 <div class="diag-scroll">
-                    <table class="diag-table" aria-label="分组负载"><thead><tr><th>Group</th><th>活跃槽 / 槽数</th><th>读</th><th>写</th><th>输入</th><th>输出</th><th>最忙槽</th><th>访问占比</th></tr></thead>
+                    <table class="diag-table" aria-label="分组负载"><thead><tr><th>Group</th><th>活跃 slot / slot 数</th><th>读</th><th>写</th><th>输入</th><th>输出</th><th>最忙 slot</th><th>访问占比</th></tr></thead>
                     <tbody><tr ng-repeat="g in $ctrl.v.groups">
                         <td>{{g.group || '未分配'}}</td><td>{{g.active_slots}} / {{g.slots}}</td><td>{{g.reads | number}}</td><td>{{g.writes | number}}</td>
                         <td>{{$ctrl.size(g.input)}}</td><td>{{$ctrl.size(g.output)}}</td>
                         <td><button class="button button-text" type="button" ng-if="g.busiest >= 0" ng-click="$ctrl.select(g.busiest)">{{g.busiest}}</button></td>
                         <td>{{$ctrl.share(g)}}</td></tr></tbody></table>
                 </div>
-                <p class="form-hint">槽按实际访问键数统计。一个批量请求可访问多个键。槽 P99 按采样键记录到有序回复就绪，批量中的键共享耗时。</p>
+                <p class="form-hint">slot 按实际访问键数统计。一个批量请求可访问多个键。slot P99 按采样键记录到有序回复就绪，批量中的键共享耗时。</p>
                 <details class="diag-details"><summary>按 10 秒分桶查看趋势</summary>
                     <div class="diag-scroll"><table class="diag-table"><thead><tr><th>桶起点</th><th>请求</th><th>读</th><th>写</th><th>流量</th><th>缓存命中</th><th>空值</th></tr></thead>
                     <tbody><tr ng-repeat="x in $ctrl.v.series"><td>{{$ctrl.time(x.start * 1000)}}</td><td>{{x.requests}}</td><td>{{x.reads}}</td><td>{{x.writes}}</td>
@@ -84,7 +84,7 @@ dashboard.component('trafficPanel', {
                     <label class="form-label">Group<select class="form-control" ng-model="$ctrl.group" ng-change="$ctrl.filter()"
                         ng-options="g.group as g.group for g in $ctrl.v.groups"><option value="">全部</option></select></label>
                     <label class="form-label">DB<input type="number" class="form-control" min="0" ng-model="$ctrl.db" ng-change="$ctrl.filter()" placeholder="全部"></label>
-                    <label class="form-label">槽<input type="number" min="0" max="1023" class="form-control" ng-model="$ctrl.slot" ng-change="$ctrl.draw()" placeholder="全部"></label>
+                    <label class="form-label">slot<input type="number" min="0" max="1023" class="form-control" ng-model="$ctrl.slot" ng-change="$ctrl.draw()" placeholder="全部"></label>
                     <label class="form-label">调用方或命令<input class="form-control" ng-model="$ctrl.query" ng-change="$ctrl.filter()" placeholder="用户、命令、指纹"></label>
                     <button type="button" class="button button-secondary" ng-click="$ctrl.reset()">清除筛选</button>
                 </div>
@@ -96,7 +96,7 @@ dashboard.component('trafficPanel', {
                 <p class="form-hint" ng-if="$ctrl.checking">等待下一次匹配访问，最多 30 秒。每 5 秒自动查询状态。</p>
                 <div class="diag-scroll" ng-if="$ctrl.keys.length">
                     <table class="diag-table" aria-label="热键候选"><thead><tr>
-                        <th>键指纹</th><th>DB</th><th>槽</th><th>Group</th><th>读 / 写</th><th>命中 / 空值</th><th>流量</th><th>最大请求</th><th>最大回复</th>
+                        <th>键指纹</th><th>DB</th><th>slot</th><th>Group</th><th>读 / 写</th><th>命中 / 空值</th><th>流量</th><th>最大请求</th><th>最大回复</th>
                         <th>最慢 (µs)</th><th>调用方候选</th><th>命令</th><th>处理建议</th><th>内存</th>
                     </tr></thead>
                     <tbody><tr ng-repeat="k in $ctrl.keys track by k.id + ':' + k.db">
@@ -118,7 +118,7 @@ dashboard.component('trafficPanel', {
                         <option value="large_requests">请求最大</option><option value="large_replies">回复最大</option>
                     </select>
                     <div class="diag-scroll"><table class="diag-table" aria-label="大请求和大回复">
-                        <thead><tr><th>时间</th><th>Proxy</th><th>账号</th><th>DB</th><th>命令</th><th>键数</th><th>槽</th><th>请求</th><th>回复</th></tr></thead>
+                        <thead><tr><th>时间</th><th>Proxy</th><th>账号</th><th>DB</th><th>命令</th><th>键数</th><th>slot</th><th>请求</th><th>回复</th></tr></thead>
                         <tbody><tr ng-repeat="x in $ctrl.v[$ctrl.large]">
                             <td>{{$ctrl.time(x.at_ms)}}</td><td>{{x.proxy}}</td><td>{{x.user}}</td><td>{{x.db}}</td><td>{{x.command}}</td>
                             <td>{{x.keys}}</td><td>{{x.slot < 0 ? '多键' : x.slot}}</td><td>{{$ctrl.size(x.input)}}</td><td>{{$ctrl.size(x.output)}}</td>
@@ -144,7 +144,7 @@ dashboard.component('trafficPanel', {
                     </tr></tbody>
                 </table></div>
                 <div class="diag-scroll" ng-if="$ctrl.nodeKeys.length"><table class="diag-table" aria-label="节点候选">
-                    <thead><tr><th>键指纹</th><th>DB</th><th>槽</th><th>Group</th><th>节点</th><th>估算 QPS</th><th>归属</th></tr></thead>
+                    <thead><tr><th>键指纹</th><th>DB</th><th>slot</th><th>Group</th><th>节点</th><th>估算 QPS</th><th>归属</th></tr></thead>
                     <tbody><tr ng-repeat="x in $ctrl.nodeKeys"><td><code title="{{x.id}}">{{x.id | limitTo:12}}</code></td><td>{{x.db}}</td><td>{{x.slot}}</td>
                         <td>{{x.node.group}}</td><td>{{x.node.address}}</td><td>{{x.qps}}</td><td>{{x.mismatch ? '与当前拓扑不符' : '匹配'}}</td></tr></tbody>
                 </table></div>
@@ -239,7 +239,7 @@ dashboard.component('trafficPanel', {
             const u = {confirm:true, token:k.source_token, db:k.db, slot:k.slot, id:k.id, capture_id:ctrl.v.capture_id};
             Confirm.open({
                 title: '确认候选键内存？', message: '目标 Proxy 下次命中时将向主节点发起一次 MEMORY USAGE 抽样检查。结果是内存估算，不代表回复长度。',
-                details: ['DB ' + k.db + ' · Group ' + k.group + ' · Slot ' + k.slot, '指纹 ' + k.id], confirmText:'开始检查'
+                details: ['DB ' + k.db + ' · Group ' + k.group + ' · slot ' + k.slot, '指纹 ' + k.id], confirmText:'开始检查'
             }).then(() => {
                 if (id !== ticket) return;
                 return Api.request('PUT', ctrl.product, '/api/topom/diagnostics/traffic/memory/{xauth}', u).then(() => {

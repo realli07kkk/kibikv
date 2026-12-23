@@ -9,7 +9,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
-// 空字段表示不限。键、槽和分组必须由同一个键满足，不能在多键请求中拼凑匹配。
+// 空字段表示不限。键、slot 和分组必须由同一个键满足，不能在多键请求中拼凑匹配。
 type RequestMatch struct {
 	Source    string `json:"source,omitempty"`
 	User      string `json:"user,omitempty"`

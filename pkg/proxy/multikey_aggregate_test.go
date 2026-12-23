@@ -496,7 +496,7 @@ func TestParallelMSetDuplicateOrder(t *testing.T) {
 				t.Fatalf("MSET 乱序执行后值为 %q，预期最后一对生效", got)
 			}
 			if n := router.slots[aggSlot(key)].inflightTotal(); n != 0 {
-				t.Fatalf("槽仍有 %d 个在途请求", n)
+				t.Fatalf("slot 仍有 %d 个在途请求", n)
 			}
 		})
 	}
@@ -514,7 +514,7 @@ func TestParallelMSetConnectionBecomesReadyDuringPlan(t *testing.T) {
 	conns[1].state.Set(stateConnected)
 	plan.add(1, r, []byte(key))
 	if len(plan.groups) != 1 || plan.groups[0].bc != conns[0] || len(plan.groups[0].idx) != 2 {
-		t.Fatalf("同一槽的重复键在建连期间拆到了 %d 个后端组", len(plan.groups))
+		t.Fatalf("同一 slot 的重复键在建连期间拆到了 %d 个后端组", len(plan.groups))
 	}
 }
 

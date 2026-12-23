@@ -13,7 +13,7 @@ description: 从任务阶段、错误信息和日志找出失败原因，判断�
 | `data migration is disabled` | Dashboard 的 `data_migration_enabled` 和配置生效情况 |
 | `codis-shake binary not found or not executable` | 核对 Dashboard 工作目录、`data_migration_shake_bin`、`kibikv-shake` 文件与执行权限。错误仍可能显示旧名称 |
 | `operation ledger full, reconcile outstanding jobs` | 先查[接管记录](/docs/operations/recovery/)，核实旧任务实际结果，按原功能处理维护或待核对状态。不要直接删除协调器记录 |
-| `slots are not assigned` 或 `slot migration action` | 先补齐目标槽或等迁槽结束，重新预览 |
+| `slots are not assigned` 或 `slot migration action` | 先补齐目标 slot 或等 slot 迁移结束，重新预览 |
 | `WRONGPASS` 或连接超时 | 在 Dashboard 所在网络检查实际分片地址、认证和 TLS |
 | `BUSYKEY` 或 `extra_keys` 非零 | 目标是否已有数据、范围和冲突策略。先隔离或备份目标 |
 | `CROSSSLOT` | 找出跨分片的多键命令或事务，评估能否调整键设计 |

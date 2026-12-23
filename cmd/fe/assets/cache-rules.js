@@ -13,7 +13,7 @@ dashboard.component('cacheRulesPanel', {
                     </button>
                 </header>
                 <div class="inline-alert inline-alert--info" ng-if="$ctrl.source">
-                    <div>来自热点候选　DB {{$ctrl.source.db}} · 槽 {{$ctrl.source.slot}} · 指纹 {{$ctrl.source.id | limitTo:12}}
+                    <div>来自热点候选　DB {{$ctrl.source.db}} · slot {{$ctrl.source.slot}} · 指纹 {{$ctrl.source.id | limitTo:12}}
                         <p>请填写对应键。Dashboard 会校验本轮指纹。</p>
                     </div>
                     <button type="button" class="button button-secondary" ng-click="$ctrl.reset()" ng-disabled="$ctrl.busy">改为手动填写</button>
@@ -107,14 +107,14 @@ dashboard.component('cacheRulesPanel', {
                     <form class="diag-controls" name="filter" ng-submit="filter.$valid && $ctrl.query($ctrl.node)">
                         <strong>{{$ctrl.node.address}}</strong>
                         <label class="form-label">条目 DB<input type="number" min="0" ng-model="$ctrl.filter.db" class="form-control"></label>
-                        <label class="form-label">条目槽号<input type="number" min="0" max="1023" ng-model="$ctrl.filter.slot" class="form-control"></label>
+                        <label class="form-label">条目 slot 号<input type="number" min="0" max="1023" ng-model="$ctrl.filter.slot" class="form-control"></label>
                         <button class="button button-secondary" ng-disabled="$ctrl.busy || filter.$invalid">查询驻留条目</button>
                     </form>
                     <div class="inline-alert inline-alert--error" role="alert" ng-if="$ctrl.pageError">{{$ctrl.pageError}}</div>
                     <div class="diag-scroll" ng-if="$ctrl.page">
                         <p class="form-hint">采集于 {{$ctrl.page.captured_at_ms | date:'HH:mm:ss.sss'}}，仅列当时未过期的条目。过期未回收的内存仍占预算。指纹仅在本次 Proxy 进程内可比。</p>
                         <table class="diag-table" aria-label="驻留条目">
-                            <thead><tr><th>指纹</th><th>规则</th><th>DB / 槽</th><th>值大小</th><th>驻留计费</th><th>采集时剩余 TTL</th><th>本次填充后命中</th><th>操作</th></tr></thead>
+                            <thead><tr><th>指纹</th><th>规则</th><th>DB / slot</th><th>值大小</th><th>驻留计费</th><th>采集时剩余 TTL</th><th>本次填充后命中</th><th>操作</th></tr></thead>
                             <tbody><tr ng-repeat="e in $ctrl.page.entries track by e.entry_id">
                                 <td title="{{e.fingerprint}}">{{e.fingerprint | limitTo:12}}</td><td>{{(e.rule_id | limitTo:8) || '静态'}}</td>
                                 <td>{{e.db}} / {{e.slot}}</td><td>{{$ctrl.size(e.value_bytes)}}</td><td>{{$ctrl.size(e.resident_bytes)}}</td>
@@ -133,7 +133,7 @@ dashboard.component('cacheRulesPanel', {
                 </div></header>
                 <div class="diag-stack" ng-repeat="b in $ctrl.batches track by b.id">
                     <div class="diag-outcomes">
-                        <code title="{{b.id}}">{{b.id | limitTo:8}}</code><span>DB {{b.db}} · 槽 {{b.slot}}</span>
+                        <code title="{{b.id}}">{{b.id | limitTo:8}}</code><span>DB {{b.db}} · slot {{b.slot}}</span>
                         <strong>已覆盖 {{b.nodes}} / {{$ctrl.view.proxies.length}} 个节点</strong>
                         <span>值 TTL {{b.ttl_ms}} ms · {{b.expires_ms | date:'MM-dd HH:mm:ss'}} 到期</span>
                         <button class="button button-secondary" ng-click="$ctrl.batch(b,'expand')"
@@ -161,7 +161,7 @@ dashboard.component('cacheRulesPanel', {
                 <p class="form-hint" ng-if="!$ctrl.active.length && !$ctrl.history">当前没有生效中的临时规则。</p>
                 <div class="diag-scroll" ng-if="$ctrl.active.length || $ctrl.history">
                     <table class="diag-table" aria-label="规则命中效果">
-                        <thead><tr><th>规则 / 指纹</th><th>Proxy</th><th>DB / 槽</th><th>状态</th><th>值 TTL</th><th>到期时间</th><th>命中 / 未命中</th><th>累计 / 自上次刷新命中率</th><th>命中字节</th><th>填充 / 失效 / 跳过</th><th>操作</th></tr></thead>
+                        <thead><tr><th>规则 / 指纹</th><th>Proxy</th><th>DB / slot</th><th>状态</th><th>值 TTL</th><th>到期时间</th><th>命中 / 未命中</th><th>累计 / 自上次刷新命中率</th><th>命中字节</th><th>填充 / 失效 / 跳过</th><th>操作</th></tr></thead>
                         <tbody><tr ng-repeat="r in ($ctrl.history ? $ctrl.all : $ctrl.active)">
                             <td title="{{r.id}}">{{r.id | limitTo:8}}<br>{{(r.fingerprint | limitTo:12) || '手动'}}</td>
                             <td>{{r.address}}</td><td>{{r.db}} / {{r.slot}}</td><td>{{$ctrl.status[r.status]}}</td><td>{{r.ttl_ms}} ms</td>
@@ -181,7 +181,7 @@ dashboard.component('cacheRulesPanel', {
         ctrl.size = Format.bytes;
         ctrl.status = {
             unchanged: '已生效，未重发', unsupported: '旧版不支持', ready: '已连接', confirmed: '已确认', unavailable: '失联', unconfirmed: '未确认，需回读',
-            'already configured': '已有规则', 'slot is unstable': '槽不稳定', 'too many': '已满',
+            'already configured': '已有规则', 'slot is unstable': 'slot 不稳定', 'too many': '已满',
             'rules changed': '规则已变更', deadline: '检查时钟', active: '生效中', expired: '已到期', revoked: '已撤销'
         };
         ctrl.reset = source => {
@@ -267,7 +267,7 @@ dashboard.component('cacheRulesPanel', {
             if (entry) {
                 body.entry_id=entry.entry_id;
                 body.db=entry.db;
-                details.unshift('DB '+body.db+' · 槽 '+entry.slot+' · 指纹 '+entry.fingerprint.slice(0,12));
+                details.unshift('DB '+body.db+' · slot '+entry.slot+' · 指纹 '+entry.fingerprint.slice(0,12));
             } else if (operation==='clear_key') {
                 body.db=ctrl.draft.db;
                 body.key_base64=encodedKey();
@@ -292,7 +292,7 @@ dashboard.component('cacheRulesPanel', {
                 if (!body.key_base64) return;
             }
             if (operation === 'renew') Object.assign(body, {ttl_ms:b.nextTTL, seconds:b.seconds});
-            const details = ['DB ' + b.db + ' · Slot ' + b.slot, ...(b.aliases || [b.id])];
+            const details = ['DB ' + b.db + ' · slot ' + b.slot, ...(b.aliases || [b.id])];
             if (!revoke) details.push(operation === 'renew' ? '值 TTL ' + b.nextTTL + ' ms · 从现在起 ' + b.seconds + ' 秒' :
                 '值 TTL ' + b.ttl_ms + ' ms · 原截止时间 ' + new Date(b.expires_ms).toLocaleString());
             ctrl.busy = true;

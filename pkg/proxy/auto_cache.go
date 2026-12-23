@@ -336,7 +336,7 @@ func (r *autoRule) report(p *autoProgram, now time.Time) {
 	r.snapshot.Store(&RuleCounters{ID: r.ID, Matched: r.reads.Load(), Saturated: r.overflow.Load(), Automatic: &s})
 }
 
-// 换下每个分片的计数表后再排序和检查槽，避免请求线程等待整个窗口的评估。
+// 换下每个分片的计数表后再排序和检查 slot，避免请求线程等待整个窗口的评估。
 func (r *autoRule) drain() map[[16]byte]*autoSample {
 	window := map[[16]byte]*autoSample{}
 	for i := range r.shards {

@@ -74,9 +74,9 @@ func (s *Topom) runTask(ctx stdcontext.Context, x ops.Spec, report ops.Report) (
 	case ops.Balance:
 		plan, e := s.SlotsRebalance(false)
 		if e != nil {
-			return ops.Result{State: ops.Failed, Message: "无法生成预览，检查 Group 和槽状态"}
+			return ops.Result{State: ops.Failed, Message: "无法生成预览，检查 Group 和 slot 状态"}
 		}
-		return ops.Result{State: ops.Succeeded, Message: fmt.Sprintf("建议迁移 %d 个槽，未执行变更", len(plan))}
+		return ops.Result{State: ops.Succeeded, Message: fmt.Sprintf("建议迁移 %d 个 slot，未执行变更", len(plan))}
 	case ops.Probe, ops.Publish:
 		var count int
 		for i, token := range x.Targets {

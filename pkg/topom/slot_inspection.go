@@ -60,7 +60,7 @@ func inspectableGroup(g *models.Group) bool {
 	return g != nil && len(g.Servers) != 0 && g.Servers[0] != nil && g.Servers[0].Addr != "" && g.Promoting.State == "" && g.PitrJobID == "" && !g.OutOfSync
 }
 
-// 只对稳定槽作归属判断。迁移中的双份数据、未分配槽和维护中的 Group 均不能判为错写。
+// 只对稳定 slot 作归属判断。迁移中的双份数据、未分配 slot 和维护中的 Group 均不能判为错写。
 func (n *slotInspectNode) compare(snap *topoSnapshot, counts map[int]int) bool {
 	var total int64
 	for sid, count := range counts {
@@ -275,7 +275,7 @@ func (b *reportBuilder) slotInspection(v *slotWarnings) {
 		}
 		label := fmt.Sprintf("Group %d · DB %d", n.group, n.db)
 		if n.misplaced > 0 {
-			b.add("critical", "分片", "misplaced_keys", label, fmt.Sprintf("最近巡检发现 %d 个键位于非归属主库", n.misplaced), "检查迁槽记录和原始写入，核对两端内容后再恢复。")
+			b.add("critical", "分片", "misplaced_keys", label, fmt.Sprintf("最近巡检发现 %d 个键位于非归属主库", n.misplaced), "检查 slot 迁移记录和原始写入，核对两端内容后再恢复。")
 		}
 		if n.indexFailed {
 			b.add("critical", "分片", "slot_index", label, "节点本地 SLOTSCHECK 未通过", "核对引擎日志和最近备份，暂停变更。")

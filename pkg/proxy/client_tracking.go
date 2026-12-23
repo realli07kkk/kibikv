@@ -36,7 +36,7 @@ func (s *Session) prepareTracked(r *Request) bool {
 			return true
 		}
 	}
-	// Sentinel 重复发布相同主地址也会递增拓扑版本。实际换槽会撤销全部跟踪连接。
+	// Sentinel 重复发布相同主地址也会递增拓扑版本。实际切换 slot 会撤销全部跟踪连接。
 	// 只有主库集合不变且原连接均未撤销，才允许沿用新的版本号。
 	t := s.tracking
 	if t.router.topoVersion.Load() != t.version {

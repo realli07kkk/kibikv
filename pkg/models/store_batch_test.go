@@ -373,9 +373,9 @@ func TestSparseRefillSnapshotAndIntegrity(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.LoadSlotMappingsInto(slots); err == nil || slots[2] != nil || slots[1] == nil {
-		t.Fatal("不能把空记录视为槽不存在", err)
+		t.Fatal("不能把空记录视为 slot 不存在", err)
 	}
 	if err := s.LoadSlotMappingsInto(slots); err == nil || slots[2] != nil {
-		t.Fatal("单槽也必须拒绝空记录", err)
+		t.Fatal("单 slot 也必须拒绝空记录", err)
 	}
 }

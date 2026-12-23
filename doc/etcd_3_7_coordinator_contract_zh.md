@@ -63,7 +63,7 @@ done
 | --- | --- |
 | `topom` | Dashboard 首次启动即竞争 product 锁。成功后发布 Dashboard 地址，供 FE、Admin、Proxy 发现。 |
 | `restore` | Admin 恢复期间的 SHA-256 摘要与已提交记录数，完成后删除。 |
-| `pending-slots`、`create-some` | 前者保存待核对和下发的槽号，后者保存按数量创建迁移任务的选槽结果。 |
+| `pending-slots`、`create-some` | 前者保存待核对和下发的 slot 编号，后者保存按数量创建迁移任务的 slot 选择结果。 |
 | `slots/slot-XXXX`、`group/group-XXXX` | 空 product 有 1024 个逻辑 slot，初始均未分配，允许对应键缺失。创建 group、加入 Redis 实例并分配 slot 后，持久化组成员顺序和 slot 到 group 的映射。 |
 | `proxy/proxy-{token}`、`sentinel` | Dashboard 在纳管 proxy 或配置 Sentinel 时写入相应记录。纳管记录独立于在线状态，proxy 模型不再生成 `jodis_path`。 |
 | `acl`、`proxy_qps_limit` | 首次建群允许键缺失。配置后持久化 ACL 用户、密码哈希、规则、DB 绑定或 QPS 上限，保留各自的启用或限额语义、业务 revision 与更新时间。业务 revision 独立于 etcd MVCC revision。 |
@@ -99,10 +99,10 @@ codis-admin --etcd-config=etcd.toml --product=demo --remove-lock --expected-revi
 
 - Dashboard 的持久化写入在事务里比较锁的 `create_revision`。仍需先隔离失效进程，后端管理指令和已经发出的网络请求不会因锁改变而撤销。每个任期重新加载缓存。等待期允许认证停机和探活，管理写入要等初始化完成。`--reload` 回源失败会返回错误并保留最近一次完整快照。
 - 升主保持 `prepared` 锁定，读取候选的 `ROLE`，需要时执行 `SLAVEOF NO ONE` 并复查。只有本次已确认主角色的分发才解锁。旧 `finished` 记录也必须对同一候选续做确认。
-- 有纳管 Proxy 时，直接分配或下线槽先保存受影响的槽号。批次会比较标记版本。部分提交和下发失败保留标记。写入超时后，回读前先推进标记版本，阻止迟到的事务提交。后台任务、重启后的任务或手动 Reload 会按当前权威映射和新分发序号补发，所有 Proxy 都确认才清除。事务之间仍可能部分提交。按数量创建迁移任务失败后，用相同起止组和数量续做，已开始或完成的槽计入原请求。成功清除记录后再次调用会创建新任务。
+- 有纳管 Proxy 时，直接分配或下线 slot 先保存受影响的 slot 编号。批次会比较标记版本。部分提交和下发失败保留标记。写入超时后，回读前先推进标记版本，阻止迟到的事务提交。后台任务、重启后的任务或手动 Reload 会按当前权威映射和新分发序号补发，所有 Proxy 都确认才清除。事务之间仍可能部分提交。按数量创建迁移任务失败后，用相同起止组和数量续做，已开始或完成的 slot 计入原请求。成功清除记录后再次调用会创建新任务。
 - ACL 和 QPS 使用独立的业务 revision 和目标键的 MVCC 条件。写应答丢失后重新读取并比对目标值，无法确认时返回错误并使写缓存失效。ACL 视图的 `last_apply` 记录本进程最近一次尝试的后端、存储和 Proxy 阶段。ACL 写后端早于写目标，失败后需核对实际状态和存储目标，再决定重新提交或同步。
-- Admin 导出在一个只读事务内检查恢复标记并读取组、Proxy 和槽位。恢复首批要求整个 product 前缀为空，后续批次校验进度版本与无锁条件。中断后由同一文件和 product 续做，校验已提交记录，最终批与释放标记原子提交。升级期间停掉旧实例，旧程序无法识别恢复标记。
-- Dashboard stats 的 `coordinator` 提供锁任期、快照时间、待同步槽数和一元 RPC 计数。Proxy stats 的 `etcd_registration` 提供最近确认时间、续约时间、估算剩余 TTL、重试及补建次数。FE 调试日志记录返回键数、键名字节数、刷新时长和最近一次完整发现距今时长。增量枚举减少返回字节，etcd 仍可能扫描整个前缀。
+- Admin 导出在一个只读事务内检查恢复标记并读取组、Proxy 和 slot。恢复首批要求整个 product 前缀为空，后续批次校验进度版本与无锁条件。中断后由同一文件和 product 续做，校验已提交记录，最终批与释放标记原子提交。升级期间停掉旧实例，旧程序无法识别恢复标记。
+- Dashboard stats 的 `coordinator` 提供锁任期、快照时间、待同步 slot 数和一元 RPC 计数。Proxy stats 的 `etcd_registration` 提供最近确认时间、续约时间、估算剩余 TTL、重试及补建次数。FE 调试日志记录返回键数、键名字节数、刷新时长和最近一次完整发现距今时长。增量枚举减少返回字节，etcd 仍可能扫描整个前缀。
 
 ## 3. etcd 连接配置与组件入口
 

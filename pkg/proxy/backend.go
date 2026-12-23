@@ -322,7 +322,7 @@ func (bc *BackendConn) IsConnected() bool {
 
 func (bc *BackendConn) PushBack(r *Request) {
 	if r.writes != nil && !r.IsReadOnly() {
-		// 已经经过原有键布局、ACL、主库和多键分组选择，保留原请求的槽屏障。
+		// 已经经过原有键布局、ACL、主库和多键分组选择，保留原请求的 slot 屏障。
 		r.writes.forward(bc, r)
 		return
 	}

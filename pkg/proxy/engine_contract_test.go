@@ -81,7 +81,7 @@ func (c *engineClient) finish() {
 	}
 	for i := range c.d.slots {
 		if n := c.d.slots[i].inflightTotal(); n != 0 {
-			c.t.Fatalf("槽 %d 泄漏 %d 个在途引用", i, n)
+			c.t.Fatalf("slot %d 泄漏 %d 个在途引用", i, n)
 		}
 	}
 }
@@ -293,7 +293,7 @@ func TestEngineContractACLProtocolChange(t *testing.T) {
 	})
 }
 
-// 在同一连接经历围栏、源端执行、已搬走但槽仍在迁移、最终稳定四个状态。
+// 在同一连接经历围栏、源端执行、已搬走但 slot 仍在迁移、最终稳定四个状态。
 func TestEngineContractMigratingKeys(t *testing.T) {
 	keys := aggKeys(2, 1)
 	moving, stable := keys[0][0], keys[1][0]
@@ -343,7 +343,7 @@ func TestEngineContractMigratingKeys(t *testing.T) {
 		expected := [][]string{{"SET", stable, "s"}, {"MGET", stable}, {"MGET", moving}, {"MGET", stable}, read}
 		if got != "+OK\r\n+OK\r\n"+strings.Repeat(landed, 3) || len(source.Commands()) != 4 ||
 			!reflect.DeepEqual(target.Commands(), expected) || len(from.dump()) != 0 {
-			t.Fatalf("迁槽转发错误 %q 源 %v 目标 %v", got, source.Commands(), target.Commands())
+			t.Fatalf("slot 迁移转发错误 %q 源 %v 目标 %v", got, source.Commands(), target.Commands())
 		}
 		return engineTrace{got, [][][]string{source.Commands(), target.Commands()}, []map[string]string{from.dump(), to.dump()}}
 	})

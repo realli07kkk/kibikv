@@ -71,11 +71,11 @@ func TestMasterProbeRechecksState(t *testing.T) {
 					mustNoError(t, p.FillSlot(m))
 				}
 			case "watermark":
-				// 仅推进同址下发序号，不能只比较槽内连接和主库证据。
+				// 仅推进同址下发序号，不能只比较 slot 内连接和主库证据。
 				m.DispatchSeq++
 				mustNoError(t, p.FillSlot(m))
 			case "evidence":
-				// 同址推进代际不会更改槽表版本。
+				// 同址推进代际不会更改 slot 表版本。
 				mustNoError(t, p.switchMasterEpochs(map[int]string{1: a}, map[int]int64{1: 3}, source))
 				wantEpoch = 3
 			case "close":
@@ -226,7 +226,7 @@ func TestMasterAliasConverges(t *testing.T) {
 			_, accepted := p.GetSentinels()
 			if !st.Locked || st.BackendAddr != a || st.BackendMaster != m.BackendMaster || st.DispatchSeq != 3 ||
 				p.HasSwitched() || accepted[1] != a || p.router.masterRoutes()[1].Since != 0 {
-				t.Fatalf("别名收敛后锁槽或确认异常 %+v %v", st, accepted)
+				t.Fatalf("别名收敛后 slot 锁或确认异常 %+v %v", st, accepted)
 			}
 		})
 	}
@@ -428,7 +428,7 @@ func TestMasterAliasDashboardBatch(t *testing.T) {
 	sibling := models.Slot{Id: 2, BackendAddrGroupId: 1, BackendAddr: to.Addr(), BackendMaster: proof, DispatchEpoch: 1, DispatchSeq: 1}
 	mustNoError(t, d.FillSlots([]*models.Slot{&m, &sibling}))
 
-	// 迁入侧已证明同一进程，但迁出侧不同。不能部分改址、解除锁或推进该槽水位。
+	// 迁入侧已证明同一进程，但迁出侧不同。不能部分改址、解除锁或推进该 slot 水位。
 	m.DispatchSeq++
 	m.BackendAddr, m.MigrateFrom, m.Locked = toAlias.Addr(), other.Addr(), false
 	mustErrorPrefix(t, d.FillSlot(&m), errDispatchConflictPrefix)
@@ -446,18 +446,18 @@ func TestMasterAliasDashboardBatch(t *testing.T) {
 		t.Fatal("冲突批次误确认别名或阻塞了无关组")
 	}
 
-	// 同组的另一槽暂时没有回执，须改址并保留副本读保护。
+	// 同组的另一 slot 暂时没有回执，须改址并保留副本读保护。
 	mustNoError(t, d.FillSlot(&m))
 	if st := d.GetSlot(1); st.Locked || st.BackendAddr != m.BackendAddr || st.MigrateFrom != m.MigrateFrom || d.aliasRecoveries != 2 {
 		t.Fatalf("未确认迁入和迁出两端 %+v", st)
 	}
 	if st := d.GetSlot(2); st.BackendAddr != m.BackendAddr || st.DispatchSeq != 1 || !d.HasSwitched() {
-		t.Fatalf("同组其他槽未保留确认屏障 %+v", st)
+		t.Fatalf("同组其他 slot 未保留确认屏障 %+v", st)
 	}
 	sibling.BackendAddr, sibling.Locked = m.BackendAddr, false
 	mustNoError(t, d.FillSlot(&sibling))
 	mustNoError(t, d.FillSlot(&m))
 	if d.HasSwitched() || d.aliasRecoveries != 2 {
-		t.Fatal("逐槽确认或幂等重发错误")
+		t.Fatal("逐 slot 确认或幂等重发错误")
 	}
 }

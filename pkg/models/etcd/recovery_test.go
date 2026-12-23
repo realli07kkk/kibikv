@@ -39,7 +39,7 @@ func TestIntegrationEmptySlotIsNotMissing(t *testing.T) {
 	slots, err := store.SlotMappings()
 	checkCoordinator(t, err)
 	if slots[0].Id != 0 || slots[0].GroupId != 0 {
-		t.Fatalf("缺失槽的兼容语义发生变化 %+v", slots[0])
+		t.Fatalf("缺失 slot 的兼容语义发生变化 %+v", slots[0])
 	}
 }
 

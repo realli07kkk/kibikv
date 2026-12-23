@@ -201,7 +201,7 @@ migration_timeout = "30s"
 valkey_strict_admission_enabled = false
 valkey_admission_databases = 16
 
-# 默认保持普通提升，计划切换必须先核对复制历史并锁住全部相关 Proxy 槽。
+# 默认保持普通提升，计划切换必须先核对复制历史并锁住全部相关 Proxy slot。
 planned_failover_enabled = false
 
 # Set configs for redis sentinel.

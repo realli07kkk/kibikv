@@ -7,7 +7,7 @@ import (
 	"github.com/realli07kkk/kibikv/tools/kibikv-bench/internal/keyspace"
 )
 
-// DirectConfig 在计时前按真实槽表给键编号分组。一个连接始终只访问一个主库，
+// DirectConfig 在计时前按真实 slot 表给键编号分组。一个连接始终只访问一个主库，
 // 预热和测量共享只读索引，避免在请求路径按分片反复抽签、重算 CRC32。
 func DirectConfig(ctx context.Context, base Config, sm keyspace.ShardMap) (Config, error) {
 	cfg := base.WithDefaults()
@@ -43,7 +43,7 @@ func DirectConfig(ctx context.Context, base Config, sm keyspace.ShardMap) (Confi
 	return cfg, nil
 }
 
-// SingleShard 使用同一个全局键空间的子集，顺序压测也不向无关槽写入。
+// SingleShard 使用同一个全局键空间的子集，顺序压测也不向无关 slot 写入。
 func (c Config) SingleShard(i int) Config {
 	if len(c.directKeys) == 0 {
 		return c

@@ -224,8 +224,8 @@ dashboard.component('slotsPage', {
                 }
             </style>
 
-            <page-header title="Slots 分片"
-                description="查看 1024 个 Slot 的 Group 分配与迁移进度；按数量或范围创建迁移，并在执行自动 Rebalance 前核对完整预览。">
+            <page-header title="slot 分片"
+                description="查看 1024 个 slot 的 Group 分配与迁移进度；按数量或范围创建迁移，并在执行自动 Rebalance 前核对完整预览。">
                 <button type="button" class="button button-secondary" ng-click="$ctrl.refresh()"
                     ng-disabled="$ctrl.initialLoading || $ctrl.refreshing || $ctrl.submitting || !$ctrl.product">
                     <ui-icon name="refresh" size="16" ng-class="{'is-spinning': $ctrl.refreshing}"></ui-icon>
@@ -247,7 +247,7 @@ dashboard.component('slotsPage', {
             <loading-skeleton ng-if="$ctrl.initialLoading" variant="page"></loading-skeleton>
 
             <empty-state ng-if="!$ctrl.initialLoading && !$ctrl.loaded && $ctrl.loadError"
-                icon="alert" title="无法获取 Slots 数据" description="{{$ctrl.loadError}}"
+                icon="alert" title="无法获取 slot 数据" description="{{$ctrl.loadError}}"
                 action-label="重新加载" on-action="$ctrl.retry()"></empty-state>
 
             <div ng-if="$ctrl.loaded">
@@ -264,7 +264,7 @@ dashboard.component('slotsPage', {
                     <div><strong>操作未完成</strong><p>{{$ctrl.operationError}}</p></div>
                 </div>
 
-                <div class="metrics-grid slots-metrics" aria-label="Slots 指标摘要">
+                <div class="metrics-grid slots-metrics" aria-label="slot 指标摘要">
                     <metric-card ng-repeat="metric in $ctrl.metrics track by metric.key" metric="metric"></metric-card>
                 </div>
 
@@ -277,10 +277,10 @@ dashboard.component('slotsPage', {
                     </div>
                     <div class="card-actions">
                         <button type="button" ng-if="$ctrl.mayInspect()" class="button button-secondary" ng-click="$ctrl.inspectOpen=!$ctrl.inspectOpen" aria-expanded="{{$ctrl.inspectOpen===true}}">
-                            {{$ctrl.inspectOpen?'收起巡检':'槽归属巡检'}}
+                            {{$ctrl.inspectOpen?'收起巡检':'slot 归属巡检'}}
                         </button>
                         <button type="button" class="button button-secondary" ng-click="$ctrl.paceOpen=!$ctrl.paceOpen" aria-expanded="{{$ctrl.paceOpen===true}}">
-                            {{$ctrl.paceOpen?'收起调速':'迁槽调速'}}
+                            {{$ctrl.paceOpen?'收起调速':'slot 迁移调速'}}
                         </button>
                         <button type="button" class="button button-secondary" ng-click="$ctrl.openInterval()"
                             ng-disabled="$ctrl.submitting || $ctrl.confirming || $ctrl.refreshing">
@@ -298,12 +298,12 @@ dashboard.component('slotsPage', {
                 <migration-pace ng-if="$ctrl.paceOpen" product="$ctrl.product"></migration-pace>
                 <section class="panel slots-panel" aria-labelledby="slots-filter-title">
                     <div class="slots-filter-heading">
-                        <h2 id="slots-filter-title" class="card-title">筛选 Slot</h2>
+                        <h2 id="slots-filter-title" class="card-title">筛选 slot</h2>
                         <span class="slots-result-count" aria-live="polite">共 <strong>{{$ctrl.filteredSlots.length}}</strong> / 1024 个匹配结果</span>
                     </div>
                     <div class="slots-filter-grid">
                         <label>
-                            <span class="form-label">Slot ID / Group 关键词</span>
+                            <span class="form-label">slot ID / Group 关键词</span>
                             <input class="form-control" type="search" ng-model="$ctrl.filters.search"
                                 ng-keydown="$ctrl.jumpToSlot($event)"
                                 ng-model-options="{debounce: 180}" ng-change="$ctrl.filtersChanged()"
@@ -312,20 +312,20 @@ dashboard.component('slotsPage', {
                         <label>
                             <span class="form-label">状态</span>
                             <select class="form-control" ng-model="$ctrl.filters.status" ng-change="$ctrl.filtersChanged()"
-                                ng-options="option.value as option.label for option in $ctrl.statusOptions" aria-label="Slot 状态筛选">
+                                ng-options="option.value as option.label for option in $ctrl.statusOptions" aria-label="slot 状态筛选">
                             </select>
                         </label>
                         <label>
                             <span class="form-label">Group</span>
                             <select class="form-control" ng-model="$ctrl.filters.group" ng-change="$ctrl.filtersChanged()"
-                                ng-options="option.value as option.label for option in $ctrl.groupFilterOptions" aria-label="Slot Group 筛选">
+                                ng-options="option.value as option.label for option in $ctrl.groupFilterOptions" aria-label="slot Group 筛选">
                             </select>
                         </label>
                         <label>
                             <span class="form-label">分布筛选方式</span>
                             <select class="form-control" ng-model="$ctrl.filters.display" ng-change="$ctrl.filtersChanged()" aria-label="分布筛选方式">
                                 <option value="highlight">保留全局并高亮匹配</option>
-                                <option value="filter">仅显示匹配 Slot</option>
+                                <option value="filter">仅显示匹配 slot</option>
                             </select>
                         </label>
                         <div class="slots-filter-actions">
@@ -338,10 +338,10 @@ dashboard.component('slotsPage', {
                 <section class="panel slots-panel" aria-labelledby="slots-distribution-title">
                     <div class="card-header">
                         <div>
-                            <h2 id="slots-distribution-title" class="card-title">1024 Slot 分布</h2>
-                            <p class="form-hint">每格对应一个 Slot；点击可查看只读详情。高亮模式会淡化不匹配项，过滤模式会移除不匹配项。</p>
+                            <h2 id="slots-distribution-title" class="card-title">1024 个 slot 分布</h2>
+                            <p class="form-hint">每格对应一个 slot；点击可查看只读详情。高亮模式会淡化不匹配项，过滤模式会移除不匹配项。</p>
                         </div>
-                        <span class="form-hint">Slot 0–1023</span>
+                        <span class="form-hint">slot 0–1023</span>
                     </div>
 
                     <div class="inline-alert inline-alert--warning" ng-if="!$ctrl.groups.length" role="status">
@@ -352,7 +352,7 @@ dashboard.component('slotsPage', {
                         </div>
                     </div>
 
-                    <ul class="slots-legend" aria-label="Slot 状态图例">
+                    <ul class="slots-legend" aria-label="slot 状态图例">
                         <li ng-repeat="item in $ctrl.legend track by item.key">
                             <span class="slot-cell slots-legend__swatch" ng-class="item.className" aria-hidden="true"></span>
                             <span>{{item.label}}</span>
@@ -360,12 +360,12 @@ dashboard.component('slotsPage', {
                     </ul>
 
                     <empty-state ng-if="$ctrl.hasSlotFilters() && !$ctrl.filteredSlots.length"
-                        icon="search" title="没有匹配的 Slot"
-                        description="请调整 Slot ID、Group 关键词或状态筛选；也可以清除筛选恢复完整分布。"
+                        icon="search" title="没有匹配的 slot"
+                        description="请调整 slot ID、Group 关键词或状态筛选；也可以清除筛选恢复完整分布。"
                         action-label="清除筛选" on-action="$ctrl.clearFilters()"></empty-state>
 
                     <div class="slot-grid" ng-if="!$ctrl.hasSlotFilters() || $ctrl.filteredSlots.length"
-                        role="group" aria-label="使用方向键定位 Slot，Home 和 End 跳至首尾，回车查看详情">
+                        role="group" aria-label="使用方向键定位 slot，Home 和 End 跳至首尾，回车查看详情">
                         <button type="button" ng-repeat="slot in $ctrl.visibleSlots track by slot.id"
                             class="slot-cell {{slot.className}}" ng-attr-tabindex="{{slot.id === $ctrl.focusedSlot ? 0 : -1}}" data-slot-id="{{::slot.id}}"
                             aria-label="{{slot.ariaLabel}}" title="{{slot.title}}">
@@ -406,11 +406,11 @@ dashboard.component('slotsPage', {
             </div>
 
             <resource-drawer open="$ctrl.detailOpen" title="$ctrl.detailTitle"
-                subtitle="'Slot 基础信息与迁移状态 · 只读，不提供直接编辑'"
+                subtitle="'slot 基础信息与迁移状态 · 只读，不提供直接编辑'"
                 width="560" show-submit="false" on-close="$ctrl.closeDetail()">
                 <div ng-if="$ctrl.selectedSlot">
                     <dl class="key-value-grid">
-                        <div class="key-value-item"><dt>Slot ID</dt><dd>{{$ctrl.selectedSlot.id}}</dd></div>
+                        <div class="key-value-item"><dt>slot ID</dt><dd>{{$ctrl.selectedSlot.id}}</dd></div>
                         <div class="key-value-item"><dt>当前 Group</dt><dd>{{$ctrl.selectedSlot.sourceLabel}}</dd></div>
                         <div class="key-value-item"><dt>分布状态</dt><dd>{{$ctrl.selectedSlot.statusLabel}}</dd></div>
                         <div class="key-value-item"><dt>Target Group</dt><dd>{{$ctrl.selectedSlot.targetLabel}}</dd></div>
@@ -428,14 +428,14 @@ dashboard.component('slotsPage', {
                         </div>
                         <div class="inline-alert inline-alert--info" ng-if="!$ctrl.selectedSlot.state">
                             <ui-icon name="info" size="18"></ui-icon>
-                            <p>当前没有迁移 Action。此抽屉仅用于查看，不会伪造或提交 Slot 编辑。</p>
+                            <p>当前没有迁移 Action。此抽屉仅用于查看，不会伪造或提交 slot 编辑。</p>
                         </div>
                     </section>
                 </div>
             </resource-drawer>
 
             <resource-drawer open="$ctrl.someOpen" title="'按数量创建迁移'"
-                subtitle="'create-some · 从源 Group 选择指定数量的可迁移 Slot'"
+                subtitle="'create-some · 从源 Group 选择指定数量的可迁移 slot'"
                 width="560" submitting="$ctrl.submitting" show-submit="true"
                 submit-disabled="$ctrl.submitting || $ctrl.confirming || $ctrl.groups.length < 2"
                 submit-label="创建迁移" error="$ctrl.someError"
@@ -473,14 +473,14 @@ dashboard.component('slotsPage', {
             </resource-drawer>
 
             <resource-drawer open="$ctrl.rangeOpen" title="'按范围创建迁移'"
-                subtitle="'create-range · 将闭区间 [beg, end] 内的 Slot 迁移到目标 Group'"
+                subtitle="'create-range · 将闭区间 [beg, end] 内的 slot 迁移到目标 Group'"
                 width="560" submitting="$ctrl.submitting" show-submit="true"
                 submit-disabled="$ctrl.submitting || $ctrl.confirming || !$ctrl.groups.length"
                 submit-label="创建迁移" error="$ctrl.rangeError"
                 on-close="$ctrl.closeRange()" on-submit="$ctrl.submitRange()">
                 <div class="form-grid">
                     <div class="form-group" ng-class="{'has-error': $ctrl.rangeErrors.beg}">
-                        <label class="form-label" for="slots-range-beg">起始 Slot（beg）</label>
+                        <label class="form-label" for="slots-range-beg">起始 slot（beg）</label>
                         <input id="slots-range-beg" class="form-control" type="text" inputmode="numeric"
                             ng-model="$ctrl.rangeForm.beg" ng-disabled="$ctrl.submitting || $ctrl.confirming"
                             ng-change="$ctrl.clearFormError('range', 'beg')" autocomplete="off" placeholder="0" required>
@@ -488,7 +488,7 @@ dashboard.component('slotsPage', {
                         <p class="form-error" ng-if="$ctrl.rangeErrors.beg" role="alert">{{$ctrl.rangeErrors.beg}}</p>
                     </div>
                     <div class="form-group" ng-class="{'has-error': $ctrl.rangeErrors.end}">
-                        <label class="form-label" for="slots-range-end">结束 Slot（end）</label>
+                        <label class="form-label" for="slots-range-end">结束 slot（end）</label>
                         <input id="slots-range-end" class="form-control" type="text" inputmode="numeric"
                             ng-model="$ctrl.rangeForm.end" ng-disabled="$ctrl.submitting || $ctrl.confirming"
                             ng-change="$ctrl.clearFormError('range', 'end')" autocomplete="off" placeholder="1023" required>
@@ -511,7 +511,7 @@ dashboard.component('slotsPage', {
             </resource-drawer>
 
             <resource-drawer open="$ctrl.intervalOpen" title="'编辑 Action 执行间隔'"
-                subtitle="'interval · 每次 Slot 数据迁移之间的等待时间，单位微秒'"
+                subtitle="'interval · 每次 slot 数据迁移之间的等待时间，单位微秒'"
                 width="520" submitting="$ctrl.submitting" show-submit="true"
                 submit-disabled="$ctrl.submitting || $ctrl.confirming" submit-label="保存执行间隔"
                 error="$ctrl.intervalError" on-close="$ctrl.closeInterval()" on-submit="$ctrl.submitInterval()">
@@ -536,24 +536,24 @@ dashboard.component('slotsPage', {
                         <ui-icon name="alert" size="18"></ui-icon>
                         <div>
                             <strong>这是变更预览，尚未执行 Rebalance</strong>
-                            <p>以下按 Group 汇总连续的 Slot 闭区间。执行时 Dashboard 会根据当前拓扑处理；若期间发生变化，请重新生成预览。</p>
+                            <p>以下按 Group 汇总连续的 slot 闭区间。执行时 Dashboard 会根据当前拓扑处理；若期间发生变化，请重新生成预览。</p>
                         </div>
                     </div>
                     <div class="slots-preview-summary">
-                        <span>预览共涉及 <strong>{{$ctrl.rebalancePreview.totalLabel}}</strong> 个 Slot、{{$ctrl.rebalancePreview.groups.length}} 个目标 Group。</span>
+                        <span>预览共涉及 <strong>{{$ctrl.rebalancePreview.totalLabel}}</strong> 个 slot、{{$ctrl.rebalancePreview.groups.length}} 个目标 Group。</span>
                         <button type="button" class="button button-secondary" ng-click="$ctrl.previewRebalance()"
                             ng-disabled="$ctrl.submitting || $ctrl.confirming || $ctrl.refreshing">重新生成预览</button>
                     </div>
                     <empty-state ng-if="!$ctrl.rebalancePreview.total" icon="check" title="当前无需 Rebalance"
-                        description="confirm=0 未返回需要调整的 Slot，因此无需提交执行。"></empty-state>
+                        description="confirm=0 未返回需要调整的 slot，因此无需提交执行。"></empty-state>
                     <section class="slots-preview-group" ng-repeat="group in $ctrl.rebalancePreview.groups track by group.gid">
                         <header class="slots-preview-group__header">
                             <strong>Group-{{group.gid}}</strong>
-                            <span>{{group.countLabel}} Slots</span>
+                            <span>{{group.countLabel}} 个 slot</span>
                         </header>
-                        <div class="slots-preview-ranges" aria-label="Group-{{group.gid}} 的连续 Slot 范围">
+                        <div class="slots-preview-ranges" aria-label="Group-{{group.gid}} 的连续 slot 范围">
                             <code ng-repeat="range in group.ranges track by range.key"
-                                title="Slot {{range.beg}} 到 {{range.end}}（闭区间）">{{range.text}}</code>
+                                title="slot {{range.beg}} 到 {{range.end}}（闭区间）">{{range.text}}</code>
                         </div>
                     </section>
                 </div>
@@ -642,7 +642,7 @@ dashboard.component('slotsPage', {
             ctrl.activeMutation = '';
 
             ctrl.detailOpen = false;
-            ctrl.detailTitle = 'Slot 详情';
+            ctrl.detailTitle = 'slot 详情';
             ctrl.selectedSlot = null;
             ctrl.someOpen = false;
             ctrl.rangeOpen = false;
@@ -683,7 +683,7 @@ dashboard.component('slotsPage', {
             ];
             ctrl.filters = {search: '', status: '', group: '', display: 'highlight'};
             ctrl.actionColumns = [
-                {key: 'sid', label: 'Slot ID', sortable: true, type: 'number'},
+                {key: 'sid', label: 'slot ID', sortable: true, type: 'number'},
                 {key: 'state', label: 'State', sortable: true, type: 'status'},
                 {key: 'source', label: 'Source / Group', sortable: true},
                 {key: 'target', label: 'Target / Group', sortable: true},
@@ -867,9 +867,9 @@ dashboard.component('slotsPage', {
                 ctrl.metrics = [
                     {
                         key: 'total',
-                        title: 'Slot 总数',
+                        title: 'slot 总数',
                         value: SLOT_COUNT,
-                        caption: ctrl.summary.unreported ? ctrl.summary.unreported + ' 个未上报，以 Unknown 占位' : '固定分片空间 · Slot 0–1023',
+                        caption: ctrl.summary.unreported ? ctrl.summary.unreported + ' 个未上报，以 Unknown 占位' : '固定分片空间 · slot 0–1023',
                         icon: 'slots',
                         theme: 'neutral'
                     },
@@ -877,7 +877,7 @@ dashboard.component('slotsPage', {
                         key: 'assigned',
                         title: '已分配',
                         value: ctrl.summary.assigned,
-                        caption: ctrl.hasSlotData ? '当前 Group ID 大于 0' : '等待 Slot 数据',
+                        caption: ctrl.hasSlotData ? '当前 Group ID 大于 0' : '等待 slot 数据',
                         icon: 'database',
                         theme: 'neutral'
                     },
@@ -885,7 +885,7 @@ dashboard.component('slotsPage', {
                         key: 'offline',
                         title: 'Offline',
                         value: ctrl.summary.offline,
-                        caption: ctrl.hasSlotData ? 'Group ID 等于 0' : '等待 Slot 数据',
+                        caption: ctrl.hasSlotData ? 'Group ID 等于 0' : '等待 slot 数据',
                         icon: 'alert',
                         theme: 'neutral'
                     },
@@ -893,7 +893,7 @@ dashboard.component('slotsPage', {
                         key: 'migrating',
                         title: 'Migrating',
                         value: ctrl.summary.migrating,
-                        caption: ctrl.hasSlotData ? ctrl.summary.pending + ' 个 Pending · ' + ctrl.summary.active + ' 个非终态' : '等待 Slot 数据',
+                        caption: ctrl.hasSlotData ? ctrl.summary.pending + ' 个 Pending · ' + ctrl.summary.active + ' 个非终态' : '等待 slot 数据',
                         icon: 'activity',
                         theme: 'neutral'
                     },
@@ -929,10 +929,10 @@ dashboard.component('slotsPage', {
                 var source = present ? groupName(groupId) : '—';
                 var target = groupName(targetId);
                 var label = statusLabel(key);
-                var aria = 'Slot id: ' + sid + '；Group: ' + source + '；状态: ' + label + '；target: ' + target;
+                var aria = 'slot id: ' + sid + '；Group: ' + source + '；状态: ' + label + '；target: ' + target;
                 var title = aria + '；Action index: ' + (actionIndex === null ? '—' : actionIndex);
                 if (!present) {
-                    title += '；后端未上报此 Slot';
+                    title += '；后端未上报此 slot';
                 }
                 var searchParts = [
                     sid,
@@ -1203,8 +1203,8 @@ dashboard.component('slotsPage', {
                 loadPromise = ClusterStore.load(product).then(function (state) {
                     if (!currentProduct(product, sequence, 'load')) { return; }
                     applyCluster(state);
-                    ctrl.refreshFeedback = 'Slots 数据加载完成 · ' + Format.time(new Date());
-                    if (options.manual) { Toast.success('Slots 数据已重新加载'); }
+                    ctrl.refreshFeedback = 'slot 数据加载完成 · ' + Format.time(new Date());
+                    if (options.manual) { Toast.success('slot 数据已重新加载'); }
                 }).catch(function (response) {
                     if (!currentProduct(product, sequence, 'load')) { return; }
                     var message = Api.errorMessage(response);
@@ -1242,7 +1242,7 @@ dashboard.component('slotsPage', {
                     if (!currentProduct(product, sequence, 'refresh')) { return; }
                     applyCluster(state);
                     ctrl.refreshFeedback = refreshDoneText(options);
-                    if (options.manual) { Toast.success('Slots 数据已刷新'); }
+                    if (options.manual) { Toast.success('slot 数据已刷新'); }
                 }).catch(function (response) {
                     if (!currentProduct(product, sequence, 'refresh')) { return; }
                     var message = Api.errorMessage(response);
@@ -1278,7 +1278,7 @@ dashboard.component('slotsPage', {
                 var slot = ctrl.slotById[sid];
                 if (!slot || ctrl.submitting) { return; }
                 ctrl.selectedSlot = slot;
-                ctrl.detailTitle = 'Slot ' + slot.id + ' · 只读详情';
+                ctrl.detailTitle = 'slot ' + slot.id + ' · 只读详情';
                 ctrl.detailOpen = true;
             };
 
@@ -1386,12 +1386,12 @@ dashboard.component('slotsPage', {
                 var end = parseInteger(ctrl.rangeForm.end, 0, MAX_SLOT_ID);
                 var gid = parseInteger(ctrl.rangeForm.gid, 1, MAX_GROUP_ID);
                 if (beg === null) {
-                    errors.beg = '起始 Slot 必须是 0–1023 的整数';
+                    errors.beg = '起始 slot 必须是 0–1023 的整数';
                 }
                 if (end === null) {
-                    errors.end = '结束 Slot 必须是 0–1023 的整数';
+                    errors.end = '结束 slot 必须是 0–1023 的整数';
                 } else if (beg !== null && beg > end) {
-                    errors.end = '结束 Slot 不得小于起始 Slot';
+                    errors.end = '结束 slot 不得小于起始 slot';
                 }
                 if (gid === null) {
                     errors.gid = '目标 Group 必须是 1–9999 的整数';
@@ -1439,16 +1439,16 @@ dashboard.component('slotsPage', {
                         if (!currentProduct(product, sequence, 'mutation')) { return; }
                         if (config.kind === 'rebalance') {
                             var count = Object.keys(data || {}).length;
-                            config.activityTarget = count + ' Slots';
+                            config.activityTarget = count + ' 个 slot';
                             if (slotPlanDigest(data || {}) !== ctrl.rebalancePreview.digest) {
-                                ctrl.operationError = '实际提交 ' + count + ' 个 Slot，计划与预览不符。请核对 Dashboard 版本与迁移队列。';
+                                ctrl.operationError = '实际提交 ' + count + ' 个 slot，计划与预览不符。请核对 Dashboard 版本与迁移队列。';
                             }
-                            config.successMessage = '自动 Rebalance 已提交 ' + count + ' 个 Slot';
+                            config.successMessage = '自动 Rebalance 已提交 ' + count + ' 个 slot';
                         }
                         if (config.onSuccess) {
                             config.onSuccess();
                         }
-                        Activity.add(product, config.activity, config.activityTarget || 'Slots', 'success');
+                        Activity.add(product, config.activity, config.activityTarget || 'slot', 'success');
                         if (config.kind !== 'rebalance' || !ctrl.operationError) {
                             Toast.success(config.successMessage);
                         }
@@ -1483,16 +1483,16 @@ dashboard.component('slotsPage', {
                 if (!value) { return; }
                 confirmAndMutate({
                     kind: 'some',
-                    title: '按数量创建 Slot 迁移？',
+                    title: '按数量创建 slot 迁移？',
                     scope:{total:value.num,groups:[{gid:value.dst,count:value.num}],from:value.src},
-                    message: '将从 ' + groupName(value.src) + ' 迁移 ' + value.num + ' 个 Slot 到 ' + groupName(value.dst) + '。',
+                    message: '将从 ' + groupName(value.src) + ' 迁移 ' + value.num + ' 个 slot 到 ' + groupName(value.dst) + '。',
                     details: 'src_gid: ' + value.src + '\ndst_gid: ' + value.dst + '\nnum: ' + value.num,
                     confirmText: '确认创建迁移',
                     danger: true,
                     path: '/api/topom/slots/action/create-some/{xauth}/' + value.src + '/' + value.dst + '/' + value.num,
-                    activity: '按数量创建 Slot 迁移',
-                    activityTarget: groupName(value.src) + ' → ' + groupName(value.dst) + ' · ' + value.num + ' Slots',
-                    successMessage: '已创建 ' + value.num + ' 个 Slot 迁移 Action，正在刷新',
+                    activity: '按数量创建 slot 迁移',
+                    activityTarget: groupName(value.src) + ' → ' + groupName(value.dst) + ' · ' + value.num + ' 个 slot',
+                    successMessage: '已创建 ' + value.num + ' 个 slot 迁移 Action，正在刷新',
                     onSuccess: function () {
                         ctrl.someOpen = false;
                         ctrl.someErrors = {};
@@ -1507,15 +1507,15 @@ dashboard.component('slotsPage', {
                 if (!value) { return; }
                 confirmAndMutate({
                     kind: 'range',
-                    title: '按范围创建 Slot 迁移？',
+                    title: '按范围创建 slot 迁移？',
                     scope:{total:value.end-value.beg+1,groups:[{gid:value.gid,count:value.end-value.beg+1}],beg:value.beg,end:value.end},
-                    message: '将把闭区间 [' + value.beg + ', ' + value.end + '] 内的 Slot 迁移到 ' + groupName(value.gid) + '。',
+                    message: '将把闭区间 [' + value.beg + ', ' + value.end + '] 内的 slot 迁移到 ' + groupName(value.gid) + '。',
                     details: 'beg: ' + value.beg + '\nend: ' + value.end + '\ngid: ' + value.gid,
                     confirmText: '确认创建迁移',
                     danger: true,
                     path: '/api/topom/slots/action/create-range/{xauth}/' + value.beg + '/' + value.end + '/' + value.gid,
-                    activity: '按范围创建 Slot 迁移',
-                    activityTarget: 'Slots [' + value.beg + ', ' + value.end + '] → ' + groupName(value.gid),
+                    activity: '按范围创建 slot 迁移',
+                    activityTarget: 'slot [' + value.beg + ', ' + value.end + '] → ' + groupName(value.gid),
                     successMessage: '范围迁移 Action 已创建，正在刷新',
                     onSuccess: function () {
                         ctrl.rangeOpen = false;
@@ -1537,12 +1537,12 @@ dashboard.component('slotsPage', {
                 confirmAndMutate({
                     kind: 'interval',
                     title: '修改 Action 执行间隔？',
-                    message: '将把 Slot 迁移执行间隔设置为 ' + interval + ' 微秒（' + interval / 1000 + ' 毫秒）。',
+                    message: '将把 slot 迁移执行间隔设置为 ' + interval + ' 微秒（' + interval / 1000 + ' 毫秒）。',
                     details: 'interval: ' + interval + ' µs',
                     confirmText: '确认保存',
                     danger: false,
                     path: '/api/topom/slots/action/interval/{xauth}/' + interval,
-                    activity: '修改 Slot Action 执行间隔',
+                    activity: '修改 slot Action 执行间隔',
                     activityTarget: interval + ' µs',
                     successMessage: 'Action 执行间隔已更新，正在刷新',
                     onSuccess: function () {
@@ -1558,15 +1558,15 @@ dashboard.component('slotsPage', {
                 var disabled = !ctrl.action.disabled;
                 confirmAndMutate({
                     kind: 'toggle',
-                    title: disabled ? '停用 Slot Action？' : '启用 Slot Action？',
-                    message: disabled ? '停用后，等待中的迁移将暂停推进；已有 Action 不会被删除。' : '启用后，Dashboard 将继续处理等待中的 Slot 迁移 Action。',
+                    title: disabled ? '停用 slot Action？' : '启用 slot Action？',
+                    message: disabled ? '停用后，等待中的迁移将暂停推进；已有 Action 不会被删除。' : '启用后，Dashboard 将继续处理等待中的 slot 迁移 Action。',
                     details: 'disabled: ' + (disabled ? 1 : 0),
                     confirmText: disabled ? '确认停用' : '确认启用',
                     danger: disabled,
                     path: '/api/topom/slots/action/disabled/{xauth}/' + (disabled ? 1 : 0),
-                    activity: disabled ? '停用 Slot Action' : '启用 Slot Action',
-                    activityTarget: '集群 Slot Action',
-                    successMessage: disabled ? 'Slot Action 已停用，正在刷新' : 'Slot Action 已启用，正在刷新'
+                    activity: disabled ? '停用 slot Action' : '启用 slot Action',
+                    activityTarget: '集群 slot Action',
+                    successMessage: disabled ? 'slot Action 已停用，正在刷新' : 'slot Action 已启用，正在刷新'
                 });
             };
 
@@ -1580,20 +1580,20 @@ dashboard.component('slotsPage', {
                 if (!row || ctrl.submitting || ctrl.confirming) { return; }
                 var current = ctrl.slotById[row.sid];
                 if (!current || current.state !== 'pending') {
-                    Toast.info('只有仍处于 pending 状态的 Slot Action 可以删除');
+                    Toast.info('只有仍处于 pending 状态的 slot Action 可以删除');
                     return;
                 }
                 confirmAndMutate({
                     kind: 'remove',
                     title: '删除 Pending 迁移 Action？',
-                    message: '将删除 Slot ' + current.id + ' 的 pending Action（' + current.sourceLabel + ' → ' + current.targetLabel + '）。',
-                    details: 'sid: ' + current.id + '\nstate: pending\n此操作仅移除等待中的任务，不会直接编辑 Slot Group。',
+                    message: '将删除 slot ' + current.id + ' 的 pending Action（' + current.sourceLabel + ' → ' + current.targetLabel + '）。',
+                    details: 'sid: ' + current.id + '\nstate: pending\n此操作仅移除等待中的任务，不会直接编辑 slot Group。',
                     confirmText: '确认删除',
                     danger: true,
                     path: '/api/topom/slots/action/remove/{xauth}/' + current.id,
-                    activity: '删除 Pending Slot Action',
-                    activityTarget: 'Slot-' + current.id,
-                    successMessage: 'Slot ' + current.id + ' 的 pending Action 已删除，正在刷新'
+                    activity: '删除 Pending slot Action',
+                    activityTarget: 'slot-' + current.id,
+                    successMessage: 'slot ' + current.id + ' 的 pending Action 已删除，正在刷新'
                 });
             };
 
@@ -1610,7 +1610,7 @@ dashboard.component('slotsPage', {
                     }
                     var gid = parseInteger(raw, 1, MAX_SAFE_INTEGER);
                     if (gid === null) {
-                        return {error: 'Rebalance 预览中 Slot ' + sid + ' 的目标 Group 无效，已阻止执行'};
+                        return {error: 'Rebalance 预览中 slot ' + sid + ' 的目标 Group 无效，已阻止执行'};
                     }
                     if (!groupSlots[gid]) {
                         groupSlots[gid] = [];
@@ -1715,23 +1715,23 @@ dashboard.component('slotsPage', {
                     return;
                 }
                 if (!ctrl.rebalancePreview.total) {
-                    Toast.info('预览没有需要调整的 Slot，无需执行 Rebalance');
+                    Toast.info('预览没有需要调整的 slot，无需执行 Rebalance');
                     return;
                 }
                 var groupSummary = ctrl.rebalancePreview.groups.map(function (group) {
-                    return 'Group-' + group.gid + ': ' + group.count + ' Slots';
+                    return 'Group-' + group.gid + ': ' + group.count + ' 个 slot';
                 }).join('\n');
                 confirmAndMutate({
                     kind: 'rebalance',
                     title: '执行自动 Rebalance？',
                     scope:{total:ctrl.rebalancePreview.total,groups:ctrl.rebalancePreview.groups},
-                    message: '预览涉及 ' + ctrl.rebalancePreview.total + ' 个 Slot。Dashboard 将重新计算并核对计划，确认后创建迁移任务。',
+                    message: '预览涉及 ' + ctrl.rebalancePreview.total + ' 个 slot。Dashboard 将重新计算并核对计划，确认后创建迁移任务。',
                     details: groupSummary,
                     confirmText: '确认执行 Rebalance',
                     danger: true,
                     path: '/api/topom/slots/rebalance/{xauth}/1?expected_plan=' + ctrl.rebalancePreview.digest,
-                    activity: '执行自动 Slot Rebalance',
-                    activityTarget: ctrl.rebalancePreview.total + ' Slots',
+                    activity: '执行自动 slot Rebalance',
+                    activityTarget: ctrl.rebalancePreview.total + ' 个 slot',
                     successMessage: '自动 Rebalance 已提交，正在刷新迁移 Action',
                     onSuccess: function () {
                         ctrl.rebalanceOpen = false;

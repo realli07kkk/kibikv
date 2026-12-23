@@ -410,7 +410,7 @@ func ValidateSlotCoverage(shards []Shard) error {
 	return validateSlotRanges(shards, true)
 }
 
-// 手工源不强求完整槽表，但提供的区间必须合法且互斥。
+// 手工源不强求完整 slot 表，但提供的区间必须合法且互斥。
 func validateSlotRanges(shards []Shard, complete bool) error {
 	owner := make([]int, models.MaxSlotNum)
 	for i := range owner {

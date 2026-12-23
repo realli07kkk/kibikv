@@ -1,7 +1,7 @@
 ---
 title: 压测与容量基线
 weight: 205
-description: 先核对槽表、主库、Proxy 和账号，再用 kibikv-bench 区分单入口、多入口、读路由和后端瓶颈。
+description: 先核对 slot 表、主库、Proxy 和账号，再用 kibikv-bench 区分单入口、多入口、读路由和后端瓶颈。
 ---
 
 > [!WARNING]
@@ -42,9 +42,9 @@ make kibikv-bench
 }
 ```
 
-查看 `preflight.json` 的 `cases[0].data.topology` 和 `snapshot`。核对各组主库、槽数、候选读副本和各入口的进程与策略版本。所有组的槽数应合计 1024。已迁空的组不参与清库、预填充或直连测量。预检不尝试写命令，也不能证明有写权限。
+查看 `preflight.json` 的 `cases[0].data.topology` 和 `snapshot`。核对各组主库、slot 数、候选读副本和各入口的进程与策略版本。所有组的 slot 数应合计 1024。已迁空的组不参与清库、预填充或直连测量。预检不尝试写命令，也不能证明有写权限。
 
-- 配置了 Dashboard 时，按实时槽表选择清单同组内的主库。查询失败、地址不符、切主、维护、迁槽、待补发或指定入口路由不一致都会中止。等集群稳定并更新清单后再预检。不要用 Cluster 客户端看到的 16384 槽代替真实槽表。
+- 配置了 Dashboard 时，按实时 slot 表选择清单同组内的主库。查询失败、地址不符、切主、维护、slot 迁移、待补发或指定入口路由不一致都会中止。等集群稳定并更新清单后再预检。不要用 Cluster 客户端看到的 16384 个 slot 代替真实 slot 表。
 - 提供 `admin_addr` 才能核对该入口实际生效的路由和计数。若只能访问业务端口，使用下方的单入口方式。压测工具不生成控制台分权签名，受保护的 Dashboard 拒绝请求时不要关闭鉴权。
 
 ## 认证与 TLS
@@ -74,7 +74,7 @@ make kibikv-bench
   --key-prefix cb: --keyspace 8192 --output entry.json
 ```
 
-`--workers × --conns` 是总连接数，并行时至少覆盖每个目标一次。多组直连现在只使用各组所拥有槽的键，顺序模式也遵守此约束。旧版在各主库重复整套键或跨组误投的结果不能直接比较，升级后用同一工具重测两侧。
+`--workers × --conns` 是总连接数，并行时至少覆盖每个目标一次。多组直连现在只使用各组所拥有 slot 的键，顺序模式也遵守此约束。旧版在各主库重复整套键或跨组误投的结果不能直接比较，升级后用同一工具重测两侧。
 
 ## 怎么拆解瓶颈
 
@@ -85,7 +85,7 @@ make kibikv-bench
 | `direct-master` 与 `direct-shards` | 从单主库到多个主库的变化。顺序模式的各组中位数之和不能当作同时可承受的吞吐 |
 | `proxy-single` 与 `proxy-multi` | 样本的 `per_target` 显示每个实际入口的连接数、成功数、错误数和吞吐 |
 | [读写分离](../read-routing/) | 已发布读策略且可访问管理面时，`proxy_deltas` 下每个地址的 `read_routing` 给出主库、副本、回主、降权和拒绝增量。未采集字段不代表零 |
-| `multikey` | `avg_unique_slots_per_batch` 和 `avg_unique_shards_per_batch` 分别显示每条命令覆盖的槽数和组数。分开比较命令吞吐和键吞吐 |
+| `multikey` | `avg_unique_slots_per_batch` 和 `avg_unique_shards_per_batch` 分别显示每条命令覆盖的 slot 数和组数。分开比较命令吞吐和键吞吐 |
 | `soak` | 在 `soak.intervals[].proxies` 按业务地址对比每个入口的内存、会话和 goroutine 趋势。每个窗口结束后已断开压测连接，`sessions.alive` 不能代表峰值。旧版资源汇总字段仍只描述第一个入口 |
 
 入口计数涵盖同一时间内的其他客户端，多键命令也可能拆分。策略或进程在采样中变更时重测。已有 ACL 用户、角色或 QPS 限额时，相应开关场景会保留原配置并标记 `blocked`。要测已有策略，请选核心测量项。

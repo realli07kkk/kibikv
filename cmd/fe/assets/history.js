@@ -75,7 +75,7 @@ dashboard.component('historyPanel', {
                     <h3>{{d.address}}</h3>
                     <p class="form-hint" ng-if="d.capture_id">批次 {{d.capture_id | limitTo:12}} · 1/{{d.sample_every}} · {{d.seconds | number:1}} 秒 · {{d.stable ? '窗口稳定' : '仅供参考'}}</p>
                     <div class="diag-scroll"><table class="diag-table" aria-label="历史诊断记录">
-                        <thead><tr><th>类型</th><th>DB / 槽</th><th>命令</th><th>指纹 / 结果</th><th>访问量 / 总耗时</th></tr></thead>
+                        <thead><tr><th>类型</th><th>DB / slot</th><th>命令</th><th>指纹 / 结果</th><th>访问量 / 总耗时</th></tr></thead>
                         <tbody><tr ng-repeat="k in d.keys"><td>热点</td><td>{{k.db}} / {{k.slot}}</td><td>{{k.owner.command}}</td><td>{{k.id | limitTo:12}}</td><td>{{k.reads+k.writes}}</td></tr>
                         <tr ng-repeat="r in d.slow"><td>慢请求</td><td>{{r.db}} / {{r.slot}}</td><td>{{r.command}}</td><td>{{r.error_code || r.outcome}}</td><td>{{r.total_us}} µs</td></tr></tbody>
                     </table></div>
@@ -89,7 +89,7 @@ dashboard.component('historyPanel', {
         let frameEpoch = 0;
         c.scopes = [
             ['cluster','集群','qps'], ['proxy','Proxy','qps'], ['server','Server','used_bytes'],
-            ['group','Group','used_bytes'], ['slot','Slot','key_qps'], ['command','命令','qps'],
+            ['group','Group','used_bytes'], ['slot','slot','key_qps'], ['command','命令','qps'],
             ['error','错误码','window_errors'], ['rule','规则','matched_per_second'], ['migration','迁移','pending_entries']
         ].map(([id, name, initial]) => ({id, name, initial}));
         const labels = {
@@ -103,7 +103,7 @@ dashboard.component('historyPanel', {
             rate_reject_percent:'限流拒绝率 (%)', hit_percent:'命中率 (%)', qps_remaining:'剩余请求额度'
         };
         c.kinds = {cache:'缓存规则', diagnostics:'诊断采样', disconnect:'连接控制', auth_unlock:'手动解锁', offline:'探测失败', recovered:'恢复', restart:'重启', primary:'主节点切换', replication:'复制状态',
-            policy:'策略版本', acl:'ACL 版本', qps_limit:'限流变更', slot_queue:'迁槽队列', migration:'迁移状态'};
+            policy:'策略版本', acl:'ACL 版本', qps_limit:'限流变更', slot_queue:'slot 迁移队列', migration:'迁移状态'};
         c.label = key => labels[key] || engineLabels[key] || key;
         c.size = Format.bytes;
         c.date = sec => sec ? new Date(sec * 1000).toLocaleString() : '—';

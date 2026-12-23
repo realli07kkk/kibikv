@@ -3,10 +3,10 @@
 dashboard.component('migrationPace',{
     bindings:{product:'<'},
     template:`
-    <section class="card diag-stack" aria-label="迁槽调速策略">
+    <section class="card diag-stack" aria-label="slot 迁移调速策略">
         <header class="card-header">
-            <div><h2 class="card-title">迁槽调速 · #{{$ctrl.view.revision || 0}}</h2>
-                <p>策略覆盖整个迁槽队列。手工暂停优先，策略只会收紧手工间隔与并发上限。已发出的批次允许完成。</p>
+            <div><h2 class="card-title">slot 迁移调速 · #{{$ctrl.view.revision || 0}}</h2>
+                <p>策略覆盖整个 slot 迁移队列。手工暂停优先，策略只会收紧手工间隔与并发上限。已发出的批次允许完成。</p>
             </div>
             <div class="card-actions">
                 <button class="button button-secondary" ng-disabled="$ctrl.busy||$ctrl.draft" ng-click="$ctrl.load()">刷新状态</button>
@@ -41,7 +41,7 @@ dashboard.component('migrationPace',{
                 <label class="form-label">暂停错误率 (%)<input class="form-control" type="number" min="1" max="100" ng-model="$ctrl.draft.pause_error_percent" required></label>
                 <label class="form-label">每台最低样本数<input class="form-control" type="number" min="1" max="1000000" ng-model="$ctrl.draft.min_samples" required></label>
             </div>
-            <p class="form-hint" ng-if="['adaptive','observe'].includes($ctrl.draft.mode)">使用已开启的 Proxy 延迟采样。覆盖不足或指标过期时自适应模式暂停迁槽，连续三轮正常后恢复。</p>
+            <p class="form-hint" ng-if="['adaptive','observe'].includes($ctrl.draft.mode)">使用已开启的 Proxy 延迟采样。覆盖不足或指标过期时自适应模式暂停 slot 迁移，连续三轮正常后恢复。</p>
             <div class="diag-controls">
                 <button class="button button-secondary" type="button" ng-click="$ctrl.draft=null" ng-disabled="$ctrl.busy">放弃</button>
                 <button class="button button-primary" ng-disabled="$ctrl.busy||edit.$invalid">预览策略</button>
@@ -82,7 +82,7 @@ dashboard.component('migrationPace',{
         };
         c.change=data=>{
             const id=version;c.busy=true;
-            return Confirm.open({title:'更新迁槽调速策略？',message:'将影响全队列。自动控制不会解除手工暂停。',details:data,danger:true,confirmText:'确认更新'})
+            return Confirm.open({title:'更新 slot 迁移调速策略？',message:'将影响全队列。自动控制不会解除手工暂停。',details:data,danger:true,confirmText:'确认更新'})
                 .then(()=>{if(id===version)return c.load({...data,expected_revision:c.view.revision});},()=>{if(id===version)c.busy=false;});
         };
         c.$onChanges=()=>{c.editable=['admin','dba'].includes(Api.role(c.product));c.view=c.draft=null;c.load();};

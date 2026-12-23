@@ -28,7 +28,7 @@ func (s *Topom) checkMemory(u MemoryCheck) (*proxy.MemoryResult, error) {
 	}
 	slot := snap.slots[u.Slot]
 	if slot == nil || slot.Action.State != "" || slot.GroupId == 0 {
-		return nil, fmt.Errorf("槽不可用或正在迁移")
+		return nil, fmt.Errorf("slot 不可用或正在迁移")
 	}
 	g := snap.group[slot.GroupId]
 	if g == nil || g.Promoting.State != "" || g.PitrJobID != "" || g.OutOfSync || len(g.Servers) == 0 {

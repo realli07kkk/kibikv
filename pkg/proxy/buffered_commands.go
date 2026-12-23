@@ -5,7 +5,7 @@ import "github.com/realli07kkk/kibikv/pkg/proxy/redis"
 const maxBufferedCommands = 32
 
 // 只由 Legacy reader 使用。已提交的单键命令和末尾一次多键读可以共用队列交接，
-// 但每条的鉴权、准入、观测、计费和应答仍独立。组装期间不持有槽。
+// 但每条的鉴权、准入、观测、计费和应答仍独立。组装期间不持有 slot。
 type bufferedCommands struct {
 	tasks   *RequestChan
 	pending []*Request

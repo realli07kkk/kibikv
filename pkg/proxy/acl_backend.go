@@ -37,12 +37,12 @@ func (s *Router) aclDryRunKey(r *Request, key []byte) error {
 }
 
 func (s *Router) aclDryRunAny(r *Request) error {
-	// 本地命令没有绑定的 key。轮转起点，跳过锁定槽，优先选稳定且
+	// 本地命令没有绑定的 key。轮转起点，跳过锁定 slot，优先选稳定且
 	// 可服务的主库。没有更好的候选时，保留原有建连、排队语义。
 	start := s.acl.nextProbe.Add(1) - 1
 	var fallback *Slot
 	for offset := range uint32(MaxSlotNum) {
-		// 反转低 10 位，让连续划分到不同组的槽在一轮探测中交错出现。
+		// 反转低 10 位，让连续划分到不同组的 slot 在一轮探测中交错出现。
 		id := bits.Reverse32(start+offset) >> bits.LeadingZeros32(MaxSlotNum-1)
 		slot := &s.slots[id]
 		st := slot.state.Load()

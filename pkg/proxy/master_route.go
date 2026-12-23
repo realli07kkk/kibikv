@@ -12,7 +12,7 @@ import (
 )
 
 // MasterRoute 同时用于诊断和组级校验。Since 是首次偏离的 Unix 秒，
-// 不随重复报告刷新。Dashboard 的任期仍由各槽单独校验。
+// 不随重复报告刷新。Dashboard 的任期仍由各 slot 单独校验。
 type MasterRoute struct {
 	Addr     string                `json:"address"`
 	Evidence models.MasterEvidence `json:"evidence,omitzero"`
@@ -224,7 +224,7 @@ func (d *Router) applyDashboardSlot(m *models.Slot, method forwardMethod, update
 	slot := &d.slots[m.Id]
 	old := slot.state.Load()
 	targets := slotMasters(m)
-	// 迁槽可能同时更换两个主库。两端全部核对后，才可改变任一端的事实或解除锁。
+	// slot 迁移可能同时更换两个主库。两端全部核对后，才可改变任一端的事实或解除锁。
 	if old.switched && (old.backendID != m.BackendAddrGroupId || old.migrateID != m.MigrateFromGroupId) {
 		return dispatchConflictError("slot %d has unconfirmed master change", m.Id)
 	}
@@ -245,7 +245,7 @@ func (d *Router) applyDashboardSlot(m *models.Slot, method forwardMethod, update
 			state.Since = time.Now().Unix()
 		}
 		d.masters[x.gid] = state
-		// 普通重发只推进发送水位。锁槽、迁槽及重新分配要求确切应答，不能假报成功。
+		// 普通重发只推进发送水位。锁定 slot、迁移 slot 及重新分配要求确切应答，不能假报成功。
 		if !old.locked && !m.Locked && old.migrateBC == nil && m.MigrateFrom == "" &&
 			old.backendID == x.gid && old.backendBC.Addr() == state.Addr && old.method.GetId() == m.ForwardMethod {
 			return nil
@@ -278,7 +278,7 @@ func (d *Router) applyDashboardSlot(m *models.Slot, method forwardMethod, update
 	case m.DispatchEpoch == 0 && m.DispatchSeq == 0, !old.sameRoute(m, d.config.BackendPrimaryOnly):
 		d.fillSlot(m, false, method)
 	case old.switched:
-		// 同址确认只恢复副本读资格。没有替换槽内连接，保留新主上的会话。
+		// 同址确认只恢复副本读资格。没有替换 slot 内连接，保留新主上的会话。
 		next := *old
 		next.switched = false
 		slot.state.Store(&next)
@@ -287,7 +287,7 @@ func (d *Router) applyDashboardSlot(m *models.Slot, method forwardMethod, update
 	return nil
 }
 
-// 仅对实际变化的地址触发排空。部分批次携带更高代际时，把同组其他槽标为
+// 仅对实际变化的地址触发排空。部分批次携带更高代际时，把同组其他 slot 标为
 // 等待核对，保持原来的锁、转发方式及 Dashboard 水位，直到收到各自的确认。
 func (d *Router) finishMasterUpdate(updated map[int]string) {
 	if len(d.masters) == 0 && len(updated) == 0 {
@@ -369,7 +369,7 @@ func (st *slotState) sameRoute(m *models.Slot, primaryOnly bool) bool {
 	return i == len(st.replicaGroups)
 }
 
-// 核对这个批次的全部实际槽。FillSlots 与读回之间若有更高版本抢先提交，不能替它确认。
+// 核对这个批次的全部实际 slot。FillSlots 与读回之间若有更高版本抢先提交，不能替它确认。
 func (d *Router) routeReceipt(requested []*models.Slot) (*route.Receipt, error) {
 	d.mu.RLock()
 	if d.closed {

@@ -86,7 +86,7 @@ func (c *Control) proxyView(p ProxySpec, topology *Topology) (ProxyView, error) 
 	return raw.ProxyView, nil
 }
 
-// Snapshot 在测量窗口外获取。采样前后比较进程、槽归属和配置版本，
+// Snapshot 在测量窗口外获取。采样前后比较进程、slot 归属和配置版本，
 // 只对同一进程、同一版本的累计量求差。
 type Snapshot struct {
 	Proxies     map[string]ProxyView       `json:"proxies,omitempty"`

@@ -13,8 +13,8 @@ description: 核实手册与部署是否对应，了解同代升级、混部和�
 | 功能分界 | 使用前确认 | 旧部署的处理 |
 | --- | --- | --- |
 | 外部 etcd 3.7.x 和 KibiKV 命名 | 保留产品名、命名空间与身份 | ZooKeeper、Consul 和旧发现客户端先规划迁移，见[迁移差异](/docs/introduction/compare/) |
-| 定制 Valkey 9.2.2 | 确认槽扩展、RDB 格式和复制兼容 | 旧引擎文件先隔离加载，按[升级指南](/docs/deployment/upgrade/)操作 |
-| 路由回执与接管 | 各入口应返回同一批次可核对的槽和主库证据 | `legacy` 需要核对真实槽表，不能据此判断已收敛 |
+| 定制 Valkey 9.2.2 | 确认 slot 扩展、RDB 格式和复制兼容 | 旧引擎文件先隔离加载，按[升级指南](/docs/deployment/upgrade/)操作 |
+| 路由回执与接管 | 各入口应返回同一批次可核对的 slot 和主库证据 | `legacy` 需要核对真实 slot 表，不能据此判断已收敛 |
 | 原生 OTLP 与切主身份核对 | 查询上报服务、覆盖范围和主库身份指标 | 旧 `codis_` 抓取接口只有监控帧，旧组件缺少的序列保留缺测 |
 | 部署预检与本版运维工具 | 用同版 Admin 查看帮助，先核对[部署检查](/docs/deployment/preflight/)和[告警通知](/docs/monitoring/alerts/) | 旧工具缺少对应参数时使用同批工具，回退时移除不被旧版识别的新参数 |
 

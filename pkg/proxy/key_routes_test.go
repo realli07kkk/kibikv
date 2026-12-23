@@ -46,7 +46,7 @@ func TestCheckedKeysRejectBeforeDispatch(t *testing.T) {
 	d := NewRouter(cfg)
 	defer d.Close()
 	a := "{vip}:a"
-	// 找到同一个槽中的不同 tag，不能依赖哈希结果相等。
+	// 找到同一个 slot 中的不同 tag，不能依赖哈希结果相等。
 	var collision string
 	for i := 0; i < 100000; i++ {
 		candidate := fmt.Sprintf("{v%d}:b", i)

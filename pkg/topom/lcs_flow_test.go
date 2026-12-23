@@ -10,7 +10,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/proxy"
 )
 
-// 两份约 1.3 KiB 的清单，对比跨槽路径和同槽原生命令的完整回复。
+// 两份约 1.3 KiB 的清单，对比跨 slot 路径和同一 slot 原生命令的完整回复。
 func TestRevisionDiffValkey(t *testing.T) {
 	p, _ := compatibilityProxy(t, func(c *proxy.Config) { c.CrossSlotLCSEnabled = true })
 	c := dialCompatibility(t, p)
@@ -34,7 +34,7 @@ func TestRevisionDiffValkey(t *testing.T) {
 		got := c.do(args...)
 		elapsed := time.Since(start)
 		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("跨槽 %s 与同槽结果不一致", tc.name)
+			t.Fatalf("跨 slot %s 与同一 slot 结果不一致", tc.name)
 		}
 		t.Logf("lcs mode=%s bytes=%d,%d elapsed_ns=%d", tc.name, left.Len(), right.Len(), elapsed.Nanoseconds())
 	}

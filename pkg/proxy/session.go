@@ -1106,7 +1106,7 @@ func (s *Session) dispatchAuthorized(r *Request, d *Router) error {
 		} else if len(r.Multi) != 1 {
 			r.Resp = redis.NewErrorf("ERR wrong number of arguments for '%s' command", opstr)
 		} else {
-			// 逻辑槽只发布等价的 Proxy 主入口，读模式握手无需切换共享连接状态。
+			// 逻辑 slot 只发布等价的 Proxy 主入口，读模式握手无需切换共享连接状态。
 			r.Resp = RespOK
 		}
 		return nil
@@ -1281,7 +1281,7 @@ func lookupKnownOpInfo(op []byte, table map[string]OpInfo) (string, OpFlag, bool
 // decision "raw bytes are safe here" is made against exactly the snapshot the
 // request is forwarded under.
 //
-// 只有实际执行半异步迁移包装时才需要完整参数。稳定槽按同一份快照直接投递。
+// 只有实际执行半异步迁移包装时才需要完整参数。稳定 slot 按同一份快照直接投递。
 func (s *Session) dispatchRaw(r *Request, d *Router) error {
 	hkey := r.RawKey
 	slot := &d.slots[int(Hash(hkey)%MaxSlotNum)]

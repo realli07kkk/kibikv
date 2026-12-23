@@ -38,7 +38,7 @@ dashboard.component('capacityPanel',{
             <p class="form-hint">按理想均匀分配计算容量下限。未计入复制开销、迁移临时空间、单键大小和实例规格。预测覆盖 {{$ctrl.view.predicted}} 个 Group，缺测时不估算整体缺口。</p>
             <div class="diag-scroll">
                 <table class="diag-table" aria-label="Group 容量排行">
-                    <thead><tr><th>Group / 槽</th><th>已用 / 上限</th><th>利用率</th><th>QPS</th><th>日增量</th><th>预计耗尽</th><th>趋势 / 拟合度</th><th>采样范围</th></tr></thead>
+                    <thead><tr><th>Group / slot</th><th>已用 / 上限</th><th>利用率</th><th>QPS</th><th>日增量</th><th>预计耗尽</th><th>趋势 / 拟合度</th><th>采样范围</th></tr></thead>
                     <tbody><tr ng-repeat="g in $ctrl.view.groups">
                         <td><button class="button button-secondary" ng-click="$ctrl.select(g)">Group {{g.id}}</button> · {{g.slots}}</td>
                         <td>{{$ctrl.size(g.used_bytes)}} / {{$ctrl.size(g.capacity_bytes)}}</td>
@@ -53,11 +53,11 @@ dashboard.component('capacityPanel',{
             <p class="form-hint">点击 Group 查看已用内存曲线。连续 6 个样本、跨度至少 30 分钟且 R² ≥ 0.6 时给出预测。下降趋势按零增长预算。— 表示缺少数据或没有可推算的耗尽时间。</p>
             <h3 ng-if="$ctrl.lines.length" aria-live="polite">{{$ctrl.lines[0].name}}</h3>
             <trend-chart ng-if="$ctrl.lines.length" series="$ctrl.lines" height="210"></trend-chart>
-            <h3>高流量 Slot · 按可归属字节速率排序</h3>
+            <h3>高流量 slot · 按可归属字节速率排序</h3>
             <p ng-if="$ctrl.view.traffic!=='ready'">流量样本{{$ctrl.labels[$ctrl.view.traffic]}}。请核对历史或告警采集，以及各 Proxy 流量诊断批次。</p>
             <div class="diag-scroll" ng-if="$ctrl.view.traffic==='ready'">
-                <table class="diag-table" aria-label="高流量 Slot">
-                    <thead><tr><th>Slot</th><th>Group</th><th>键访问 / 秒</th><th>流量 / 秒</th></tr></thead>
+                <table class="diag-table" aria-label="高流量 slot">
+                    <thead><tr><th>slot</th><th>Group</th><th>键访问 / 秒</th><th>流量 / 秒</th></tr></thead>
                     <tbody><tr ng-repeat="s in $ctrl.view.hot"><td>{{s.slot}}</td><td>{{s.group}}</td><td>{{s.key_qps | number:1}}</td><td>{{$ctrl.size(s.bytes_per_second)}}</td></tr></tbody>
                 </table>
             </div>

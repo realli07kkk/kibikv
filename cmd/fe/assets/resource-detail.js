@@ -119,7 +119,7 @@
                     <section class="panel planned-failover" ng-if="$ctrl.kind === 'group' && $ctrl.resource.servers.length > 1">
                         <div class="card-header">
                             <div><h2 class="card-title">计划切换</h2>
-                                <p ng-if="!$ctrl.resource.promoting.planned">先停写并核对复制进度。切换期间本组槽会锁定，完成后请复核副本读配置。</p>
+                                <p ng-if="!$ctrl.resource.promoting.planned">先停写并核对复制进度。切换期间本组 slot 会锁定，完成后请复核副本读配置。</p>
                                 <p ng-if="$ctrl.resource.promoting.planned">当前切换待核对。请保持停写，核对主库和各 Proxy 路由，避免重复提交。</p>
                             </div>
                             <div class="card-actions" ng-if="!$ctrl.resource.isPromoting">
@@ -844,8 +844,8 @@
                             record:{kind:'failover',product:ctrl.product,source:{group:plan.group,mode:plan.mode,replicas:plan.replicas,
                                 slots:plan.slots,proxies:plan.proxies,status:plan.status}},
                             title: '确认计划切换 Group-' + plan.group + '？',
-                            message: '请确认业务已停写。锁定槽后发起切换，收到回执后仍需核对实际角色和路由。检查结果 90 秒内有效。',
-                            details: {'原主':plan.source, '目标':destination, '副本数':plan.replicas, '复制偏移':plan.offset, '槽数':plan.slots, 'Proxy 数':plan.proxies},
+                            message: '请确认业务已停写。锁定 slot 后发起切换，收到回执后仍需核对实际角色和路由。检查结果 90 秒内有效。',
+                            details: {'原主':plan.source, '目标':destination, '副本数':plan.replicas, '复制偏移':plan.offset, 'slot 数':plan.slots, 'Proxy 数':plan.proxies},
                             confirmText: '确认停写并切换', danger:true
                         }).then(function (ok) {
                             if (ok) { callFailover({action:'start', ticket:plan.ticket, confirm:'FAILOVER'}); }

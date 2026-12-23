@@ -131,7 +131,7 @@ func (s *Topom) collectTelemetry(m *telemetry.Snapshot) {
 	}
 	m.Gauge("kibikv_monitor_fresh", 1)
 	m.Gauge("kibikv_monitor_dropped", float64(f.Dropped))
-	// 每轮只导出最新数值。先给集群和节点留出预算，再处理命令和槽等维度。
+	// 每轮只导出最新数值。先给集群和节点留出预算，再处理命令和 slot 等维度。
 	keys := slices.Sorted(maps.Keys(f.Values))
 	for _, scope := range []string{"cluster", "server", "proxy", "group", "command", "rule", "error", "migration", "slot"} {
 		for _, id := range keys {

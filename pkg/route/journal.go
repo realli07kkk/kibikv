@@ -11,7 +11,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
-// Journal 只保留未收敛的槽和最近一次完成的批次。按槽覆盖，同一槽只占一个未完成记录。
+// Journal 只保留未收敛的 slot 和最近一次完成的批次。按 slot 覆盖，同一 slot 只占一个未完成记录。
 // Intent 和 Requested 始终指原始批次。Slots 是其中尚未被后续批次接管的范围。
 type Journal struct {
 	Revision int64       `json:"revision"`
@@ -111,7 +111,7 @@ func (j *Journal) With(d *Dispatch) *Journal {
 		next.Revision = j.Revision + 1
 		next.Last = j.Last
 		for _, prev := range j.Pending {
-			// 初始意图覆盖全批次，回执可能已经证明只有部分槽需要核对。
+			// 初始意图覆盖全批次，回执可能已经证明只有部分 slot 需要核对。
 			if prev.ID == d.ID && prev.Intent == d.Intent {
 				continue
 			}
@@ -217,7 +217,7 @@ func (j *Journal) Validate() error {
 }
 
 // RetainConflicts 只在所有入口都已应答时缩小待核对范围。任一入口缺失回执，
-// 就需要按原范围重读。一次迁槽同时依赖源组和目标组。
+// 就需要按原范围重读。一次 slot 迁移同时依赖源组和目标组。
 func (d *Dispatch) RetainConflicts(slots []*models.SlotMapping) {
 	var blocked map[int]bool
 	for _, t := range d.Targets {

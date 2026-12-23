@@ -12,8 +12,8 @@ description: 核对节点的启动值、目标值和实际运行值，按实例�
 | 对象 | 支持项 | 何时生效 |
 | --- | --- | --- |
 | Proxy | `proxy_max_clients`、`session_max_pipeline`、`session_recv_timeout`、`session_send_timeout`、`proxy_raw_passthrough` | 新连接。超时按毫秒填写，调低连接数不会断开存量连接 |
-| Dashboard | `migration_parallel_slots` | 下一轮选择迁槽任务 |
-| Dashboard | `migration_async_maxbulks`、`migration_async_maxbytes`、`migration_async_numkeys` | 下一次构造半异步迁槽操作 |
+| Dashboard | `migration_parallel_slots` | 下一轮选择 slot 迁移任务 |
+| Dashboard | `migration_async_maxbulks`、`migration_async_maxbytes`、`migration_async_numkeys` | 下一次构造半异步 slot 迁移操作 |
 | Valkey | 「运行参数」的 INFO 样本及「Valkey 在线参数」的实时查询与管理 | 运行时立即生效，是否写入文件单独确认 |
 
 其他启动参数按部署流程更新文件并重启。`proxy_qps_limit` 走独立的[Proxy 限流](../proxy-qps/)入口。

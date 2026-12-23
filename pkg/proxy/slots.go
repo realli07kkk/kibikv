@@ -18,7 +18,7 @@ import (
 // slotStripe's padding) and keep the drain scan of blockAndWait cheap.
 const slotStripeCount = 64
 
-// 锁槽等待和源端持续回迁移围栏时共用同一等待上限。
+// slot 锁等待和源端持续回迁移围栏时共用同一等待上限。
 const slotLockWait = 3 * time.Second
 
 // slotStripe is one routing in-flight counter. It owns a full 64-byte cache

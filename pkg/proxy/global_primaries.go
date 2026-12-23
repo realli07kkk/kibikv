@@ -6,7 +6,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
-// 按首个槽的顺序去重，避免同一主库因持有多个槽被重复读取。
+// 按首个 slot 的顺序去重，避免同一主库因持有多个 slot 被重复读取。
 type primaryTarget struct {
 	slot    int
 	address string
@@ -26,9 +26,9 @@ func (d *Router) planPrimaries() (*primaryPlan, *redis.Resp) {
 	return p, nil
 }
 
-// 同一版槽表只保留地址和归属，绝不缓存连接、身份、授权或查询结果。
-// 即使命中也先取读锁，避开版本已递增而槽尚未替换的窗口。
-// 实际发命令仍通过 primaryQuery 持有对应槽并复查身份及版本。
+// 同一版 slot 表只保留地址和归属，绝不缓存连接、身份、授权或查询结果。
+// 即使命中也先取读锁，避开版本已递增而 slot 尚未替换的窗口。
+// 实际发命令仍通过 primaryQuery 持有对应 slot 并复查身份及版本。
 func (d *Router) primaryView() *primaryPlan {
 	if !d.mu.TryRLock() {
 		return nil

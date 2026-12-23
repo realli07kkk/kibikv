@@ -181,10 +181,10 @@ func (b *reportBuilder) groups(snap *topoSnapshot, st *statsSnapshot) {
 		}
 	}
 	if n := models.MaxSlotNum - b.Coverage.Assigned; n > 0 {
-		b.add("critical", "可用性", "missing_slots", "集群", fmt.Sprintf("%d 个槽没有有效归属", n), "核对离线槽及空 Group，确认数据位置后修复映射。")
+		b.add("critical", "可用性", "missing_slots", "集群", fmt.Sprintf("%d 个 slot 没有有效归属", n), "核对离线 slot 及空 Group，确认数据位置后修复映射。")
 	}
 	if n := b.Coverage.Pending; n > 0 {
-		b.add("notice", "变更", "slot_queue", "集群", fmt.Sprintf("%d 个槽已有迁移任务", n), "检查队列进度和目标容量，避免叠加其他拓扑变更。")
+		b.add("notice", "变更", "slot_queue", "集群", fmt.Sprintf("%d 个 slot 已有迁移任务", n), "检查队列进度和目标容量，避免叠加其他拓扑变更。")
 	}
 	for _, gid := range slices.Sorted(maps.Keys(snap.group)) {
 		g := snap.group[gid]

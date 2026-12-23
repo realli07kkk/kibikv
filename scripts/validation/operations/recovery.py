@@ -18,7 +18,7 @@ def recovery(lab, case):
     point = prepare_truncate_point(master, lab.product, "recovery")
     api = PitrApi(lab.dashboard["addr"], lab.cluster["xauth"])
 
-    # 仅在一次性主库拒绝关机，让真实作业在锁槽后、截断前失败。
+    # 仅在一次性主库拒绝关机，让真实作业在锁定 slot 后、截断前失败。
     equal(command(master, "ACL", "SETUSER", "default", "-shutdown"), "OK", "deny shutdown")
     try:
         status, result = api.create(master["addr"], point["truncate_ts"])

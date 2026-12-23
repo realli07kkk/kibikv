@@ -216,7 +216,7 @@ func TestBufferedTailBusy(t *testing.T) {
 	waitUntil(t, func() bool { return d.pipeline.live.Load() == 0 })
 	if one.splitBusy.Load() || !two.splitBusy.Load() ||
 		d.slots[aggSlot(x)].inflightTotal() != 0 || d.slots[aggSlot(y)].inflightTotal() != 0 {
-		t.Fatal("试探失败后连接名额或槽计数有误")
+		t.Fatal("试探失败后连接名额或 slot 计数有误")
 	}
 }
 
@@ -376,7 +376,7 @@ func TestBufferedLostPeerStopsLaterWrites(t *testing.T) {
 	for _, r := range batch {
 		r.Batch.Wait()
 		if r.Err != nil || r.Resp == nil || r.SlotStripe != nil {
-			t.Fatal("没有完整配对应答或释放槽", r.Err)
+			t.Fatal("没有完整配对应答或释放 slot", r.Err)
 		}
 	}
 	if !bytes.Equal(sent[0].Bytes(), rawRespCommand("INCR", x)) || sent[1].Len() != 0 ||
@@ -441,7 +441,7 @@ func TestBufferedWritesExistingPrimaries(t *testing.T) {
 	}
 	for _, k := range []string{a, b, c} {
 		if d.slots[aggSlot(k)].inflightTotal() != 0 {
-			t.Fatal("槽引用泄漏", k)
+			t.Fatal("slot 引用泄漏", k)
 		}
 	}
 }

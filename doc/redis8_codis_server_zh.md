@@ -28,7 +28,7 @@ codis-migration-auth-pass ""
 - 不启用 Redis Cluster 协议：不产生 MOVED/ASK，不创建 cluster bus，不把 cluster-only 命令语义暴露给业务客户端。
 - 不改变 RDB/AOF 持久化格式，也不改变协议层默认行为；Codis 模式只影响 slot 维度和 Codis 命令。
 
-## Slot 模型
+## slot 模型
 
 Codis 模式固定 1024 slot，与 Redis Cluster 的 CRC16/16384 是两套独立空间。
 

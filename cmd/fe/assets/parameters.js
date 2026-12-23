@@ -219,7 +219,7 @@ dashboard.component('parametersPage',{
             const details=next?changes.map(t=>t.name+'　'+t.before+' → '+t.after):'向所有已登记 Proxy 重新同步当前版本。';
             const record={kind:'parameters',product:c.product,source:{revision:c.view.revision,rules:c.view.rules,nodes:c.view.nodes,
                 inconsistent:c.view.inconsistent,changes:changes.length,next:next?.length,resync:!next}};
-            return Confirm.open({title:title+'？',record,message:'当前版本 #'+c.view.revision+'。连接参数仅用于新连接，迁槽参数在新批次生效。移除覆盖会恢复启动值。',details,confirmText:'确认变更',danger:true})
+            return Confirm.open({title:title+'？',record,message:'当前版本 #'+c.view.revision+'。连接参数仅用于新连接，slot 迁移参数在新批次生效。移除覆盖会恢复启动值。',details,confirmText:'确认变更',danger:true})
                 .then(()=>{if(id!==epoch)return; c.tab=c.tabs[1]; return c.load({...body,expected_revision:c.view.revision});},
                     ()=>{if(id===epoch)c.busy=false;});
         };

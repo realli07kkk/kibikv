@@ -192,7 +192,7 @@ dashboard.component('appShell', {
                 {label: '资源与拓扑', items: [
                     {label: 'Proxy 实例', page: 'proxies', icon: 'proxy'},
                     {label: 'Group 与 Server', page: 'groups', icon: 'database'},
-                    {label: 'Slots 分片', page: 'slots', icon: 'slots'},
+                    {label: 'slot 分片', page: 'slots', icon: 'slots'},
                     {label: 'Sentinel 高可用', page: 'sentinels', icon: 'shield'}
                 ]},
                 {label: '运维工具', items: [

@@ -3512,7 +3512,7 @@
         },
         {
           "title": "事务绑定失效速率",
-          "description": "EXEC 前检测到绑定槽、路由、用户身份或策略条件变化而拒绝执行的每秒次数。\n\nkibikv_monitor_exec_invalidated_per_second · Gauge · 1/s · scope=proxy",
+          "description": "EXEC 前检测到绑定 slot、路由、用户身份或策略条件变化而拒绝执行的每秒次数。\n\nkibikv_monitor_exec_invalidated_per_second · Gauge · 1/s · scope=proxy",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",

@@ -12,7 +12,7 @@ import (
 )
 
 // 一次按订单号取回全部字符串字段，直到游标归零。小数据集同时有其他订单、
-// 不同类型、同槽不匹配的键。不要用只取第一页的时间代替完整查询。
+// 不同类型、同一 slot 不匹配的键。不要用只取第一页的时间代替完整查询。
 func TestOrderScanValkey(t *testing.T) {
 	p, nodes := compatibilityProxy(t, func(c *proxy.Config) { c.GlobalScanEnabled = true })
 	c := dialCompatibility(t, p)
@@ -62,7 +62,7 @@ func TestOrderScanValkey(t *testing.T) {
 	t.Logf("order_scan elapsed_ns=%d pages=%d slot_scans=%d", elapsed.Nanoseconds(), pages, calls)
 	t.Run("candidateCost", func(t *testing.T) {
 		if pages != 1 || calls != 1 {
-			t.Errorf("静态标签应只扫描所属槽，实际 %d 页、%d 次后端查询", pages, calls)
+			t.Errorf("静态标签应只扫描所属 slot，实际 %d 页、%d 次后端查询", pages, calls)
 		}
 	})
 }

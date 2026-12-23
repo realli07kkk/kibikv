@@ -84,8 +84,8 @@ func (c *Client) markerConditions(owner *dashboardOwner, key string) ([]clientv3
 	return append(owner.fence(), clientv3.Compare(clientv3.ModRevision(key), "=", mod)), nil
 }
 
-// 超时的事务可能仍在途中。只推进标记的 MVCC 版本，保留待同步的槽号。
-// 成功后旧条件已失效，才能回读槽位。应答丢失时可安全地再次推进版本。
+// 超时的事务可能仍在途中。只推进标记的 MVCC 版本，保留待同步的 slot 号。
+// 成功后旧条件已失效，才能回读 slot。应答丢失时可安全地再次推进版本。
 func (c *Client) SealSlotBatch() error {
 	owner := c.owner.Load()
 	if owner == nil {

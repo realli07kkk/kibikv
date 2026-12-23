@@ -73,7 +73,7 @@ dashboard.component('auditPanel', {
                     <td>{{r.operation}}<span ng-if="r.kind==='request'"> · DB {{r.db}}</span></td>
                     <td><details ng-if="r.kind==='admin'"><summary>变更摘要</summary><div>操作前 {{r.before || '—'}}</div><div>操作后 {{r.after || '—'}}</div></details>
                         <button class="button button-secondary" title="{{r.key_id}}" ng-if="r.key_id" ng-click="$ctrl.byKey(r.key_id)">{{r.key_id | limitTo:12}}</button>
-                        <span ng-if="r.key_count"> {{r.key_count}} 键 · Slot {{r.slot}}</span>
+                        <span ng-if="r.key_count"> {{r.key_count}} 键 · slot {{r.slot}}</span>
                     </td>
                     <td>{{r.duration_us}} µs</td><td>{{r.outcome}} {{r.code}}<div ng-if="r.gap">此前缺口 {{r.gap}}</div></td>
                 </tr></tbody>

@@ -89,9 +89,9 @@ rdb_analysis_remote_fetch_max_concurrent = 1
 - 实测差异：非法 regex 不是 create 阶段 800，而是 job `status=error`、`error="illegal regex expression: ..."`；导出端在首次 `SAVE` 之前返回 404。
 - [脚本约定](../scripts/validation/README.md#运行约定)与[历史验证记录](validation/README.md#真机环境记录)。
 
-## 生成时间与槽容量
+## 生成时间与 slot 容量
 
-远端分析保留来源组编号。读取 AUX 时提取 ctime 到 `snapshot_at`，缺失时保留未知，`created_at` 仍为分析任务创建时间。额外统计按原始键哈希的每槽对象估计，特殊元数据不计为业务键。用于执行的条件见[智能均衡](smart_balance_zh.md)。
+远端分析保留来源组编号。读取 AUX 时提取 ctime 到 `snapshot_at`，缺失时保留未知，`created_at` 仍为分析任务创建时间。额外统计按原始键哈希的每个 slot 的对象估计，特殊元数据不计为业务键。用于执行的条件见[智能均衡](smart_balance_zh.md)。
 
 ## 多 Group 联合分析
 

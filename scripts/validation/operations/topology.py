@@ -1,4 +1,4 @@
-"""真实 Slot Action 队列、容量证据、计划切换和 Sentinel 协调。"""
+"""真实 slot Action 队列、容量证据、计划切换和 Sentinel 协调。"""
 
 import time
 
@@ -19,7 +19,7 @@ def settled(lab, slot, target):
 
 
 def balance(lab, case):
-    """拉取两组 RDB，验证智能均衡凭据、一次性提交、键搬迁和实测槽数。"""
+    """拉取两组 RDB，验证智能均衡凭据、一次性提交、键搬迁和实测 slot 数。"""
     path = "monitor/balance"
     query = dict(mode="weighted", weights="1:2,2:1", limit=1)
     require(not lab.api(path, query=query).get("ticket"), "executable plan without RDB evidence")

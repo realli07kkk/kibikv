@@ -13,8 +13,8 @@ const dedicatedFunctions = "function_query"
 
 func functionReadEnabled(c *Config) bool { return c.FunctionReadEnabled || c.FunctionCallEnabled }
 
-// 函数库不属于槽数据。不能假设迁移源、目标和副本都已安装同一版本。
-// 零键调用固定使用槽 0，绝不把函数参数当成路由键。
+// 函数库不属于 slot 数据。不能假设迁移源、目标和副本都已安装同一版本。
+// 零键调用固定使用 slot 0，绝不把函数参数当成路由键。
 func (d *Router) callFunction(r *Request, k checkedKeys) error {
 	if len(r.Multi[1].Value) == 0 || len(r.Multi[1].Value) > 1024 {
 		r.Resp = redis.NewErrorf("ERR invalid function name")

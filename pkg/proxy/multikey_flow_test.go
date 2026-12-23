@@ -73,7 +73,7 @@ func TestPrimaryPlanReuseAndFences(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, e := d.planPrimaries(); e == nil {
-		t.Fatal("锁槽后沿用了旧主库")
+		t.Fatal("锁定 slot 后沿用了旧主库")
 	}
 }
 

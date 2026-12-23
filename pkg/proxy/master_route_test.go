@@ -77,13 +77,13 @@ func TestMasterRouteEpochBothSides(t *testing.T) {
 	m.Locked = false
 	m.BackendAddr, m.BackendMaster = b, proof.Election(8)
 	if err := d.FillSlot(m); err == nil {
-		t.Fatal("未校验迁出侧的锁槽确认")
+		t.Fatal("未校验迁出侧的 slot 锁确认")
 	}
 	check()
 	m.MigrateFrom, m.MigrateMaster = e, proof.Election(9)
 	mustNoError(t, d.FillSlot(m))
 	if d.GetSlot(12).Locked || !d.HasSwitched() {
-		t.Fatal("尚未确认组内另一槽")
+		t.Fatal("尚未确认组内另一 slot")
 	}
 	other.BackendMaster, other.BackendAddr = proof.Election(8), b
 	other.DispatchSeq++
@@ -102,7 +102,7 @@ func TestMasterRouteEpochBothSides(t *testing.T) {
 	other.BackendMaster = proof.Election(10)
 	mustNoError(t, d.FillSlot(other))
 	if d.GetSlot(13).BackendAddr != a || d.GetSlot(12).BackendAddr != a || !d.HasSwitched() {
-		t.Fatal("应同时更新组内两侧路由，保留未确认的槽")
+		t.Fatal("应同时更新组内两侧路由，保留未确认的 slot")
 	}
 }
 

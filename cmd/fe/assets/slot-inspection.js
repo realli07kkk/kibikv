@@ -3,11 +3,11 @@
 dashboard.component('slotInspection', {
     bindings: {product: '<'},
     template: `
-    <section class="card diag-stack slots-panel" aria-label="槽归属巡检">
+    <section class="card diag-stack slots-panel" aria-label="slot 归属巡检">
         <header class="card-header">
             <div>
-                <h2 class="card-title">槽归属与异步批次</h2>
-                <p>按 DB 比对主库实际键数与稳定槽表。未分配、迁移中及维护中的槽单列，不自动删除或移动数据。</p>
+                <h2 class="card-title">slot 归属与异步批次</h2>
+                <p>按 DB 比对主库实际键数与稳定 slot 表。未分配、迁移中及维护中的 slot 单列，不自动删除或移动数据。</p>
             </div>
         </header>
         <form name="query" class="diag-controls" ng-submit="query.$valid && $ctrl.inspect()">
@@ -27,7 +27,7 @@ dashboard.component('slotInspection', {
                 <span ng-if="$ctrl.view.incomplete">存在跳过或未完成的检查</span>
                 <button class="button button-secondary" ng-if="$ctrl.view.next" ng-click="$ctrl.inspect(true)" ng-disabled="$ctrl.busy">下一批 Group</button>
             </div>
-            <div class="diag-scroll"><table class="diag-table" aria-label="主库槽归属">
+            <div class="diag-scroll"><table class="diag-table" aria-label="主库 slot 归属">
                 <thead><tr><th>Group</th><th>主库</th><th>状态</th><th>键总数</th><th>跳过的键</th><th>非归属键</th><th>本地索引</th><th>异步迁移</th></tr></thead>
                 <tbody><tr ng-repeat="n in $ctrl.view.nodes track by n.group">
                     <td>{{n.group}}</td><td>{{n.address || '—'}}</td><td>{{$ctrl.label(n.status)}}</td>
@@ -37,9 +37,9 @@ dashboard.component('slotInspection', {
             </table></div>
             <div ng-repeat="n in $ctrl.view.nodes track by n.group" ng-if="n.misplaced || n.async">
                 <div ng-if="n.misplaced">
-                    <p class="inline-alert inline-alert--warning">Group {{n.group}} 存在非归属键。核对迁槽记录和两端内容，暂停相关写入后再处理。</p>
-                    <div class="diag-outcomes"><span ng-repeat="row in n.rows track by row.slot">槽 {{row.slot}} · 应属 Group {{row.owner}} · {{row.keys}} 键</span></div>
-                    <p ng-if="n.omitted">另有 {{n.omitted}} 个槽未列出</p>
+                    <p class="inline-alert inline-alert--warning">Group {{n.group}} 存在非归属键。核对 slot 迁移记录和两端内容，暂停相关写入后再处理。</p>
+                    <div class="diag-outcomes"><span ng-repeat="row in n.rows track by row.slot">slot {{row.slot}} · 应属 Group {{row.owner}} · {{row.keys}} 键</span></div>
+                    <p ng-if="n.omitted">另有 {{n.omitted}} 个 slot 未列出</p>
                 </div>
                 <div class="diag-stack" ng-if="n.async">
                     <div class="diag-outcomes">

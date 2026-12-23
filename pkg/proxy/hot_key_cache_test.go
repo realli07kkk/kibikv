@@ -464,7 +464,7 @@ func TestHotKeyCachePartialSplitWrite(t *testing.T) {
 					cmd, want = rawRespCommand(op, "hot", "new", "offline", "x"), "$3\r\nnew\r\n"
 				}
 				if got := string(call(cmd)); !strings.Contains(got, ErrSlotIsNotReady.Error()) {
-					t.Fatalf("%s 未返回第二个槽的错误 %q", op, got)
+					t.Fatalf("%s 未返回第二个 slot 的错误 %q", op, got)
 				}
 				if got := string(call(rawRespCommand("GET", "hot"))); got != want {
 					t.Errorf("%s 部分成功后 GET = %q，期望 %q，后端 %v", op, got, want, kv.dump())

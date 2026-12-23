@@ -16,8 +16,8 @@
 | 组件 | 可在线发布项 | 生效时间 |
 | --- | --- | --- |
 | Proxy | `proxy_max_clients`、`session_max_pipeline`、`session_recv_timeout`、`session_send_timeout`、`proxy_raw_passthrough` | 新连接。超时按毫秒输入，0 表示禁用。直通开关使用 0 或 1。调低连接上限不会踢出已有连接 |
-| Dashboard | `migration_parallel_slots` | 下一轮迁槽任务选择，源组和目标组互斥仍有效 |
-| Dashboard | `migration_async_maxbulks`、`migration_async_maxbytes`、`migration_async_numkeys` | 下一次构造半异步迁槽操作。同步模式不使用这三项 |
+| Dashboard | `migration_parallel_slots` | 下一轮 slot 迁移任务选择，源组和目标组互斥仍有效 |
+| Dashboard | `migration_async_maxbulks`、`migration_async_maxbytes`、`migration_async_numkeys` | 下一次构造半异步 slot 迁移操作。同步模式不使用这三项 |
 
 在「配置历史」选择任意两个保留版本比较参数和节点范围。回滚时再次对比当前版本与目标版本的整套配置，包含模板。回滚不会中止已开始的迁移。对移除的覆盖项，节点重新使用自身启动值。
 
@@ -38,7 +38,7 @@
 
 - 提交完整的 `rules`。Proxy 参数组不填 `targets` 或填空数组表示所有当前及后续新增节点。只有 Proxy 的生效组可以指定目标，最多 256 个。单位和允许的整数范围见 `definitions`。
 - `{"expected_revision":1,"retry":true}` 补发当前版本，`{"expected_revision":1,"rollback":0}` 按初始版本发布新的修订。提交、回滚和重试三选一。
-- 目标与最近 8 个历史版本保存在协调器的 `policies/parameters`。Dashboard 在发布拓扑时同时更新迁槽参数。Proxy 在同一版本内原子切换新连接配置。部分下发失败时保留目标，查看节点版本后补发。正常周期采集也会修复版本落后的节点。
+- 目标与最近 8 个历史版本保存在协调器的 `policies/parameters`。Dashboard 在发布拓扑时同时更新 slot 迁移参数。Proxy 在同一版本内原子切换新连接配置。部分下发失败时保留目标，查看节点版本后补发。正常周期采集也会修复版本落后的节点。
 - 服务端入口见 [parameters.go](../pkg/topom/parameters.go)，校验和新连接参数见 [Proxy 参数实现](../pkg/proxy/parameters.go)。每台 Proxy 通过内部策略接口接收版本。Dashboard 通用策略路由拒绝用该名称读写，管理权限由独立的参数入口校验。
 
 ## Valkey 在线参数

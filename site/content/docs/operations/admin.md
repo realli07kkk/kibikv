@@ -1,7 +1,7 @@
 ---
 title: kibikv-admin 运维命令速查
 weight: 280
-description: 从命令行查询拓扑、调整日志、维护 Proxy、分组与槽，识别哪些动作需要先隔离。
+description: 从命令行查询拓扑、调整日志、维护 Proxy、分组与 slot，识别哪些动作需要先隔离。
 linkTitle: 管理命令速查
 ---
 
@@ -34,7 +34,7 @@ linkTitle: 管理命令速查
 | [代理纳管](../proxies/) | `--list-proxy`、`--create-proxy`、`--online-proxy`、`--reinit-proxy`、`--remove-proxy` |
 | [存储组和复制](../groups/) | `--list-group`、`--create-group`、`--group-add`、`--sync-action`、`--resync-group`、`--replica-groups`、`--group-del`、`--remove-group` |
 | [切主与高可用](../ha/) | `--promote-server`、`--sentinel-add`、`--sentinel-del`、`--sentinel-resync` |
-| [槽与队列](../slots/) | `--slot-action` 的 `--create`、`--create-some`、`--create-range`、`--remove`、`--disabled`、`--interval`。`--rebalance` 默认预览。`--slots-assign` 只改映射 |
+| [slot 与队列](../slots/) | `--slot-action` 的 `--create`、`--create-some`、`--create-range`、`--remove`、`--disabled`、`--interval`。`--rebalance` 默认预览。`--slots-assign` 只改映射 |
 | [ACL](../acl/) | `--acl` 回读，`--acl-set=FILE` 先预览，`--acl-sync` 重推当前版本 |
 | [远端 RDB](../rdb/) | `--rdb-analysis-remote-fetch` 发起拉取与分析 |
 | [PITR](../pitr/) | `--pitr-list`、`--pitr-get` 查状态。`--pitr-create`、`--pitr-cancel`、`--pitr-remove` 会影响恢复流程或解除维护 |

@@ -380,7 +380,7 @@ func Prepopulate(ctx context.Context, cfg Config, directByShard bool) (*Prepopul
 	return rep, nil
 }
 
-// TargetResult 按实际连接地址记录成功数和失败数，与按键哈希推算的槽覆盖分开。
+// TargetResult 按实际连接地址记录成功数和失败数，与按键哈希推算的 slot 覆盖分开。
 type TargetResult struct {
 	Addr        string  `json:"addr"`
 	Connections int     `json:"connections"`

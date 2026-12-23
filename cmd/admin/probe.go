@@ -37,7 +37,7 @@ type probeInventory struct {
 
 func (l *planLayout) canaries(p clusterPlan) probeInventory {
 	u := probeInventory{Product: p.Product, Entries: slices.Sorted(maps.Keys(l.proxies))}
-	// 每个实际持槽组一个固定标签。保持对无槽扩容组和隔离恢复目标的区分。
+	// 每个实际持有 slot 的组一个固定标签。保持对无 slot 扩容组和隔离恢复目标的区分。
 	byGroup := map[int]canary{}
 	for i := 0; i < 65536 && len(byGroup) < len(l.groups); i++ {
 		key := "__kibikv_probe__:" + p.Product + ":{" + strconv.Itoa(i) + "}"
@@ -173,7 +173,7 @@ func runProbe(cfg *adminConfig, w, diag io.Writer) int {
 	}
 	u := l.canaries(p)
 	if len(u.Canaries) == 0 || len(u.Entries)*len(u.Canaries) > 256 {
-		fmt.Fprintln(diag, "每轮需要 1–256 个入口与持槽组组合")
+		fmt.Fprintln(diag, "每轮需要 1–256 个入口与持有 slot 的组组合")
 		return 2
 	}
 	if cfg.Probe.Value == "keys" {

@@ -12,7 +12,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
-// 临时跨槽查询已持有各自的槽屏障，允许它在截止时间内退出。
+// 临时跨 slot 查询已持有各自的 slot 屏障，允许它在截止时间内退出。
 // 长会话不在空闲期间占用屏障，受影响的路由变化直接撤销连接。
 const (
 	dedicatedPinned   = -2

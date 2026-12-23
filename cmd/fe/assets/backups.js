@@ -22,14 +22,14 @@ dashboard.component('backupSets',{
                 </header>
                 <div class="recovery-facts">
                     <span ng-class="{'evidence-warning':$ctrl.d.fresh!==$ctrl.d.groups||!$ctrl.d.groups}">文件在时限内 <b>{{$ctrl.d.fresh}} / {{$ctrl.d.groups}} 组</b></span>
-                    <span ng-class="{'evidence-warning':!$ctrl.d.topology_stable}">当前拓扑 <b>{{$ctrl.d.topology_stable?'稳定且槽已分配':'待复查'}}</b></span>
+                    <span ng-class="{'evidence-warning':!$ctrl.d.topology_stable}">当前拓扑 <b>{{$ctrl.d.topology_stable?'稳定且 slot 已分配':'待复查'}}</b></span>
                     <span ng-class="{'evidence-warning':!$ctrl.point||$ctrl.point.age_seconds>$ctrl.v.stale_after}">候选集最旧快照 <b>{{$ctrl.point?($ctrl.age($ctrl.point.age_seconds)+'前'):'无候选集'}}</b></span>
                     <span ng-if="$ctrl.point">组间时间差 <b>{{$ctrl.point.skew_seconds}} 秒</b></span>
                     <span ng-if="$ctrl.point">共同停写 <b>{{$ctrl.point.coordinated?'有协调证据':'无证据'}}</b></span>
                     <span ng-if="$ctrl.point">S3 清单 <b>{{$ctrl.point.remote_manifest?'已确认':'本集无远端证据'}}</b></span>
                     <span ng-if="$ctrl.point">候选集回读 <b>{{$ctrl.point.readback_at?$ctrl.date($ctrl.point.readback_at):'尚无独立回读证据'}}</b></span>
                 </div>
-                <p class="inline-alert inline-alert--warning" ng-if="!$ctrl.point">没有与当前拓扑匹配的完整候选集。检查槽、归档任务、文件时间与远端清单，不能拼接各组最新文件。</p>
+                <p class="inline-alert inline-alert--warning" ng-if="!$ctrl.point">没有与当前拓扑匹配的完整候选集。检查 slot、归档任务、文件时间与远端清单，不能拼接各组最新文件。</p>
                 <p class="inline-alert inline-alert--warning" ng-if="$ctrl.point.age_seconds>$ctrl.v.stale_after">最旧快照已超过时效阈值，请在恢复前评估可能丢失的更新。</p>
                 <p class="form-hint">原地闪回 · {{$ctrl.scopePITR[$ctrl.d.pitr]||'条件待核实'}}。etcd 元数据备份、目标网络隔离和应用对账需另行确认。</p>
                 <details ng-if="$ctrl.v.restore_enabled">
@@ -143,7 +143,7 @@ dashboard.component('backupSets',{
         <div ng-if="$ctrl.s.issues.length" class="inline-alert inline-alert--warning" role="status">
             <div><p ng-repeat="x in $ctrl.s.issues">{{$ctrl.reason(x)}}</p></div>
         </div>
-        <p ng-if="!$ctrl.s.issues.length" class="form-hint">未发现文件格式、时间或槽归属异常。</p>
+        <p ng-if="!$ctrl.s.issues.length" class="form-hint">未发现文件格式、时间或 slot 归属异常。</p>
         <p ng-if="!$ctrl.v.download" class="form-hint">当前管理入口未开放原始文件下载。</p>
         <div class="diag-scroll">
             <table class="diag-table" aria-label="备份文件">
@@ -166,7 +166,7 @@ dashboard.component('backupSets',{
             <summary>采集时拓扑与清单</summary>
             <button class="text-button" ng-click="$ctrl.save()">导出详情 JSON</button>
             <div class="diag-scroll"><table class="diag-table" aria-label="备份拓扑">
-                <thead><tr><th>Group</th><th>主节点</th><th>副本</th><th>槽数</th></tr></thead>
+                <thead><tr><th>Group</th><th>主节点</th><th>副本</th><th>slot 数</th></tr></thead>
                 <tbody><tr ng-repeat="g in $ctrl.s.topology.groups"><td>{{g.id}}</td><td>{{g.primary||'—'}}</td><td>{{g.replicas.join('、')||'—'}}</td><td>{{$ctrl.slots[g.id]||0}}</td></tr></tbody>
             </table></div>
         </details>
@@ -184,8 +184,8 @@ dashboard.component('backupSets',{
             catalog_full:'备份集目录已满，需核对保留期和未上传的文件。',topology:'拓扑缺失、正在变更或与采集时不同。',missing:'有 Group 缺少有效文件。',
             incomplete:'读取未完成',size_limit:'文件或归档总量达到上限',invalid_rdb:'RDB 格式或校验失败',corrupt:'文件缺失或校验失败',
             interrupted:'上次操作中断，请核对实际文件并重新校验。',canceled:'操作已取消，已生成的文件保留。',
-            unassigned:'有槽未分配或缺少主节点。',format:'存在与当前引擎格式不符的快照。',no_crc:'有文件未提供有效 CRC 校验值。',
-            time_unknown:'部分文件生成时间不明或异常。',skew:'各组快照生成时间不同，需核对业务一致性。',ownership:'存在槽归属与采集拓扑不一致的键。',
+            unassigned:'有 slot 未分配或缺少主节点。',format:'存在与当前引擎格式不符的快照。',no_crc:'有文件未提供有效 CRC 校验值。',
+            time_unknown:'部分文件生成时间不明或异常。',skew:'各组快照生成时间不同，需核对业务一致性。',ownership:'存在 slot 归属与采集拓扑不一致的键。',
             stale:'快照已超过配置的新鲜度阈值。',s3_incomplete:'尚未确认远端备份集完整。',check_failed:'备份尚未通过全部检查。',
             'invalid or unreadable S3 configuration':'请检查 Dashboard 主机上的 S3 配置文件及权限。',
             'S3 upload failed':'S3 上传失败，请核对权限和对象状态。','S3 readback verification failed':'S3 读回校验失败。','S3 destination changed':'存储目标已变更，请核对原始归档目的地。'};
@@ -217,7 +217,7 @@ dashboard.component('backupSets',{
                 });
             }).catch(e=>{if(seq===epoch){c.s=null;c.error=Api.errorMessage(e);}}).finally(()=>{if(seq===epoch)c.busy=false;});
         };
-        const issues={archive:'归档目录不可读',manifest:'备份集、清单或槽表不匹配',isolation:'目标隔离条件不满足',incomplete:'备份不完整或超出预算',ownership:'存在未分配或归属错误的槽',checksum:'归档校验失败',invalid_rdb:'RDB 解码不完整',generation:'节点身份或配置变化',target_not_idle:'节点版本、复制或持久化状态异常',not_empty:'目标已有数据',target_config:'请检查 codis-enabled、库数、noeviction 和 require-fork',database:'目标逻辑库不可用',index:'槽索引校验失败',migration:'存在迁移或状态未知',libraries:'目标函数库非空或来源超限',library_drift:'函数库不一致',library_load:'函数库加载失败',write:'写入冲突或未确认',save:'落盘结果未知',count:'键数不匹配',verify:'内容或过期时间不匹配',interrupted:'任务中断，需重新核对',window:'已离开维护窗口',topology_busy:'有拓扑写入正在进行'};
+        const issues={archive:'归档目录不可读',manifest:'备份集、清单或 slot 表不匹配',isolation:'目标隔离条件不满足',incomplete:'备份不完整或超出预算',ownership:'存在未分配或归属错误的 slot',checksum:'归档校验失败',invalid_rdb:'RDB 解码不完整',generation:'节点身份或配置变化',target_not_idle:'节点版本、复制或持久化状态异常',not_empty:'目标已有数据',target_config:'请检查 codis-enabled、库数、noeviction 和 require-fork',database:'目标逻辑库不可用',index:'slot 索引校验失败',migration:'存在迁移或状态未知',libraries:'目标函数库非空或来源超限',library_drift:'函数库不一致',library_load:'函数库加载失败',write:'写入冲突或未确认',save:'落盘结果未知',count:'键数不匹配',verify:'内容或过期时间不匹配',interrupted:'任务中断，需重新核对',window:'已离开维护窗口',topology_busy:'有拓扑写入正在进行'};
         c.restoreIssue=x=>issues[x]||c.reason(x);
         c.recover=action=>{
             const seq=epoch,v=c.v,check=action==='preflight',stop=action==='stop_restore';

@@ -66,7 +66,7 @@ func (s *Topom) publishSentinelRoutes(c *context, slots []*models.SlotMapping, g
 	return s.resyncSlotMappings(c, slots...)
 }
 
-// 只计最终路由下发，排除锁槽、空路由和无代理时的空操作。失败保留单次尝试耗时。
+// 只计最终路由下发，排除 slot 锁、空路由和无代理时的空操作。失败保留单次尝试耗时。
 func (s *Topom) publishFailoverRoutes(kind int, c *context, slots []*models.SlotMapping) error {
 	if !s.otel.MetricsEnabled() || len(slots) == 0 || len(c.proxy) == 0 {
 		return s.resyncSlotMappings(c, slots...)

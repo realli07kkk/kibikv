@@ -18,7 +18,7 @@
 | 原生角色、成员绑定与频道权限 | `ops-acl-roles` | 四节点核对角色成员，跨 Proxy 订阅与发布，验证越权拒绝、悬空引用拒绝和解绑撤权。 |
 | 访问控制、改密、固定 DB、ACL 后端重推 | `acl-db-binding`、`acl-password-rotation`、`acl-acl-sync` | 检查权限、固定 DB、改密与后端重推。 |
 | Proxy 总 QPS 与节点回执 | `qps-stats-propagated`、`qps-backend-writes` | 核对逐节点回执、重启重放与被拒请求未写入后端。 |
-| 按用户、来源、DB、命令、键、槽、组限制请求和带宽 | `ops-rate` | 逐一改变七个条件确认交集，验证输入带宽拒绝、QPS 突发和下行延迟上限。 |
+| 按用户、来源、DB、命令、键、slot、组限制请求和带宽 | `ops-rate` | 逐一改变七个条件确认交集，验证输入带宽拒绝、QPS 突发和下行延迟上限。 |
 | 观察、灰度、补发、回滚 | `ops-policy-rollout` | 按 token 观察、执行和对照未选节点，确认补发保留计数，回滚后写入成功。 |
 | IP 地址组、名单试算、每 IP 并发与建连速率 | `ops-ip-access` | 试算内外网地址与不匹配的白名单，验证新旧连接差异、并发回收和速率恢复。 |
 | 危险命令拦截、AUTH 失败锁定与精确解锁 | `proxy-auth-guard` | 覆盖失败锁定和到期解锁。缺精确解锁与危险命令规则发布。 |
@@ -26,7 +26,7 @@
 | 静态缓存、临时规则、清理与自动准入 | `proxy-hot-key-cache`、`cache-rules.spec.js` | 静态缓存、跨节点失效及临时规则撤销。缺自动准入。 |
 | 影子环境、投递和丢弃 | `mirror-baseline-write`、`mirror-fault-stop-backpressure` | 覆盖同机投递、过滤、故障隔离、背压、恢复和 ACL 联动。 |
 | 外连信任库、握手预检与热重载 | `tls-reload` | Dashboard 和一个 Proxy 拒绝错误 CA、无效证明和过期代际，重载新信任库和客户端证书并重新握手。 |
-| 后端连接、镜像和 Sentinel 的 TLS 与迁移 | `tls-backend` | 禁用明文后端端口，检查复制、镜像、RDB HTTPS、半异步迁槽与 Sentinel 发现。 |
+| 后端连接、镜像和 Sentinel 的 TLS 与迁移 | `tls-backend` | 禁用明文后端端口，检查复制、镜像、RDB HTTPS、半异步 slot 迁移与 Sentinel 发现。 |
 | 多入口 TLS 与证书轮换 | `ops-ingress-tls` | 核对 FE、Dashboard、Proxy 管理和业务入口的双向认证。重启轮换 Proxy 证书，比较实际握手和模型指纹。 |
 | 账号、管理与业务审计 | `ops-audit` | 核对 FE 登录、签名拒绝、管理员操作前后状态和业务写审计，按 DB 和命令导出并检查脱敏。 |
 
@@ -45,22 +45,22 @@
 | Server 准入、持久化、Group 和复制动作 | `setup`、`valkey-a1-replication-swapdb`、`valkey-a4-slotsrestore-types-ttl` | 覆盖纳管、复制上游、全量同步与持久化数据。 |
 | 计划切换、Sentinel 协调选举和结果核对 | `ops-failover` | 一组直接计划切换，另一组由三个同机 Sentinel 协调，复核主从上游、选举结果及双 Proxy 读写。 |
 | Sentinel、HA 巡检、手动提升与旧主处置 | `ha-promotes-replica`、`ha-restores-topology` | 验证单副本故障提升和旧主恢复。[整机及管理链路故障](env05_linux_regression_zh.md#高可用与恢复)由三机手工验证。缺多候选选择与多机 Sentinel 故障联动。 |
-| 全局 SCAN、DBSIZE、INFO 和内存查询 | `proxy-global-queries` | 按真实槽归属选择不同主库，核对跨组查询。缺内存查询分支。 |
-| 自动 Rebalance、计划扩缩容 | `cluster-rebalance` | 核对再均衡与槽归属。缺计划扩缩容。 |
+| 全局 SCAN、DBSIZE、INFO 和内存查询 | `proxy-global-queries` | 按真实 slot 归属选择不同主库，核对跨组查询。缺内存查询分支。 |
+| 自动 Rebalance、计划扩缩容 | `cluster-rebalance` | 核对再均衡与 slot 归属。缺计划扩缩容。 |
 | 客户端跟踪、失效与连接预算 | `proxy-stateful` | 验证另一客户端写入后的失效推送。缺连接预算耗尽与断连。 |
 | WAIT 和 WAITAOF 确认与连接配额 | `proxy-stateful` | 有副本时验证 WAIT，开启 AOF 后验证 WAITAOF。缺独享配额耗尽。 |
 | RESET 与 CLIENT UNBLOCK | `proxy-stateful` | 检查解阻塞命中与重复请求、RESET 后会话 ID、名称和 DB。 |
-| 槽归属巡检、节点索引检查、异步批次状态与控制 | `valkey-a1-slot-hash-and-tagindex`、`valkey-a3-async-migration-fence` | 核对索引、批次状态和迁移围栏。缺控制台巡检操作。 |
-| 按数量或区间迁槽、动作暂停、阻塞与取消 | `cluster-slot-migrate-single`、`cluster-slot-migrate-range-under-load` | 验证单槽和范围迁移。缺 Dashboard 动作暂停、阻塞和取消。 |
+| slot 归属巡检、节点索引检查、异步批次状态与控制 | `valkey-a1-slot-hash-and-tagindex`、`valkey-a3-async-migration-fence` | 核对索引、批次状态和迁移围栏。缺控制台巡检操作。 |
+| 按数量或区间迁移 slot、动作暂停、阻塞与取消 | `cluster-slot-migrate-single`、`cluster-slot-migrate-range-under-load` | 验证单 slot 和范围迁移。缺 Dashboard 动作暂停、阻塞和取消。 |
 | 容量预测、缩容模拟、压测对比 | `perf-summary` | 比较直连和经 Proxy 的吞吐及 P99。缺容量预测和缩容模拟。 |
-| 智能均衡、一次性提交与效果复核 | `ops-balance` | 双组 RDB 容量证据、加权计划、凭据重放拒绝、单槽键迁移和效果对照。未验证持续流量下的综合模式。 |
-| 迁槽窗口、固定与自适应调速 | `ops-pace` | 检查窗口外动作保持 pending、固定间隔放行、自适应缺样暂停、双 Proxy 采样后恢复以及配置回滚。 |
+| 智能均衡、一次性提交与效果复核 | `ops-balance` | 双组 RDB 容量证据、加权计划、凭据重放拒绝、单 slot 键迁移和效果对照。未验证持续流量下的综合模式。 |
+| slot 迁移窗口、固定与自适应调速 | `ops-pace` | 检查窗口外动作保持 pending、固定间隔放行、自适应缺样暂停、双 Proxy 采样后恢复以及配置回滚。 |
 | 函数库灰度、差异、补发、回滚和扩容 | `ops-functions` | 按组发布并在四节点核对摘要，删除托管库制造漂移，补发、回滚并验证新增组首主自动补齐。 |
 | Valkey 分批变更与回滚 | `ops-valkey-batch` | 按组分两批变更 hz，拒绝旧版本，逐批回滚，每次直连四节点回读。未执行 CONFIG REWRITE。 |
 | 参数差异、动态覆盖、模板与回滚 | `ops-parameters` | 模板保存、单 Proxy 与 Dashboard 动态覆盖、差异和补发，回滚后核对各自启动值。 |
 | 定时任务、批量探测、配置补发、通知及待核对 | `ops-tasks` | 定时双节点探测、幂等创建、按摘要补发，掉线后恢复并核对归档，接收成功和失败通知。 |
 | 同代升级、受控排空与异常处置 | `ops-rollout` | 同一源码另编制品，模拟摘流失败并核对归档，验证受控排空、制品替换、启动身份变化和重新读写。自动化使用本机钩子，另有[真实 HAProxy 和两版 Proxy 双向切换](env05_linux_regression_zh.md#部署与观测)。 |
-| 接管核对、未完成记录与确认归档 | `ops-recovery` | 让 PITR 在锁槽后因关机权限不足失败。重启 Dashboard 后回读原记录，核对维护中禁止归档。显式解除维护后检查错误版本与重复确认被拒、归档保留原任期和未知结果，复核主库进程与数据。未覆盖跨机接管。 |
+| 接管核对、未完成记录与确认归档 | `ops-recovery` | 让 PITR 在锁定 slot 后因关机权限不足失败。重启 Dashboard 后回读原记录，核对维护中禁止归档。显式解除维护后检查错误版本与重复确认被拒、归档保留原任期和未知结果，复核主库进程与数据。未覆盖跨机接管。 |
 | 管理端查询、日志级别、统计重置、拓扑刷新与进程控制 | `cluster-topology-view`、`mirror-baseline-write` | 覆盖管理查询、拓扑和统计重置。缺日志级别等管理分支。 |
 
 ## 数据保护与诊断
@@ -72,14 +72,14 @@
 | 跨组停写、协调快照与恢复准入 | `ops-coordinated` | 核对共同暂停预算、复制水位、恢复写入，以及只接受协调集的隔离目标拒绝普通集。 |
 | 新产品隔离恢复、预检与回读 | `ops-restore` | 新产品不接 Proxy、副本或 Sentinel，拒绝错误确认和非空目标。恢复两组两个 DB，核对值和绝对过期时间。 |
 | 归档、保留、S3、读回校验、恢复演练 | `ops-archive` | 本机 S3 小对象接收器检查条件写入、全量读回及等长损坏。对独立副本模拟过期，核对旧集清理和最新集保护。未联调云厂商及分片上传。 |
-| AOF 时间点恢复、维护锁和失败处置 | `pitr-happy-path`、`pitr-lock-until-remove`、`pitr-cancel-before`、`pitr-cancel-in-truncate` | 核对截断结果、全部副本和维护锁范围。S17 [两个取消窗口](env05_linux_regression_zh.md#闪回与恢复)均检查快照、停服、锁槽和拒绝重复任务。 |
+| AOF 时间点恢复、维护锁和失败处置 | `pitr-happy-path`、`pitr-lock-until-remove`、`pitr-cancel-before`、`pitr-cancel-in-truncate` | 核对截断结果、全部副本和维护锁范围。S17 [两个取消窗口](env05_linux_regression_zh.md#闪回与恢复)均检查快照、停服、slot 锁和拒绝重复任务。 |
 | etcd 预检、持久锁、拓扑导入导出 | `setup`、`env-cluster` | 校验命名空间、集群标识和拓扑锁。缺导入导出。失去多数派及恢复见[三成员 A6 手工验证](env05_linux_regression_zh.md#协调器)。 |
 | 数据迁移外部端点的证书校验 | `tls-migration` | 独立外部 CA 预检拒绝不受信来源，确认两端启用校验，执行 scan 迁移及终态逐键核对。 |
 | 数据迁移模式、预检、逐键核对、停写切换 | `migration-standalone-to-codis-scan` 及 rdb、sync 两种模式 | 覆盖三种模式、逐键校验和报告。缺真实停写窗口与切换回退。 |
 | 迁移过滤、目标限速、断流恢复 | `ops-migration-tuning` | 按 DB、前缀和命令过滤，测四车道共享写入预算，切断复制后核对同一进程部分续传、非幂等计数和逐键报告。 |
 | Valkey 内核延迟、复制压缩与持久化指标 | `ops-engine` | 核对四类 LATENCY 回执、GET 直方图、真实 LZ4 复制压缩及 INFO 持久化指标。 |
 | 健康报告、延迟采样、慢请求 | `diagnostics.spec.js` | 验证各 Proxy 的延迟采样、脱敏和停止。缺完整健康报告与慢请求串联。 |
-| 热力图、大小请求、候选内存与条件追踪 | `diagnostics.spec.js` | 验证槽热力图、热点候选和读写归因。缺条件追踪和大小请求全流程。 |
+| 热力图、大小请求、候选内存与条件追踪 | `diagnostics.spec.js` | 验证 slot 热力图、热点候选和读写归因。缺条件追踪和大小请求全流程。 |
 | 会话分组、短连、独享连接和批量终止 | `ops-sessions` | 核对完整秒短连、DB 分组和阻塞会话的独享连接。验证过期目标拒绝、批量关闭和未选连接存活。 |
 | Server 慢日志和大请求日志 | `ops-server-logs` | 触发慢命令、大请求和大回复，逐项与内核日志 ID、值和节点对照，检查阈值过滤和脱敏。 |
 | 历史对比、快照、CSV、Prometheus 与主动上报 | `ops-history` | 两个采样周期、快照、前期对比、CSV 与 Prometheus，回环接收双 Proxy 的 JSON 主动上报。未联调 InfluxDB、StatsD。 |
@@ -89,6 +89,6 @@
 
 ## 下一轮优先验证
 
-1. 按 [SOP 的单机流程](linux_validation_sop_zh.md#单机验证)复验当前版本，确认 Linux Reactor 实际启用、双引擎会话顺序一致、迁槽主从数据完整、故障提升后旧主仍受管。使用 Ego Lite 从本机直连 Linux FE。7 个 `@serverOnly` 用例另需服务器夹具，备用 Playwright 的普通远端模式会跳过，应单列记录。
+1. 按 [SOP 的单机流程](linux_validation_sop_zh.md#单机验证)复验当前版本，确认 Linux Reactor 实际启用、双引擎会话顺序一致、slot 迁移主从数据完整、故障提升后旧主仍受管。使用 Ego Lite 从本机直连 Linux FE。7 个 `@serverOnly` 用例另需服务器夹具，备用 Playwright 的普通远端模式会跳过，应单列记录。
 2. 单独验证跨主机隔离恢复、真实 S3 服务的分片上传、上游负载均衡摘流与回退、长连接证书轮换，以及表中仍缺少的失败和容量边界。使用独立验证凭据和存储空间。
 3. 按三机契约另行验证协调器故障、多副本选主、跨机复制与断流重连。性能数据按[性能方案](performance_10x_zh.md)固定环境、对照基线和持续时间后再作判定。

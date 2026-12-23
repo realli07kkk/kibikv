@@ -9,12 +9,12 @@ description: 按 Group 和 Server 核对内存、倾斜、碎片和热点。
 ## 先做只读检查
 
 1. 核实主库 `maxmemory`、内存占用、RSS 和实际碎片字节数。未设有效上限时不能依赖百分比。
-2. 同一时段对照[槽流量和热点](/docs/monitoring/traffic/)、[容量预测](/docs/operations/capacity/)和最近 RDB。区分单键集中与多个槽不均衡。
+2. 同一时段对照[slot 流量和热点](/docs/monitoring/traffic/)、[容量预测](/docs/operations/capacity/)和最近 RDB。区分单键集中与多个 slot 不均衡。
 3. 脚本淘汰增多时查应用装载频率和脚本内存。后台保存时另看写时复制。
 
 ## 处置与停止条件
 
-优先限制异常来源。单键热点先评估访问模式和允许的旧值窗口。多槽倾斜先预览[智能均衡](/docs/operations/balance/)并核实目标容量。避免只凭碎片比率重启。
+优先限制异常来源。单键热点先评估访问模式和允许的旧值窗口。多个 slot 倾斜先预览[智能均衡](/docs/operations/balance/)并核实目标容量。避免只凭碎片比率重启。
 
 ## 如何确认恢复
 

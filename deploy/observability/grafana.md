@@ -19,7 +19,7 @@
 | --- | --- | --- |
 | 00 | 全局总览，识别时效与影响面 | `kibikv-overview` |
 | 01 | 集群健康，对比产品的整体指标 | `kibikv-cluster` |
-| 02 | 存储组与槽，定位容量和热点 | `kibikv-topology` |
+| 02 | 存储组与 slot，定位容量和热点 | `kibikv-topology` |
 | 03 | 存储节点，核对角色、复制和内核状态 | `kibikv-server` |
 | 04 | 持久化与内存，排查碎片和磁盘活动 | `kibikv-storage` |
 | 05 | 代理入口，用地址查看 Dashboard 快照 | `kibikv-ingress` |

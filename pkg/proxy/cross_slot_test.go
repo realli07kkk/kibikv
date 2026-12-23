@@ -77,7 +77,7 @@ func TestCrossSlotWaitsForPipelineWrite(t *testing.T) {
 				t.Fatal(v, e)
 			}
 			if v, e := dec.Decode(); e != nil || len(v.Array) != 1 || string(v.Array[0].Value) != "new" {
-				t.Fatal("跨槽运算未读取前序写入", v, e)
+				t.Fatal("跨 slot 运算未读取前序写入", v, e)
 			}
 		})
 	}

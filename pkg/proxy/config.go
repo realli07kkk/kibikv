@@ -139,10 +139,10 @@ global_randomkey_enabled = false
 # 允许 INFO AGGREGATE 按主库汇总白名单指标，原 INFO 与指定地址查询保持不变。
 global_info_enabled = false
 
-# 开启当前逻辑 DB 的 DBSIZE，按主库和实际槽归属统计。
+# 开启当前逻辑 DB 的 DBSIZE，按主库和实际 slot 归属统计。
 global_dbsize_enabled = false
 
-# 使用稳定主库的 SLOTSSCAN 逐槽遍历当前 DB，游标在本进程内有效。
+# 使用稳定主库的 SLOTSSCAN 逐 slot 遍历当前 DB，游标在本进程内有效。
 global_scan_enabled = false
 
 # Enable IP-based brute-force protection for session AUTH. Disabled by default.

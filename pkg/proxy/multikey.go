@@ -39,7 +39,7 @@ func (d *Router) resolveMultiKey(r *Request, fields int, missed []int) *multiKey
 	return plan
 }
 
-// 只有一个目标且无需回填时，原命令直接接管全部槽引用，直到后端完成。
+// 只有一个目标且无需回填时，原命令直接接管全部 slot 引用，直到后端完成。
 func (p *multiKeyPlan) forwardParent(r *Request) {
 	g := p.groups[0]
 	r.aggFences = g.fences[1:]

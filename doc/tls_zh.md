@@ -59,13 +59,13 @@ Dashboard 启用 TLS 后，在调用它的 **FE、kibikv-admin、kibikv-ha、kib
 
 | 前缀 | 进程与适用范围 |
 | --- | --- |
-| `backend_tls` | Proxy 共享转发、ACL 身份池、内存采样、事务、阻塞、订阅、全局查询等独享连接。Dashboard 组准入、状态、运维、ACL、切主、迁槽 RPC、HTTPS 快照导出、current 迁移端点。HA 继续调用 Dashboard。 |
+| `backend_tls` | Proxy 共享转发、ACL 身份池、内存采样、事务、阻塞、订阅、全局查询等独享连接。Dashboard 组准入、状态、运维、ACL、切主、slot 迁移 RPC、HTTPS 快照导出、current 迁移端点。HA 继续调用 Dashboard。 |
 | `sentinel_tls` | Dashboard 与 Proxy 的 Sentinel 管理、轮询和事件订阅。Sentinel 自身监控主库的连接按其本机配置。 |
 | `mirror_tls` | 仅 Proxy 的命令镜像。独立于业务与主库证书，防回环检查在握手前执行。 |
 
 - Proxy 开启后端 TLS 也强制使用 legacy，避免 reactor 直接访问 TCP 描述符。启用前统一同一产品所有主副本的端口、证书和公告地址。不同端点不共享私钥。外连文件路径在配置输出中隐藏。
-- 内核按[构建说明](build_and_release_zh.md)启用 `BUILD_TLS=yes`，服务端的 `tls-port`、`tls-ca-cert-file`、`tls-cert-file` 和 `tls-key-file` 独立配置。跨节点复制及 Sentinel 监控使用 `tls-replication yes`，透明分片的同步和异步迁槽通过 `connTypeOfCluster()`，对应 `tls-cluster yes`，仍保持 `cluster-enabled no`。切换时也要处理原有连接和明文端口，不能只切换 Dashboard。
-- 迁移工作进程使用[受信端点格式](../pkg/migration/endpoint_tls.go)，手填的外部端点可以用 `data_migration_external_tls_ca_file` 指定独立的 PEM 信任库或 `system`。仅对显式启用 TLS 的端点生效，不向外部发送产品的客户端证书。详见[数据迁移](data_migration_zh.md)。用 `KIBIKV_TEST_TLS_SERVER=/absolute/path/to/kibikv-server go test ./pkg/topom -run '^TestValkeyBackendTLS'` 对启用 OpenSSL 的本地临时内核执行双向 TLS、镜像、RDB、迁槽、复制与 Sentinel 回归。
+- 内核按[构建说明](build_and_release_zh.md)启用 `BUILD_TLS=yes`，服务端的 `tls-port`、`tls-ca-cert-file`、`tls-cert-file` 和 `tls-key-file` 独立配置。跨节点复制及 Sentinel 监控使用 `tls-replication yes`，透明分片的同步和异步 slot 迁移通过 `connTypeOfCluster()`，对应 `tls-cluster yes`，仍保持 `cluster-enabled no`。切换时也要处理原有连接和明文端口，不能只切换 Dashboard。
+- 迁移工作进程使用[受信端点格式](../pkg/migration/endpoint_tls.go)，手填的外部端点可以用 `data_migration_external_tls_ca_file` 指定独立的 PEM 信任库或 `system`。仅对显式启用 TLS 的端点生效，不向外部发送产品的客户端证书。详见[数据迁移](data_migration_zh.md)。用 `KIBIKV_TEST_TLS_SERVER=/absolute/path/to/kibikv-server go test ./pkg/topom -run '^TestValkeyBackendTLS'` 对启用 OpenSSL 的本地临时内核执行双向 TLS、镜像、RDB、slot 迁移、复制与 Sentinel 回归。
 
 ## 外连证书预检与重载
 
@@ -79,6 +79,6 @@ Dashboard 启用 TLS 后，在调用它的 **FE、kibikv-admin、kibikv-ha、kib
 
 [ENV-05 后置复验](validation/env05_linux_regression_zh.md#传输加密与依赖)在 Linux 单机通过入口双向认证、加密后端、外连证书重载及外部端点迁移。`tls-migration` 检查两个端点、错误 CA 拒绝和迁移键读回，详见[数据迁移](data_migration_zh.md#真机验证脚本)。[后续三机](validation/env05_linux_regression_zh.md#加密传输与三成员换证)另验 etcd 3.7.4 两类端口 mTLS、RBAC、拒绝未受信连接和同一 CA 逐成员更换叶证书，核对多数派读写及两个业务入口。未演练 CA 根替换。
 
-入口部分需要 openssl，验证 FE、Dashboard、Proxy 管理与业务端双向认证，重启轮换后比对指纹。另两项需将 `KIBIKV_TEST_TLS_SERVER` 指向同版 `BUILD_TLS=yes` 内核。检查复制、镜像、HTTPS 导出、迁槽、Sentinel 发现，以及错误 CA、无效证明和旧代际拒绝。热重载后重新握手确认新身份。
+入口部分需要 openssl，验证 FE、Dashboard、Proxy 管理与业务端双向认证，重启轮换后比对指纹。另两项需将 `KIBIKV_TEST_TLS_SERVER` 指向同版 `BUILD_TLS=yes` 内核。检查复制、镜像、HTTPS 导出、slot 迁移、Sentinel 发现，以及错误 CA、无效证明和旧代际拒绝。热重载后重新握手确认新身份。
 
 [联调用例](validation/script_coverage_zh.md)包括 `ops-ingress-tls`、`tls-backend`、`tls-reload`。

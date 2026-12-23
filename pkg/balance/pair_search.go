@@ -1,7 +1,7 @@
 package balance
 
 // 无容量约束的单指标规划中，一个源组到一个目标组的得分只依赖这两组
-// 的负载和源组剩余的槽。保留各组对的最佳选择，不跨 Plan 调用共享状态。
+// 的负载和源组剩余的 slot。保留各组对的最佳选择，不跨 Plan 调用共享状态。
 type pairSearch struct {
 	rows             [][]scalarCandidate
 	best             []pairChoice
@@ -96,7 +96,7 @@ func (s *pairSearch) choose(p *Result, slots []Slot, candidates []moveCandidate,
 				continue
 			}
 			item := slots[candidates[pair.index].head].unit()
-			// 槽号全局唯一，目标组按 ID 升序访问，保留原始同分规则。
+			// slot 号全局唯一，目标组按 ID 升序访问，保留原始同分规则。
 			if pair.gain > best || pair.gain == best && item.ID < step.ID {
 				best, chosen, to = pair.gain, pair.index, j
 				step = Step{Slot: item, To: dst.ID}

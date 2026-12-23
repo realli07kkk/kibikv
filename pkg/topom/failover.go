@@ -152,7 +152,7 @@ func (s *Topom) lockPlannedGroup(gid int, t *failoverTicket) (*models.Group, err
 	}
 	p.ID, p.Started = rand.Text(), time.Now().Unix()
 	g = cloneGroup(g)
-	// prepared 在新 Proxy 加入或 Dashboard 重启时仍锁槽。负索引阻止旧的续跑逻辑选择候选。
+	// prepared 在新 Proxy 加入或 Dashboard 重启时仍锁定 slot。负索引阻止旧的续跑逻辑选择候选。
 	g.Promoting.State, g.Promoting.Index, g.Promoting.Planned = models.ActionPrepared, -1, &p
 	if err := s.savePlannedGroup(g); err != nil {
 		return nil, err

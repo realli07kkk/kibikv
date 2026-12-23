@@ -44,7 +44,7 @@ KibiKV 通过 Proxy 将 Redis 协议请求分发到定制 Valkey 服务器。下
 
 ## KibiKV 参数管理
 
-[参数中心](parameters_zh.md) 可覆盖 5 个 Proxy 接入参数和 4 个 Dashboard 迁槽参数，新连接或下一批次生效。Valkey 除 INFO 样本外，可按 Group、主从节点查询并分批修改 38 项列举的设置。按节点回读和撤销，重写配置文件需单独确认。没有跨节点原子提交、重启自愈或新节点自动覆盖。其余启动设置须通过部署变更。
+[参数中心](parameters_zh.md) 可覆盖 5 个 Proxy 接入参数和 4 个 Dashboard slot 迁移参数，新连接或下一批次生效。Valkey 除 INFO 样本外，可按 Group、主从节点查询并分批修改 38 项列举的设置。按节点回读和撤销，重写配置文件需单独确认。没有跨节点原子提交、重启自愈或新节点自动覆盖。其余启动设置须通过部署变更。
 
 ## 历史监控
 
@@ -54,7 +54,7 @@ KibiKV 通过 Proxy 将 Redis 协议请求分发到定制 Valkey 服务器。下
 
 ## 在线诊断
 
-[槽归属巡检](online_diagnostics_zh.md#槽归属巡检与异步批次)按 DB 检查稳定槽和主库物理分布，提供单节点索引检查及当前异步批次控制。无全局快照，不自动修复或删除数据。
+[slot 归属巡检](online_diagnostics_zh.md#slot-归属巡检与异步批次)按 DB 检查稳定 slot 和主库物理分布，提供单节点索引检查及当前异步批次控制。无全局快照，不自动修复或删除数据。
 
 内核诊断按节点读取 INFO、LATENCY HISTOGRAM、LATEST、HISTORY 和 DOCTOR 的固定结论。保留微秒桶和毫秒事件的独立口径，不自动开启采样或清空统计。
 
@@ -62,7 +62,7 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 
 按需开启 [延迟诊断](online_diagnostics_zh.md)。Proxy 从完整命令进入到写回完成取样，Dashboard 按样本合并各阶段与 Group 分位数。保留最近 128 条脱敏慢请求。单次 PING、引擎执行分位数与请求级后端往返具有独立口径，无法从相互独立的 P99 还原单次网络耗时。
 
-热点与流量提供分槽的全量键访问、可拆分帧字节、抽样延迟和有界 Top-K，以及独立的 Valkey HOTKEYS 只读窗口。候选按 DB 和本轮指纹区分，不保存明文键，不把节点估算 QPS 与 Proxy 访问相加。整条请求排行与候选的内存估算分开。仅显式选择候选后，Proxy 才在下次匹配时向稳定主节点执行一次 MEMORY USAGE 抽样，等待最多 30 秒。
+热点与流量提供按 slot 的全量键访问、可拆分帧字节、抽样延迟和有界 Top-K，以及独立的 Valkey HOTKEYS 只读窗口。候选按 DB 和本轮指纹区分，不保存明文键，不把节点估算 QPS 与 Proxy 访问相加。整条请求排行与候选的内存估算分开。仅显式选择候选后，Proxy 才在下次匹配时向稳定主节点执行一次 MEMORY USAGE 抽样，等待最多 30 秒。
 
 ## QPS 限流
 
@@ -73,7 +73,7 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | IP 访问控制 | 真实 TCP 对端的 IP/CIDR、白名单、拒绝、地址组和定时策略 | 只管新连接。现有连接与 Unix socket 不受影响 |
 | 命令管控 | 认证后按账号、来源、DB、命令、声明键等动态拒绝或观察 | 不放开静态禁用命令或 ACL，不按脚本内动态键判断 |
 | IP 连接保护 | 每 Proxy 的单 IP 在线数和建连速率，支持 CIDR 筛选、观察和灰度 | 只取 TCP 对端，NAT 后来源共享额度，不踢已有连接 |
-| 多维限流 | 在安全与限流的治理策略中按节点灰度，支持来源、用户、DB、读写、命令、Key、Slot、Group、输入、输出和请求大小，支持观察、定时、补发及回滚 | 每代理独立。输出采用最大 250 ms 的软限速，无法识别键时不匹配键条件 |
+| 多维限流 | 在安全与限流的治理策略中按节点灰度，支持来源、用户、DB、读写、命令、Key、slot、Group、输入、输出和请求大小，支持观察、定时、补发及回滚 | 每代理独立。输出采用最大 250 ms 的软限速，无法识别键时不匹配键条件 |
 | 例外 | `AUTH` 与 `QUIT` 不被限流阻断 | 普通客户端不能通过 Redis 协议 `CONFIG` 管理该能力 |
 
 ## 防暴力破解
@@ -128,7 +128,7 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | PITR / 数据闪回 | 默认关闭；对当前 product 内单台 kibikv-server（Valkey 9.2.2）做 AOF 时间点截断恢复，复用 `aof-timestamp-enabled` 与 `valkey-check-aof --truncate-to-timestamp`，不修改 Valkey C 源码 | 不做跨 group 全局一致性恢复、不做指定 key 子集恢复；不自动开启 AOF 或 `aof-timestamp-enabled`；不做 AOF 保留策略、轮转、备份管理或跨机文件操作；不编排 proxy 只读切换；不在业务协议路径暴露命令；完整任务在本机，组维护标记和有限的操作记录写入 etcd，精度为秒级 |
 | PITR 运行前提 | Dashboard 与主库同机、共享 PID 命名空间，AOF 目录可读写。外部进程管理器负责拉起主库 | 配有 Sentinel、存在冲突操作或无法证明停机时拒绝执行。维护状态持续到显式 Remove，见 [恢复流程](pitr_flashback_zh.md) |
 | [接管核对](runtime_and_recovery_zh.md) | 保留逐入口下发结果及发布、滚动升级、数据迁移、PITR 的有限操作记录，读取实际路由和主副角色 | 多点采样没有一致快照。持久锁需人工隔离后处理。操作归档不续写任务、不释放维护锁、不恢复本地文件 |
-| [计划切换](planned_failover_zh.md) | 可选内核 FAILOVER TO 或 Sentinel COORDINATED，经预检后锁槽并复核复制历史、角色和路由 | 需要停写、健康复制及一致拓扑。无 FORCE，不在响应未知时重放或自动恢复原主。跨组没有原子切换保证 |
+| [计划切换](planned_failover_zh.md) | 可选内核 FAILOVER TO 或 Sentinel COORDINATED，经预检后锁定 slot 并复核复制历史、角色和路由 | 需要停写、健康复制及一致拓扑。无 FORCE，不在响应未知时重放或自动恢复原主。跨组没有原子切换保证 |
 | HA | `kibikv-ha` 定向复探，按正确上游、断链时间和同一复制历史中的偏移量选择候选。[进程停服回执](runtime_and_recovery_zh.md#ha-提升与入口停服)可让 HA 在其余入口完成切换，单纯失联或在线键消失不够。自动提升尚未提交、原复制链完整且所有入口已确认时可保留原主。已启用 Sentinel 时由 Sentinel 负责选举，[核对主库别名](runtime_and_recovery_zh.md#拓扑变化与确认)有独立时限，身份未明时允许同代重报有限复核，或通过新下发确认别名 | 未核实的地址不能作为同代主库确认。不会自动移除 Proxy、副本或关闭故障实例。异步复制仍可能丢失尚未复制的写入，需要外部隔离旧主并核对数据 |
 
 ## 构建与发布
@@ -145,21 +145,21 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | 项 | 现状 |
 | --- | --- |
 | 引擎 | Valkey 9.2.2（`extern/valkey-9.2.1/`）：`server_name=valkey`、`valkey_version=9.2.2`，`redis_version` 恒为兼容标识 7.2.4，RDB 文件头 `VALKEY081` |
-| 验证状态 | [ENV-05 引擎与迁槽](validation/env05_linux_regression_zh.md#引擎与迁槽)已在 Linux amd64 完成 Valkey 9.2.2 的 A0–A8 共 11 项功能与集成验证。引擎 A6 只验 IO 线程功能共存，30 分钟长稳和性能基线仍待测。9.2.1 见 [ENV-03 历史记录](validation/valkey9_codis_server_zh.md) |
+| 验证状态 | [ENV-05 引擎与 slot 迁移](validation/env05_linux_regression_zh.md#引擎与-slot-迁移)已在 Linux amd64 完成 Valkey 9.2.2 的 A0–A8 共 11 项功能与集成验证。引擎 A6 只验 IO 线程功能共存，30 分钟长稳和性能基线仍待测。9.2.1 见 [ENV-03 历史记录](validation/valkey9_codis_server_zh.md) |
 | 专项边界 | [真实迁移路由](validation/env05_linux_regression_zh.md#数据面与迁移)核对 14 条命令、两种转发路径和两个引擎。RedisShake 已验多分片、`PreferReplica`，Sentinel 发现和 diskless EOF 只验证底层读取器。透明分片模式不支持 forkless BGSAVE，Path Hash 字段级 RDB 分析推迟到 P4 |
 | 旧引擎 | 内嵌 Redis 8 已停用，仓库已移除对应的源码、构建目标、配置和验证入口。离线 RDB 解析与外部数据迁移能力独立保留。 |
 
 ## 智能均衡
 
-[智能均衡](smart_balance_zh.md) 用全量槽访问、字节计数、Group 权重和有来源的 RDB 内存估计计算建议。凭据确认后复核并提交已有槽动作。保留已有按槽数均衡入口，无法推断单槽数据量时只展示建议。迁槽调速默认关闭，启用后可按时间窗口和 Proxy 延迟限制整个队列，人工暂停优先。执行效果只核对当前 Dashboard 进程内最近一次确认的智能计划。
+[智能均衡](smart_balance_zh.md) 用全量 slot 访问、字节计数、Group 权重和有来源的 RDB 内存估计计算建议。凭据确认后复核并提交已有 slot 动作。保留已有按 slot 数均衡入口，无法推断单个 slot 数据量时只展示建议。slot 迁移调速默认关闭，启用后可按时间窗口和 Proxy 延迟限制整个队列，人工暂停优先。执行效果只核对当前 Dashboard 进程内最近一次确认的智能计划。
 
 ## 容量分析
 
-[容量评估](capacity_zh.md) 按主节点去重，复用历史样本估算增长和扩缩容缺口。缺测时不推算整体趋势，模拟移除 Group 不会改变现有槽归属。
+[容量评估](capacity_zh.md) 按主节点去重，复用历史样本估算增长和扩缩容缺口。缺测时不推算整体趋势，模拟移除 Group 不会改变现有 slot 归属。
 
 ## 统一任务中心
 
-[任务中心](tasks_zh.md) 在单 Dashboard 本地调度读操作和已发布版本的定向补发。RDB、迁移、PITR 和槽任务接入状态，控制仍由各模块负责。未确认的操作需人工核对，历史不跨机器自动复制。
+[任务中心](tasks_zh.md) 在单 Dashboard 本地调度读操作和已发布版本的定向补发。RDB、迁移、PITR 和 slot 任务接入状态，控制仍由各模块负责。未确认的操作需人工核对，历史不跨机器自动复制。
 
 ## 相关文档
 

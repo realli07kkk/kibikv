@@ -226,7 +226,7 @@ func (m *PitrManager) stepFeasibility(ctx stdcontext.Context, job *PitrJob, deps
 	if !info.Mode().IsRegular() {
 		return errors.New("PITR requires a regular AOF segment")
 	}
-	// 文件未变时复用只读预检的时间范围，避免在锁槽期间重复扫描整个增量段。
+	// 文件未变时复用只读预检的时间范围，避免在 slot 锁期间重复扫描整个增量段。
 	before := job.checkedSegment
 	minTs, maxTs := job.LastSegmentTsRange[0], job.LastSegmentTsRange[1]
 	if before == nil || !os.SameFile(before, info) || info.Size() != before.Size() || !info.ModTime().Equal(before.ModTime()) {
@@ -466,7 +466,7 @@ func freeDiskPitr(path string) (int64, error) {
 // messages (see stepSnapshot/stepTruncate).
 func (m *PitrManager) stepShutdown(ctx stdcontext.Context, job *PitrJob, deps PitrDeps) error {
 	if d, ok := deps.(*topomPitrDeps); ok {
-		// 只读预检已通过，至此才持久化组维护标记并锁槽。
+		// 只读预检已通过，至此才持久化组维护标记并锁定 slot。
 		if err := d.checkMaintenance(ctx, job, true); err != nil {
 			return err
 		}

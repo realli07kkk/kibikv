@@ -136,7 +136,7 @@ func (s *Topom) processSlotAction(sid int) error {
 	return nil
 }
 
-// 只有从未分配的槽允许没有源组。缺失的主库不能当成已搬空的库。
+// 只有从未分配的 slot 允许没有源组。缺失的主库不能当成已搬空的库。
 // finished 已经完成数据搬迁，补发路由只依赖目标组。
 func (ctx *context) checkMigrationEndpoints(m *models.SlotMapping) error {
 	dest := ctx.getGroupMaster(m.Action.TargetId)
@@ -491,7 +491,7 @@ func migrationSuspended(ctx *context, m *models.SlotMapping) bool {
 	return m.Action.Blocked != "" && (m.Action.OriginalTarget == "" || m.Action.OriginalTarget != ctx.getGroupMaster(m.Action.TargetId))
 }
 
-// 不能向新主重放旧主未确认的补删。保留原始目的地，让其他槽继续调度。
+// 不能向新主重放旧主未确认的补删。保留原始目的地，让其他 slot 继续调度。
 func (m *slotActionMigration) suspend(db int, cause error) error {
 	s := m.s
 	s.topoWriteMu.Lock()

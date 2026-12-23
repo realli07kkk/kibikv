@@ -835,11 +835,11 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
 
     function sampleFinding(state) {
         const cases={
-            'hotspot':['warning','热点','hot_slot','Slot 34','采样窗口内读取 52,000 次','对照相邻槽的访问量和键指纹。'],
+            'hotspot':['warning','热点','hot_slot','slot 34','采样窗口内读取 52,000 次','对照相邻 slot 的访问量和键指纹。'],
             'lag':['warning','复制','replica_lag','Group 2','复制链路在线，副本落后 64 MiB','核对上游、复制历史与连续位点，暂停故障提升。'],
             'failover':['critical','高可用','sentinel_mismatch','Group 1','Sentinel 和 Dashboard 主节点不同','先隔离旧主并核对真实角色。'],
             'proxy-down':['unknown','入口','missing_sample',state.proxies[0]?.proxy_addr,'管理端连接被拒绝','从应用网络核对业务端口。'],
-            'rebalance':['notice','迁槽','slots_migrating','Slots','迁移中 8 个，等待中 12 个','核对当前批次后再生成新计划。'],
+            'rebalance':['notice','slot 迁移','slots_migrating','slot','迁移中 8 个，等待中 12 个','核对当前批次后再生成新计划。'],
             'backup-stale':['warning','备份','backup_stale','备份目录','最早快照超过 36 小时','重新生成并验证快照。'],
             'migration-diff':['warning','迁移','check_diff','迁移任务','缺少 1 个键，1 个键过期时间不符','复核写入冻结与差异记录。']
         };
@@ -1049,7 +1049,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             {component:'proxy',category:'连接',name:'session_max_pipeline',default:'10000',unit:'请求',min:1,max:1000000,activation:'new_session',description:'新连接允许积压的请求数。'},
             {component:'proxy',category:'连接',name:'proxy_max_clients',default:'1000',unit:'连接',min:1,max:1000000,activation:'new_session',description:'新连接准入上限。'},
             {component:'proxy',category:'缓存',name:'hot_key_cache_max_bytes',default:'0',unit:'B',activation:'restart',description:'缓存字节上限。'},
-            {component:'dashboard',category:'迁槽',name:'migration_parallel_slots',default:'100',min:1,max:1024,unit:'槽',activation:'new_batch',description:'迁槽并行度。'},
+            {component:'dashboard',category:'slot 迁移',name:'migration_parallel_slots',default:'100',min:1,max:1024,unit:'slot',activation:'new_batch',description:'slot 迁移并行度。'},
             {component:'valkey',category:'引擎',name:'maxmemory',default:'',unit:'B',activation:'readonly',description:'已有 INFO 数据。'}
         ];
         const node=(component,address,token)=>{
@@ -2835,12 +2835,12 @@ dashboard.component('mockWalkthrough', {
         </resource-drawer>`,
     controller: ['$window', function (win) {
         this.scenes = [
-            ['healthy','健康基线','overview/monitor','先检查监控链路，再查看实时概览。','4 个入口和 6 个存储节点有有效样本，1024 槽均已分配。'],
-            ['hotspot','单槽热点','diagnostics/traffic','打开槽视图和热键列表，比较第 34 槽与相邻槽。','读流量集中在同一槽。查看键指纹，避免立即迁移整个组。'],
+            ['healthy','健康基线','overview/monitor','先检查监控链路，再查看实时概览。','4 个入口和 6 个存储节点有有效样本，1024 个 slot 均已分配。'],
+            ['hotspot','单个 slot 热点','diagnostics/traffic','打开 slot 视图和热键列表，比较第 34 个 slot 与相邻 slot。','读流量集中在同一 slot。查看键指纹，避免立即迁移整个组。'],
             ['lag','副本积压','diagnostics/report','从健康报告定位 Group 2，再核对上游连接。','复制链路仍连通，但副本落后 64 MiB。不要仅凭在线状态提升。'],
             ['failover','主库视图冲突','groups','比对 Group 1 的逻辑主库和 Sentinel 观察到的主库。','候选地址与原主不同，保留现场并暂停再次切换。'],
             ['proxy-down','入口失联','proxies','按状态找到失联的第一个 Proxy，核对剩余入口。','只有一台管理端不可达，业务端是否中断仍需独立探测。'],
-            ['rebalance','迁槽积压','slots','比较执行中和等待中的槽，检查迁移方向。','有 8 个迁移中和 12 个等待中的槽。先确认当前批次。'],
+            ['rebalance','slot 迁移积压','slots','比较执行中和等待中的 slot，检查迁移方向。','有 8 个迁移中和 12 个等待中的 slot。先确认当前批次。'],
             ['backup-stale','备份过期','analysis/backup','打开灾备就绪度，查看完整候选集与最早快照。','文件齐全，最早快照超过时效阈值。应补充新快照并回读。'],
             ['migration-diff','迁移差异','migration','查看「用户集群 SCAN 迁出」的详情，展开校验与切换报告。','作业结束，校验仍有缺键和过期时间差异。暂停切流。'],
             ['partial','采样缺口','overview/monitor','查看监控链路和诊断报告，核对登记数和有效样本。','缺少入口和节点样本，缺测不能当作零负载。']

@@ -32,13 +32,13 @@ audit_write_prefix = ""
 
 管理操作覆盖 Dashboard 和 Proxy 的非 GET、非 HEAD 管理请求。Dashboard 拒绝控制台签名或授权时，所有方法均记为 `console_auth`、身份 `unauthenticated` 和状态码 403，不记录请求路径及自报身份。取已注册路由模板的固定部分、共享调用身份或服务端认证的账号、直连地址、产品、节点、耗时、HTTP 结果和操作前后状态摘要。摘要包括可用的拓扑、ACL、治理版本、QPS 等，不记录请求体、动态路径参数或完整配置。并发变更可能一起反映到摘要里。异步操作记录的是接口结果，关机只记受理，任务执行结果需查任务状态。共享 xauth 不能识别个人。
 
-业务请求记录认证后的逻辑命令和最终回复类型、受控错误码、直连 IP、用户名、DB、会话、首个匹配键的指纹和槽、声明键数、准入检查到写回的耗时。无 ACL 时按 default 匹配，显示 (shared)。AUTH、QUIT 和 ACL 不进入业务审计，未知命令用固定标签。密码、值、脚本正文、原始错误和键名不写入文件。指纹按进程随机加盐，无法跨重启或跨节点关联。同一请求即使匹配常驻和临时规则也只记一次，多键拆分按原请求记一次。
+业务请求记录认证后的逻辑命令和最终回复类型、受控错误码、直连 IP、用户名、DB、会话、首个匹配键的指纹和 slot、声明键数、准入检查到写回的耗时。无 ACL 时按 default 匹配，显示 (shared)。AUTH、QUIT 和 ACL 不进入业务审计，未知命令用固定标签。密码、值、脚本正文、原始错误和键名不写入文件。指纹按进程随机加盐，无法跨重启或跨节点关联。同一请求即使匹配常驻和临时规则也只记一次，多键拆分按原请求记一次。
 
 ## 管理接口
 
 - `GET /api/topom/audit/{xauth}` 汇总本地和当前注册的 Proxy。可选 token 指定某台 Proxy 或 dashboard。单机路径为 `/api/proxy/audit/{xauth}`。绝对时间 from、to 为 Unix 毫秒，可选 kind 为 admin 或 request。user、ip、db、operation、key_id 和 outcome 精确过滤，operation 忽略大小写。limit 1–256，默认 100。按写入标识倒序，时钟偏差影响跨节点先后顺序。返回 next 时作为下一次 before 原样传递，保持相同条件。单次扫描有预算，允许空页带 next。
 - `format=jsonl` 导出当前页，翻页和完整性标志见 X-Codis-Audit-Next、X-Codis-Audit-Incomplete 响应头。控制台直接导出当前可见页。查询冲突、损坏、缺失节点等情况会提示 incomplete。未启用的节点标记 disabled。旧节点可能未响应，需核对来源清单。
-- 同路径 PUT `{"operation":"start","seconds":60,"match":{}}` 在已启用的 Proxy 临时追加全量业务审计，可给 token 灰度，10–3600 秒自动过期。match 使用[条件追踪](online_diagnostics_zh.md)的筛选语法，可限定账号、命令、IP、键或槽等。临时条件只在内存使用，下一次启动会覆盖同节点的临时条件。PUT `{"operation":"stop"}` 提前停止临时审计，常驻规则不变。先在单节点测试对吞吐和存储的影响。
+- 同路径 PUT `{"operation":"start","seconds":60,"match":{}}` 在已启用的 Proxy 临时追加全量业务审计，可给 token 灰度，10–3600 秒自动过期。match 使用[条件追踪](online_diagnostics_zh.md)的筛选语法，可限定账号、命令、IP、键或 slot 等。临时条件只在内存使用，下一次启动会覆盖同节点的临时条件。PUT `{"operation":"stop"}` 提前停止临时审计，常驻规则不变。先在单节点测试对吞吐和存储的影响。
 
 ## 真机验证脚本
 

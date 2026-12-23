@@ -466,7 +466,7 @@ func TestRawStableSemiAsync(t *testing.T) {
 	}
 	defer reply.Release()
 	if string(reply.Bytes()) != "$5\r\nready\r\n" || r.Multi != nil || srv.CountCommand("GET") != 1 {
-		t.Errorf("没有迁移源的稳定槽不应二次解析，参数数 %d，回复 %q", len(r.Multi), reply.Bytes())
+		t.Errorf("没有迁移源的稳定 slot 不应二次解析，参数数 %d，回复 %q", len(r.Multi), reply.Bytes())
 	}
 }
 

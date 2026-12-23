@@ -31,7 +31,7 @@ type ActiveGroup struct {
 }
 
 // 同时兼容 Dashboard 的 SlotMapping 与 --slots-status、/proxy/slots 的 Slot。
-// 0 是合法槽号，缺失 id 必须能和 0 区分。
+// 0 是合法 slot 号，缺失 id 必须能和 0 区分。
 type slotRow struct {
 	ID           *int   `json:"id"`
 	Group        int    `json:"group_id"`

@@ -37,7 +37,7 @@ type dedicatedTarget struct {
 }
 
 // 返回 false 时所有试探引用均已归还，且尚未发送任何字节。
-// 在途计数取自非阻塞快照，不能拿着一个槽等待另一个槽解锁。
+// 在途计数取自非阻塞快照，不能拿着一个 slot 等待另一个 slot 解锁。
 func (d *Router) sendDedicated(sub []*Request, allowPeers bool) bool {
 	var targets [maxSplitTargets]dedicatedTarget
 	var owner [maxDedicatedCommands]uint8

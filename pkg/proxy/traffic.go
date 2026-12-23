@@ -574,7 +574,7 @@ func mergeTrafficWindow(w *trafficWindow, slots map[int]*TrafficSlot, keys map[t
 	}
 }
 
-// 保留访问、流量、写入和负查询四个维度的候选，不会用候选之和推算槽负载。
+// 保留访问、流量、写入和负查询四个维度的候选，不会用候选之和推算 slot 负载。
 func TopTrafficKeys(rows []TrafficKey, limit int) []TrafficKey {
 	if limit <= 0 {
 		return nil

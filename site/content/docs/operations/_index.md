@@ -37,11 +37,11 @@ no_list: true
 | 主库失联、计划切主或接入自动故障转移 | [Sentinel、HA 与主副本切换](ha/) |
 | 核对键数、扫描前缀与查看内存 | [全局 SCAN、DBSIZE 与 INFO](inspection/) |
 
-## 容量与迁槽
+## 容量与 slot 迁移
 
-1. 在「Slots 分片」做[容量预测与缩容模拟](capacity/)，结合隔离环境的[拓扑预检与压测基线](benchmark/)，判断是否需要[扩容或缩容](scale/)。
-2. 已知范围时用[手动迁槽与 Action 队列](slots/)。按 QPS、带宽或内存规划时用[智能均衡](balance/)。
-3. 设置[迁槽调速与暂停条件](migration-pace/)，对比执行前后业务延迟、复制和负载。
+1. 在「slot 分片」做[容量预测与缩容模拟](capacity/)，结合隔离环境的[拓扑预检与压测基线](benchmark/)，判断是否需要[扩容或缩容](scale/)。
+2. 已知范围时用[手动 slot 迁移与 Action 队列](slots/)。按 QPS、带宽或内存规划时用[智能均衡](balance/)。
+3. 设置[slot 迁移调速与暂停条件](migration-pace/)，对比执行前后业务延迟、复制和负载。
 
 ## 配置变更与发布
 

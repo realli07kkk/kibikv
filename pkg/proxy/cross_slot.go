@@ -64,7 +64,7 @@ func (s *Session) crossSlot(r *Request, d *Router, keys []*redis.Resp) *redis.Re
 	}
 	x := crossQuery{d: d, r: r, deadline: time.Now().Add(timeout), remaining: c.CrossSlotMaxBytes.AsInt()}
 	// 独享连接不沿用共享池的命令队列。先等同一会话的前序写完成，
-	// 等待计入总超时，并且此时尚未持有槽或建立连接。
+	// 等待计入总超时，并且此时尚未持有 slot 或建立连接。
 	if !s.waitForPrevious(x.deadline) {
 		return redis.NewErrorf("TRYAGAIN earlier commands still pending")
 	}
@@ -113,7 +113,7 @@ func (x *crossQuery) close() {
 	}
 }
 
-// 只保护请求涉及的槽。持有另一个槽的屏障时绝不等待解锁。
+// 只保护请求涉及的 slot。持有另一个 slot 的屏障时绝不等待解锁。
 func (x *crossQuery) plan(keys []*redis.Resp) *redis.Resp {
 	if !x.d.mu.TryRLock() {
 		return topologyRetry()

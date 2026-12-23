@@ -323,8 +323,8 @@
       }
     },
     {
-      "title": "待核对路由槽数",
-      "description": "已持久化、需要按当前拓扑重新下发或核对的槽数。与迁槽任务排队数分开观察。\n\nkibikv_dashboard_pending_slots · Gauge · 1",
+      "title": "待核对路由 slot 数",
+      "description": "已持久化、需要按当前拓扑重新下发或核对的 slot 数。与 slot 迁移任务排队数分开观察。\n\nkibikv_dashboard_pending_slots · Gauge · 1",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -1358,8 +1358,8 @@
       }
     },
     {
-      "title": "待核对路由槽数",
-      "description": "已持久化、需要按当前拓扑重新下发或核对的槽数。与迁槽任务排队数分开观察。\n\nkibikv_dashboard_pending_slots · Gauge · 1",
+      "title": "待核对路由 slot 数",
+      "description": "已持久化、需要按当前拓扑重新下发或核对的 slot 数。与 slot 迁移任务排队数分开观察。\n\nkibikv_dashboard_pending_slots · Gauge · 1",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",

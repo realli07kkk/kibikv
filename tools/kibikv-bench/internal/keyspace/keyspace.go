@@ -235,8 +235,8 @@ func BuildCrossSlotTable(prefix string, keyspace uint64) *CrossSlotTable {
 	return t
 }
 
-// Arrange 将交错、迁移后不连续的槽按当前归属排列。按槽号固定步长会使
-// 奇偶交错的两个组退化为单组请求，即使一次请求覆盖上百个不同的槽。
+// Arrange 将交错、迁移后不连续的 slot 按当前归属排列。按 slot 号固定步长会使
+// 奇偶交错的两个组退化为单组请求，即使一次请求覆盖上百个不同的 slot。
 func (t *CrossSlotTable) Arrange(sm ShardMap, batch int) error {
 	if batch < 2 || len(t.nonEmpty) < 2 {
 		return fmt.Errorf("multikey requires at least two keys and two distinct slots")
@@ -259,7 +259,7 @@ func (t *CrossSlotTable) Arrange(sm ShardMap, batch int) error {
 	return nil
 }
 
-// FillBatch 从环上等距取槽。极不均衡时若全批仍在同组，从组外补最后一个键。
+// FillBatch 从环上等距取 slot。极不均衡时若全批仍在同组，从组外补最后一个键。
 func (t *CrossSlotTable) FillBatch(dst []uint64, slotOffset int, pick uint64) int {
 	n := len(t.nonEmpty)
 	distinct := min(len(dst), n)

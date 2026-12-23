@@ -6,7 +6,7 @@ dashboard.constant('MigrationChecks',{
     errors:{preflight:'实例身份、拓扑或 DB 检查失败。',read:'读取失败，请核对权限、连接与主节点。',index:'校验索引错误或超出磁盘预算。',topology:'拓扑或实例发生变化。',
         incomplete:'部分键未能确认，需在写入稳定后再次校验。',worker:'检查进程失败，请核对连接权限及 worker 版本。',timeout:'检查超时。',
         commands:'未确认所需命令，请核对后端版本和 COMMAND INFO 权限。',storage:'保存报告失败。',interrupted:'上次校验中断。',canceled:'已停止校验。'},
-    warnings:{tls:'迁移端使用 TLS，但未验证服务器证书。',replica:'迁移偏好副本，数据校验以主节点为准。',flush:'实际执行时会清空所有目标 DB。',skip:'同名键按跳过策略处理。',commands:'命令过滤会影响增量结果。',source_slots:'手工源包含无槽表分片，无法验证该分片归属。',mixed:'跨引擎迁移有对象编码限制。',empty:'双方范围内均无键，请核对筛选条件。'},
+    warnings:{tls:'迁移端使用 TLS，但未验证服务器证书。',replica:'迁移偏好副本，数据校验以主节点为准。',flush:'实际执行时会清空所有目标 DB。',skip:'同名键按跳过策略处理。',commands:'命令过滤会影响增量结果。',source_slots:'手工源包含没有 slot 表的分片，无法验证该分片归属。',mixed:'跨引擎迁移有对象编码限制。',empty:'双方范围内均无键，请核对筛选条件。'},
     issues:{duplicate:'重复来源',expired:'检查时过期或消失',extra:'目标多余',missing:'目标缺失',unsupported:'对象过大或无法解码',
         type:'类型',stream:'Stream 表示差异',content:'内容',ttl:'TTL',source_slot:'源分片归属',target_slot:'目标分片归属'}
 });
@@ -185,7 +185,7 @@ dashboard.component('migrationReport',{
             verification:'任务结束后完成非空全量校验且范围内无差异',
             freeze:'确认业务停写，关闭双写与定时写入，保持源端只读。',
             backup:'核对可恢复备份、目标容量与持久化情况。',
-            scope:'复核端点、主节点、槽表、过滤条件、跳过策略与 TTL 容差。',
+            scope:'复核端点、主节点、slot 表、过滤条件、跳过策略与 TTL 容差。',
             sample:'抽查关键业务数据和权限，确认连接参数、延迟与告警。',
             rollback:'准备流量回退和新增写入对账方案，再分批切换并观察。'};
         c.recovery={disabled:'未启用源端重连。',live_only:'仅当前进程可从已确认位置续读。',

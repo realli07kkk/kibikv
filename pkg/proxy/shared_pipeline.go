@@ -19,8 +19,8 @@ func (b *sharedBatch) release() {
 	}
 }
 
-// 所有命令均已完成会话准入。先用非阻塞槽快照确定这批命令的各自连接。
-// 遇到迁移、锁槽或连接缺失时，先归还全部计数再让调用方逐条走正常路径。
+// 所有命令均已完成会话准入。先用非阻塞 slot 快照确定这批命令的各自连接。
+// 遇到迁移、slot 锁或连接缺失时，先归还全部计数再让调用方逐条走正常路径。
 func (d *Router) sendShared(pending []*Request) bool {
 	var batch sharedBatch
 	for i, r := range pending {

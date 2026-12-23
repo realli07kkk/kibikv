@@ -36,7 +36,7 @@ type RecoveryView struct {
 }
 
 // ClusterPlacement 只在集群清单核对时按需返回。保持与本次 Recovery 同一份拓扑，
-// 避免分两次请求混用切主或迁槽前后的映射。
+// 避免分两次请求混用切主或迁移 slot 前后的映射。
 type ClusterPlacement struct {
 	Product         string               `json:"product"`
 	Dashboard       string               `json:"dashboard"`

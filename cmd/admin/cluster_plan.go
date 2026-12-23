@@ -116,7 +116,7 @@ func (p clusterPlan) validate(r *planReport) planLayout {
 	recovery := p.Purpose == "restore"
 	r.check(p.Schema == 1 && models.ValidateProduct(p.Product) == nil && p.Product != "", "plan.identity", "核对 schema=1 和产品名")
 	r.check(strict || recovery || p.Purpose == "development" || p.Purpose == "demo", "plan.purpose", "选择受支持的用途")
-	r.check(len(p.Hosts) > 0 && len(p.Hosts) <= 512 && len(p.Slots) <= models.MaxSlotNum, "plan.size", "清单需要 1–512 台主机，槽区间最多 1024 条")
+	r.check(len(p.Hosts) > 0 && len(p.Hosts) <= 512 && len(p.Slots) <= models.MaxSlotNum, "plan.size", "清单需要 1–512 台主机，slot 区间最多 1024 条")
 	if !r.Passed {
 		return l
 	}
@@ -210,7 +210,7 @@ func (p clusterPlan) validate(r *planReport) planLayout {
 		}
 		for n := *span.Start; n <= *span.End; n++ {
 			if l.owners[n] != 0 {
-				r.note("error", fmt.Sprintf("slots[%d]", i), "槽区间存在交叠")
+				r.note("error", fmt.Sprintf("slots[%d]", i), "slot 区间存在交叠")
 				break
 			}
 			l.owners[n] = span.Group
@@ -218,7 +218,7 @@ func (p clusterPlan) validate(r *planReport) planLayout {
 		}
 		covered[span.Group] = true
 	}
-	r.check(r.Assigned == models.MaxSlotNum, "slots.coverage", "必须完整覆盖 1024 个业务槽")
+	r.check(r.Assigned == models.MaxSlotNum, "slots.coverage", "必须完整覆盖 1024 个业务 slot")
 	for _, gid := range sortedGroupIDs(l.groups) {
 		members := l.groups[gid]
 		key := "group." + strconv.Itoa(gid)
@@ -232,7 +232,7 @@ func (p clusterPlan) validate(r *planReport) planLayout {
 		}
 		r.check(count == 1, key+".primary", "每组恰好一个预期主库")
 		if !covered[gid] {
-			r.note("warning", key+".slots", "组尚未分配业务槽，请确认扩容计划")
+			r.note("warning", key+".slots", "组尚未分配业务 slot，请确认扩容计划")
 		}
 		cross := false
 		for a, role := range members {
@@ -274,9 +274,9 @@ func (l *planLayout) compare(p clusterPlan, v *topom.RecoveryView, r *planReport
 	r.check(v.Sampled > 0 && v.Owner && !v.Changed, "live.owner", "未确认 Dashboard 持锁、采样期间发生变化或样本缺失，请稍后重新核对")
 	r.check(p.Product == c.Product && c.Dashboard == l.dashboard, "live.identity", "产品名或 Dashboard 公告地址与清单不符")
 	r.check(!v.Uncertain && !v.OperationsUncertain && len(v.Review) == 0 && v.Journal.PendingCount() == 0, "live.journal", "存在未确认的操作或路由下发，请查看恢复核对页")
-	r.check(v.PendingSlots == 0 && len(v.Slots) == 0, "live.pending", "仍有槽操作或待确认的分配")
+	r.check(v.PendingSlots == 0 && len(v.Slots) == 0, "live.pending", "仍有 slot 操作或待确认的分配")
 	if len(c.Owners) != len(l.owners) {
-		r.note("error", "live.slots", "缺少完整的 1024 个槽")
+		r.note("error", "live.slots", "缺少完整的 1024 个 slot")
 	} else {
 		n, first := 0, -1
 		for i, g := range c.Owners {
@@ -288,7 +288,7 @@ func (l *planLayout) compare(p clusterPlan, v *topom.RecoveryView, r *planReport
 			}
 		}
 		if n > 0 {
-			r.note("error", "live.slots", fmt.Sprintf("%d 个槽归属不同，首个差异在槽 %d", n, first))
+			r.note("error", "live.slots", fmt.Sprintf("%d 个 slot 归属不同，首个差异在 slot %d", n, first))
 		}
 	}
 	slices.Sort(c.Sentinels)

@@ -17,31 +17,31 @@ KibiKV 是基于 [Codis](https://github.com/CodisLabs/codis) 独立演进的开�
 
 ## 为什么选择 KibiKV
 
-应用通过 Redis 客户端连接 Proxy。每个键由哪个分片处理，Proxy 通过本地槽表就能确定。容量不足时，运维人员可以新增一组服务器，审核迁移计划，在线迁移部分槽，客户端继续使用原有入口。遇到慢请求，可以从同一个控制台检查路由、追踪延迟并调整流量策略。
+应用通过 Redis 客户端连接 Proxy。每个键由哪个分片处理，Proxy 通过本地 slot 表就能确定。容量不足时，运维人员可以新增一组服务器，审核迁移计划，在线迁移部分 slot，客户端继续使用原有入口。遇到慢请求，可以从同一个控制台检查路由、追踪延迟并调整流量策略。
 
-**KibiKV** 的名称由 **Kibi** 和 **KV** 组成。Kibi 是二进制计量前缀，代表 2¹⁰，即 1024，呼应从 Codis 继承的经典 1024 Slot 分片架构。KV 代表 Key-Value，体现项目作为分布式键值数据基础设施的定位。
+**KibiKV** 的名称由 **Kibi** 和 **KV** 组成。Kibi 是二进制计量前缀，代表 2¹⁰，即 1024，呼应从 Codis 继承的经典 1024 个 slot 分片架构。KV 代表 Key-Value，体现项目作为分布式键值数据基础设施的定位。
 
 ## 一条请求如何找到数据
 
-![带标签的键落在第 136 号槽，Proxy 通过本地槽表找到 Group 1](doc/pictures/architecture.png)
+![带标签的键落在第 136 号 slot，Proxy 通过本地 slot 表找到 Group 1](doc/pictures/architecture.png)
 
-收到 `GET cart:{42}` 时，Proxy 计算 `CRC32("42") % 1024`，得到第 136 号槽。同样使用 `{42}` 的 `orders:{42}` 会在按标签迁移时一起移动。图中的分组只是示例，实际槽表由 Dashboard 下发。外部 etcd 3.7.x 保存拓扑、配置和产品锁，业务数据保存在各个 Server 组中。
+收到 `GET cart:{42}` 时，Proxy 计算 `CRC32("42") % 1024`，得到第 136 号 slot。同样使用 `{42}` 的 `orders:{42}` 会在按标签迁移时一起移动。图中的分组只是示例，实际 slot 表由 Dashboard 下发。外部 etcd 3.7.x 保存拓扑、配置和产品锁，业务数据保存在各个 Server 组中。
 
 | 组件 | 职责 |
 | --- | --- |
-| `kibikv-server` | 基于定制 Valkey 9.2.2 存储数据，支持迁槽、复制和持久化 |
-| `kibikv-proxy` | 提供 Redis 协议入口，按槽路由请求并执行流量策略 |
+| `kibikv-server` | 基于定制 Valkey 9.2.2 存储数据，支持 slot 迁移、复制和持久化 |
+| `kibikv-proxy` | 提供 Redis 协议入口，按 slot 路由请求并执行流量策略 |
 | `kibikv-dashboard` | 管理拓扑、在线扩缩容、配置和运维任务 |
 | `kibikv-admin` | 通过命令行管理集群、检查元数据和恢复拓扑锁 |
 | `kibikv-ha` | 检查健康状态，向 Dashboard 发起带保护条件的副本提升请求 |
 | `kibikv-fe` | 提供 KibiKV Console 和管理 API 网关 |
 | `kibikv-shake` | 使用内嵌 RedisShake 内核，每个数据迁移任务独立运行 |
-| `kibikv-bench` | [独立压测工具](tools/kibikv-bench/README.md)，可核对负载的槽覆盖率 |
+| `kibikv-bench` | [独立压测工具](tools/kibikv-bench/README.md)，可核对负载的 slot 覆盖率 |
 
 ## 核心能力
 
-- **在线扩缩容**时，可先审核[均衡计划](doc/smart_balance_zh.md)，再分批迁槽并观察复制健康。启用**高可用**前需部署副本并配置故障转移策略。
-- 通过**安全与流量治理**功能管理 [ACL](doc/kibikv_acl_zh.md)、产品角色与 TLS。按来源、账号、命令、键、槽或组配置[多维限流](doc/proxy_qps_rate_limit_zh.md)，独立调整[读写路由](doc/read_routing_zh.md)、[热键缓存](doc/proxy_hot_key_cache_zh.md)与[命令镜像](doc/proxy_mirror_zh.md)。
+- **在线扩缩容**时，可先审核[均衡计划](doc/smart_balance_zh.md)，再分批 slot 迁移并观察复制健康。启用**高可用**前需部署副本并配置故障转移策略。
+- 通过**安全与流量治理**功能管理 [ACL](doc/kibikv_acl_zh.md)、产品角色与 TLS。按来源、账号、命令、键、slot 或组配置[多维限流](doc/proxy_qps_rate_limit_zh.md)，独立调整[读写路由](doc/read_routing_zh.md)、[热键缓存](doc/proxy_hot_key_cache_zh.md)与[命令镜像](doc/proxy_mirror_zh.md)。
 - 通过[**在线诊断**](doc/online_diagnostics_zh.md)检查延迟、热点和客户端会话。对比[历史监控](doc/history_monitoring_zh.md)，处理[告警](doc/alerts_zh.md)，追踪[任务](doc/tasks_zh.md)与审计事件。
 - **数据管理**覆盖[跨集群迁移与逐键校验](doc/data_migration_zh.md)、[RDB 分析](doc/rdb_analysis_zh.md)、[已有 RDB 归档](doc/backup_zh.md)。备份可以存到本地或上传至 S3 兼容存储并读回校验。[PITR 数据恢复](doc/pitr_flashback_zh.md)基于单个实例带时间戳的 AOF。多组归档不保证全局同一时刻的一致性。
 
@@ -49,7 +49,7 @@ KibiKV 是基于 [Codis](https://github.com/CodisLabs/codis) 独立演进的开�
 
 ![KibiKV Console 在内置 Mock 环境对比两个 Proxy 的历史趋势](doc/pictures/console-overview.png)
 
-截图取自内置 **Mock**，图中数据仅用于演示界面。另见[登录页](doc/pictures/console-login.png)、[槽分配](doc/pictures/console-slots.png)、[Proxy 实例](doc/pictures/console-proxies.png)和[窄屏导航](doc/pictures/console-mobile.png)。
+截图取自内置 **Mock**，图中数据仅用于演示界面。另见[登录页](doc/pictures/console-login.png)、[slot 分配](doc/pictures/console-slots.png)、[Proxy 实例](doc/pictures/console-proxies.png)和[窄屏导航](doc/pictures/console-mobile.png)。
 
 在仓库根目录用空 Dashboard 清单启动本地预览。这一步只需要 Go 构建环境与 Make。
 
@@ -74,13 +74,13 @@ make
 ./bin/kibikv-dashboard --help
 ```
 
-八个组件、Valkey 工具、控制台资源和许可文件都在 `bin/` 下。etcd 3.7.x 需要单独安装。将 `etcd` 放在 PATH 中后，可运行下面的检查。脚本启动隔离的本地进程，演练同步和半异步迁槽，完成后关闭这些进程。
+八个组件、Valkey 工具、控制台资源和许可文件都在 `bin/` 下。etcd 3.7.x 需要单独安装。将 `etcd` 放在 PATH 中后，可运行下面的检查。脚本启动隔离的本地进程，演练同步和半异步 slot 迁移，完成后关闭这些进程。
 
 ```sh
 python3 scripts/valkey9_local_validation.py --etcd-bin "$(command -v etcd)"
 ```
 
-需要保留运行中的集群时，请按[双组建群教程](site/content/docs/quick-start/cluster.md)启动独立 etcd 和各服务、接入控制台、分配槽并验证读写。请隔离管理入口，对外提供服务前先配置[身份认证](doc/console_roles_zh.md)与 [TLS](doc/tls_zh.md)。
+需要保留运行中的集群时，请按[双组建群教程](site/content/docs/quick-start/cluster.md)启动独立 etcd 和各服务、接入控制台、分配 slot 并验证读写。请隔离管理入口，对外提供服务前先配置[身份认证](doc/console_roles_zh.md)与 [TLS](doc/tls_zh.md)。
 
 ## 客户端与协议边界
 
@@ -98,7 +98,7 @@ Go 引用已切换到 `github.com/realli07kkk/kibikv`。切换前阅读[升级�
 
 **[工程知识库](doc/README.md)** 保留[工程教程](doc/tutorial_zh.md)、[工程 FAQ](doc/FAQ_zh.md)、[架构总览](doc/architecture_zh.md)、[能力边界](doc/capability_boundaries_zh.md)和 [Linux 真机记录](doc/validation/README.md)。
 
-Codis 奠定了代理与 1024 槽透明分片的基础。本分支的存储引擎从早期 Redis 演进到定制 Valkey，协调服务统一到 etcd 3.7。代理增加了按策略路由和诊断能力，管理控制台整合了集群运维、监控、迁移、备份与恢复。[作者与贡献者记录](AUTHORS.md)及 Git 历史保留了原项目作者和后续贡献者的工作。历史测试数据只对应记录中的版本。
+Codis 奠定了代理与 1024 个 slot 透明分片的基础。本分支的存储引擎从早期 Redis 演进到定制 Valkey，协调服务统一到 etcd 3.7。代理增加了按策略路由和诊断能力，管理控制台整合了集群运维、监控、迁移、备份与恢复。[作者与贡献者记录](AUTHORS.md)及 Git 历史保留了原项目作者和后续贡献者的工作。历史测试数据只对应记录中的版本。
 
 ## 参与贡献
 

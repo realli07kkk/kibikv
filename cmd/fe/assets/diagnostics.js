@@ -12,7 +12,7 @@ dashboard.component('diagnosticsPage', {
     }],
     template: `
         <div class="diagnostics-page" help-topic="{{$ctrl.tab}}">
-            <page-header title="在线诊断" description="对照请求延迟、槽负载和节点采样，定位影响集群的流量。"></page-header>
+            <page-header title="在线诊断" description="对照请求延迟、slot 负载和节点采样，定位影响集群的流量。"></page-header>
             <div class="tabs" aria-label="诊断视图">
                 <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'latency'}" ng-click="$ctrl.select('latency')">请求延迟</button>
                 <button type="button" class="tab-button" ng-class="{active:$ctrl.tab==='engine'}" ng-click="$ctrl.select('engine')">内核诊断</button>
@@ -126,7 +126,7 @@ dashboard.component('latencyPanel', {
                 <p class="form-hint" ng-if="!$ctrl.view.slow.length">当前窗口没有达到慢请求阈值的样本。</p>
                 <div class="diag-scroll" ng-if="$ctrl.view.slow.length"><table class="diag-table" aria-label="慢请求">
                     <thead><tr><th>时间</th><th>命令</th><th>总耗时</th><th>路由</th><th>排队</th><th>往返</th><th>保序</th><th>写回</th>
-                        <th>结果</th><th>错误码</th><th>DB</th><th>槽</th><th>分支数</th><th>Group</th><th>后端</th><th>Proxy</th></tr></thead>
+                        <th>结果</th><th>错误码</th><th>DB</th><th>slot</th><th>分支数</th><th>Group</th><th>后端</th><th>Proxy</th></tr></thead>
                     <tbody><tr ng-repeat="r in $ctrl.view.slow">
                         <td>{{r.at_ms | date:'HH:mm:ss.sss'}}</td><td>{{r.command}}</td><td><b>{{r.total_us | number}}</b></td>
                         <td>{{r.route_us}}</td><td>{{r.queue_us}}</td><td>{{r.roundtrip_us}}</td><td>{{r.ordered_wait_us}}</td><td>{{r.write_us}}</td>

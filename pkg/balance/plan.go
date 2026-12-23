@@ -1,4 +1,4 @@
-// Package balance 根据不可变的槽负载生成确定性的有限迁移建议，不执行网络或元数据写入。
+// Package balance 根据不可变的 slot 负载生成确定性的有限迁移建议，不执行网络或元数据写入。
 package balance
 
 import (
@@ -64,7 +64,7 @@ type Slot struct {
 	Load
 }
 
-// 每一条输入只代表一个槽。只改值副本，调用方已经按槽号排列时可直接读原数组。
+// 每一条输入只代表一个 slot。只改值副本，调用方已经按 slot 号排列时可直接读原数组。
 func (s Slot) unit() Slot {
 	s.Slots = 1
 	return s
@@ -230,7 +230,7 @@ func PlanWithCapacity(o Options, ids []int, slots []Slot, limits map[int]Capacit
 			}
 		}
 	}
-	// 同一源组、同一计分负载的槽可共享候选项。保留完整原始槽用于结果和转移量。
+	// 同一源组、同一计分负载的 slot 可共享候选项。保留完整原始 slot 用于结果和转移量。
 	candidates, next := p.moveCandidates(slots, sources)
 	prev := make([]float64, len(ids))
 	values := make([]float64, len(ids))
@@ -323,7 +323,7 @@ func (p *Result) chooseMove(slots []Slot, candidates []moveCandidate, values, pr
 				continue
 			}
 			gain := improvement + prev[j] - credit
-			// 同类的最小槽号会随迁移推进，显式恢复槽号、目标组号升序的同分规则。
+			// 同类的最小 slot 号会随迁移推进，显式恢复 slot 号、目标组号升序的同分规则。
 			if gain > best || gain == best && chosen >= 0 && s.ID < step.ID {
 				best = gain
 				chosen = i
@@ -336,11 +336,11 @@ func (p *Result) chooseMove(slots []Slot, candidates []moveCandidate, values, pr
 
 type moveCandidate struct {
 	from int // 源组在 Groups 中的位置
-	head int // 该类尚未选择的最小槽在 slots 中的位置
+	head int // 该类尚未选择的最小 slot 在 slots 中的位置
 }
 
 func (p *Result) moveCandidates(slots []Slot, sources []int) ([]moveCandidate, []int) {
-	// 倒序建链，头部始终是最小槽号。只有影响评分、容量准入或
+	// 倒序建链，头部始终是最小 slot 号。只有影响评分、容量准入或
 	// 迁入成本的维度才参与比较，浮点数不舍入。
 	next := make([]int, len(slots))
 	if p.Mode == Weighted && !p.HasCapacity {

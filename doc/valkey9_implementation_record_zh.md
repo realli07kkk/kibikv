@@ -1,6 +1,6 @@
 # Valkey 9.2 Codis Server 实施记录
 
-> **历史归档 · Valkey 引擎切换实施记录**　下文保留更名前的名称、路径和当时的验收范围。当前入口见[KibiKV 升级说明](kibikv_rename_migration_zh.md)与[使用教程](tutorial_zh.md)。 后续 Linux 实测见 [ENV-05 9.2.2 的 A0–A8](validation/env05_linux_regression_zh.md#引擎与迁槽)。
+> **历史归档 · Valkey 引擎切换实施记录**　下文保留更名前的名称、路径和当时的验收范围。当前入口见[KibiKV 升级说明](kibikv_rename_migration_zh.md)与[使用教程](tutorial_zh.md)。 后续 Linux 实测见 [ENV-05 9.2.2 的 A0–A8](validation/env05_linux_regression_zh.md#引擎与-slot-迁移)。
 
 本文记录 [valkey9_codis_server_contract_zh.md](valkey9_codis_server_contract_zh.md) 的落地过程：每阶段的提交、验证命令与结果、与契约的偏差、验收表状态。只写事实；结论以执行时的 HEAD 为准。
 
@@ -310,7 +310,7 @@ P2 已完成，Linux 真机 A0–A8 已于 ENV-03（2026-12-04）完成功能与
 | Path Hash 按文件声明计数预分配 map；`UPDATE` 跳过逻辑按声明长度分配整个 bulk；样本缺 Stream | Path Hash 无预分配，声明计数只作循环上界、按实际读取增长；`RDB_OPCODE_UPDATE` 改为明确拒绝：`rdb: opcode UPDATE (dataset mutation) is not supported by static analysis`；样本加入 Stream（Valkey 9.2 落盘为 `STREAM_LISTPACKS_3`，解码器已支持） | `core/corrupt_test.go`：截断 Path Hash、声明 `2^40` 计数 + 极少数据（快速失败，<2 s）、截断 stream 均报错；夹具重生成（15 key：+1 stream，`XADD MAXLEN 3`，解码 Length=3）；`valkey-check-rdb` OK |
 | `PHSCAN`/`PHPATHSCAN` 可读副本 | 改 `FlagMasterOnly`，与 `HSCAN` 一致 | 读副本测试改为 primary=3/replica=1，并断言 `IsMasterOnly()` |
 
-说明：`ActionMigrating` 复检失败时 `models` 无持久化"失败"状态，槽位停留在 `ActionMigrating` 且不发出迁移命令；`make gotest` 在沙箱因禁止绑定 loopback 无法整套通过，各包测试已分别运行。
+说明：`ActionMigrating` 复检失败时 `models` 无持久化"失败"状态，slot 停留在 `ActionMigrating` 且不发出迁移命令；`make gotest` 在沙箱因禁止绑定 loopback 无法整套通过，各包测试已分别运行。
 
 ## P3 文档（文档提交）
 

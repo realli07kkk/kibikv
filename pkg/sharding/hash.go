@@ -1,4 +1,4 @@
-// Package sharding 定义 KibiKV 的持久化分片契约。客户端发现的 CRC16 逻辑槽不参与数据选路。
+// Package sharding 定义 KibiKV 的持久化分片契约。客户端发现的 CRC16 逻辑 slot 不参与数据选路。
 package sharding
 
 import (

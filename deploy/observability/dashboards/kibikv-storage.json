@@ -46,7 +46,7 @@
     },
     {
       "type": "link",
-      "title": "存储组与槽",
+      "title": "存储组与 slot",
       "url": "/d/kibikv-topology",
       "targetBlank": false,
       "includeVars": true,

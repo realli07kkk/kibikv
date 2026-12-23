@@ -128,7 +128,7 @@ func TestSlotState(x *testing.T) {
 	}
 }
 
-// 同一组的多个副本共用下发时限，取消后不能继续解析新地址或返回部分槽表。
+// 同一组的多个副本共用下发时限，取消后不能继续解析新地址或返回部分 slot 表。
 func TestRouteResolutionHonorsBudget(t *testing.T) {
 	v := (&topoSnapshot{group: map[int]*models.Group{1: statsTestGroup(1, "127.0.0.1:6000", "first.invalid:6001", "second.invalid:6002")}}).newContext()
 	for _, s := range v.group[1].Servers[1:] {
@@ -199,13 +199,13 @@ func TestInterleavedReplicaGroups(t *testing.T) {
 	want := [][]string{{g.Servers[1].Addr, g.Servers[2].Addr}, {g.Servers[4].Addr}, {g.Servers[3].Addr}}
 	if !reflect.DeepEqual(out[0].ReplicaGroups, want) || !reflect.DeepEqual(out[2].ReplicaGroups, want) ||
 		out[1].ReplicaGroups != nil || out[3].ReplicaGroups != nil || out[2].Id != 3 || out[0].Id != 98 {
-		t.Fatalf("副本分组、优先级或槽号错误 %+v", out)
+		t.Fatalf("副本分组、优先级或 slot 号错误 %+v", out)
 	}
 	out[0].ReplicaGroups[0] = append(out[0].ReplicaGroups[0], "more")
 	out[0].ReplicaGroups[2] = append(out[0].ReplicaGroups[2], "added")
 	out[0].ReplicaGroups = append(out[0].ReplicaGroups, []string{"new"})
 	if !reflect.DeepEqual(out[2].ReplicaGroups, want) || out[0].ReplicaGroups[1][0] != want[1][0] {
-		t.Fatal("追加地址覆盖了相邻槽或其他优先级")
+		t.Fatal("追加地址覆盖了相邻 slot 或其他优先级")
 	}
 	if got := snap.toSlotSlice(nil)[0].ReplicaGroups; !reflect.DeepEqual(got, [][]string{{g.Servers[1].Addr, g.Servers[2].Addr, g.Servers[3].Addr, g.Servers[4].Addr}}) {
 		t.Fatal("无入口时应保留后端顺序", got)
@@ -236,7 +236,7 @@ func TestRouteTemplateAcrossBlocks(t *testing.T) {
 	out[258].ReplicaGroups[0] = nil
 	for _, i := range []int{0, 129, 255, 257} {
 		if !reflect.DeepEqual(out[i], ctx.toSlot(t.Context(), snap.slots[i], nil)) {
-			t.Fatalf("槽 %d 共享其他槽的可写地址", i)
+			t.Fatalf("slot %d 共享其他 slot 的可写地址", i)
 		}
 	}
 }

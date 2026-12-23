@@ -30,7 +30,7 @@ make
 | 访问方 | 应能到达 | 检查方法 |
 | --- | --- | --- |
 | 应用 | 一个或多个 Proxy 的业务端口 | 用业务账号读写隔离测试键 |
-| Proxy | 所有持槽组的 Server、上线使用的 Dashboard | 检查「Proxy 实例」与实际槽表 |
+| Proxy | 所有持有 slot 的 Group 的 Server、上线使用的 Dashboard | 检查「Proxy 实例」与实际 slot 表 |
 | Dashboard | 外部 etcd、所有 Server、各 Proxy 管理端 | 检查产品锁、节点采样和配置下发结果 |
 | 浏览器与 FE | 浏览器访问 FE，FE 访问 Dashboard，动态发现时还需访问 etcd | 登录并确认可见产品 |
 | 迁移进程 | 源和目标的实际数据节点 | 在控制台运行只读预检 |
@@ -65,7 +65,7 @@ key_file = "tls/client-key.pem"
 
 1. 按[安全管理](/docs/security/)配置管理登录、业务认证和 TLS，测试成功与拒绝两条路径。
 2. 为每组准备副本，确认上游、复制状态和故障转移策略。演练中的单成员 etcd 和单节点组没有冗余。
-3. 核对全部槽的归属和 Proxy 在线状态，按[监控与诊断](/docs/monitoring/)建立基线。
+3. 核对全部 slot 的归属和 Proxy 在线状态，按[监控与诊断](/docs/monitoring/)建立基线。
 4. 分别备份 etcd 元数据、业务数据和 Dashboard 本地文件，在隔离环境演练恢复。分组备份的采集时间可能不同。
 
 部署多个产品时选择[FE 发现方式](discovery/)。存储节点上线前先核对[Server 准入条件](/docs/operations/server/)。已有集群变更版本时参阅[升级与回退](upgrade/)。

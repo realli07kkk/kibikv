@@ -141,7 +141,7 @@ func TestSlotBatchCloseInterruptsDelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := waitDone(t, done, 600*time.Millisecond); err != nil || src.batchRPCs.Load() != 1 || s.action.executor.Int64() != 0 {
-		t.Fatalf("关闭后仍有迁槽执行器或重发了批次 %v", err)
+		t.Fatalf("关闭后仍有 slot 迁移执行器或重发了批次 %v", err)
 	}
 }
 
@@ -185,12 +185,12 @@ func TestMigrationResumesAtDBZeroAfterSourceSwitch(t *testing.T) {
 	select {
 	case <-paused:
 	case <-time.After(3 * time.Second):
-		t.Fatal("迁槽未进入暂停点")
+		t.Fatal("slot 迁移未进入暂停点")
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for s.action.executor.Int64() != 0 {
 		if time.Now().After(deadline) {
-			t.Fatal("暂停后仍持有迁槽执行器")
+			t.Fatal("暂停后仍持有 slot 迁移执行器")
 		}
 		time.Sleep(time.Millisecond)
 	}
@@ -204,10 +204,10 @@ func TestMigrationResumesAtDBZeroAfterSourceSwitch(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	if got := strings.Join(visited, ","); got != "0,3" {
-		t.Fatalf("新主迁槽访问 DB %s, want 0,3", got)
+		t.Fatalf("新主 slot 迁移访问 DB %s, want 0,3", got)
 	}
 	if m := getSlotMapping(t, s, 100); m.GroupId != 300 || m.Action.State != models.ActionNothing {
-		t.Fatalf("迁槽未收尾 %s", m.Encode())
+		t.Fatalf("slot 迁移未收尾 %s", m.Encode())
 	}
 }
 
@@ -244,13 +244,13 @@ func TestMigrationRejectsMissingOrSameMaster(t *testing.T) {
 			} else {
 				_, _, err = s.SlotActionPrepare()
 			}
-			// 分组记录损坏时无法构建完整上下文，直接回读持久化的槽状态。
+			// 分组记录损坏时无法构建完整上下文，直接回读持久化的 slot 状态。
 			got, readErr := s.store.LoadSlotMapping(100, true)
 			if readErr != nil || got == nil || got.Id != 100 {
-				t.Fatalf("无法核对持久化槽记录 %v, err = %v", got, readErr)
+				t.Fatalf("无法核对持久化 slot 记录 %v, err = %v", got, readErr)
 			}
 			if err == nil || got.Action.State != tc.state || got.GroupId != 200 || node.batchRPCs.Load() != 0 {
-				t.Fatalf("主库不完整时推进了迁槽 %s, err = %v", got.Encode(), err)
+				t.Fatalf("主库不完整时推进了 slot 迁移 %s, err = %v", got.Encode(), err)
 			}
 		})
 	}
@@ -324,7 +324,7 @@ func TestMigrationValkeyMultipleDatabases(t *testing.T) {
 			}
 			m := getSlotMapping(t, s, sid)
 			if m.GroupId != 2 || m.Action.State != models.ActionNothing {
-				t.Fatalf("迁槽未收尾 %s", m.Encode())
+				t.Fatalf("slot 迁移未收尾 %s", m.Encode())
 			}
 			for _, db := range dbs {
 				if err := src.Select(db); err != nil {

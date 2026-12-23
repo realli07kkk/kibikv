@@ -138,7 +138,7 @@ PUT /api/proxy/qps-limit/:xauth
 
 ### 语义与限制
 
-各条件取交集。`source` 支持 IP 或规范 CIDR。`user` 是 ACL 账号，未使用 ACL 时为 `default`。`command` 是已注册命令，`access` 可取 read 或 write，可能写入按写处理。键支持 exact、prefix 和仅含一个星号的 glob。二进制键可传 `key_base64: true`。按 [键提取规则](../pkg/proxy/traffic_keys.go) 识别，未知键语法不匹配键、Slot 或 Group 条件。多键请求任一键同时满足键、`slot`、`group` 即命中整条命令，只扣一次额度。Group 取准入时的路由快照。迁槽期请优先按 Slot 保护。
+各条件取交集。`source` 支持 IP 或规范 CIDR。`user` 是 ACL 账号，未使用 ACL 时为 `default`。`command` 是已注册命令，`access` 可取 read 或 write，可能写入按写处理。键支持 exact、prefix 和仅含一个星号的 glob。二进制键可传 `key_base64: true`。按 [键提取规则](../pkg/proxy/traffic_keys.go) 识别，未知键语法不匹配键、slot 或 Group 条件。多键请求任一键同时满足键、`slot`、`group` 即命中整条命令，只扣一次额度。Group 取准入时的路由快照。slot 迁移期间请优先按 slot 保护。
 
 QPS 与输入字节使用独立令牌桶。默认桶容量为一秒额度，可用 `burst` 覆盖 QPS 桶容量。输入按原始帧或重编码 RESP 长度计算。超出 `max_request`、QPS 或输入额度，整条请求在转发前返回 `ERR proxy rate limit exceeded`。下行字节按有序回复计费，容量为一秒，软限速每条最多延迟 250 ms，封顶计入 `capped`。大回复或并发高时可超过目标带宽，已执行的写入仍返回原结果。Reactor 只暂停相关连接。节点计数随进程重启或规则变更清零。
 

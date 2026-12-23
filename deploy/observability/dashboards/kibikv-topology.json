@@ -1,13 +1,13 @@
 {
   "uid": "kibikv-topology",
-  "title": "KibiKV 02 · 存储组与槽",
-  "description": "组的容量取主库。槽流量来自在线采集，分析热点前先核对采集批次。",
+  "title": "KibiKV 02 · 存储组与 slot",
+  "description": "组的容量取主库。slot 流量来自在线采集，分析热点前先核对采集批次。",
   "schemaVersion": 39,
   "editable": true,
   "tags": [
     "KibiKV",
     "OpenTelemetry",
-    "存储组与槽"
+    "存储组与 slot"
   ],
   "timezone": "browser",
   "refresh": "30s",
@@ -157,7 +157,7 @@
       {
         "name": "slot",
         "type": "query",
-        "label": "槽",
+        "label": "slot",
         "datasource": {
           "type": "prometheus",
           "uid": "$ds"
@@ -183,8 +183,8 @@
   },
   "panels": [
     {
-      "title": "槽采集稳定性",
-      "description": "代理均上报同批次有效窗口、无拓扑变化或丢弃且槽归属校验通过时为 1。未采集或不完整为 0。\n\nkibikv_monitor_slot_data_stable · Gauge · 1 · scope=cluster",
+      "title": "slot 采集稳定性",
+      "description": "代理均上报同批次有效窗口、无拓扑变化或丢弃且 slot 归属校验通过时为 1。未采集或不完整为 0。\n\nkibikv_monitor_slot_data_stable · Gauge · 1 · scope=cluster",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -278,8 +278,8 @@
       }
     },
     {
-      "title": "迁槽任务槽数",
-      "description": "已分配且带有迁槽动作状态的槽数，包括正在迁移的槽。\n\nkibikv_monitor_slots_pending · Gauge · 1 · scope=cluster",
+      "title": "迁移任务涉及的 slot 数",
+      "description": "统计已分配且带有迁移动作状态的 slot，包括正在迁移的部分。\n\nkibikv_monitor_slots_pending · Gauge · 1 · scope=cluster",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -351,8 +351,8 @@
       }
     },
     {
-      "title": "正在迁移槽数",
-      "description": "在迁槽任务中处于实际 migrating 状态的槽数量。\n\nkibikv_monitor_slots_migrating · Gauge · 1 · scope=cluster",
+      "title": "正在迁移的 slot 数",
+      "description": "仅统计处于 migrating 状态的 slot。\n\nkibikv_monitor_slots_migrating · Gauge · 1 · scope=cluster",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -424,8 +424,8 @@
       }
     },
     {
-      "title": "迁槽生效并行度",
-      "description": "调速后允许并行处理的迁槽任务数。与实际运行执行器数分别观察。\n\nkibikv_monitor_migration_parallel · Gauge · 1 · scope=cluster",
+      "title": "slot 迁移生效并行度",
+      "description": "调速后允许并行处理的 slot 迁移任务数。与实际运行执行器数分别观察。\n\nkibikv_monitor_migration_parallel · Gauge · 1 · scope=cluster",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -1513,12 +1513,12 @@
     },
     {
       "type": "row",
-      "title": "存储组 · 槽与流量窗口",
+      "title": "存储组 · slot 与流量窗口",
       "collapsed": true,
       "panels": [
         {
-          "title": "组内槽数",
-          "description": "当前分配给该组的槽数量，尚未完成迁移的槽按当前属组计。无分配时可缺测。\n\nkibikv_monitor_slots · Gauge · 1 · scope=group",
+          "title": "组内 slot 数",
+          "description": "当前分配给该组的 slot 数量，尚未完成迁移的 slot 按当前属组计。无分配时可缺测。\n\nkibikv_monitor_slots · Gauge · 1 · scope=group",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -1601,7 +1601,7 @@
         },
         {
           "title": "键访问速率",
-          "description": "按代理流量采集窗口把键访问次数折算到每秒，再按槽或组汇总。一次多键命令可能产生多次访问。\n\nkibikv_monitor_key_qps · Gauge · 1/s · scope=group",
+          "description": "按代理流量采集窗口把键访问次数折算到每秒，再按 slot 或组汇总。一次多键命令可能产生多次访问。\n\nkibikv_monitor_key_qps · Gauge · 1/s · scope=group",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -1684,7 +1684,7 @@
         },
         {
           "title": "键流量速率",
-          "description": "流量窗口统计到的字节数除以窗口秒数，按槽或组汇总。与整条连接的网络字节数口径不同。\n\nkibikv_monitor_key_bytes_per_second · Gauge · By/s · scope=group",
+          "description": "流量窗口统计到的字节数除以窗口秒数，按 slot 或组汇总。与整条连接的网络字节数口径不同。\n\nkibikv_monitor_key_bytes_per_second · Gauge · By/s · scope=group",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -1767,7 +1767,7 @@
         },
         {
           "title": "键写入速率",
-          "description": "流量窗口内记录的键写入次数按秒折算，再按槽或组累加。\n\nkibikv_monitor_key_writes_per_second · Gauge · 1/s · scope=group",
+          "description": "流量窗口内记录的键写入次数按秒折算，再按 slot 或组累加。\n\nkibikv_monitor_key_writes_per_second · Gauge · 1/s · scope=group",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -1850,7 +1850,7 @@
         },
         {
           "title": "键访问最慢P99",
-          "description": "该槽在各入口上的采样 P99 最大值，组范围还对所属槽取最大值。结合槽采集稳定性判断。\n\nkibikv_monitor_key_p99_max_us · Gauge · us · scope=group",
+          "description": "该 slot 在各入口上的采样 P99 最大值，组范围还对所属 slot 取最大值。结合 slot 采集稳定性判断。\n\nkibikv_monitor_key_p99_max_us · Gauge · us · scope=group",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -1942,12 +1942,12 @@
     },
     {
       "type": "row",
-      "title": "槽 · 槽与流量窗口",
+      "title": "slot · slot 与流量窗口",
       "collapsed": true,
       "panels": [
         {
           "title": "键访问速率",
-          "description": "按代理流量采集窗口把键访问次数折算到每秒，再按槽或组汇总。一次多键命令可能产生多次访问。\n\nkibikv_monitor_key_qps · Gauge · 1/s · scope=slot",
+          "description": "按代理流量采集窗口把键访问次数折算到每秒，再按 slot 或组汇总。一次多键命令可能产生多次访问。\n\nkibikv_monitor_key_qps · Gauge · 1/s · scope=slot",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2030,7 +2030,7 @@
         },
         {
           "title": "键流量速率",
-          "description": "流量窗口统计到的字节数除以窗口秒数，按槽或组汇总。与整条连接的网络字节数口径不同。\n\nkibikv_monitor_key_bytes_per_second · Gauge · By/s · scope=slot",
+          "description": "流量窗口统计到的字节数除以窗口秒数，按 slot 或组汇总。与整条连接的网络字节数口径不同。\n\nkibikv_monitor_key_bytes_per_second · Gauge · By/s · scope=slot",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2113,7 +2113,7 @@
         },
         {
           "title": "键写入速率",
-          "description": "流量窗口内记录的键写入次数按秒折算，再按槽或组累加。\n\nkibikv_monitor_key_writes_per_second · Gauge · 1/s · scope=slot",
+          "description": "流量窗口内记录的键写入次数按秒折算，再按 slot 或组累加。\n\nkibikv_monitor_key_writes_per_second · Gauge · 1/s · scope=slot",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2196,7 +2196,7 @@
         },
         {
           "title": "键访问最慢P99",
-          "description": "该槽在各入口上的采样 P99 最大值，组范围还对所属槽取最大值。结合槽采集稳定性判断。\n\nkibikv_monitor_key_p99_max_us · Gauge · us · scope=slot",
+          "description": "该 slot 在各入口上的采样 P99 最大值，组范围还对所属 slot 取最大值。结合 slot 采集稳定性判断。\n\nkibikv_monitor_key_p99_max_us · Gauge · us · scope=slot",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",

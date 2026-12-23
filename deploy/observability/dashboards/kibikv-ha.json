@@ -37,7 +37,7 @@
     },
     {
       "type": "link",
-      "title": "存储组与槽",
+      "title": "存储组与 slot",
       "url": "/d/kibikv-topology",
       "targetBlank": false,
       "includeVars": true,
@@ -1693,7 +1693,7 @@
     },
     {
       "title": "路由下发耗时",
-      "description": "Dashboard 最终下发变更路由至收到回执或报错的单次耗时，区分普通提升、带停服入口的 HA 提升、计划切主与 Sentinel。ha_deferred 成功表示其余入口已确认，停服入口待补发。ha_retained 计原路由重新下发，无角色变化。没有受影响的槽或代理时不计。\n\nkibikv_ha_route_convergence_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+      "description": "Dashboard 最终下发变更路由至收到回执或报错的单次耗时，区分普通提升、带停服入口的 HA 提升、计划切主与 Sentinel。ha_deferred 成功表示其余入口已确认，停服入口待补发。ha_retained 计原路由重新下发，无角色变化。没有受影响的 slot 或代理时不计。\n\nkibikv_ha_route_convergence_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1802,7 +1802,7 @@
     },
     {
       "title": "路由下发耗时 · 样本数",
-      "description": "Dashboard 最终下发变更路由至收到回执或报错的单次耗时，区分普通提升、带停服入口的 HA 提升、计划切主与 Sentinel。ha_deferred 成功表示其余入口已确认，停服入口待补发。ha_retained 计原路由重新下发，无角色变化。没有受影响的槽或代理时不计。\n\nkibikv_ha_route_convergence_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
+      "description": "Dashboard 最终下发变更路由至收到回执或报错的单次耗时，区分普通提升、带停服入口的 HA 提升、计划切主与 Sentinel。ha_deferred 成功表示其余入口已确认，停服入口待补发。ha_retained 计原路由重新下发，无角色变化。没有受影响的 slot 或代理时不计。\n\nkibikv_ha_route_convergence_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -2889,7 +2889,7 @@
         },
         {
           "title": "待复核组数",
-          "description": "采用选举地址后仍未核实旧地址身份的组数，包含已用尽重试次数的组。确认同址或异主、Dashboard 接受当前地址、选举更新或组退出时移除。与等待下发确认的槽数不同。\n\nkibikv_ha_identity_pending_groups · Gauge · 1",
+          "description": "采用选举地址后仍未核实旧地址身份的组数，包含已用尽重试次数的组。确认同址或异主、Dashboard 接受当前地址、选举更新或组退出时移除。与等待下发确认的 slot 数不同。\n\nkibikv_ha_identity_pending_groups · Gauge · 1",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",

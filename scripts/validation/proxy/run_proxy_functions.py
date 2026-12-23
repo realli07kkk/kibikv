@@ -336,7 +336,7 @@ def case_global_queries(evidence, ctx):
             case.blocked("cross-group queries require at least two groups")
             return
         prefix = "check:" + vlib.new_run_id() + ":"
-        # 根据当前槽表选两个不同主库，固定的两个标签可能落在同一组。
+        # 根据当前 slot 表选两个不同主库，固定的两个标签可能落在同一组。
         owners = {s["id"]: s["group_id"] for s in vlib.topom_stats(cluster)["slots"]}
         tags = {}
         for n in range(4096):

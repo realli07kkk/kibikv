@@ -1162,8 +1162,8 @@
       }
     },
     {
-      "title": "未分配槽数",
-      "description": "当前映射为空或尚未指定所属组的槽数量。\n\nkibikv_monitor_slots_unassigned · Gauge · 1 · scope=cluster",
+      "title": "未分配 slot 数",
+      "description": "当前映射为空或尚未指定所属组的 slot 数量。\n\nkibikv_monitor_slots_unassigned · Gauge · 1 · scope=cluster",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",

@@ -299,7 +299,7 @@ func TestReactorPipelineAcrossBackendPools(t *testing.T) {
 				streamRespErrorContains(t, v, "TRYAGAIN")
 				for _, args := range be.commands() {
 					if args[0] == "SSCAN" {
-						t.Fatal("排队时间未计入跨槽超时", args)
+						t.Fatal("排队时间未计入跨 slot 超时", args)
 					}
 				}
 				return

@@ -81,7 +81,7 @@ mirror_ping_period = "5s"           # 空闲 PING 保活，0 关闭
 
 - `commands` 统计成功入队。`written` 在取得在途名额并开始不可重试的写出尝试时增加，包含最终写失败的尝试。未跨统计重置且请求已静止时，`written = replies + lost`。活动期间各字段分别采样，重置前发出的请求可以在重置后完成。
 - `dropped` 包括满队列、超字节预算、长故障期间拒绝入队，以及断连或关闭时排空的条目。`lost` 表示已经开始写出但未收到回复，目标是否执行未知。
-- `cmd` **只在请求带 `StatsCmds` 位时输出**（按 `opstr` 排序），1s 周期的 metrics 上报不含；per-op 槽位上限 256，超出归并到 `"<OTHER>"`。
+- `cmd` **只在请求带 `StatsCmds` 位时输出**（按 `opstr` 排序），1s 周期的 metrics 上报不含；每个 op 的条目上限 256，超出归并到 `"<OTHER>"`。
 - `last_error` 截断到 256 字节并带 RFC3339 时间戳，绝不记录密码。
 - `PUT /api/proxy/stats/reset/{xauth}`（`Proxy.ResetStats()`）会清零累计计数与 `cmd`，但保留 `queued`/`queued_bytes`/`inflight` 与连接状态。
 - InfluxDB / StatsD 在 `mirror` 可见时额外上报 `mirror_commands`、`mirror_written`、`mirror_replies`、`mirror_redis_errors`、`mirror_dropped`、`mirror_lost`、`mirror_connect_errors`、`mirror_reconnects`、`mirror_queued`、`mirror_queued_bytes`、`mirror_inflight`。

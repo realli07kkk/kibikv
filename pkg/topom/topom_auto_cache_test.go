@@ -100,7 +100,7 @@ func TestAutoCacheClusterLease(t *testing.T) {
 		t.Cleanup(func() { conn.Close() })
 		return conn
 	}
-	// 仅填充目标键所在的槽，直接发送 RESP，避免测试客户端先向随机槽发 PING。
+	// 仅填充目标键所在的 slot，直接发送 RESP，避免测试客户端先向随机 slot 发 PING。
 	reader, writer := client(a.ProxyAddr), client(b.ProxyAddr)
 	call := func(conn *redis.Conn, want string, args ...string) {
 		t.Helper()

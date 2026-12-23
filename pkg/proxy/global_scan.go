@@ -23,7 +23,7 @@ const (
 	scanMaxBytes = 4 << 20
 )
 
-// 游标不可变，可重试同一页。保留完整的 64 位后端游标，不在高位挤入槽号。
+// 游标不可变，可重试同一页。保留完整的 64 位后端游标，不在高位挤入 slot 号。
 // 只存筛选和身份的摘要、位置、版本与过期时间，环满后淘汰最旧的位置。
 type scanPosition struct {
 	version uint64
@@ -83,7 +83,7 @@ type scanOptions struct {
 }
 
 // 只有完整的字面量键，或首个通配/转义之前已经闭合的第一个标签，
-// 才能确定所有匹配键必落在同一槽。其他模式保留全扫描，包括标签前的 *。
+// 才能确定所有匹配键必落在同一 slot。其他模式保留全扫描，包括标签前的 *。
 func scanSlotRange(pattern []byte) (int, int) {
 	prefix := pattern
 	if i := bytes.IndexAny(pattern, "*?[\\"); i >= 0 {

@@ -44,10 +44,10 @@
 | 迁移事务 · 不限速 | 7.164 | 0.708 | 10.120× |
 | 路由表生成 | 0.364 | 0.246 | 1.480× |
 | 库存分析 | 0.498 | 0.287 | 1.737× |
-| 扩容 · 加权槽数 | 6.051 | 0.124 | 48.912× |
+| 扩容 · 加权 slot 数 | 6.051 | 0.124 | 48.912× |
 | 扩容 · QPS | 6.775 | 0.530 | 12.785× |
-| 回读 1 槽 | 1.881 | 0.302 | 6.223× |
-| 回读 4 槽 | 1.933 | 0.403 | 4.802× |
+| 回读 1 个 slot | 1.881 | 0.302 | 6.223× |
+| 回读 4 个 slot | 1.933 | 0.403 | 4.802× |
 
 ### 普通共享连接
 
@@ -110,19 +110,19 @@
 
 ## 输入、计时与核对
 
-两版使用相同的[本机 Proxy 夹具](../../pkg/topom/proxy_compat_test.go)。按槽号奇偶把 1024 槽分给两个主库，配置两个 DB，关闭堆预留及堆外预留。使用默认 legacy 引擎、开启原始帧直通、关闭多键聚合。服务启动、客户端建连、预置数据、等待副本就绪和事后查库均不计时。业务调用中的短连接建立、复制确认、读写和解码均在计时内。
+两版使用相同的[本机 Proxy 夹具](../../pkg/topom/proxy_compat_test.go)。按 slot 号奇偶把 1024 个 slot 分给两个主库，配置两个 DB，关闭堆预留及堆外预留。使用默认 legacy 引擎、开启原始帧直通、关闭多键聚合。服务启动、客户端建连、预置数据、等待副本就绪和事后查库均不计时。业务调用中的短连接建立、复制确认、读写和解码均在计时内。
 
 | 流程 | 一次操作和计时边界 | 功能判据 |
 | --- | --- | --- |
 | [跨分片订单](../../pkg/topom/proxy_order_flow_test.go) | 客户端一次写入 15 条业务命令，读完全部回复。写确认模式另含第 16 条 WAIT | 逐字节比较回复顺序，查两组库存、金额、列表顺序、集合和购物车，确认模式另查两个副本 |
 | [整箱出库](../../pkg/topom/shipment_flow_test.go) | 同一标签的 48 件商品分别用一次 MSET、MGET、DEL 处理。加总登记、读取、删除三个阶段，确认模式在登记和删除后各等一次 WAIT | 逐件比对，核对主库与副本，主库 INFO 中三个命令各执行 48 次 |
 | [订单字段检索，仅诊断](../../pkg/topom/scan_flow_test.go) | 开启全局扫描，使用 `SCAN 0 MATCH order:{42}:* COUNT 200 TYPE string`，计时到游标归零 | 在其他标签、同标签不同前缀和非字符串混合数据中只取回三个目标键，核对两个主库 SLOTSSCAN 总次数 |
-| [清单差异](../../pkg/topom/lcs_flow_test.go) | 开启跨槽 LCS。对两份 40 行、各 1360 字节的清单分别查询文本、LEN 和 IDX MINMATCHLEN 3 WITHMATCHLEN | 各自与同标签的 Valkey 原生命令比较完整回复，包含下标、长度和顺序 |
+| [清单差异](../../pkg/topom/lcs_flow_test.go) | 开启跨 slot LCS。对两份 40 行、各 1360 字节的清单分别查询文本、LEN 和 IDX MINMATCHLEN 3 WITHMATCHLEN | 各自与同标签的 Valkey 原生命令比较完整回复，包含下标、长度和顺序 |
 | [迁移事务](../../pkg/topom/transaction_flow_test.go) | 一笔订单、20 个明细、62 条子命令。计时从写端接收事务到 EXEC 校验完成触发 Applied。分别使用[默认分片限速](../../pkg/shake/config/config.go)与显式不限速 | 同一分片核对状态、总额、明细数量、内容和次序。不含源端读取、过滤、传输或 RDB 解析 |
-| [路由生成](../../pkg/topom/route_flow_test.go) | 8 组、1024 槽的内存快照生成一个 Proxy 的路由，含多级副本、迁槽和切主锁 | 与逐槽结果逐项深比较，核对修改隔离和第二个机房的排序。未计入 RPC 下发 |
-| [库存分析](../../pkg/topom/rdb_flow_test.go) | 2 个 DB 的 144 个已解码对象，建立快照到导出汇总 | 总量、分组、火焰图、排名和逐槽结果摘要相同。未计入文件读取和解码 |
-| [扩容预览](../../pkg/balance/plan_flow_test.go) | 12 组扩到 16 组，1024 槽，预览 32 次迁移。分别按加权槽数和 QPS 规划 | 完整结果的摘要相同，包含迁移顺序、评分、转移量。QPS 是输入字段，全程没有生成请求流量 |
-| [协调器回读](../../pkg/models/etcd/refill_flow_test.go) | 初始化 1024 槽后，分别用一次 LoadSlotMappingsInto 恢复 1 个和 4 个脏槽 | 各只调用一次读接口。逐槽对照原始记录，保留干净槽的指针 |
+| [路由生成](../../pkg/topom/route_flow_test.go) | 8 组、1024 个 slot 的内存快照生成一个 Proxy 的路由，含多级副本、slot 迁移和切主锁 | 与逐 slot 结果逐项深比较，核对修改隔离和第二个机房的排序。未计入 RPC 下发 |
+| [库存分析](../../pkg/topom/rdb_flow_test.go) | 2 个 DB 的 144 个已解码对象，建立快照到导出汇总 | 总量、分组、火焰图、排名和逐 slot 结果摘要相同。未计入文件读取和解码 |
+| [扩容预览](../../pkg/balance/plan_flow_test.go) | 12 组扩到 16 组，1024 个 slot，预览 32 次迁移。分别按加权 slot 数和 QPS 规划 | 完整结果的摘要相同，包含迁移顺序、评分、转移量。QPS 是输入字段，全程没有生成请求流量 |
+| [协调器回读](../../pkg/models/etcd/refill_flow_test.go) | 初始化 1024 个 slot 后，分别用一次 LoadSlotMappingsInto 恢复 1 个和 4 个脏 slot | 各只调用一次读接口。逐 slot 对照原始记录，保留干净 slot 的指针 |
 
 订单和出库的普通组走共享池。写确认组启用 `wait_enabled` 并执行 `WAIT 1 2500`。跟踪组执行 `HELLO 3` 和 `CLIENT TRACKING ON NOLOOP`，另用直接修改主库的方式验证失效推送。配置和权限没有因本轮变更而默认放开。
 
@@ -133,22 +133,22 @@
 | 指标 | 基线 | 当前 | 含义 |
 | --- | ---: | ---: | --- |
 | 扫描页数 / 后端命令数 | 64 / 1024 | 1 / 1 | 同一组业务键，两个主库的真实 INFO 计数 |
-| 回读 1 槽的记录数 / 值字节 | 1024 / 55210 | 1 / 53 | etcd 返回的值，不含键名和协议开销 |
-| 回读 4 槽的记录数 / 值字节 | 1024 / 55210 | 4 / 215 | 保留一次事务，各槽来自同一快照 |
+| 回读 1 个 slot 的记录数 / 值字节 | 1024 / 55210 | 1 / 53 | etcd 返回的值，不含键名和协议开销 |
+| 回读 4 个 slot 的记录数 / 值字节 | 1024 / 55210 | 4 / 215 | 保留一次事务，各 slot 来自同一快照 |
 | [默认共享连接](../../pkg/proxy/shared_flow_test.go)的子请求对象 | 48 | 2 | 无标签、自然路由到两台模拟后端。每阶段仍各自执行 48 条独立命令 |
 | [100 键分组](../../pkg/proxy/multikey_flow_test.go)的子请求对象 | 100 | 2 | 开启聚合，两个模拟后端。MSET、MGET、EXISTS、DEL 每条各自的对象数。后端命令数本来就已合并 |
 | [100 键 MGET 解码](../../pkg/proxy/redis/array_flow_test.go)的分配次数 | 102 | 2 | 解码完整帧，后续复用解码器不能改写原参数 |
-| 生成一个入口路由表的分配次数 | 5508 | 32 | 同组只排一次副本顺序，返回的每个槽仍能独立修改 |
+| 生成一个入口路由表的分配次数 | 5508 | 32 | 同组只排一次副本顺序，返回的每个 slot 仍能独立修改 |
 | 已有分组再接收一条库存记录的分配次数 | 21 | 1 | 只计已知路径的一条补充记录，未计成整份报告 |
 
 - [有序交接](../../pkg/proxy/session_flow_test.go)使用虚拟时间复现了原先 1 毫秒轮询令 150 微秒的排空期限多等 850 微秒的问题。完成计数和通知覆盖提前完成、迟到通知、断开与关停。虚拟时间没有计入实测。
 - [共享与独享连接](../../pkg/proxy/split_pipeline_test.go)同时检查重复键顺序、实际后端命令数、试探回退、断流、错误归属和引用归还。[客户端跟踪](../../pkg/topom/proxy_tracking_test.go)另核对同连接写入产生的失效推送不能顶替普通回复。多键聚合仍为可选，写命令不获得额外的原子性保证。
 - [事务拒绝与限速](../../pkg/shake/writer/transaction_test.go)覆盖多种条数和字节边界，MULTI 或任一 QUEUED 失败均不发 EXEC，执行回复含错误不确认进度。沿用分片额度，虚拟时钟核对各条命令的预约时间。
-- [扫描范围](../../pkg/proxy/global_scan_test.go)要求全表稳定。模式须为字面量或能在首个通配、字符组、转义之前确定首个闭合标签。统一 ACL 和不确定模式继续按全表扫描。单槽仍须翻完所有页。其他证据包括 [LCS 前缀差分](../../pkg/proxy/cross_lcs_test.go)、[逐槽穷举规划](../../pkg/balance/plan_test.go)和[精确回读边界](../../pkg/models/store_batch_test.go)。
+- [扫描范围](../../pkg/proxy/global_scan_test.go)要求全表稳定。模式须为字面量或能在首个通配、字符组、转义之前确定首个闭合标签。统一 ACL 和不确定模式继续按全表扫描。单 slot 仍须翻完所有页。其他证据包括 [LCS 前缀差分](../../pkg/proxy/cross_lcs_test.go)、[逐 slot 穷举规划](../../pkg/balance/plan_test.go)和[精确回读边界](../../pkg/models/store_batch_test.go)。
 
 [空闲连接与短写](../../pkg/proxy/backend_output_test.go)在本机 TCP 检查原始帧直接交给后端和普通排队的回复顺序，另用模拟写入覆盖未写出、部分写入、错误和取消。[后端响应窗口](../../pkg/proxy/backend_replies_test.go)按实际帧数检查占位与关闭排空。[前后批次](../../pkg/proxy/buffered_commands_test.go)覆盖前序应答未写完时继续接收下一段、达到高水位时交接已准入的输入、拒绝和半包。跨主库保留写连接失效后，收齐已发出的回复并拒绝后续未发送的写。
 
-另外用临时测试文件在生成 1024 槽前后分别读取一次 `runtime.MemStats`。基线分配 363,720 字节，整表连续存放版分配 305,440 字节，按块持有版分配 316,448 字节。分块减少了单槽长期引用整张表的风险，代价是比整表版多分配 11,008 字节。每版分别核对，生成区间内的 GC 完成次数都没有增加。通过 `inittrace` 核对 [Redis 编码表](../../pkg/proxy/redis/encoder.go)所在包的初始化，分配从 840,608 字节、32,811 次降到 172,032 字节、1 次。启动分配不计入功能耗时。
+另外用临时测试文件在生成 1024 个 slot 前后分别读取一次 `runtime.MemStats`。基线分配 363,720 字节，整表连续存放版分配 305,440 字节，按块持有版分配 316,448 字节。分块减少了单 slot 长期引用整张表的风险，代价是比整表版多分配 11,008 字节。每版分别核对，生成区间内的 GC 完成次数都没有增加。通过 `inittrace` 核对 [Redis 编码表](../../pkg/proxy/redis/encoder.go)所在包的初始化，分配从 840,608 字节、32,811 次降到 172,032 字节、1 次。启动分配不计入功能耗时。
 
 [名称校验](../../internal/identifier/pattern.go)先按字节检查长度，再用不展开长度的正则判断 ASCII 字符集。覆盖[长度与字符边界](../../internal/identifier/pattern_test.go)和[直方图子命令](../../pkg/topom/engine_diagnostics_test.go)。另从基线提取 11 条原始校验规则，逐条与当前实现对照。每条规则的 107 个输入结果均相同。在路由检查进程中仅运行包初始化，Topom、Proxy、Ops、Alert、Monitor 和 Models 六个包的初始化分配从 1,132,328 字节、13,564 次降至 332,128 字节、2,348 次。这个差值来自变更名称校验前后的两个实现，不能推算出路由生成或请求耗时的变化。
 
@@ -175,6 +175,6 @@ python3 -B scripts/validation/mac_functional.py > .runtime/mac-functional.json
 - 对 `make gotest` 设置正向功能名单，串行执行。19 个包共 1369 个顶层测试通过，5 个仅由其他测试拉起的子进程入口在父进程跳过。其他包只验证构建。排除了基准、施压、吞吐测量和长稳场景。
 - 定向 `go test -race` 共 230 项通过。其中 Proxy 和 Topom 126 项，规划、模型、协议、写入与其他集成检查 85 项，Admin、FE、HA 19 项。这些集合与常规功能检查有重叠。管理入口核对了配置导出与恢复、服务发现、转发、健康端点和故障复探，未测这些组件的性能。
 - `go vet -p=2 -mod=readonly ./cmd/... ./pkg/... ./internal/...` 通过。功能对照、运维脚本共 17 项 Python 自测通过。`python3 -B site/check.py` 通过，另外核对了巡检和代理调优的 HTML、中文搜索、页面 Markdown 和 Agent 全文内容。
-- 保持服务端、默认开关、复制要求、限速配置、持久化策略与槽哈希不变。未执行压测，未在 Linux 上运行，未验证生产流量比例、多机网络、Linux epoll、长期稳定性或容量。[验证索引](README.md)单独记录其他环境的状态。
+- 保持服务端、默认开关、复制要求、限速配置、持久化策略与 slot 哈希不变。未执行压测，未在 Linux 上运行，未验证生产流量比例、多机网络、Linux epoll、长期稳定性或容量。[验证索引](README.md)单独记录其他环境的状态。
 
 Git 忽略的本机目录 `.runtime/mac-functional-shared-20261219/` 保留各版对照 JSON。文件名按对照表顺序依次为 `functional-grouped.json`、`functional-peers.json`、`functional-packed.json`、`functional-window.json`、`functional-idle.json`、`functional-blocks.json`、`functional-names.json`、`functional-notify.json`。配对补充、分阶段记录和包初始化数据分别为 `paired-grouped.json`、`shipment-stages.json` 和 `initialization.json`。原始夹具摘要、排除单项及各子集的复算结果见 `sensitivity.json`。内存计数、规则对照和唤醒回归的前后记录见 `resources.json`。检查名单及跳过项见 `checks.json`。完整改动见 `kibikv-mac-shared.patch`。从合批与短帧版起的补丁都在基线源码副本上应用并核对过指纹，结果见 `verified-patches.json`。最后版本的源文件指纹为 `f299923cd78b9d2a744bfcc750d6f0ed64ce39ce550ab786f3eb3cd4ffb2e307`，覆盖根模块清单、pkg、cmd 和 internal 的 Go 文件、嵌入的命令清单与对照脚本。

@@ -84,7 +84,7 @@ fe_pid=$!
 
 打开[本地控制台](http://127.0.0.1:9090/)，选择 `kibikv-demo`。在「Proxy 实例」确认业务地址为 `127.0.0.1:19000`，状态在线。这里没有 `mock=1`。
 
-## 4. 创建两个组并分配槽
+## 4. 创建两个组并分配 slot
 
 ```bash
 demo_admin --create-group --gid=1
@@ -100,9 +100,9 @@ demo_admin --rebalance
 demo_admin --rebalance --confirm
 ```
 
-在「Slots 分片」等待两个组各有 512 个槽，未分配和迁移中都为 0。也可用 `demo_admin --slots-status` 查看各槽的 `backend_addr_group_id`，应为 1 或 2，且无锁定槽。
+在「slot 分片」等待两个组各有 512 个 slot，未分配和迁移中都为 0。也可用 `demo_admin --slots-status` 查看各 slot 的 `backend_addr_group_id`，应为 1 或 2，且无锁定 slot。
 
-此时可以用 [demo 清单](/docs/deployment/plans/)核对实际入口、主库和每个槽。单机、单入口、无副本会有风险提示。
+此时可以用 [demo 清单](/docs/deployment/plans/)核对实际入口、主库和每个 slot。单机、单入口、无副本会有风险提示。
 
 ## 5. 通过业务端口验证
 
@@ -113,7 +113,7 @@ demo_admin --rebalance --confirm
 ./bin/valkey-cli -p 19000 MGET 'cart:{42}' 'cart:{0}'
 ```
 
-先看到槽号 `136` 和 `801`，接着两次 `OK`，最后依次读到 `apple` 和 `pear`。保持进程运行即可在另一终端尝试[客户端连接](/docs/development/)。如有错误，先查[常见问题](/docs/faq/)和 `"$demo"` 中的组件日志。
+先看到 slot ID `136` 和 `801`，接着两次 `OK`，最后依次读到 `apple` 和 `pear`。保持进程运行即可在另一终端尝试[客户端连接](/docs/development/)。如有错误，先查[常见问题](/docs/faq/)和 `"$demo"` 中的组件日志。
 
 ## 6. 结束演练
 

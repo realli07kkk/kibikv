@@ -3,9 +3,9 @@ sections: [hero, cards]
 hero:
   eyebrow: KibiKV · 基于 Valkey 的分布式内存数据平台
   title_lines:
-    - 1024 个槽
+    - 1024 个 slot
     - 一个逻辑数据库
-  lead: 用 Redis 客户端连接 KibiKV，由 Proxy 按键选择分片。扩容时，在控制台预览迁移计划并分批迁槽，应用继续使用原来的连接地址。
+  lead: 用 Redis 客户端连接 KibiKV，由 Proxy 按键选择分片。扩容时，在控制台预览迁移计划并分批 slot 迁移，应用继续使用原来的连接地址。
   image:
     src: images/console-overview.png
     alt: KibiKV Console 使用演示数据对比两台 Proxy 的历史趋势
@@ -53,7 +53,7 @@ cards:
       url: docs/deployment/
     - name: 集群运维
       icon: fa-solid fa-layer-group
-      desc: 管理主副本、切换主库，按容量和流量规划迁槽。
+      desc: 管理主副本、切换主库，按容量和流量规划 slot 迁移。
       url: docs/operations/
     - name: 排查慢请求
       icon: fa-solid fa-chart-line

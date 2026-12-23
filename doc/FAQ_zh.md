@@ -2,7 +2,7 @@
 
 ### KibiKV 是什么？
 
-KibiKV 通过代理为 Valkey 提供透明分片、在线扩缩容和槽迁移。客户端按 Redis 协议连接 proxy。后端仍需配置容量、持久化、复制和故障转移。整体组件见 [架构总览](architecture_zh.md)。
+KibiKV 通过代理为 Valkey 提供透明分片、在线扩缩容和 slot 迁移。客户端按 Redis 协议连接 proxy。后端仍需配置容量、持久化、复制和故障转移。整体组件见 [架构总览](architecture_zh.md)。
 
 ### 我的服务能直接迁移到 KibiKV 上吗？
 
@@ -10,7 +10,7 @@ KibiKV 通过代理为 Valkey 提供透明分片、在线扩缩容和槽迁移�
 
 ### KibiKV 和 Redis Cluster 的区别是什么？
 
-KibiKV Proxy 使用 CRC32 和 1024 个真实槽进行透明分片。按需开启的 Cluster 兼容命令返回等价 Proxy 的逻辑发现视图，并沿用 Redis Cluster 的 16384 槽编号。KibiKV 不使用 MOVED / ASK 或集群总线。详见[客户端发现](proxy_protocol_extensions_zh.md#cluster-与-sentinel-客户端发现)。
+KibiKV Proxy 使用 CRC32 和 1024 个真实 slot 进行透明分片。按需开启的 Cluster 兼容命令返回等价 Proxy 的逻辑发现视图，并沿用 Redis Cluster 的 16384 个 slot 编号。KibiKV 不使用 MOVED / ASK 或集群总线。详见[客户端发现](proxy_protocol_extensions_zh.md#cluster-与-sentinel-客户端发现)。
 
 ### KibiKV 是如何分片的？
 
@@ -18,7 +18,7 @@ KibiKV Proxy 使用 CRC32 和 1024 个真实槽进行透明分片。按需开启
 
 ### 如何扩容和缩容？
 
-扩容时添加 Group 和 Server，在 FE 的 `Slots 分片`页用`自动 Rebalance`预览并确认分配计划。缩容时先把待下线 Group 的 slot 迁出，确认迁移完成后再移除 Server 和 Group。
+扩容时添加 Group 和 Server，在 FE 的 `slot 分片`页用`自动 Rebalance`预览并确认分配计划。缩容时先把待下线 Group 的 slot 迁出，确认迁移完成后再移除 Server 和 Group。
 
 ### KibiKV 可以当队列使用吗？
 
@@ -26,7 +26,7 @@ KibiKV Proxy 使用 CRC32 和 1024 个真实槽进行透明分片。按需开启
 
 ### KibiKV 支持 MSET、MGET、事务或 Lua 脚本吗？
 
-`MSET` 和 `MGET` 可以跨槽，跨分片写入可能部分完成。显式设置 `transactions_enabled` 后可在同一迁移单元、用户和 DB 内使用 [WATCH / MULTI / EXEC](proxy_stateful_zh.md#同一迁移单元内的事务)。`EVAL` 和 `EVALSHA` 必须声明访问的键，不同键要使用同一个 Hash Tag。仅仅落在相同编号的槽中仍可能被拒绝。详见[命令清单](unsupported_cmds.md)。
+`MSET` 和 `MGET` 可以跨 slot，跨分片写入可能部分完成。显式设置 `transactions_enabled` 后可在同一迁移单元、用户和 DB 内使用 [WATCH / MULTI / EXEC](proxy_stateful_zh.md#同一迁移单元内的事务)。`EVAL` 和 `EVALSHA` 必须声明访问的键，不同键要使用同一个 Hash Tag。仅仅落在相同编号的 slot 中仍可能被拒绝。详见[命令清单](unsupported_cmds.md)。
 
 ### Valkey 故障或扩缩容会怎样影响数据？
 

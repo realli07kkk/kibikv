@@ -75,10 +75,10 @@ func TestReactorProxyCloseReleasesSlotFence(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		unblock()
-		t.Fatal("Reactor 等待后端回包阻塞了换槽和关停")
+		t.Fatal("Reactor 等待后端回包阻塞了切换 slot 和关停")
 	}
 	if err := <-filled; err != nil || router.slots[slot].inflightTotal() != 0 {
-		t.Fatalf("旧请求的槽计数未归还 %v", err)
+		t.Fatalf("旧请求的 slot 计数未归还 %v", err)
 	}
 }
 

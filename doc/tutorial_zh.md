@@ -41,9 +41,9 @@ ZooKeeper、Consul、filesystem coordinator 与 Jodis 发现机制的最后支�
 
 | 组件 | 作用 |
 | --- | --- |
-| [KibiKV Server](valkey_kibikv_server_zh.md) | 定制 Valkey 9.2.2，提供 1024 槽、数据持久化、复制和迁移协议 |
+| [KibiKV Server](valkey_kibikv_server_zh.md) | 定制 Valkey 9.2.2，提供 1024 个 slot、数据持久化、复制和迁移协议 |
 | KibiKV Proxy | 接受 Redis 协议请求并路由到分片。一个产品可以有多个 Proxy |
-| KibiKV Dashboard | 持有产品锁，维护拓扑、配置、迁槽和运维任务。每个产品只能有一个活动实例 |
+| KibiKV Dashboard | 持有产品锁，维护拓扑、配置、slot 迁移和运维任务。每个产品只能有一个活动实例 |
 | KibiKV Admin | 通过命令行访问管理接口、检查和恢复元数据 |
 | KibiKV HA | 健康巡检和受保护的副本提升。启用 Sentinel 时由 Sentinel 负责选举 |
 | [KibiKV Console](../cmd/fe/assets/README.md) | 由 `kibikv-fe` 提供，按静态清单或 etcd 动态发现 Dashboard |
@@ -152,7 +152,7 @@ done
 
 ### 1.3 建群：两个 group、分配 slot、纳管 proxy
 
-打开 `http://127.0.0.1:9090/`，选择 `kibikv-demo`，确认 `Proxy 实例`页的 proxy 已上线。在 `Group 与 Server`页创建 Group 1 并添加 `127.0.0.1:6379`，创建 Group 2 并添加 `127.0.0.1:6479`，再到 `Slots 分片`页点击`自动 Rebalance`，检查预览并确认。也可以在 dashboard 和 Redis 就绪后用命令行完成相同步骤。
+打开 `http://127.0.0.1:9090/`，选择 `kibikv-demo`，确认 `Proxy 实例`页的 proxy 已上线。在 `Group 与 Server`页创建 Group 1 并添加 `127.0.0.1:6379`，创建 Group 2 并添加 `127.0.0.1:6479`，再到 `slot 分片`页点击`自动 Rebalance`，检查预览并确认。也可以在 dashboard 和 Redis 就绪后用命令行完成相同步骤。
 
 ```bash
 ./bin/kibikv-admin --dashboard=127.0.0.1:18080 --create-group --gid=1
@@ -163,9 +163,9 @@ done
 ./bin/kibikv-admin --dashboard=127.0.0.1:18080 --rebalance --confirm
 ```
 
-确认 Rebalance 后，Dashboard 在后台处理 slot action。在 FE 的 `Slots 分片`页等待 1024 个 slot 都分配到两个 group（各 512 个）、迁移动作结束。使用命令行时，可运行 `./bin/kibikv-admin --dashboard=127.0.0.1:18080 --slots-status`，未分配槽的 `backend_addr_group_id` 可能省略。请确认每个 slot 的 `backend_addr_group_id` 为 1 或 2，且没有 `locked: true`。proxy 需要短暂时间应用新的 slot 映射，立即读写报错时等一两秒重试。
+确认 Rebalance 后，Dashboard 在后台处理 slot action。在 FE 的 `slot 分片`页等待 1024 个 slot 都分配到两个 group（各 512 个）、迁移动作结束。使用命令行时，可运行 `./bin/kibikv-admin --dashboard=127.0.0.1:18080 --slots-status`，未分配 slot 的 `backend_addr_group_id` 可能省略。请确认每个 slot 的 `backend_addr_group_id` 为 1 或 2，且没有 `locked: true`。proxy 需要短暂时间应用新的 slot 映射，立即读写报错时等一两秒重试。
 
-在业务端口检查 `cart:{42}` 和 `cart:{0}`。它们分别落到第 136 和 801 号槽。干净的双组示例分配后，两个槽分属不同组。预期两次 SET 都返回 OK，两次 GET 都返回 ok。可从各组主节点直连读取，确认只有归属组保存对应的键。
+在业务端口检查 `cart:{42}` 和 `cart:{0}`。它们分别落到第 136 和 801 号 slot。干净的双组示例分配后，两个 slot 分属不同组。预期两次 SET 都返回 OK，两次 GET 都返回 ok。可从各组主节点直连读取，确认只有归属组保存对应的键。
 
 ```bash
 ./bin/valkey-cli -h 127.0.0.1 -p 19000 SLOTSHASHKEY 'cart:{42}' 'cart:{0}'
@@ -291,7 +291,7 @@ TOML 新增 `etcd_register_online`（默认 `false`）：proxy 被 Dashboard 纳
 - `--remove-lock --product=NAME --expected-revision=N --confirm`：只按输入 revision 在事务中删除该锁。缺 revision、revision 非正、缺 `--confirm` 都失败；锁不存在、revision 不匹配、结果未知或请求被拒绝均以非零退出，且文案互相区分；回读发现替代锁时一律保留。
 - `--dashboard-list`：列出 `/codis3` 下各 product 的 Dashboard 地址，可重定向成静态 FE 列表；`--config-dump`：导出本 product 元数据，只输出 Codis 3.x 格式，旧的 `-1`（读 Codis 1.x/ZK 树）已移除。
 - `--etcd-preflight --product=NAME` 核实所有端点，打印 cluster ID、各节点版本和命名空间键数。首次建群需确认 `namespace_keys` 为 0。省略 product 只检查端点。
-- `--config-restore=FILE --product=NAME --confirm` 从导出文件恢复组、槽和代理，允许无 action 的未分配槽。省略 `--confirm` 只校验并打印。导出在同一只读事务完成，不含业务数据、ACL、QPS、Sentinel 或在线租约。
+- `--config-restore=FILE --product=NAME --confirm` 从导出文件恢复组、slot 和代理，允许无 action 的未分配 slot。省略 `--confirm` 只校验并打印。导出在同一只读事务完成，不含业务数据、ACL、QPS、Sentinel 或在线租约。
 - 恢复前停用目标 product 的旧组件并确认命名空间为空。多批恢复时 `restore` 标记会阻止新版 Dashboard 启动和 Admin 导出。中断后用**相同文件、相同目标**再次执行原命令。不要手删进度键，旧版 Dashboard 不识别此标记。
 - `--config-convert FILE`：纯文件格式转换，不连接后端。
 
@@ -346,7 +346,7 @@ Jodis 是旧线的 proxy 发现机制：客户端通过 ZooKeeper（或在 Consu
 
 自动切主后，Dashboard 为其余副本安排同步任务。下发前再次核实新主身份、旧上游和复制历史。旧主保留给人工核对，不自动挂到新主。请检查同步结果及偏移量，确认追平后再开启副本读。手动切主时仍需检查其它实例并按需创建 sync action。
 
-从旧 HA 行为升级时，先暂停迁槽、自动升主和 PITR，确认没有待确认的批次。更新所有 kibikv-server 和 Proxy，再更新 Dashboard、FE 和 kibikv-ha 后恢复操作。旧 HA 仍会发起删除，新 HA 不会使用旧 Dashboard 缺少复探标记的样本。存在维护或受阻迁移标记时不要降级到不识别它们的版本。同代改名请单独按照[升级清单](kibikv_rename_migration_zh.md)操作。
+从旧 HA 行为升级时，先暂停 slot 迁移、自动升主和 PITR，确认没有待确认的批次。更新所有 kibikv-server 和 Proxy，再更新 Dashboard、FE 和 kibikv-ha 后恢复操作。旧 HA 仍会发起删除，新 HA 不会使用旧 Dashboard 缺少复探标记的样本。存在维护或受阻迁移标记时不要降级到不识别它们的版本。同代改名请单独按照[升级清单](kibikv_rename_migration_zh.md)操作。
 
 ## 4. 从Codis 2.x 升级（仅旧线）
 

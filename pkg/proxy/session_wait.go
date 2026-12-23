@@ -81,7 +81,7 @@ func (w *sessionWrites) forward(bc *BackendConn, r *Request) {
 	bc.setResponse(r, v, nil)
 }
 
-// 在发出首字节前复查身份、连接和本次写涉及的全部槽，保留原连接的复制偏移。
+// 在发出首字节前复查身份、连接和本次写涉及的全部 slot，保留原连接的复制偏移。
 func (w *sessionWrites) beginWrite(bc *BackendConn, r *Request, extra []*slotStripe) (*dedicatedConn, *redis.Resp) {
 	deadline := time.Now().Add(dedicatedIOTimeout)
 	stripe := r.SlotStripe
@@ -183,7 +183,7 @@ func (s *Session) waitForWrites(d *Router, r *Request) *redis.Resp {
 	if !w.current(r) {
 		return d.waitLost()
 	}
-	// 先固定全部槽和连接。预检失败时没有任何一组开始等待。
+	// 先固定全部 slot 和连接。预检失败时没有任何一组开始等待。
 	leases := make([]*dedicatedConn, 0, len(w.dirty))
 	var small [8]*slotStripe
 	pinned := small[:0]

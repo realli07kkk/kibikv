@@ -1,10 +1,10 @@
 # KibiKV Server（内嵌 Valkey 9.2.2）
 
-`make kibikv-server` 使用定制 Valkey 9.2.2 构建 `bin/kibikv-server`。启用 `codis-enabled yes` 后，引擎沿用 Codis 的 1024 槽分片协议。以下配置名、错误文本和 C 标识符与实际引擎保持一致。详见[改名兼容约定](kibikv_rename_migration_zh.md)。
+`make kibikv-server` 使用定制 Valkey 9.2.2 构建 `bin/kibikv-server`。启用 `codis-enabled yes` 后，引擎沿用 Codis 的 1024 个 slot 的分片协议。以下配置名、错误文本和 C 标识符与实际引擎保持一致。详见[改名兼容约定](kibikv_rename_migration_zh.md)。
 
 来源：决策与不变量见 [Valkey 9.2 实施契约](valkey9_codis_server_contract_zh.md)（D1–D15、§4、§7、附录 A/B），实际落地与偏差见 [实施记录](valkey9_implementation_record_zh.md)。Redis 8 内嵌引擎已停用，原有实现见[历史文档](redis8_codis_server_zh.md)。
 
-**Valkey 9.2.2 已在 Linux amd64 完成 A0–A8 功能与集成验证。** 2026-12-23 [ENV-05 引擎与迁槽](validation/env05_linux_regression_zh.md#引擎与迁槽)的 11 项用例全部通过。引擎 A6 只核对 IO 线程功能共存，未做长稳和性能测试。9.2.1 见[历史记录](validation/valkey9_codis_server_zh.md)。
+**Valkey 9.2.2 已在 Linux amd64 完成 A0–A8 功能与集成验证。** 2026-12-23 [ENV-05 引擎与 slot 迁移](validation/env05_linux_regression_zh.md#引擎与-slot-迁移)的 11 项用例全部通过。引擎 A6 只核对 IO 线程功能共存，未做长稳和性能测试。9.2.1 见[历史记录](validation/valkey9_codis_server_zh.md)。
 
 ## 概览
 
@@ -25,7 +25,7 @@
 
 ## 版本差异与严格准入
 
-[Dashboard 准入](../pkg/topom/topom_valkey_check.go)继续执行 D12 的身份与槽检查。可选 `valkey_strict_admission_enabled` 默认关闭，`valkey_admission_databases` 默认 16，需与部署的 Server 和 Proxy 核对。严格模式对主库和副本加组、迁槽源与目标生效，检查在管理锁外执行。首次迁槽和加组强制访问节点，后续执行器可复用 60 秒内匹配进程 run_id 及严格配置的成功判定。失败或观测到断线时作废。不会自动移除已登记节点。
+[Dashboard 准入](../pkg/topom/topom_valkey_check.go)继续执行 D12 的身份与 slot 检查。可选 `valkey_strict_admission_enabled` 默认关闭，`valkey_admission_databases` 默认 16，需与部署的 Server 和 Proxy 核对。严格模式对主库和副本加组、slot 迁移源与目标生效，检查在管理锁外执行。首次 slot 迁移和加组强制访问节点，后续执行器可复用 60 秒内匹配进程 run_id 及严格配置的成功判定。失败或观测到断线时作废。不会自动移除已登记节点。
 
 [能力检查](../pkg/topom/engine_capabilities.go)要求 valkey_version 为 9.2.2，进程标识有效、未处于加载状态，透明分片已开、原生 Cluster 和 forkless 已关，DB 数符合期望。对照[内嵌命令清单](../pkg/proxy/command_manifest.go)排除两个代理扩展和 26 个 Sentinel 专用项，批量执行 `COMMAND INFO` 逐项核对 450 个数据节点命令及子命令的名称和 arity。`COMMAND LIST` 可能在命令改名后仍报告原名，因此只在巡检时用来统计额外项。还会读取 CONFIG INFO、CONFIG GET，要求[参数中心](parameters_zh.md#valkey-在线参数)的 38 个设置可以识别和读回。动态设置允许灰度取值。没有执行写命令或验证业务账号所有 ACL。
 
@@ -39,7 +39,7 @@
 
 | 配置 | 类型 / flags | 默认 | 语义 |
 |---|---|---|---|
-| `codis-enabled` | bool，`IMMUTABLE_CONFIG` | `no` | 进入 1024 槽模式；随包 `config/valkey.conf` 写为 `yes` |
+| `codis-enabled` | bool，`IMMUTABLE_CONFIG` | `no` | 进入 1024 个 slot 模式；随包 `config/valkey.conf` 写为 `yes` |
 | `codis-migration-auth-user` | string，`MODIFIABLE_CONFIG \| SENSITIVE_CONFIG`，`EMPTY_STRING_IS_NULL` | 空 | 迁移连接使用的 ACL 用户 |
 | `codis-migration-auth-pass` | string，同上 | 空 | 迁移连接使用的密码；两项为空时回退到 `requirepass` |
 | `codis-rdb-export-enabled` | bool，`IMMUTABLE_CONFIG` | `no` | 打开 RDB HTTP 导出入口 |
@@ -58,7 +58,7 @@
 - 不改变持久化格式语义，也不把 KibiKV 变成通用代理；透明分片模式只影响 slot 维度、KibiKV 命令与其辅助索引。
 - 不随包开启上游新增运维能力：`extended-redis-compatibility`、`repl-compression`、`repl-throttling-enabled`、`hotkeys-*`、`priority-*` 保持上游默认；随包 `valkey.conf` 使用 Valkey 原生配置名（`commandlog-*`、`primaryauth`/`primaryuser`），不写 Redis 别名（D11）。
 
-## Slot 模型
+## slot 模型
 
 透明分片模式固定 1024 slot，与 Valkey Cluster 的 CRC16/16384 是两套独立空间。
 
@@ -67,7 +67,7 @@
 - keyspace：`serverDb.keys` / `serverDb.expires` 是 `kvstore`，透明分片模式以 `slot_count_bits = 10` 加 `KVSTORE_FREE_EMPTY_HASHTABLES` 创建（`createDatabase()` `src/server.c`，tempDb 同样由此创建），per-slot dict 就是主 keyspace。不存在额外的 `hash_slots[1024]` 平行索引。
 - 异步 flush 的复用点：`emptyDbAsync()`（`src/lazyfree.c`）用同样的 bits 建库并换入新索引；`dbExpandGeneric()` 在 透明分片模式按 `db_size / 1024` 扩容（`src/db.c`），否则 RDB 加载会预分配 1024 个超大 hashtable。
 - tag 规则：key 中第一个 `{...}` 子串是 hash tag，`{}` 空 tag 也算 tag，`{a` 这类不闭合的不算；对 tag 或整 key 做 IEEE CRC32 再 `& 0x3ff`。与 Go 侧 `pkg/proxy/mapper.go` 的 `Hash()`（`crc32.ChecksumIEEE(hashTagOrKey(key)) % 1024`）等价，CRC32 表在 `src/slots.c`（Valkey 无 `crc32.c`）。
-- `SLOTSHASHKEY` ↔ Go `Hash()` 对拍 1000 个 key（plain / `{tag}:x` / `{}` / 多 tag / unicode / 长 key）已有 [ENV-03 历史记录](validation/valkey9_codis_server_zh.md)。[ENV-05 A1](validation/env05_linux_regression_zh.md#引擎与迁槽)再次核对了 1000 个键的槽号，并验收 SWAPDB、重载和复制后的标签索引。
+- `SLOTSHASHKEY` ↔ Go `Hash()` 对拍 1000 个 key（plain / `{tag}:x` / `{}` / 多 tag / unicode / 长 key）已有 [ENV-03 历史记录](validation/valkey9_codis_server_zh.md)。[ENV-05 A1](validation/env05_linux_regression_zh.md#引擎与-slot-迁移)再次核对了 1000 个键的 slot 编号，并验收 SWAPDB、重载和复制后的标签索引。
 
 | 模式 | `slot_count_bits` | slot 空间 | slot 计算 |
 |---|---:|---:|---|
@@ -150,9 +150,9 @@ SLOTSRESTORE key ttlms serialized-value [...] -> +OK
 - **握手分步**：`codisSlotsmgrt()`（`src/slots.c`）用 `codisSlotsmgrtRoundTrip()`（`src/slots.c`）先写 AUTH 并读回复、再写 SELECT 并读回复，两步都是 `+OK` 后才发 `SLOTSRESTORE` payload；`pfd->db` 只在 SELECT `+OK` 后记录。这样目标拒绝 SELECT 时不会把恢复落到旧 DB。
 - **仅 `+OK` 后删源**：payload 的回复是 `+OK` 时才调用 `codisSlotsmgrtRemoveKeys()`，用 `dbSyncDelete` 删除并把删除传播为一条确定性 `DEL`（`alsoPropagate` + `preventCommandPropagation`，`src/slots.c`），副本与 AOF 都不会重放 `SLOTSMGRT*` 原命令。
 - 错误文案：目标拒连或超时报 `-IOERR error or timeout writing to target` / `-IOERR error or timeout reading from target`（Valkey 的 `connBlockingConnect` 在首次写时才报错，与上游 `MIGRATE` 一致）；握手失败报 `error on slotsrestore, auth failed` / `select failed` / `migration failed`。任何失败都关闭对应缓存 socket 并返回错误，**不删源端数据**。
-- 迁槽时空字符串 key 仍进入转发流程。半异步模式按整组 tag 判断归属，首个 key 缺失时还要检查源端同 tag 的现存 key 和待确认记录。已删除或已过期的待确认键也保留组归属。
-- [Dashboard 迁槽执行器](../pkg/topom/topom_action.go)在准备和续跑时要求有效目标主库。仅未分配的槽允许缺少源组。搬迁前拒绝两端地址相同或已知 `run_id` 相同的任务。`finished` 补发只依赖目标主库。单轮内复用源连接，暂停或拓扑变化使执行器退出后，从 DB 0 重新扫描。两种迁槽方式均核对 `SELECT` 的 OK、两个非负批次计数和 `INFO keyspace` 中的 Keyspace 分区、DB 号与键数，保留 `keys=0` 行。异常时不按空库收尾。回归见[多库迁槽与恢复](../pkg/topom/migration_recovery_test.go)。
-- 目标切主后，如果源端要求重试原目标，Dashboard 持久化 `action.blocked`（槽号、DB、当前目标和错误）与 `action.original_target`，跳过该槽并继续调度其它槽。先核对两端数据、复制历史以及原地址对应的实例。只有安全恢复原目标后才允许继续重试，不能直接向新主补删。旧源端未返回原地址时，人工核对并恢复原目标后，通过 `--slot-action --disabled=1` 暂停、再以 `--slot-action --disabled=0` 启用，触发一次复查。源端保护仍然有效。
+- slot 迁移时，空字符串 key 仍进入转发流程。半异步模式按整组 tag 判断归属，首个 key 缺失时还要检查源端同 tag 的现存 key 和待确认记录。已删除或已过期的待确认键也保留组归属。
+- [Dashboard slot 迁移执行器](../pkg/topom/topom_action.go)在准备和续跑时要求有效目标主库。仅未分配的 slot 允许缺少源组。搬迁前拒绝两端地址相同或已知 `run_id` 相同的任务。`finished` 补发只依赖目标主库。单轮内复用源连接，暂停或拓扑变化使执行器退出后，从 DB 0 重新扫描。两种 slot 迁移方式均核对 `SELECT` 的 OK、两个非负批次计数和 `INFO keyspace` 中的 Keyspace 分区、DB 号与键数，保留 `keys=0` 行。异常时不按空库收尾。回归见[多库 slot 迁移与恢复](../pkg/topom/migration_recovery_test.go)。
+- 目标切主后，如果源端要求重试原目标，Dashboard 持久化 `action.blocked`（slot 编号、DB、当前目标和错误）与 `action.original_target`，跳过该 slot 并继续调度其它 slot。先核对两端数据、复制历史以及原地址对应的实例。只有安全恢复原目标后才允许继续重试，不能直接向新主补删。旧源端未返回原地址时，人工核对并恢复原目标后，通过 `--slot-action --disabled=1` 暂停、再以 `--slot-action --disabled=0` 启用，触发一次复查。源端保护仍然有效。
 - `SLOTSMGRT-EXEC-WRAPPER` 返回 `[status, reply]`。`-1` 表示命令或权限检查失败，`0` 表示可转发给目标端，`1` 表示写入命中迁移围栏，`2` 表示已在源端执行。由内层命令决定传播内容，`SPOP` 和脚本产生的实际写入只传播一次。
 
 ### `SLOTSRESTORE` 的批量 TTL 与传播顺序
@@ -279,7 +279,7 @@ Dashboard 侧配置键（`rdb_analysis_remote_fetch_enabled` / `_auth` / `_timeo
 - 迁移只保证 Valkey 9.2 ↔ Valkey 9.2；不做与 Redis 8 的 fragment / RDB / DUMP 兼容，也不混用两种内核。
 - tag 索引是运行期辅助视图，不写 RDB/AOF；崩溃恢复或全量加载后依赖 `codisTagIndexRebuild` 重建，故障时只影响按 tag 迁移，不影响数据正确性。
 - `SLOTSINFO` 只返回非空 slot，调用方不要假设返回长度等于请求区间。
-- [Proxy 转发](../pkg/proxy/forward.go)收到 `SLOTSMGRT-EXEC-WRAPPER` 状态 1 后，知道本次内层命令未执行。从首次状态 1 起在原路由上退避重试，换槽开始或 3 秒重试窗口耗尽时释放旧路由并返回 `TRYAGAIN slot is locked`。窗口限制新一轮重试，已经发出的单次请求仍由后端通信超时约束。状态 0 沿原路由投递目标，状态 2 直接交付源端结果。同步模式的 `SLOTSMGRTTAGONE` 必须返回非负整数才向目标转发。
+- [Proxy 转发](../pkg/proxy/forward.go)收到 `SLOTSMGRT-EXEC-WRAPPER` 状态 1 后，知道本次内层命令未执行。从首次状态 1 起在原路由上退避重试，开始切换 slot 或 3 秒重试窗口耗尽时释放旧路由并返回 `TRYAGAIN slot is locked`。窗口限制新一轮重试，已经发出的单次请求仍由后端通信超时约束。状态 0 沿原路由投递目标，状态 2 直接交付源端结果。同步模式的 `SLOTSMGRTTAGONE` 必须返回非负整数才向目标转发。
 - 同一 DB 同时只允许一个异步迁移；`SLOTSMGRT-ASYNC-STATUS` / `FENCE` / `CANCEL` 按当前 DB 隔离。
 - 透明分片模式不支持 forkless BGSAVE；`bgiteration.c` 的桶判定修正后才可能放开。
 - RDB HTTP 导出默认关闭、只导出 `dbfilename`，不支持 Range、断点续传、文件压缩或文件加密，复用 RESP 端口。启用原生 TLS 监听时支持 [HTTPS 拉取](tls_zh.md#后端连接)；限速不承诺多连接公平。
@@ -293,7 +293,7 @@ Dashboard 侧配置键（`rdb_analysis_remote_fetch_enabled` / `_auth` / `_timeo
 | --- | --- |
 | 版本与补丁 | 对照 `src/version.h`、`src/config.c`、`src/server.h`、`src/slots*.c`、DB 生命周期、复制、持久化、网络和 IO 线程改动。同步核对构建版本断言、准入、配置样例与[进程测试版本检查](../pkg/internal/testvalkey/server.go) |
 | 命令与编码 | 比对 `src/commands/` 与重新生成的 `commands.def`、参数个数、键位置、ACL 类别及 RESP 帧。运行 [TestGeneratedKeyTable](../pkg/proxy/internal/commandgen/main_test.go)，审核额外键位和拒绝项。检查 RDB 魔数、DUMP 校验和、类型编码、TTL 及本地 RDB 解析器 |
-| 槽与迁移 | 从仓库根运行 `make test-valkey-slots`。核对 RESP2/3 下的空标签、嵌套花括号和二进制键，跨 DB 的 SWAPDB 与重载，批量恢复原子性、重复键和绝对过期时间 |
+| slot 与迁移 | 从仓库根运行 `make test-valkey-slots`。核对 RESP2/3 下的空标签、嵌套花括号和二进制键，跨 DB 的 SWAPDB 与重载，批量恢复原子性、重复键和绝对过期时间 |
 | 复制与中断 | [原生 Tcl 回归](../extern/valkey-9.2.1/tests/integration/kibikv-slots.tcl)还检查全量复制后的索引、确认后源库与副本删除、目标拒绝 SELECT、同标签写入围栏、取消保留和原目标重试。需同时保留源端、目标端和副本的断言 |
 | 线程与跨组件 | 可在已构建的引擎目录运行 `./runtest --single integration/kibikv-slots --clients 1 --io-threads` 核对同组功能。再用本次构建的 Server 按[测试约定](build_and_release_zh.md#测试约定)执行 Go 回归，逐项区分已运行与跳过 |
 
@@ -304,7 +304,7 @@ Dashboard 侧配置键（`rdb_analysis_remote_fetch_enabled` / `_auth` / `_timeo
 [引擎脚本](../scripts/validation/valkey/run_valkey_engine.py)对应套件的 `valkey` 步骤。完整 A0–A8 使用[一次性验证集群](validation/linux_validation_sop_zh.md#单机验证)，不含性能和 30 分钟长稳。`--standalone-only` 只覆盖 A0–A6。
 
 - A3 重试还覆盖目标写入后源端在 ACK 前退出，分别用 AOF、在途 RDB 和已追平副本恢复，检查同标签缺失键、跨 DB、目标变更、原目标补删与复用连接的成功批次。
-- A7 需要至少一个 Proxy 和两个 Group。槽迁入目标组后，即使读值断言失败也会尝试迁回原组并同步拓扑。 ENV-05 已核对 14 条命令、`MSETEX` 拒绝及迁槽回读。[原双路径测试](../pkg/proxy/key_routes_test.go)使用测试后端。[真实内核补验](validation/env05_linux_regression_zh.md#数据面与迁移)由 [TestValkeyCommandsWhileMigrating](../pkg/topom/valkey_migration_commands_test.go) 对照返回值、排空后的源端和目标数据，两个引擎与两种转发方式共 56 组。
+- A7 需要至少一个 Proxy 和两个 Group。slot 迁入目标组后，即使读值断言失败也会尝试迁回原组并同步拓扑。 ENV-05 已核对 14 条命令、`MSETEX` 拒绝及 slot 迁移回读。[原双路径测试](../pkg/proxy/key_routes_test.go)使用测试后端。[真实内核补验](validation/env05_linux_regression_zh.md#数据面与迁移)由 [TestValkeyCommandsWhileMigrating](../pkg/topom/valkey_migration_commands_test.go) 对照返回值、排空后的源端和目标数据，两个引擎与两种转发方式共 56 组。
 - 当前 11 项用例包括 `valkey-a0-config-and-guards`、`valkey-a1-slot-hash-and-tagindex`、`valkey-a1-replication-swapdb`、`valkey-a2-sync-migration-wrapper`、`valkey-a3-async-migration-fence`、`valkey-a3-async-retry`、`valkey-a4-slotsrestore-types-ttl`、`valkey-a5-mixed-rdb-export-parse`、`valkey-a6-iothreads-coexistence`、`valkey-a7-proxy-valkey-commands`、`valkey-a8-node-admission`。
 
 相关文档：[valkey9_codis_server_contract_zh.md](valkey9_codis_server_contract_zh.md)（契约与验收表）、[valkey9_implementation_record_zh.md](valkey9_implementation_record_zh.md)（实施记录与偏差）、[redis8_codis_server_zh.md](redis8_codis_server_zh.md)（已停用）、[rdb_analysis_zh.md](rdb_analysis_zh.md)（dashboard RDB 分析）、[unsupported_cmds.md](unsupported_cmds.md)（proxy 命令边界）、[tutorial_zh.md](tutorial_zh.md)（集群部署与运维）。

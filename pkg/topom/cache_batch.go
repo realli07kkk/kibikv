@@ -217,7 +217,7 @@ func (s *Topom) planCacheChange(a *CacheRuleUpdate, idx cacheIndex, t cacheTicke
 
 func checkCacheSlot(snap *topoSnapshot, slot int) error {
 	if slot < 0 || slot >= len(snap.slots) || snap.slots[slot] == nil || snap.slots[slot].GroupId == 0 || snap.slots[slot].Action.State != "" {
-		return fmt.Errorf("当前槽不可用或正在迁移")
+		return fmt.Errorf("当前 slot 不可用或正在迁移")
 	}
 	g := snap.group[snap.slots[slot].GroupId]
 	if g == nil || g.Promoting.State != "" || g.PitrJobID != "" || g.OutOfSync {

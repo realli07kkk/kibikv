@@ -148,13 +148,13 @@ func TestProxyCloseInterruptsBackendBehindSlotFence(t *testing.T) {
 			t.Fatal(err)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("关闭被无超时的后端请求和槽屏障互相阻塞")
+		t.Fatal("关闭被无超时的后端请求和 slot 屏障互相阻塞")
 	}
 	if err := <-filled; err != nil {
 		t.Fatal(err)
 	}
 	waitBatch(t, req)
 	if req.Err == nil || proxy.router.slots[0].inflightTotal() != 0 {
-		t.Fatal("在途请求或槽计数未正确释放")
+		t.Fatal("在途请求或 slot 计数未正确释放")
 	}
 }

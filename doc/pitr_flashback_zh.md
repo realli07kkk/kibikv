@@ -49,7 +49,7 @@ aof-timestamp-enabled yes
 
 ## 恢复流程
 
-Dashboard 在内存中保存任务详情、步骤记录和单实例任务锁。validate、prereq 和 feasibility 只读检查期间，业务槽保持原路由。预检通过后，进入 shutdown 时重新核对组成员和版本，才将 `pitr_job_id` 持久化到目标组并向 Proxy 下发锁槽。维护期间不允许切主、迁槽、调整组成员或创建复制同步任务。存在 Sentinel、切主、同步、迁槽或待补发路由冲突时拒绝进入维护。
+Dashboard 在内存中保存任务详情、步骤记录和单实例任务锁。validate、prereq 和 feasibility 只读检查期间，业务 slot 保持原路由。预检通过后，进入 shutdown 时重新核对组成员和版本，才将 `pitr_job_id` 持久化到目标组并向 Proxy 下发 slot 锁。维护期间不允许切主、slot 迁移、调整组成员或创建复制同步任务。存在 Sentinel、切主、同步、slot 迁移或待补发路由冲突时拒绝进入维护。
 
 恢复操作要求 Dashboard 和目标主库在同一主机、同一 PID 命名空间。仅挂载共享存储无法确认目标进程退出。开始前请暂停进程管理器的自动重启，确认有权核对主库 PID，并保存任务 ID。
 
@@ -68,7 +68,7 @@ Dashboard 在内存中保存任务详情、步骤记录和单实例任务锁。v
 | validate（`validating`） | 对已创建的 job 检查目标是否属于当前 product 且为 master。 | 失败即 `failed`，此时尚未向目标发送 Redis 命令。 |
 | prereq（`checking_prereq`） | `CONFIG GET appendonly / aof-timestamp-enabled / dir / appendfilename / appenddirname`。 | 两个开关必须为 `yes`；只读这 5 个键，不读 port/bind。失败时 server 未被触碰。 |
 | feasibility（`checking_feasibility`） | 排除 manifest 历史段，定位最后一个活动段。按 RESP 帧长度跳过业务值，只识别命令边界的 `#TS:`，拒绝残缺的帧和未结束的事务。检查时间范围及可用空间。 | `truncate_ts` 必须在范围内；失败时 server 仍在线，绝大多数截断错误在停服前被拦截。 |
-| shutdown（`shutting_down`） | 锁槽后复核 AOF 配置、活动段、时间范围及主库身份。文件发生变化时重扫。读取本机 PID 后发送 `SHUTDOWN NOSAVE`。 | 明确拒绝、超时或不能确认原 PID 已消失且端口拒绝连接时中止。快照和截断前再次核对进程、组版本和活动段。截断前还需确认 manifest 与快照内容一致。 |
+| shutdown（`shutting_down`） | 锁定 slot 后复核 AOF 配置、活动段、时间范围及主库身份。文件发生变化时重扫。读取本机 PID 后发送 `SHUTDOWN NOSAVE`。 | 明确拒绝、超时或不能确认原 PID 已消失且端口拒绝连接时中止。快照和截断前再次核对进程、组版本和活动段。截断前还需确认 manifest 与快照内容一致。 |
 | snapshot（`snapshotting`） | 把 manifest 和最后一个 segment 复制到与 AOF 目录同级的 `.pitr-snapshot-<jobid>/`，并记录 AOF 目录所有文件的 size+mtime。 | 只拷真实写入面，不做全目录 `cp -r`；失败时清理半成品，AOF 未被截断。 |
 | truncate（`truncating`） | 执行 `valkey-check-aof --truncate-to-timestamp <ts> <manifest>`（不附加 `--fix`）；退出后重扫 AOF 目录做 pre/post stat diff。 | 非 0 退出 → `failed` 并给出从 snapshot 恢复的指引；最后一个文件以外的文件变化 → 归“不确定”类 `failed`（model drift）。 |
 | restart（`restarting`） | 可选执行 `pitr_restart_command`，随后始终轮询 `INFO`。 | 不 fork valkey-server；轮询超时 → `failed`。 |
@@ -117,7 +117,7 @@ cancel 只是停止后续步骤并终止 `valkey-check-aof` 子进程的信号�
 | truncate | 可能已被 `ftruncate` 改坏 | 已停服 | 按 job error 的指引把 snapshot 中的 manifest 和最后 segment 拷回 AOF 目录，再启动；不要直接重启加载不确定的 AOF。 |
 | restart / wait-load | 已正确截断 | 可能 loading 或未启动 | 手动确认并启动；AOF 数据正确，可清理 job。 |
 
-**锁与 Remove**　进入维护后，即使任务失败或被取消，组仍保持锁槽。先核对主库、AOF 和副本状态，需要留存的快照先另行备份。终态任务用 `--pitr-remove --job=ID` 解除维护，同时清理本进程记录的快照目录。运行中任务应先取消并等待终态。Dashboard 重启后，从组的 `pitr_job_id` 取回原任务 ID，确认旧进程已停止、数据已恢复后使用相同命令解锁。此时任务列表为空，遗留快照需要人工核对和清理。
+**锁与 Remove**　进入维护后，即使任务失败或被取消，组仍保持 slot 锁。先核对主库、AOF 和副本状态，需要留存的快照先另行备份。终态任务用 `--pitr-remove --job=ID` 解除维护，同时清理本进程记录的快照目录。运行中任务应先取消并等待终态。Dashboard 重启后，从组的 `pitr_job_id` 取回原任务 ID，确认旧进程已停止、数据已恢复后使用相同命令解锁。此时任务列表为空，遗留快照需要人工核对和清理。
 
 **监控要点**：轮询 `GET /api/topom/pitr/jobs/:xauth` 或 FE 任务列表，关注 `state`、`steps[].status`、`steps[].error`、`snapshot_dir`、`restart_kicked`。`state=failed`、`aof model drift detected`、`snapshot` 相关错误需要立即告警。dashboard 日志会记录 server、ts、bin 路径、退出码、snapshot 目录和耗时，不记录 AOF 内容或 `requirepass`。
 
@@ -139,12 +139,12 @@ cancel 只是停止后续步骤并终止 `valkey-check-aof` 子进程的信号�
 
 ## 真机验证脚本
 
-[ENV-05 补验](validation/env05_linux_regression_zh.md#闪回与恢复)的 12 项 API 检查全部通过。S17 在两个独立产品中分别阻停在检查器操作前和真实截断落盘后、返回结果前。均保留失败证据、停服及 512 槽锁定，重复请求被拒绝。未在系统调用内部精确注入。异机 Dashboard 读回旧维护记录，仍需人工核实文件和上游，不会续跑原进程任务。
+[ENV-05 补验](validation/env05_linux_regression_zh.md#闪回与恢复)的 12 项 API 检查全部通过。S17 在两个独立产品中分别阻停在检查器操作前和真实截断落盘后、返回结果前。均保留失败证据、停服及 512 个 slot 锁定，重复请求被拒绝。未在系统调用内部精确注入。异机 Dashboard 读回旧维护记录，仍需人工核实文件和上游，不会续跑原进程任务。
 
-[接管用例](../scripts/validation/operations/recovery.py) `ops-recovery` 在隔离主库拒绝关机后重启 Dashboard，核对组维护标记、槽锁、任务归档前置条件及恢复点两侧的数据。只有显式 Remove 可以解除维护，归档保留原操作结果。
+[接管用例](../scripts/validation/operations/recovery.py) `ops-recovery` 在隔离主库拒绝关机后重启 Dashboard，核对组维护标记、slot 锁、任务归档前置条件及恢复点两侧的数据。只有显式 Remove 可以解除维护，归档保留原操作结果。
 
 - API 级：[`../scripts/validation/pitr/run_pitr.py`](../scripts/validation/pitr/run_pitr.py)，12 个 case：happy path 9 步、非 master、AOF 关闭、ts 非法（0 / 越界）、不存在的 server、cancel-before、锁直到 remove、xauth、清理；`pitr-cancel-in-truncate`（S17）使用 `cancel_at_checker` 断言上述两个不确定窗口并检查快照内容。
-- 成功路径核对截断前后探针的实际值和缺失状态，逐个检查副本上游、复制状态及相同键值。任务保留时核对组的维护任务 ID 和全部所属槽，删除任务后复核解锁。
+- 成功路径核对截断前后探针的实际值和缺失状态，逐个检查副本上游、复制状态及相同键值。任务保留时核对组的维护任务 ID 和全部所属 slot，删除任务后复核解锁。
 - 浏览器：[`../scripts/validation/browser/tests/pitr.spec.js`](../scripts/validation/browser/tests/pitr.spec.js)，覆盖 ts=0 拒绝、成功任务 9 步、不存在 server、删除。 [本轮远端页面](validation/env05_linux_regression_zh.md#控制台与公网访问)验了启用与关闭两种状态。成功窗口需要服务器本地文件和端口，本轮未执行该页面用例。
 - 实测差异：`pitr_enabled=false` 时 `/api/topom/pitr/*` 返回 HTTP 800 + `{"Cause":"pitr is disabled"}`，不是 503。
 - 实测差异：非 master / 不存在的 server 不是 create 阶段 800，而是 create 返回 200 + job_id，随后在 `validate` 步失败、`state=failed`；同步拒绝只有 `truncate_ts<=0`、锁冲突、并发上限、`valkey-check-aof` 缺失。

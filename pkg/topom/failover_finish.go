@@ -11,7 +11,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
-// 复核不会执行 FAILOVER、强制提升或解除仍有歧义的槽锁。
+// 复核不会执行 FAILOVER、强制提升或解除仍有歧义的 slot 锁。
 func (s *Topom) resumePlanned(gid int, id string) {
 	_, _ = s.plannedFailover(stdcontext.Background(), failoverRequest{Group: gid, Action: "verify", ID: id}, "")
 }
@@ -84,7 +84,7 @@ func (s *Topom) finishPlanned(ctx stdcontext.Context, gid int, id string, keep b
 	}
 	g = cloneGroup(g)
 	p = g.Promoting.Planned
-	// 先持久化已核准的新顺序，仍锁槽。部分 Proxy 未确认时下次只重发这版路由。
+	// 先持久化已核准的新顺序，仍锁定 slot。部分 Proxy 未确认时下次只重发这版路由。
 	if p.Resolved == "" {
 		p.Resolved = v.primary
 		g.Servers[0], g.Servers[idx] = g.Servers[idx], g.Servers[0]

@@ -18,7 +18,7 @@ func TestPlanCapacityHeadroom(t *testing.T) {
 			t.Fatal(p)
 		}
 	}
-	// 目标只能再容纳一个 100 字节的槽，不能按槽数或 QPS 单独决定。
+	// 目标只能再容纳一个 100 字节的 slot，不能按 slot 数或 QPS 单独决定。
 	l[2] = CapacityLimit{Used: 600, Limit: 900}
 	p, e := PlanWithCapacity(Options{Mode: QPS, Limit: 4}, []int{1, 2}, slots, l)
 	if e != nil || len(p.Moves) != 1 || p.Transfer != 100 {

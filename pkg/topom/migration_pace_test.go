@@ -81,7 +81,7 @@ func TestPaceStaleRecoveryNeedsConsecutiveSamples(t *testing.T) {
 			}
 			p = p.advance(paceSample{At: tc.at, P99: tc.p99})
 			if !p.Paused || p.Parallel != 1 || p.Delay != cfg.MaxUS || p.Clean != tc.clean {
-				t.Fatal("采集恢复后过早恢复迁槽", p)
+				t.Fatal("采集恢复后过早恢复 slot 迁移", p)
 			}
 			for i := tc.clean + 1; i <= 3; i++ {
 				p = p.advance(paceSample{At: p.Sample.At + 5, P99: 100})

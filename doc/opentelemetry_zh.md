@@ -14,7 +14,7 @@
 | 组件 | 采集路径与边界 |
 | --- | --- |
 | [Proxy](../pkg/proxy/telemetry.go) | 复用 Stats 与连接统计，覆盖请求、命令、连接与流量、资源、流水线、ACL、限流、缓存和镜像。可选功能未活动时部分序列缺失。原有计数刷新、手动重置和进程内共享语义保留 |
-| [Dashboard](../pkg/topom/telemetry.go) | 拓扑、代理、服务节点和作业的最新数值，槽队列、探测延后与跳过。协调器实现 `CoordinatorReporter` 时导出 RPC 耗时、请求、超时、拒绝和写入结果。记录受限运维事件和[控制台任务](../pkg/topom/tasks.go) |
+| [Dashboard](../pkg/topom/telemetry.go) | 拓扑、代理、服务节点和作业的最新数值，slot 队列、探测延后与跳过。协调器实现 `CoordinatorReporter` 时导出 RPC 耗时、请求、超时、拒绝和写入结果。记录受限运维事件和[控制台任务](../pkg/topom/tasks.go) |
 | [HA](../cmd/ha/main.go) | 最近成功轮询的代理存活数、服务节点同步就绪数和总数。失败后只标记样本不可用。模型读取、健康轮询、定向探测和提升操作记录耗时和结果 |
 | [FE](../cmd/fe/main.go) | 静态入口、列表、控制台与 API 分类，按方法和状态记录耗时。通过 W3C Trace Context 关联转发到 Dashboard 的请求 |
 | [Admin](../cmd/admin/main.go) | 按 Proxy、Dashboard 或协调器区分一次 CLI 操作，不记录参数。解析失败、帮助、版本和 `--deployment-preflight` 在初始化之前退出。离线预检只输出本机 JSON，不生成 OTLP 数据 |
@@ -32,7 +32,7 @@
 
 [采集入口](../pkg/topom/topom_history.go)复用现有 [Proxy 监控](../pkg/topom/history_proxy.go)和 [Server INFO、拓扑与迁移快照](../pkg/topom/history_servers.go)。只开 OTLP 指标会定期读取 Proxy 监控接口，带来额外管理请求。历史或告警已开启时共用一轮采集。OTLP 独立保存最近一帧的引用，不改变历史接口、告警和本地落盘开关。
 
-`kibikv_monitor_<字段>` 按 `scope` 和 `resource` 区分集群、节点、组、命令、规则、错误、迁移和槽。[累计字段判定](../pkg/topom/telemetry.go)复用 [engineRates](../pkg/topom/engine_metrics.go) 的 10 个原始计数，另含 `expired_total`、`evicted_total`、`audit_dropped_total`、`ha_switches`、`reconnect_attempts`、`reconnects`，共 16 个单调 Sum。当前任务失败数、窗口错误、当前复制连接的字节汇总和速率仍为 Gauge。原有数值、标签和 Prometheus 接口不变。[单位](../pkg/telemetry/measure.go)依据原始值设置，例如 `By`、`By/s`、`us`、`s`、`%`、`1/s`。部分指标要求连续的有效采样或另行开启诊断。超过三个采集周期的帧不再导出数值，查看 `kibikv_monitor_fresh` 和 `kibikv_monitor_age_seconds`。资源维度包含拓扑地址、规则及作业 ID，部署时限制后端访问和保留周期。
+`kibikv_monitor_<字段>` 按 `scope` 和 `resource` 区分集群、节点、组、命令、规则、错误、迁移和 slot。[累计字段判定](../pkg/topom/telemetry.go)复用 [engineRates](../pkg/topom/engine_metrics.go) 的 10 个原始计数，另含 `expired_total`、`evicted_total`、`audit_dropped_total`、`ha_switches`、`reconnect_attempts`、`reconnects`，共 16 个单调 Sum。当前任务失败数、窗口错误、当前复制连接的字节汇总和速率仍为 Gauge。原有数值、标签和 Prometheus 接口不变。[单位](../pkg/telemetry/measure.go)依据原始值设置，例如 `By`、`By/s`、`us`、`s`、`%`、`1/s`。部分指标要求连续的有效采样或另行开启诊断。超过三个采集周期的帧不再导出数值，查看 `kibikv_monitor_fresh` 和 `kibikv_monitor_age_seconds`。资源维度包含拓扑地址、规则及作业 ID，部署时限制后端访问和保留周期。
 
 ### 连接与 Reactor
 
@@ -46,7 +46,7 @@
 - [HA 轮询](../cmd/ha/telemetry.go)的 `source=ha` 从首次疑似主库异常计到定向复探确认，恢复或主库变化后丢弃旧起点。选举耗时只含本地候选选择，未选出候选时 `success=false`。禁用自动维护时不执行这两步。
 - [Dashboard](../pkg/topom/telemetry_ha.go) 对每台已配置 Sentinel 增加一个[独立只读订阅](../pkg/utils/redis/sentinel_metrics.go)，仅在启用指标时建立。按单台、单组配对 `+sdown` 到 `+odown`，以及 `+try-failover` 到 `+elected-leader` 或 `-failover-abort-not-elected`。解除下线只清理检测起点，换连接或切主才清空整组。不同观察者可能同时记录同一次事件，缺少一端时没有样本。订阅失败单独计数，不阻塞已有切主通知。
 - [主库地址核对](../pkg/internal/masterprobe/probe.go)在 Proxy 和 Dashboard 分别计时。只统计需要解析别名的轮次，按结果累计去重地址数。监控已替换或相关组在提交前变化时另计过期批次。Proxy 的[别名复核](../pkg/proxy/master_alias.go)复用相同的探测指标，另报仍待复核的组数和同代际校正地址的累计次数。重试用尽但身份仍未明时保留计数。确认异主和组移除也会降低待复核数，只有实际校正地址才增加收敛次数。只记录固定类别，不包含地址、组号、凭据和 run_id。见[地址字典](shared/otel_metrics_zh.md#主库地址核对)。
-- 路由收敛计时覆盖普通提升、计划切主和 Sentinel 接管最终一次下发调用到代理回执或错误。按 `source=promotion|ha_deferred|ha_retained|planned|sentinel` 和 `success` 分开。带[已确认停服入口](runtime_and_recovery_zh.md#ha-提升与入口停服)的 HA 发布单列为 `ha_deferred`，成功只证明本轮必要入口完成下发，跳过空代理和空槽。`ha_retained` 仅表示在发升主命令前保留原主、重新发布路由的尝试，不计为切主。Sentinel 路径按组和代际关联本进程实际观测到的主库地址变化，跳过同地址的首次同步。重启前遗留的路由补发缺少本地起点，不计入该样本。各段时间不代表实际故障发生到业务完全恢复的时长。
+- 路由收敛计时覆盖普通提升、计划切主和 Sentinel 接管最终一次下发调用到代理回执或错误。按 `source=promotion|ha_deferred|ha_retained|planned|sentinel` 和 `success` 分开。带[已确认停服入口](runtime_and_recovery_zh.md#ha-提升与入口停服)的 HA 发布单列为 `ha_deferred`，成功只证明本轮必要入口完成下发，没有受影响的代理或 slot 时不计时。`ha_retained` 仅表示在发升主命令前保留原主、重新发布路由的尝试，不计为切主。Sentinel 路径按组和代际关联本进程实际观测到的主库地址变化，跳过同地址的首次同步。重启前遗留的路由补发缺少本地起点，不计入该样本。各段时间不代表实际故障发生到业务完全恢复的时长。
 
 ### 自身可观测性
 

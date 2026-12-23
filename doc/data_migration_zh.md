@@ -17,7 +17,7 @@ KibiKV Dashboard 提供“数据集成控制台”：在 kibikv-fe 的 `数据�
 
 - 支持 KibiKV 与 Redis 之间的迁入、迁出，以及 KibiKV ↔ KibiKV（另一个 KibiKV 集群以手动填写分片的方式接入）。
 - 表单默认屏蔽源端 `FLUSHALL` 和 `FLUSHDB`。通过 API 创建的任务同样受 worker 的危险命令检查约束。默认 `rewrite` 会覆盖同名 key。
-- 迁移期间保持拓扑稳定。Dashboard 会检查当前 product 的槽表和主节点，发现变化时终止任务。手工拓扑和外部 Cluster 需要单独监控。
+- 迁移期间保持拓扑稳定。Dashboard 会检查当前 product 的 slot 表和主节点，发现变化时终止任务。手工拓扑和外部 Cluster 需要单独监控。
 
 ### 升级和开跑前检查
 
@@ -89,8 +89,8 @@ flowchart LR
 - 配置 DB 过滤时，增量 `MOVE` 和带 `DB` 选项的 `COPY` 会同时核对源库与目的库。两端都在范围外时跳过，一端在范围外时终止任务，事务同样检查。
 - 每条写连接必须收到 `SELECT` 的 `OK` 才能写新 DB。目标 DB 数不足、拒绝切库或不支持非零 DB 时任务失败。只需 DB0 可配置 `allow_db = [0]`。
 - `cluster` 源端的拓扑由 `CLUSTER NODES` 自动发现；`cluster` 目标由 RedisShake 的 cluster writer 写入（按 16384 个 Redis Cluster slot 路由）。
-- FE 在确认当前集群的端点时，将拓扑预览的 `groups` 原样放入该端点的 `expected_groups`。创建时若分组、Master 或槽范围已变化，Dashboard 拒绝本次请求。此字段可选，旧客户端可继续省略。
-- `codis` 目标要求完整的 1024 槽表。`current` 端不允许正在执行的 slot action。源分片有槽表时会逐 key 检查归属。
+- FE 在确认当前集群的端点时，将拓扑预览的 `groups` 原样放入该端点的 `expected_groups`。创建时若分组、Master 或 slot 范围已变化，Dashboard 拒绝本次请求。此字段可选，旧客户端可继续省略。
+- `codis` 目标要求完整的 1024 个 slot 映射表。`current` 端不允许正在执行的 slot action。源分片有 slot 表时会逐 key 检查归属。
 - `prefer_replica` 支持 standalone 和 Cluster 源，按在线副本的数值 offset 选择并固定读节点。仅 Cluster 副本使用 `READONLY`。KibiKV 端使用所选 Master。使用副本切流前须先确认该副本已追上原主。
 - `rdb` 在实现上复用 sync reader，只是把 AOF 同步关掉，因此仍然需要源端支持 PSYNC。
 - 未识别的命令拒绝执行。多 key 操作或事务要求所有写入落在同一 KibiKV 分片或同一 Redis Cluster slot。支持同一 DB 内可完整路由的 `MULTI/EXEC`，逐项核对 EXEC 回复。跨 DB、包含全局命令、部分过滤、负载超过 64 MiB 或超过 65536 条命令的事务会失败。
@@ -341,7 +341,7 @@ pending → starting → running → succeeded | failed | stopped
 | `consistent_shards` | 符合读取阶段条件的分片数，sync 需要全量已确认、接收/解析/确认位置相等，scan 需要扫描和 DUMP 完成 |
 | `pending_entries` | 分发、连接队列、限速等待及等待回复的在途条目总数 |
 | `extra_keys` | 不清库的 sync 任务启动时发现的范围内目标额外 key 数量，含错分片键。保持到任务结束，0 时省略 |
-| `misplaced_keys` | `extra_keys` 中与目标静态分片槽范围不符的数量。即使源端存在同名键也计入，保留原数据并阻止 `consistent=true` |
+| `misplaced_keys` | `extra_keys` 中与目标静态分片 slot 范围不符的数量。即使源端存在同名键也计入，保留原数据并阻止 `consistent=true` |
 | `stale` | 轮询失败或同步停止时缺少最终位置证明，置为 true 并撤销追平标记。其他统计可能仍为前一次结果 |
 
 任务记录里的其它字段：
@@ -364,7 +364,7 @@ pending → starting → running → succeeded | failed | stopped
 ## KibiKV 拓扑规则
 
 - 拓扑快照在**创建任务时**从 topom 生成：遍历 1024 个 slot，`Action.State != ActionNothing` 计入 slot action，`GroupId == 0` 计入未分配 slot；每个拥有 slot 的 Group 按 group id 排序，Master 取 `servers[0]`，slot 列表合并成连续区间（`pkg/topom/topom_data_migration.go:362-399`；`pkg/topom/context.go:235-240`；`pkg/topom/topom_data_migration.go:336-347`）。它读取已发布的拓扑快照（`readTopoSnapshot`，不持 `Topom.mu`），因此创建任务不会被拓扑写阻塞。
-- `current` 源端每个有 slot 的 Group Master 启一个 reader。过滤后仍需迁移的 key 若落在非归属 slot，任务失败。手工源省略槽表时无法执行归属校验。
+- `current` 源端每个有 slot 的 Group Master 启一个 reader。过滤后仍需迁移的 key 若落在非归属 slot，任务失败。手工源省略 slot 表时无法执行归属校验。
 - 目标端 KibiKV：要求 1024 个 slot 全部分配到 Group。
 - 两端使用 `current` 时都会检查进行中的 slot action、已分配 slot 的 Group 是否有 master，以及当前 product 是否有 Group 拥有 slot。`manual` 使用请求提供的分片。
 - 创建前可用 `GET /api/topom/data-migration/topology/codis/{xauth}` 预览 `unassigned_slots`、`slot_actions`、`complete`；`complete = true` 等价于“可作为目标端”。
@@ -406,7 +406,7 @@ pending → starting → running → succeeded | failed | stopped
 
 1. 使用任务的 DB、键前缀白名单与黑名单分别扫描两端。开始校验、连接每个分片和结束复核时，均通过 INFO server 和 INFO replication 确认两端实例身份和主节点角色。无法确认时不会判定一致。保留命令过滤提醒，不能从当前值推断增量命令被过滤的历史。要求两端可执行 INFO、PING、SCAN、DUMP、PEXPIRETIME，按需使用 SELECT 或 CLUSTER NODES。旧端点不识别 PEXPIRETIME 时按 PTTL 与请求往返中点估算绝对过期时间。TLS 按原任务的私有配置校验，后续配置调整不会把历史任务自动切换到新的信任库路径。
 2. 默认每秒读取 500 个范围内的键，可设置 1–20,000。TTL 容差 0–60,000 毫秒，默认 1,000，永久键与有过期时间的键始终有差异。Hash 字段也按此容差逐一比较绝对过期时间，永久字段与有期限的字段始终有差异。同一个键的多个 TTL 差异只计一次。键与内容摘要写入任务目录内匿名临时索引，两个端点共享 4 GiB 磁盘上限。单个 DUMP 超过 8 MiB 时排空响应并标为未确认。检查有 24 小时上限，超时、权限失败、磁盘预算不足或实例变化时不会得出一致结论。
-3. 核对 DUMP 的 CRC 后解码，按 DB 和原始键归并。String、List、Hash、Set、ZSet、Path Hash 按逻辑内容做 SHA-256 比较。Hash 字段过期信息与内容摘要分开存入同一临时索引，超过 8 MiB 的单键校验元数据标为未确认。无序成员先排序。Stream 结合迁移转码比较对象体，表示不同时标为需复核。单独检查静态分片和 Cluster 的槽归属。没有槽表的手工源只能比对数据。
+3. 核对 DUMP 的 CRC 后解码，按 DB 和原始键归并。String、List、Hash、Set、ZSet、Path Hash 按逻辑内容做 SHA-256 比较。Hash 字段过期信息与内容摘要分开存入同一临时索引，超过 8 MiB 的单键校验元数据标为未确认。无序成员先排序。Stream 结合迁移转码比较对象体，表示不同时标为需复核。单独检查静态分片和 Cluster 的 slot 归属。没有 slot 表的手工源只能比对数据。
 4. `equal` 代表这次扫描未检出差异。`different` 包括缺失、多余、类型、内容、过期时间或错分片。`review` 表示无法充分确认，如重复键、检查时过期、无法解码等。报告保留最多 100 个示例及计数，非 UTF-8 键使用 Base64，长键标注截断。任务目录中的 `check.json` 权限为 0600，含键名，不包含值和凭据。再次执行会替换旧结果，重启后中断的校验显示待复核。
 5. 两次扫描并非原子快照。请先停写、等迁移排空，再执行核对，确认范围、时间、告警和目标业务抽样后人工切换。禁止仅凭复制进度或一次在线校验切流。
 
@@ -415,7 +415,7 @@ pending → starting → running → succeeded | failed | stopped
 在「高级选项」设置每个源分片的累计重连预算，或在创建请求传入 `source_reconnect_attempts`（独立 worker 的 spec 中位于 `advanced`）。默认 0。两端只能是 standalone 或静态分片主节点。禁用优先读副本。要求源支持 PSYNC2，允许读取两端 INFO server 和 replication。配置后端 TLS 的当前集群和配置独立 CA 的外部 TLS 端点，首次和重连均验证信任链与主机名。旧式布尔 TLS 端点的重连验证系统信任链与主机名。
 
 - 仅全量已确认且仍在同一 worker 的增量阶段可以重连。保留解析器、当前 DB、目标写入连接和本地文件。源断开后至多等 2 秒排空，要求整个命令或事务已经解析完成，接收位置、解析位置、所有写入车道确认位置一致。无法确认、已开始停写核对或写端异常时终止。不会重新发送可能已执行的写命令。
-- 每次从 250 毫秒开始指数退避，单次握手限时 5 秒。逐台核对全部目标和断流源的 run_id 与主节点角色，复制 ID 必须不变，积压区必须覆盖下一个字节。仅接受 `PSYNC <replid> <applied+1>` 返回的相同 ID 的 CONTINUE，拒绝 FULLRESYNC。手动拓扑的槽表稳定性仍需运维保证。重连不能保证外部客户端未改动目标。
+- 每次从 250 毫秒开始指数退避，单次握手限时 5 秒。逐台核对全部目标和断流源的 run_id 与主节点角色，复制 ID 必须不变，积压区必须覆盖下一个字节。仅接受 `PSYNC <replid> <applied+1>` 返回的相同 ID 的 CONTINUE，拒绝 FULLRESYNC。手动拓扑的 slot 表稳定性仍需运维保证。重连不能保证外部客户端未改动目标。
 - `stats.reconnect_attempts`、`reconnects` 分别累计尝试与成功次数，`recovering` 表示恢复中或尚未覆盖重连时采样的源位置的分片数，非零时禁止判定追平。读写 ops 与 `aof_lag_bytes` 反映最近一次 worker 采样，断网期间增量尚未到达，字节差不代表源端业务时延。可在[告警中心](alerts_zh.md)按需采用失败、持续积压、状态失联、重连及校验异常模板。
 - 在详情点击「查看完成报告」。报告单独检查结束方式、分片追平、逐分片停写位置、原任务端点与过滤条件、当前产品拓扑、结束后重新发起的非空逐键校验。旧校验缺少 `after_finish` 证据，须重新检查。偏移以十进制字符串导出，摘要不含键样例、日志、凭据或任务目录。未能确认的项保留为待核对。
 - 保持停写并确认备份、容量与回滚方案，复查人工端点、账号权限、键范围、TTL 容差和关键数据。刷新报告后再分批切换和观察。切换后有新增写入时，回退前需先对账。报告只覆盖生成时点，不会触发切流。
@@ -441,7 +441,7 @@ pending → starting → running → succeeded | failed | stopped
 - 运行中的 worker 不支持跨进程恢复。`stop`、worker 崩溃、Dashboard 关闭或重启后都只能新建任务，`sync` 任务会重新走一次全量 RDB + AOF。
 - 切流由运维控制。启动时的重建检查不比较同名 key 内容，也无法排除检查后发生的变动。显式过滤、跳过同名 key 和源端停写时机都会影响结果。
 - 当前 product 出现拓扑变化时停止任务。不会自动重路由或追随 failover。
-- worker 直连源和目标的数据节点，不通过 Proxy 搬运数据。Dashboard 在[启动前](../pkg/topom/topom_data_migration.go)复核持锁身份并向 etcd 登记任务意图，之后写入[有限的进度与终态](../pkg/topom/operation_workers.go)。产品内迁槽和均衡由独立的槽动作负责。
+- worker 直连源和目标的数据节点，不通过 Proxy 搬运数据。Dashboard 在[启动前](../pkg/topom/topom_data_migration.go)复核持锁身份并向 etcd 登记任务意图，之后写入[有限的进度与终态](../pkg/topom/operation_workers.go)。产品内 slot 迁移和均衡由独立的 slot 动作负责。
 - CROSSSLOT 是 fatal：多 key 命令（`MSET` / `MGET` / `DEL` 多个 key、Lua 脚本的 `KEYS`、`MULTI` 事务）的 key 落在不同分片时 `log.Panicf`，worker 退出 1。不带 hash tag 的 key 会按 key 自身 hash 分散到各分片，因此来自非 KibiKV 源的这类命令很容易触发。
 - 混合范围的 `DEL`、`UNLINK`、`MSET` 仅保留命中 key。其他无法保持原语义的混合命令和部分命中的事务会终止任务。显式屏蔽 FLUSH 会保留目标旧数据。
 - 当前产品配置[后端 TLS](tls_zh.md#后端连接)后，Dashboard 将它的 CA 和客户端证书绝对路径写入仅工作进程读取的 `spec.json`，`tls` 改用 `{ca_file,cert_file,key_file}` 对象。旧工作进程无法解析，须同步升级。产品客户端身份只向 `current` 托管地址传递，无浏览器指定路径的入口。

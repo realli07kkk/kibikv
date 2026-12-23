@@ -19,7 +19,7 @@
 | 原生角色、成员绑定与频道权限 | [角色](kibikv_acl_zh.md#原生角色与频道授权) | [管理角色](../site/content/docs/operations/acl.md#复用角色和限制频道) |
 | 访问控制、改密、固定 DB、ACL 后端重推 | [ACL](kibikv_acl_zh.md) | [ACL 用户与 DB 绑定](../site/content/docs/operations/acl.md) |
 | Proxy 总 QPS 与节点回执 | [QPS](proxy_qps_rate_limit_zh.md) | [Proxy 限流](../site/content/docs/operations/proxy-qps.md) |
-| 按用户、来源、DB、命令、键、槽、组限制请求和带宽 | [多维限流](proxy_qps_rate_limit_zh.md#多维限流) · [策略表单](../cmd/fe/assets/policies.js) | [多维限流](../site/content/docs/operations/rate-limit.md) |
+| 按用户、来源、DB、命令、键、slot、组限制请求和带宽 | [多维限流](proxy_qps_rate_limit_zh.md#多维限流) · [策略表单](../cmd/fe/assets/policies.js) | [多维限流](../site/content/docs/operations/rate-limit.md) |
 | 观察、灰度、补发、回滚 | [策略发布](../cmd/fe/assets/policies.js) | [治理策略](../site/content/docs/operations/policies.md) |
 | IP 地址组、名单试算、每 IP 并发与建连速率 | [准入策略](../cmd/fe/assets/policies.js) | [IP 访问控制](../site/content/docs/operations/ip-access.md) · [连接保护](../site/content/docs/operations/connection-limit.md) |
 | 危险命令拦截、AUTH 失败锁定与精确解锁 | [治理策略](../cmd/fe/assets/policies.js) · [AUTH](proxy_session_auth_bruteforce_zh.md) | [命令管控](../site/content/docs/operations/command-control.md) · [AUTH 防暴破](../site/content/docs/operations/auth-guard.md) |
@@ -47,15 +47,15 @@
 | 计划切换、Sentinel 协调选举和结果核对 | [切换状态](planned_failover_zh.md) · [OTLP 分段计时](opentelemetry_zh.md#协调器与故障切换) | [发起计划切换](../site/content/docs/operations/ha.md#发起计划切换) · [耗时核对](../site/content/docs/monitoring/history.md#核对切主耗时) |
 | Sentinel、HA 巡检、手动提升与旧主处置 | [HA](../cmd/ha/main.go) · [拓扑](architecture_zh.md) | [主副本切换](../site/content/docs/operations/ha.md) |
 | 全局 SCAN、DBSIZE、INFO 和内存查询 | [协议扩展](proxy_protocol_extensions_zh.md) | [逻辑库巡查](../site/content/docs/operations/inspection.md) |
-| 自动 Rebalance、计划扩缩容 | [Slots](../cmd/fe/assets/slots.js) | [扩容与缩容](../site/content/docs/operations/scale.md) |
+| 自动 Rebalance、计划扩缩容 | [slot 分片](../cmd/fe/assets/slots.js) | [扩容与缩容](../site/content/docs/operations/scale.md) |
 | 客户端跟踪、失效与连接预算 | [跟踪协议](proxy_stateful_zh.md#客户端缓存失效) | [使用客户端缓存](../site/content/docs/operations/proxy-tuning.md#启用客户端缓存失效) |
 | WAIT 和 WAITAOF 确认与连接配额 | [复制和落盘确认](proxy_stateful_zh.md#复制和落盘确认) | [使用确认命令](../site/content/docs/operations/proxy-tuning.md#确认复制和落盘) |
 | RESET 与 CLIENT UNBLOCK | [会话](proxy_stateful_zh.md#会话重置和解除阻塞) | [解除等待](../site/content/docs/monitoring/sessions.md#解除等待或重置会话) |
-| 槽归属巡检、节点索引检查、异步批次状态与控制 | [引擎巡检](online_diagnostics_zh.md#槽归属巡检与异步批次) | [槽归属与异步批次](../site/content/docs/operations/slots.md#检查槽归属与异步批次) |
-| 按数量或区间迁槽、动作暂停、阻塞与取消 | [Slots](../cmd/fe/assets/slots.js) · [引擎迁移](valkey_kibikv_server_zh.md) | [手动迁槽](../site/content/docs/operations/slots.md) |
+| slot 归属巡检、节点索引检查、异步批次状态与控制 | [引擎巡检](online_diagnostics_zh.md#slot-归属巡检与异步批次) | [slot 归属与异步批次](../site/content/docs/operations/slots.md#检查-slot-归属与异步批次) |
+| 按数量或区间迁移 slot、动作暂停、阻塞与取消 | [slot 分片](../cmd/fe/assets/slots.js) · [引擎迁移](valkey_kibikv_server_zh.md) | [手动 slot 迁移](../site/content/docs/operations/slots.md) |
 | 容量预测、缩容模拟、压测对比 | [容量](capacity_zh.md) · [压测工具](../tools/kibikv-bench/README.md) | [容量预测](../site/content/docs/operations/capacity.md) · [压测基线](../site/content/docs/operations/benchmark.md) |
 | 智能均衡、一次性提交与效果复核 | [智能均衡](smart_balance_zh.md) | [智能均衡](../site/content/docs/operations/balance.md) |
-| 迁槽窗口、固定与自适应调速 | [调速](smart_balance_zh.md) | [迁槽调速](../site/content/docs/operations/migration-pace.md) |
+| slot 迁移窗口、固定与自适应调速 | [调速](smart_balance_zh.md) | [slot 迁移调速](../site/content/docs/operations/migration-pace.md) |
 | 函数库灰度、差异、补发、回滚和扩容 | [版本与分组](parameters_zh.md#valkey-函数库) | [函数库](../site/content/docs/operations/parameters.md#管理-valkey-函数库) |
 | Valkey 分批变更与回滚 | [内核参数](parameters_zh.md#valkey-在线参数) | [分批变更](../site/content/docs/operations/parameters.md#分批修改-valkey-在线参数) |
 | 参数差异、动态覆盖、模板与回滚 | [参数管理](parameters_zh.md) | [参数组](../site/content/docs/operations/parameters.md) |

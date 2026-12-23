@@ -249,10 +249,10 @@ func TestClientMigrationRejectsNegativeCounts(t *testing.T) {
 		}
 		defer c.Close()
 		if _, err := c.MigrateSlot(42, "127.0.0.1:6380"); err == nil {
-			t.Errorf("同步迁槽接受了 %v", p)
+			t.Errorf("同步 slot 迁移接受了 %v", p)
 		}
 		if _, err := c.MigrateSlotAsync(42, "127.0.0.1:6380", &MigrateSlotAsyncOption{Timeout: time.Second}); err == nil {
-			t.Errorf("异步迁槽接受了 %v", p)
+			t.Errorf("异步 slot 迁移接受了 %v", p)
 		}
 	}
 }

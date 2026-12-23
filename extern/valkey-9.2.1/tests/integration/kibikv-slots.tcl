@@ -1,4 +1,4 @@
-# KibiKV 的 1024 槽协议。只使用测试框架创建的实例，不触碰外部服务。
+# KibiKV 的 1024 slot 协议。只使用测试框架创建的实例，不触碰外部服务。
 start_server {tags {"kibikv external:skip cluster:skip needs:debug"} overrides {codis-enabled yes databases 16}} {
     test {KibiKV hashes the first tag including empty tags and binary bytes} {
         # 与 Go 分片用例共用的固定向量，Tcl 端不调用被测哈希计算期望值。

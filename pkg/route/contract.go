@@ -12,7 +12,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
-// Digest 同时支持部分槽、锁槽和迁槽。证据与任期另行核验，不改变旧的滚动升级摘要。
+// Digest 同时支持部分 slot、slot 锁和 slot 迁移。证据与任期另行核验，不改变旧的滚动升级摘要。
 func Digest(slots []*models.Slot, primaryOnly bool) string {
 	h := sha256.New()
 	enc := json.NewEncoder(h)
@@ -98,7 +98,7 @@ func (v *Receipt) Check(slots []*models.Slot) error {
 	if seen != len(v.Pending) {
 		return errors.New("pending group outside dispatch")
 	}
-	// 只有整批完全相符或其余槽的摘要可核对，才允许缩小待恢复范围。
+	// 只有整批完全相符或其余 slot 的摘要可核对，才允许缩小待恢复范围。
 	if len(left) > 0 && v.Digest != Digest(slots, v.PrimaryOnly) && v.Unaffected != Digest(left, v.PrimaryOnly) {
 		return errors.New("unverified routes outside conflicting groups")
 	}
@@ -125,7 +125,7 @@ func unaffected(slots []*models.Slot, groups []int) ([]*models.Slot, int) {
 	return left, len(seen)
 }
 
-// 全批摘要保留作诊断，另给未冲突的槽独立出具回执。
+// 全批摘要保留作诊断，另给未冲突的 slot 独立出具回执。
 func (v *Receipt) SetUnaffected(effective []*models.Slot) {
 	if len(v.Pending) == 0 {
 		return

@@ -62,7 +62,7 @@ type Router struct {
 	// SwitchMasters path never changes it. Guarded by mu.
 	proxyMaxEpoch int64
 
-	// 仅控制面持 mu 读取。业务请求仍只读槽快照。
+	// 仅控制面持 mu 读取。业务请求仍只读 slot 快照。
 	masters         map[int]MasterRoute
 	masterProbe     *masterprobe.Prober
 	aliasChecks     map[int]aliasCheck
@@ -500,7 +500,7 @@ func (s *Router) aclIdentityCurrent(identity *SessionACLIdentity) bool {
 	return snapshot != nil && snapshot.Enabled && snapshot.Revision == identity.Revision
 }
 
-// 调用方持有路由写锁，整批槽切换完成后再回收，避免误关其他槽仍引用的地址。
+// 调用方持有路由写锁，整批 slot 切换完成后再回收，避免误关其他 slot 仍引用的地址。
 func (s *Router) pruneUserBackendPools() {
 	users := s.userPools.snapshot.Load()
 	for _, replica := range []bool{false, true} {
@@ -833,7 +833,7 @@ func (s *Router) fillSlot(m *models.Slot, switched bool, method forwardMethod) {
 	// could still be running under the previous snapshot. Only after this
 	// returns may the backend connections below be released.
 	slot.blockAndWait()
-	// EXEC 可能已经送达，等已持有槽的短命令退出后再关事务连接。空闲事务从不占用槽屏障。
+	// EXEC 可能已经送达，等已持有 slot 的短命令退出后再关事务连接。空闲事务从不占用 slot 屏障。
 	s.dedicated.revoke(func(l *dedicatedConn) bool {
 		return l.purpose == dedicatedTransaction && l.slot == m.Id || l.dependsOn(m.Id)
 	}, false)

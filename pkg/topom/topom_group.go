@@ -510,7 +510,7 @@ func (s *Topom) promoteServer(gid int, addr, resumeState string, guard *promotio
 		if g.Promoting.RunID != "" {
 			if err := s.verifyPromotion(g, addr, guard == nil); err != nil {
 				if len(ctx.proxy) > 0 && len(ctx.sentinel.Servers) == 0 && len(ctx.stopped) == 0 && s.originalReplicationRestored(g) {
-					// 部分入口可能先解锁。发布前先退回 preparing，任何中断后都必须重新锁槽。
+					// 部分入口可能先解锁。发布前先退回 preparing，任何中断后都必须重新锁定 slot。
 					next := cloneGroup(g)
 					next.Promoting.State = models.ActionPreparing
 					next.Promoting.HAUnsubmitted = false
@@ -537,7 +537,7 @@ func (s *Topom) promoteServer(gid int, addr, resumeState string, guard *promotio
 				}
 			}
 		}
-		// prepared 仍会锁住所有相关槽。角色确认之前不发布新的主节点顺序。
+		// prepared 仍会锁住所有相关 slot。角色确认之前不发布新的主节点顺序。
 		if err := s.ensureGroupMaster(g.Servers[index].Addr, g.Promoting.RunID); err != nil {
 			return err
 		}

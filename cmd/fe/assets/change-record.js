@@ -4,14 +4,14 @@
 dashboard.factory('ChangeRecords', ['Api', function (Api) {
     const flows = {
         scale: {
-            title:'槽分配与扩缩容', impact:'迁移可能增加后端读写和尾延迟，部分槽在变更中受限。',
-            prerequisites:['核对当前 1024 槽、目标组余量、复制与备份','复核计划与已有动作是否冲突'],
-            steps:['保留变更前槽表并预览目标分布','按批执行，观察进度与错误','复查入口路由、数据与容量'],
-            stop:'计划变化或入口回执不全时暂停新增批次。仅移除能安全撤销的等待项，已迁出的槽需另做反向计划。',
-            verify:['逐槽归属和所有入口路由一致','业务样本、延迟和容量回到约定范围']
+            title:'slot 分配与扩缩容', impact:'迁移可能增加后端读写和尾延迟，部分 slot 在变更中受限。',
+            prerequisites:['核对当前 1024 个 slot、目标组余量、复制与备份','复核计划与已有动作是否冲突'],
+            steps:['保留变更前 slot 表并预览目标分布','按批执行，观察进度与错误','复查入口路由、数据与容量'],
+            stop:'计划变化或入口回执不全时暂停新增批次。仅移除能安全撤销的等待项，已迁移出的 slot 需另做反向计划。',
+            verify:['逐个 slot 归属和所有入口路由一致','业务样本、延迟和容量回到约定范围']
         },
         failover: {
-            title:'主库计划切换', impact:'短时锁槽。未排空的请求和异步复制可能造成写入不确定。',
+            title:'主库计划切换', impact:'短时锁定 slot。未排空的请求和异步复制可能造成写入不确定。',
             prerequisites:['确认业务停写、旧主隔离手段和候选复制历史','核对选主方、所有入口和未完成任务'],
             steps:['核对受影响的组和副本','发起一次切换并等待结果','确认物理主库与路由后再恢复写入'],
             stop:'回执不明时继续停写并核对，禁止直接重复提升。仅在确认原主和复制历史满足条件后按原主恢复流程处理。',
@@ -59,12 +59,12 @@ dashboard.factory('ChangeRecords', ['Api', function (Api) {
         switch(kind){
         case 'scale':{
             const s=plan?v.summary:v;
-            const facts={'本轮已上报槽':count(s?.reported),'已分配槽':count(s?.assigned),'未分配槽':count(s?.offline),
+            const facts={'本轮已上报 slot':count(s?.reported),'已分配 slot':count(s?.assigned),'未分配 slot':count(s?.offline),
                 '待处理动作':count(s?.pending),'非终态动作':count(s?.active)};
             if (plan) {
-                facts['计划槽数']=count(v.total);
+                facts['计划 slot 数']=count(v.total);
                 if (v.from!==undefined) facts['来源组']=count(v.from);
-                if (v.beg!==undefined) {facts['首槽']=count(v.beg);facts['末槽']=count(v.end);}
+                if (v.beg!==undefined) {facts['起始 slot']=count(v.beg);facts['结束 slot']=count(v.end);}
                 facts['目标组数']=length(v.groups);
                 if (Array.isArray(v.groups)) {
                     facts['按目标组统计']=v.groups.slice(0,32).map(g=>'G'+(count(g.gid)??'?')+' × '+(count(g.count)??'?')).join('、');
@@ -74,7 +74,7 @@ dashboard.factory('ChangeRecords', ['Api', function (Api) {
             return facts;
         }
         case 'failover': return plan?
-            {'Group':count(v.group),'选主方式':state(v.mode),'副本数':count(v.replicas),'影响槽数':count(v.slots),'入口数':count(v.proxies),'检查结果':state(v.status)}:
+            {'Group':count(v.group),'选主方式':state(v.mode),'副本数':count(v.replicas),'影响 slot 数':count(v.slots),'入口数':count(v.proxies),'检查结果':state(v.status)}:
             {'Group':count(v.id),'当前成员数':length(v.servers),'切换回执':state(v.receipt),'仍有待核对计划':!!v.promoting?.planned,
              '主库观测':v.haState==='OK'?'一致':v.haState==='CONFLICT'?'冲突':'未知'};
         case 'rollout': return plan?

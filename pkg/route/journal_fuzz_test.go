@@ -9,7 +9,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
-// 两字节表示一次下发的槽集合和回执。用逐槽模型独立记录最后一次未确认的序号。
+// 两字节表示一次下发的 slot 集合和回执。用逐 slot 模型独立记录最后一次未确认的序号。
 // 每次都重新解码，模拟 Dashboard 在写完意图或结果后重启。
 func FuzzJournalTransitions(f *testing.F) {
 	f.Add([]byte{7, 0, 6, 1, 2, 2, 1, 3})

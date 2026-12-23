@@ -29,4 +29,4 @@ FE 连接 Dashboard 管理端口。先核对活动 Dashboard 的产品名、监�
 
 1. 排除 `mock=1`，确认登录用户拥有该产品的授权。核对 FE 进程实际加载的清单或连接文件。
 2. 用 `--dashboard-list` 比较当前持有者，按[持久锁检查](/docs/operations/metadata/)核实进程是否活动。列表中存在地址不能证明管理端可用。
-3. 从 FE 所在网络检查 Dashboard 地址可达性、证书、签名和时钟。恢复后刷新产品，核对[控制台](/docs/console/)中的组、槽和代理。
+3. 从 FE 所在网络检查 Dashboard 地址可达性、证书、签名和时钟。恢复后刷新产品，核对[控制台](/docs/console/)中的组、slot 和代理。

@@ -27,7 +27,7 @@ type RecoveryPoint struct {
 	Readback    int64  `json:"readback_at,omitempty"`
 }
 
-// 选最旧一组时间尽量新的同一套归档。组号相同但角色、成员或槽改变也须重新核对。
+// 选最旧一组时间尽量新的同一套归档。组号相同但角色、成员或 slot 改变也须重新核对。
 func (d *Readiness) consider(s *Set, t Topology) {
 	if !d.TopologyStable || !s.completeArchive() || len(s.Files) != len(t.Groups) ||
 		len(s.Topology.Groups) != len(t.Groups) || s.Changed || s.Skew == nil || s.State != "done" {

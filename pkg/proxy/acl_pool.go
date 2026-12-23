@@ -123,7 +123,7 @@ func (b *aclBorrows) hold(l *aclLane) {
 	if b.first == nil {
 		b.first = l
 	} else {
-		// 一次跨大量槽的请求只为每条实际连接持有一个引用。
+		// 一次跨大量 slot 的请求只为每条实际连接持有一个引用。
 		if len(b.others) < 8 {
 			if slices.Contains(b.others, l) {
 				return

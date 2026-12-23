@@ -1557,7 +1557,7 @@ def wait_proxy_online(admin_addr, timeout=120):
 
 
 def cluster_nodes_view(proxy, expected):
-    """检查节点身份及无空洞、无重叠的 SDK 逻辑槽范围。"""
+    """检查节点身份及无空洞、无重叠的 SDK 逻辑 slot 范围。"""
     with Resp(proxy["host"], proxy["port"]) as client:
         lines = client.cmd("CLUSTER", "NODES").splitlines()
     addresses, myself, ranges = [], [], []

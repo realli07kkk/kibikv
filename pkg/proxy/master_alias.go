@@ -41,7 +41,7 @@ func (v *masterView) retryAlias(addr string, epoch int64, observed bool) bool {
 		addr == v.addr && addr == v.route.Addr && v.route.Evidence == v.route.Evidence.Election(epoch)
 }
 
-// 只校正地址，保留选举证据和首次偏离时间。恢复副本读仍由 Dashboard 逐槽确认。
+// 只校正地址，保留选举证据和首次偏离时间。恢复副本读仍由 Dashboard 逐 slot 确认。
 func (d *Router) confirmAlias(gid int, addr string) {
 	state := d.masters[gid]
 	state.Addr = addr
@@ -51,7 +51,7 @@ func (d *Router) confirmAlias(gid int, addr string) {
 	d.aliasRecoveries++
 }
 
-// 同组同证据下必须有唯一的目标地址。多个目标仍交给逐槽冲突检查，不影响无关组。
+// 同组同证据下必须有唯一的目标地址。多个目标仍交给逐 slot 冲突检查，不影响无关组。
 func (d *Router) aliasCandidates(slots []*models.Slot) map[int]string {
 	var candidates map[int]string
 	for _, m := range slots {

@@ -189,7 +189,7 @@ func ownsSlot(ranges []SlotRange, slot int) bool {
 }
 
 // 重建 sync 不删除额外 key。检查目标上迁移范围内、源端已不存在的 key，
-// 避免离线期间的删除被当成全量覆盖成功。源端没有槽表时需逐分片查询。
+// 避免离线期间的删除被当成全量覆盖成功。源端没有 slot 表时需逐分片查询。
 func extraKeys(ctx context.Context, s *Spec, src, dst nodes) (int64, int64, error) {
 	if s.Mode != ModeSync || s.Advanced.EmptyDBBeforeSync {
 		return 0, 0, nil

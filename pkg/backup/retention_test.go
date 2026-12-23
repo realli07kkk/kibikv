@@ -131,12 +131,12 @@ func TestRetentionProtectsPreviousWhenLatestHasWrongSlot(t *testing.T) {
 	backupGroupFile(t, cfg.BackupSourceDirectory, 2, backupRDB(t, 1, now))
 	last := collectBackup(t, m)
 	if last.State != "done" || last.Files[1].OffSlot != 1 {
-		t.Fatalf("未构造出错槽归档 %+v", last)
+		t.Fatalf("未构造出 slot 归属错误的归档 %+v", last)
 	}
 	m.Tick(now + 3*86400)
 	for _, id := range []string{first.ID, last.ID} {
 		if _, err := m.Detail(id); err != nil {
-			t.Fatalf("存在错槽时误删了归档 %s %v", id, err)
+			t.Fatalf("存在 slot 归属错误时误删了归档 %s %v", id, err)
 		}
 	}
 }

@@ -107,7 +107,7 @@ func (d *forwardSemiAsync) forward(s *Slot, st *slotState, r *Request, hkey []by
 			return false, nil
 		}
 
-		// 只有状态 1 明确表示源端尚未执行写入。换槽正在等本请求释放
+		// 只有状态 1 明确表示源端尚未执行写入。切换 slot 正在等本请求释放
 		// 旧快照，不能继续占着它重试，更不能自行改投新主。
 		if loop == 0 {
 			retryUntil = time.Now().Add(slotLockWait)
@@ -444,8 +444,8 @@ func (p *multiKeyPlan) release() {
 }
 
 // 每个实际目标只占一项。原键位置仍决定参数、回填和副本选择种子。
-// 先交接合并组的全部槽计数，单键先释放试探计数。全部交接后才能
-// 重新路由单键或失败项，否则可能持有一个槽的计数等待另一个槽解锁。
+// 先交接合并组的全部 slot 计数，单键先释放试探计数。全部交接后才能
+// 重新路由单键或失败项，否则可能持有一个 slot 的计数等待另一个 slot 解锁。
 func (p *multiKeyPlan) dispatch(sub []Request, build func(dst *Request, idx []int)) error {
 	for i, g := range p.groups {
 		dst := &sub[i]

@@ -143,7 +143,7 @@ func (d *Router) stablePrimary(id int) (string, uint64, bool) {
 	return st.backendBC.Addr(), d.topoVersion.Load(), true
 }
 
-// 只在收发命令期间持有在途计数。fillSlot 在等待计数前先关闭该槽的独享连接。
+// 只在收发命令期间持有在途计数。fillSlot 在等待计数前先关闭该 slot 的独享连接。
 func (l *dedicatedConn) pin(d *Router, r *Request, v uint64) *slotStripe {
 	return l.pinAt(d, r, v, l.slot)
 }

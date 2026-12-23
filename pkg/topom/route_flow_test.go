@@ -36,20 +36,20 @@ func TestRouteTableForProxy(t *testing.T) {
 	out := snap.toSlotSlice(p)
 	elapsed := time.Since(start)
 	if len(out) != MaxSlotNum {
-		t.Fatal("槽表不完整")
+		t.Fatal("slot 表不完整")
 	}
 	v := snap.newContext()
 	for i, m := range snap.slots {
 		if want := v.toSlot(t.Context(), m, p); !reflect.DeepEqual(out[i], want) {
-			t.Fatalf("槽 %d，得到 %+v，预期 %+v", i, out[i], want)
+			t.Fatalf("slot %d，得到 %+v，预期 %+v", i, out[i], want)
 		}
 	}
-	// 即使同组也不允许修改其他槽的下发版本、优先级或地址。
+	// 即使同组也不允许修改其他 slot 的下发版本、优先级或地址。
 	out[5].DispatchSeq = 3
 	out[5].ReplicaGroups[0][0] = "changed"
 	out[5].ReplicaGroups[1] = nil
 	if !reflect.DeepEqual(out[6], v.toSlot(t.Context(), snap.slots[6], p)) {
-		t.Fatal("槽共用了可写存储")
+		t.Fatal("slot 共用了可写存储")
 	}
 	east := &models.Proxy{AdminAddr: "10.2.0.1:7777", DataCenter: "east"}
 	if got := snap.toSlotSlice(east)[6]; !reflect.DeepEqual(got, v.toSlot(t.Context(), snap.slots[6], east)) {

@@ -486,7 +486,7 @@ func (s *Topom) Start(routines bool) error {
 		s.topo.Store(nil)
 	}
 
-	// 即使调用方自行调度后台任务，也需要恢复上一任期的待同步槽。
+	// 即使调用方自行调度后台任务，也需要恢复上一任期的待同步 slot。
 	err := s.loadPendingSlots()
 	if err == nil {
 		err = s.loadRouteJournal()

@@ -30,7 +30,7 @@ func TestWriteDependencies(t *testing.T) {
 			l := s.writes.links[srv.Addr()]
 			id := func(k string) int { return int(Hash([]byte(k)) % MaxSlotNum) }
 			if !l.writes.contains(id("a")) || !l.writes.contains(id("b")) || l.writes.contains(id("other")) {
-				t.Fatal("多键写的槽集合不正确")
+				t.Fatal("多键写的 slot 集合不正确")
 			}
 			lock := func(k string) {
 				m := d.GetSlot(id(k))
@@ -91,11 +91,11 @@ func TestWriteDependenciesInterruptInfiniteWait(t *testing.T) {
 	case err := <-done:
 		mustNoError(t, err)
 	case <-time.After(2 * time.Second):
-		t.Fatal("锁槽被无限 WAIT 阻塞")
+		t.Fatal("slot 锁被无限 WAIT 阻塞")
 	}
 	streamRespErrorContains(t, <-wait, "TRYAGAIN")
 	if d.slots[m.Id].inflightTotal() != 0 {
-		t.Fatal("未归还槽引用")
+		t.Fatal("未归还 slot 引用")
 	}
 }
 
@@ -132,7 +132,7 @@ func TestTransactionSlotABA(t *testing.T) {
 			t.Fatal(metrics)
 		}
 		if srv.CountCommand("EXEC") != 0 {
-			t.Fatal("事务跨越了槽代次")
+			t.Fatal("事务跨越了 slot 代次")
 		}
 	}
 }

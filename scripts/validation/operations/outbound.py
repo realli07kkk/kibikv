@@ -73,7 +73,7 @@ def prepare(lab):
 
 
 def backend(lab, case):
-    """加密后端读写、复制、镜像、HTTPS RDB、半异步迁槽及 Sentinel 监控。"""
+    """加密后端读写、复制、镜像、HTTPS RDB、半异步迁移 slot 及 Sentinel 监控。"""
     slot = 42
     key = lab.keys("ops:encrypted", [slot])[0]
     equal(command(lab.proxies[0], "SET", key, "secret-value"), "OK", "encrypted SET")

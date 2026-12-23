@@ -11,7 +11,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/proxy"
 )
 
-// 记录原始键在对应槽的估算内存。不要对展示用的截短名称计算哈希。
+// 记录原始键在对应 slot 的估算内存。不要对展示用的截短名称计算哈希。
 // 完成解析后作为不可变对象发布，源文件和键名都不进入均衡报告。
 type rdbFootprint struct {
 	at, used int64

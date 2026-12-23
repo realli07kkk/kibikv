@@ -555,7 +555,7 @@ def case_proxy_remove_readd(evidence, ctx):
         try:
             if not vlib.wait_port_closed(proxy["admin_port"], timeout=20):
                 raise vlib.ValidationError("removed proxy still listening on {}".format(proxy["admin_addr"]))
-            # 等待所有剩余节点的地址与逻辑槽、Dashboard 成员及本地租约同时收敛。
+            # 等待所有剩余节点的地址与逻辑 slot、Dashboard 成员及本地租约同时收敛。
             peers = [peer for peer in cluster["proxies"] if peer is not proxy]
             registry = vlib.wait_proxy_registry(dict(cluster, proxies=peers), timeout=30)
             case.step("proxy removed and exited", remaining_nodes=len(registry["views"]))

@@ -42,7 +42,7 @@ func TestHAResumeAfterPartitionKeepsHealthyPrimary(t *testing.T) {
 	got := s.topo.Load().group[1]
 	sid := int(proxy.Hash([]byte("switch-key")) % MaxSlotNum)
 	if got.Promoting.State != "" || got.Servers[0].Addr != nodes[0].addr || p.Slots()[sid].Locked {
-		t.Fatalf("原主已恢复，仍有残留提升或锁槽: state=%s locked=%v", got.Promoting.State, p.Slots()[sid].Locked)
+		t.Fatalf("原主已恢复，仍有残留提升或 slot 锁: state=%s locked=%v", got.Promoting.State, p.Slots()[sid].Locked)
 	}
 	if got := dialCompatibility(t, p).do("GET", "switch-key"); string(got.Value) != "before" {
 		t.Fatal(got)
@@ -95,7 +95,7 @@ func TestHARetainPrimaryRetriesFromPreparingOnPublishFailure(t *testing.T) {
 	got := s.topo.Load().group[1]
 	if got.Promoting.State != models.ActionPreparing || got.Promoting.Index != 1 ||
 		got.Promoting.HAUnsubmitted || got.Servers[0].Addr != nodes[0].addr {
-		t.Fatalf("原路由可能只在部分入口解锁，重试必须先重新锁槽: %+v", got.Promoting)
+		t.Fatalf("原路由可能只在部分入口解锁，重试必须先重新锁定 slot: %+v", got.Promoting)
 	}
 }
 
@@ -128,7 +128,7 @@ func TestHARetainPrimaryRequiresUnambiguousEvidence(t *testing.T) {
 	}
 }
 
-// 复现主库和同机入口一起正常关停，存活入口必须独立完成锁槽和新主发布。
+// 复现主库和同机入口一起正常关停，存活入口必须独立完成锁定 slot 和新主发布。
 func TestHAPromotesWithStoppedProxy(t *testing.T) {
 	recv := oteltest.Start(t)
 	bin := migrationServerBinary(t)

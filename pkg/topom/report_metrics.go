@@ -43,10 +43,10 @@ func (s *Topom) healthReport(now time.Time) (HealthReport, error) {
 		b.certificate("Dashboard", s.model.TLS)
 	}
 	if n := s.pendingSlotCount.Load(); n > 0 {
-		b.add("critical", "变更", "pending_dispatch", "Dashboard", fmt.Sprintf("有 %d 个待同步槽", n), "先检查各 Proxy 路由同步与重试状态，避免追加同槽操作。")
+		b.add("critical", "变更", "pending_dispatch", "Dashboard", fmt.Sprintf("有 %d 个待同步 slot", n), "先检查各 Proxy 路由同步与重试状态，避免追加同一 slot 操作。")
 	}
 	if s.GetSlotActionDisabled() && b.Coverage.Pending > 0 {
-		b.add("notice", "变更", "paused_queue", "Dashboard", "迁槽执行已暂停，队列仍有任务", "核对维护窗口和暂停原因后决定是否恢复。")
+		b.add("notice", "变更", "paused_queue", "Dashboard", "slot 迁移执行已暂停，队列仍有任务", "核对维护窗口和暂停原因后决定是否恢复。")
 	}
 	if snap.aclPending {
 		b.add("warning", "安全", "pending_acl", "Dashboard", "ACL 变更仍待同步", "核对管理页面的后端同步进度和失败节点。")
@@ -166,7 +166,7 @@ func (b *reportBuilder) snapshot(snap *topoSnapshot, f *monitor.Frame, enabled b
 			if k.Visits() < 10 && k.MaxReply <= 64<<10 && k.MaxRequest <= 64<<10 {
 				continue
 			}
-			target := fmt.Sprintf("Proxy %s · Group %d · 槽 %d · DB %d · %s", d.Address, snap.slots[k.Slot].GroupId, k.Slot, k.DB, k.ID[:12])
+			target := fmt.Sprintf("Proxy %s · Group %d · slot %d · DB %d · %s", d.Address, snap.slots[k.Slot].GroupId, k.Slot, k.DB, k.ID[:12])
 			evidence := fmt.Sprintf("%.1f 秒内采样 1/%d，读 %d 写 %d，最大请求 / 回复 %d / %d B", d.Seconds, d.SampleEvery, k.Reads, k.Writes, k.MaxRequest, k.MaxReply)
 			b.add("notice", "热点", code, target, evidence, advice)
 		}

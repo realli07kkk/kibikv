@@ -86,7 +86,7 @@ def availability():
     ok = probe("success") + " and (" + observed + " == 1)" + fresh
     tag = "{{entry}} · G{{group}}"
     return [
-        ("入口与持槽组", [
+        ("入口与持有 slot 的组", [
             Series("专用键读回", ok, "short", "新建连接、PING、GET 且值一致为 1。超时、缺键、错误和不一致均为 0。",
                    tag, "probe", "ingress"),
             Series("探测耗时", probe("duration_seconds") + " and (" + observed + " == 1)" + fresh, "s",

@@ -23,7 +23,7 @@ func TestSharedSplitOrdering(t *testing.T) {
 	keys := aggKeys(1, 3)[0]
 	a, b, c := keys[0], keys[1], keys[2]
 	if aggSlot(a) == aggSlot(b) || aggSlot(a) == aggSlot(c) || aggSlot(b) == aggSlot(c) {
-		t.Fatal("需要三个不同的物理槽")
+		t.Fatal("需要三个不同的物理 slot")
 	}
 	enableSubRequestStats()
 	defer disableSubRequestStats()
@@ -43,11 +43,11 @@ func TestSharedSplitOrdering(t *testing.T) {
 	}
 	for _, key := range keys {
 		if w.router.slots[aggSlot(key)].inflightTotal() != 0 {
-			t.Fatalf("槽引用未收回 %q", key)
+			t.Fatalf("slot 引用未收回 %q", key)
 		}
 	}
 	if n := subRequestsMade(); n != 0 {
-		t.Fatalf("同一共享连接的不同槽仍创建了 %d 个完整子请求", n)
+		t.Fatalf("同一共享连接的不同 slot 仍创建了 %d 个完整子请求", n)
 	}
 }
 
@@ -55,10 +55,10 @@ func TestSharedSplitSingleSlot(t *testing.T) {
 	srv := newKVBackend().serve(t)
 	d := newTestRouterWith(t, srv.Addr(), nil)
 	w := &aggWorld{t: t, router: d, session: newWireSession(t, d, nil)}
-	// 两个不同的普通键碰巧归同一物理槽，不能只根据花括号作判断。
+	// 两个不同的普通键碰巧归同一物理 slot，不能只根据花括号作判断。
 	a, b := "stock", "sku253"
 	if aggSlot(a) != aggSlot(b) {
-		t.Fatal("测试键应属于同一槽")
+		t.Fatal("测试键应属于同一 slot")
 	}
 	defer disableSubRequestStats()
 	for _, tc := range []struct {
@@ -78,10 +78,10 @@ func TestSharedSplitSingleSlot(t *testing.T) {
 			t.Fatalf("%s 合并了后端命令，实际 %d 条", tc.args[0], n)
 		}
 		if n := subRequestsMade(); n != 0 {
-			t.Errorf("%s 仍为同槽拆分创建了 %d 个请求对象", tc.args[0], n)
+			t.Errorf("%s 仍为同一 slot 拆分创建了 %d 个请求对象", tc.args[0], n)
 		}
 		if d.slots[aggSlot(a)].inflightTotal() != 0 {
-			t.Fatal("槽引用未归还")
+			t.Fatal("slot 引用未归还")
 		}
 	}
 }
@@ -251,7 +251,7 @@ func TestSharedSplitFallback(t *testing.T) {
 			}
 			if d.tryPackedSplit(r, len(r.Multi)-1, 1, nil) || r.splitCount != 0 || slot.inflightTotal() != 0 ||
 				d.slots[m.Id].inflightTotal() != 0 || srv.CountCommand("MGET")+other.CountCommand("MGET") != 0 {
-				t.Fatal("必须在入队和借用槽之前回退")
+				t.Fatal("必须在入队和借用 slot 之前回退")
 			}
 		})
 	}
@@ -316,7 +316,7 @@ func TestDedicatedSplitReplyOwnership(t *testing.T) {
 				t.Fatal("中间错误覆盖了后续应答")
 			}
 			if d.slots[id].inflightTotal() != 0 || d.slots[aggSlot("b")].inflightTotal() != 0 || srv.CountCommand("MSET") != 0 {
-				t.Fatal("槽引用泄漏或错误重发")
+				t.Fatal("slot 引用泄漏或错误重发")
 			}
 		})
 	}
@@ -363,7 +363,7 @@ func TestDedicatedSplitFallback(t *testing.T) {
 			}
 			for _, k := range []string{first, q} {
 				if d.slots[aggSlot(k)].inflightTotal() != 0 {
-					t.Fatal("试探后保留了槽引用")
+					t.Fatal("试探后保留了 slot 引用")
 				}
 			}
 			if a.CountCommand("DEL")+b.CountCommand("DEL") != 0 {
@@ -402,7 +402,7 @@ func TestSharedSplitAcrossPrimaries(t *testing.T) {
 	}
 	for _, key := range []string{x, y, z, q} {
 		if d.slots[aggSlot(key)].inflightTotal() != 0 {
-			t.Fatal("未释放槽", key)
+			t.Fatal("未释放 slot", key)
 		}
 	}
 }
@@ -431,18 +431,18 @@ func TestSharedSplitSlotFence(t *testing.T) {
 	select {
 	case <-started:
 	case <-time.After(2 * time.Second):
-		t.Fatal("没有收到旧路由的第二个槽")
+		t.Fatal("没有收到旧路由的第二个 slot")
 	}
 	done := make(chan error, 1)
 	go func() { done <- d.FillSlot(m) }()
 	slot := &d.slots[m.Id]
 	waitUntil(t, func() bool { return slot.state.Load().locked })
 	if slot.inflightTotal() != 1 {
-		t.Fatal("同组重复键应共用该槽的一次引用")
+		t.Fatal("同组重复键应共用该 slot 的一次引用")
 	}
 	select {
 	case <-done:
-		t.Fatal("后续槽仍有回复未到就完成了换槽")
+		t.Fatal("后续 slot 仍有回复未到就完成了切换 slot")
 	default:
 	}
 	release()
@@ -453,12 +453,12 @@ func TestSharedSplitSlotFence(t *testing.T) {
 	case err := <-done:
 		mustNoError(t, err)
 	case <-time.After(2 * time.Second):
-		t.Fatal("旧回复收齐后仍无法换槽")
+		t.Fatal("旧回复收齐后仍无法切换 slot")
 	}
 	if got := string(w.roundTrip(rawRespCommand("GET", y))); got != "$-1\r\n" ||
 		a.CountCommand("MSET") != 3 || b.CountCommand("MSET") != 2 || next.CountCommand("GET") != 1 ||
 		next.CountCommand("MSET") != 0 || slot.inflightTotal() != 0 {
-		t.Fatalf("换槽后错读、重放或未归还引用 %q", got)
+		t.Fatalf("切换 slot 后错读、重放或未归还引用 %q", got)
 	}
 }
 
@@ -534,7 +534,7 @@ func TestPackedBarrierWrites(t *testing.T) {
 	for link := range d.dedicated.entries {
 		for _, k := range keys {
 			if !link.dependsOn(aggSlot(k)) || d.slots[aggSlot(k)].inflightTotal() != 0 {
-				t.Fatal("写入槽依赖或在途计数错误", k)
+				t.Fatal("写入 slot 依赖或在途计数错误", k)
 			}
 		}
 	}

@@ -1465,7 +1465,7 @@ dashboard.component('migrationPage', {
 
             ctrl.topologySummary = function () {
                 if (ctrl.topologyLoading) {
-                    return '正在读取 KibiKV 集群的 Group 与 Slot 分配情况…';
+                    return '正在读取 KibiKV 集群的 Group 与 slot 分配情况…';
                 }
                 if (ctrl.topologyError) {
                     return ctrl.topologyError + '。请重新读取拓扑后再提交。';
@@ -1832,12 +1832,12 @@ dashboard.component('migrationPage', {
                     if (endpoint.codis_scope === 'manual') {
                         return 'KibiKV 手动分片\n' + endpoint.shards.map(function (shard) {
                             return '  ' + shard.address + (hasValue(shard.slot_start) ?
-                                ' · Slots ' + shard.slot_start + '-' + shard.slot_end : '');
+                                ' · slot ' + shard.slot_start + '-' + shard.slot_end : '');
                         }).join('\n');
                     }
                     return 'KibiKV ' + ctrl.product + '\n' + endpoint.expected_groups.map(function (group) {
                         var ranges = (group.slots || []).map(function (range) { return range.start + '-' + range.end; });
-                        return '  Group-' + group.group_id + ' · ' + group.master + ' · Slots ' + ranges.join(', ');
+                        return '  Group-' + group.group_id + ' · ' + group.master + ' · slot ' + ranges.join(', ');
                     }).join('\n');
                 }
                 return kindLabel(endpoint.kind) + ' · ' + display(endpoint.address);

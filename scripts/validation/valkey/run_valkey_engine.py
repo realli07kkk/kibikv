@@ -1693,7 +1693,7 @@ def case_a7_proxy_valkey_commands(evidence, ctx):
                         "PHGET after slot migration failed",
                     )
                 finally:
-                    # 即使迁移后的读值断言失败，也要恢复本轮改动的槽。
+                    # 即使迁移后的读值断言失败，也要恢复本轮改动的 slot。
                     vlib.admin_cmd(ctx["repo"], admin_port, "--slot-action", "--create",
                                    "--sid={}".format(slot_id), "--gid={}".format(owner_gid))
                     vlib.wait_slot_actions_drained(

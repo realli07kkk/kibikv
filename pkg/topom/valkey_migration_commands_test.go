@@ -74,7 +74,7 @@ func TestValkeyCommandsWhileMigrating(t *testing.T) {
 							n, err = src.MigrateSlotAsync(id, dst.Addr, &rdb.MigrateSlotAsyncOption{MaxBulks: 500, MaxBytes: 32 << 20, NumKeys: 2000, Timeout: 3 * time.Second})
 						}
 						if err != nil || n != 0 {
-							t.Fatalf("迁槽剩余 %d: %v", n, err)
+							t.Fatalf("slot 迁移剩余 %d: %v", n, err)
 						}
 						if err := p.FillSlot(&models.Slot{Id: id, BackendAddr: dst.Addr, ForwardMethod: method}); err != nil {
 							t.Fatal(err)

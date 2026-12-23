@@ -84,7 +84,7 @@ func (d *Router) guardedWrite(r *Request) error {
 		r.Resp = redis.NewErrorf("ERR invalid arguments for '%s' command", r.OpStr)
 		return nil
 	case r.OpStr == "SLOTSRESTORE":
-		// 历史恢复工具允许同一物理槽的多组记录。只在稳定主库执行，迁槽时不能跨 tag。
+		// 历史恢复工具允许同一物理 slot 的多组记录。只在稳定主库执行，slot 迁移时不能跨 tag。
 		slot := Hash(keys.at(0)) % MaxSlotNum
 		for i := 1; i < keys.n; i++ {
 			if Hash(keys.at(i))%MaxSlotNum != slot {
@@ -108,7 +108,7 @@ func (d *Router) guardedWrite(r *Request) error {
 		return nil
 	}
 	push := func() error {
-		// 完整命令只入队一次。由 setResponse 在后端回复或失败时释放槽屏障。
+		// 完整命令只入队一次。由 setResponse 在后端回复或失败时释放 slot 屏障。
 		r.SlotStripe = q.stripe
 		if r.latency != nil {
 			r.latency.slot = id

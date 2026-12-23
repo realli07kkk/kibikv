@@ -17,7 +17,7 @@ ALERT = ROOT.parents[1] / "pkg/alert"
 DS = {"type": "prometheus", "uid": "$ds"}
 SCOPES = {
     "cluster": "产品", "proxy": "入口", "server": "节点", "group": "存储组",
-    "slot": "槽", "command": "命令", "rule": "策略规则", "error": "错误码",
+    "slot": "slot", "command": "命令", "rule": "策略规则", "error": "错误码",
     "migration": "作业",
 }
 # 每个看板的标题、排查方向、常用跳转与顶部读数。短名省略 kibikv_，范围.字段指监控帧。
@@ -28,7 +28,7 @@ BOARDS = {
     "cluster": ("集群健康", "按产品比较，集群层仅汇总有效样本。审计取 Dashboard 自身。",
                 "topology ingress control ha recovery",
                 "cluster.groups cluster.proxies_online cluster.monitor_coverage cluster.replicas_down cluster.slots_unassigned cluster.backup_missing"),
-    "topology": ("存储组与槽", "组的容量取主库。槽流量来自在线采集，分析热点前先核对采集批次。",
+    "topology": ("存储组与 slot", "组的容量取主库。slot 流量来自在线采集，分析热点前先核对采集批次。",
                  "server cluster migration",
                  "cluster.slot_data_stable cluster.slots_pending cluster.slots_migrating cluster.migration_parallel"),
     "server": ("存储节点", "先看角色、内存和复制延迟，再检查 I/O 线程、脚本和连接。",

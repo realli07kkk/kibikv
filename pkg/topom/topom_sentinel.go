@@ -194,7 +194,7 @@ func (s *Topom) checkGroupForResync(g *models.Group) error {
 	return s.checkGroupIdle(g.Id)
 }
 
-// 所有选举更新已写入协调器后，一次下发受影响的槽。持有 topoWriteMu 和 mu。
+// 所有选举更新已写入协调器后，一次下发受影响的 slot。持有 topoWriteMu 和 mu。
 // 不更改人工标记的其他组，也不重放数据库命令。
 func (s *Topom) publishMasterChanges() error {
 	snap := s.topo.Load()

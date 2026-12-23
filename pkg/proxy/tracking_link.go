@@ -106,7 +106,7 @@ func (l *trackingLink) receive(timeout <-chan time.Time) *redis.Resp {
 	return nil
 }
 
-// 沿用多键拆分、同槽检查和在途计数。不能在共享池执行跟踪读取或临时切换副本。
+// 沿用多键拆分、同一 slot 检查和在途计数。不能在共享池执行跟踪读取或临时切换副本。
 func (t *trackingState) forward(bc *BackendConn, r *Request) {
 	r.latency.enqueue()
 	if r.Batch != nil {

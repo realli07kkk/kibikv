@@ -8,7 +8,7 @@ import (
 )
 
 // 关闭多键聚合时，后端始终逐键执行。稳定主库按连接交接，
-// 一条连接时只传递父请求。每个涉及的槽保留一份引用，直至所属批次完成。
+// 一条连接时只传递父请求。每个涉及的 slot 保留一份引用，直至所属批次完成。
 func (d *Router) forwardSplit(r *Request, n, fields int) error {
 	if d.tryPackedSplit(r, n, fields, nil) {
 		return nil
@@ -135,7 +135,7 @@ func (d *Router) tryPackedSplit(r *Request, n, fields int, batch *sharedBatch) b
 			}
 		}
 	}
-	// 每槽的计数器地址固定，仅由槽号和本会话决定。全部试探成功后
+	// 每 slot 的计数器地址固定，仅由 slot 号和本会话决定。全部试探成功后
 	// 一次分配额外引用，在不同连接间划出互不重叠的范围。
 	if len(otherSlots) > 0 {
 		pins := make([]*slotStripe, len(otherSlots))

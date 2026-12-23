@@ -31,7 +31,7 @@
 
 | 角色 | 可以执行的操作 |
 | --- | --- |
-| reader 只读 | 查看集群、槽和拓扑、历史、健康、告警和诊断 |
+| reader 只读 | 查看集群、slot 和拓扑、历史、健康、告警和诊断 |
 | operator 运维 | 只读能力及会话处理、诊断采集、治理策略、限流、缓存、告警与 AUTH 解锁 |
 | dba 数据管理 | 只读能力及拓扑变更、迁移、RDB、PITR，可查治理状态 |
 | auditor 审计 | 基础拓扑和状态、查询审计，无变更权限 |
@@ -53,6 +53,6 @@ Group 和 Sentinel 的实时查询分别使用 `/api/topom/group/info/{xauth}/{a
 
 ## 真机验证脚本
 
-在一次性 FE 私有目录初始化管理员，检查安全 Cookie、未授权产品拒绝、reader 改为 operator 后旧会话失效、未签名访问拒绝和签名 CLI 读取 1024 槽。FE 登录走 HTTPS，不写入已有账号目录。
+在一次性 FE 私有目录初始化管理员，检查安全 Cookie、未授权产品拒绝、reader 改为 operator 后旧会话失效、未签名访问拒绝和签名 CLI 读取 1024 个 slot。FE 登录走 HTTPS，不写入已有账号目录。
 
 [联调用例](validation/script_coverage_zh.md)包括 `ops-console`。

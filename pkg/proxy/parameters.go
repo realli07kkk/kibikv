@@ -29,10 +29,10 @@ func ParameterLimits() map[string]ParameterRange {
 		"session_recv_timeout":     {"proxy", 0, 86400000, "ms", "新会话的空闲读取超时。0 表示不设置超时。"},
 		"session_send_timeout":     {"proxy", 0, 86400000, "ms", "新会话的响应写入超时。0 表示不设置超时。"},
 		"proxy_raw_passthrough":    {"proxy", 0, 1, "0/1", "新连接的普通单键帧直通开关。特殊请求仍会回到解析路径。"},
-		"migration_parallel_slots": {"dashboard", 1, 1024, "槽", "下批迁槽并发上限。仍受源组和目标组互斥限制。"},
-		"migration_async_numkeys":  {"dashboard", 1, 1000000, "键", "半异步迁槽每轮尝试迁移的键数。"},
-		"migration_async_maxbytes": {"dashboard", 1024, 512 << 20, "B", "半异步迁槽每轮最大传输字节数。"},
-		"migration_async_maxbulks": {"dashboard", 1, 1000000, "片段", "半异步迁槽每轮最大片段数。"},
+		"migration_parallel_slots": {"dashboard", 1, 1024, "slot", "下批 slot 迁移并发上限。仍受源组和目标组互斥限制。"},
+		"migration_async_numkeys":  {"dashboard", 1, 1000000, "键", "半异步 slot 迁移每轮尝试迁移的键数。"},
+		"migration_async_maxbytes": {"dashboard", 1024, 512 << 20, "B", "半异步 slot 迁移每轮最大传输字节数。"},
+		"migration_async_maxbulks": {"dashboard", 1, 1000000, "片段", "半异步 slot 迁移每轮最大片段数。"},
 	}
 }
 

@@ -37,7 +37,7 @@
     },
     {
       "type": "link",
-      "title": "存储组与槽",
+      "title": "存储组与 slot",
       "url": "/d/kibikv-topology",
       "targetBlank": false,
       "includeVars": true,
@@ -289,7 +289,7 @@
           },
           "links": [
             {
-              "title": "定位到存储组与槽",
+              "title": "定位到存储组与 slot",
               "url": "/d/kibikv-topology?${__url_time_range}&${ds:queryparam}&${product:queryparam}&var-group=${__field.labels.group:percentencode}"
             }
           ]
@@ -492,7 +492,7 @@
     },
     {
       "type": "row",
-      "title": "入口与持槽组",
+      "title": "入口与持有 slot 的组",
       "collapsed": false,
       "panels": [],
       "id": 5,
@@ -657,7 +657,7 @@
           },
           "links": [
             {
-              "title": "定位到存储组与槽",
+              "title": "定位到存储组与 slot",
               "url": "/d/kibikv-topology?${__url_time_range}&${ds:queryparam}&${product:queryparam}&var-group=${__field.labels.group:percentencode}"
             }
           ]
@@ -1037,7 +1037,7 @@
           },
           "links": [
             {
-              "title": "定位到存储组与槽",
+              "title": "定位到存储组与 slot",
               "url": "/d/kibikv-topology?${__url_time_range}&${ds:queryparam}&${product:queryparam}&var-group=${__field.labels.group:percentencode}"
             }
           ]

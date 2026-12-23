@@ -32,7 +32,7 @@ dashboard.constant('PolicySchemas', {
         fields:[['action','处理动作',[['deny','拒绝'],['allow','例外放行']]],['commands','命令列表','list']],
         describe:r=>(r.action==='deny'?'拒绝 ':'例外放行 ')+(r.commands?.length?r.commands.join('、'):r.match.command),
         validate:r=>!r.commands?.length?'请指定要管控的命令。':r.action==='allow' && (r.match.key || r.match.slot!=null || r.match.group)?
-            '例外放行不能限定 Key、Slot 或 Group，请改用账号、来源或 DB。':''
+            '例外放行不能限定 Key、slot 或 Group，请改用账号、来源或 DB。':''
     },
     'access-control': {
         title: 'IP 访问控制',
@@ -111,7 +111,7 @@ dashboard.component('policyCenter', {
                         </select></label>
                         <label class="form-label">Key<input class="form-control" ng-model="$ctrl.draft.match.key" ng-trim="false"></label>
                         <label><input type="checkbox" ng-model="$ctrl.draft.match.key_base64"> Base64</label>
-                        <label class="form-label">Slot<input class="form-control" type="number" min="0" max="1023" ng-model="$ctrl.draft.match.slot"></label>
+                        <label class="form-label">slot<input class="form-control" type="number" min="0" max="1023" ng-model="$ctrl.draft.match.slot"></label>
                         <label class="form-label">Group<input class="form-control" type="number" min="1" max="9999" ng-model="$ctrl.draft.match.group"></label>
                     </div>
                     <div class="diag-controls">
@@ -195,7 +195,7 @@ dashboard.component('policyCenter', {
                                 <td>{{p.address}} · {{p.revision==null?'—':'#'+p.revision}}<br>{{$ctrl.states[p.status]}}</td>
                                 <td>{{c.id || '—'}} · {{$ctrl.autoStates[c.automatic.state] || '—'}}
                                     <details ng-if="c.automatic.keys.length"><summary>当前热点</summary>
-                                        <div ng-repeat="k in c.automatic.keys">{{k.fingerprint | limitTo:12}} · 槽 {{k.slot}} · {{k.hits}} 次命中 / {{k.misses}} 次未命中</div>
+                                        <div ng-repeat="k in c.automatic.keys">{{k.fingerprint | limitTo:12}} · slot {{k.slot}} · {{k.hits}} 次命中 / {{k.misses}} 次未命中</div>
                                     </details>
                                 </td>
                                 <td>{{c.matched}} / {{c.automatic.writes}}</td>
@@ -255,7 +255,7 @@ dashboard.component('policyCenter', {
         c.kinds = Object.keys(schemas);
         c.nodeStates={probation:'等待重新确认',ready:'样本有效',unavailable:'探测不可用',identity:'复制历史不符',sync:'加载或同步中',offset:'偏移不可比',topology:'拓扑变化',upstream:'上游不符',stale:'样本过期',disconnected:'复制中断'};
         c.autoStates={active:'执行中',observe:'仅观察',waiting:'等待授权',inactive:'有效期外',outside:'灰度外',unavailable:'容量或 DB 不可用'};
-        c.autoReasons={cold:'降温',writes:'写入超限',hit_rate:'命中率低',slot:'槽变化',value:'值不合格'};
+        c.autoReasons={cold:'降温',writes:'写入超限',hit_rate:'命中率低',slot:'slot 变化',value:'值不合格'};
         c.kind = 'rate-limit';
         c.states = {ready: '已同步', behind: '版本落后', conflict: '版本冲突', unsupported: '旧版不支持'};
         c.date = v => v ? new Date(v * 1000).toLocaleString() : '';

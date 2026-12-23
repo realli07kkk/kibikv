@@ -174,7 +174,7 @@ func planTraffic(snap *topoSnapshot, traffic *TrafficView, o balance.Options, no
 			if k.Slot != id || k.Visits() < 10 {
 				continue
 			}
-			// 热键榜是抽样候选，仅用于建议。槽的总量直接使用全量键访问计数。
+			// 热键榜是抽样候选，仅用于建议。slot 的总量直接使用全量键访问计数。
 			key, total := float64(k.Visits()), float64(traffic.Slots[id].Visits())
 			if o.Mode == balance.Bandwidth {
 				key, total = float64(k.Bytes()), float64(traffic.Slots[id].Bytes())

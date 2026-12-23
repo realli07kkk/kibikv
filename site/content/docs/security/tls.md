@@ -32,7 +32,7 @@ Proxy 管理端的调用方分别使用 `KIBIKV_PROXY_ADMIN_TLS_CA_FILE`、`KIBI
 
 这三条链路独立开关。每组都留空时保留明文。在维护窗口先准备支持 TLS 的 KibiKV Server 和受信 CA。确认每个实际拨号地址都能匹配证书 SAN，尤其是发现或切主后返回的 IP。只在隔离环境演练，预留回退窗口。
 
-1. 在 Server 配置 `tls-port`、`tls-cert-file`、`tls-key-file` 和 `tls-ca-cert-file`。双向认证使用 `tls-auth-clients yes`，为跨节点连接准备客户端身份。复制和 Sentinel 到主库需设置 `tls-replication yes`，同步和异步迁槽需 `tls-cluster yes`。保持 `cluster-enabled no`。确认可用后再关闭旧的明文入口。
+1. 在 Server 配置 `tls-port`、`tls-cert-file`、`tls-key-file` 和 `tls-ca-cert-file`。双向认证使用 `tls-auth-clients yes`，为跨节点连接准备客户端身份。复制和 Sentinel 到主库需设置 `tls-replication yes`，同步和异步 slot 迁移需 `tls-cluster yes`。保持 `cluster-enabled no`。确认可用后再关闭旧的明文入口。
 2. 分别在 Proxy、Dashboard 设置下列配置。每个进程使用独立身份，私钥权限例如 0600。单向认证仅需 CA，系统根可填 `system`。同一产品所有受管节点应统一协议，地址填写 TLS 监听的 `host:port`。
 
 ```toml
@@ -42,7 +42,7 @@ backend_tls_key_file = "/etc/kibikv/tls/client.key"
 ```
 
 3. 使用 Sentinel 时单独配置 `sentinel_tls_ca_file`，双向认证再配 `sentinel_tls_cert_file` 和 `sentinel_tls_key_file`。镜像只在 Proxy 配置 `mirror_tls_ca_file` 及可选的 `mirror_tls_cert_file`、`mirror_tls_key_file`。这些选项不继承主库证书。启用后端 TLS 的 Proxy 使用 legacy 引擎。
-4. 重启后检查节点状态，验证业务读写、阻塞命令、主从同步、Sentinel、迁槽和 HTTPS 归档。TLS 错误不会重试明文。检查链、地址、时钟、文件权限以及监听端口。回退须同步恢复受管地址、Server 和各调用方配置。[当前产品迁移](../../migration/kibikv/)还需升级工作进程。手填地址使用独立的[外部端点 TLS](../../migration/#外部端点-tls)。
+4. 重启后检查节点状态，验证业务读写、阻塞命令、主从同步、Sentinel、slot 迁移和 HTTPS 归档。TLS 错误不会重试明文。检查链、地址、时钟、文件权限以及监听端口。回退须同步恢复受管地址、Server 和各调用方配置。[当前产品迁移](../../migration/kibikv/)还需升级工作进程。手填地址使用独立的[外部端点 TLS](../../migration/#外部端点-tls)。
 
 ## 验证和重载外连证书
 

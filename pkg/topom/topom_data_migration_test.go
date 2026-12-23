@@ -542,7 +542,7 @@ func TestDataMigrationCodisTopology(t *testing.T) {
 		t.Fatalf("manual source = %+v", manualSrc)
 	}
 
-	// 任务已经运行时，修改原先未分配的槽也会改变当前产品的拓扑快照。
+	// 任务已经运行时，修改原先未分配的 slot 也会改变当前产品的拓扑快照。
 	job, err := m.Create(&DataMigrationCreateRequest{
 		Name: "topology-change", Mode: "sync",
 		Source: DataMigrationEndpointRequest{Kind: "codis"},

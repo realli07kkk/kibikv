@@ -521,7 +521,7 @@ func (s *Store) LoadSlotMapping(sid int, must bool) (*SlotMapping, error) {
 }
 
 func decodeSlotMapping(sid int, b []byte) (*SlotMapping, error) {
-	// 槽 0 和未分配组 0 都合法。用负值区分字段缺失、null 和显式的零。
+	// slot 0 和未分配组 0 都合法。用负值区分字段缺失、null 和显式的零。
 	m := &SlotMapping{Id: -1, GroupId: -1}
 	if err := jsonDecode(m, b); err != nil {
 		return nil, errors.Errorf("decode slot-%04d: %w", sid, err)
@@ -637,7 +637,7 @@ func (s *Store) LoadSlotMappingsInto(slots []*SlotMapping) error {
 	return nil
 }
 
-// 单槽直接读取。少量槽优先用一次精确事务，避免把 1024 个槽全部取回；
+// 单 slot 直接读取。少量 slot 优先用一次精确事务，避免把 1024 个 slot 全部取回；
 // 大范围恢复、事务容量不足或能力未知时沿用一次前缀快照。
 func (s *Store) readDirtySlots(prefix PrefixReader, dirty []int) (map[string][]byte, error) {
 	const sparseLimit = 32
@@ -654,7 +654,7 @@ func (s *Store) readDirtySlots(prefix PrefixReader, dirty []int) (map[string][]b
 		return nil, err
 	}
 	// 精确读取中，存在的空值是损坏记录，必须进入解码校验。只有缺失键
-	// 才与前缀读取中仅有更深层子键的目录一样，按未分配槽处理。
+	// 才与前缀读取中仅有更深层子键的目录一样，按未分配 slot 处理。
 	for key, value := range values {
 		if value == nil {
 			values[key] = []byte{}

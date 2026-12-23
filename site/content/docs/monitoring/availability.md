@@ -8,7 +8,7 @@ description: 在 Dashboard 之外检查入口、各组验证键、主机和 etcd
 
 ## 1. 选择实际业务路径
 
-在与应用相同的网络上准备同版 `kibikv-admin` 和一份已审查的[预期清单](/docs/deployment/plans/)。按实际产品、入口和槽表填写。拒绝从不可信来源读取目标地址。先执行离线命令，保护输出目录，清单包含内网地址。
+在与应用相同的网络上准备同版 `kibikv-admin` 和一份已审查的[预期清单](/docs/deployment/plans/)。按实际产品、入口和 slot 表填写。拒绝从不可信来源读取目标地址。先执行离线命令，保护输出目录，清单包含内网地址。
 
 ```sh
 umask 077
@@ -17,7 +17,7 @@ plan=./my-layout.json
 ./bin/kibikv-admin --cluster-plan="$plan" --probe=keys > probe-inventory.json
 ```
 
-逐一核对 `entries` 和 `canaries`。每个持槽组选择一个按 KibiKV 分片规则落入该组的专用键。单轮最多 256 对入口和组。不接受无入口的恢复目标。拓扑变化后先复核新旧布局，再重新生成清单和规则。
+逐一核对 `entries` 和 `canaries`。每个持有 slot 的 Group 选择一个按 KibiKV 分片规则落入该组的专用键。单轮最多 256 对入口和组。不接受无入口的恢复目标。拓扑变化后先复核新旧布局，再重新生成清单和规则。
 
 1. 为 `__kibikv_probe__` 前缀预留独立空间，核实 DB 和路由策略。由有权限的人在获准环境核对键不存在后，按 `key` 写入对应的 `expected`。使用条件写入防止覆盖已有值，按本地策略维护有效期。发现已有值不符时先调查归属。**探测命令自身没有写入步骤。**
 2. 给专用身份授权连接握手、PING 和这些键的 GET。通过进程私有环境提供 `KIBIKV_PROBE_USER`、`KIBIKV_PROBE_PASSWORD`。启用 TLS 时设置 `KIBIKV_PROBE_CA` 为受信 CA 文件或 `system`，双向认证再提供 `KIBIKV_PROBE_CERT` 和 `KIBIKV_PROBE_KEY`。证书应匹配清单 IP。不要把口令、证书内容或业务键放入清单。未设 TLS 参数会使用明文连接。
@@ -29,12 +29,12 @@ plan=./my-layout.json
 
 | 结果 | 如何处理 |
 | --- | --- |
-| `ok` | 专用键读回一致。再查应用写入、真实 DB、重试和连接池，核对实际主库与槽表 |
+| `ok` | 专用键读回一致。再查应用写入、真实 DB、重试和连接池，核对实际主库与 slot 表 |
 | `missing` 或 `mismatch` | 检查 DB、有效期、淘汰、键归属、读副本与缓存，切勿自动补写掩盖现场 |
 | `timeout` 或 `error` | 查业务网络、证书、身份、限流和目标组。另用清单在线模式核对实际路由 |
 | `unknown` | 未在预算内取得结论。先核对规模、执行时间与采集重叠 |
 
-清单里的组号代表预期。一次正确读回不能证明所有槽已收敛、写入也正常或不同入口读到了同一物理主库。
+清单里的组号代表预期。一次正确读回不能证明所有 slot 已收敛、写入也正常或不同入口读到了同一物理主库。
 
 ## 2. 接到独立采集器
 
@@ -78,7 +78,7 @@ python3 -B deploy/observability/rules.py probe-inventory.json --otel --node --et
 两份文件选一份。在兼容 PromQL 和本环境标签格式的独立规则引擎中先校验语法，再按相同时间查询结果。为通知模板配置站点和 Grafana 根地址，分别拼接 `runbook_path` 和 `/d/` 后的 `dashboard_uid`。核对通知接收、认领、恢复以及规则引擎本身的心跳。
 
 - 正常时，确认所有预期组合均有近期数据。观察点停止更新应触发缺测，不要依赖旧的成功值。
-- 单入口失败查[业务连接](/docs/troubleshooting/access/)。同组全部入口失败查[槽与路由](/docs/troubleshooting/routing/)。缺测目标不会被当作明确读回失败。
+- 单入口失败查[业务连接](/docs/troubleshooting/access/)。同组全部入口失败查[slot 与路由](/docs/troubleshooting/routing/)。缺测目标不会被当作明确读回失败。
 - Dashboard 全部实例无样本、Proxy 全部实例无样本、采集帧不新鲜和外发异常分别判断。在隔离观察点验证通知通道，不与内置告警共用唯一故障点。
 - 观察不到多数 etcd 成员只表示无法确认，先暂停变更，按[管理锁排查](/docs/troubleshooting/control/)核实。不要自动解锁或切主。
 

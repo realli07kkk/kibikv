@@ -92,7 +92,7 @@ func seedDumpSource(t *testing.T, store *models.Store) {
 	}
 	slots := make([]*models.SlotMapping, 0, models.MaxSlotNum)
 	for sid := 0; sid < models.MaxSlotNum; sid++ {
-		// 未落盘的槽由 Store 补为组 0，导出后仍可按未分配语义恢复。
+		// 未落盘的 slot 由 Store 补为组 0，导出后仍可按未分配语义恢复。
 		if sid == 8 {
 			continue
 		}

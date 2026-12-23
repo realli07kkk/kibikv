@@ -62,7 +62,7 @@
 | `kibikv_monitor_collect_duration_seconds` | 集群采集耗时 | Histogram | `s` | Dashboard | — | Dashboard 执行一次采集的总时间，含等待、读拓扑、请求 Proxy、整理帧和已启用的本地处理。 |
 | `kibikv_monitor_collect_failures_total` | 集群采集失败 | Sum | `1` | Dashboard | — | 未发布新监控帧且 Dashboard 仍在运行的采集轮数。部分代理缺测单独统计。 |
 | `kibikv_monitor_proxy_probe_failures_total` | 代理探测失败 | Sum | `1` | Dashboard | — | 每轮未取得有效扩展样本的 Proxy 数量累计。基础统计仍可能来自较新的缓存。 |
-| `kibikv_dashboard_pending_slots` | 待核对路由槽数 | Gauge | `1` | Dashboard | — | 已持久化、需要按当前拓扑重新下发或核对的槽数。与迁槽任务排队数分开观察。 |
+| `kibikv_dashboard_pending_slots` | 待核对路由 slot 数 | Gauge | `1` | Dashboard | — | 已持久化、需要按当前拓扑重新下发或核对的 slot 数。与 slot 迁移任务排队数分开观察。 |
 | `kibikv_dashboard_replication_actions` | 复制动作节点数 | Gauge | `1` | Dashboard | `state` | 按已发布拓扑统计 pending、syncing、synced_failed 三种状态的节点数。无拓扑时缺测，已有拓扑时空状态报零。同步结果待补记时仍计入 syncing，不能据此推断后端命令仍在执行。 |
 | `kibikv_dashboard_deferred_probes_total` | 延后发布探测 | Sum | `1` | Dashboard | — | 探测结果在同步等待预算内未合并，转由后台继续发布的次数。 |
 | `kibikv_dashboard_skipped_probes_total` | 跳过发布探测 | Sum | `1` | Dashboard | — | 拓扑锁忙且后台发布名额已满时仅验证、不合并结果的次数。持续增长时检查控制面争用。 |
@@ -114,7 +114,7 @@
 | `kibikv_ha_servers_ready` | 同步就绪节点数 | Gauge | `1` | HA | — | 巡检判为同步就绪的节点数，包括角色正确的主库以及上游匹配且链路正常的副本。 |
 | `kibikv_ha_failure_detection_duration_seconds` | 故障确认耗时 | Histogram | `s` | HA、Dashboard | `source` | HA 从首次疑似到定向复探确认，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。 |
 | `kibikv_ha_election_duration_seconds` | 候选选择与选举耗时 | Histogram | `s` | HA、Dashboard | `source`、`success` | HA 记录本地选择副本所用时间，Sentinel 记录发起选举到当选或未当选。按来源和成功标记分开分析。 |
-| `kibikv_ha_route_convergence_duration_seconds` | 路由下发耗时 | Histogram | `s` | Dashboard | `source`、`success` | Dashboard 最终下发变更路由至收到回执或报错的单次耗时，区分普通提升、带停服入口的 HA 提升、计划切主与 Sentinel。ha_deferred 成功表示其余入口已确认，停服入口待补发。ha_retained 计原路由重新下发，无角色变化。没有受影响的槽或代理时不计。 |
+| `kibikv_ha_route_convergence_duration_seconds` | 路由下发耗时 | Histogram | `s` | Dashboard | `source`、`success` | Dashboard 最终下发变更路由至收到回执或报错的单次耗时，区分普通提升、带停服入口的 HA 提升、计划切主与 Sentinel。ha_deferred 成功表示其余入口已确认，停服入口待补发。ha_retained 计原路由重新下发，无角色变化。没有受影响的 slot 或代理时不计。 |
 | `kibikv_ha_subscription_failures_total` | 选举订阅失败 | Sum | `1` | Dashboard | `source` | Dashboard 独立监听 Sentinel 选举事件失败的次数。上升时检查订阅权限和网络，原有切主通知通道独立。 |
 
 ### 主库地址核对
@@ -124,7 +124,7 @@
 | `kibikv_ha_identity_probe_duration_seconds` | 地址核对耗时 | Histogram | `s` | Dashboard、Proxy | — | 每轮主库别名探测耗时，含 Proxy 同代重报和下发复核。包括排队、连接、认证和 INFO，截止或取消也计入。无需探测时无新样本，不含获取拓扑锁和路由提交。 |
 | `kibikv_ha_identity_addresses_total` | 核对地址数 | Sum | `1` | Dashboard、Proxy | `result` | 每轮按地址去重。ok 取得非空 run_id，failed 表示请求失败或缺少标识，timeout 表示探测超时，canceled 表示执行中取消，skipped 表示截止或取消前未开始。取得标识不代表两个地址相同。 |
 | `kibikv_ha_identity_stale_total` | 过期核对批次 | Sum | `1` | Dashboard、Proxy | — | 监控实例失效、下发任期过期或相关组状态变化，导致至少一组结果作废的探测批次。每轮最多一次，进程关闭不计。持续增加时核对拓扑变更与订阅重建记录。 |
-| `kibikv_ha_identity_pending_groups` | 待复核组数 | Gauge | `1` | Proxy | — | 采用选举地址后仍未核实旧地址身份的组数，包含已用尽重试次数的组。确认同址或异主、Dashboard 接受当前地址、选举更新或组退出时移除。与等待下发确认的槽数不同。 |
+| `kibikv_ha_identity_pending_groups` | 待复核组数 | Gauge | `1` | Proxy | — | 采用选举地址后仍未核实旧地址身份的组数，包含已用尽重试次数的组。确认同址或异主、Dashboard 接受当前地址、选举更新或组退出时移除。与等待下发确认的 slot 数不同。 |
 | `kibikv_ha_identity_recovered_total` | 别名收敛次数 | Sum | `1` | Proxy | — | 同代际重报或 Dashboard 下发经核对确认同一进程并实际校正主地址的累计组次，每组每次变更只计一次。首次直接识别、异主、失效结果和同址下发不计。 |
 
 ### Shake 迁移进程
@@ -317,7 +317,7 @@
 | 指标名 | 简称 | 类型 | 单位 | 范围 | 含义与判读 |
 | --- | --- | --- | --- | --- | --- |
 | `kibikv_monitor_exec_prior_error_per_second` | 事务前置错误速率 | Gauge | `1/s` | `cluster`、`proxy` | 事务入队阶段已有错误，执行 EXEC 时因之前的错误而放弃的每秒次数。 |
-| `kibikv_monitor_exec_invalidated_per_second` | 事务绑定失效速率 | Gauge | `1/s` | `cluster`、`proxy` | EXEC 前检测到绑定槽、路由、用户身份或策略条件变化而拒绝执行的每秒次数。 |
+| `kibikv_monitor_exec_invalidated_per_second` | 事务绑定失效速率 | Gauge | `1/s` | `cluster`、`proxy` | EXEC 前检测到绑定 slot、路由、用户身份或策略条件变化而拒绝执行的每秒次数。 |
 | `kibikv_monitor_exec_unknown_per_second` | 事务结果未知速率 | Gauge | `1/s` | `cluster`、`proxy` | EXEC 已发送但不能确认执行结果的每秒次数。先核实数据，避免重复写入。 |
 | `kibikv_monitor_wait_lost_per_second` | 写入依赖丢失速率 | Gauge | `1/s` | `cluster`、`proxy` | WAIT 所需原始写连接或依赖失效的每秒次数。同一次等待按首个失败原因计数。 |
 | `kibikv_monitor_wait_reply_error_per_second` | 等待回包异常速率 | Gauge | `1/s` | `cluster`、`proxy` | WAIT 被后端拒绝或返回无效响应的每秒次数。正常返回确认副本数不足不计入。 |
@@ -371,29 +371,29 @@
 | `kibikv_monitor_audit_dropped_per_second` | 审计丢弃速率 | Gauge | `1/s` | `cluster`、`proxy` | 本实例相邻有效采样间新增的丢弃记录数除以秒数。集群范围只看 Dashboard。 |
 | `kibikv_monitor_audit_failures_per_second` | 审计处理失败速率 | Gauge | `1/s` | `cluster`、`proxy` | 本实例审计失败计数的每秒增量。集群范围只看 Dashboard，需另查各代理。 |
 
-### 槽与流量窗口
+### slot 与流量窗口
 
 | 指标名 | 简称 | 类型 | 单位 | 范围 | 含义与判读 |
 | --- | --- | --- | --- | --- | --- |
-| `kibikv_monitor_slots` | 组内槽数 | Gauge | `1` | `group` | 当前分配给该组的槽数量，尚未完成迁移的槽按当前属组计。无分配时可缺测。 |
-| `kibikv_monitor_slots_unassigned` | 未分配槽数 | Gauge | `1` | `cluster` | 当前映射为空或尚未指定所属组的槽数量。 |
-| `kibikv_monitor_slots_pending` | 迁槽任务槽数 | Gauge | `1` | `cluster` | 已分配且带有迁槽动作状态的槽数，包括正在迁移的槽。 |
-| `kibikv_monitor_slots_migrating` | 正在迁移槽数 | Gauge | `1` | `cluster` | 在迁槽任务中处于实际 migrating 状态的槽数量。 |
-| `kibikv_monitor_slot_data_stable` | 槽采集稳定性 | Gauge | `1` | `cluster` | 代理均上报同批次有效窗口、无拓扑变化或丢弃且槽归属校验通过时为 1。未采集或不完整为 0。 |
-| `kibikv_monitor_key_qps` | 键访问速率 | Gauge | `1/s` | `group`、`slot` | 按代理流量采集窗口把键访问次数折算到每秒，再按槽或组汇总。一次多键命令可能产生多次访问。 |
-| `kibikv_monitor_key_bytes_per_second` | 键流量速率 | Gauge | `By/s` | `group`、`slot` | 流量窗口统计到的字节数除以窗口秒数，按槽或组汇总。与整条连接的网络字节数口径不同。 |
-| `kibikv_monitor_key_writes_per_second` | 键写入速率 | Gauge | `1/s` | `group`、`slot` | 流量窗口内记录的键写入次数按秒折算，再按槽或组累加。 |
-| `kibikv_monitor_key_p99_max_us` | 键访问最慢P99 | Gauge | `us` | `group`、`slot` | 该槽在各入口上的采样 P99 最大值，组范围还对所属槽取最大值。结合槽采集稳定性判断。 |
+| `kibikv_monitor_slots` | 组内 slot 数 | Gauge | `1` | `group` | 当前分配给该组的 slot 数量，尚未完成迁移的 slot 按当前属组计。无分配时可缺测。 |
+| `kibikv_monitor_slots_unassigned` | 未分配 slot 数 | Gauge | `1` | `cluster` | 当前映射为空或尚未指定所属组的 slot 数量。 |
+| `kibikv_monitor_slots_pending` | 迁移任务涉及的 slot 数 | Gauge | `1` | `cluster` | 统计已分配且带有迁移动作状态的 slot，包括正在迁移的部分。 |
+| `kibikv_monitor_slots_migrating` | 正在迁移的 slot 数 | Gauge | `1` | `cluster` | 仅统计处于 migrating 状态的 slot。 |
+| `kibikv_monitor_slot_data_stable` | slot 采集稳定性 | Gauge | `1` | `cluster` | 代理均上报同批次有效窗口、无拓扑变化或丢弃且 slot 归属校验通过时为 1。未采集或不完整为 0。 |
+| `kibikv_monitor_key_qps` | 键访问速率 | Gauge | `1/s` | `group`、`slot` | 按代理流量采集窗口把键访问次数折算到每秒，再按 slot 或组汇总。一次多键命令可能产生多次访问。 |
+| `kibikv_monitor_key_bytes_per_second` | 键流量速率 | Gauge | `By/s` | `group`、`slot` | 流量窗口统计到的字节数除以窗口秒数，按 slot 或组汇总。与整条连接的网络字节数口径不同。 |
+| `kibikv_monitor_key_writes_per_second` | 键写入速率 | Gauge | `1/s` | `group`、`slot` | 流量窗口内记录的键写入次数按秒折算，再按 slot 或组累加。 |
+| `kibikv_monitor_key_p99_max_us` | 键访问最慢P99 | Gauge | `us` | `group`、`slot` | 该 slot 在各入口上的采样 P99 最大值，组范围还对所属 slot 取最大值。结合 slot 采集稳定性判断。 |
 
-### 迁槽调度
+### slot 迁移调度
 
 | 指标名 | 简称 | 类型 | 单位 | 范围 | 含义与判读 |
 | --- | --- | --- | --- | --- | --- |
-| `kibikv_monitor_migration_executors` | 迁槽执行器数 | Gauge | `1` | `cluster` | 当前正在执行槽迁移动作的执行器数量，用于核对实际并发。 |
-| `kibikv_monitor_migration_interval_us` | 迁槽基础间隔 | Gauge | `us` | `cluster` | 调度器保存的基础迁移间隔，单位微秒。实际节奏还受调速与暂停影响。 |
-| `kibikv_monitor_migration_effective_us` | 迁槽生效间隔 | Gauge | `us` | `cluster` | 当前调速结果给出的实际延迟微秒数。对比基础间隔判断是否降速。 |
-| `kibikv_monitor_migration_parallel` | 迁槽生效并行度 | Gauge | `1` | `cluster` | 调速后允许并行处理的迁槽任务数。与实际运行执行器数分别观察。 |
-| `kibikv_monitor_migration_paused` | 迁槽暂停 | Gauge | `1` | `cluster` | 当前调速状态要求暂停迁槽为 1，允许继续为 0。 |
+| `kibikv_monitor_migration_executors` | slot 迁移执行器数 | Gauge | `1` | `cluster` | 当前正在执行 slot 迁移动作的执行器数量，用于核对实际并发。 |
+| `kibikv_monitor_migration_interval_us` | slot 迁移基础间隔 | Gauge | `us` | `cluster` | 调度器保存的基础迁移间隔，单位微秒。实际节奏还受调速与暂停影响。 |
+| `kibikv_monitor_migration_effective_us` | slot 迁移生效间隔 | Gauge | `us` | `cluster` | 当前调速结果给出的实际延迟微秒数。对比基础间隔判断是否降速。 |
+| `kibikv_monitor_migration_parallel` | slot 迁移生效并行度 | Gauge | `1` | `cluster` | 调速后允许并行处理的 slot 迁移任务数。与实际运行执行器数分别观察。 |
+| `kibikv_monitor_migration_paused` | slot 迁移暂停 | Gauge | `1` | `cluster` | 当前调速状态要求暂停 slot 迁移为 1，允许继续为 0。 |
 | `kibikv_monitor_migration_proxy_p99_us` | 调速参考P99 | Gauge | `us` | `cluster` | 调速器本轮取得的代理延迟 P99 微秒值。没有任何入口样本覆盖时缺测。 |
 | `kibikv_monitor_migration_failures` | 异常迁移作业数 | Gauge | `1` | `cluster` | 当前列表中失败或异常停止的数据迁移作业数量。作业恢复或移除后可下降。 |
 

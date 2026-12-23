@@ -416,7 +416,7 @@ func (c *HotKeyCache) storeClaimed(k hotKeyCacheKey, slot int, slotVersion int64
 }
 
 func (c *HotKeyCache) storeWithRule(k hotKeyCacheKey, slot int, slotVersion int64, value []byte, now int64, token hotKeyCacheToken) {
-	// 后端排队、跨槽合并和慢客户端等待都占用本次读取的 TTL。
+	// 后端排队、跨 slot 合并和慢客户端等待都占用本次读取的 TTL。
 	start := now
 	if token.ok {
 		start = token.capturedAt
@@ -1144,7 +1144,7 @@ func (s *Router) handleRequestWithHotKeyCacheInvalidationKeys(r *Request, keys [
 
 func (s *Router) handleRequestWithHotKeyCacheInvalidationPlan(r *Request, plan hotKeyCacheInvalidationPlan, dispatch func() error) error {
 	if err := dispatch(); err != nil {
-		// 分片写可能在后续槽路由失败前已部分入队。等已发请求完成后再失效，
+		// 分片写可能在后续 slot 路由失败前已部分入队。等已发请求完成后再失效，
 		// 防止较早的读在写入前回填旧值。整体未确认成功，不发送成功广播。
 		if len(plan.keys) > 1 && (r.OpStr == "MSET" || r.OpStr == "DEL" || r.OpStr == "UNLINK") {
 			r.Batch.Wait()

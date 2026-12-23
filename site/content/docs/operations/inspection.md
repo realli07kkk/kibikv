@@ -1,7 +1,7 @@
 ---
 title: 全局 SCAN、键数与内存排查
 weight: 155
-description: 只读巡查逻辑 DB，理解物理键数与按槽归属统计的差异，处理过期游标和不稳定拓扑。
+description: 只读巡查逻辑 DB，理解物理键数与按 slot 归属统计的差异，处理过期游标和不稳定拓扑。
 linkTitle: 全局扫描与内存排查
 ---
 
@@ -11,15 +11,15 @@ linkTitle: 全局扫描与内存排查
 
 | 想知道什么 | 查询和开关 | 结果含义 |
 | --- | --- | --- |
-| 逻辑 DB 实际负责多少键 | `DBSIZE` 需要 `global_dbsize_enabled` | 按主库和所负责的槽汇总，排除其他组的残留 |
+| 逻辑 DB 实际负责多少键 | `DBSIZE` 需要 `global_dbsize_enabled` | 按主库和所负责的 slot 汇总，排除其他组的残留 |
 | 主库上物理存放多少键 | `INFO AGGREGATE KEYSPACE` 需要 `global_info_enabled` | 当前 DB 的物理计数可能包含错分片残留。无参 INFO 不能替代汇总 |
 | 一个存储节点的状态 | `INFO 主库地址 replication` 或 `SLOTSINFO 主库地址` | 地址必须是当前路由表中的实际地址，查询在当前 DB 执行 |
 
-两种统计都没有跨主库的快照保证。先排除并发过期、写入、迁槽和切主。权限不足、缺槽、拓扑不稳定或单个主库异常时，不要把失败解读为零。授权前评估用户能否查看其他前缀的数量或名称。
+两种统计都没有跨主库的快照保证。先排除并发过期、写入、slot 迁移和切主。权限不足、缺 slot、拓扑不稳定或单个主库异常时，不要把失败解读为零。授权前评估用户能否查看其他前缀的数量或名称。
 
 ## 分页检查指定前缀
 
-开启 `global_scan_enabled`，确认全部槽已分配且无迁移。统一 ACL 需核对 `SCAN`、`SLOTSSCAN` 和 `TYPE` 权限。
+开启 `global_scan_enabled`，确认全部 slot 已分配且无迁移。统一 ACL 需核对 `SCAN`、`SLOTSSCAN` 和 `TYPE` 权限。
 
 ```text
 SCAN 0 MATCH order:* COUNT 200 TYPE string
@@ -37,7 +37,7 @@ SCAN 0 MATCH order:* COUNT 200 TYPE string
 SCAN 0 MATCH order:{42}:* COUNT 200 TYPE string
 ```
 
-共享身份下，Proxy 可直接扫描这个标签所在的槽。精确键名也适用。若使用 `order:{4?}:*`、`*{42}:*` 等不能确定首个标签的模式，或会话使用统一 ACL，仍按全表扫描。即使只查一个槽，也需要完整稳定的槽表，并继续翻页到游标为 `0`。切勿为加快扫描直接修改存量键名，改变标签可能改变数据归属。
+共享身份下，Proxy 可直接扫描这个标签所在的 slot。精确键名也适用。若使用 `order:{4?}:*`、`*{42}:*` 等不能确定首个标签的模式，或会话使用统一 ACL，仍按全表扫描。即使只查一个 slot，也需要完整稳定的 slot 表，并继续翻页到游标为 `0`。切勿为加快扫描直接修改存量键名，改变标签可能改变数据归属。
 
 ## 确认内存与对象
 

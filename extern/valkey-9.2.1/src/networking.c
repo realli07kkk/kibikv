@@ -4659,7 +4659,7 @@ static int addKeysToIncrFindBatch(client *c,
     getKeysResult result;
     initGetKeysResult(&result);
     int numkeys = getKeysFromCommand(cmd, argv, argc, &result);
-    /* Codis 允许一次命令跨多个桶，不能沿用第一个键的槽号。 */
+    /* Codis 允许一次命令跨多个桶，不能沿用第一个键的 slot 号。 */
     hashtable *ht = NULL;
     for (int i = 0; i < numkeys && num < max; i++) {
         sds key = objectGetVal(argv[result.keys[i].pos]);

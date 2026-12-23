@@ -125,7 +125,7 @@ GOOS=linux GOARCH=amd64 go build ./cmd/... ./pkg/...
 | D4 混合 Epoch 整批拒绝 | 正序 `[10,5]`、反序 `[5,10]`、混入无版本——均**整批拒绝、零部分生效** |
 | P2 RCU 并发迁移 | `blockAndWait` 不逃逸；在途请求全部完成后才释放旧后端连接 |
 | P5 QPS 降额 | generation 失效后旧额度不生效 |
-| S1 批读对照 | 稀疏槽位 / 嵌套深层键（`group/group-0001/legacy`）/ 坏 JSON / etcd 错误全一致；Txn 部分失败语义不变 |
+| S1 批读对照 | 稀疏 slot / 嵌套深层键（`group/group-0001/legacy`）/ 坏 JSON / etcd 错误全一致；Txn 部分失败语义不变 |
 | K5 多连接顺序栅栏 | 同 key FIFO、无 key 全局命令、跨车道多 key、每车道 `currentDB`、RDB→AOF 栅栏 |
 | Reactor epoll（**Linux 首次实跑**） | `go test -race -run TestEpoll ./pkg/proxy/` 通过；`epoll_linux_test.go` 的 `Del` ENOENT 容忍与 `Notify`/`Close` 竞态用例通过 |
 
@@ -194,7 +194,7 @@ go test -bench=. -benchmem ./pkg/proxy/... 2>&1 | tee .runtime/.../proxy-bench.l
 | 编号 | 内容 | 判据 |
 | --- | --- | --- |
 | **V4** | Dashboard RDB 分析：100w / 1000w key Valkey v81 RDB（高基数 + 低基数，本地 / 上传 / remote fetch） | 高基数大样本 50x–500x+；低基数明确正向；TopN（含跨 DB 同名 key 顺序）、前缀统计（含 `foo` + `foo:bar` 边界）、火焰图与摘要与基线 **100% 精确一致** |
-| **V5** | etcd 拓扑 & Admin：1024 slot `SlotMappings` / `SlotsAssignGroup` / `Rebalance` / `--config-dump` / `--config-restore` | **分开记录 etcd 阶段耗时与含 Proxy 下发的端到端耗时**；S1a 同存量数据对照稀疏槽位 / 嵌套深层键 / 坏 JSON / etcd 错误全一致且单 product etcd 读 ≥50x；etcd 批写 ≥30x；D2a 序号计算 ≥100x 且端到端单独记录 |
+| **V5** | etcd 拓扑 & Admin：1024 slot `SlotMappings` / `SlotsAssignGroup` / `Rebalance` / `--config-dump` / `--config-restore` | **分开记录 etcd 阶段耗时与含 Proxy 下发的端到端耗时**；S1a 同存量数据对照稀疏 slot / 嵌套深层键 / 坏 JSON / etcd 错误全一致且单 product etcd 读 ≥50x；etcd 批写 ≥30x；D2a 序号计算 ≥100x 且端到端单独记录 |
 | **V6** | 百万 key semi-async 迁移；多节点多用户 ACL 发布；大 AOF PITR 快照 | 迁移速率显著提升且 `/api/topom/stats` 延迟 <50ms；ACL 发布 ≥10x；reflink FS 下 PITR `stepSnapshot` 毫秒级 |
 | **V7** | `codis-shake` 矩阵：单分片 vs 多分片 × 有/无 `StatusPort` × 小值 vs 大 `RESTORE` 载荷 | `scan` 模式 ≥50x；每分片队列堆内存缩减 >100x（1.6GB → MB 级）；量化 `StatusPort` 与大载荷日志各自贡献；源/目标 **100% 一致** |
 | **V8** | `wrk`/`hey` 压 FE 并发代理（叠 etcd 延迟注入）；HA 多节点 SIGKILL + 黑洞 IP 注入 | FE 并发吞吐 ≥10x 且 etcd 抖动零阻塞；HA 快速探活切换 <1s、多故障并行恢复、黑洞 IP 不阻塞主循环 |
@@ -718,7 +718,7 @@ python3 scripts/validation/perf/run_benchmark.py --list        # 核对本次会
 
 **已产出但未纳入结论的中间产物**（保留在 ecs-a `.runtime/codis-perf-1206/evidence/ecs-a/p6v45/`，**未验证、不作为结论**）：
 `gen_dataset.py`（数据集生成）、`run_rdb.py`（RDB 分析 harness）、`v5_api.py` / `v5_admin.py` / `v5_consistency.py`（V5 三个测量脚本）、`pin.py`（绑核）、`harness/`、`head-v4/` `head-v5/` `head-v5nx/`（三套集群配置）、`evidence/`（已落盘的部分证据）、`logs/`。
-这些是子任务自建的 harness，**未经评审**，其正确性与口径均未验证；V4/V5 的判据（TopN 跨 DB 同名 key 顺序、前缀统计 `foo`/`foo:bar` 边界、火焰图 100% 一致；etcd 阶段 vs 端到端分开记录；稀疏槽位/嵌套深层键/坏 JSON/etcd 错误一致性）**本轮均未得出结论**。
+这些是子任务自建的 harness，**未经评审**，其正确性与口径均未验证；V4/V5 的判据（TopN 跨 DB 同名 key 顺序、前缀统计 `foo`/`foo:bar` 边界、火焰图 100% 一致；etcd 阶段 vs 端到端分开记录；稀疏 slot/嵌套深层键/坏 JSON/etcd 错误一致性）**本轮均未得出结论**。
 
 **V6–V8**（迁移/ACL/PITR、shake、FE/HA）：**未开始**。其中 V8 的 FE 压测原计划用 `wrk`/`hey`，两台机器均未安装。
 

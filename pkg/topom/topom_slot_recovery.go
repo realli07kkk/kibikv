@@ -9,7 +9,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/utils/log"
 )
 
-// 仅保存需核对的槽号。每次下发都从当前拓扑重新计算，不能重放旧路由。
+// 仅保存需核对的 slot 号。每次下发都从当前拓扑重新计算，不能重放旧路由。
 // 以下操作均持有 mu，涉及下发的写操作还持有 topoWriteMu。
 func (s *Topom) loadPendingSlots() error {
 	data, err := s.store.Client().Read(models.PendingSlotsPath(s.config.ProductName), false)
@@ -101,8 +101,8 @@ func (s *Topom) retryPendingSlots() {
 	}
 }
 
-// 按数量选择的操作仅在失败窗口保留原始槽号。相同参数续做时，
-// 已开始或已完成的槽也计入原请求，不能再挑选其他槽补足数量。
+// 按数量选择的操作仅在失败窗口保留原始 slot 号。相同参数续做时，
+// 已开始或已完成的 slot 也计入原请求，不能再挑选其他 slot 补足数量。
 type slotSelection struct {
 	From  int   `json:"from"`
 	To    int   `json:"to"`

@@ -57,7 +57,7 @@ func (plan *primaryPlan) ownedSizes(d *Router, r *Request) ([]int64, int64, *red
 	return totals, sum, nil
 }
 
-// 只计算本主库所拥有的槽。跳过迁移后尚未清理的异地键，拒绝同一回复中的重复槽。
+// 只计算本主库所拥有的 slot。跳过迁移后尚未清理的异地键，拒绝同一回复中的重复 slot。
 func (p *primaryPlan) ownedSize(owner int, v *redis.Resp) (int64, bool) {
 	if !v.IsArray() || v.Array == nil || len(v.Array) > MaxSlotNum {
 		return 0, false
@@ -104,7 +104,7 @@ func (d *Router) globalRandomKey(r *Request) *redis.Resp {
 	if sum == 0 {
 		return redis.NewBulkBytes(nil)
 	}
-	// 先按归属槽的键数加权，再由主库采样。不能把非归属的物理残留键返回给客户端。
+	// 先按归属 slot 的键数加权，再由主库采样。不能把非归属的物理残留键返回给客户端。
 	ticket := rand.Int64N(sum)
 	for i, n := range totals {
 		if ticket >= n {

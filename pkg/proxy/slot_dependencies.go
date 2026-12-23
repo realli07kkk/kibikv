@@ -2,7 +2,7 @@ package proxy
 
 import "math/bits"
 
-// 局部操作只核对自己所用槽的代次。快照替换时递增，即使主库 A→B→A 也不能沿用旧事务。
+// 局部操作只核对自己所用 slot 的代次。快照替换时递增，即使主库 A→B→A 也不能沿用旧事务。
 func (d *Router) localPrimary(id int) (string, uint64, bool) {
 	if id < 0 || id >= len(d.slots) {
 		return "", 0, false
@@ -68,7 +68,7 @@ func (l *dedicatedConn) unbindTransaction() {
 	l.pool.mu.Unlock()
 }
 
-// 调用者已经持有该写全部路由的在途计数。登记前若有锁槽，终止尚未发送的写。
+// 调用者已经持有该写全部路由的在途计数。登记前若有 slot 锁，终止尚未发送的写。
 // 合并命令按原始路由条带登记，无须二次解析或重算键哈希。
 func (l *dedicatedConn) rememberWrite(d *Router, id int, extra []*slotStripe) bool {
 	l.pool.mu.Lock()

@@ -167,7 +167,7 @@ func TestRESP3Valkey(t *testing.T) {
 	if v := c.do3("LCS", "t"+a, "t"+b, "IDX"); v.Type != redis.TypeMap {
 		t.Fatal(v)
 	}
-	// 半异步迁槽仍由源主库执行包装内的命令，保留 RESP3 的真实类型。
+	// 半异步 slot 迁移仍由源主库执行包装内的命令，保留 RESP3 的真实类型。
 	if e := p.FillSlot(&models.Slot{Id: id, BackendAddr: nodes[1-id%2].addr, MigrateFrom: target, ForwardMethod: models.ForwardSemiAsync}); e != nil {
 		t.Fatal(e)
 	}

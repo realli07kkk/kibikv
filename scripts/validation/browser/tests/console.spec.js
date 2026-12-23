@@ -52,7 +52,7 @@ test('窄屏保留集群切换和全部导航入口，跳过导航不改路由',
     await page.waitForTimeout(250);
     await snap(page, 'proxies-' + width);
     const menu = page.locator('.sidebar-navigation button');
-    const entries = ['集群总览','Proxy 实例','Group 与 Server','Slots 分片','Sentinel 高可用','安全与限流','在线诊断','参数管理','任务中心','RDB 数据分析','PITR 数据闪回','数据迁移'];
+    const entries = ['集群总览','Proxy 实例','Group 与 Server','slot 分片','Sentinel 高可用','安全与限流','在线诊断','参数管理','任务中心','RDB 数据分析','PITR 数据闪回','数据迁移'];
     await expect(menu).toHaveCount(entries.length);
     for (const [i, name] of entries.entries()) await expect(menu.nth(i)).toHaveAccessibleName(name);
     await expect(menu.last()).toBeInViewport({ ratio: 1 });
@@ -74,11 +74,11 @@ test('窄屏保留集群切换和全部导航入口，跳过导航不改路由',
   await snap(page, 'overview-320');
 });
 
-test('Slots 清除筛选、刷新焦点、间隔上界', async ({ page }) => {
+test('slot 清除筛选、刷新焦点、间隔上界', async ({ page }) => {
   await page.goto(mock + 'slots');
   const grid = page.locator('button.slot-cell');
   await expect(grid).toHaveCount(1024);
-  const group = page.getByLabel('Slot Group 筛选');
+  const group = page.getByLabel('slot Group 筛选');
   await group.selectOption({ index: 1 });
   await group.selectOption({ label: '全部 Group' });
   await expect(grid).toHaveCount(1024);
@@ -368,7 +368,7 @@ test('迁移确认列出目标与过滤范围，切换手动分片不暴露认�
   await page.locator('#migration-target-scope-manual').check();
   await page.locator('#migration-target-shards').fill('other.test:6380 0-1023');
   await submit.click();
-  await expect(dialog).toContainText('other.test:6380 · Slots 0-1023');
+  await expect(dialog).toContainText('other.test:6380 · slot 0-1023');
   await expect(dialog).not.toContainText('10.20.1.20:6379');
 });
 
@@ -391,12 +391,12 @@ test('Rebalance 发送有序计划摘要，计划变更后强制重新预览', a
   await page.goto(real + 'slots');
   await expect(page.locator('button.slot-cell')).toHaveCount(1024);
   await snap(page, 'slots');
-  await checkRecord(page.locator('slots-page'),'observation','scale','已分配槽');
+  await checkRecord(page.locator('slots-page'),'observation','scale','已分配 slot');
   await page.getByRole('button', { name: '自动 Rebalance' }).click();
   const submit = page.locator('.resource-drawer__footer .button-primary');
   await submit.click();
   const plan=await checkRecord(page.getByRole('alertdialog'),'plan','scale','G1 × 1');
-  expect(plan.facts['计划槽数']).toBe(2);
+  expect(plan.facts['计划 slot 数']).toBe(2);
   await page.locator('.confirm-accept').click();
   await expect(page.locator('.drawer-error')).toContainText('重新生成预览');
   await expect(submit).toBeDisabled();
@@ -1089,7 +1089,7 @@ test('驻留缓存按 DB 过滤、清理指定条目与全节点清理保留规�
   await p.getByLabel('条目 DB').fill('0');
   await p.getByText('查询驻留条目').click();
   await p.getByText('清理此条').click();
-  await expect(dialog).toContainText('槽 42');
+  await expect(dialog).toContainText('slot 42');
   await dialog.getByText('确认清理').click();
   await expect(p).toContainText('已清理 1 条');
   await p.locator('#cache-target').selectOption({label:'127.0.0.1:19000'});
@@ -1262,7 +1262,7 @@ test('容量趋势按 Group 展示，缩容模拟保留原数据量',async ({pag
   await page.getByRole('button',{name:'容量分析',exact:true}).click();
   const p=page.locator('capacity-panel');
   await expect(p.getByRole('table',{name:'Group 容量排行'})).toContainText('8.0 天');
-  await expect(p.getByRole('table',{name:'高流量 Slot'})).toContainText('777');
+  await expect(p.getByRole('table',{name:'高流量 slot'})).toContainText('777');
   await p.getByRole('button',{name:'Group 2',exact:true}).click();
   await expect(p.getByRole('heading',{name:'Group 2 已用 MiB'})).toBeVisible();
   await expect(p.locator('trend-chart')).toContainText('4096');
@@ -1286,7 +1286,7 @@ test('智能均衡核对权重、流量和不可拆热点，参数变化清除�
   await p.getByLabel('Group 权重').fill('1:2,2:2');
   await p.getByText('计算建议').click();
   await expect(p.getByRole('table',{name:'预计负载变动'})).toContainText('800.0 → 650.0');
-  await expect(p).toContainText('迁槽无法拆开一个热点');
+  await expect(p).toContainText('迁移 slot 无法拆开一个热点');
   await p.getByLabel('均衡依据').selectOption('bandwidth');
   await expect(p.getByRole('table',{name:'预计负载变动'})).toHaveCount(0);
   await p.getByText('计算建议').click();
@@ -1297,29 +1297,29 @@ test('智能均衡核对权重、流量和不可拆热点，参数变化清除�
   await expect(p).not.toContainText('未归属流量');
 });
 
-test('容量均衡有可靠依据才出现提交按钮，逐槽确认后入队',async({page})=>{
+test('容量均衡有可靠依据才出现提交按钮，逐个 slot 确认后入队',async({page})=>{
   await page.goto(mock+'slots');
   await page.getByRole('button',{name:'智能均衡',exact:true}).click();
   const p=page.locator('balance-panel');
   await p.getByText('计算建议').click();
   await expect(p).toContainText('仅提供建议');
-  await expect(p.getByText('核对并提交迁槽')).toHaveCount(0);
+  await expect(p.getByText('核对并提交 slot 迁移')).toHaveCount(0);
   await p.getByLabel('均衡依据').selectOption('capacity');
   await p.getByText('计算建议').click();
-  await expect(p.getByRole('table',{name:'槽容量依据'})).toContainText('通过');
-  await p.getByText('核对并提交迁槽').click();
+  await expect(p.getByRole('table',{name:'slot 容量依据'})).toContainText('通过');
+  await p.getByText('核对并提交 slot 迁移').click();
   const d=page.getByRole('alertdialog');
-  await expect(d).toContainText('Slot 21');
-  await d.getByText('确认提交迁槽').click();
-  await expect(p).toContainText('已提交 1 个槽');
-  await expect(p.getByText('核对并提交迁槽')).toHaveCount(0);
+  await expect(d).toContainText('slot 21');
+  await d.getByText('确认提交 slot 迁移').click();
+  await expect(p).toContainText('已提交 1 个 slot');
+  await expect(p.getByText('核对并提交 slot 迁移')).toHaveCount(0);
   await p.getByText('核对上次均衡效果').click();
-  await expect(p.getByRole('table',{name:'迁槽前后效果'})).toContainText('513 → 512 → 512');
+  await expect(p.getByRole('table',{name:'slot 迁移前后效果'})).toContainText('513 → 512 → 512');
 });
 
-test('迁槽自适应调速校验阈值、执行窗口和版本回滚',async({page})=>{
+test('slot 迁移自适应调速校验阈值、执行窗口和版本回滚',async({page})=>{
   await page.goto(mock+'slots');
-  await page.getByText('迁槽调速',{exact:true}).click();
+  await page.getByText('slot 迁移调速',{exact:true}).click();
   const p=page.locator('migration-pace');
   await p.getByText('编辑策略').click();
   await p.getByLabel('调速模式').selectOption({label:'自适应'});
@@ -1337,7 +1337,7 @@ test('迁槽自适应调速校验阈值、执行窗口和版本回滚',async({pa
   await p.getByText('历史版本与回滚').click();
   await p.getByText('回滚到 #0').click();
   await d.getByText('确认更新').click();
-  await expect(p).toContainText('迁槽调速 · #2');
+  await expect(p).toContainText('slot 迁移调速 · #2');
   await expect(p).toContainText('可执行 · 关闭');
 });
 
@@ -1598,7 +1598,7 @@ test('客户端会话展示独享连接配额和逐页明细', async ({page}) =>
   await expect(panel).toContainText('单账号上限 64');
   await expect(panel).toContainText('单后端上限 128');
   const table = panel.getByRole('table', {name: '独享连接明细'});
-  await expect(table).toContainText('跨槽查询');
+  await expect(table).toContainText('跨 slot 查询');
   await expect(table).toContainText('10.20.1.1:6379');
   await page.getByRole('button', {name:'下一页',exact:true}).click();
   await expect(panel).toContainText('本页匹配 0');
@@ -1651,14 +1651,14 @@ test('真实产品保留原名和基于原名的签名', async ({ page }) => {
   expect(actual).toBe(expected);
 });
 
-test('槽归属巡检区分本地索引与错分片，复核异步批次', async ({page}) => {
+test('slot 归属巡检区分本地索引与错分片，复核异步批次', async ({page}) => {
   await page.goto(mock+'slots');
-  await page.getByRole('button',{name:'槽归属巡检'}).click();
-  const view=page.getByRole('region',{name:'槽归属巡检'});
+  await page.getByRole('button',{name:'slot 归属巡检'}).click();
+  const view=page.getByRole('region',{name:'slot 归属巡检'});
   const check=view.getByLabel('完整检查单组本地索引');
   await expect(check).toBeDisabled();
   await view.getByRole('button',{name:'开始巡检'}).click();
-  await expect(view.getByText('槽 579 · 应属 Group 2 · 4 键')).toBeVisible();
+  await expect(view.getByText('slot 579 · 应属 Group 2 · 4 键')).toBeVisible();
   await expect(view.getByRole('button',{name:'取消异步批次'})).toBeDisabled();
   await view.getByLabel('Group 编号').fill('1');
   await check.check();
@@ -1862,8 +1862,8 @@ test('计划切换只发送预检票据并核对新主状态', async ({page})=>{
   const dialog=page.getByRole('alertdialog');
   await expect(dialog).toContainText('node-b:6379');
   await expect(dialog).not.toContainText('random-ticket');
-  const plan=await checkRecord(dialog,'plan','failover','影响槽数');
-  expect(plan.facts['影响槽数']).toBe(12);
+  const plan=await checkRecord(dialog,'plan','failover','影响 slot 数');
+  expect(plan.facts['影响 slot 数']).toBe(12);
   await dialog.locator('.confirm-accept').click();
   const panel=page.locator('.planned-failover');
   await expect(panel).toContainText('当前切换待核对');
@@ -1994,7 +1994,7 @@ test('Mock 演练从健康基线跳转到各类故障，始终隔离线上接口
   await expect(page.locator('tbody [data-key="haState"]').first()).toHaveText('冲突');
   await select('入口失联','proxy-down');
   await expect(page.locator('tbody [data-key="status"]').first()).toHaveText('错误');
-  await select('迁槽积压','rebalance');
+  await select('slot 迁移积压','rebalance');
   await expect(page.locator('button.slot-cell.is-migrating')).toHaveCount(8);
   await expect(page.locator('button.slot-cell.is-pending')).toHaveCount(12);
   await select('备份过期','backup-stale');
@@ -2005,7 +2005,7 @@ test('Mock 演练从健康基线跳转到各类故障，始终隔离线上接口
   await expect(page.locator('migration-check')).toContainText('发现差异');
   await expect(page.locator('migration-check')).toContainText('cart:ttl');
   await page.keyboard.press('Escape');
-  await select('单槽热点','hotspot');
+  await select('单个 slot 热点','hotspot');
   await expect(page.locator('traffic-panel')).toContainText('52,000');
   await select('副本积压','lag');
   await expect(page.locator('health-report')).toContainText('落后 64 MiB');

@@ -21,7 +21,7 @@ type slotObservation struct {
 func (s *Topom) recordRebalance(n int) {
 	if q := s.tasks.Load(); q != nil {
 		now := time.Now().Unix()
-		q.Record(ops.Observation{Kind: "rebalance", ID: uuid.NewString(), State: "submitted", Created: now, Updated: now, Progress: 100, Terminal: true, Detail: fmt.Sprintf("已提交 %d 个槽，迁移结果另行核对", n)})
+		q.Record(ops.Observation{Kind: "rebalance", ID: uuid.NewString(), State: "submitted", Created: now, Updated: now, Progress: 100, Terminal: true, Detail: fmt.Sprintf("已提交 %d 个 slot，迁移结果另行核对", n)})
 	}
 }
 

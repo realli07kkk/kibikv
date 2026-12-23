@@ -1,7 +1,7 @@
 ---
 title: Proxy 注册与客户端发现
 weight: 132
-description: 检查 SDK 获取的地址和逻辑槽，区分 Cluster 发现、Sentinel 发现与实际故障转移。
+description: 检查 SDK 获取的地址和逻辑 slot，区分 Cluster 发现、Sentinel 发现与实际故障转移。
 ---
 
 普通客户端直接连接[已上线的 Proxy](../proxies/)。当 SDK 启动时要求拉取节点列表，先记录它使用的发现命令，再按最小范围开启。所有公布的地址都必须从应用网络可达。
@@ -17,7 +17,7 @@ cluster_discovery_enabled = true
 
 先用测试连接核对 `CLUSTER NODES`、`CLUSTER SLOTS` 或 `CLUSTER SHARDS`，再测试 SDK 初始化、读写、重连。只依赖 NODES 时无需开启额外的发现命令。`READONLY` 和 `READWRITE` 完成握手，副本选择仍由[读写分离](../read-routing/)控制。
 
-客户端看到的 16384 个逻辑槽只用于选择入口，真实存储仍使用 1024 个槽。检查真实归属用 `SLOTSHASHKEY` 和 `SLOTSMAPPING`。SDK 依赖重定向、真实副本拓扑或按逻辑槽做多键判断时，先查[命令兼容性](/docs/reference/commands/)并实测。
+客户端看到的 16384 个逻辑 slot 只用于选择入口，真实存储仍使用 1024 个 slot。检查真实归属用 `SLOTSHASHKEY` 和 `SLOTSMAPPING`。SDK 依赖重定向、真实副本拓扑或按逻辑 slot 做多键判断时，先查[命令兼容性](/docs/reference/commands/)并实测。
 
 ## 多个 Proxy 互相发现
 

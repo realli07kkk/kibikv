@@ -10,7 +10,7 @@ keywords: [ACL, 访问控制, AUTH, 用户权限, DB 绑定, 改密]
 ## 启用前检查
 
 - 核对 Dashboard 与各 Proxy 的后端服务身份 `backend_auth_username`、`backend_auth_password`。先确认它能访问**所有主副本**，有管理 ACL 的权限。服务账号名不能与业务账号相同。
-- 核对各 Proxy 的 `backend_number_databases` 和各 Server 的 DB 数量。核对迁槽连接的 `codis-migration-auth-user` 和 `codis-migration-auth-pass`。先演练重启后如何恢复服务账号。
+- 核对各 Proxy 的 `backend_number_databases` 和各 Server 的 DB 数量。核对 slot 迁移连接的 `codis-migration-auth-user` 和 `codis-migration-auth-pass`。先演练重启后如何恢复服务账号。
 - 盘点使用单参数 `AUTH` 的旧客户端和 `default` 用户。预先准备原来的授权清单、可用凭据和回退入口。控制台不能读回原密码。
 
 业务用户共享连接按实际使用的 DB、主副池、协议和并行序号创建。灰度前按[共享 ACL 配额](../proxy-tuning/#共享-acl-连接)估算每个用户和节点的峰值。改密期间新旧凭据共用用户名额度。
@@ -57,7 +57,7 @@ keywords: [ACL, 访问控制, AUTH, 用户权限, DB 绑定, 改密]
 
 改密前先准备客户端更新和连接池重连。选定现有用户并设置新密码，保存后用新连接重新认证。旧密码无法从控制台找回。紧急收回权限时可先停用用户，确认各入口按新版本拒绝认证，再评估是否删除。
 
-删除前核对应用、脚本、定时任务和迁槽依赖，尤其要查清单参数 AUTH 是否仍在使用 `default`。如果后端原本有同名非受管用户，先单独备份旧授权，重推无法还原它的原始规则。
+删除前核对应用、脚本、定时任务和 slot 迁移依赖，尤其要查清单参数 AUTH 是否仍在使用 `default`。如果后端原本有同名非受管用户，先单独备份旧授权，重推无法还原它的原始规则。
 
 ## 核对节点授权
 

@@ -223,7 +223,7 @@ func TestGlobalScanMatchRanges(t *testing.T) {
 		first, end := scanSlotRange([]byte(tc.pattern))
 		want := int(Hash([]byte(tc.key)) % MaxSlotNum)
 		if first != want || end != want+1 {
-			t.Errorf("%q 应定位槽 %d，实际 [%d,%d)", tc.pattern, want, first, end)
+			t.Errorf("%q 应定位 slot %d，实际 [%d,%d)", tc.pattern, want, first, end)
 		}
 		r := &Request{Multi: queryArgs("SCAN", "0", "MATCH", tc.pattern), ACLIdentity: aclTestIdentity(1)}
 		o, fail := parseGlobalScan(r)
@@ -246,7 +246,7 @@ func TestGlobalScanTaggedCursor(t *testing.T) {
 			return redistest.OK()
 		}
 		if args[1] != strconv.Itoa(id) {
-			t.Errorf("扫描了无关槽 %s", args[1])
+			t.Errorf("扫描了无关 slot %s", args[1])
 		}
 		if args[2] == "0" {
 			return redistest.Array(redistest.Bulk("97"), redistest.Array(redistest.Bulk("other:{42}")))
@@ -267,7 +267,7 @@ func TestGlobalScanTaggedCursor(t *testing.T) {
 	streamRespErrorContains(t, match(cursor, "other:{42}*"), "cursor")
 	next := match(cursor, pattern)
 	if len(next.Array) != 2 || string(next.Array[0].Value) != "0" || len(next.Array[1].Array) != 1 || string(next.Array[1].Array[0].Value) != key || srv.CountCommand("SLOTSSCAN") != 2 {
-		t.Fatal("单槽游标不能漏页或越界", next)
+		t.Fatal("单 slot 游标不能漏页或越界", next)
 	}
 	m := d.GetSlot((id + 1) % MaxSlotNum)
 	m.Locked = true
@@ -296,7 +296,7 @@ func TestPrimaryPlanConflictAndMasterReset(t *testing.T) {
 		t.Fatal("同组不同主库的视图不能按主库汇总")
 	}
 	if _, ok := d.stableVersion(); !ok {
-		t.Fatal("逐槽扫描被不相关的分组冲突改变")
+		t.Fatal("逐 slot 扫描被不相关的分组冲突改变")
 	}
 	mustNoError(t, d.FillSlot(&models.Slot{Id: 1, BackendAddrGroupId: 1, BackendAddr: a.Addr()}))
 	if p, e := d.planPrimaries(); e != nil || len(p.nodes) != 1 {

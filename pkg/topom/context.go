@@ -254,7 +254,7 @@ func (ctx *context) toSlotSlice(slots []*models.SlotMapping, p *models.Proxy) []
 }
 
 func (ctx *context) toSlotSliceWithin(parent stdcontext.Context, slots []*models.SlotMapping, p *models.Proxy) ([]*models.Slot, error) {
-	// 仅在同一次调用、同一入口内复用副本优先级。迁移各阶段仍逐槽解析。
+	// 仅在同一次调用、同一入口内复用副本优先级。迁移各阶段仍逐 slot 解析。
 	type template struct {
 		base  *models.Slot
 		width int
@@ -262,7 +262,7 @@ func (ctx *context) toSlotSliceWithin(parent stdcontext.Context, slots []*models
 	templates := make(map[int]template)
 	var last template
 	slice := make([]*models.Slot, len(slots))
-	// 槽、副本优先级和地址按块持有。下游只保留一个槽时，不必连带
+	// slot、副本优先级和地址按块持有。下游只保留一个 slot 时，不必连带
 	// 保留整张表的可写数据。模板跨块只读，不重复计算同组优先级。
 	const block = 128
 	for start := 0; start < len(slots); start += block {
@@ -279,8 +279,8 @@ func (ctx *context) toSlotSliceWithin(parent stdcontext.Context, slots []*models
 				if last.base == nil || last.base.BackendAddrGroupId != m.GroupId {
 					last = templates[m.GroupId]
 					if last.base == nil {
-						// 本组首槽直接落在返回数组里，其副本列表已经独立。
-						// 后续同组槽只读这个模板，避免再分配一份完整的临时槽。
+						// 本组首 slot 直接落在返回数组里，其副本列表已经独立。
+						// 后续同组 slot 只读这个模板，避免再分配一份完整的临时 slot。
 						values[i] = ctx.slotValue(parent, m, p)
 						last.base = &values[i]
 						for _, group := range last.base.ReplicaGroups {
@@ -299,7 +299,7 @@ func (ctx *context) toSlotSliceWithin(parent stdcontext.Context, slots []*models
 				out[i] = &values[i]
 			}
 		}
-		// 返回的每个槽都能独立修改，包括对两层切片的 append。
+		// 返回的每个 slot 都能独立修改，包括对两层切片的 append。
 		if err := parent.Err(); err != nil {
 			return nil, err
 		}

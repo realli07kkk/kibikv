@@ -9,7 +9,7 @@ import (
 // 两种协议走独立连接，随原连接一起关闭，不在已有流水线中发 HELLO 切换协议。
 func (bc *BackendConn) protocol3() *BackendConn { return bc.forProtocol(true) }
 
-// 服务池仍从 RESP2 开始。ACL 槽位按首次实际请求建连，只有混用两种协议时才占第二份额度。
+// 服务池仍从 RESP2 开始。ACL 连接配额按首次实际请求建连，只有混用两种协议时才占第二份额度。
 func (bc *BackendConn) forProtocol(resp3 bool) *BackendConn {
 	if bc.resp3 == resp3 {
 		return bc

@@ -1,7 +1,7 @@
 {
   "group.memory_percent": {"title":"组内存使用率","advice":"看主库剩余空间、淘汰和热点分布，核实容量上限后再评估扩容。","manual":"capacity","page":"groups"},
   "group.lag_bytes": {"title":"主副本复制积压","advice":"副本读可能落后。先核对上游、复制 ID 和全量同步状态，确认候选资格前不要提升。","manual":"replication","page":"groups"},
-  "proxy.online": {"title":"代理可达性","advice":"分开检查管理链路和业务端口，先核实其余入口容量和实际槽表。","manual":"access","page":"proxies"},
+  "proxy.online": {"title":"代理可达性","advice":"分开检查管理链路和业务端口，先核实其余入口容量和实际 slot 表。","manual":"access","page":"proxies"},
   "server.online": {"title":"存储节点可达性","advice":"核对网络、证书、节点进程和当前主库，采集失败不能单独作为升主依据。","manual":"replication","page":"groups"},
   "cluster.error_percent": {"title":"请求错误率","advice":"按代理和错误码区分治理拒绝、路由锁定与后端故障，保留同时段业务错误。","manual":"access","page":"diagnostics"},
   "proxy.p99_us": {"title":"入口请求长尾延迟","advice":"先核对样本量和时间窗，再看排队、后端往返、写回与慢请求。","manual":"latency","page":"diagnostics"},
