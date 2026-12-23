@@ -155,4 +155,6 @@ slot 处于迁移或锁定状态时，proxy 不从热 key 缓存返回结果；s
 
 静态配置的验证由 [`../scripts/validation/proxy/run_proxy_functions.py`](../scripts/validation/proxy/run_proxy_functions.py) 的 `proxy-hot-key-cache` case 覆盖。用例检查 allowlist 上的 key 在 proxy 1 命中缓存并记入 `hits`，随后经 proxy 0 写入，proxy 1 在 `hot_key_cache_ttl` 内读到新值（广播失效生效），同时核对 stats 的 `hot_key_cache` 字段。配置由 case 自己写入（`hot_key_cache_enabled` / `hot_key_cache_ttl` / `hot_key_cache_keys` / `hot_key_cache_broadcast_enabled`），结束时把 proxy TOML 原文件全文写回并重启 proxy。不覆盖客户端直连后端 Redis 的写入（那条路径只靠 TTL 收敛）。
 
+[ENV-05 三机](validation/env05_linux_regression_zh.md#数据面与迁移)实测跨机写入触发失效与自动缓存单入口发布、回滚。[在线页面](validation/env05_linux_regression_zh.md#控制台七项补验)另验候选键指纹不符、限时缓存计数和撤销。
+
 [脚本约定](../scripts/validation/README.md#运行约定) · [执行 SOP](validation/linux_validation_sop_zh.md#单机验证) · [历史记录](validation/README.md#真机环境记录)

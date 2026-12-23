@@ -331,7 +331,7 @@ done >"$phase/routing.txt" 2>&1
 
 ## 远端浏览器
 
-**从本地开发机直接访问 Linux 的 FE 和 Dashboard。** 不在服务器安装或运行 Playwright、Chromium，不做 SSH 端口转发。服务器侧的 npm 只服务于依赖审计。确认实际出口 IPv4，按授权仅对该 `/32` 临时开放 TCP 8080、18080，记录规则 ID 与撤销人。不能安全直连时记 `blocked`，不得改用开放全网或离线页面代签。
+**优先使用本机 Ego Lite（`ego-browser`）直连 Linux 的 FE 和 Dashboard。** Playwright 仅作备用。ECS 不安装或启动浏览器，不做 SSH 端口转发。服务器端工具只用于构建、准备测试数据和核对结果。确认实际出口 IPv4，按授权仅对该 `/32` 临时开放 TCP 8080、18080，记录规则 ID 与撤销人。不能安全直连时记 `blocked`，不得改用开放全网或离线页面代签。
 
 ### host1 准备一次性产品
 
@@ -365,12 +365,25 @@ PY
 
 ### 本地 runner 执行
 
-使用同版源码、Node.js 20+、npm 和仓库锁定的 Playwright。按[准备环境](#准备环境)设置相同的 `RUN_ID` 和本地 `ROLE=runner`，设置 `EIP` 为本轮 host1 的可直连地址。清除其他 `KIBIKV_*`、`CODIS_*` 覆盖。按部署方式设置 `TOPOLOGY`，不要从文件是否存在猜测拓扑。
+使用同版源码。默认流程不需要安装 Playwright 或另行下载 Chromium。按[准备环境](#准备环境)设置相同的 `RUN_ID` 和本地 `ROLE=runner`，设置 `EIP` 为本轮 host1 的可直连地址。清除其他 `KIBIKV_*`、`CODIS_*` 覆盖。按部署方式设置 `TOPOLOGY`，不要从文件是否存在猜测拓扑。
 
 - 单机设 `TOPOLOGY=single`，将上一步 `browser-input.json` 安全复制到**本地** `$OUT`。本轮会改变 ACL、QPS 和任务状态，禁止同产品并发跑 Python 场景。
 - 三机设 `TOPOLOGY=three`，使用现有 `$PRODUCT`，仅做 `fe-smoke.spec.js` 页面冒烟。该结果不能计作全套联调。
 
-显式指定远端地址，测试辅助函数按产品计算 xauth。用 `/list` 和 `/api/topom/model` 核实身份后再操作。
+先对两种工具做相同的身份检查。单机预期产品是 `$PRODUCT-fe`，三机是 `$PRODUCT`。本地访问 FE 的 `/list` 和 Dashboard 的 `/api/topom/model`，前者必须包含预期产品，后者的 `product_name` 要与它相同。单机还要对照脱敏清单。不要把临时账号、密钥或原始清单交给页面。若出现 503，分别保留静态资源和业务请求的状态、来源、正文类型及页面提示，脱敏后再与 ECS 回环响应对照。
+
+#### 首选 Ego Lite
+
+1. 本机使用 `ego-browser` 技能。先运行 `ego-browser skill`，读完当前版本指引，再按指引使用 `ego-browser nodejs`。同一任务复用同一任务空间及页面。不要在其中导入 Playwright。以实际页面快照、可用元素和网络结果判断下一步，不自动重放结果未知的写请求。
+2. 以[用例清单](../../scripts/validation/browser/README.md)为准，按场景复现操作和断言。先核对资产、路由和产品，再检查操作前状态、点击反馈、请求结果、独立读回和复位。三机仅验五页冒烟时，PITR 关闭应显示未启用、禁止新建且无任务查询。离线 Mock、远端直连和附带服务器夹具的结果分开。
+3. 七个 `@serverOnly` 用例需额外准备数据。仅在本轮单机临时产品上，用受限命令在 host1 读写测试键、准备 RDB 和临时迁移源。按清单核对端口及产品，上传仅传本轮样本。无需向公网开放 Redis、etcd 或源端。PITR、ACL、限流等写操作逐项复位。没有夹具时如实记跳过或阻塞，不能用 API 成功抵扣页面断言。
+4. 按用例在 `$OUT/ego/` 留存运行编号、工具、场景、预期、实际、时间、状态、证据位置与清理结果。重试保留首次现场。检查失败先排查页面、服务和网络，禁止换工具掩盖失败。验证结束按技能指引在新一轮调用 `task.finish({ keep: [] })` 收尾，保留用户自己的页面。接管情形遵从技能指引。
+
+#### 备用 Playwright
+
+仅在 Ego Lite 不可用、无法完成必要步骤或用户明确指定时使用，记录原因和涉及用例。`run_suite.py --with-browser` 和 `--only browser` 显式选择 Playwright，不能用这两个选项启动 Ego Lite。用户限定工具时遵守指定范围。先核对先前操作是否已经生效，并恢复测试前提。只补缺少的用例，避免重复写入。Ego Lite 已完成的项目不再计数。
+
+以下命令只用于备用路径，需开发机 Node.js 20+、npm 和仓库锁定版本。`KIBIKV_REMOTE=1` 仅作用于本次备用测试进程，不更改系统代理。显式指定远端地址，测试辅助函数按产品计算 xauth。
 
 ```bash
 : "${EIP:?}" "${TOPOLOGY:?}"
@@ -378,7 +391,7 @@ pw_args=(--workers=1 --reporter=list,json --output "$OUT/playwright-artifacts")
 unset KIBIKV_CLUSTER CODIS_CLUSTER KIBIKV_PRODUCT CODIS_PRODUCT
 case "$TOPOLOGY" in
   single) export KIBIKV_PRODUCT="$PRODUCT-fe" KIBIKV_CLUSTER="$OUT/browser-input.json" ;;
-  three)  export KIBIKV_PRODUCT="$PRODUCT"
+  three)  export KIBIKV_PRODUCT="$PRODUCT" KIBIKV_EXPECT_PITR=0
           pw_args+=(tests/fe-smoke.spec.js) ;;
   *) exit 1 ;;
 esac
@@ -387,8 +400,8 @@ npm ci
 npx playwright install chromium
 export KIBIKV_REMOTE=1
 export KIBIKV_FE_URL="http://$EIP:8080" KIBIKV_DASHBOARD_ADDR="$EIP:18080"
-curl -fsS --max-time 10 "$KIBIKV_FE_URL/list" >"$OUT/fe-list.json"
-curl -fsS --max-time 10 "http://$KIBIKV_DASHBOARD_ADDR/api/topom/model" >"$OUT/model.json"
+curl --noproxy "$EIP" -fsS --max-time 10 "$KIBIKV_FE_URL/list" >"$OUT/fe-list.json"
+curl --noproxy "$EIP" -fsS --max-time 10 "http://$KIBIKV_DASHBOARD_ADDR/api/topom/model" >"$OUT/model.json"
 python3 - "$OUT" "$KIBIKV_PRODUCT" "$TOPOLOGY" <<'PY'
 import json, pathlib, sys
 root, product, topology = sys.argv[1:]
@@ -410,7 +423,11 @@ test -s "$OUT/playwright.json"
 test "$rc" -eq 0
 ```
 
-退出码非零或报告缺失时保留日志、撤销临时入口，转到[收尾](#收尾)。按实际 JSON 的 `suites` 和 `stats` 对账，报告中把 `tests/console.spec.js` 离线结果和远端用例分开。当前基线为离线 76 项、集群 17 项，其中远端可执行 10 项。另 7 项标记 `@serverOnly`，包括缓存规则 1、诊断 2、PITR 成功窗口 1、RDB 2、迁移 1，依赖集群机的本地文件或端口。逐条核实跳过原因，不能把筛掉的用例记通过。意外跳过、空报告、`unexpected` 或 `flaky` 必须追查。
+备用命令退出码非零或报告缺失时保留日志、撤销临时入口，转到[收尾](#收尾)。按实际 JSON 的 `suites` 和 `stats` 对账，报告中把 `tests/console.spec.js` 离线结果和远端用例分开。
+
+#### 覆盖与计数
+
+当前基线为离线 84 项、集群 17 项，其中普通远端可执行 10 项。另 7 项标记 `@serverOnly`，包括缓存规则 1、诊断 2、PITR 成功窗口 1、RDB 2、迁移 1，依赖集群机的本地文件或端口。逐条核实跳过原因，不能把筛掉的用例记通过。意外跳过、空报告、`unexpected` 或 `flaky` 必须追查。
 
 ## 收尾
 
@@ -435,8 +452,8 @@ python3 -B scripts/validation/env/teardown_cluster.py --cluster "$OUT/fe.cluster
 ### 判定口径
 
 - 套件退出码 `0 / 1 / 2` 对应 `passed / failed / blocked`。先对照计划、退出码、`status`、`error`、`pre_steps`、`steps[]` 与 `notes`，再核对 `totals`。建群、证据或拆除可能失败，即使 `totals.failed=0`。报告缺失、过期、相互矛盾或清理失败均不能签通过。
-- 场景脚本可能因跳过返回 2。默认 build 未额外选择 `gotest`、gate 复用 `build-all`、PITR 的 `pitr-cancel-in-truncate`（S17 语义未定）以及远端 `@serverOnly` 均按实际原因逐项记录。裁剪步骤、未选依赖和固定跳过不计通过。计划内项目因缺少环境未执行记 `blocked`。套件因前序失败跳过的项目写明依赖。
-- 计数分开列 **套件用例、Go 顶层测试、浏览器离线、浏览器远端、三机手工场景**。同一用例重跑不累加。`cases[].status` 按四种状态计数，gate 中 `id=gotest` 的 `data.top_level_tests` 另列。Playwright 逐文件分组，保留 `expected / unexpected / flaky / skipped`，复核跳过原因。脚本清单覆盖率不代表当前 Linux 实测。
+- 场景脚本可能因跳过返回 2。默认 build 未额外选择 `gotest`、gate 复用 `build-all`、远端 `@serverOnly` 均按实际原因逐项记录。PITR 的 `pitr-cancel-in-truncate`（S17）需要在独立产品核对两个取消窗口，未执行时不得按固定例外放行。裁剪步骤、未选依赖和固定跳过不计通过。计划内项目因缺少环境未执行记 `blocked`。套件因前序失败跳过的项目写明依赖。
+- 计数分开列 **套件用例、Go 顶层测试、浏览器离线、浏览器远端、三机手工场景**。同一用例重跑不累加。`cases[].status` 按四种状态计数，gate 中 `id=gotest` 的 `data.top_level_tests` 另列。记录实际使用的 Ego Lite 或 Playwright，工具切换列原因，按相同场景和用例 ID 去重。Ego Lite 逐项记录真实状态，备用 Playwright 逐文件分组，保留 `expected / unexpected / flaky / skipped`，复核跳过原因。脚本清单覆盖率不代表当前 Linux 实测。
 - 总结论按本轮事先约定范围判定。必验项失败、证据失真或清理失败记**失败**。无失败但有必验项无法开展记**阻塞**，列出已完成部分。主要路径通过但有未接受缺口为**部分通过**。全部必验项有直接证据、例外有明确接受依据且收尾符合约定，方可写**通过**。无 Linux 实测写**未验证**。已有风险即使符合审计例外也单列。结论仅适用于执行时的版本、补丁和拓扑。
 
 ### 标准报告模板
@@ -459,7 +476,7 @@ python3 -B scripts/validation/env/teardown_cluster.py --cluster "$OUT/fe.cluster
 | <hostN> | ... | ... | ... | ... | ... | ... |
 
 - 区域与网络　<区域、可用区、私网、入口来源、隔离与变更范围>
-- 工具链　<Go、编译器、Python/redis-py、Node/npm、Playwright/Chromium、审计工具>
+- 工具链　<Go、编译器、Python/redis-py、Ego Lite 与 ego-browser、备用时的 Node/npm 和 Playwright/Chromium、审计工具>
 - 组件　<Valkey 版本、构建方式、TLS、etcd 来源/版本/SHA256/成员与鉴权模式>
 - 产品与清单　<产品别名、RUN_ID、suite.run_id、单机清单或三机 unit 清单路径>
 - 就绪核对　<成员与锁、拓扑、复制、租约、两端发现、路由、FE 对应证据>

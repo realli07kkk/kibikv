@@ -107,8 +107,7 @@ func (m *PitrManager) runSteps(ctx stdcontext.Context, job *PitrJob, deps PitrDe
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		var stepErr error
-		if rerr := job.step(s.name, func() error {
+		if rerr := job.step(ctx, s.name, func() error {
 			if d, ok := deps.(*topomPitrDeps); ok && s.name != "validate" && s.name != "prereq" && s.name != "feasibility" {
 				if err := d.topom.confirmOwnershipContext(ctx); err != nil {
 					return err
@@ -117,8 +116,7 @@ func (m *PitrManager) runSteps(ctx stdcontext.Context, job *PitrJob, deps PitrDe
 					return err
 				}
 			}
-			stepErr = s.fn(ctx, job, deps)
-			return stepErr
+			return s.fn(ctx, job, deps)
 		}); rerr != nil {
 			return rerr
 		}

@@ -452,6 +452,8 @@ pending → starting → running → succeeded | failed | stopped
 
 ## 真机验证脚本
 
+[ENV-05 Linux 复验](validation/env05_linux_regression_zh.md#镜像与迁移)的 `migration` 8 项通过。另验 PSYNC 断流续传和[加密端点迁移](validation/env05_linux_regression_zh.md#传输加密与依赖)。[多分片补验](validation/env05_linux_regression_zh.md#数据面与迁移)在三主三副本 Cluster 及独立主从上实测 `PreferReplica`、扫描、RDB 和增量同步。Sentinel 取址和 diskless EOF 由[底层集成测试](../pkg/shake/reader/sync_sentinel_integration_test.go)直连真实内核，不表示任务接口新增了对应选项。
+
 独立源、目标先完成全量同步，再用源端增量批次核对四条写车道共享的目标限速。检查 DB、前缀和命令过滤，断开复制后核对部分续传、计数无重放及终态报告。外部证书用例另需启用 TLS 的内核，包含不受信 CA 拒绝、两端校验和逐键回读。
 
 [联调用例](validation/script_coverage_zh.md)包括 `ops-migration-tuning`、`tls-migration`。

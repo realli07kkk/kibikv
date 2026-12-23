@@ -1,12 +1,18 @@
-# KibiKV FE 浏览器验证（Playwright）
+# KibiKV FE 浏览器验证
 
-针对 KibiKV Console（`cmd/fe`）的浏览器级回归测试。套件是纯 JavaScript
-（CommonJS），没有构建步骤，只依赖 `@playwright/test`。它驱动由
-`scripts/validation/env/setup_cluster.py` 拉起的真实 `kibikv-fe` +
-`kibikv-dashboard` + Valkey 集群。
+**首选 Ego Lite（`ego-browser`），Playwright 仅作备用。** 本目录的九份 spec 维护用例、数据准备、页面预期和清理要求。Linux 真机按[统一 SOP](../../../doc/validation/linux_validation_sop_zh.md#本地-runner-执行)操作和归档。用户明确指定某种工具时遵守指定范围。
 
-验证环境：Playwright **1.65.1**、Chromium **159.0.8154.6**
-（Playwright Chromium build 1255）。
+## 首选 Ego Lite
+
+- 本机使用 `ego-browser` 技能，先读 `ego-browser skill` 的当前指引。用专用任务空间打开[本地控制台](../../../cmd/fe/assets/README.md#本地回归)或已确认的临时产品。按需查看页面快照、请求与错误提示。没有必要安装备用工具。
+- 参照下方目录定位用例，逐项检查页面、业务前后状态和清理结果。离线拦截场景必须具备相应模拟数据和响应，打开 Mock 首页只能计为页面冒烟。`@serverOnly` 还要由集群机准备数据。见[七项实测边界](../../../doc/validation/env05_linux_regression_zh.md#控制台七项补验)。
+- 现有 `*.spec.js` 是 Playwright 格式，Ego Lite 的操作接口遵循技能指引。按相同场景编号留存结果，不能把阅读脚本或运行接口检查记为浏览器通过。发生页面断言失败时先保留现场并排查，重试前确认写入结果。
+
+## 备用 Playwright
+
+Ego Lite 不可用、所需操作不受支持，或用户指定 Playwright 时，可按下方说明运行相应 spec。记录切换原因，单独保留失败证据，按场景去重。`run_suite.py --with-browser` 和 `--only browser` 均显式调用该备用工具，使用 Ego Lite 时无需传入。
+
+备用套件使用 CommonJS 和 `@playwright/test`，无构建步骤。既有验证环境为 Playwright **1.65.1** 和 Chromium **159.0.8154.6**（build 1255）。
 
 ## 目录结构
 
@@ -35,9 +41,9 @@ scripts/validation/browser/
 
 **Linux 真机的部署、访问控制、远端执行和报告统一见 [SOP 的远端浏览器章节](../../../doc/validation/linux_validation_sop_zh.md#远端浏览器)。** 本页只维护用例和开发机调试方法。
 
-使用本地 Node.js 20+、npm 和 Chromium。离线用例不需要服务进程。同机联调开发需要一套带 FE 的一次性集群和可执行的 `bin/valkey-cli`（或 `KIBIKV_REDIS_CLI`）。
+备用运行器使用本地 Node.js 20+、npm 和 Chromium。离线用例不需要服务进程。同机联调开发需要一套带 FE 的一次性集群和可执行的 `bin/valkey-cli`（或 `KIBIKV_REDIS_CLI`）。
 
-## 安装
+## 安装备选依赖
 
 ```bash
 cd scripts/validation/browser
@@ -47,7 +53,7 @@ npx playwright install chromium
 
 使用已提交的 `package-lock.json`。`node_modules/`、`test-results/` 和 `playwright-report/` 已忽略。
 
-## 运行
+## 运行备用套件
 
 先用离线套件核对 KibiKV 品牌、路由、Mock、资源和交互。无需 Dashboard，也不会连接现有集群。默认读取源码资源，可改用构建后的目录。
 
@@ -58,8 +64,7 @@ KIBIKV_FE_ASSETS="$PWD/../../../bin/assets" npx playwright test tests/console.sp
 
 [控制台截图脚本](../../../cmd/fe/assets/README.md#控制台截图)另用本地临时 FE 核对登录、图标、帮助、窄屏和静态资源。以下联调用例会改动测试数据、管理配置和进程状态，仅限一次性验证集群。
 
-推荐用法（从 cluster 文件推导 FE URL、product、dashboard 地址、xauth、RDB
-文件和 PITR master）：
+备用套件可从本地一次性集群清单读取 FE URL、产品、Dashboard 地址、xauth、RDB 文件和 PITR 主库。
 
 ```bash
 KIBIKV_CLUSTER=/path/to/cluster.json npx playwright test
@@ -67,13 +72,15 @@ KIBIKV_CLUSTER=/path/to/cluster.json npx playwright test
 
 Linux 远端测试使用 [SOP](../../../doc/validation/linux_validation_sop_zh.md#远端浏览器) 中的专用输入文件，不改写主机原始清单。
 
+Playwright 标准远端模式跳过 `@serverOnly`。另一次 [ENV-05 专项](../../../doc/validation/env05_linux_regression_zh.md#控制台七项补验)通过 ego-browser 操作控制台，由 ECS 提供本地命令、迁移源和 RDB 文件，7 项实测另计。
+
 单独运行时，配置中的 `PLAYWRIGHT_JSON_OUTPUT_NAME` 默认指向 `test-results/results.json`。
-通过 `run_suite.py --with-browser` 或 `--only browser` 运行时，套件为本轮指定独立的 `.runtime/realmachine/browser-<suite-run-id>.json`，并以本轮清单确定 FE、Dashboard、产品、xauth 和 PITR 目标。当前共 76 个离线用例及 17 个集群用例。
+通过 `run_suite.py --with-browser` 或 `--only browser` 运行时，套件为本轮指定独立的 `.runtime/realmachine/browser-<suite-run-id>.json`，并以本轮清单确定 FE、Dashboard、产品、xauth 和 PITR 目标。实际清单以 `npx playwright test --list` 为准，当前分组数量和远端跳过项见 [Linux SOP](../../../doc/validation/linux_validation_sop_zh.md#本地-runner-执行)。
 
 ### `@serverOnly`
 
 标题带 `@serverOnly` 的用例需要**集群机上的** `valkey-cli` 与
-`127.0.0.1:<server port>` 直连，本地直连 EIP 时跑不了：
+`127.0.0.1:<server port>` 直连，仅用备用 Playwright 从开发机直连 EIP 时缺少这些依赖。
 
 * `cache-rules.spec.js` 在本地测试集群 DB 1 写入临时键，启动采样并验证单 Proxy 规则，结束后撤销并清理
 * `diagnostics.spec.js` 在本地测试集群生成临时键，暂时调整后端 HOTKEYS 参数，结束时清除采样和键并还原参数
@@ -116,8 +123,9 @@ ACL/QPS/PITR/RDB 状态。
 | `KIBIKV_XAUTH` | Dashboard xauth token。 | product 匹配时为 `cluster.xauth`，否则 `sha256("Codis-XAuth-[<product>]")` 前 32 位 hex |
 | `KIBIKV_RDB_FILE` | upload 用例使用的本地 RDB 文件。相对路径按当前工作目录解析。 | 第一个 Group Master 的 `<dir>/<dbfilename>`；文件不存在时执行一次 `valkey-cli SAVE`；都拿不到时回退到仓库样本 `fixtures/sample.rdb` |
 | `KIBIKV_PITR_MASTER` | PITR 的目标 `host:port`。 | `cluster.json` 中第一个 `aof: true` 的 Group Master |
+| `KIBIKV_EXPECT_PITR` | 未提供功能清单时，设为 `0` 要求闪回页显示未启用且禁止新建。三机取值见 [Linux SOP](../../../doc/validation/linux_validation_sop_zh.md#本地-runner-执行)。 | 优先使用清单中的 `features.pitr`，否则默认检查任务摘要 |
 | `KIBIKV_REDIS_CLI` | `valkey-cli` 二进制覆盖（本地默认不变）。 | `<repo>/bin/valkey-cli`（兼容旧的 `REDIS_CLI`） |
-| `KIBIKV_REMOTE` | 置 `1` 强制远端模式（`@serverOnly` 用例 skip）。 | `cluster.json` 顶层 `listen == "0.0.0.0"` 时为远端 |
+| `KIBIKV_REMOTE` | 显式置 `1` 强制远端模式（`@serverOnly` 用例 skip），本次 Chromium 进程直连，避免系统代理返回错误页。 | 清单顶层 `listen == "0.0.0.0"` 时也跳过服务器专用项，浏览器网络设置仍遵循系统 |
 
 也接受 `KIBIKV_REPO` 作为仓库根覆盖；未设置时仓库取自 `cluster.json` 或
 `helpers.js` 所在位置。`loadContext()` 还会暴露 `repo` 和 `rdbMaster`
@@ -161,7 +169,7 @@ FE 选择器使用稳定 id 和按钮文本（没有 `data-testid` 属性）：
 和 数据迁移（`#/<product>/migration`，容器 `.migration-page`）。每个测试断言
 预期 hash、页面容器和该页面的就绪标记，然后断言 `capturePageErrors()` 没有
 看到 `console.error`、没有 `pageerror`，也没有状态码 `>= 400` 的 HTTP 响应
-（favicon 响应忽略）。
+（favicon 响应忽略）。PITR 开启和关闭两种部署分别核对任务摘要和关闭提示，均不允许任务接口或静态资源返回错误。
 
 ### `acl.spec.js`
 

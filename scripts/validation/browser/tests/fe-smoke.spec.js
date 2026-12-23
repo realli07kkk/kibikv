@@ -1,6 +1,7 @@
 'use strict';
 
 const { test, expect } = require('@playwright/test');
+const brandEnv = require('../env');
 const { capturePageErrors, loadContext, openFE } = require('./helpers');
 
 test.describe.configure({ mode: 'serial' });
@@ -47,7 +48,13 @@ for (const pageDef of PAGES) {
 
       const container = page.locator(pageDef.container);
       await expect(container).toBeVisible();
-      await expect(container).toContainText(pageDef.readyText);
+      const expectPitr = ctx.cluster?.features?.pitr ?? (brandEnv('EXPECT_PITR') !== '0');
+      if (pageDef.name === 'recovery' && !expectPitr) {
+        await expect(container).toContainText('PITR 未启用');
+        await expect(container.getByRole('button', { name: '新建闪回任务' })).toBeDisabled();
+      } else {
+        await expect(container).toContainText(pageDef.readyText);
+      }
 
       const expectedHash = pageDef.hash
         ? `#/${ctx.product}${pageDef.hash}`

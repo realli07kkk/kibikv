@@ -39,8 +39,8 @@ class DashboardTest(unittest.TestCase):
             if name != "kibikv_monitor_":
                 self.assertEqual(fixed[name], {"Gauge": "Gauge", "Counter": "Sum"}.get(call, "Histogram"), name)
         kinds = {m.name: m.kind for m in self.catalog.values()}
-        self.assertEqual(Counter(kinds.values()), {"Sum": 81, "Gauge": 242, "Histogram": 15})
-        self.assertEqual(len(fixed), 126)
+        self.assertEqual(Counter(kinds.values()), {"Sum": 81, "Gauge": 243, "Histogram": 15})
+        self.assertEqual(len(fixed), 127)
         summary = g.DICTIONARY.read_text(encoding="utf-8")
         self.assertIn(f"覆盖 {len(kinds)} 个 OTLP 指标名", summary)
         self.assertIn(f"{len(fixed)} 个由 Go 组件直接上报", summary)
@@ -115,6 +115,9 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(expected["cluster.backup_missing"]["uid"], "kibikv-recovery")
 
     def test_demo_has_all_series_and_separate_storage(self):
+        actions = {r["metric"]["state"]: max(r["values"]) for r in demo.rows(1800000000)
+                   if r["metric"]["__name__"] == "kibikv_dashboard_replication_actions"}
+        self.assertEqual(actions, {"pending": 1, "syncing": 1, "synced_failed": 0})
         actual = {(r["metric"]["__name__"], r["metric"].get("scope", "")) for r in demo.rows(1800000000)}
         for m in self.catalog.values():
             for suffix in (("_bucket", "_sum", "_count") if m.kind == "Histogram" else ("",)):

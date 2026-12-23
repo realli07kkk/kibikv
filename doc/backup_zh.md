@@ -107,7 +107,7 @@ backup_allow_legacy_download = false
 
 ## 真机验证脚本
 
-检查维护窗口、AOF 重写、跨组停写和恢复准入。恢复到独立的本机空产品，回读两个 DB 的键值及绝对过期时间。通过回环 S3 小对象接收器核对清单、损坏检测和再次校验。仅调整两套临时归档副本的创建时间，核对过期删除和最新完整集保护。未使用真实云桶或跨机恢复环境。
+检查维护窗口、AOF 重写、跨组停写和恢复准入。恢复到独立的本机空产品，回读两个 DB 的键值及绝对过期时间。通过回环 S3 小对象接收器核对清单、损坏检测和再次校验。仅调整两套临时归档副本的创建时间，核对过期删除和最新完整集保护。[ENV-05 补验](validation/env05_linux_regression_zh.md#闪回与恢复)另验定时归档、S3 兼容模拟服务两段上传及跨机文件恢复。未访问真实云桶，未核对云端权限或容灾时限。
 
 [联调用例](validation/script_coverage_zh.md)包括 `ops-persistence`、`ops-coordinated`、`ops-restore`、`ops-archive`。
 

@@ -26,6 +26,8 @@ Prometheus 读取最近一帧。历史和告警均未启用，或尚未采到数
 
 管理接口需要鉴权。开启管理分权后核实调用身份和签名，保护采集配置及访问日志。Proxy 主动上报使用各自的启动配置和周期，变更后按节点重启、核对接收端，避免把完整运行概览发往未授权地址。
 
+旧版 InfluxDB 若拒绝 `runtime_gc_total_pausems` 的无符号整数，Proxy 会对明确的数字解析错误以有符号整数重试同一采样点。成功后该进程沿用兼容编码。已有支持无符号字段的库保持原类型。确认接收效果时按 `proxy_addr` 查看 `codis_usage` 中的最新记录。
+
 ## 接入 OpenTelemetry
 
 先确认 Collector 已启用需要的接收协议，且对应信号有可查询的后端。KibiKV 默认关闭 OTLP。按进程启用，保留原有启动参数，不需要开启 Dashboard 历史、告警或 Proxy 在线诊断。Dashboard 启动的 Shake 子进程会继承它的环境变量。
@@ -73,13 +75,17 @@ env KIBIKV_OTEL_ENABLED=true \
 
 已有 OTLP 面板升级时，核对过期、淘汰、审计丢弃、切主、重连及 Server 原始累计计数的类型。这些序列现在按单调累计值上报，可对相邻采样求速率。已带 `_per_second` 的字段直接使用。旧 Prometheus 接口和本地历史的字段与数值保持不变。
 
+### 核对复制动作
+
+在控制面看板查看 `kibikv_dashboard_replication_actions`。`pending` 表示排队，`syncing` 包括已执行但仍在等待记录结果的动作，`synced_failed` 需要核对节点和上游。结合组详情和复制偏移判断，不要只因计数未回落就重新提交。
+
 ### 核对切主耗时
 
 在[主副本切换](../../operations/ha/)前后按 `source` 查三段耗时。
 
 1. `kibikv_ha_failure_detection_duration_seconds` 记录 HA 从疑似到复探确认，或单台 Sentinel 从主观下线到客观下线。计划切换可以没有下线样本。
 2. `kibikv_ha_election_duration_seconds` 区分 HA 本地副本选择和 Sentinel 选举。按 `success` 分开统计。HA 只巡检时没有候选选择样本。
-3. `kibikv_ha_route_convergence_duration_seconds` 记录 Dashboard 最终下发路由到收到回执或报错的单次耗时。来源为普通提升、计划切换或 Sentinel 接管。没有代理或受影响的槽时不计时。Sentinel 首次同步时主库地址未变化，或 Dashboard 重启后补发旧路由时，不产生切主耗时样本。
+3. `kibikv_ha_route_convergence_duration_seconds` 记录 Dashboard 最终下发路由到收到回执或报错的单次耗时。来源为普通提升、带停服入口的 HA 提升、计划切换或 Sentinel 接管。`source=ha_deferred` 且 `success=true` 表示本轮存活入口已确认。恢复流量前仍需检查重启入口的路由。`source=ha_retained` 表示在提交升主命令前恢复原主路由，需按 `success` 核对发布结果，统计切主次数时排除此项。没有代理或受影响的槽时不计时。Sentinel 首次同步时主库地址未变化，或 Dashboard 重启后补发旧路由时，不产生切主耗时样本。
 
 主库地址不一致时，另查 `kibikv_ha_identity_probe_duration_seconds`，按组件和实例核对 `kibikv_ha_identity_addresses_total` 的各类结果。无需核对地址别名的轮次不会产生探测样本。探测期间状态变化会丢弃过期结果，查看 `kibikv_ha_identity_stale_total`。Proxy 同代际重报和新下发中的复核也会计入探测。下发时发生的复核可能与路由下发计时重叠。
 

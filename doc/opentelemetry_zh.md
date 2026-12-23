@@ -46,7 +46,7 @@
 - [HA 轮询](../cmd/ha/telemetry.go)的 `source=ha` 从首次疑似主库异常计到定向复探确认，恢复或主库变化后丢弃旧起点。选举耗时只含本地候选选择，未选出候选时 `success=false`。禁用自动维护时不执行这两步。
 - [Dashboard](../pkg/topom/telemetry_ha.go) 对每台已配置 Sentinel 增加一个[独立只读订阅](../pkg/utils/redis/sentinel_metrics.go)，仅在启用指标时建立。按单台、单组配对 `+sdown` 到 `+odown`，以及 `+try-failover` 到 `+elected-leader` 或 `-failover-abort-not-elected`。解除下线只清理检测起点，换连接或切主才清空整组。不同观察者可能同时记录同一次事件，缺少一端时没有样本。订阅失败单独计数，不阻塞已有切主通知。
 - [主库地址核对](../pkg/internal/masterprobe/probe.go)在 Proxy 和 Dashboard 分别计时。只统计需要解析别名的轮次，按结果累计去重地址数。监控已替换或相关组在提交前变化时另计过期批次。Proxy 的[别名复核](../pkg/proxy/master_alias.go)复用相同的探测指标，另报仍待复核的组数和同代际校正地址的累计次数。重试用尽但身份仍未明时保留计数。确认异主和组移除也会降低待复核数，只有实际校正地址才增加收敛次数。只记录固定类别，不包含地址、组号、凭据和 run_id。见[地址字典](shared/otel_metrics_zh.md#主库地址核对)。
-- 路由收敛计时覆盖普通提升、计划切主和 Sentinel 接管最终一次下发调用到代理回执或错误。按 `source=promotion|planned|sentinel` 和 `success` 分开，跳过空代理和空槽。Sentinel 路径按组和代际关联本进程实际观测到的主库地址变化，跳过同地址的首次同步。重启前遗留的路由补发缺少本地起点，不计入该样本。各段时间不代表实际故障发生到业务完全恢复的时长。
+- 路由收敛计时覆盖普通提升、计划切主和 Sentinel 接管最终一次下发调用到代理回执或错误。按 `source=promotion|ha_deferred|ha_retained|planned|sentinel` 和 `success` 分开。带[已确认停服入口](runtime_and_recovery_zh.md#ha-提升与入口停服)的 HA 发布单列为 `ha_deferred`，成功只证明本轮必要入口完成下发，跳过空代理和空槽。`ha_retained` 仅表示在发升主命令前保留原主、重新发布路由的尝试，不计为切主。Sentinel 路径按组和代际关联本进程实际观测到的主库地址变化，跳过同地址的首次同步。重启前遗留的路由补发缺少本地起点，不计入该样本。各段时间不代表实际故障发生到业务完全恢复的时长。
 
 ### 自身可观测性
 
@@ -65,6 +65,8 @@
 布局参考 Pigsty 的 Redis 总览、集群和实例分层，以及稳定 UID、变量联动和主题导航。KibiKV 直接查询原生 OTLP 数据，保留产品、采集进程、资源与阶段等维度。无需部署 Pigsty 的 exporter、记录规则或外部面板插件。[导入与维护](../deploy/observability/README.md#grafana-看板)说明生成、离线校验和独立演示方式。
 
 累计值与每秒速率分轴显示。直方图在查询中同时使用桶、计数和总和，分位数按时间窗口计算，累计均值保留短任务的单次读数。Grafana 变量保留 `service.instance.id` 以区分重启，避免把不同来源的数值拼在一起。
+
+`kibikv_dashboard_replication_actions` 从 Dashboard 已发布的不可变拓扑读取每种复制动作状态的节点数，独立于监控帧和后端 INFO。动作结果补记成功后计数随拓扑更新，重试不会累加。实现见 [collectReplicationActions](../pkg/topom/telemetry.go)，导出检查见 [TestOTelReplicationActions](../pkg/topom/telemetry_test.go)。
 
 ### 变更时的指标检查
 
@@ -103,3 +105,5 @@ go test -mod=readonly -race -count=1 ./pkg/telemetry ./pkg/proxy ./pkg/topom ./p
 配套模板在本机 Grafana 13.4.0 通过文件预置加载。2026-12-22 用独立 Collector 将合成 OTLP 数据写入临时 VictoriaMetrics，核对全部资源组合及直方图三类查询。另在原生验收环境使用独立演示数据源回读 13 张看板、609 条面板查询及 42 条变量查询，检查浏览器中的产品筛选、跨页跳转和折叠分组。这些验证确认模板和查询可用，不能证明线上已发生所有故障。
 
 本机检查未覆盖生产负载、远端 TLS、多机网络故障或 Linux epoll。
+
+[ENV-05 观测补验](validation/env05_linux_regression_zh.md#部署与观测)以独立 Linux Collector 分别接收 OTLP/HTTP protobuf 与 gRPC，确认六种服务名及三类信号，并在停采和重启期间核对业务读回与信号恢复。未核对生产采集系统的留存和告警。

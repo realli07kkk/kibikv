@@ -1,6 +1,6 @@
 # Codis Server 已停用内嵌 Redis 8
 
-> **历史归档 · Valkey 引擎切换期发布说明**　下文保留更名前的名称、路径和当时的验收范围。当前入口见[KibiKV 升级说明](kibikv_rename_migration_zh.md)与[使用教程](tutorial_zh.md)。
+> **历史归档 · Valkey 引擎切换期发布说明**　下文保留更名前的名称、路径和当时的验收范围。当前入口见[KibiKV 升级说明](kibikv_rename_migration_zh.md)与[使用教程](tutorial_zh.md)。 后续 Linux 实测见 [ENV-05 9.2.2 的 A0–A8](validation/env05_linux_regression_zh.md#引擎与迁槽)。
 
 2026-12-12 起，仓库只提供 **Valkey 9.2.2** 内嵌引擎。默认构建已在 `4252699b` 切换到 Valkey，本次移除了切换期保留的 Redis 8 源码、构建配方、配置生成和验证步骤。需要查阅旧版实现时可参考清理前的 `35e26dcd`。
 

@@ -21,7 +21,7 @@
 
 [完整短帧](../pkg/proxy/redis/buffered.go)可在解码前借用读缓冲，预览结果绑定流中的实际位置。异步投递之前必须转移到自有字节或复制参数，切换读取入口后重新解析。非规范帧、超出短帧范围的头部或半包沿用流式路径。[限额解码](../pkg/proxy/redis/bounded.go)把短标量或单元素指针与节点一起分配，原长度和结构预算仍在分配前校验。
 
-[共享投递](../pkg/proxy/shared_pipeline.go)先非阻塞地选出每条命令的连接并持有相应槽。失败先释放全部试探引用，整批走普通分发。按连接预留连续位置，容量不足就沿用逐条入队。写端一次刷出的请求可以[成组交给读端](../pkg/proxy/backend_replies.go)，等待配对的窗口仍按实际帧数占用。断流先结束当前项，再排空同组余项和后续组。前端按输入顺序交还响应。见[流水线与回退](../pkg/proxy/buffered_commands_test.go)、[响应窗口和断流](../pkg/proxy/backend_replies_test.go)。
+[共享投递](../pkg/proxy/shared_pipeline.go)先非阻塞地选出每条命令的连接并持有相应槽。失败先释放全部试探引用，整批走普通分发。按连接预留连续位置，容量不足就沿用逐条入队。写端一次刷出的请求可以[成组交给读端](../pkg/proxy/backend_replies.go)，等待配对的窗口仍按实际帧数占用。读端断流时先唤醒写端，收齐已写出且正在交接的请求。写端收回空闲写权、清理旧队列并关闭交接通道后，读端才返回当次失败和后续未确认请求的错误，避免下一条新命令被旧连接清掉。前端按输入顺序交还响应。见[流水线与回退](../pkg/proxy/buffered_commands_test.go)、[响应窗口和断流](../pkg/proxy/backend_replies_test.go)。
 
 [前端队列](../pkg/proxy/request.go)先登记共享请求及队列占用。若队列原来为空、写协程已休眠，且第一条前端请求本身已交给共享后端，可将唤醒推迟到回复或错误到达。登记后检查完成标记，发布后复查通知是否已经发生，覆盖后端先于前端入队完成的情况。后续入队和关闭仍可唤醒写协程。缓存命中、本地回复、独享路径和需要合并子请求的父请求沿用原通知。后端只负责发通知，不接触前端的环形队列内容或客户端套接字。
 
@@ -58,6 +58,20 @@ Dashboard 的新下发携带完全相同的 Sentinel 证据但地址不同时，
 5. [定向复探](../pkg/topom/topom_stats.go)依据不可变成员视图验证目标和采样顺序。前台结果不等待慢入口。共享统计合并使用有界等待，`coordinator.deferred_probes`、`skipped_probes` 区分延后和跳过。发布统计不能替代提升前对角色和复制历史的复核。
 
 `stats.coordinator` 中的 `probe_batches`、`probe_network_ns` 和 `probe_publish_ns` 分别累计定向复探批数、采集耗时和调用者等待发布的耗时。后续异步合并不再次计时。
+
+### HA 提升与入口停服
+
+[Proxy](../pkg/proxy/stop_receipt.go) 每次启动生成随机凭证，只把摘要 `stop_digest` 放入纳管模型。收到 Dashboard 的启动地址后，在关闭监听、路由、后端和后台任务后才通过 `PUT /api/topom/proxy/stopped/{xauth}` 回报。请求体最多 1 KiB。开启控制台分权时只接受 Proxy 服务身份。[Dashboard](../pkg/topom/topom_proxy.go) 核对 token、启动时间与摘要，回执只在本次运行中有效。重复上报幂等，同 token 的新进程不能沿用回执。旧版组件、Dashboard 重启、直接断电或回调失败均按未确认处置。
+
+只有[无 Sentinel 的自动提升](../pkg/topom/topom_group.go)和同一候选的恢复允许延后已停服入口的路由。已登记入口不能全数延后。准备、回退和最终发布均保留目标，退出进程在日志中记为 `not_sent`，其他入口仍须应答。候选的身份、复制历史、断链上限及主库冲突检查保持不变。人工提升、计划切换和迁槽仍走全体确认。
+
+分区恢复后，若入口锁槽已完成而 HA 复核不再支持切主，Dashboard 只在能证明**从未提交升主命令**时考虑保留原主。新记录在 `prepared` 持久化 `ha_unsubmitted`，发出角色命令前必须先持久化清除该标记。旧记录、写入不确定、已下发或已切主、计划切换、Sentinel 及仍有停服入口时均不可用这条路径。
+
+[重新探测](../pkg/topom/ha_candidate.go)要求原主与所有副本同一复制历史，候选进程身份不变，副本都已连回原主、同步结束且偏移一致。发布原路由前先回写 `preparing`，任何中断后都要重新锁槽。仅在全部入口发布成功后清除提升记录。此路径不发角色命令，不放宽 50 秒保护，不自动执行旧主回挂。回归见 [ha_shutdown_test.go](../pkg/topom/ha_shutdown_test.go) 和 [ENV-05 分区复验](validation/env05_linux_regression_zh.md#分区恢复与高可用)。
+
+[后台核对](../pkg/topom/route_journal.go)只剩已确认停服的入口时暂停重复下发。入口重启先全量初始化，随后按稳定拓扑补发并清除待核对记录。见[同机停服与重入测试](../pkg/topom/ha_shutdown_test.go)。恢复旧主仍需外部隔离和核对。
+
+自动提升用 [maxdownSeconds](../cmd/ha/main.go) 从检查间隔计算上限。[PromotionCandidate](../pkg/topom/ha_candidate.go) 要求副本已报告断链，并核对副本的断链计数。云端停机、复制链报断和入口恢复可能发生在不同时刻。超过上限后，即使入口已恢复下发，仍须通过候选复核。参见[三机故障记录](validation/functional_regression_zh.md#615-env-05--三机保护与恢复)。
 
 ## 资源的持有者
 

@@ -1,10 +1,10 @@
 ## KibiKV 原生 OpenTelemetry 指标字典
 
-这份字典覆盖 338 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。126 个由 Go 组件直接上报，212 个由 Dashboard 从集群监控帧转换。不同资源可以使用同一个名称，共有 285 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
+这份字典覆盖 339 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。127 个由 Go 组件直接上报，212 个由 Dashboard 从集群监控帧转换。不同资源可以使用同一个名称，共有 285 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
 
 ## 读数约定
 
-- **Gauge**（242 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
+- **Gauge**（243 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
 - **Sum**（81 个）是单调累加的累计值。按实例和标签分开计算增量或速率，再按需要聚合。实例重启或手动清零可能重置基线。只有一个样本的短任务请查原值。
 - **Histogram**（15 个）是以秒计的累计耗时分布。在配套 VictoriaMetrics 中，`_count` 为样本数，`_sum` 为耗时之和，`_bucket` 按 `le` 标记不超过桶边界的样本数。区间均值用同段耗时增量除以样本增量，分位数从桶计算。没有新样本时不应解释为零延迟。
 - **单位**沿用 OTLP 元数据。`1` 表示数量、状态、标识或无量纲比值，`1/s` 表示每秒次数，`{cpu}` 表示核数，`%` 表示百分数。`By` 表示字节，`By/s` 和 `KiBy/s` 分别表示字节每秒和 KiB 每秒。`s`、`us` 表示秒和微秒，`ms/s` 与 `us/s` 表示每秒累计的毫秒和微秒。
@@ -19,7 +19,7 @@
 | `command`、`stage` | 请求采样按命令区分。total 为端到端，route 为路由，queue 为后端排队，roundtrip 为往返，ordered_wait 为等待按序输出，write 为写回。各阶段分位数不能相加。 |
 | `pool`、`phase` | shared 为共享连接，reactor 为事件循环连接，dedicated 为独享连接。connect 表示建连，io 表示读写。 |
 | `reactor`、`queue` | 每个代理内部的循环编号。inbox 为消息，client_ring 为客户端请求环，backend 为后端未完成请求，parked 为等待再次处理输入的客户端。 |
-| `source`、`success` | ha 为独立 HA 轮询，sentinel 为 Sentinel 观察或接管，planned 为计划切换，promotion 为普通提升。成功与失败分别为 true 和 false。 |
+| `source`、`success` | ha 为独立 HA 轮询，sentinel 为 Sentinel 观察或接管，planned 为计划切换，promotion 为普通提升，ha_deferred 为有已确认停服入口需要补发路由的 HA 提升，ha_retained 为提交升主前恢复原主路由。成功与失败分别为 true 和 false。 |
 | `signal`、`code` | 导出信号为 metrics、logs、traces。协调器错误码采用 gRPC 状态名。 |
 | `operation`、HTTP 属性 | 管理动作使用固定操作名。HTTP 只保留请求方法、路由模板与状态码。 |
 
@@ -63,6 +63,7 @@
 | `kibikv_monitor_collect_failures_total` | 集群采集失败 | Sum | `1` | Dashboard | — | 未发布新监控帧且 Dashboard 仍在运行的采集轮数。部分代理缺测单独统计。 |
 | `kibikv_monitor_proxy_probe_failures_total` | 代理探测失败 | Sum | `1` | Dashboard | — | 每轮未取得有效扩展样本的 Proxy 数量累计。基础统计仍可能来自较新的缓存。 |
 | `kibikv_dashboard_pending_slots` | 待核对路由槽数 | Gauge | `1` | Dashboard | — | 已持久化、需要按当前拓扑重新下发或核对的槽数。与迁槽任务排队数分开观察。 |
+| `kibikv_dashboard_replication_actions` | 复制动作节点数 | Gauge | `1` | Dashboard | `state` | 按已发布拓扑统计 pending、syncing、synced_failed 三种状态的节点数。无拓扑时缺测，已有拓扑时空状态报零。同步结果待补记时仍计入 syncing，不能据此推断后端命令仍在执行。 |
 | `kibikv_dashboard_deferred_probes_total` | 延后发布探测 | Sum | `1` | Dashboard | — | 探测结果在同步等待预算内未合并，转由后台继续发布的次数。 |
 | `kibikv_dashboard_skipped_probes_total` | 跳过发布探测 | Sum | `1` | Dashboard | — | 拓扑锁忙且后台发布名额已满时仅验证、不合并结果的次数。持续增长时检查控制面争用。 |
 
@@ -113,7 +114,7 @@
 | `kibikv_ha_servers_ready` | 同步就绪节点数 | Gauge | `1` | HA | — | 巡检判为同步就绪的节点数，包括角色正确的主库以及上游匹配且链路正常的副本。 |
 | `kibikv_ha_failure_detection_duration_seconds` | 故障确认耗时 | Histogram | `s` | HA、Dashboard | `source` | HA 从首次疑似到定向复探确认，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。 |
 | `kibikv_ha_election_duration_seconds` | 候选选择与选举耗时 | Histogram | `s` | HA、Dashboard | `source`、`success` | HA 记录本地选择副本所用时间，Sentinel 记录发起选举到当选或未当选。按来源和成功标记分开分析。 |
-| `kibikv_ha_route_convergence_duration_seconds` | 路由下发耗时 | Histogram | `s` | Dashboard | `source`、`success` | Dashboard 最终下发变更路由至收到回执或报错的单次耗时，区分普通提升、计划切主与 Sentinel。没有受影响的槽或代理时不计。 |
+| `kibikv_ha_route_convergence_duration_seconds` | 路由下发耗时 | Histogram | `s` | Dashboard | `source`、`success` | Dashboard 最终下发变更路由至收到回执或报错的单次耗时，区分普通提升、带停服入口的 HA 提升、计划切主与 Sentinel。ha_deferred 成功表示其余入口已确认，停服入口待补发。ha_retained 计原路由重新下发，无角色变化。没有受影响的槽或代理时不计。 |
 | `kibikv_ha_subscription_failures_total` | 选举订阅失败 | Sum | `1` | Dashboard | `source` | Dashboard 独立监听 Sentinel 选举事件失败的次数。上升时检查订阅权限和网络，原有切主通知通道独立。 |
 
 ### 主库地址核对

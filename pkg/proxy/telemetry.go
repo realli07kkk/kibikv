@@ -7,7 +7,6 @@ import (
 
 	"github.com/realli07kkk/kibikv/pkg/telemetry"
 	"go.opentelemetry.io/otel/attribute"
-	otellog "go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/metric"
 )
 
@@ -97,7 +96,7 @@ func (x *proxyTelemetry) consume(ctx context.Context, p *telemetry.Provider) {
 				record(<-x.queue)
 			}
 			if n := x.dropped.Load(); n > 0 {
-				p.Event(ctx, "proxy.samples.dropped", true, otellog.Int64("count", int64(n)))
+				p.Event(ctx, "proxy.samples.dropped", true, attribute.Int64("count", int64(n)))
 			}
 			return
 		}

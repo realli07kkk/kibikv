@@ -145,7 +145,7 @@ STEPS = (
     },
     {
         "id": "browser",
-        "title": "FE 浏览器用例（Playwright）",
+        "title": "FE 浏览器备用用例（Playwright，首选 Ego Lite 单独执行）",
         "script": "browser/playwright",
         "needs_cluster": True,
     },
@@ -264,7 +264,9 @@ def build_parser():
     parser.add_argument(
         "--with-gotest", action="store_true", help="build step also runs make gotest"
     )
-    parser.add_argument("--with-browser", action="store_true", help="run the Playwright specs")
+    parser.add_argument("--with-browser", action="store_true",
+                        help="run the Playwright fallback (also --only browser). "
+                             "Prefer Ego Lite (ego-browser) separately per the Linux validation SOP")
     parser.add_argument("--with-tls", action="store_true", help="run TLS backend tests with KIBIKV_TEST_TLS_SERVER")
     parser.add_argument("--tls-server", help="TLS-enabled Valkey binary (implies --with-tls)")
     parser.add_argument("--with-benchmark", action="store_true", help="run run_benchmark.py")
@@ -418,7 +420,7 @@ def verify_evidence(step, child):
     if counts["skipped"]:
         skipped = {c["id"] for c in child["cases"] if c["status"] == "skipped"}
         allowed = {"build": {"gotest", "build-all", "platform-no-redis-host"},
-                   "gate": {"build-all"}, "pitr": {"pitr-cancel-in-truncate"}}
+                   "gate": {"build-all"}}
         if not skipped <= allowed.get(step["id"], set()):
             return "blocked"
     return expected
@@ -955,7 +957,8 @@ class Suite(object):
             return self.mark(step, "blocked", "FE not available")
         browser_dir = self.repo / "scripts" / "validation" / "browser"
         if not (browser_dir / "node_modules/.bin/playwright").is_file():
-            return self.mark(step, "blocked", "Playwright missing (npm install)")
+            return self.mark(step, "blocked", "Playwright fallback missing. Prefer Ego Lite (ego-browser) "
+                             "separately or see scripts/validation/browser/README.md")
         evidence = self.evidence_path("browser")
         if evidence.exists():
             return self.mark(step, "failed", error="browser evidence already exists")

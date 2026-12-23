@@ -77,6 +77,8 @@ Dashboard 启用 TLS 后，在调用它的 **FE、kibikv-admin、kibikv-ha、kib
 
 ## 真机验证脚本
 
+[ENV-05 后置复验](validation/env05_linux_regression_zh.md#传输加密与依赖)在 Linux 单机通过入口双向认证、加密后端、外连证书重载及外部端点迁移。`tls-migration` 检查两个端点、错误 CA 拒绝和迁移键读回，详见[数据迁移](data_migration_zh.md#真机验证脚本)。[后续三机](validation/env05_linux_regression_zh.md#加密传输与三成员换证)另验 etcd 3.7.4 两类端口 mTLS、RBAC、拒绝未受信连接和同一 CA 逐成员更换叶证书，核对多数派读写及两个业务入口。未演练 CA 根替换。
+
 入口部分需要 openssl，验证 FE、Dashboard、Proxy 管理与业务端双向认证，重启轮换后比对指纹。另两项需将 `KIBIKV_TEST_TLS_SERVER` 指向同版 `BUILD_TLS=yes` 内核。检查复制、镜像、HTTPS 导出、迁槽、Sentinel 发现，以及错误 CA、无效证明和旧代际拒绝。热重载后重新握手确认新身份。
 
 [联调用例](validation/script_coverage_zh.md)包括 `ops-ingress-tls`、`tls-backend`、`tls-reload`。

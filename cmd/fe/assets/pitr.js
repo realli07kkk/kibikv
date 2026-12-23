@@ -9,13 +9,16 @@ dashboard.component('recoveryPage', {
             <page-header title="PITR 数据闪回"
                 description="按 Unix 秒截断 Group Master 的 AOF，跟踪闪回和副本重同步进度。">
                 <button type="button" class="button button-primary" ng-click="$ctrl.newTask()"
-                    ng-disabled="$ctrl.submitting || $ctrl.actionSubmitting || $ctrl.confirming">
+                    ng-disabled="$ctrl.disabled || $ctrl.initialLoading || $ctrl.submitting || $ctrl.actionSubmitting || $ctrl.confirming">
                     <ui-icon name="plus" size="16"></ui-icon>
                     <span>新建闪回任务</span>
                 </button>
             </page-header>
 
             <loading-skeleton ng-if="$ctrl.initialLoading" variant="page"></loading-skeleton>
+
+            <empty-state ng-if="$ctrl.disabled" icon="history" title="PITR 未启用"
+                description="当前集群未开启数据闪回。请先核对 Dashboard 与主库的部署位置和 AOF 配置。"></empty-state>
 
             <empty-state ng-if="!$ctrl.initialLoading && !$ctrl.loaded && $ctrl.loadError"
                 icon="alert" title="{{$ctrl.forbidden ? '没有 PITR 访问权限（403）' : '无法获取 PITR 任务'}}"
@@ -585,11 +588,23 @@ dashboard.component('recoveryPage', {
                 }
                 var sequence = ++clusterSequence;
                 var request = force ? ClusterStore.refresh(product) : ClusterStore.load(product);
-                request.then(function (state) {
-                    if (!destroyed && sequence === clusterSequence && product === ctrl.product) {
-                        updateMasterOptions(state);
+                function ready(state) {
+                    if (destroyed || sequence !== clusterSequence || product !== ctrl.product) {
+                        return;
                     }
-                }).catch(angular.noop);
+                    updateMasterOptions(state);
+                    ctrl.disabled = state.config?.pitr_enabled === false;
+                    if (ctrl.disabled) {
+                        stopPolling();
+                        ctrl.initialLoading = false;
+                        ctrl.loaded = false;
+                        ctrl.loadError = '';
+                    } else if (!ctrl.requestInFlight) {
+                        loadJobs({background: ctrl.loaded, shell: force});
+                    }
+                }
+                // 旧 Dashboard 可能未提供开关，仍通过任务接口区分空列表、权限与加载失败。
+                request.then(ready, () => ready(ctrl.cluster));
             }
 
             function stopPolling() {
@@ -656,6 +671,9 @@ dashboard.component('recoveryPage', {
             }
 
             function loadJobs(options) {
+                if (ctrl.disabled) {
+                    return;
+                }
                 options = options || {};
                 var product = ctrl.product;
                 if (!product) {
@@ -845,7 +863,7 @@ dashboard.component('recoveryPage', {
             };
 
             ctrl.newTask = function () {
-                if (busy() || destroyed) {
+                if (ctrl.disabled || ctrl.initialLoading || busy() || destroyed) {
                     return;
                 }
                 ctrl.editor = newEditor();
@@ -1142,6 +1160,7 @@ dashboard.component('recoveryPage', {
                 ctrl.filteredRows = [];
                 ctrl.metrics = [];
                 ctrl.loaded = false;
+                ctrl.disabled = false;
                 ctrl.initialLoading = true;
                 ctrl.refreshing = false;
                 ctrl.requestInFlight = false;
@@ -1185,7 +1204,6 @@ dashboard.component('recoveryPage', {
                 updateMasterOptions(ctrl.cluster);
                 if (ctrl.product) {
                     loadCluster(ctrl.product, false);
-                    loadJobs();
                 } else {
                     ctrl.initialLoading = false;
                     ctrl.loadError = '请先选择集群';
@@ -1232,9 +1250,6 @@ dashboard.component('recoveryPage', {
             listeners.push($scope.$on('cluster:refreshRequested', function (event, payload) {
                 if (!destroyed && payload && payload.product === ctrl.product && !busy()) {
                     loadCluster(ctrl.product, true);
-                    if (!ctrl.requestInFlight) {
-                        loadJobs({background: ctrl.loaded, shell: true});
-                    }
                     if (ctrl.detailOpen && ctrl.activeDetailId) {
                         loadDetail(ctrl.activeDetailId);
                     }

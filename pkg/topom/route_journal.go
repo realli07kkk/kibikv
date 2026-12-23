@@ -116,6 +116,11 @@ func (s *Topom) reconcileRoutes() {
 	}
 	var slots []*models.SlotMapping
 	for _, op := range j.Pending {
+		// 已停服的进程无法接收补发。不要让反复拨号占用拓扑写锁或把 not_sent 改成 unknown。
+		// 新进程纳管、入口移除、其余入口失败或成员变化时仍按稳定拓扑重算。
+		if s.waitingForStoppedProxies(ctx, op) {
+			continue
+		}
 		for _, id := range op.Slots {
 			m := ctx.slots[id]
 			g := ctx.group[m.GroupId]
@@ -131,6 +136,25 @@ func (s *Topom) reconcileRoutes() {
 			log.WarnErrorf(err, "reconcile %d stable routes", len(slots))
 		}
 	}
+}
+
+func (s *Topom) waitingForStoppedProxies(ctx *context, op *route.Dispatch) bool {
+	if len(s.stoppedProxies) == 0 || len(op.Targets) != len(ctx.proxy) {
+		return false
+	}
+	for _, t := range op.Targets {
+		p := ctx.proxy[t.Token]
+		if p == nil || p.StartTime != t.Started || len(t.Conflicts) != 0 {
+			return false
+		}
+		if t.State == route.Confirmed || t.State == route.Legacy {
+			continue
+		}
+		if t.State != route.NotSent || p.StopDigest == "" || p.StopDigest != s.stoppedProxies[t.Token] {
+			return false
+		}
+	}
+	return true
 }
 
 // 仅阻止仍在集群中的入口报告的主库冲突。常规重同步和更高代际的

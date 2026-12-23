@@ -57,6 +57,9 @@ func Allowed(role string, r *http.Request) bool {
 	if !ok {
 		return false
 	}
+	if strings.HasPrefix(op, "proxy/stopped/") {
+		return role == Proxy && put
+	}
 	if role == Proxy {
 		return put && (strings.HasPrefix(op, "hot-key-cache/invalidate/") || strings.HasPrefix(op, "proxy/online/"))
 	}

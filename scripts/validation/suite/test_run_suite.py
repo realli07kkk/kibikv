@@ -91,11 +91,11 @@ class SuiteTest(unittest.TestCase):
         valid = dict(script="scripts/validation/build/run_build_contract.py", status="passed", cases=[case])
         self.assertEqual(suite.verify_evidence(dict(suite.spec_for("build"), exit_code=0), valid), "passed")
 
-    def test_only_known_pitr_skip_is_nonblocking(self):
+    def test_pitr_truncate_cancel_must_run(self):
         step = dict(suite.spec_for("pitr"), exit_code=2)
         cases = [dict(id="happy", status="passed"), dict(id="pitr-cancel-in-truncate", status="skipped")]
         doc = dict(script="scripts/validation/pitr/run_pitr.py", status="skipped", cases=cases)
-        self.assertEqual(suite.verify_evidence(step, doc), "skipped")
+        self.assertEqual(suite.verify_evidence(step, doc), "blocked")
         cases.append(dict(id="pitr-cancel-before", status="skipped"))
         self.assertEqual(suite.verify_evidence(step, doc), "blocked")
 

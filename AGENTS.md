@@ -31,6 +31,8 @@ Avoid editing generated build output in `bin/` or vendored code unless the task 
 
 Use the [Linux functional validation SOP](doc/validation/linux_validation_sop_zh.md) as the single execution guide for real-machine validation. Before provisioning or reusing hosts, select the single-host or three-host topology, follow the role, port and readiness tables, and record any topology override explicitly authorized by the user. Use the SOP's report template and cleanup checks. Maintain execution instructions only in that file.
 
+Prefer **Ego Lite** (the `ego-browser` skill) for browser validation, including local console checks and remote Linux runs. Use Playwright only as a fallback when Ego Lite is unavailable or cannot perform a required check, or when the user requests it. Honor any restriction to a single tool. Record the actual browser and any fallback reason. See the [browser procedure](doc/validation/linux_validation_sop_zh.md#本地-runner-执行).
+
 ## Project Knowledge Base
 
 Follow **this file → `doc/README.md` → the relevant engineering document → its code anchors**. Start every non-trivial task by reading `doc/README.md` and choosing documents by their one-line descriptions. Do not locate documentation by fuzzy-searching the repository for topic keywords. Search code only after reading the relevant document, using the paths or identifiers it names.

@@ -55,6 +55,7 @@ func topomXAuthRoutes() []topomAPIRoute {
 
 		{"PUT", "/api/topom/proxy/create/" + x + "/" + routeTableAddr},
 		{"PUT", "/api/topom/proxy/online/" + x + "/" + routeTableAddr},
+		{"PUT", "/api/topom/proxy/stopped/" + x},
 		{"PUT", "/api/topom/proxy/reinit/" + x + "/token"},
 		{"PUT", "/api/topom/proxy/remove/" + x + "/token/1"},
 

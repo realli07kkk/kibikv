@@ -1,6 +1,6 @@
 # ENV-03 真机脚本验证清单（2026-12-04 历史归档）
 
-> **历史资料**　按当轮版本保留命令、环境和结果。执行新任务请使用 [Linux 真机功能验证 SOP](linux_validation_sop_zh.md)。
+> **历史资料**　按当轮版本保留命令、环境和结果。执行新任务请使用 [Linux 真机功能验证 SOP](linux_validation_sop_zh.md)。浏览器按[现行流程](linux_validation_sop_zh.md#本地-runner-执行)优先使用 Ego Lite，下文 Playwright 命令仅保留当时做法。
 
 > **执行状态**：本清单已于 **2026-12-04 在 ENV-03 执行完毕**（Valkey 9.2.1 + Proxy 命令镜像一期，4 轮收敛）。结果：单机套件 105 passed / 1 failed（既有 Linux flaky `TestACLDBUnboundUserSelectTakesEffect`）/ 4 skipped，`valkey` 10/10、`mirror` 6/6，FE 远端直连 10 passed / 4 `@serverOnly` skipped。完整记录见 [functional_regression_zh.md §6.7](functional_regression_zh.md#67-linux-2026-12-04-env-03valkey-921--proxy-命令镜像一期全量回归4-轮收敛)、[valkey9_codis_server_zh.md](valkey9_codis_server_zh.md) 与 [proxy_mirror_zh.md](proxy_mirror_zh.md)。性能测试、Mirror 延迟对比、A6 30 分钟长稳按当轮要求未执行。
 

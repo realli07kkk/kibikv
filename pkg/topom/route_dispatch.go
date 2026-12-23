@@ -18,6 +18,7 @@ import (
 func (ctx *context) withGroup(g *models.Group) *context {
 	v := &context{group: maps.Clone(ctx.group), slots: ctx.slots, proxy: ctx.proxy, method: ctx.method, confirmedMasterGroup: ctx.confirmedMasterGroup}
 	v.group[g.Id] = g
+	v.stopped = ctx.stopped
 	v.hosts.m = make(map[string]net.IP)
 	return v
 }
@@ -33,6 +34,7 @@ type routeDispatch struct {
 func (s *Topom) planDispatch(ctx *context, slots []*models.SlotMapping) *routeDispatch {
 	v := &context{method: ctx.method, confirmedMasterGroup: ctx.confirmedMasterGroup, group: make(map[int]*models.Group), proxy: make(map[string]*models.Proxy)}
 	v.hosts.m = make(map[string]net.IP)
+	v.stopped = ctx.stopped
 	for _, m := range slots {
 		v.slots = append(v.slots, cloneSlotMapping(m))
 		for _, gid := range [...]int{m.GroupId, m.Action.TargetId} {
@@ -140,6 +142,11 @@ func (s *Topom) sendDispatch(p *routeDispatch, allowPending bool) error {
 	ctx, cancel := stdcontext.WithDeadline(stdcontext.Background(), deadline)
 	defer cancel()
 	failed := proxyFanoutWithin(p.tokens, deadline, budget, func(token string, _ time.Duration) bool {
+		if p.view.stopped[token] {
+			// 保持 not_sent，不能把退出回执当成路由确认。冲突仍须实际下发解除。
+			i, _ := slices.BinarySearch(p.tokens, token)
+			return len(result.Targets[i].Conflicts) == 0
+		}
 		proxy := p.view.proxy[token]
 		slots, err := p.view.toSlotSliceWithin(ctx, p.view.slots, proxy)
 		if err != nil {

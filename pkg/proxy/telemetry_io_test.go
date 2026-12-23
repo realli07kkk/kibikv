@@ -28,11 +28,16 @@ func TestOTelBackendTimeoutAndRetry(t *testing.T) {
 	if !c.reply().IsError() {
 		t.Fatal("expected backend timeout")
 	}
-	waitFor(t, "reconnect", 3*time.Second, func() bool { return s.router.metrics.shared.retries.Load() > 0 })
+	// retries 在拨号前递增，握手完成后才会记录建连耗时。回读成功后再关闭导出器。
+	a.set(func([]string) *redis.Resp { return redis.NewBulkBytes([]byte("reconnected")) }, nil)
+	c.send("GET", "private")
+	if got := c.replyValue(); got != "reconnected" {
+		t.Fatalf("重连后回读失败 %q", got)
+	}
 	s.Close()
 	recv.Close()
 	if recv.HistogramCount("kibikv_proxy_backend_connect_duration_seconds") < 2 || recv.Sum("kibikv_proxy_backend_timeouts_total") < 1 || recv.Sum("kibikv_proxy_backend_retries_total") < 1 {
-		t.Fatal("missing timeout or reconnect")
+		t.Fatalf("missing timeout or reconnect: connects=%d timeouts=%v retries=%v", recv.HistogramCount("kibikv_proxy_backend_connect_duration_seconds"), recv.Sum("kibikv_proxy_backend_timeouts_total"), recv.Sum("kibikv_proxy_backend_retries_total"))
 	}
 	if recv.Contains("private") || recv.Contains(a.Addr()) {
 		t.Fatal("raw backend fields")

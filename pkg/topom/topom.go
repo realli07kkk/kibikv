@@ -85,6 +85,7 @@ type Topom struct {
 		syncing    bool
 		publishing bool
 		version    uint64
+		syncSeq    uint64 // 同组下一次进入 syncing 时递增，独立于路由和排队元数据
 	}
 	broadcast   broadcastQueue
 	trace       traceControl
@@ -156,6 +157,7 @@ type Topom struct {
 	operations          atomic.Pointer[ops.Ledger]
 	operationsUncertain atomic.Bool
 	routeJournal        atomic.Pointer[route.Journal]
+	stoppedProxies      map[string]string // mu 保护，仅本任期内核实过的 token -> 进程凭证摘要
 	journalUncertain    atomic.Bool
 	pendingSlots        []int
 	slotBatchUncertain  bool

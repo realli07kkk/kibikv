@@ -46,6 +46,21 @@ func (s *Topom) CreateProxy(addr string) error { return s.registerProxy(addr, ""
 
 func (s *Topom) OnlineProxy(addr string) error { return s.onlineProxy(addr, "") }
 
+// 不等待 topoWriteMu。入口关闭时 RemoveProxy 或锁槽下发可能正在等它应答。
+func (s *Topom) recordProxyStop(r proxy.StopReceipt) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	snap := s.topo.Load()
+	if s.closed || !s.online || snap == nil || !r.Matches(snap.proxy[r.Token]) {
+		return false
+	}
+	if s.stoppedProxies == nil {
+		s.stoppedProxies = make(map[string]string)
+	}
+	s.stoppedProxies[r.Token] = snap.proxy[r.Token].StopDigest
+	return true
+}
+
 func (s *Topom) onlineProxy(addr, expectedToken string) error {
 	return s.registerProxy(addr, expectedToken, false)
 }

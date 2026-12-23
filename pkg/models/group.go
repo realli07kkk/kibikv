@@ -18,6 +18,8 @@ type Group struct {
 		RunID   string           `json:"candidate_run_id,omitempty"`
 		MaxDown int              `json:"max_down,omitempty"`
 		ReplID  string           `json:"repl_id,omitempty"`
+		// 只在自动提升已锁槽、尚未尝试改变角色时为真。旧记录和结果未知时均不得回退。
+		HAUnsubmitted bool `json:"ha_unsubmitted,omitempty"`
 
 		Index int    `json:"index,omitempty"`
 		State string `json:"state,omitempty"`

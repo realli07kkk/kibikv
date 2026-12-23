@@ -13,6 +13,7 @@ Exit code follows the evidence status: 0 passed, 1 failed, 2 blocked/skipped.
 import argparse
 import json
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -1189,15 +1190,73 @@ def case_lock_until_remove(evidence, ctx):
         case.step("removed the probe job", **removed)
 
 
+def cancel_at_checker(lab, after):
+    """在检查器动文件前、已截断但未返回后分别取消。只用独立产品，保留原套件主库。"""
+    from env.setup_cluster import wait_dashboard_ready
+    from operations.lab import wait
+
+    marker = lab.root / "checker.ready"
+    wrapper = lab.root / "checker"
+    # 等待点只留一个子进程，避免 cancel 杀死 shell 后仍有写 AOF 的孙进程。
+    check = shlex.quote(str(lab.bin / "valkey-check-aof")) + ' "$@"\n' if after else ""
+    wrapper.write_text('#!/bin/sh\nset -eu\ntest "$1" = --truncate-to-timestamp\n'
+                       + check + f": > {shlex.quote(str(marker))}\nexec sleep 90\n")
+    wrapper.chmod(0o700)
+    lab.setup(flags=("--no-fe",))
+    lab.replace("dashboard", {"pitr_redis_check_aof_bin": str(wrapper)})
+    wait_dashboard_ready(lab.repo, lab.dashboard["port"])
+    api = PitrApi(lab.dashboard["addr"], lab.cluster["xauth"])
+    node = lab.master()
+    point = prepare_truncate_point(node, lab.product, "truncate")
+    status, created = api.create(node["addr"], point["truncate_ts"])
+    require(status == 200 and created.get("job_id"), "cannot start isolated PITR job")
+    job_id = created["job_id"]
+
+    def at_barrier():
+        status, job = api.get(job_id)
+        require(status == 200 and job["state"] not in TERMINAL_STATES,
+                "job ended before checker barrier: " + str(job.get("error")))
+        return marker.exists() and job["steps"][-1]["name"] == "truncate"
+
+    wait("truncate checker barrier", at_barrier, timeout=45)
+    require(api.cancel(job_id)[0] == 200, "cancel rejected")
+    job = wait_job(api, job_id, timeout=25)
+    step = job["steps"][-1]
+    require(job["state"] == "failed" and step["name"] == "truncate" and step["status"] == "failed"
+            and "AOF state uncertain" in step["error"], "cancellation masked a possible AOF change")
+    require(not job.get("restart_kicked") and not vlib.port_is_open(node["port"]), "unsafe restart")
+    snapshot = Path(job["snapshot_dir"]).resolve()
+    live = Path(job["aof_dir"]).resolve()
+    require(all(p.is_relative_to(lab.root.resolve()) for p in (snapshot, live)), "unexpected AOF location")
+    require((snapshot / Path(job["aof_manifest"]).name).is_file(), "snapshot lost manifest")
+    name = Path(job["last_segment_file"]).name
+    original = (snapshot / name).read_bytes()
+    current = (live / name).read_bytes()
+    require(original.startswith(current) and (len(original) > len(current)) == after, "unexpected AOF cut")
+    for key in point["before_keys"] + point["after_keys"]:
+        require(key.encode() in original, "incomplete snapshot")
+        require((key.encode() in current) == (not after or key in point["before_keys"]), "wrong live AOF")
+    locked = verify_maintenance(lab, job_id)
+    status, error = api.create(node["addr"], point["truncate_ts"])
+    require(status != 200 and "locked" in str(error).lower(), "duplicate PITR job accepted")
+    return dict(snapshot_bytes=len(original), live_bytes=len(current), locked_slots=locked,
+                state=job["state"], restarted=False)
+
+
 def case_cancel_in_truncate(evidence, ctx):
+    from operations.lab import Lab
+
     with evidence.case(
-        "pitr-cancel-in-truncate", "cancel while valkey-check-aof truncates"
+        "pitr-cancel-in-truncate", "cancel with the truncate step awaiting its checker"
     ) as case:
-        case.skip(
-            "S17 (cancel-during-truncate semantics) is not finalized: today the job "
-            "ends failed with the server down and the snapshot kept, while the "
-            "acceptance semantics expect cancelled; the behaviour is not asserted here"
-        )
+        binary = vlib.find_etcd_binary((ctx.cluster.get("coordinator") or {}).get("binary"), ctx.repo)
+        if not binary:
+            case.blocked("isolated truncate cancellation needs a local etcd binary")
+            return
+        for after in (False, True):
+            with Lab(ctx.repo, binary) as lab:
+                result = cancel_at_checker(lab, after)
+            case.step("after truncation" if after else "before truncation", **result)
 
 
 def case_xauth_guard(evidence, ctx):

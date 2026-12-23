@@ -138,4 +138,4 @@ HELLO 2
 
 [Proxy 脚本](../scripts/validation/proxy/run_proxy_functions.py)的 `proxy-stateful` 用例使用一次性双主双从集群。脚本会临时修改并重启第一个 Proxy，检查流水线中的 HELLO 切换、RESP3 失效推送、事务顺序、阻塞与 CLIENT UNBLOCK、发布订阅及 RESET。存在副本时检查 WAIT，启用 AOF 时还检查 WAITAOF。结束后恢复原配置。
 
-Linux 会分别执行 Legacy 和 Reactor，并核对本轮启动日志以排除回退。macOS 仅执行 Legacy。多机失效、连接配额耗尽、断连和 ACL 切换等仍需专项验证。
+[ENV-05 单机](validation/env05_linux_regression_zh.md#单机功能覆盖)的 `proxy-stateful` 已在 Linux 分别完成 Legacy 和 Reactor 检查，启动日志核对通过。macOS 仅执行 Legacy。[后续专项](validation/env05_linux_regression_zh.md#数据面与迁移)在 Linux 验证了独享配额与断连相关用例。三机另验 Tracking 跨入口写入失效、配额拒绝、后端连接丢失与 ACL 切换时断连，恢复后重建跟踪会话。热键缓存广播单独验收。

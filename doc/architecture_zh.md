@@ -95,11 +95,11 @@ flowchart LR
 - [部署前离线检查](build_and_release_zh.md#部署前离线检查)只读取本机的组件和身份配置。Admin 在初始化遥测、管理客户端和协调器之前完成该分支，与在线的 `--etcd-preflight` 分开。
 - `kibikv-fe` 的 `StaticLoader` 读取 dashboard 列表文件，`DynamicLoader` 通过 coordinator 发现 dashboard。`ReverseProxy` 按 product 转发管理请求，包括 ACL、QPS Limit、RDB Analysis、PITR 和数据迁移。
 - `kibikv-admin` 的常规管理命令通过 proxy 或 dashboard API 执行。直接访问元数据的 `--dashboard-list`、`--config-dump`、`--config-restore`（带 `--confirm`）、`--show-lock`、`--remove-lock`（带 `--expected-revision` 与 `--confirm`）要求至少给出一个共享参数（`--etcd`/`--etcd-config`）；`--config-convert` 是纯文件转换。
-- `kibikv-ha` 周期读取 Dashboard 的 `Health`，仅在定向复探确认故障后请求升主。Dashboard 在持有组写入权限时复核候选实例、复制历史和旧主状态。检查失败时保留现状，不会自动删除 Proxy、删除副本或直接连接后端关机。
+- `kibikv-ha` 周期读取 Dashboard 的 `Health`，仅在定向复探确认故障后请求升主。Dashboard 在持有组写入权限时复核候选实例、复制历史和旧主状态。[已确认停服的 Proxy](runtime_and_recovery_zh.md#ha-提升与入口停服)可以延后补发路由。无法核实的入口仍须应答。HA 不会自动删除 Proxy、删除副本或直接连接后端关机。
 - Dashboard 与 Proxy 的 Sentinel 监控在多数成员响应后，逐组比较本轮最高 `config-epoch`。同代际地址冲突或低于本次监控已见代际的组不发布，其他组独立处理。此处多数指响应数，不要求多数成员同时报告最新代际。监控会话重建后重新采集。Dashboard 把已接受代际保存在组记录中，Proxy 在任一槽仍引用该组时保留进程内的代际下界。普通重同步即使序号更高，也不能覆盖冲突的新主。对同一选举的地址分歧，Proxy 只在本轮确认两端属于同一进程后才校正地址。持锁应用前复核监控实例，防止旧订阅的迟到结果撤销新路由。见[路由顺序和接管](runtime_and_recovery_zh.md)、[Sentinel.MastersWithEpoch](../pkg/utils/redis/sentinel.go) 与[切换指南](../site/content/docs/operations/ha.md)。
-- 同步任务在发送复制指令前核对组版本，迁槽从准入到末批完成期间预留源组与目标组。切主状态持久化，Dashboard 每 5 秒按原候选重试。Proxy 等待锁槽超过 3 秒返回 `TRYAGAIN`，不会自行解锁。切主、PITR、未补发的槽和待重新纳管的 Proxy 都会阻止 Shake 使用不稳定的自动拓扑。
+- 同步任务在发送复制指令前核对动作身份和复制方向，迁槽从准入到末批完成期间预留源组与目标组。切主状态持久化，Dashboard 每 5 秒按原候选重试。Proxy 等待锁槽超过 3 秒返回 `TRYAGAIN`，不会自行解锁。切主、PITR、未补发的槽和待重新纳管的 Proxy 都会阻止 Shake 使用不稳定的自动拓扑。
 - [SetMaster](../pkg/utils/redis/client.go) 先确认 `MULTI`，再将复制身份、`SLAVEOF`、配置落盘和清理普通连接一起入队。每条都确认 `QUEUED` 后才发送 `EXEC`，逐项检查结果，异常时丢弃连接。执行期出错可能已有部分变更生效。升主和同步动作仍要回读真实角色或上游。
-- [复制调度器](../pkg/topom/topom_action.go) 按原序选择当前可执行组的 `pending` 动作。准备或结束时遇到存储异常，只回读并按原组版本补记结果。新任期启动后台调度前，将旧任期的 `syncing` 记为 `synced_failed`，保留复制身份信息，避免重复发送变更。保存失败时放弃本次接管，回归见 [sync_recovery_test.go](../pkg/topom/sync_recovery_test.go)。
+- [复制调度器](../pkg/topom/topom_action.go) 按原序选择当前可执行组的 `pending` 动作。执行及补记终态时复核组内准备序号、目标成员、位置、主库地址和主库证据。同组其他节点排队、重发相同路由或调整副本读策略不使动作失效。目标节点以地址和复制动作内容识别，副本读开关与机房标签不参与比较。准备或结束时遇到存储异常，只回读并按原动作身份补记结果。新任期启动后台调度前，将旧任期的 `syncing` 记为 `synced_failed`，保留复制身份信息，避免重复发送变更。保存失败时放弃本次接管，回归见 [sync_recovery_test.go](../pkg/topom/sync_recovery_test.go)。
 - FE 通过 etcd 发现产品时，一轮读取共享 5 秒预算。批读遇到超时或权限错误时保留上次快照并退避，最长 30 秒。其他批读错误只对至多 4 个产品逐个补查，部分失败保留原地址，不推进游标。
 
 ### 构建与发布层
@@ -302,7 +302,11 @@ flowchart LR
 
 [HA 验证脚本](../scripts/validation/ha/run_ha.py)只适用于一次性验证集群。它先确认没有其他 HA 进程、拓扑同步且有副本，再核对副本读到了故障前的写入。只有本轮启动的 HA 已发现 Dashboard 才会终止目标主库。脚本只停止本轮 HA，并将退出时的恢复失败计入结果。运行方法见[脚本索引](../scripts/validation/README.md)。
 
-2026-12-04 的 ENV-03 记录使用改名前的 HA 版本。当时的故障实例删除行为和耗时不能代表当前实现。新版采用定向复探及提升保护，不自动删除故障节点。当前脚本检查旧主仍在组内、未开启副本读且未自动同步，随后模拟人工恢复并检查所有副本的上游。Linux 真机待复验，详见[历史记录](validation/functional_regression_zh.md)。
+[ENV-05 三机故障复验](validation/env05_linux_regression_zh.md#高可用与恢复)核对了进程停止、数据机和控制机软关机、退出回执丢失、管理链路分区、提升途中换任和硬断电。同机 Proxy 确认停服时，HA 可在存活入口完成自动提升。硬断电后缺少回执且断链超出候选上限时，受影响组保持锁槽，经核对后人工恢复。旧主不会自动删除或回挂。ENV-03 的旧版处置和耗时只对应当时实现。
+
+后续[三机分区恢复](validation/env05_linux_regression_zh.md#分区恢复与高可用)核对了原复制链在提交命令前自行恢复的分支。Dashboard 必须重新确认全部副本和入口，满足条件后保留原主并结束本次提升。发送边界与重试顺序见 [HA 提升与入口停服](runtime_and_recovery_zh.md#ha-提升与入口停服)。
+
+[三成员 etcd A6](validation/env05_linux_regression_zh.md#协调器)已单独核对 leader 切换、peer 隔离、多数派丢失与恢复、正常退出。单机脚本的协调器和两组数据服务同机运行，不能替代三机故障证据。
 
 ## 相关文档
 

@@ -4,7 +4,7 @@
 
 来源：决策与不变量见 [Valkey 9.2 实施契约](valkey9_codis_server_contract_zh.md)（D1–D15、§4、§7、附录 A/B），实际落地与偏差见 [实施记录](valkey9_implementation_record_zh.md)。Redis 8 内嵌引擎已停用，原有实现见[历史文档](redis8_codis_server_zh.md)。
 
-9.2.2 尚待 Linux 真机复验。9.2.1 验证状态：**2026-12-04 已在 ENV-03 完成 Linux 真机 A0–A8 功能与集成验证**（A6 30 分钟长稳与性能基线延后，见[真机验证记录](validation/valkey9_codis_server_zh.md)与[真机验证索引](validation/README.md)）。macOS 上的构建、Tcl 级与 e2e 冒烟只作预检，不计入真机结论。
+**Valkey 9.2.2 已在 Linux amd64 完成 A0–A8 功能与集成验证。** 2026-12-23 [ENV-05 引擎与迁槽](validation/env05_linux_regression_zh.md#引擎与迁槽)的 11 项用例全部通过。引擎 A6 只核对 IO 线程功能共存，未做长稳和性能测试。9.2.1 见[历史记录](validation/valkey9_codis_server_zh.md)。
 
 ## 概览
 
@@ -67,7 +67,7 @@
 - keyspace：`serverDb.keys` / `serverDb.expires` 是 `kvstore`，透明分片模式以 `slot_count_bits = 10` 加 `KVSTORE_FREE_EMPTY_HASHTABLES` 创建（`createDatabase()` `src/server.c`，tempDb 同样由此创建），per-slot dict 就是主 keyspace。不存在额外的 `hash_slots[1024]` 平行索引。
 - 异步 flush 的复用点：`emptyDbAsync()`（`src/lazyfree.c`）用同样的 bits 建库并换入新索引；`dbExpandGeneric()` 在 透明分片模式按 `db_size / 1024` 扩容（`src/db.c`），否则 RDB 加载会预分配 1024 个超大 hashtable。
 - tag 规则：key 中第一个 `{...}` 子串是 hash tag，`{}` 空 tag 也算 tag，`{a` 这类不闭合的不算；对 tag 或整 key 做 IEEE CRC32 再 `& 0x3ff`。与 Go 侧 `pkg/proxy/mapper.go` 的 `Hash()`（`crc32.ChecksumIEEE(hashTagOrKey(key)) % 1024`）等价，CRC32 表在 `src/slots.c`（Valkey 无 `crc32.c`）。
-- `SLOTSHASHKEY` ↔ Go `Hash()` 对拍 1000 个 key（plain / `{tag}:x` / `{}` / 多 tag / unicode / 长 key）在 macOS 预检与 ENV-03 Linux 真机均为 `mismatches=0`（真机证据见 [validation/valkey9_codis_server_zh.md](validation/valkey9_codis_server_zh.md)）。
+- `SLOTSHASHKEY` ↔ Go `Hash()` 对拍 1000 个 key（plain / `{tag}:x` / `{}` / 多 tag / unicode / 长 key）已有 [ENV-03 历史记录](validation/valkey9_codis_server_zh.md)。[ENV-05 A1](validation/env05_linux_regression_zh.md#引擎与迁槽)再次核对了 1000 个键的槽号，并验收 SWAPDB、重载和复制后的标签索引。
 
 | 模式 | `slot_count_bits` | slot 空间 | slot 计算 |
 |---|---:|---:|---|
@@ -272,7 +272,7 @@ Dashboard 侧配置键（`rdb_analysis_remote_fetch_enabled` / `_auth` / `_timeo
 - 可选运维能力（`repl-compression`、priority clients、服务端热 key、`maxmemory-scripts`、`extended-redis-compatibility`）默认关闭、随包不开启；开启前需评估资源与兼容性代价。
 - 迁移认证建议配置命名用户（`codis-migration-auth-user` / `-pass`），否则所有迁移连接共用 `requirepass`。
 - RDB 导出默认关闭；开启后必须设置 auth，并依赖网络隔离、TLS 或外层访问控制，限速只是进程级 body 预算。
-- 9.2.2 尚待 Linux 真机复验。9.2.1 验证状态：**2026-12-04 已在 ENV-03 完成 Linux 真机 A0–A8 功能与集成验证**（见 [validation/valkey9_codis_server_zh.md](validation/valkey9_codis_server_zh.md) 与[真机验证索引](validation/README.md)）；A6 30 分钟长稳压测与性能基线按要求延后。
+- Linux 复验覆盖 `CONFIG REWRITE` 后重载、裸 Valkey 入组拒绝及四个已接入节点的版本识别。开发档离线配置检查不代表生产准入，详见[真机验证脚本](#真机验证脚本)。
 
 ## 已知限制
 
@@ -304,7 +304,7 @@ Dashboard 侧配置键（`rdb_analysis_remote_fetch_enabled` / `_auth` / `_timeo
 [引擎脚本](../scripts/validation/valkey/run_valkey_engine.py)对应套件的 `valkey` 步骤。完整 A0–A8 使用[一次性验证集群](validation/linux_validation_sop_zh.md#单机验证)，不含性能和 30 分钟长稳。`--standalone-only` 只覆盖 A0–A6。
 
 - A3 重试还覆盖目标写入后源端在 ACK 前退出，分别用 AOF、在途 RDB 和已追平副本恢复，检查同标签缺失键、跨 DB、目标变更、原目标补删与复用连接的成功批次。
-- A7 需要至少一个 Proxy 和两个 Group。槽迁入目标组后，即使读值断言失败也会尝试迁回原组并同步拓扑。
+- A7 需要至少一个 Proxy 和两个 Group。槽迁入目标组后，即使读值断言失败也会尝试迁回原组并同步拓扑。 ENV-05 已核对 14 条命令、`MSETEX` 拒绝及迁槽回读。[原双路径测试](../pkg/proxy/key_routes_test.go)使用测试后端。[真实内核补验](validation/env05_linux_regression_zh.md#数据面与迁移)由 [TestValkeyCommandsWhileMigrating](../pkg/topom/valkey_migration_commands_test.go) 对照返回值、排空后的源端和目标数据，两个引擎与两种转发方式共 56 组。
 - 当前 11 项用例包括 `valkey-a0-config-and-guards`、`valkey-a1-slot-hash-and-tagindex`、`valkey-a1-replication-swapdb`、`valkey-a2-sync-migration-wrapper`、`valkey-a3-async-migration-fence`、`valkey-a3-async-retry`、`valkey-a4-slotsrestore-types-ttl`、`valkey-a5-mixed-rdb-export-parse`、`valkey-a6-iothreads-coexistence`、`valkey-a7-proxy-valkey-commands`、`valkey-a8-node-admission`。
 
 相关文档：[valkey9_codis_server_contract_zh.md](valkey9_codis_server_contract_zh.md)（契约与验收表）、[valkey9_implementation_record_zh.md](valkey9_implementation_record_zh.md)（实施记录与偏差）、[redis8_codis_server_zh.md](redis8_codis_server_zh.md)（已停用）、[rdb_analysis_zh.md](rdb_analysis_zh.md)（dashboard RDB 分析）、[unsupported_cmds.md](unsupported_cmds.md)（proxy 命令边界）、[tutorial_zh.md](tutorial_zh.md)（集群部署与运维）。

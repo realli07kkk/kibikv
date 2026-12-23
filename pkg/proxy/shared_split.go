@@ -234,8 +234,17 @@ func (r *Request) encodeSplit(enc *redis.Encoder, flush bool) error {
 // 保留第一个错误，同时继续收齐同批已发送的回复，避免后续请求读到前一批的数据。
 // 只有收发失败会放弃连接。所有路径都只调用一次 setResponse。
 func (bc *BackendConn) readSplit(r *Request, dec *redis.Decoder, dedicated *dedicatedTarget) error {
+	err, first := bc.consumeSplit(r, dec, dedicated)
+	if err != nil {
+		bc.setResponse(r, nil, first)
+	}
+	return err
+}
+
+// 断流时把连接错误和首个业务错误分别交回调用方。共享连接要等旧写端退出再通知客户端。
+func (bc *BackendConn) consumeSplit(r *Request, dec *redis.Decoder, dedicated *dedicatedTarget) (error, error) {
 	if dedicated == nil && r.OpStr != "MGET" && bc.readAcknowledgements(r, dec) {
-		return nil
+		return nil, nil
 	}
 	var replies splitReplies
 	var first error
@@ -269,8 +278,7 @@ func (bc *BackendConn) readSplit(r *Request, dec *redis.Decoder, dedicated *dedi
 			if first == nil {
 				first, r.splitErrorAt = err, uint8(i)
 			}
-			bc.setResponse(r, nil, first)
-			return err
+			return err, first
 		}
 		if !r.accountResponse(v) && first == nil {
 			first, r.splitErrorAt = errPipelineBytes, uint8(i)
@@ -287,7 +295,7 @@ func (bc *BackendConn) readSplit(r *Request, dec *redis.Decoder, dedicated *dedi
 	} else {
 		bc.setResponse(r, replies.result(r.OpStr), nil)
 	}
-	return nil
+	return nil, nil
 }
 
 func (bc *BackendConn) readAcknowledgements(r *Request, dec *redis.Decoder) bool {

@@ -25,7 +25,7 @@ aof-timestamp-enabled yes
 
 配置含义：
 
-- `pitr_enabled`：PITR 总开关，默认 `false`。为 `false` 时所有 `/pitr/*` 接口都返回 `pitr is disabled`，不创建任何 job；修改后需要重启 dashboard。
+- `pitr_enabled`：PITR 总开关，默认 `false`。为 `false` 时所有 `/pitr/*` 接口都返回 `pitr is disabled`，不创建任何 job。修改后需要重启 Dashboard。[控制台](../cmd/fe/assets/pitr.js) 先读产品概览，明确关闭时显示“PITR 未启用”、禁用新建并跳过列表请求。未提供开关的旧版本仍按任务接口应答展示。
 - `pitr_redis_check_aof_bin`：dashboard 主机上的 `valkey-check-aof` 路径，相对路径会转成绝对路径。create 阶段会检查文件存在且可执行，缺失或不可执行时同步拒绝，不会等到停服后才失败。
 - `pitr_max_concurrent_jobs`：dashboard 进程内同时运行的 PITR job 上限，小于等于 0 时按 1 处理。不同 server 的 job 可并行。
 - `pitr_job_timeout`：restart 轮询和 `INFO` 中 `loading` 等待的单步超时预算，小于等于 0 时按 30 分钟处理。
@@ -128,7 +128,7 @@ cancel 只是停止后续步骤并终止 `valkey-check-aof` 子进程的信号�
 ## 已知限制
 
 - **S16：副本重同步未闭环**。`stepResync` 发送 `SLAVEOF` 后即进入收尾，同步进度与数据一致性需按运维手顺核对。
-- **S17：truncate 中取消的语义未定稿**。cancel 落在 truncate 期间时，当前结果是 `failed`（server down、snapshot 保留），而设计语义期望 `cancelled`；当前实现遵循“AOF 状态不确定绝不静默标 cancelled”。该语义仍需定稿。`TestPitrCancelDuringTruncatePreservesEvidence` 使用受控子进程核对当前保守行为，覆盖停在截断步骤、保留快照及阻止再次提交。
+- **取消边界**。`validate`、`prereq`、`feasibility` 和 `shutdown` 尝试写维护标记前的只读检查，如果任务已取消且错误链为 `context.Canceled`，终态为 `cancelled`。真实错误优先。截断工具启动后若取消导致结果不确定，按 `failed` 处理，保留快照、停服和维护锁。不能从任务已取消推断 AOF 没有变化。见 `TestPitrCancellationBoundary`、`TestPitrErrorPrecedenceOverCancel` 和 `TestPitrCancelDuringTruncatePreservesEvidence`。
 - **cancel 跨 step 的终态**。cancel 在 step 之间会终止为 `cancelled`；如果 cancel 落在会响应 ctx 的步骤中（如 truncate/restart/wait-load），该步骤以错误结束，job 为 `failed`；如果当前步骤正常完成，`runSteps` 会在下一步前以 `cancelled` 终止。如果 API 长时间停在某个非终态且 `steps` 中没有 failed，应按状态机未收尾处理。cancel 不是回滚。
 - **`--fix` 与 `--truncate-to-timestamp` 互斥**。Valkey 9.2.1 的 `valkey-check-aof` 不能同时接受这两个参数；同时传 `--fix` 会打印 usage 并退出，不会截断。实现只传 `--truncate-to-timestamp`，运维手工排障时也不要把两者合并。
 - **停机确认**依赖系统进程状态及监听端口。PID 重用、权限不足或进程自动重启都会阻止继续。
@@ -139,11 +139,13 @@ cancel 只是停止后续步骤并终止 `valkey-check-aof` 子进程的信号�
 
 ## 真机验证脚本
 
+[ENV-05 补验](validation/env05_linux_regression_zh.md#闪回与恢复)的 12 项 API 检查全部通过。S17 在两个独立产品中分别阻停在检查器操作前和真实截断落盘后、返回结果前。均保留失败证据、停服及 512 槽锁定，重复请求被拒绝。未在系统调用内部精确注入。异机 Dashboard 读回旧维护记录，仍需人工核实文件和上游，不会续跑原进程任务。
+
 [接管用例](../scripts/validation/operations/recovery.py) `ops-recovery` 在隔离主库拒绝关机后重启 Dashboard，核对组维护标记、槽锁、任务归档前置条件及恢复点两侧的数据。只有显式 Remove 可以解除维护，归档保留原操作结果。
 
-- API 级：[`../scripts/validation/pitr/run_pitr.py`](../scripts/validation/pitr/run_pitr.py)，12 个 case：happy path 9 步、非 master、AOF 关闭、ts 非法（0 / 越界）、不存在的 server、cancel-before、锁直到 remove、xauth、清理；`pitr-cancel-in-truncate` 固定 skipped（S17 的取消语义未定稿，脚本不把 truncate 中 cancel 的 `failed` 当稳定契约）。
+- API 级：[`../scripts/validation/pitr/run_pitr.py`](../scripts/validation/pitr/run_pitr.py)，12 个 case：happy path 9 步、非 master、AOF 关闭、ts 非法（0 / 越界）、不存在的 server、cancel-before、锁直到 remove、xauth、清理；`pitr-cancel-in-truncate`（S17）使用 `cancel_at_checker` 断言上述两个不确定窗口并检查快照内容。
 - 成功路径核对截断前后探针的实际值和缺失状态，逐个检查副本上游、复制状态及相同键值。任务保留时核对组的维护任务 ID 和全部所属槽，删除任务后复核解锁。
-- 浏览器：[`../scripts/validation/browser/tests/pitr.spec.js`](../scripts/validation/browser/tests/pitr.spec.js)，覆盖 ts=0 拒绝、成功任务 9 步、不存在 server、删除。
+- 浏览器：[`../scripts/validation/browser/tests/pitr.spec.js`](../scripts/validation/browser/tests/pitr.spec.js)，覆盖 ts=0 拒绝、成功任务 9 步、不存在 server、删除。 [本轮远端页面](validation/env05_linux_regression_zh.md#控制台与公网访问)验了启用与关闭两种状态。成功窗口需要服务器本地文件和端口，本轮未执行该页面用例。
 - 实测差异：`pitr_enabled=false` 时 `/api/topom/pitr/*` 返回 HTTP 800 + `{"Cause":"pitr is disabled"}`，不是 503。
 - 实测差异：非 master / 不存在的 server 不是 create 阶段 800，而是 create 返回 200 + job_id，随后在 `validate` 步失败、`state=failed`；同步拒绝只有 `truncate_ts<=0`、锁冲突、并发上限、`valkey-check-aof` 缺失。
 - 实测差异：`#TS:` 注解只在该秒有写入时产生，`truncate_ts=int(time.time())` 在空闲 ≥ 1s 后会落在最后 segment 区间之外；脚本用 before → marker → ts → after → marker 构造，或取区间 max。

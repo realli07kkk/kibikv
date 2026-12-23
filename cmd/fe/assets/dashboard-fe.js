@@ -290,6 +290,7 @@ dashboard.factory('Api', ['$http', '$window', '$injector', '$q', '$rootScope', f
             url: url,
             data: data
         });
+        if (product) options.headers = angular.extend({}, options.headers, {'X-KibiKV-HTTP-Errors': '1'});
         if (consoleUser) options.headers = angular.extend({},options.headers,{'X-Codis-Console':'1','X-Codis-Account':consoleUser.name});
         return $http(options).then(function (response) {
             return response.data;

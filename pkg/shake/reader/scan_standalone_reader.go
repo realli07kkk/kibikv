@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"math/bits"
 	"regexp"
 	"strconv"
@@ -123,6 +124,53 @@ type dumpQueue struct {
 	mu    sync.Mutex
 }
 
+// 纯 SCAN 的多个 worker 共享一个队列。KSN 中同一个 DB 和键必须从扫描、通知到
+// 输出始终由同一连接处理，否则旧 DUMP 可能晚于更新或删除返回。
+type dumpQueues []*dumpQueue
+
+func newDumpQueues(opts *ScanReaderOptions, dedup bool) dumpQueues {
+	n, size := 1, opts.queueSize()
+	if opts.KSN {
+		n = min(size, opts.dumpParallel())
+	}
+	qs := make(dumpQueues, n)
+	for i := range qs {
+		capacity := size / n
+		if i < size%n {
+			capacity++
+		}
+		qs[i] = newDumpQueue(capacity, dedup)
+	}
+	return qs
+}
+
+func (qs dumpQueues) put(item dbKey) {
+	if len(qs) == 1 {
+		qs[0].put(item)
+	} else if item.isPing() {
+		for _, q := range qs {
+			q.put(item)
+		}
+	} else {
+		index := (crc32.ChecksumIEEE([]byte(item.key)) ^ uint32(item.db)) % uint32(len(qs))
+		qs[index].put(item)
+	}
+}
+
+func (qs dumpQueues) finish() {
+	for _, q := range qs {
+		q.finish()
+	}
+}
+
+func (qs dumpQueues) len() int {
+	n := 0
+	for _, q := range qs {
+		n += q.len()
+	}
+	return n
+}
+
 func newDumpQueue(size int, dedup bool) *dumpQueue {
 	if size <= 0 {
 		size = DefaultScanQueueSize
@@ -223,7 +271,7 @@ type scanStandaloneReader struct {
 	dbs           []int
 	opts          *ScanReaderOptions
 	ch            chan *entry.Entry
-	needDumpQueue *dumpQueue
+	needDumpQueue dumpQueues
 	subWG         sync.WaitGroup
 	scanWG        sync.WaitGroup
 	// isValkey is written by dump() before the dump workers start and only read
@@ -270,7 +318,7 @@ func NewScanStandaloneReader(ctx context.Context, opts *ScanReaderOptions) Reade
 	// abort restore_behavior = panic. With REPLACE the set cannot change the
 	// outcome and is dropped.
 	dedup := opts.KSN || !usesRestoreReplace()
-	r.needDumpQueue = newDumpQueue(opts.queueSize(), dedup)
+	r.needDumpQueue = newDumpQueues(opts, dedup)
 	log.Infof("[%s] scanStandaloneReader init finished. dbs=[%v], count=[%d], dump_parallel=[%d], queue_size=[%d], dedup=[%v]",
 		r.stat.Name, r.dbs, opts.scanCount(), opts.dumpParallel(), opts.queueSize(), dedup)
 	return r
@@ -362,15 +410,7 @@ func (r *scanStandaloneReader) subscribe() {
 			if err != nil {
 				log.Panicf("%v", err)
 			}
-			// handle del action
-			eventSlice := strings.Split(respSlice[2].(string), ":")
-			if eventSlice[1] == "del" {
-				e := entry.NewEntry()
-				e.DbId = dbIdInt
-				e.Argv = []string{"DEL", key}
-				r.budget.Send(r.ch, e)
-				continue
-			}
+			// 删除和过期也走同一队列，消费时以源端最新状态为准。
 			r.needDumpQueue.put(dbKey{db: dbIdInt, key: key})
 		}
 	}
@@ -439,6 +479,9 @@ func (r *scanStandaloneReader) scan() {
 // while every key is still restored exactly once.
 func (r *scanStandaloneReader) dump() {
 	parallel := r.opts.dumpParallel()
+	if r.opts.KSN {
+		parallel = len(r.needDumpQueue)
+	}
 	conns := make([]*client.Redis, 0, parallel)
 	for i := 0; i < parallel; i++ {
 		conns = append(conns, client.NewRedisClient(r.ctx, r.opts.Address, r.opts.Username, r.opts.Password, r.opts.Tls, r.opts.TlsConfig, r.opts.PreferReplica))
@@ -455,11 +498,11 @@ func (r *scanStandaloneReader) dump() {
 	r.updateStat(func(s *scanStandaloneReaderStat) { s.DumpConnections = len(conns) })
 
 	var wg sync.WaitGroup
-	for _, c := range conns {
+	for i, c := range conns {
 		wg.Add(1)
 		go func(c *client.Redis) {
 			defer wg.Done()
-			r.dumpWorker(c)
+			r.dumpWorker(c, r.needDumpQueue[i%len(r.needDumpQueue)])
 		}(c)
 	}
 	wg.Wait()
@@ -477,7 +520,7 @@ func (r *scanStandaloneReader) dump() {
 // dumpWorker takes batches from the queue, pipelines their DUMP/PTTL (and TYPE)
 // commands into one flush, then reads the replies in the same order. A batch is
 // flushed when it holds scanDumpBatchSize keys or when the queue ran empty.
-func (r *scanStandaloneReader) dumpWorker(c *client.Redis) {
+func (r *scanStandaloneReader) dumpWorker(c *client.Redis, queue *dumpQueue) {
 	sendDb, recvDb := 0, 0
 	pending := make([]dbKey, 0, scanDumpBatchSize)
 	argv := make([]string, 2)
@@ -486,7 +529,7 @@ func (r *scanStandaloneReader) dumpWorker(c *client.Redis) {
 	probeExpiry := r.opts.PreferAbsoluteTTL
 	for {
 		var open bool
-		pending, open = r.needDumpQueue.nextBatch(pending)
+		pending, open = queue.nextBatch(pending)
 		if len(pending) > 0 {
 			// 每条连接用首个实际 key 探测一次。旧版本或 ACL 不支持时沿用 PTTL。
 			if probeExpiry {
@@ -582,21 +625,23 @@ func (r *scanStandaloneReader) restoreBatch(c *client.Redis, batch []dbKey, nowD
 				continue
 			}
 		}
-		if errors.Is(err1, proto.Nil) {
-			continue // key not exist
-		} else if err1 != nil {
+		missing := errors.Is(err1, proto.Nil)
+		if err1 != nil && !missing {
 			log.Panicf("%v", err1)
 		} else if err2 != nil {
 			log.Panicf("%v", err2)
 		}
-		dump := iDump.(string)
 		ttl, ok := iPttl.(int64)
 		if !ok || ttl < -2 {
 			log.Panicf("invalid key expiry, reply type=%T", iPttl)
 		}
-		if ttl == -2 {
+		if missing || ttl == -2 {
+			if r.opts.KSN {
+				r.budget.Send(r.ch, &entry.Entry{DbId: dbId, Argv: []string{"DEL", key}})
+			}
 			continue
 		}
+		dump := iDump.(string)
 		var expires int64
 		if ttl >= 0 {
 			expires = max(1, sampledAt+ttl)

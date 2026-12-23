@@ -87,6 +87,80 @@ func TestSyncRecoveryRetriesMetadataOnly(t *testing.T) {
 	}
 }
 
+func TestSyncRecoveryKeepsActionAcrossSiblingEnqueue(t *testing.T) {
+	var calls atomic.Int32
+	node := newSyncServer(t, &calls)
+	s := openTopom(t)
+	defer s.Close()
+	contextCreateGroup(t, s, statsTestGroup(1, node.Addr, "replica:6379"))
+	assert.MustNoError(t, s.SyncCreateAction(node.Addr))
+	var generation syncGeneration
+	addr, err := s.prepareSyncAction(&generation)
+	assert.MustNoError(t, err)
+	exec, err := s.syncExecutor(addr, &generation)
+	assert.MustNoError(t, err)
+	// 与真机顺序相同，主库从 pending 转入 syncing 后，副本入队。
+	assert.MustNoError(t, s.SyncCreateAction("replica:6379"))
+	assert.MustNoError(t, exec())
+	assert.MustNoError(t, s.ResyncGroupAll())
+	assert.MustNoError(t, s.completeSyncAction(addr, false, &generation))
+	g := getGroup(t, s, 1)
+	if calls.Load() != 1 || g.Servers[0].Action.State != "synced" || g.Servers[1].Action.State != models.ActionPending {
+		t.Fatalf("同组排队干扰了原动作: %s, calls=%d", g.Encode(), calls.Load())
+	}
+}
+
+func TestSyncRecoveryKeepsActionAcrossReadPolicyChange(t *testing.T) {
+	for _, stage := range []string{"prepared", "before-exec", "retry-single", "retry-all"} {
+		t.Run(stage, func(t *testing.T) {
+			var calls atomic.Int32
+			node := newSyncServer(t, &calls)
+			c := &syncFaultStore{Client: newDiskClient(t)}
+			s := openTopomOn(t, c)
+			contextCreateGroup(t, s, statsTestGroup(1, node.Addr, "replica:6379"))
+			contextUpdateSlotMapping(t, s, &models.SlotMapping{Id: 76, GroupId: 1})
+			assert.MustNoError(t, s.SyncCreateAction(node.Addr))
+
+			switch stage {
+			case "prepared", "before-exec":
+				var gen syncGeneration
+				addr, err := s.prepareSyncAction(&gen)
+				assert.MustNoError(t, err)
+				if stage == "prepared" {
+					assert.MustNoError(t, s.EnableReplicaGroups(1, addr, true))
+				}
+				exec, err := s.syncExecutor(addr, &gen)
+				assert.MustNoError(t, err)
+				if stage == "before-exec" {
+					assert.MustNoError(t, s.EnableReplicaGroupsAll(true))
+				}
+				assert.MustNoError(t, exec())
+				assert.MustNoError(t, s.completeSyncAction(addr, false, &gen))
+			case "retry-single", "retry-all":
+				// 复制命令已经成功，故意让终态写入失败，再修改副本读策略。
+				c.state = "synced"
+				if err := s.ProcessSyncAction(); !errors.Is(err, stdcontext.DeadlineExceeded) {
+					t.Fatalf("未注入终态写失败 %v", err)
+				}
+				if stage == "retry-single" {
+					assert.MustNoError(t, s.EnableReplicaGroups(1, node.Addr, true))
+				} else {
+					assert.MustNoError(t, s.EnableReplicaGroupsAll(true))
+				}
+			}
+
+			assert.MustNoError(t, s.ProcessSyncAction())
+			assert.MustNoError(t, s.ProcessSyncAction())
+			g, err := s.store.LoadGroup(1, true)
+			assert.MustNoError(t, err)
+			if calls.Load() != 1 || g.Servers[0].Action.State != "synced" || !g.Servers[0].ReplicaGroup ||
+				!g.OutOfSync || s.syncWorker.pending != nil {
+				t.Fatalf("同步未收敛、命令重放或读策略丢失 group=%s calls=%d", g.Encode(), calls.Load())
+			}
+		})
+	}
+}
+
 func TestSyncRecoveryDoesNotCompleteReplacement(t *testing.T) {
 	var calls atomic.Int32
 	node := newSyncServer(t, &calls)

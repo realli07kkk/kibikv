@@ -191,6 +191,8 @@ Dashboard 管理脚本的手工 `remove-lock` 传入连接文件时，会先执�
 
 ## 真机验证脚本
 
+[ENV-05 Linux amd64](validation/env05_linux_regression_zh.md#验证基线与计数)的宿主构建、默认配置和 CLI 契约通过。首轮 `gate/gotest` 的并发迁槽用例未达到最低切换次数，修正测试协调后完整门禁通过。[依赖审计](validation/env05_linux_regression_zh.md#传输加密与依赖)保留 AngularJS high 例外。[后续补验](validation/env05_linux_regression_zh.md#部署与观测)覆盖 Linux amd64 发行包、arm64 无内核交叉包、Ansible、systemd 模板和两版 Proxy 滚动回退。arm64 原生运行和完整交叉构建仍需对应工具链。发布 Sentinel 模板去除样例主库时同时忽略指令大小写，防止遗留未定义主库的参数。
+
 [`../scripts/validation/build/run_build_contract.py`](../scripts/validation/build/run_build_contract.py) 校验本文提到的构建目标与 CLI 契约，共 8 个 case：`build-all`（`make build-all`）、`binaries-version`（每个产物 `--version`，并断言 `kibikv-server` 是 Valkey 9.2.2、产物名是 `valkey-cli` / `valkey-check-aof`）、`default-config-dashboard` / `default-config-proxy`（`--default-config` 输出与 `config/dashboard.toml`、`config/proxy.toml` 逐行一致）、`help-no-legacy-coordinator`（各组件 `--help` 不出现旧 coordinator 选项 token）、`legacy-option-rejected`（`--filesystem` / `--zookeeper` 在解析阶段被拒并给出旧线 SHA）、`platform-no-redis-host`（host 平台 `make build-no-redis-platform` 的产物清单）、`gotest`（可选，需 `--with-gotest`）。它只做 host 平台：跨平台产物仍依赖目标工具链（`ALLOW_CROSS_FULL_BUILD=1` + `PLATFORM_CC_<os>_<arch>`），不覆盖运行期行为、性能与交叉 C 工具链构建。
 
 `binaries-version` 核对 `Valkey`、`v=9.2.2` 和工具名称。[功能验证脚本](../scripts/validation/valkey/run_functional_gate.py) 检查 `bin/kibikv-server`、`bin/valkey-cli`、`bin/valkey-benchmark` 和 `config/valkey.conf`，再用临时 etcd 集群验证同步与半异步迁移。

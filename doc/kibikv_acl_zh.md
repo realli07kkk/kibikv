@@ -223,6 +223,8 @@ Forced DB 是 proxy 的路由属性，不会渲染进 Redis `ACL SETUSER`；迁�
 
 ## 真机验证脚本
 
+[ENV-05 单机](validation/env05_linux_regression_zh.md#单机功能覆盖)的 ACL 18 项及 `ops-acl-roles` 通过。针对 [ENV-03 的间歇失败](validation/valkey9_codis_server_zh.md#5-遗留项与明确未覆盖)，`TestACLDBUnboundUserSelectTakesEffect` 在 Linux 完整门禁及另 12 轮重复中通过。历史失败的根因尚未单独定位。
+
 在双组主从的四个节点逐一查询角色成员，经两个 Proxy 订阅和发布，检查频道与键越权拒绝、禁止删除仍有引用的角色，以及解绑后权限收回。
 
 [联调用例](validation/script_coverage_zh.md)包括 `ops-acl-roles`。

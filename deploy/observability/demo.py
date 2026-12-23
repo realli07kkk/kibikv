@@ -15,7 +15,7 @@ RESOURCES = {"cluster": "total", "server": "db-a:6379", "proxy": "proxy-a:19000"
              "error": "BUSY"}
 ATTRS = {"pool": "shared", "phase": "io", "command": "GET", "stage": "total", "signal": "traces",
          "source": "sentinel", "result": "ok", "success": "true", "operation": "ha.health", "reactor": "0",
-         "queue": "backend", "code": "Unavailable", "http.route": "/api/model",
+         "queue": "backend", "code": "Unavailable", "state": "pending", "http.route": "/api/model",
          "http.request.method": "GET", "http.response.status_code": "200"}
 STEP = 30
 POINTS = 121
@@ -42,6 +42,9 @@ def labels(m):
         if "source" in fields and service == "ha":
             fields["source"] = "ha"
         yield fields
+        if m.name == "kibikv_dashboard_replication_actions":
+            yield dict(fields, state="syncing")
+            yield dict(fields, state="synced_failed")
         if m.scope == "proxy":
             yield dict(fields, resource="proxy-b:19000")
         if m.scope == "server":
@@ -88,6 +91,9 @@ def values(m, series, last):
             yield int(76 <= n < 84)
         elif k == "ha_identity_recovered_total":
             yield int(n >= 84)
+        elif m.name == "kibikv_dashboard_replication_actions":
+            yield int((series["state"] == "pending" and n == 80) or
+                      (series["state"] == "syncing" and 81 <= n < 84))
         elif m.kind == "Sum":
             yield int((n + POINTS) * (phase + 1) + n ** 2 / 10) * (1000 if m.unit in ("us", "By") else 1)
         elif k in fixed:

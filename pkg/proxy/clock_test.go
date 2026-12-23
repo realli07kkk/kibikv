@@ -6,6 +6,7 @@ package proxy
 import (
 	"runtime"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
@@ -32,39 +33,27 @@ func TestCoarseClockSafeBeforeStart(t *testing.T) {
 	}
 }
 
-// TestCoarseClockAdvancesMonotonically checks the tick period and the ordering
-// of the published sample.
+// 同一进程的其它测试或宿主机调度暂停可能让发布协程错过多个周期。
+// 用可控时间核对每一次发布的精确时刻，真实迟到的 tick 另由 TestCoarseClockLateTick 覆盖。
 func TestCoarseClockAdvancesMonotonically(t *testing.T) {
-	c := newCoarseClock()
-	c.Start()
-	defer c.Close()
-
-	var first, last int64
-	var n int
-	deadline := time.Now().Add(50 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		now := redis.NowUnixNano()
-		if d := time.Duration(now - time.Now().UnixNano()); d > 10*time.Millisecond || d < -10*time.Millisecond {
-			t.Fatalf("coarse sample is %v away from real time", d)
+	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(975 * time.Millisecond) // 覆盖跨秒更新
+		c := newCoarseClock()
+		c.Start()
+		defer c.Close()
+		synctest.Wait()
+		start := time.Now()
+		for i := range 50 {
+			want := start.Add(time.Duration(i) * time.Millisecond)
+			time.Sleep(500 * time.Microsecond)
+			synctest.Wait()
+			if redis.NowUnixNano() != want.UnixNano() || redis.NowUnix() != want.Unix() {
+				t.Fatalf("第 %d 个周期的采样为 %v，期望 %v", i, redis.Now(), want)
+			}
+			time.Sleep(500 * time.Microsecond)
+			synctest.Wait()
 		}
-		if n == 0 {
-			first = now
-		} else if now < last {
-			t.Fatalf("coarse clock went backwards: %d -> %d", last, now)
-		}
-		last = now
-		n++
-		time.Sleep(200 * time.Microsecond)
-	}
-	if n < 5 {
-		t.Fatalf("only %d samples taken", n)
-	}
-	if elapsed := last - first; elapsed < int64(10*time.Millisecond) {
-		t.Fatalf("coarse clock advanced by only %v", time.Duration(elapsed))
-	}
-	if redis.NowUnix() > time.Now().Unix() || redis.NowUnix() < time.Now().Unix()-1 {
-		t.Fatalf("coarse seconds = %d, real = %d", redis.NowUnix(), time.Now().Unix())
-	}
+	})
 }
 
 // TestCoarseClockStopsAndDoesNotLeak is the lifecycle contract: Close stops the

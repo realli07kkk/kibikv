@@ -812,6 +812,8 @@ func (bc *BackendConn) ioError(err error) error {
 }
 
 func (bc *BackendConn) loopReader(tasks *backendReplies, c *redis.Conn, round int, releasePeer func(), readerDone chan<- struct{}) (err error) {
+	var lost *Request
+	var replyErr error
 	if releasePeer != nil {
 		defer releasePeer()
 	}
@@ -821,7 +823,20 @@ func (bc *BackendConn) loopReader(tasks *backendReplies, c *redis.Conn, round in
 		// 先唤醒空闲的 writer，再接收它已经写出、尚未交接的请求。
 		// 反过来会互等到下一条业务命令，且该命令仍会发往已关闭的连接。
 		close(readerDone)
+		// 旧 writer 可能还持有空闲写权，或正阻塞在回复窗口。先接完它交出的请求，
+		// 等它清理完旧输入并关闭 ready，再交付错误，避免误清客户端随即发来的 GET。
+		var rest []*Request
 		for r := tasks.take(); r != nil; r = tasks.take() {
+			rest = append(rest, r)
+		}
+		if lost != nil {
+			if lost.rawRequest {
+				bc.setRawResponse(lost, nil, replyErr)
+			} else {
+				bc.setResponse(lost, nil, replyErr)
+			}
+		}
+		for _, r := range rest {
 			bc.setResponse(r, nil, ErrBackendConnReset)
 		}
 		log.WarnErrorf(err, "backend conn [%p] to %s, db-%d reader-[%d] exit",
@@ -835,15 +850,17 @@ func (bc *BackendConn) loopReader(tasks *backendReplies, c *redis.Conn, round in
 
 	for r := tasks.take(); r != nil; r = tasks.take() {
 		if r.splitCount != 0 {
-			if e := bc.readSplit(r, c.Decoder, nil); e != nil {
-				return e
+			if err, replyErr = bc.consumeSplit(r, c.Decoder, nil); err != nil {
+				lost = r
+				return err
 			}
 			continue
 		}
 		if r.rawRequest {
 			reply, e := scanner.Scan()
 			if e != nil {
-				return bc.setRawResponse(r, nil, bc.ioError(e))
+				lost, replyErr = r, bc.ioError(e)
+				return replyErr
 			}
 			if reply.Type == redis.TypeError {
 				raw := reply.Raw.Bytes()
@@ -862,7 +879,8 @@ func (bc *BackendConn) loopReader(tasks *backendReplies, c *redis.Conn, round in
 			resp, err = c.Decode()
 		}
 		if err != nil {
-			return bc.setResponse(r, nil, bc.ioError(err))
+			lost, replyErr = r, bc.ioError(err)
+			return replyErr
 		}
 		if resp != nil && resp.IsError() {
 			bc.observeErrorFrame(resp.Value)
@@ -891,8 +909,11 @@ func (bc *BackendConn) delayBeforeRetry() {
 }
 
 func (bc *BackendConn) loopWriter(round int) (err error) {
+	var started bool
 	defer func() {
-		bc.drainFailQueue()
+		if !started {
+			bc.drainFailQueue()
+		}
 		log.WarnErrorf(err, "backend conn [%p] to %s, db-%d writer-[%d] exit",
 			bc, bc.addr, bc.database, round)
 	}()
@@ -919,9 +940,11 @@ func (bc *BackendConn) loopWriter(round int) (err error) {
 	c.BeginReader()
 	c.BeginWriter()
 	go bc.loopReader(tasks, c, round, releasePeer, readerDone)
+	started = true
 	defer func() {
-		close(tasks.ready)
 		c.Close()
+		bc.drainFailQueue()
+		close(tasks.ready)
 		<-readerDone
 	}()
 	defer c.ReleaseWriter()

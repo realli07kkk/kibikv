@@ -741,17 +741,33 @@ func TestDumpQueueDropsDuplicatesWhileQueued(t *testing.T) {
 	}
 }
 
+// 已排队的变更在执行 DUMP 前又被删除，旧 RESTORE 之后仍须有一次有序的删除。
+func TestKSNMissingKeyClearsEarlierRestore(t *testing.T) {
+	server := startFakeScanServer(t)
+	opts := scanTestOptions(t, server.addr())
+	opts.KSN, opts.DumpParallel = true, 2
+	r := NewScanStandaloneReader(t.Context(), opts).(*scanStandaloneReader)
+	r.ctx = t.Context()
+	r.needDumpQueue.put(dbKey{db: 2, key: "gone"})
+	r.needDumpQueue.finish()
+	go r.dump()
+	got := drainScanChannel(t, r.ch, 3*time.Second)
+	if len(got) != 1 || got[0].DbId != 2 || len(got[0].Argv) != 2 || got[0].Argv[0] != "DEL" || got[0].Argv[1] != "gone" {
+		t.Fatalf("缺少对应 DB 的 DEL, got %v", got)
+	}
+}
+
 func TestScanReaderDedupOnlyWhenNeeded(t *testing.T) {
 	useShakeConfig(t, func(o *config.ShakeOptions) { o.Advanced.RDBRestoreCommandBehavior = "rewrite" })
 	opts := scanTestOptions(t, "127.0.0.1:1")
 	r := NewScanStandaloneReader(context.Background(), opts).(*scanStandaloneReader)
-	if r.needDumpQueue.dedupEnabled() {
+	if r.needDumpQueue[0].dedupEnabled() {
 		t.Fatalf("pure SCAN with RESTORE REPLACE must not keep a dedup set")
 	}
 
 	useShakeConfig(t, func(o *config.ShakeOptions) { o.Advanced.RDBRestoreCommandBehavior = "panic" })
 	r = NewScanStandaloneReader(context.Background(), opts).(*scanStandaloneReader)
-	if !r.needDumpQueue.dedupEnabled() {
+	if !r.needDumpQueue[0].dedupEnabled() {
 		t.Fatalf("SCAN without RESTORE REPLACE must keep the dedup set")
 	}
 
@@ -759,7 +775,37 @@ func TestScanReaderDedupOnlyWhenNeeded(t *testing.T) {
 	ksnOpts := scanTestOptions(t, "127.0.0.1:1")
 	ksnOpts.KSN = true
 	r = NewScanStandaloneReader(context.Background(), ksnOpts).(*scanStandaloneReader)
-	if !r.needDumpQueue.dedupEnabled() {
-		t.Fatalf("KSN must keep the dedup set")
+	for _, q := range r.needDumpQueue {
+		if !q.dedupEnabled() {
+			t.Fatalf("KSN must keep the dedup set")
+		}
+	}
+}
+
+func TestKSNQueueAffinityAndBound(t *testing.T) {
+	for _, size := range []int{1, 3, 17} {
+		qs := newDumpQueues(&ScanReaderOptions{KSN: true, DumpParallel: 4, QueueSize: size}, true)
+		total := 0
+		for _, q := range qs {
+			total += cap(q.ch)
+		}
+		if total != size || len(qs) != min(4, size) {
+			t.Fatalf("size=%d, capacity=%d, workers=%d", size, total, len(qs))
+		}
+		item := dbKey{db: 2, key: "k:150"}
+		qs.put(item)
+		for _, q := range qs {
+			if q.len() == 0 {
+				continue
+			}
+			q.nextBatch(nil)
+			// 第一版仍在这个 worker 的请求管道中。其间的新通知不能交给其它 worker。
+			qs.put(item)
+			if qs.len() != 1 || q.len() != 1 {
+				t.Fatal("同键重写越过在途 DUMP")
+			}
+			break
+		}
+		qs.finish()
 	}
 }

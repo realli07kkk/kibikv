@@ -95,6 +95,7 @@ PUT /api/topom/proxy/qps-limit/{xauth} operator admin codis-admin
 PUT /api/topom/hot-key-cache/invalidate/{xauth} codis-admin codis-proxy
 PUT /api/topom/proxy/create/{xauth}/{addr} dba admin codis-admin
 PUT /api/topom/proxy/online/{xauth}/{addr} dba admin codis-admin codis-proxy
+PUT /api/topom/proxy/stopped/{xauth} codis-proxy
 PUT /api/topom/proxy/reinit/{xauth}/{token} dba admin codis-admin
 PUT /api/topom/proxy/remove/{xauth}/{token}/{force} dba admin codis-admin
 PUT /api/topom/group/create/{xauth}/{gid} dba admin codis-admin

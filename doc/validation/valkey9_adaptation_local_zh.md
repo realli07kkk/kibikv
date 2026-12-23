@@ -1,5 +1,7 @@
 # Valkey 9.2.2 管控与 Proxy 本机验收
 
+> 本页保留 2026-12-14 的本机结果与当时的复验计划。后续 Linux 真机结果见 [ENV-05 功能回归专题](env05_linux_regression_zh.md)，包括[双引擎与运维场景](env05_linux_regression_zh.md#单机功能覆盖)、[三机故障](env05_linux_regression_zh.md#高可用与恢复)和[控制台直连](env05_linux_regression_zh.md#控制台与公网访问)。
+
 2026-12-14 在 macOS arm64、Go 1.27.4 上执行。对照基线 `d589584b`，实现截至 `0612fe3c`。两个内核都来自仓库的 [Valkey 9.2.2](../../extern/valkey-9.2.1/src/version.h)，一份常规构建、一份独立的 OpenSSL 构建。期间内核源码未变。etcd 3.7.4 从本机 Go 模块缓存构建，临时进程使用回环地址和独立数据目录。**Linux 真机状态仍为未验证**，历史环境见[验证索引](README.md)。
 
 ## 如何读命令覆盖

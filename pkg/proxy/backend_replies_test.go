@@ -51,6 +51,43 @@ func TestBackendReplyWindow(t *testing.T) {
 	})
 }
 
+// 写端仍持有旧连接的空闲写权并负责清理输入队列时，不能让客户端开始下一轮请求。
+func TestBackendFailureWaitsForWriterRetirement(t *testing.T) {
+	for _, tc := range []string{"raw", "resp", "split"} {
+		t.Run(tc, func(t *testing.T) {
+			front, back := net.Pipe()
+			defer front.Close()
+			conn := redis.NewConn(front, 256, 256)
+			conn.BeginReader()
+			bc := &BackendConn{ctx: context.Background()}
+			q := newBackendReplies(4)
+			req := &Request{rawRequest: tc == "raw"}
+			if tc == "split" {
+				req.OpStr, req.splitCount = "MGET", 2
+			}
+			q.send([]*Request{req})
+			readerDone, exited := make(chan struct{}), make(chan struct{})
+			go func() {
+				bc.loopReader(q, conn, 0, nil, readerDone)
+				close(exited)
+			}()
+			back.Close()
+			select {
+			case <-readerDone:
+			case <-time.After(2 * time.Second):
+				close(q.ready)
+				t.Fatal("未通知旧写端退出")
+			}
+			early := req.IsDone()
+			close(q.ready)
+			<-exited
+			if early || !req.IsDone() || req.Err == nil {
+				t.Fatalf("错误回执时序异常 early=%v err=%v", early, req.Err)
+			}
+		})
+	}
+}
+
 func TestBackendReplyDisconnect(t *testing.T) {
 	front, back := net.Pipe()
 	defer back.Close()

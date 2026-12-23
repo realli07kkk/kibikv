@@ -6,7 +6,41 @@ import (
 	"time"
 
 	"github.com/realli07kkk/kibikv/internal/oteltest"
+	"github.com/realli07kkk/kibikv/pkg/models"
 )
+
+func TestOTelReplicationActions(t *testing.T) {
+	recv := oteltest.Start(t)
+	s := openTopom(t)
+	defer s.Close()
+	g := statsTestGroup(1, "private-a:6379", "private-b:6379", "private-c:6379", "private-d:6379")
+	g.Servers[0].Action.State = "synced"
+	g.Servers[1].Action.State = models.ActionSyncing
+	g.Servers[2].Action.State = "synced_failed"
+	g.Servers[3].Action.State = models.ActionSyncing
+	contextCreateGroup(t, s, g)
+	if _, err := s.readTopoSnapshot(); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	recv.Close()
+	points := recv.Metrics["kibikv_dashboard_replication_actions"].GetGauge().GetDataPoints()
+	want := map[string]float64{models.ActionPending: 0, models.ActionSyncing: 2, "synced_failed": 1}
+	for _, point := range points {
+		for _, attr := range point.Attributes {
+			if attr.Key == "state" {
+				state := attr.Value.GetStringValue()
+				if expected, ok := want[state]; !ok || point.GetAsDouble() != expected {
+					t.Fatalf("复制动作数量不符 state=%q value=%v", state, point.GetAsDouble())
+				}
+				delete(want, state)
+			}
+		}
+	}
+	if len(want) != 0 || len(points) != 3 || recv.Contains("private-") {
+		t.Fatalf("复制状态缺测或标签异常 missing=%v points=%d", want, len(points))
+	}
+}
 
 func TestOTelDashboardIndependent(t *testing.T) {
 	recv := oteltest.Start(t)

@@ -2,7 +2,7 @@
 
 > 本文是**运维使用手册**：怎么配、怎么观测、什么时候不能用。设计推导、Envoy 对照与分期规划见 [proxy_mirror_design_zh.md](proxy_mirror_design_zh.md)；能力边界见 [capability_boundaries_zh.md](capability_boundaries_zh.md) 的"命令镜像（Mirror）"一节。
 >
-> **实现状态**：一期使用 `proxy.toml` 静态配置。原一期版本已通过 **Linux 真机功能/故障隔离/ACL 联动验证**（2026-12-04，ENV-03，详见 [validation/proxy_mirror_zh.md](validation/proxy_mirror_zh.md)；主路径延迟对比压测待后续性能窗口）。二期（dashboard/coordinator/FE 动态控制）未实现。
+> **实现状态**　一期使用 `proxy.toml` 静态配置。[ENV-05 镜像与迁移](validation/env05_linux_regression_zh.md#镜像与迁移)已复验 Linux 单机功能、故障隔离、ACL 联动及加密镜像。二期动态控制尚未实现，主路径性能对照待测。
 
 ## 1. 这是什么
 
@@ -123,7 +123,7 @@ macOS/arm64 的实际链路测试使用两台本地 Proxy 进程和两个独立�
 同机 GET 对照使用 4,096 个已填充的 32 B 值、16 条连接、pipeline 8。关闭镜像与开启 `write` 镜像各预热 10 万次，交替测量，各取四轮、每轮 100 万次请求的中位数。关闭时为 59.31 万请求/秒、P99 0.287 ms，开启时为 58.67 万请求/秒、P99 0.295 ms。GET 未产生镜像投递。写密集负载及 Linux 生产容量需单独测量。
 
 - 本地（macOS）：`go test -race ./pkg/proxy` 通过，覆盖 `mirror_test.go`（传输层：过滤、双预算、背压、断连排空、重连顺序、防死锁、统计与 `ResetStats`）与 `mirror_session_test.go`（接线层：本地拒绝不镜像、两种触发时机、多 key 单条镜像、多 DB 路由、hot key cache 命中不镜像、配置校验与脱敏、自回环拒绝）。
-- **Linux 真机（2026-12-04，ENV-03）：功能、故障隔离与 ACL 联动已通过**（`scripts/validation/mirror/run_mirror.py` 6/6 全过，详见 [validation/proxy_mirror_zh.md](validation/proxy_mirror_zh.md)）。该记录对应原一期版本。本次安全和传输修订的 Linux 真机回归与 P50/P99 对照待补。
+- **Linux 真机（2026-12-23，ENV-05）**　`mirror` 6/6，覆盖关闭态、自环拒绝、过滤与触发、目标退出、冻结背压、ACL 拒绝和绑定 DB。`tls-backend` 另验镜像传输。原脚本使用同机独立实例。[跨机补验](validation/env05_linux_regression_zh.md#数据面与迁移)另接入独立产品的真实 Proxy，注入转发延迟与断连，核对目标值、重连和主路径读回。未做 P50/P99 对照。旧版本见 [ENV-03](validation/proxy_mirror_zh.md)。
 
 ## 7. 真机验证脚本
 

@@ -2,11 +2,47 @@ package topom
 
 import (
 	stdcontext "context"
+	"strconv"
 	"strings"
 
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 )
+
+// 入口恢复时，原主可能已重新接上全部副本。必须重新取证，不能把选主失败当作原主健康。
+func (s *Topom) originalReplicationRestored(g *models.Group) bool {
+	p := g.Promoting
+	if !p.HAUnsubmitted || p.State != models.ActionPrepared || p.Planned != nil ||
+		p.Index <= 0 || p.Index >= len(g.Servers) || p.RunID == "" || strings.Trim(p.ReplID, "0") == "" {
+		return false
+	}
+	addrs := make([]string, len(g.Servers))
+	for i, n := range g.Servers {
+		addrs[i] = n.Addr
+	}
+	stats := s.collectProbeStats(stdcontext.Background(), addrs)
+	var offset int64
+	for i, addr := range addrs {
+		h := newServerHealth(stats[addr])
+		if h.Missing || h.Timeout || h.Error != "" || h.CommandError || h.Loading ||
+			h.RunID == "" || h.ReplID != p.ReplID {
+			return false
+		}
+		if i == 0 {
+			n, err := strconv.ParseInt(stats[addr].Stats["master_repl_offset"], 10, 64)
+			if err != nil || n < 0 || h.Role != "master" {
+				return false
+			}
+			offset = n
+			continue
+		}
+		if (i == p.Index && h.RunID != p.RunID) || (h.Role != "slave" && h.Role != "replica") ||
+			h.MasterAddr != addrs[0] || h.MasterLinkStatus != "up" || h.Syncing || h.Offset != offset {
+			return false
+		}
+	}
+	return true
+}
 
 // 只比较同一复制历史的偏移量。仍有副本连着旧主时禁止自动切换。
 func PromotionCandidate(servers []string, health map[string]*ServerHealth, maxDown int) string {

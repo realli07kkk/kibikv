@@ -5,6 +5,7 @@ package proxy
 
 import (
 	"context"
+	"crypto/rand"
 	stderrors "errors"
 	"maps"
 	"math"
@@ -38,8 +39,10 @@ type Proxy struct {
 	peerTLSMu sync.Mutex
 	mu        sync.Mutex
 
-	xauth string
-	model *models.Proxy
+	xauth     string
+	model     *models.Proxy
+	stopProof string
+	dashboard string
 
 	exit struct {
 		C chan struct{}
@@ -161,8 +164,10 @@ func New(config *Config, opts ...Option) (*Proxy, error) {
 	s.ignore = make([]byte, config.ProxyHeapPlaceholder.Int64())
 	s.authBruteforce = newAuthBruteforceGuard(config)
 
+	s.stopProof = rand.Text()
 	s.model = &models.Proxy{
-		StartTime: time.Now().String(),
+		StopDigest: stopDigest(s.stopProof),
+		StartTime:  time.Now().String(),
 	}
 	s.model.ProductName = config.ProductName
 	s.model.DataCenter = config.ProxyDataCenter
@@ -453,6 +458,8 @@ func (s *Proxy) Close() error {
 		return nil
 	}
 	s.closed = true
+	dashboard := s.dashboard
+	reportStop := s.online && dashboard != "" && s.stopProof != ""
 	// Wake concurrent and future Close callers even if a downstream Close
 	// hook panics and the panic is recovered by an HTTP or serving boundary.
 	defer close(s.closeDone)
@@ -496,6 +503,10 @@ func (s *Proxy) Close() error {
 	s.mu.Unlock()
 
 	s.bg.Wait()
+	// 仅在监听、在途请求和路由全部关闭后交出凭证。丢失回执时 Dashboard 仍须等全体确认。
+	if reportStop {
+		s.reportStopped(dashboard)
+	}
 	s.otel.Close()
 	if s.router != nil {
 		s.router.audit.close()
@@ -584,6 +595,7 @@ func (s *Proxy) Config() *Config {
 func (s *Proxy) SetTopomAdminAddr(addr string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.dashboard = addr
 	if s.router != nil && s.router.hotKeyCacheBroadcast != nil {
 		s.router.hotKeyCacheBroadcast.SetTopomAdminAddr(addr)
 	}

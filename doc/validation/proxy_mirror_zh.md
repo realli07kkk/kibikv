@@ -1,6 +1,6 @@
 # Proxy 命令镜像（Mirror）一期 · Linux 真机验证记录（2026-12-04，ENV-03）
 
-> **历史资料**　按当轮版本保留命令、环境和结果。执行新任务请使用 [Linux 真机功能验证 SOP](linux_validation_sop_zh.md)。
+> **历史资料**　按当轮版本保留命令、环境和结果。执行新任务请使用 [Linux 真机功能验证 SOP](linux_validation_sop_zh.md)。 后续实测见 [ENV-05 镜像和加密传输复验](env05_linux_regression_zh.md#镜像与迁移)。
 
 本文记录 [Proxy 命令镜像使用手册](../proxy_mirror_zh.md) 与 [设计方案 §7.2](../proxy_mirror_design_zh.md) 在 Linux 真机环境上的脚本化验证结果。主路径 P50/P99 延迟对比压测不在本轮范围（按要求暂不执行性能测试）。
 

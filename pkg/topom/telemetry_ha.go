@@ -12,7 +12,7 @@ import (
 type failoverMetrics struct {
 	detection, election, notElected telemetry.Durations
 	subscriptionErrors              atomic.Int64
-	routes                          [3][2]telemetry.Durations
+	routes                          [routeKindCount][2]telemetry.Durations
 	// 仅拓扑写路径访问。按组和选举代际关联重试，不把同地址的首次同步算成切主。
 	switched map[int]models.MasterEvidence
 }
@@ -21,6 +21,9 @@ const (
 	routePromotion = iota
 	routePlanned
 	routeSentinel
+	routeHADeferred
+	routeHARetained
+	routeKindCount
 )
 
 func (f *failoverMetrics) observe(stage string, d time.Duration) {
@@ -40,7 +43,7 @@ func (f *failoverMetrics) collect(m *telemetry.Snapshot) {
 	m.Durations("kibikv_ha_failure_detection_duration_seconds", &f.detection, source)
 	m.Durations("kibikv_ha_election_duration_seconds", &f.election, source, attribute.Bool("success", true))
 	m.Durations("kibikv_ha_election_duration_seconds", &f.notElected, source, attribute.Bool("success", false))
-	for i, kind := range [...]string{"promotion", "planned", "sentinel"} {
+	for i, kind := range [routeKindCount]string{"promotion", "planned", "sentinel", "ha_deferred", "ha_retained"} {
 		for result := range f.routes[i] {
 			m.Durations("kibikv_ha_route_convergence_duration_seconds", &f.routes[i][result], attribute.String("source", kind), attribute.Bool("success", result == 0))
 		}
@@ -69,6 +72,9 @@ func (s *Topom) publishFailoverRoutes(kind int, c *context, slots []*models.Slot
 		return s.resyncSlotMappings(c, slots...)
 	}
 	start := time.Now()
+	if kind == routePromotion && len(c.stopped) != 0 {
+		kind = routeHADeferred
+	}
 	err := s.resyncSlotMappings(c, slots...)
 	i := 0
 	if err != nil {

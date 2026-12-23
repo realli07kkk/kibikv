@@ -443,7 +443,7 @@ func (s *Topom) ProcessSyncAction() error {
 	s.syncWorker.Lock()
 	defer s.syncWorker.Unlock()
 	// 提交失败时下一轮只补写原动作结果。回读发现已经提交、动作被取消
-	// 或组版本变化时，completeSyncAction 不会覆盖当前状态。
+	// 或动作身份变化时，completeSyncAction 不会覆盖当前状态。
 	if result := s.syncWorker.pending; result != nil {
 		return s.saveSyncResult(result)
 	}

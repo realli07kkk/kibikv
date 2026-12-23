@@ -427,6 +427,23 @@ func (s *Topom) promoteServer(gid int, addr, resumeState string, guard *promotio
 			return err
 		}
 	}
+	if g.Promoting.RunID != "" && len(ctx.sentinel.Servers) == 0 {
+		for token, p := range ctx.proxy {
+			if p.StopDigest != "" && s.stoppedProxies[token] == p.StopDigest {
+				if ctx.stopped == nil {
+					ctx.stopped = make(map[string]bool)
+				}
+				ctx.stopped[token] = true
+			}
+		}
+		if len(ctx.stopped) != 0 {
+			if len(ctx.stopped) == len(ctx.proxy) {
+				s.dirtyGroupCache(gid)
+				return errors.New("HA promotion requires a surviving proxy")
+			}
+			log.Warnf("group-[%d] HA deferring routes for %d stopped proxies", gid, len(ctx.stopped))
+		}
+	}
 	resumingFinished := g.Promoting.State == models.ActionFinished
 	switch g.Promoting.State {
 
@@ -461,6 +478,7 @@ func (s *Topom) promoteServer(gid int, addr, resumeState string, guard *promotio
 			log.Warnf("group-[%d] resync-rollback to preparing, done", g.Id)
 			return err
 		}
+		g.Promoting.HAUnsubmitted = g.Promoting.RunID != "" && len(ctx.sentinel.Servers) == 0
 		if err := s.storeUpdateGroup(g); err != nil {
 			return err
 		}
@@ -491,7 +509,32 @@ func (s *Topom) promoteServer(gid int, addr, resumeState string, guard *promotio
 		var index = g.Promoting.Index
 		if g.Promoting.RunID != "" {
 			if err := s.verifyPromotion(g, addr, guard == nil); err != nil {
+				if len(ctx.proxy) > 0 && len(ctx.sentinel.Servers) == 0 && len(ctx.stopped) == 0 && s.originalReplicationRestored(g) {
+					// 部分入口可能先解锁。发布前先退回 preparing，任何中断后都必须重新锁槽。
+					next := cloneGroup(g)
+					next.Promoting.State = models.ActionPreparing
+					next.Promoting.HAUnsubmitted = false
+					if err := s.storeUpdateGroup(next); err != nil {
+						return err
+					}
+					next = cloneGroup(next)
+					next.Promoting = models.Group{}.Promoting
+					release := ctx.withGroup(next)
+					if err := s.publishFailoverRoutes(routeHARetained, release, release.getSlotMappingsByGroupId(gid)); err != nil {
+						return err
+					}
+					log.Warnf("group-[%d] original replication restored before promotion, keeping primary", gid)
+					return s.storeUpdateGroup(next)
+				}
 				return err
+			}
+			// 先持久化发送边界。写入失败、断连或响应丢失后均按可能已执行处理。
+			if g.Promoting.HAUnsubmitted {
+				g = cloneGroup(g)
+				g.Promoting.HAUnsubmitted = false
+				if err := s.storeUpdateGroup(g); err != nil {
+					return err
+				}
 			}
 		}
 		// prepared 仍会锁住所有相关槽。角色确认之前不发布新的主节点顺序。
@@ -847,9 +890,10 @@ func (s *Topom) prepareSyncAction(generation *syncGeneration) (string, error) {
 
 	g.Servers[index].Action.Index = 0
 	g.Servers[index].Action.State = models.ActionSyncing
+	s.groupOps[g.Id].syncSeq++
 	err = s.storeUpdateGroup(g)
 	if generation != nil {
-		*generation = syncGeneration{g.Id, s.groupOps[g.Id].version}
+		*generation = s.syncIdentity(g, index)
 	}
 	return addr, err
 }
@@ -859,8 +903,23 @@ func (s *Topom) SyncActionComplete(addr string, failed bool) error {
 }
 
 type syncGeneration struct {
-	gid     int
-	version uint64
+	gid, index int
+	seq        uint64
+	master     string
+	evidence   models.MasterEvidence
+	server     models.GroupServer
+}
+
+// 同组其它副本入队和 ResyncGroup 都会更新组版本，但不改变已经准备好的复制方向。
+// 在准备、执行和补记终态时按同一动作和上游复核。相同地址取消重建也会获得新序号。
+func (s *Topom) syncIdentity(g *models.Group, index int) syncGeneration {
+	// 副本读开关和机房标签只影响路由，不能让同一复制动作的执行或结果补记失效。
+	target := g.Servers[index]
+	return syncGeneration{
+		gid: g.Id, index: index, seq: s.groupOps[g.Id].syncSeq,
+		master: g.Servers[0].Addr, evidence: g.Master,
+		server: models.GroupServer{Addr: target.Addr, Action: target.Action},
+	}
 }
 
 func (s *Topom) completeSyncAction(addr string, failed bool, expected *syncGeneration) error {
@@ -877,7 +936,7 @@ func (s *Topom) completeSyncAction(addr string, failed bool, expected *syncGener
 	if err != nil {
 		return nil
 	}
-	if expected != nil && (expected.gid != g.Id || expected.version != s.groupOps[g.Id].version) {
+	if expected != nil && *expected != s.syncIdentity(g, index) {
 		return nil
 	}
 	if g.Promoting.State != models.ActionNothing {
@@ -927,9 +986,9 @@ func (s *Topom) syncExecutor(addr string, generation *syncGeneration) (func() er
 		master = g.Servers[0].Addr
 	}
 	gid := g.Id
-	version := s.groupOps[gid].version
+	identity := s.syncIdentity(g, index)
 	action := g.Servers[index].Action
-	if generation != nil && (generation.gid != gid || generation.version != version) {
+	if generation != nil && *generation != identity {
 		return nil, errors.New("stale replication action")
 	}
 	return func() error {
@@ -941,7 +1000,7 @@ func (s *Topom) syncExecutor(addr string, generation *syncGeneration) (func() er
 		}
 		current, idx, err := ctx.getGroupByServer(addr)
 		op := &s.groupOps[gid]
-		if err != nil || current.Id != gid || idx != index || op.version != version ||
+		if err != nil || s.syncIdentity(current, idx) != identity ||
 			current.Promoting.State != models.ActionNothing || current.Servers[idx].Action.State != models.ActionSyncing ||
 			(index != 0 && current.Servers[0].Addr != master) || s.checkGroupAvailable(gid) != nil {
 			s.mu.Unlock()

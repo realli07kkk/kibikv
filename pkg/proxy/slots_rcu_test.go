@@ -357,6 +357,7 @@ func TestStripeCounterSymmetrySessionClose(t *testing.T) {
 func TestStripeSnapshotConcurrentMigration(t *testing.T) {
 	const key = "rcu-stress-key"
 	const gid = 4242
+	const minChanges = 10
 
 	handler := func(name string) redistest.Handler {
 		return func(args []string) *redistest.Resp {
@@ -385,9 +386,11 @@ func TestStripeSnapshotConcurrentMigration(t *testing.T) {
 	}
 	slot := &router.slots[sid]
 
+	startFilling := make(chan struct{})
+	start := sync.OnceFunc(func() { close(startFilling) })
 	stopFilling := make(chan struct{})
 	fillDone := make(chan struct{})
-	fillErr := make(chan error, 1)
+	fillErr := make(chan error, 2) // 路由变更和解锁可能各报一次错。
 	var fillCount atomic.Int64
 	unlock := func() {
 		if err := router.FillSlot(&models.Slot{
@@ -398,6 +401,12 @@ func TestStripeSnapshotConcurrentMigration(t *testing.T) {
 	}
 	go func() {
 		defer close(fillDone)
+		// 至少一个会话完成了真实读请求后才开始计数。
+		select {
+		case <-startFilling:
+		case <-stopFilling:
+			return
+		}
 		for i := 0; ; i++ {
 			select {
 			case <-stopFilling:
@@ -450,7 +459,20 @@ func TestStripeSnapshotConcurrentMigration(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for i := 0; i < 300; i++ {
+			// 读完 300 次时写协程可能尚未得到足够的调度。继续并发读并逐条验回包，
+			// 超时或写协程退出则交给下方的错误和变更次数断言处理。
+			deadline := time.Now().Add(5 * time.Second)
+			for i := 0; i < 300 || fillCount.Load() < minChanges; i++ {
+				if i >= 300 {
+					select {
+					case <-fillDone:
+						return
+					default:
+					}
+					if time.Now().After(deadline) {
+						return
+					}
+				}
 				r := routingTestRequest(key)
 				if err := session.handleRequest(r, router); err != nil {
 					errCh <- fmt.Errorf("session %d request %d: %w", session.Id, i, err)
@@ -466,15 +488,15 @@ func TestStripeSnapshotConcurrentMigration(t *testing.T) {
 						session.Id, i, resp.Type, resp.Value)
 					return
 				}
+				if i == 0 {
+					start()
+				}
 			}
 		}()
 	}
 	wg.Wait()
 	close(stopFilling)
 	<-fillDone
-	if got := fillCount.Load(); got < 10 {
-		t.Fatalf("only %d concurrent routing changes ran, the stress is not meaningful", got)
-	}
 	select {
 	case err := <-fillErr:
 		if err != nil {
@@ -486,6 +508,9 @@ func TestStripeSnapshotConcurrentMigration(t *testing.T) {
 	case err := <-errCh:
 		t.Fatal(err)
 	default:
+	}
+	if got := fillCount.Load(); got < minChanges {
+		t.Fatalf("only %d concurrent routing changes ran, want at least %d", got, minChanges)
 	}
 	waitSlotDrained(t, slot)
 }

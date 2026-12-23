@@ -1441,6 +1441,89 @@
       }
     },
     {
+      "title": "复制动作节点数",
+      "description": "按已发布拓扑统计 pending、syncing、synced_failed 三种状态的节点数。无拓扑时缺测，已有拓扑时空状态报零。同步结果待补记时仍计入 syncing，不能据此推断后端命令仍在执行。\n\nkibikv_dashboard_replication_actions · Gauge · 1",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "无样本",
+          "mappings": [],
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "axisLabel": "",
+            "scaleDistribution": {
+              "type": "linear"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true,
+          "height": 70
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 480
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kibikv_dashboard_replication_actions{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+          "legendFormat": "{{kibikv.product}} · {{state}} · {{service.instance.id}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 16,
+      "gridPos": {
+        "x": 0,
+        "y": 41,
+        "w": 12,
+        "h": 9
+      }
+    },
+    {
       "title": "延后发布探测",
       "description": "探测结果在同步等待预算内未合并，转由后台继续发布的次数。\n\nkibikv_dashboard_deferred_probes_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
       "type": "timeseries",
@@ -1555,9 +1638,9 @@
           "instant": false
         }
       ],
-      "id": 16,
+      "id": 17,
       "gridPos": {
-        "x": 0,
+        "x": 12,
         "y": 41,
         "w": 12,
         "h": 9
@@ -1678,11 +1761,11 @@
           "instant": false
         }
       ],
-      "id": 17,
+      "id": 18,
       "gridPos": {
-        "x": 12,
-        "y": 41,
-        "w": 12,
+        "x": 0,
+        "y": 50,
+        "w": 24,
         "h": 9
       }
     },
@@ -1766,10 +1849,10 @@
               "instant": false
             }
           ],
-          "id": 19,
+          "id": 20,
           "gridPos": {
             "x": 0,
-            "y": 51,
+            "y": 60,
             "w": 8,
             "h": 9
           }
@@ -1889,10 +1972,10 @@
               "instant": false
             }
           ],
-          "id": 20,
+          "id": 21,
           "gridPos": {
             "x": 8,
-            "y": 51,
+            "y": 60,
             "w": 8,
             "h": 9
           }
@@ -2012,19 +2095,19 @@
               "instant": false
             }
           ],
-          "id": 21,
+          "id": 22,
           "gridPos": {
             "x": 16,
-            "y": 51,
+            "y": 60,
             "w": 8,
             "h": 9
           }
         }
       ],
-      "id": 18,
+      "id": 19,
       "gridPos": {
         "x": 0,
-        "y": 50,
+        "y": 59,
         "w": 24,
         "h": 1
       }
@@ -2149,10 +2232,10 @@
               "instant": false
             }
           ],
-          "id": 23,
+          "id": 24,
           "gridPos": {
             "x": 0,
-            "y": 52,
+            "y": 61,
             "w": 8,
             "h": 9
           }
@@ -2272,10 +2355,10 @@
               "instant": false
             }
           ],
-          "id": 24,
+          "id": 25,
           "gridPos": {
             "x": 8,
-            "y": 52,
+            "y": 61,
             "w": 8,
             "h": 9
           }
@@ -2381,10 +2464,10 @@
               "instant": false
             }
           ],
-          "id": 25,
+          "id": 26,
           "gridPos": {
             "x": 16,
-            "y": 52,
+            "y": 61,
             "w": 8,
             "h": 9
           }
@@ -2464,10 +2547,10 @@
               "instant": false
             }
           ],
-          "id": 26,
+          "id": 27,
           "gridPos": {
             "x": 0,
-            "y": 61,
+            "y": 70,
             "w": 8,
             "h": 9
           }
@@ -2573,10 +2656,10 @@
               "instant": false
             }
           ],
-          "id": 27,
+          "id": 28,
           "gridPos": {
             "x": 8,
-            "y": 61,
+            "y": 70,
             "w": 8,
             "h": 9
           }
@@ -2656,10 +2739,10 @@
               "instant": false
             }
           ],
-          "id": 28,
+          "id": 29,
           "gridPos": {
             "x": 16,
-            "y": 61,
+            "y": 70,
             "w": 8,
             "h": 9
           }
@@ -2779,10 +2862,10 @@
               "instant": false
             }
           ],
-          "id": 29,
+          "id": 30,
           "gridPos": {
             "x": 0,
-            "y": 70,
+            "y": 79,
             "w": 8,
             "h": 9
           }
@@ -2902,10 +2985,10 @@
               "instant": false
             }
           ],
-          "id": 30,
+          "id": 31,
           "gridPos": {
             "x": 8,
-            "y": 70,
+            "y": 79,
             "w": 8,
             "h": 9
           }
@@ -3025,10 +3108,10 @@
               "instant": false
             }
           ],
-          "id": 31,
+          "id": 32,
           "gridPos": {
             "x": 16,
-            "y": 70,
+            "y": 79,
             "w": 8,
             "h": 9
           }
@@ -3148,10 +3231,10 @@
               "instant": false
             }
           ],
-          "id": 32,
+          "id": 33,
           "gridPos": {
             "x": 0,
-            "y": 79,
+            "y": 88,
             "w": 8,
             "h": 9
           }
@@ -3271,10 +3354,10 @@
               "instant": false
             }
           ],
-          "id": 33,
+          "id": 34,
           "gridPos": {
             "x": 8,
-            "y": 79,
+            "y": 88,
             "w": 8,
             "h": 9
           }
@@ -3394,10 +3477,10 @@
               "instant": false
             }
           ],
-          "id": 34,
+          "id": 35,
           "gridPos": {
             "x": 16,
-            "y": 79,
+            "y": 88,
             "w": 8,
             "h": 9
           }
@@ -3500,10 +3583,10 @@
               "instant": false
             }
           ],
-          "id": 35,
+          "id": 36,
           "gridPos": {
             "x": 0,
-            "y": 88,
+            "y": 97,
             "w": 8,
             "h": 9
           }
@@ -3623,10 +3706,10 @@
               "instant": false
             }
           ],
-          "id": 36,
+          "id": 37,
           "gridPos": {
             "x": 8,
-            "y": 88,
+            "y": 97,
             "w": 8,
             "h": 9
           }
@@ -3746,19 +3829,19 @@
               "instant": false
             }
           ],
-          "id": 37,
+          "id": 38,
           "gridPos": {
             "x": 16,
-            "y": 88,
+            "y": 97,
             "w": 8,
             "h": 9
           }
         }
       ],
-      "id": 22,
+      "id": 23,
       "gridPos": {
         "x": 0,
-        "y": 51,
+        "y": 60,
         "w": 24,
         "h": 1
       }
@@ -3866,10 +3949,10 @@
               "instant": false
             }
           ],
-          "id": 39,
+          "id": 40,
           "gridPos": {
             "x": 0,
-            "y": 53,
+            "y": 62,
             "w": 12,
             "h": 9
           }
@@ -3949,10 +4032,10 @@
               "instant": false
             }
           ],
-          "id": 40,
+          "id": 41,
           "gridPos": {
             "x": 12,
-            "y": 53,
+            "y": 62,
             "w": 12,
             "h": 9
           }
@@ -4032,10 +4115,10 @@
               "instant": false
             }
           ],
-          "id": 41,
+          "id": 42,
           "gridPos": {
             "x": 0,
-            "y": 62,
+            "y": 71,
             "w": 12,
             "h": 9
           }
@@ -4155,10 +4238,10 @@
               "instant": false
             }
           ],
-          "id": 42,
+          "id": 43,
           "gridPos": {
             "x": 12,
-            "y": 62,
+            "y": 71,
             "w": 12,
             "h": 9
           }
@@ -4278,10 +4361,10 @@
               "instant": false
             }
           ],
-          "id": 43,
+          "id": 44,
           "gridPos": {
             "x": 0,
-            "y": 71,
+            "y": 80,
             "w": 12,
             "h": 9
           }
@@ -4401,10 +4484,10 @@
               "instant": false
             }
           ],
-          "id": 44,
+          "id": 45,
           "gridPos": {
             "x": 12,
-            "y": 71,
+            "y": 80,
             "w": 12,
             "h": 9
           }
@@ -4524,19 +4607,19 @@
               "instant": false
             }
           ],
-          "id": 45,
+          "id": 46,
           "gridPos": {
             "x": 0,
-            "y": 80,
+            "y": 89,
             "w": 24,
             "h": 9
           }
         }
       ],
-      "id": 38,
+      "id": 39,
       "gridPos": {
         "x": 0,
-        "y": 52,
+        "y": 61,
         "w": 24,
         "h": 1
       }

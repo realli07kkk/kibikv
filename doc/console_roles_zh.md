@@ -16,12 +16,14 @@
 3. 内部调用方分别设置进程环境变量 `KIBIKV_DASHBOARD_KEY_FILE`。每个进程只接收对应子密钥。共用根密钥的产品接受相同的服务身份，隔离不同运维域时独立部署 FE 和密钥。
    - `codis-admin.key` 允许管理工具调用 Dashboard API。
    - `codis-ha.key` 允许读取模型、健康检查和发起主从提升。
-   - `codis-proxy.key` 允许读取模型、上线和转发缓存失效。
+   - `codis-proxy.key` 允许读取模型、上线、上报本进程的[停服回执](runtime_and_recovery_zh.md#ha-提升与入口停服)和转发缓存失效。
 4. 在维护窗口协调重启。FE 保留原有发现和监听参数，追加 `--console-auth-dir=/etc/kibikv/console`。浏览器入口必须使用 HTTPS，可按 [TLS 配置](tls_zh.md) 开启内置监听和管理链路加密。使用受信反向代理终止 TLS 时限制 FE 明文端口的访问。保护各组件之间的链路。确保主机时间同步。
 5. 先验证未登录访问 `/list` 返回 401、直接访问 Dashboard 的 `/topom` 返回 403，再登录检查授权产品、HA、Proxy 上线和缓存失效。配置不匹配会拒绝调用，旧版 Dashboard 无签名校验，不能混用。管理模式下 Dashboard 的 debug 入口也不对外开放。
 6. 轮换时备份目录，离线更换同一套根密钥和子密钥，保持账号文件，重启相关进程。回退需先恢复外层网络准入，再同时撤下各进程的上述配置。撤下后恢复原共享入口，原有账号限制随之失效。
 
 ## 操作约定
+
+[控制台请求](../cmd/fe/assets/dashboard-fe.js)转发到产品时带 `X-KibiKV-HTTP-Errors: 1`。仅对该请求，[FE](../cmd/fe/main.go)将 Dashboard 业务错误 HTTP 800 转为 422，保留原 JSON 正文，避免不支持 800 的中间节点丢弃错误信息。原 401、403、其他状态及未协商的调用不变。这个请求头不授予任何权限。见 [FE 协议回归](../cmd/fe/http_contract_test.go)和[线上页面补验](validation/env05_linux_regression_zh.md#控制台七项补验)。
 
 [接管核对和旧记录确认](../site/content/docs/operations/recovery.md)在分权模式下只允许产品管理员和持有授权子密钥的管理工具。普通任务查看权限不包含跨模块接管记录。
 

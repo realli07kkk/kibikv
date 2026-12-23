@@ -165,13 +165,13 @@ func (p *Provider) Close() {
 }
 
 // Event 只接受固定事件名与经过筛选的字段，不转发可能含凭据的业务日志正文。
-func (p *Provider) Event(ctx context.Context, name string, failed bool, fields ...log.KeyValue) {
+func (p *Provider) Event(ctx context.Context, name string, failed bool, fields ...attribute.KeyValue) {
 	if p == nil || p.logger == nil {
 		return
 	}
 	var r log.Record
 	r.SetTimestamp(time.Now())
-	r.SetBody(log.StringValue(name))
+	r.SetBody(attribute.StringValue(name))
 	r.SetSeverity(log.SeverityInfo)
 	if failed {
 		r.SetSeverity(log.SeverityError)

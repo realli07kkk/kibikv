@@ -97,6 +97,8 @@ PUT /api/proxy/qps-limit/:xauth
 
 ## 真机验证脚本
 
+[ENV-05 单机](validation/env05_linux_regression_zh.md#单机功能覆盖)的 QPS 12 项通过，含拒绝请求未增加后端计数、重启重放。`ops-rate`、`ops-policy-rollout` 和 `ops-ip-access` 也已验证。上述结果只用于核对策略功能，未测吞吐上限。
+
 用七组不匹配反例验证多维交集，对照上行拒绝和下行延迟。两台 Proxy 分别验证观察、单节点执行、保留计数的补发、回滚、名单试算、并发名额释放和建连速率恢复。
 
 [联调用例](validation/script_coverage_zh.md)包括 `ops-rate`、`ops-policy-rollout`、`ops-ip-access`。

@@ -28,12 +28,12 @@
 
 物理角色确认后先保存 finished，所有 Proxy 确认后清除切换状态。若部分 Proxy 已接收路由而另一些失败，保持停写并重试核对。新主发布后关闭副本读标记。直接切换产生的级联副本仅在确认经旧主接收同一复制历史时安排带上游和进程校验的 Sync Action。复制关系、落盘配置及副本读重新启用由运维复核。切换中的进程重启、复制历史分叉或额外选举可能需要停写后人工恢复。处理完所有 pending 记录再降级 Dashboard。
 
-本机回归覆盖直接切换、真实 Proxy 锁槽、三 Sentinel 选举、票据时效与核对边界。Linux 多机验证状态以[验证索引](validation/README.md)为准。
+[ENV-05 单机](validation/env05_linux_regression_zh.md#单机功能覆盖)的 `ops-failover` 完成直接切换和三个同机 Sentinel 协调切换。[三机故障复验](validation/env05_linux_regression_zh.md#高可用与恢复)另验六次旧主回挂、复制追平与直接计划切回。[后续三机演练](validation/env05_linux_regression_zh.md#分区恢复与高可用)分别验证了跨机 Sentinel 选举和计划切回、多候选按同一复制历史的偏移选主。保留原主的自动恢复仅适用于未提交的独立 HA 提升，不改变计划切换恢复规则。
 
 启用 [OTLP 指标](opentelemetry_zh.md#协调器与故障切换)后，Dashboard 通过额外的只读连接观察 Sentinel 选举，另计最终路由下发耗时。订阅结果不参与预检、切换或成功判定。
 
 ## 真机验证脚本
 
-两组各一主一副本，一组直接计划切换，另一组由三个同机 Sentinel 协调。仅提交一次 start，等待显式复核或后台复核收敛，确认选举结果、复制上游和双代理读写。未模拟主机级故障。
+两组各一主一副本，一组直接计划切换，另一组由三个同机 Sentinel 协调。仅提交一次 start，等待显式复核或后台复核收敛，确认选举结果、复制上游和双代理读写。该脚本本身不注入主机级故障。
 
 [联调用例](validation/script_coverage_zh.md)包括 `ops-failover`。

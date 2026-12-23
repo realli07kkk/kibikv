@@ -12,7 +12,6 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/monitor"
 	"github.com/realli07kkk/kibikv/pkg/telemetry"
 	"go.opentelemetry.io/otel/attribute"
-	otellog "go.opentelemetry.io/otel/log"
 )
 
 type dashboardMetrics struct {
@@ -44,7 +43,7 @@ func (s *Topom) telemetryEvent(kind string) {
 	case "acl", "auth_unlock", "smart_balance", "cache", "diagnostics", "parameters", "tls_reload",
 		"migration_check", "disconnect", "functions", "task_result", "task_failed", "failover_lock",
 		"failover_dispatch", "failover_finish", "slots", "migration_pace", "migration_reconnect", "policy", "backup", "backup_failed":
-		s.otel.Event(stdcontext.Background(), "dashboard.event", strings.HasSuffix(kind, "_failed"), otellog.String("event", kind))
+		s.otel.Event(stdcontext.Background(), "dashboard.event", strings.HasSuffix(kind, "_failed"), attribute.String("event", kind))
 	}
 }
 
@@ -58,6 +57,31 @@ func cumulativeField(key string) bool {
 		return true
 	}
 	return false
+}
+
+// 只读已发布的拓扑，不在采集线程获取调度锁。补写期间仍以持久化的状态为准。
+func (s *Topom) collectReplicationActions(m *telemetry.Snapshot) {
+	snap := s.topo.Load()
+	if snap == nil {
+		return
+	}
+	var pending, syncing, failed int
+	for _, group := range snap.group {
+		for _, server := range group.Servers {
+			switch server.Action.State {
+			case models.ActionPending:
+				pending++
+			case models.ActionSyncing:
+				syncing++
+			case "synced_failed":
+				failed++
+			}
+		}
+	}
+	const metric = "kibikv_dashboard_replication_actions"
+	m.Gauge(metric, float64(pending), attribute.String("state", models.ActionPending))
+	m.Gauge(metric, float64(syncing), attribute.String("state", models.ActionSyncing))
+	m.Gauge(metric, float64(failed), attribute.String("state", "synced_failed"))
 }
 
 func (s *Topom) collectTelemetry(m *telemetry.Snapshot) {
@@ -80,6 +104,7 @@ func (s *Topom) collectTelemetry(m *telemetry.Snapshot) {
 		d.rpc.Collect(m)
 	}
 	m.Gauge("kibikv_dashboard_pending_slots", float64(s.pendingSlotCount.Load()))
+	s.collectReplicationActions(m)
 	m.Counter("kibikv_dashboard_deferred_probes_total", int64(s.stats.deferredProbes.Load()))
 	m.Counter("kibikv_dashboard_skipped_probes_total", int64(s.stats.skippedProbes.Load()))
 	if reporter, ok := s.store.Client().(models.CoordinatorReporter); ok {

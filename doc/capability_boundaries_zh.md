@@ -129,7 +129,7 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | PITR 运行前提 | Dashboard 与主库同机、共享 PID 命名空间，AOF 目录可读写。外部进程管理器负责拉起主库 | 配有 Sentinel、存在冲突操作或无法证明停机时拒绝执行。维护状态持续到显式 Remove，见 [恢复流程](pitr_flashback_zh.md) |
 | [接管核对](runtime_and_recovery_zh.md) | 保留逐入口下发结果及发布、滚动升级、数据迁移、PITR 的有限操作记录，读取实际路由和主副角色 | 多点采样没有一致快照。持久锁需人工隔离后处理。操作归档不续写任务、不释放维护锁、不恢复本地文件 |
 | [计划切换](planned_failover_zh.md) | 可选内核 FAILOVER TO 或 Sentinel COORDINATED，经预检后锁槽并复核复制历史、角色和路由 | 需要停写、健康复制及一致拓扑。无 FORCE，不在响应未知时重放或自动恢复原主。跨组没有原子切换保证 |
-| HA | `kibikv-ha` 定向复探，按正确上游、断链时间和同一复制历史中的偏移量选择候选。已启用 Sentinel 时由 Sentinel 负责选举，[核对主库别名](runtime_and_recovery_zh.md#拓扑变化与确认)有独立时限，身份未明时允许同代重报有限复核，或通过新下发确认别名 | 未核实的地址不能作为同代主库确认。不会自动移除 Proxy、副本或关闭故障实例。异步复制仍可能丢失尚未复制的写入，需要外部隔离旧主并核对数据 |
+| HA | `kibikv-ha` 定向复探，按正确上游、断链时间和同一复制历史中的偏移量选择候选。[进程停服回执](runtime_and_recovery_zh.md#ha-提升与入口停服)可让 HA 在其余入口完成切换，单纯失联或在线键消失不够。自动提升尚未提交、原复制链完整且所有入口已确认时可保留原主。已启用 Sentinel 时由 Sentinel 负责选举，[核对主库别名](runtime_and_recovery_zh.md#拓扑变化与确认)有独立时限，身份未明时允许同代重报有限复核，或通过新下发确认别名 | 未核实的地址不能作为同代主库确认。不会自动移除 Proxy、副本或关闭故障实例。异步复制仍可能丢失尚未复制的写入，需要外部隔离旧主并核对数据 |
 
 ## 构建与发布
 
@@ -145,8 +145,8 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | 项 | 现状 |
 | --- | --- |
 | 引擎 | Valkey 9.2.2（`extern/valkey-9.2.1/`）：`server_name=valkey`、`valkey_version=9.2.2`，`redis_version` 恒为兼容标识 7.2.4，RDB 文件头 `VALKEY081` |
-| 验证状态 | 9.2.2 待复验。9.2.1 **2026-12-04 已在 ENV-03 完成 Linux 真机 A0–A8 功能与集成验证**（详见 [valkey9_codis_server_zh.md](validation/valkey9_codis_server_zh.md) 与 [真机验证索引](validation/README.md)）；A6 30 分钟长稳压测与性能基线按要求延后 |
-| 已知缺口 | 异步迁移的 RedisShake 侧 sentinel / cluster 读取器、`PreferReplica` 与 diskless EOF 帧未验证；14 条 Valkey 命令已补两条迁移路径单测，扩展后的 A7 待 Linux 复验；透明分片模式不支持 forkless BGSAVE；Path Hash 的字段级 RDB 分析推迟到 P4 |
+| 验证状态 | [ENV-05 引擎与迁槽](validation/env05_linux_regression_zh.md#引擎与迁槽)已在 Linux amd64 完成 Valkey 9.2.2 的 A0–A8 共 11 项功能与集成验证。引擎 A6 只验 IO 线程功能共存，30 分钟长稳和性能基线仍待测。9.2.1 见 [ENV-03 历史记录](validation/valkey9_codis_server_zh.md) |
+| 专项边界 | [真实迁移路由](validation/env05_linux_regression_zh.md#数据面与迁移)核对 14 条命令、两种转发路径和两个引擎。RedisShake 已验多分片、`PreferReplica`，Sentinel 发现和 diskless EOF 只验证底层读取器。透明分片模式不支持 forkless BGSAVE，Path Hash 字段级 RDB 分析推迟到 P4 |
 | 旧引擎 | 内嵌 Redis 8 已停用，仓库已移除对应的源码、构建目标、配置和验证入口。离线 RDB 解析与外部数据迁移能力独立保留。 |
 
 ## 智能均衡

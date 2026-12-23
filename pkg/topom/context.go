@@ -35,6 +35,8 @@ type context struct {
 	method int
 	// 只在本次已确认主角色的分发中解锁。磁盘上的旧 finished 不证明已升主。
 	confirmedMasterGroup int
+	// 只设置在带候选保护的 HA 提升上下文。已停服目标仍保留在下发日志中。
+	stopped map[string]bool
 }
 
 func (ctx *context) getSlotMapping(sid int) (*models.SlotMapping, error) {

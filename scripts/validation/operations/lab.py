@@ -191,8 +191,12 @@ class Lab(contextlib.ExitStack):
         if tls_context:
             extra = [*extra, f"tls-port {port}"]
         if sentinel:
-            conf.write_text("\n".join([f"port {listen}", f"bind {HOST}", "set-proc-title no",
-                                       f'dir "{directory}"', *extra]) + "\n")
+            # 从发布模板启动，保留上游指令解析和可写配置重写的真实约束。
+            sample = (self.repo / "config" / "sentinel.conf").read_text()
+            conf.write_text(sample + "\n" + "\n".join([
+                f"port {listen}", f"bind {HOST}", "set-proc-title no",
+                f'dir "{directory}"', f'pidfile "{directory}/sentinel.pid"', *extra,
+            ]) + "\n")
         else:
             vlib.render_redis_conf(conf, listen, directory, extra=extra)
         binary = vlib.require_valkey_server(binary or self.bin / "kibikv-server")
@@ -202,6 +206,8 @@ class Lab(contextlib.ExitStack):
         node = dict(host=HOST, port=port, addr=f"{HOST}:{port}", conf=str(conf), dir=str(directory),
                     tls_context=tls_context)
         equal(command(node, "PING"), "PONG", name)
+        if sentinel:
+            equal(command(node, "SENTINEL", "MASTERS"), [], "no sample primary before registration")
         return node
 
     def api(self, path, body=None, *, suffix="", query=None, expected_error=None, timeout=30):

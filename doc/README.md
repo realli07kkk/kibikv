@@ -90,7 +90,8 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 
 ## 真机验证
 
-- [验证索引](validation/README.md) 查看当前版本待验项、历史环境及专项报告。旧环境记录只适用于当轮版本。
+- [验证索引](validation/README.md) 查看当前版本待验项、历史环境及专项报告。浏览器验证[优先使用 Ego Lite，Playwright 备用](validation/linux_validation_sop_zh.md#本地-runner-执行)。旧环境记录只适用于当轮版本。
+- [ENV-05 Linux 功能回归专题](validation/env05_linux_regression_zh.md) 记录三机分区恢复、迁移、备份、运维与观测补验，列出单机功能、ego-browser 和后置 TLS 的实测范围及剩余边界。
 - [功能回归记录](validation/functional_regression_zh.md#6-验证记录长期追加) 按轮次追加脱敏结果，区分本地预检和 Linux 实测。
 - [运维验证脚本覆盖表](validation/script_coverage_zh.md) 按运维任务查找脚本断言、可选步骤与待验证分支。
 

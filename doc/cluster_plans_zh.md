@@ -7,6 +7,8 @@
 - [Recovery](../pkg/topom/recovery.go) 仅在 `placement=1` 返回同一拓扑快照中的逐槽属主、入口地址、Sentinel 列表及有限能力标记。沿用单轮互斥、八个执行器、四秒总截止和持锁复核。普通请求不返回 placement。INFO 新增加载、全量同步状态，读取实际角色、复制历史和位点。入口必须确认进程、接流和路由摘要，未确认动作、缺字段、旧协议、采样变更均阻断。单次异步位点差只提示，不能推断 RPO 或强一致性。
 - [集成测试](../pkg/topom/recovery_test.go)核对实际 Proxy 路由、鉴权和同轮布局。Admin 测试核对六套模板、未知输入、错误目标、缺失证据和单次只读访问。未对外部 etcd 成员、FE 登录、真实故障域、业务端重连或隔离空库作在线结论。另见[恢复核对](../site/content/docs/operations/recovery.md)及[场景对照](../site/content/docs/deployment/plans.md)。
 
+[ENV-05 三机核对](validation/env05_linux_regression_zh.md#环境与边界)使用同一子网的三个独立主机，手工对照离线清单和在线结果。双组交叉复制、两入口在线租约、业务槽与客户端发现、4 路探针都在故障前后核对。[后续补验](validation/env05_linux_regression_zh.md#部署与观测)另核对跨机 Webhook 回执。三台位于同一可用区，未覆盖跨区故障和实际通知平台。
+
 ## 独立观察点
 
 - [业务探测](../cmd/admin/probe.go)和[用例](../cmd/admin/probe_test.go)以 `--probe=keys|sample|metrics` 复用离线清单与 [sharding.Slot](../pkg/sharding/hash.go)。只接受具体 IP 的业务端口，按一组一个固定标签计算，忽略无槽组。每个组合一个临时连接，校验专用键，凭据从环境加载。仅在显式探测时建连，不接 Dashboard，不生成遥测依赖。并发 4、每对 2 秒、全程 12 秒，预算耗尽只发布时间与覆盖，不伪造零延迟。入口与主机的 IPv6 一律使用规范短写，产物使用产品、入口和组的固定标签，不包含身份或键值。

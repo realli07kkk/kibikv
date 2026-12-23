@@ -5,6 +5,7 @@ package topom
 
 import (
 	stdcontext "context"
+	stderrors "errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -148,11 +149,8 @@ func (j *PitrJob) hasFailedStep() bool {
 	return false
 }
 
-// step records the execution of a named state-machine step. The callback
-// receives the job (under its own lock) and returns an error; the step's
-// status and the job state are updated accordingly. A non-nil error from the
-// callback marks the step failed and the job state as failed.
-func (j *PitrJob) step(name string, fn func() error) error {
+// 只读检查因本任务取消而中止时记作 skipped。开始写维护标记后，不能把失败当作无副作用的取消。
+func (j *PitrJob) step(ctx stdcontext.Context, name string, fn func() error) error {
 	now := time.Now()
 	j.mu.Lock()
 	idx := len(j.Steps)
@@ -170,7 +168,11 @@ func (j *PitrJob) step(name string, fn func() error) error {
 	finished := time.Now()
 	j.mu.Lock()
 	j.Steps[idx].FinishedAt = &finished
-	if err != nil {
+	preflight := name == "validate" || name == "prereq" || name == "feasibility" || name == "shutdown" && !j.maintenanceAttempted
+	if preflight && ctx.Err() == stdcontext.Canceled && stderrors.Is(err, stdcontext.Canceled) {
+		j.Steps[idx].Status = pitrStepStatusSkipped
+		j.State = PitrStateCancelled
+	} else if err != nil {
 		j.Steps[idx].Status = pitrStepStatusFailed
 		j.Steps[idx].Error = err.Error()
 		j.State = PitrStateFailed

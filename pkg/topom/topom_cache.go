@@ -340,6 +340,9 @@ func (s *Topom) cacheProxy(p *models.Proxy) {
 	if p == nil || s.cache.proxy == nil {
 		return
 	}
+	if s.stoppedProxies[p.Token] != p.StopDigest {
+		delete(s.stoppedProxies, p.Token)
+	}
 	if s.cache.proxy[p.Token] != p {
 		cp := *p
 		s.cache.proxy[p.Token] = &cp
@@ -347,6 +350,7 @@ func (s *Topom) cacheProxy(p *models.Proxy) {
 }
 
 func (s *Topom) forgetProxy(token string) {
+	delete(s.stoppedProxies, token)
 	if s.cache.proxy != nil {
 		delete(s.cache.proxy, token)
 	}

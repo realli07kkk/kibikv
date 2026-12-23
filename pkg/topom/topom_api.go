@@ -5,6 +5,7 @@ package topom
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -162,6 +163,7 @@ func (api *apiServer) registerConsoleRoutes(r consoleRoutes) {
 
 	r.Put("/api/topom/proxy/create/{xauth}/{addr}", api.CreateProxy)
 	r.Put("/api/topom/proxy/online/{xauth}/{addr}", api.OnlineProxy)
+	r.Put("/api/topom/proxy/stopped/{xauth}", api.ProxyStopped)
 	r.Put("/api/topom/proxy/reinit/{xauth}/{token}", api.ReinitProxy)
 	r.Put("/api/topom/proxy/remove/{xauth}/{token}/{force}", api.RemoveProxy)
 
@@ -659,6 +661,20 @@ func (s *apiServer) OnlineProxy(w http.ResponseWriter, req *http.Request) {
 	}
 	if err := s.topom.OnlineProxy(addr); err != nil {
 		s.writeError(w, err)
+		return
+	}
+	s.writeJSON(w, "OK")
+}
+
+func (s *apiServer) ProxyStopped(w http.ResponseWriter, req *http.Request) {
+	if err := s.verifyXAuth(req); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	var receipt proxy.StopReceipt
+	body, err := io.ReadAll(http.MaxBytesReader(w, req.Body, 1024))
+	if err != nil || httpx.DecodeStrictJSON(body, &receipt) != nil || !s.topom.recordProxyStop(receipt) {
+		s.writeError(w, errors.New("invalid or stale proxy shutdown receipt"))
 		return
 	}
 	s.writeJSON(w, "OK")

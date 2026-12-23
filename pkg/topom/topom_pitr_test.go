@@ -832,6 +832,49 @@ func TestPitrCancelBetweenStepsBecomesCancelled(t *testing.T) {
 	}
 }
 
+func TestPitrCancelDuringReadOnlyCheck(t *testing.T) {
+	m := newTestPitrManager(t, true)
+	ctx, cancel := stdcontext.WithCancel(stdcontext.Background())
+	defer cancel()
+	deps := fakePitrDeps{
+		groupOfServer: func(string) (int, bool, error) { return 1, true, nil },
+		configGet: func(string, string) (map[string]string, error) {
+			cancel()
+			return nil, fmt.Errorf("read check: %w", ctx.Err())
+		},
+	}
+	job := &PitrJob{ID: "read-cancel", mu: &sync.Mutex{}}
+	m.run(ctx, job, deps)
+	if job.State != PitrStateCancelled || job.Error != "" || job.hasFailedStep() ||
+		len(job.Steps) != 2 || job.Steps[1].Status != pitrStepStatusSkipped {
+		t.Fatalf("只读检查取消不应标记为失败: %s %+v", job.State, job.Steps)
+	}
+}
+
+func TestPitrCancellationBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		name, step  string
+		maintenance bool
+		err         error
+		want        string
+	}{
+		{"持锁检查取消", "shutdown", false, fmt.Errorf("etcd read: %w", stdcontext.Canceled), PitrStateCancelled},
+		{"真实读错误", "shutdown", false, io.ErrUnexpectedEOF, PitrStateFailed},
+		{"维护写入结果不明", "shutdown", true, stdcontext.Canceled, PitrStateFailed},
+		{"截断结果不明", "truncate", false, stdcontext.Canceled, PitrStateFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := stdcontext.WithCancel(stdcontext.Background())
+			defer cancel()
+			job := &PitrJob{mu: &sync.Mutex{}, maintenanceAttempted: tc.maintenance}
+			err := job.step(ctx, tc.step, func() error { cancel(); return tc.err })
+			if err != tc.err || job.State != tc.want || job.hasFailedStep() != (tc.want == PitrStateFailed) {
+				t.Fatalf("state=%s step=%+v error=%v", job.State, job.Steps, err)
+			}
+		})
+	}
+}
+
 // TestPitrErrorPrecedenceOverCancel verifies CR-005: when a step returns a real
 // error, the job ends failed with that error surfaced (not masked behind
 // "cancelled" or "succeeded"). We deterministically fail prereq and assert the

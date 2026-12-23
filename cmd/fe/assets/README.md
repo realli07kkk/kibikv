@@ -79,7 +79,9 @@ Mock 包含 `kibikv-demo`、`kibikv-order`、`kibikv-cache` 三个产品，以�
 
 ## 本地回归
 
-已安装项目的浏览器测试依赖和 Chromium 时，可以从仓库根目录运行隔离测试。测试拦截全部网络请求，不需要集群。
+**首选 Ego Lite（`ego-browser`）。** 按本页的本地启动方式打开 Mock 或临时产品，依据[浏览器用例](../../../scripts/validation/browser/README.md)核对页面状态、操作反馈、请求失败及恢复。截图、窄屏和交互检查也优先使用同一任务空间。Linux 远端直连与证据要求见[验证 SOP](../../../doc/validation/linux_validation_sop_zh.md#本地-runner-执行)。
+
+仅在首选工具不可用、无法覆盖所需操作或用户指定时，使用备用 Playwright。已安装其依赖和 Chromium 后，以下命令从仓库根目录启动拦截网络请求的离线回归，无需集群。
 
 ```bash
 cd scripts/validation/browser
@@ -92,7 +94,7 @@ cd scripts/validation/browser
 
 [总览与历史监控](../../../doc/pictures/console-overview.png) · [Proxy](../../../doc/pictures/console-proxies.png) · [Group](../../../doc/pictures/console-groups.png) · [Slots](../../../doc/pictures/console-slots.png) · [Sentinel](../../../doc/pictures/console-sentinels.png) · [窄屏导航](../../../doc/pictures/console-mobile.png)
 
-安装浏览器测试依赖、Chromium 及 OpenSSL 后，在仓库根目录运行 `make kibikv-fe` 和 `node scripts/brand/capture.cjs` 可更新这组截图。脚本仅监听回环地址，创建一次性自签证书和临时账号，使用空 Dashboard 清单。也可按顺序传入 FE 可执行文件和截图输出目录。
+需要复现既有批量截图脚本时，安装其 Playwright 依赖、Chromium 及 OpenSSL 后，在仓库根目录运行 `make kibikv-fe` 和 `node scripts/brand/capture.cjs` 可更新这组截图。脚本仅监听回环地址，创建一次性自签证书和临时账号，使用空 Dashboard 清单。也可按顺序传入 FE 可执行文件和截图输出目录。
 
 ## 图表依赖
 

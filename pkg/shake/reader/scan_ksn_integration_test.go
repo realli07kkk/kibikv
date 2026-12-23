@@ -2,6 +2,7 @@ package reader
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/realli07kkk/kibikv/pkg/internal/testvalkey"
 	"github.com/realli07kkk/kibikv/pkg/shake/client"
+	"github.com/realli07kkk/kibikv/pkg/shake/client/proto"
 	"github.com/realli07kkk/kibikv/pkg/shake/config"
 	"github.com/realli07kkk/kibikv/pkg/shake/entry"
 )
@@ -32,20 +34,29 @@ func startScanValkeyServer(t *testing.T) string {
 
 	dir := t.TempDir()
 	cmd := exec.Command(bin,
+		"--bind", "127.0.0.1",
 		"--port", strconv.Itoa(port),
 		"--dir", dir,
 		"--codis-enabled", "yes",
 		"--save", "",
 		"--appendonly", "no",
-		"--daemonize", "yes",
+		"--daemonize", "no",
 		"--logfile", filepath.Join(dir, "server.log"),
 	)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("start kibikv-server: %v (%s)", err, out)
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start kibikv-server: %v", err)
 	}
+	// 端口关闭后 Valkey 仍可能写最后一条日志。等待本次创建的子进程退出后才回收临时目录。
+	t.Cleanup(func() {
+		_ = cmd.Process.Signal(os.Interrupt)
+		timeout := time.AfterFunc(5*time.Second, func() { _ = cmd.Process.Kill() })
+		defer timeout.Stop()
+		if err := cmd.Wait(); err != nil {
+			t.Errorf("Valkey 退出异常: %v", err)
+		}
+	})
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
 	waitScanServerReady(t, addr, dir)
-	t.Cleanup(func() { shutdownScanServer(addr) })
 	return addr
 }
 
@@ -62,27 +73,6 @@ func waitScanServerReady(t *testing.T, addr, dir string) {
 	}
 	data, _ := os.ReadFile(filepath.Join(dir, "server.log"))
 	t.Fatalf("kibikv-server %s did not become ready: %s", addr, data)
-}
-
-func shutdownScanServer(addr string) {
-	conn, err := net.DialTimeout("tcp", addr, time.Second)
-	if err != nil {
-		return
-	}
-	_, _ = conn.Write([]byte("*2\r\n$8\r\nSHUTDOWN\r\n$6\r\nNOSAVE\r\n"))
-	_ = conn.Close()
-	// Wait until the daemonized server has actually released the port. Without
-	// this the t.TempDir() cleanup can race with the dying process still
-	// appending to its log file ("directory not empty").
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		c, err := net.DialTimeout("tcp", addr, 100*time.Millisecond)
-		if err != nil {
-			return
-		}
-		_ = c.Close()
-		time.Sleep(25 * time.Millisecond)
-	}
 }
 
 func newScanTestClient(t *testing.T, addr string) *client.Redis {
@@ -129,12 +119,22 @@ func scanDBSnapshot(t *testing.T, addr string, db int) (map[string]string, map[s
 		var keys []string
 		cursor, keys = c.Scan(cursor, 1000)
 		for _, key := range keys {
-			if v, ok := c.Do("GET", key).(string); ok {
-				values[key] = v
+			// 目标仍在应用删除。SCAN 后 GET 读到空值时废弃本次快照，
+			// 避免 Do 将正常的 proto.Nil 当成致命错误退出整个测试进程。
+			c.Send("GET", key)
+			v, err := c.Receive()
+			if errors.Is(err, proto.Nil) {
+				return nil, nil
 			}
-			if pttl, ok := c.Do("PTTL", key).(int64); ok {
-				hasTTL[key] = pttl > 0
+			if err != nil {
+				t.Fatal(err)
 			}
+			values[key] = v.(string)
+			pttl := c.Do("PTTL", key).(int64)
+			if pttl == -2 {
+				return nil, nil
+			}
+			hasTTL[key] = pttl > 0
 		}
 		if cursor == 0 {
 			return values, hasTTL
@@ -145,6 +145,9 @@ func scanDBSnapshot(t *testing.T, addr string, db int) (map[string]string, map[s
 func scanStatesEqual(t *testing.T, srcAddr, dstAddr string, db int) (bool, string) {
 	sv, st := scanDBSnapshot(t, srcAddr, db)
 	dv, dt := scanDBSnapshot(t, dstAddr, db)
+	if sv == nil || dv == nil {
+		return false, "key disappeared while comparing snapshots"
+	}
 	if len(sv) != len(dv) {
 		return false, fmt.Sprintf("key count source=%d target=%d", len(sv), len(dv))
 	}

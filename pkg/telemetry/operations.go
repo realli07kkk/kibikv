@@ -8,7 +8,6 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
@@ -28,7 +27,7 @@ func (p *Provider) Begin(ctx context.Context, operation string) func(bool) {
 		attrs := []attribute.KeyValue{attribute.String("operation", operation), attribute.Bool("success", ok)}
 		p.operations.Record(ctx, time.Since(start).Seconds(), metric.WithAttributes(attrs...))
 		if !ok {
-			p.Event(ctx, "operation.failed", true, log.String("operation", operation))
+			p.Event(ctx, "operation.failed", true, attribute.String("operation", operation))
 		}
 		if span != nil {
 			span.SetAttributes(attrs...)
@@ -51,7 +50,7 @@ func (p *Provider) Completed(start, end time.Time, name string, failed bool, fie
 		ctx, span = p.tracer.Start(ctx, name, trace.WithTimestamp(start), trace.WithSpanKind(trace.SpanKindServer), trace.WithAttributes(fields...))
 	}
 	if failed {
-		p.Event(ctx, "proxy.request.failed", true, log.String("operation", name))
+		p.Event(ctx, "proxy.request.failed", true, attribute.String("operation", name))
 		if span != nil {
 			span.SetStatus(codes.Error, "")
 		}
@@ -127,7 +126,7 @@ func (p *Provider) HTTP(next http.Handler) http.Handler {
 			fields := []attribute.KeyValue{attribute.String("http.request.method", method), attribute.String("http.route", route), attribute.Int("http.response.status_code", status)}
 			p.requests.Record(ctx, time.Since(start).Seconds(), metric.WithAttributes(fields...))
 			if status >= 400 {
-				p.Event(ctx, "http.request.failed", true, log.String("route", route), log.Int("status", status))
+				p.Event(ctx, "http.request.failed", true, attribute.String("route", route), attribute.Int("status", status))
 			}
 			if span != nil {
 				span.SetName(method + " " + route)

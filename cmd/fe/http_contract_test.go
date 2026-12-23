@@ -136,6 +136,41 @@ func TestFEReverseProxyRoutesAndForwarding(t *testing.T) {
 	}
 }
 
+func TestFEConsoleHTTPErrorNegotiation(t *testing.T) {
+	const cause = `{"Cause":"key does not match this capture"}`
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/denied" {
+			w.WriteHeader(http.StatusForbidden)
+		} else {
+			w.WriteHeader(800)
+		}
+		io.WriteString(w, cause)
+	}))
+	defer backend.Close()
+	router := NewReverseProxy(contractTestLoader{routes: map[string]string{"alpha": strings.TrimPrefix(backend.URL, "http://")}})
+	t.Cleanup(func() { router.Close() })
+	feWaitFor(t, "console route", func() bool { return router.GetProxy("alpha") != nil })
+	for _, tc := range []struct {
+		path, optIn string
+		want        int
+	}{
+		{"/api/topom/proxy/cache-rules", "", 800},
+		{"/api/topom/proxy/cache-rules", "1", http.StatusUnprocessableEntity},
+		{"/denied", "1", http.StatusForbidden},
+	} {
+		req := httptest.NewRequest(http.MethodPut, tc.path, nil)
+		if tc.optIn != "" {
+			req.Header.Set("X-KibiKV-HTTP-Errors", tc.optIn)
+		}
+		rec := httptest.NewRecorder()
+		router.GetProxy("alpha").ServeHTTP(rec, req)
+		if rec.Code != tc.want || rec.Body.String() != cause || rec.Header().Get("Content-Type") != "application/json" {
+			t.Fatalf("%+v: status=%d body=%q", tc, rec.Code, rec.Body.String())
+		}
+	}
+}
+
 type contractSafeBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer

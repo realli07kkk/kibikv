@@ -58,6 +58,8 @@ stats 不包含完整 IP 列表，也不会输出客户端提交的密码。锁�
 
 ## 真机验证脚本
 
+[ENV-05 单机](validation/env05_linux_regression_zh.md#单机功能覆盖)已验证来源 IP 达到失败阈值后锁定、到期后恢复。[后续 Linux 定点](validation/env05_linux_regression_zh.md#数据面与迁移)运行 `TestAuthBruteforceSaturation`、`TestAuthGuardAdminPageAndStaleUnlock` 和 `TestAuthGuardAdminAPI`，核对容量保护、精确解锁和旧标识拒绝。饱和由内部表构造，未向实际认证入口批量发送请求。
+
 本能力没有独立脚本，由 [`../scripts/validation/proxy/run_proxy_functions.py`](../scripts/validation/proxy/run_proxy_functions.py) 的 `proxy-auth-guard` case 覆盖。用例检查连续 3 次错误 `AUTH` 后来源 IP 被锁定，锁定期间用正确密码 `AUTH` 仍返回 `ERR too many invalid AUTH attempts, try again later`，等 `session_auth_bruteforce_lock_duration=2s` 过去后自动解锁并认证成功，同时核对 stats 的 `locks` / `locked_ips` / `unlocks`。case 临时把 proxy 切到 `session_auth` 模式并关闭 `codis_acl_enabled`，结束在 `finally` 里把 proxy TOML 原文件全文写回并重启。不覆盖 ACL 模式下的锁定分支、NAT 后共享 IP 与新增的管理页与手动解锁。
 
 [脚本约定](../scripts/validation/README.md#运行约定) · [执行 SOP](validation/linux_validation_sop_zh.md#单机验证) · [历史记录](validation/README.md#真机环境记录)

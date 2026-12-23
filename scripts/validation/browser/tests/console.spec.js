@@ -139,6 +139,15 @@ async function checkRecord(parent, phase, kind, expected, forbidden) {
   return data;
 }
 
+test('PITR 关闭时显示原因，禁止新建且不请求任务接口', async ({ page }) => {
+  await page.route('**/topom?*', route => route.fulfill({ json: { config: { pitr_enabled: false }, stats: {} } }));
+  await page.goto(real + 'recovery');
+  const panel = page.locator('.recovery-page');
+  await expect(panel).toContainText('PITR 未启用');
+  await expect(panel.getByRole('button', { name: '新建闪回任务' })).toBeDisabled();
+  await expect(panel.locator('[aria-label="PITR 任务摘要"]')).toHaveCount(0);
+});
+
 test('PITR 操作计划与当前记录不含节点或本地路径',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   await page.goto(mock+'recovery');

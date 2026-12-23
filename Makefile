@@ -318,9 +318,8 @@ server-configs:
 
 	@awk '1; /^[[:space:]]*databases[[:space:]]+[0-9]+([[:space:]]*#.*)?$$/ && !injected { print ""; print "# Enable 1024-slot mode for KibiKV Server."; print "codis-enabled yes"; print ""; print "# Slot migration auth. Empty values keep using requirepass for backward-compatible"; print "# migration auth. Set both fields to use an ACL named user."; print "codis-migration-auth-user \"\""; print "codis-migration-auth-pass \"\""; injected=1 }' $(VALKEY9_DIR)/valkey.conf | sed -e 's/[[:blank:]]*$$//' > config/valkey.conf
 	@grep -q '^codis-enabled yes$$' config/valkey.conf
-	@sed -e "s/^sentinel/# sentinel/g" -e 's/[[:blank:]]*$$//' $(VALKEY9_DIR)/sentinel.conf > config/sentinel.conf
-	@awk '1; /^protected-mode no$$/ { print ""; print "# KibiKV ships this Sentinel sample with protected mode disabled. Restrict"; print "# exposure with firewall rules or override this setting."; }' config/sentinel.conf > config/sentinel.conf.tmp
-	@mv config/sentinel.conf.tmp config/sentinel.conf
+	@awk '{ sub(/[[:blank:]]*$$/, ""); if (tolower($$1) == "sentinel") printf "# "; print } \
+		/^protected-mode no$$/ { print ""; print "# KibiKV ships this Sentinel sample with protected mode disabled. Restrict"; print "# exposure with firewall rules or override this setting."; }' $(VALKEY9_DIR)/sentinel.conf > config/sentinel.conf
 
 kibikv-server: check-server-toolchain
 	@mkdir -p bin config

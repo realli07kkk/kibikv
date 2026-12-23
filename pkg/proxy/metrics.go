@@ -5,6 +5,7 @@ package proxy
 
 import (
 	"context"
+	"math"
 	"strings"
 	"time"
 
@@ -110,15 +111,11 @@ func (p *Proxy) startMetricsInfluxdb() {
 	}
 
 	database := p.config.MetricsReportInfluxdbDatabase
+	// 同一个 reporter 串行运行。保留已有库的 unsigned 字段类型，
+	// 只有旧服务明确拒绝数字格式且有符号重试成功后，才记住兼容模式。
+	signedPause := false
 
 	p.startMetricsReporter("influxdb", period, func(ctx context.Context) error {
-		b, err := influxdbClient.NewBatchPoints(influxdbClient.BatchPointsConfig{
-			Database:  database,
-			Precision: "ns",
-		})
-		if err != nil {
-			return errors.Trace(err)
-		}
 		model := p.Model()
 		stats := p.Stats(StatsRuntime)
 
@@ -149,12 +146,33 @@ func (p *Proxy) startMetricsInfluxdb() {
 		for key, value := range mirrorMetricFields(stats) {
 			fields[key] = value
 		}
-		p, err := influxdbClient.NewPoint("codis_usage", tags, fields, time.Now())
-		if err != nil {
-			return errors.Trace(err)
+		now := time.Now()
+		write := func() error {
+			b, err := influxdbClient.NewBatchPoints(influxdbClient.BatchPointsConfig{
+				Database: database, Precision: "ns",
+			})
+			if err != nil {
+				return errors.Trace(err)
+			}
+			point, err := influxdbClient.NewPoint("codis_usage", tags, fields, now)
+			if err != nil {
+				return errors.Trace(err)
+			}
+			b.AddPoint(point)
+			return c.Write(b)
 		}
-		b.AddPoint(p)
-		return c.Write(b)
+		pause := stats.Runtime.GC.TotalPauseMs
+		if signedPause && pause <= math.MaxInt64 {
+			fields["runtime_gc_total_pausems"] = int64(pause)
+		}
+		err := write()
+		if err != nil && !signedPause && pause <= math.MaxInt64 && ctx.Err() == nil &&
+			strings.Contains(err.Error(), "unable to parse") && strings.Contains(err.Error(), "invalid number") {
+			fields["runtime_gc_total_pausems"] = int64(pause)
+			err = write()
+			signedPause = err == nil
+		}
+		return err
 	}, func() error {
 		return c.Close()
 	})
