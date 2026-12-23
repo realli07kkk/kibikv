@@ -161,3 +161,36 @@ func BenchmarkHealthReport(b *testing.B) {
 		}
 	}
 }
+
+func TestMonitorSummaryPrivacyAndFreshness(t *testing.T) {
+	now := time.Now()
+	s, ss, _ := reportFixture(now)
+	s.config.AlertsEnabled = true
+	s.config.BackupEnabled = true
+	s.config.ProductAuth = "secret-do-not-share"
+	h := monitor.NewFrame(now.Unix())
+	h.Topology = topologyDigest(ss)
+	h.Set(clusterResource, "qps", 20)
+	h.Set(clusterResource, "internal_value", 1)
+	h.Set("proxy/secret", "connections", 3)
+	h.Event("primary", "group/secret", "secret")
+	h.Event("private", "secret", "secret")
+	s.history.latest.Store(h)
+	r, err := s.healthReport(now)
+	if err != nil || r.Monitor.Metrics["qps"] != 20 || r.Monitor.Events["primary"] != 1 || r.Monitor.Alerts.Status != "unavailable" || !r.Monitor.Features["backup"] {
+		t.Fatal(r.Monitor, err)
+	}
+	raw, err := json.Marshal(r.Monitor)
+	if err != nil || strings.Contains(string(raw), "secret") || strings.Contains(string(raw), "private") || strings.Contains(string(raw), "internal_value") {
+		t.Fatal(string(raw), err)
+	}
+	r, _ = s.healthReport(now.Add(time.Hour))
+	if r.Monitor.Metrics != nil || r.Monitor.Events != nil {
+		t.Fatal("stale frame reused")
+	}
+	s.config.AlertsEnabled = false
+	r, _ = s.healthReport(now)
+	if r.Monitor.Metrics != nil || r.Monitor.Period != 0 || r.Monitor.Alerts.Status != "disabled" {
+		t.Fatal(r.Monitor)
+	}
+}

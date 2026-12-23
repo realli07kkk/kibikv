@@ -40,6 +40,7 @@ type ReportCoverage struct {
 }
 
 type HealthReport struct {
+	Monitor  MonitorStatus   `json:"monitor"`
 	Product  string          `json:"product"`
 	At       int64           `json:"at"`
 	Topology string          `json:"topology"`

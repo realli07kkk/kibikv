@@ -2,10 +2,11 @@
 
 dashboard.component('overviewPage', {
     bindings: {
+        sectionId: '<',
         product: '<'
     },
     template: `
-        <div class="overview-page">
+        <div class="overview-page" help-topic="{{$ctrl.section}}">
             <page-header title="{{$ctrl.product || '集群总览'}}" description="{{$ctrl.description}}">
                 <div class="overview-auto-controls" ng-if="$ctrl.loaded">
                     <label class="overview-interval-control">
@@ -28,10 +29,12 @@ dashboard.component('overviewPage', {
             </page-header>
 
             <div class="tabs overview-sections" aria-label="集群视图">
-                <button class="tab-button" ng-class="{active: !$ctrl.section}" ng-click="$ctrl.section=''">实时概览</button>
-                <button class="tab-button" ng-class="{active: $ctrl.section==='history'}" ng-click="$ctrl.section='history'">历史监控</button>
-                <button class="tab-button" ng-class="{active: $ctrl.section==='alerts'}" ng-click="$ctrl.section='alerts'">告警中心</button>
+                <button class="tab-button" ng-class="{active: !$ctrl.section}" ng-click="$ctrl.selectSection('')">实时概览</button>
+                <button class="tab-button" ng-class="{active: $ctrl.section==='history'}" ng-click="$ctrl.selectSection('history')">历史监控</button>
+                <button class="tab-button" ng-class="{active: $ctrl.section==='alerts'}" ng-click="$ctrl.selectSection('alerts')">告警中心</button>
+                <button class="tab-button" ng-class="{active: $ctrl.section==='monitor'}" ng-click="$ctrl.selectSection('monitor')">监控链路</button>
             </div>
+            <monitor-status ng-if="$ctrl.section==='monitor'" product="$ctrl.product"></monitor-status>
             <history-panel ng-if="$ctrl.section==='history'" product="$ctrl.product"></history-panel>
             <alerts-panel ng-if="$ctrl.section==='alerts'" product="$ctrl.product"></alerts-panel>
             <loading-skeleton ng-if="!$ctrl.section && $ctrl.initialLoading" variant="page"></loading-skeleton>
@@ -1007,6 +1010,7 @@ dashboard.component('overviewPage', {
                 ctrl.refreshing = true;
                 ctrl.refreshError = '';
                 ctrl.refreshFeedback = (options.manual ? '正在手动刷新' : '正在后台刷新') + '，当前数据保持可见';
+                if (ctrl.section === 'monitor') $scope.$broadcast('monitor:refresh');
                 return ClusterStore.refresh(product).then(function (state) {
                     if (!isCurrent(sequence, product)) {
                         return;
@@ -1032,6 +1036,7 @@ dashboard.component('overviewPage', {
                 });
             }
 
+            ctrl.selectSection = name => Router.go(ctrl.product, 'overview', name);
             ctrl.manualRefresh = function () {
                 return refresh({manual: true});
             };
@@ -1136,6 +1141,9 @@ dashboard.component('overviewPage', {
             };
 
             ctrl.$onChanges = function (changes) {
+                if (changes.sectionId || changes.product) {
+                    ctrl.section = ['history','alerts','monitor'].includes(ctrl.sectionId) ? ctrl.sectionId : '';
+                }
                 if (initialized && changes.product && !changes.product.isFirstChange() &&
                     changes.product.currentValue !== changes.product.previousValue) {
                     resetForProduct();

@@ -799,6 +799,7 @@ dashboard.factory('ClusterStore', ['Api', '$q', '$rootScope', function (Api, $q,
         target.pending = request.then(function (data) {
             if (sequence !== sequences[product]) { return target; }
             if (full) {
+                target.version = data.version || '';
                 target.model = data.model || {};
                 target.config = data.config || {};
             }

@@ -16,12 +16,13 @@ dashboard.directive('rdbFileInput', function () {
 
 dashboard.component('analysisPage', {
     bindings: {
+        sectionId: '<',
         product: '<'
     },
     template: `
-        <div class="analysis-page">
+        <div class="analysis-page" help-topic="{{$ctrl.combined}}">
             <page-header title="RDB 数据分析"
-                description="分析真实 RDB 快照中的 Key 数量、内存占用、前缀分布与大 Key / 热 Key。">
+                description="{{$ctrl.combined==='backup'?'核对备份覆盖、候选集、独立回读和隔离恢复记录。':'分析真实 RDB 快照中的 Key 数量、内存占用、前缀分布与大 Key / 热 Key。'}}">
                 <button class="button button-secondary" type="button" ng-if="$ctrl.job && !$ctrl.combined"
                     ng-click="$ctrl.refresh()" ng-disabled="$ctrl.refreshing || $ctrl.busy()">
                     <ui-icon name="refresh" size="16" ng-class="{'is-spinning': $ctrl.refreshing}"></ui-icon>
@@ -33,9 +34,9 @@ dashboard.component('analysisPage', {
                 </button>
             </page-header>
             <div class="tabs" role="group" aria-label="RDB 分析范围">
-                <button class="tab-button" ng-class="{active:!$ctrl.combined}" ng-click="$ctrl.combined=false">单文件分析</button>
-                <button class="tab-button" ng-class="{active:$ctrl.combined===true}" ng-click="$ctrl.combined=true">多 Group 联合分析</button>
-                <button class="tab-button" ng-class="{active:$ctrl.combined==='backup'}" ng-click="$ctrl.combined='backup'">备份归档</button>
+                <button class="tab-button" ng-class="{active:!$ctrl.combined}" ng-click="$ctrl.selectScope('')">单文件分析</button>
+                <button class="tab-button" ng-class="{active:$ctrl.combined===true}" ng-click="$ctrl.selectScope('combined')">多 Group 联合分析</button>
+                <button class="tab-button" ng-class="{active:$ctrl.combined==='backup'}" ng-click="$ctrl.selectScope('backup')">备份归档</button>
             </div>
             <rdb-report ng-if="$ctrl.combined===true" product="$ctrl.product"></rdb-report>
             <backup-sets ng-if="$ctrl.combined==='backup'" product="$ctrl.product"></backup-sets>
@@ -455,9 +456,10 @@ dashboard.component('analysisPage', {
             </div>
         </div>
     `,
-    controller: ['Api', 'Activity', 'ClusterStore', 'Confirm', 'Format', 'Preferences', 'Toast', '$scope', 'VisibleTimeout',
-        function (Api, Activity, ClusterStore, Confirm, Format, Preferences, Toast, $scope, visibleTimeout) {
+    controller: ['Api', 'Activity', 'ClusterStore', 'Confirm', 'Format', 'Preferences', 'Toast', '$scope', 'VisibleTimeout', 'Router',
+        function (Api, Activity, ClusterStore, Confirm, Format, Preferences, Toast, $scope, visibleTimeout, Router) {
             var ctrl = this;
+            ctrl.selectScope = name => Router.go(ctrl.product,'analysis',name);
             var destroyed = false;
             var pollTimer = null;
             var requestSequence = 0;
@@ -1160,6 +1162,7 @@ dashboard.component('analysisPage', {
             };
 
             ctrl.$onChanges = function (changes) {
+                if (changes.sectionId || changes.product) ctrl.combined = ctrl.sectionId === 'backup' ? 'backup' : ctrl.sectionId === 'combined';
                 if (changes.product && !changes.product.isFirstChange() &&
                     changes.product.currentValue !== changes.product.previousValue) {
                     resetForProduct();

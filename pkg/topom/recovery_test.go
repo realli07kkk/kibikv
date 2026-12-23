@@ -42,6 +42,14 @@ func TestRecoveryInspectionReadsActualRoutes(t *testing.T) {
 	cli := newApiClient(tm)
 	v, err := cli.Recovery()
 	assert.MustNoError(t, err)
+	if v.Placement != nil {
+		t.Fatal("ordinary recovery should keep its wire format")
+	}
+	inspected, e := cli.InspectPlacement()
+	assert.MustNoError(t, e)
+	if layout := inspected.Placement; layout == nil || len(layout.Owners) != MaxSlotNum || layout.Owners[0] != 1 || layout.Owners[1023] != 1 || layout.Dashboard != tm.model.AdminAddr || layout.Proxies[p.Token] != [2]string{p.ProxyAddr, p.AdminAddr} || !inspected.Owner || inspected.Changed {
+		t.Fatal("incomplete placement or mismatched sample")
+	}
 	if !v.Owner || v.Changed || len(v.Groups) != 1 || len(v.Proxies) != 1 || v.Journal.Last == nil || v.Journal.Last.Targets[0].State != route.Confirmed {
 		t.Fatalf("%+v", v)
 	}

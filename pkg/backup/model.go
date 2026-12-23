@@ -292,10 +292,11 @@ func (s *Set) manifest() ([]byte, error) {
 }
 
 type View struct {
-	CoordinatedEnabled   bool  `json:"coordinated_enabled"`
-	CoordinatedMaxGroups int   `json:"coordinated_max_groups"`
-	PauseMS              int64 `json:"pause_ms"`
-	RequireCoordinated   bool  `json:"require_coordinated"`
+	Readiness            *Readiness `json:"readiness,omitempty"`
+	CoordinatedEnabled   bool       `json:"coordinated_enabled"`
+	CoordinatedMaxGroups int        `json:"coordinated_max_groups"`
+	PauseMS              int64      `json:"pause_ms"`
+	RequireCoordinated   bool       `json:"require_coordinated"`
 
 	RestoreEnabled    bool        `json:"restore_enabled"`
 	RestoreProduct    string      `json:"restore_product,omitempty"`

@@ -34,7 +34,7 @@ kill -0 "$etcd_pid" && ./bin/kibikv-admin --etcd=http://127.0.0.1:2379 \
 
 ## 2. 启动管理服务与存储
 
-Dashboard 与 Proxy 必须使用同一个产品名。让 Server 分开保存文件，使用构建生成的 `config/valkey.conf`，其中已开启 `codis-enabled yes`。
+Dashboard 与 Proxy 必须使用同一个产品名。使用构建生成的 `config/valkey.conf`，其中已开启 `codis-enabled yes`。**每个 Server 单独复制一份配置**并分开保存数据。后续设置复制时可能触发 `CONFIG REWRITE`，直接共用仓库示例会把端口、目录或复制上游写回。
 
 ```bash
 cat > "$demo/dashboard.toml" <<EOF
@@ -47,10 +47,12 @@ rdb_analysis_workspace = "$demo/rdb"
 EOF
 ./bin/kibikv-dashboard --config="$demo/dashboard.toml" >"$demo/dashboard.log" 2>&1 &
 dashboard_pid=$!
-./bin/kibikv-server config/valkey.conf --bind 127.0.0.1 --port 6379 \
+cp config/valkey.conf "$demo/a/valkey.conf"
+cp config/valkey.conf "$demo/b/valkey.conf"
+./bin/kibikv-server "$demo/a/valkey.conf" --bind 127.0.0.1 --port 6379 \
   --dir "$demo/a" --pidfile "$demo/a.pid" >"$demo/a.log" 2>&1 &
 a_pid=$!
-./bin/kibikv-server config/valkey.conf --bind 127.0.0.1 --port 6479 \
+./bin/kibikv-server "$demo/b/valkey.conf" --bind 127.0.0.1 --port 6479 \
   --dir "$demo/b" --pidfile "$demo/b.pid" >"$demo/b.log" 2>&1 &
 b_pid=$!
 ```
@@ -99,6 +101,8 @@ demo_admin --rebalance --confirm
 ```
 
 在「Slots 分片」等待两个组各有 512 个槽，未分配和迁移中都为 0。也可用 `demo_admin --slots-status` 查看各槽的 `backend_addr_group_id`，应为 1 或 2，且无锁定槽。
+
+此时可以用 [demo 清单](/docs/deployment/plans/)核对实际入口、主库和每个槽。单机、单入口、无副本会有风险提示。
 
 ## 5. 通过业务端口验证
 

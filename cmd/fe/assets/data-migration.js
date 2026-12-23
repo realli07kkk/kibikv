@@ -1604,6 +1604,7 @@ dashboard.component('migrationPage', {
                 stopPolling();
                 var promise = Confirm.open({
                     title: options.title,
+                    record: options.record,
                     message: options.message,
                     details: options.details,
                     confirmText: options.confirmText,
@@ -1931,6 +1932,8 @@ dashboard.component('migrationPage', {
                 }
                 return confirmOperation({
                     title: '确认创建数据迁移任务？',
+                    record:{kind:'migration',product:ctrl.product,source:{mode:value.mode,behavior:value.restoreBehavior,
+                        clear:!!value.emptyDbBeforeSync,filters:Object.values(value.filter).filter(x=>x.length).length,reconnect:value.reconnect||0}},
                     message: value.emptyDbBeforeSync ?
                         '暂存和检查通过后将先清空下列目标的所有 DB，过滤条件无法保护已有数据。请核对目标和备份。' :
                         '任务创建后将启动 RedisShake Worker，请确认源端与目标端无误。',

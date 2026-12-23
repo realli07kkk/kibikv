@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/monitor"
@@ -14,6 +15,7 @@ import (
 )
 
 type Incident struct {
+	Guide      *Guide  `json:"guide,omitempty"`
 	ID         int64   `json:"id"`
 	RuleID     string  `json:"rule_id"`
 	Resource   string  `json:"resource"`
@@ -69,18 +71,28 @@ type delivery struct {
 	channels []string
 }
 type Engine struct {
-	mu       sync.Mutex
-	state    State
-	file     localstate.File
-	product  string
-	period   int64
-	channels map[string]Channel
-	queue    chan delivery
-	degraded bool
-	last     int64
+	failedNotifications atomic.Int64
+	fullQueue           atomic.Int64
+	links               Links
+	mu                  sync.Mutex
+	state               State
+	file                localstate.File
+	product             string
+	period              int64
+	channels            map[string]Channel
+	queue               chan delivery
+	degraded            bool
+	last                int64
 }
 
 func Open(dir, product string, period time.Duration, channels []Channel) (*Engine, error) {
+	return OpenWithLinks(dir, product, period, channels, Links{})
+}
+
+func OpenWithLinks(dir, product string, period time.Duration, channels []Channel, links Links) (*Engine, error) {
+	if err := links.Validate(); err != nil {
+		return nil, err
+	}
 	if err := ValidateChannels(channels); err != nil {
 		return nil, err
 	}
@@ -89,6 +101,7 @@ func Open(dir, product string, period time.Duration, channels []Channel) (*Engin
 		return nil, err
 	}
 	e := &Engine{file: f, period: max(1, int64(period.Seconds())), product: product, queue: make(chan delivery, 128), channels: make(map[string]Channel)}
+	e.links = links
 	for _, c := range channels {
 		e.channels[c.Name] = c
 	}
@@ -132,19 +145,26 @@ func (s State) copy() State {
 }
 func (e *Engine) View() View {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	v := View{State: e.state.copy(), Status: "ready", Channels: slices.Sorted(maps.Keys(e.channels)), Events: slices.Clone(events), Scopes: slices.Clone(scopes), Templates: templates(), At: e.last}
+	if e.degraded {
+		v.Status = "storage_error"
+	}
+	e.mu.Unlock()
 	for id, r := range v.Rules {
 		r.Channels = slices.Clone(r.Channels)
 		v.Rules[id] = r
 	}
+	for id, a := range v.Active {
+		r := v.Rules[a.RuleID]
+		a.Guide = e.links.guide(e.product, a, a.Last, &r)
+		v.Active[id] = a
+	}
 	for i := range v.History {
 		v.History[i].Failed = slices.Clone(v.History[i].Failed)
+		// 当前规则可能已被修改或删除，不用新阈值解释旧记录。
+		v.History[i].Guide = e.links.guide(e.product, v.History[i].Incident, v.History[i].At, nil)
 	}
 	slices.Reverse(v.History)
-	if e.degraded {
-		v.Status = "storage_error"
-	}
 	return v
 }
 
@@ -269,10 +289,12 @@ func (e *Engine) notify(a Incident, at int64, kind string, r Rule) {
 	if status != "queued" {
 		return
 	}
+	record.Guide = e.links.guide(e.product, a, at, &r)
 	select {
 	case e.queue <- delivery{record, r.Channels}:
 	default:
 		s.History[len(s.History)-1].Delivery = "dropped"
+		e.fullQueue.Add(1)
 		s.Dropped++
 	}
 }

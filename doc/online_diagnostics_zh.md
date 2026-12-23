@@ -164,3 +164,9 @@ Valkey 默认 `hotkeys-top-k=0`。Dashboard 通过 `CONFIG GET` 读取 top-k、�
 检查 GET 延迟直方图、开启 LZ4 后重连的复制链路和持久化指标。按 DB 核对阻塞会话、独享连接和批量关闭。短连计数只纳入完整秒。Server 慢命令、大请求和大回复逐条对照内核日志 ID、读数和脱敏结果。
 
 [联调用例](validation/script_coverage_zh.md)包括 `ops-engine`、`ops-sessions`、`ops-server-logs`。
+
+## 监控链路与受限摘要
+
+[MonitorStatus](../pkg/topom/monitor_status.go)在健康视图内汇总 Dashboard 采样、历史写入、告警评估和本进程的信号出口。[告警摘要](../pkg/alert/summary.go)仅含计数、状态和时间。快照统计和事件计数只从同拓扑、时效合格的当前帧提取。缺少监控帧不补历史均值。直接启用 OTLP 但没有历史与告警时，还需从接收端独立读回。
+
+[监控链路](../cmd/fe/assets/monitor-status.js)以只读方式复用现有健康报告。总览的自动和手动刷新共用 `monitor:refresh`，请求在途时跳过重复触发，请求失败或覆盖数据不完整时保留同一产品的上次样本和时间，切换产品时清空旧结果。[诊断包](../cmd/fe/assets/health-report.js)在浏览器内按明确字段和标量类型选择，只提取版本号、修订片段、数量、开关、采样统计和固定枚举。采集帧、告警存储与通知状态只接受已知值，缺少或类型不符的字段不展开。不扩展任意响应、事件详情、发现对象和动态标签。预览和下载使用同一份文本，刷新或换产品后清空。完整报告仍有资源标识，不适合直接对外分享。参见[用户巡检页](../site/content/docs/monitoring/health.md)。

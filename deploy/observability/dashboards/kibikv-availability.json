@@ -1,0 +1,1088 @@
+{
+  "uid": "kibikv-availability",
+  "title": "KibiKV 15 · 业务入口可用性",
+  "description": "可选只读探测。验证应用网络经 Proxy 读取每个预期组的专用键，未覆盖写路径。",
+  "schemaVersion": 39,
+  "editable": true,
+  "tags": [
+    "KibiKV",
+    "外部采集",
+    "业务入口可用性"
+  ],
+  "timezone": "browser",
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "graphTooltip": 1,
+  "links": [
+    {
+      "type": "link",
+      "title": "全局总览",
+      "url": "/d/kibikv-overview",
+      "targetBlank": false,
+      "includeVars": true,
+      "keepTime": true,
+      "icon": "dashboard"
+    },
+    {
+      "type": "link",
+      "title": "代理入口",
+      "url": "/d/kibikv-ingress",
+      "targetBlank": false,
+      "includeVars": true,
+      "keepTime": true,
+      "icon": "dashboard"
+    },
+    {
+      "type": "link",
+      "title": "存储组与槽",
+      "url": "/d/kibikv-topology",
+      "targetBlank": false,
+      "includeVars": true,
+      "keepTime": true,
+      "icon": "dashboard"
+    },
+    {
+      "type": "link",
+      "title": "控制面与 etcd",
+      "url": "/d/kibikv-control",
+      "targetBlank": false,
+      "includeVars": true,
+      "keepTime": true,
+      "icon": "dashboard"
+    },
+    {
+      "type": "link",
+      "title": "主机与 etcd",
+      "url": "/d/kibikv-infrastructure",
+      "targetBlank": false,
+      "includeVars": true,
+      "keepTime": true,
+      "icon": "dashboard"
+    },
+    {
+      "type": "dashboards",
+      "title": "全部专题",
+      "asDropdown": true,
+      "tags": [
+        "KibiKV"
+      ],
+      "includeVars": true,
+      "keepTime": true,
+      "targetBlank": false
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "type": "datasource",
+        "name": "ds",
+        "label": "数据源",
+        "query": "prometheus",
+        "refresh": 1,
+        "current": {
+          "text": "VictoriaMetrics",
+          "value": "kibikv-metrics"
+        },
+        "options": []
+      },
+      {
+        "name": "product",
+        "type": "query",
+        "label": "产品",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "$ds"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "regex": "/choice=\"([^\"]+)\"/",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": [],
+        "definition": "query_result(count by (choice) (label_replace(last_over_time(kibikv_probe_timestamp_seconds{product!=\"\"}[$__range]), \"choice\", \"$1\", \"product\", \"(.+)\")))",
+        "query": {
+          "query": "query_result(count by (choice) (label_replace(last_over_time(kibikv_probe_timestamp_seconds{product!=\"\"}[$__range]), \"choice\", \"$1\", \"product\", \"(.+)\")))",
+          "refId": "StandardVariableQuery"
+        }
+      },
+      {
+        "name": "proxy",
+        "type": "query",
+        "label": "业务入口",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "$ds"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "regex": "/choice=\"([^\"]+)\"/",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": [],
+        "definition": "query_result(count by (choice) (label_replace(last_over_time(kibikv_probe_timestamp_seconds{product=~\"$product\"}[$__range]), \"choice\", \"$1\", \"entry\", \"(.+)\")))",
+        "query": {
+          "query": "query_result(count by (choice) (label_replace(last_over_time(kibikv_probe_timestamp_seconds{product=~\"$product\"}[$__range]), \"choice\", \"$1\", \"entry\", \"(.+)\")))",
+          "refId": "StandardVariableQuery"
+        }
+      },
+      {
+        "name": "group",
+        "type": "query",
+        "label": "预期组",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "$ds"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "regex": "/choice=\"([^\"]+)\"/",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": [],
+        "definition": "query_result(count by (choice) (label_replace(last_over_time(kibikv_probe_timestamp_seconds{product=~\"$product\"}[$__range]), \"choice\", \"$1\", \"group\", \"(.+)\")))",
+        "query": {
+          "query": "query_result(count by (choice) (label_replace(last_over_time(kibikv_probe_timestamp_seconds{product=~\"$product\"}[$__range]), \"choice\", \"$1\", \"group\", \"(.+)\")))",
+          "refId": "StandardVariableQuery"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "title": "专用键读回",
+      "description": "新建连接、PING、GET 且值一致为 1。超时、缺键、错误和不一致均为 0。\n\n可选外部采集，缺测时检查标签与样本时间。",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "无样本",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "color": "red",
+                  "text": "失败",
+                  "index": 0
+                },
+                "1": {
+                  "color": "green",
+                  "text": "一致",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "min": 0,
+          "max": 1,
+          "decimals": 0,
+          "links": [
+            {
+              "title": "定位到代理入口",
+              "url": "/d/kibikv-ingress?${__url_time_range}&${ds:queryparam}&${product:queryparam}&var-proxy=${__field.labels.entry:percentencode}"
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kibikv_probe_success{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"} and (kibikv_probe_observed{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"} == 1) and ((time() - kibikv_probe_timestamp_seconds{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"}) >= 0) and ((time() - kibikv_probe_timestamp_seconds{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"}) <= 120)",
+          "legendFormat": "{{entry}} · G{{group}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "title": "探测耗时",
+      "description": "包括连接、认证和读取耗时。失败也有耗时，需同时查看结果。\n\n可选外部采集，缺测时检查标签与样本时间。",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "无样本",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#60CEC2"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "links": [
+            {
+              "title": "定位到存储组与槽",
+              "url": "/d/kibikv-topology?${__url_time_range}&${ds:queryparam}&${product:queryparam}&var-group=${__field.labels.group:percentencode}"
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kibikv_probe_duration_seconds{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"} and (kibikv_probe_observed{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"} == 1) and ((time() - kibikv_probe_timestamp_seconds{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"}) >= 0) and ((time() - kibikv_probe_timestamp_seconds{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"}) <= 120)",
+          "legendFormat": "{{entry}} · G{{group}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "id": 2,
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "title": "本轮已执行",
+      "description": "受整轮执行预算影响而没有确认结果时为 0。\n\n可选外部采集，缺测时检查标签与样本时间。",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "无样本",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "color": "red",
+                  "text": "未确认",
+                  "index": 0
+                },
+                "1": {
+                  "color": "green",
+                  "text": "有结果",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "min": 0,
+          "max": 1,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kibikv_probe_observed{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"} and ((time() - kibikv_probe_timestamp_seconds{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"}) >= 0) and ((time() - kibikv_probe_timestamp_seconds{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"}) <= 120)",
+          "legendFormat": "{{entry}} · G{{group}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "id": 3,
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "title": "样本年龄",
+      "description": "监控时钟减探测端完成时刻。负数应检查两端时钟。\n\n可选外部采集，缺测时检查标签与样本时间。",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "无样本",
+          "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#70B5FF"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(time() - kibikv_probe_timestamp_seconds{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"})",
+          "legendFormat": "{{entry}} · G{{group}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "id": 4,
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "type": "row",
+      "title": "入口与持槽组",
+      "collapsed": false,
+      "panels": [],
+      "id": 5,
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "title": "专用键读回",
+      "description": "新建连接、PING、GET 且值一致为 1。超时、缺键、错误和不一致均为 0。\n\n可选外部采集，缺测时检查标签与样本时间。",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "无样本",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "color": "red",
+                  "text": "失败",
+                  "index": 0
+                },
+                "1": {
+                  "color": "green",
+                  "text": "一致",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "axisLabel": "",
+            "scaleDistribution": {
+              "type": "linear"
+            }
+          },
+          "min": 0,
+          "max": 1,
+          "decimals": 0,
+          "links": [
+            {
+              "title": "定位到代理入口",
+              "url": "/d/kibikv-ingress?${__url_time_range}&${ds:queryparam}&${product:queryparam}&var-proxy=${__field.labels.entry:percentencode}"
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true,
+          "height": 70
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 480
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kibikv_probe_success{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"} and (kibikv_probe_observed{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"} == 1) and ((time() - kibikv_probe_timestamp_seconds{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"}) >= 0) and ((time() - kibikv_probe_timestamp_seconds{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"}) <= 120)",
+          "legendFormat": "{{entry}} · G{{group}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 6,
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 12,
+        "h": 9
+      }
+    },
+    {
+      "title": "探测耗时",
+      "description": "包括连接、认证和读取耗时。失败也有耗时，需同时查看结果。\n\n可选外部采集，缺测时检查标签与样本时间。",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "无样本",
+          "mappings": [],
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "axisLabel": "",
+            "scaleDistribution": {
+              "type": "linear"
+            }
+          },
+          "links": [
+            {
+              "title": "定位到存储组与槽",
+              "url": "/d/kibikv-topology?${__url_time_range}&${ds:queryparam}&${product:queryparam}&var-group=${__field.labels.group:percentencode}"
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true,
+          "height": 70
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 480
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kibikv_probe_duration_seconds{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"} and (kibikv_probe_observed{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"} == 1) and ((time() - kibikv_probe_timestamp_seconds{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"}) >= 0) and ((time() - kibikv_probe_timestamp_seconds{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"}) <= 120)",
+          "legendFormat": "{{entry}} · G{{group}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 7,
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 12,
+        "h": 9
+      }
+    },
+    {
+      "title": "本轮已执行",
+      "description": "受整轮执行预算影响而没有确认结果时为 0。\n\n可选外部采集，缺测时检查标签与样本时间。",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "无样本",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "color": "red",
+                  "text": "未确认",
+                  "index": 0
+                },
+                "1": {
+                  "color": "green",
+                  "text": "有结果",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "axisLabel": "",
+            "scaleDistribution": {
+              "type": "linear"
+            }
+          },
+          "min": 0,
+          "max": 1,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true,
+          "height": 70
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 480
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kibikv_probe_observed{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"} and ((time() - kibikv_probe_timestamp_seconds{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"}) >= 0) and ((time() - kibikv_probe_timestamp_seconds{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"}) <= 120)",
+          "legendFormat": "{{entry}} · G{{group}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 8,
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 9
+      }
+    },
+    {
+      "title": "样本年龄",
+      "description": "监控时钟减探测端完成时刻。负数应检查两端时钟。\n\n可选外部采集，缺测时检查标签与样本时间。",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "无样本",
+          "mappings": [],
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "axisLabel": "",
+            "scaleDistribution": {
+              "type": "linear"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true,
+          "height": 70
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 480
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(time() - kibikv_probe_timestamp_seconds{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"})",
+          "legendFormat": "{{entry}} · G{{group}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 9,
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 9
+      }
+    },
+    {
+      "type": "row",
+      "title": "按入口与组定位",
+      "collapsed": false,
+      "panels": [],
+      "id": 10,
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "title": "每个入口已测组中的成功率",
+      "description": "分母仅含近两分钟的有效样本，需对照应测组数。\n\n可选外部采集，缺测时检查标签与样本时间。",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "无样本",
+          "mappings": [],
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "axisLabel": "",
+            "scaleDistribution": {
+              "type": "linear"
+            }
+          },
+          "links": [
+            {
+              "title": "定位到代理入口",
+              "url": "/d/kibikv-ingress?${__url_time_range}&${ds:queryparam}&${product:queryparam}&var-proxy=${__field.labels.entry:percentencode}"
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true,
+          "height": 70
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 480
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * avg by (product, entry) (kibikv_probe_success{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"} and (kibikv_probe_observed{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"} == 1) and ((time() - kibikv_probe_timestamp_seconds{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"}) >= 0) and ((time() - kibikv_probe_timestamp_seconds{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"}) <= 120))",
+          "legendFormat": "{{entry}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 11,
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 9
+      }
+    },
+    {
+      "title": "各组已测入口数",
+      "description": "只统计有明确结果且在时限内的入口。缺测入口由外部规则独立告警。\n\n可选外部采集，缺测时检查标签与样本时间。",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "无样本",
+          "mappings": [],
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "axisLabel": "",
+            "scaleDistribution": {
+              "type": "linear"
+            }
+          },
+          "links": [
+            {
+              "title": "定位到存储组与槽",
+              "url": "/d/kibikv-topology?${__url_time_range}&${ds:queryparam}&${product:queryparam}&var-group=${__field.labels.group:percentencode}"
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true,
+          "height": 70
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 480
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "count by (product, group) (kibikv_probe_success{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"} and (kibikv_probe_observed{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"} == 1) and ((time() - kibikv_probe_timestamp_seconds{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"}) >= 0) and ((time() - kibikv_probe_timestamp_seconds{product=~\"$product\",entry=~\"$proxy\",group=~\"$group\"}) <= 120))",
+          "legendFormat": "G{{group}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 12,
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 9
+      }
+    }
+  ]
+}

@@ -69,6 +69,12 @@ function_backfill_enabled = false
 alerts_enabled = false
 alert_directory = "data/alerts"
 
+# 可选的用户站、管理控制台和 Grafana 根地址，支持子路径。请勿包含凭据。
+# 用户站填写当前版本的站点根地址，不含末尾的 /docs/。
+docs_base_url = ""
+console_base_url = ""
+grafana_base_url = ""
+
 # 本地异步审计，按产品和节点隔离。单文件 1 至 16 MiB。
 audit_enabled = false
 audit_directory = "data/audit"

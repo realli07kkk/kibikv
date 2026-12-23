@@ -129,6 +129,10 @@ func testIsolatedRestore(t *testing.T, coordinated bool) {
 	if e != nil || set.State != "done" || set.Files[0].OffSlot+set.Files[1].OffSlot != 0 {
 		t.Fatal(e, set)
 	}
+	originView := manager.View(time.Now().Unix())
+	if d := originView.Readiness; d == nil || d.Point == nil || d.Point.ID != out.ID || d.Point.Coordinated != coordinated || d.Point.Remote || d.Point.Readback != 0 || d.Fresh != 2 {
+		t.Fatalf("incorrect source readiness %+v", d)
+	}
 	api := newApiClient(fresh)
 	path := api.encodeURL("/api/topom/rdb-analysis/backups/%s", api.xauth)
 	var view backup.View
@@ -208,6 +212,23 @@ func testIsolatedRestore(t *testing.T, coordinated bool) {
 	result := req("restore", p.ID, "recovery", true)
 	if result.Coordinated != coordinated || result.State != "done" || result.Completed != 2 || result.Restored != 6 || result.Verified != 6 {
 		t.Fatal(result)
+	}
+	// 被破坏的文件与实际成功恢复各记一次，拒绝的请求与只读预检均不能伪造演练成功。
+	var verified backup.View
+	if err := rpc.ApiGetJson(path, &verified); err != nil {
+		t.Fatal(err)
+	}
+	if verified.Readiness == nil || len(verified.Readiness.Drills) != 2 {
+		t.Fatalf("unexpected history: %+v", verified.Readiness)
+	}
+	drills := verified.Readiness.Drills
+	if drills[0].ID != result.ID || drills[0].State != "done" || drills[0].Verified != 6 || drills[0].Completed != 2 || drills[0].Coordinated != coordinated || drills[1].State != "failed" {
+		t.Fatal(drills)
+	}
+	f := fresh.history.frame(time.Now())
+	f.backupMetrics(fresh)
+	if age, ok := f.Values[clusterResource]["restore_age_seconds"]; !ok || age < 0 || f.Values[clusterResource]["restore_last_success"] != 1 {
+		t.Fatal(f.Values)
 	}
 	if c.get("{a}binary\x00") != "data\xff" || c.do("PEXPIRETIME", "{a}binary\x00") != at || c.do("FCALL", "ping_test", 0) != int64(9) || d.do("DBSIZE") != int64(1) {
 		t.Fatal("data mismatch")

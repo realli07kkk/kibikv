@@ -4,6 +4,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
     var products = ['kibikv-demo', 'kibikv-order', 'kibikv-cache'];
     var params = new URLSearchParams($window.location.search || '');
     var scenario = params.get('scenario') || 'normal';
+    const walkthrough=['healthy','lag','hotspot','proxy-down','failover','rebalance','backup-stale','migration-diff'].includes(scenario);
     var clusters = {};
     var pitrStates = [
         'pending', 'validating', 'checking_prereq', 'checking_feasibility',
@@ -269,6 +270,19 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         state.pitrSequence = 2;
         state.migrationJobs = seedMigrationJobs(state);
         state.migrationSequence = state.migrationJobs.length;
+        if (walkthrough) {
+            state.proxyIssues={};
+            state.serverIssues={};
+            if (scenario==='proxy-down') state.proxyIssues[state.proxies[0].token]='error';
+            if (scenario==='failover') state.sentinelOutOfSync=true;
+            if (scenario!=='rebalance') state.slots.forEach(s=>s.action={});
+            state.pitrJobs=[];
+            if (scenario==='migration-diff') {
+                const job=state.migrationJobs.find(j=>j.state==='succeeded');
+                job._check=mockDifference(500,2000);
+                state.migrationJobs=[job];
+            } else state.migrationJobs=[];
+        }
         return state;
     }
 
@@ -336,6 +350,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
 
     function overview(state) {
         return {
+            version: 'Mock · 演示数据',
             model: {
                 product_name: state.product,
                 admin_addr: '10.' + (20 + state.productIndex) + '.0.2:18080',
@@ -395,7 +410,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                 online: !pending,
                 ops: {qps: qps, total: metrics.commands, fails: metrics.fails, redis: {errors: metrics.redisErrors}},
                 sessions: {alive: alive, total: alive + (pending ? 0 : 24 + index * 3)},
-                sentinels: {switched: index === 1 && state.tick % 11 === 0},
+                sentinels: {switched: !walkthrough && index === 1 && state.tick % 11 === 0},
                 backend: {primary_only: false},
                 qps_limit: {
                     revision: state.qps.revision,
@@ -442,6 +457,10 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                     db0: 'keys=' + keys + ',expires=' + Math.floor(keys * 0.18) + ',avg_ttl=3600000',
                     db1: 'keys=' + Math.floor(keys * 0.04) + ',expires=0,avg_ttl=0'
                 };
+                if (scenario==='lag' && group.id===2) {
+                    stats.master_repl_offset=134217728;
+                    if (serverIndex>0) stats.slave_repl_offset=67108864;
+                }
                 if (serverIndex > 0) {
                     stats.master_addr = group.servers[0].server;
                     stats.master_link_status = issue === 'replica-down' ? 'down' : 'up';
@@ -464,12 +483,13 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         state.sentinels.forEach(function (address, sentinelIndex) {
             var stats = {sentinel_masters: state.groups.length};
             state.groups.forEach(function (group, groupIndex) {
-                var down = sentinelIndex === 1 && groupIndex === 1;
+                var down = !walkthrough && sentinelIndex === 1 && groupIndex === 1;
                 stats['master' + groupIndex] = 'name=' + state.product + '-' + group.id +
                     ',status=' + (down ? 's_down' : 'ok') + ',slaves=' + Math.max(0, group.servers.length - 1) +
                     ',sentinels=' + state.sentinels.length;
                 if (group.servers.length) {
-                    raw.sentinels.masters[group.id] = group.servers[0].server;
+                    const promoted=scenario==='failover' && group.id===1 && group.servers.length>1;
+                    raw.sentinels.masters[group.id] = group.servers[promoted?1:0].server;
                 }
             });
             raw.sentinels.stats[address] = {timeout: false, error: '', stats: stats};
@@ -813,18 +833,71 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                 outcome:'ok',backend:'127.0.0.1:6379',db:0,branches:2}]};
     }
 
+    function sampleFinding(state) {
+        const cases={
+            'hotspot':['warning','热点','hot_slot','Slot 34','采样窗口内读取 52,000 次','对照相邻槽的访问量和键指纹。'],
+            'lag':['warning','复制','replica_lag','Group 2','复制链路在线，副本落后 64 MiB','核对上游、复制历史与连续位点，暂停故障提升。'],
+            'failover':['critical','高可用','sentinel_mismatch','Group 1','Sentinel 和 Dashboard 主节点不同','先隔离旧主并核对真实角色。'],
+            'proxy-down':['unknown','入口','missing_sample',state.proxies[0]?.proxy_addr,'管理端连接被拒绝','从应用网络核对业务端口。'],
+            'rebalance':['notice','迁槽','slots_migrating','Slots','迁移中 8 个，等待中 12 个','核对当前批次后再生成新计划。'],
+            'backup-stale':['warning','备份','backup_stale','备份目录','最早快照超过 36 小时','重新生成并验证快照。'],
+            'migration-diff':['warning','迁移','check_diff','迁移任务','缺少 1 个键，1 个键过期时间不符','复核写入冻结与差异记录。']
+        };
+        if (!cases[scenario]) return;
+        const [level,area,code,resource,evidence,advice]=cases[scenario];
+        return {level,area,code,resource,evidence,advice};
+    }
+
+    function fixtureReport(state,v){
+        if (!walkthrough && scenario!=='partial') return v;
+        const partial=scenario==='partial';
+        const servers=state.groups.reduce((n,g)=>n+g.servers.length,0);
+        const lost=partial?2:Object.values(state.proxyIssues).filter(x=>x==='error').length;
+        const samples=Math.max(0,state.proxies.length-lost);
+        Object.assign(v.coverage,{proxies:state.proxies.length,proxy_samples:samples,servers,server_samples:Math.max(0,servers-(partial?1:0)),
+            groups:state.groups.length,primary_samples:Math.max(0,state.groups.length-(partial?1:0)),snapshot_at:v.at-2,pending:scenario==='rebalance'?20:0});
+        v.monitor.metrics.monitor_coverage=samples;
+        if (partial) return v;
+        const finding=sampleFinding(state);
+        v.findings=finding?[finding]:[];
+        v.level=finding?.level||'ok';
+        for (const k of Object.keys(v.totals)) v.totals[k]=k===v.level?1:0;
+        v.monitor.alerts.firing=Object.keys(mockAlerts(state).active).length;
+        if(scenario==='lag')v.monitor.metrics.lag_bytes=67108864;
+        return v;
+    }
+
     function mockAlerts(state, body) {
         const at = Math.floor(Date.now()/1000);
         const rule = {id:'memory', scope:'group', metric:'memory_percent', severity:'warning', op:'ge', threshold:85, for_seconds:120, repeat_seconds:1800};
         const v = state.alerts ||= {status:'ready', revision:1, at, rules:{memory:rule}, silence:{}, active:{memory:{id:1, rule_id:'memory', resource:'group/1',
-            metric:rule.metric, value:93, severity:'warning', since:at-210, fired:at-90}}, history:[], templates:[rule,{id:'failover',severity:'info',event:'primary'}],
+            metric:rule.metric, value:93, severity:'warning', since:at-210, fired:at-90,
+            guide:{title:'组内存使用率',unit:'%',condition:'memory_percent ≥ 85，持续 120 秒',advice:'先检查主库余量和淘汰，再对照热点与容量趋势。',page:'groups/1'}}}, history:[], templates:[rule,{id:'failover',severity:'info',event:'primary'}],
             events:['primary','restart','offline'],scopes:['group','server','proxy','cluster'],channels:['oncall']};
+        if (walkthrough && !v.initialized) {
+            v.initialized=true;
+            v.active={};
+            const event=sampleFinding(state);
+            if (event) {
+                const m={lag:['group','lag_bytes','group/2',67108864,'groups/2'],failover:['group','sentinel_mismatch','group/1',1,'groups/1'],
+                    'proxy-down':['proxy','online','proxy/'+state.proxies[0]?.proxy_addr,0,'proxies'],
+                    'backup-stale':['cluster','backup_stale','cluster/total',3,'analysis/backup']}[scenario];
+                if(m){
+                    const [scope,metric,resource,value,page]=m;
+                    const threshold=scenario==='lag'?33554432:scenario==='proxy-down'?1:0;
+                    const op=scenario==='proxy-down'?'lt':'gt';
+                    v.rules={demo:{...rule,id:'demo',scope,metric,threshold,op}};
+                    v.active.demo={id:1,rule_id:'demo',resource,metric,value,severity:'warning',since:at-210,fired:at-90,
+                        guide:{title:event.area,condition:metric+' '+op+' '+threshold,advice:event.advice,page}};
+                }
+            }
+        }
         if (body) {
             if (body.expected_revision !== v.revision) fail(409,'alert revision changed');
             if (body.op === 'save') v.rules[body.rule.id]=body.rule;
             if (body.op === 'delete') delete v.rules[body.id];
             if (body.op === 'silence') v.silence[body.id]=body.until;
-            if (body.op === 'ack') v.active.memory.ack=at;
+            if (body.op === 'ack') { const active=Object.values(v.active).find(x=>x.id===body.id||x.id===body.incident)||Object.values(v.active)[0]; if(active)active.ack=at; }
             v.history.unshift({action:body.op,rule_id:body.id||body.rule?.id||'memory',at,delivery:'local',seq:++v.revision});
         }
         return angular.copy(v);
@@ -1084,11 +1157,11 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             reads, writes, cache_hits: 0, nil_reads: 0, input: 24 * (reads + writes), output: 74 * reads + 5 * writes,
             max_request: 24, max_reply: reads ? 74 : 5, errors: 0, string_reads: reads
         });
-        const groups = [1, 2].map(group => ({group, ...count(), slots: 512, active_slots: 0, busiest: -1, busiest_visits: 0}));
+        const groups = (walkthrough?state.groups.map(g=>g.id):[1, 2]).map(group => ({group, ...count(), slots: walkthrough?state.slots.filter(x=>x.group_id===group).length:512, active_slots: 0, busiest: -1, busiest_visits: 0}));
         const totals = {...count(), requests: 0, unassigned_input: 0, unassigned_output: 0, replacements: 0};
         const slots = Array.from({length: 1024}, (_, id) => {
-            const g = groups[id >> 9];
-            const reads = !on ? 0 : id === 34 ? 4200 : id % 29 ? id % 149 : 710;
+            const g = walkthrough?(groups.find(g=>g.group===state.slots[id]?.group_id)||groups[0]):groups[id >> 9];
+            const reads = !on ? 0 : id === 34 ? (scenario==='hotspot'?52000:4200) : id % 29 ? id % 149 : 710;
             const writes = !on || id === 34 ? 0 : id % 31;
             const row = {id, group: g.group, ...count(reads, writes), p99_us: 150 + reads, samples: reads + writes};
             ['reads', 'writes', 'input', 'output'].forEach(k => { g[k] += row[k]; totals[k] += row[k]; });
@@ -1105,7 +1178,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             large_replies: on ? [{...owner, keys:1, at_ms:now, input:24, output:74, slot:34, proxy:'127.0.0.1:19000'}] : [],
             at_ms: now, active: active ? 1 : 0, responded: 1, collecting_nodes: 1, comparable: active, topology: '10c3ccab114a',
             sample_every: policy.sample_every, window: Number(query.get('window')), slots, groups, totals, series: [{...totals, start: Math.floor(policy.start / 1000)}],
-            keys: on ? [key] : [], clients: on ? [{...owner, ...count(4200), requests: 4200}] : [],
+            keys: on ? [key] : [], clients: on ? [{...owner, ...count(slots[34].reads), requests: slots[34].reads}] : [],
             proxies: [{memory: state.memory, address: '127.0.0.1:19000', status: active ? 'active' : on ? 'expired' : 'off', requests: totals.requests, dropped: 0,
                 sample_every: policy.sample_every, topology_version: 1024, start_ms: policy.start, end_ms: now, expires_ms: policy.start + 1000 * policy.seconds}],
             nodes: [{group: 1, address: '127.0.0.1:6379', role: 'primary', status: 'ok', top_k: 20, sample_percent: 10,
@@ -2061,6 +2134,13 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         };
     }
 
+    function mockDifference(rate,ttl) {
+        const now=Math.floor(Date.now()/1000);
+        return {state:'different',phase:'finish',started:now-15,updated:now,source:{keys:860,nodes:1,scanned:860},target:{keys:859,nodes:3,scanned:859},
+            missing:1,ttl:1,equal:858,different:2,keys_per_second:rate,ttl_tolerance_ms:ttl,
+            examples:[{db:0,key:'cart:last',source_type:'string',issues:['missing']},{db:0,key:'cart:ttl',source_type:'hash',target_type:'hash',issues:['ttl']}]};
+    }
+
     function mockBackup(state,create=false) {
         const now=Math.floor(Date.now()/1000);
         if(!state.archives)state.archives=[];
@@ -2072,7 +2152,23 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                 uploaded:files.filter(f=>f.uploaded).length,bytes:files.length*1048576,skew_seconds:120,s3:true,manifest:create,location:'s3://kibikv-test/demo/'+id+'/',
                 error:create?'':'S3 upload failed',files,issues:create?['skew']:['skew','s3_incomplete'],topology:{groups,slots:Array.from({length:1024},(_,i)=>i%3+1)}});
         }
-        return {enabled:true,available:true,snapshot_enabled:true,coordinated_enabled:true,coordinated_max_groups:8,pause_ms:3000,rewrite_enabled:true,restore_enabled:true,restore_product:'source-demo',target_product:'restore-demo',restore:state.restore,topology_digest:'mock',parallel:2,in_window:true,targets:state.archives[0].topology.groups,interval_seconds:86400,next_at:now+3600,stale_after:129600,retention_days:7,source:'remote',s3:true,
+        if(walkthrough&&!create&&state.archives.length===1&&!state.archives[0].initialized) {
+            const s=state.archives[0];
+            const expired=scenario==='backup-stale';
+            Object.assign(s,{initialized:true,manifest:true,state:'done',uploaded:s.groups,error:'',issues:expired?['stale','skew']:['skew']});
+            for (const f of s.files) {
+                f.uploaded=true; f.upload_error='';
+                if (expired) f.snapshot_at-=172800;
+            }
+        }
+        const candidate=state.archives.find(x=>!x.only_group&&x.state==='done'&&x.manifest);
+        const oldest=candidate&&Math.min(...candidate.files.map(x=>x.snapshot_at));
+        const readiness={sampled_unix:now,topology_stable:true,groups:state.groups.length,fresh:state.groups.length,pitr:'check_local',
+            drills:state.drills||[],point:candidate&&{id:candidate.id,oldest_snapshot:oldest,age_seconds:now-oldest,skew_seconds:candidate.skew_seconds,
+                coordinated:!!candidate.coordinated,remote_manifest:true,readback_at:candidate.operation==='verify'?candidate.verified_at:0}};
+        const stale=candidate?.files.filter(f=>now-f.snapshot_at>129600).map(f=>f.group)||[];
+        if (stale.length) readiness.fresh-=stale.length;
+        return {readiness,stale,enabled:true,available:true,snapshot_enabled:true,coordinated_enabled:true,coordinated_max_groups:8,pause_ms:3000,rewrite_enabled:true,restore_enabled:true,restore_product:'source-demo',target_product:'restore-demo',restore:state.restore,topology_digest:'mock',parallel:2,in_window:true,targets:state.archives[0].topology.groups,interval_seconds:86400,next_at:now+3600,stale_after:129600,retention_days:7,source:'remote',s3:true,
             used:state.archives.reduce((n,s)=>n+s.bytes,0),budget:1099511627776,sets:state.archives};
     }
 
@@ -2276,9 +2372,12 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         var state = cluster(product);
         var routes = [
             ['GET', '/topom', function () { return overview(state); }],
-            ['GET','/api/topom/diagnostics/report/{xauth}',()=>({
+            ['GET','/api/topom/diagnostics/report/{xauth}',()=>fixtureReport(state,{
                 product:state.product,at:Math.floor(Date.now()/1000),topology:'d234acb789a6',level:'warning',omitted:0,
                 totals:{critical:0,warning:1,unknown:1,notice:0},
+                monitor:{history:true,period_seconds:15,features:{backup:true,pitr:true},metrics:{qps:3250,monitor_coverage:1},
+                    alerts:{status:'ready',enabled_rules:1,with_channels:0,firing:1,missing:0,dropped:0,evaluated_at:Math.floor(Date.now()/1000)-5},
+                    signals:{metrics:{attempts:120,failures:1,queued:0,dropped:0,last_success:Math.floor(Date.now()/1000)-5}}},
                 coverage:{proxies:2,proxy_samples:1,servers:4,server_samples:4,groups:2,primary_samples:2,latency:1,assigned:1024,pending:0,fresh_seconds:10,snapshot_state:'ready'},
                 findings:[
                     {level:'warning',area:'容量',code:'memory_pressure',resource:'Group 2 · 10.0.0.1:6379',evidence:'主节点内存 88.5%',advice:'核对增长趋势与淘汰量，评估扩容空间。'},
@@ -2554,10 +2653,8 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
             }],
             ['GET','/api/topom/data-migration/check/{xauth}/:id',p=>requireMigration(state,p.id)._check||{state:'none'}],
             ['PUT','/api/topom/data-migration/check/{xauth}/:id',(p,b)=>{
-                const j=requireMigration(state,p.id),now=Math.floor(Date.now()/1000);
-                j._check={state:'different',phase:'finish',started:now-15,updated:now,source:{keys:860,nodes:1,scanned:860},target:{keys:859,nodes:3,scanned:859},
-                    missing:1,ttl:1,equal:858,different:2,keys_per_second:b.keys_per_second,ttl_tolerance_ms:b.ttl_tolerance_ms,
-                    examples:[{db:0,key:'cart:last',source_type:'string',issues:['missing']},{db:0,key:'cart:ttl',source_type:'hash',target_type:'hash',issues:['ttl']}]};
+                const j=requireMigration(state,p.id);
+                j._check=mockDifference(b.keys_per_second,b.ttl_tolerance_ms);
                 return j._check;
             }],
             ['GET', '/api/topom/data-migration/jobs/{xauth}', function () {
@@ -2582,6 +2679,10 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                 if(b.action==='preflight')return state.restore={id:'mock-check',set_id:b.id,state:'done',operation:b.action,topology_digest:b.topology_digest,checked:3,groups:3,completed:0,keys:60,restored:0,verified:0,expired:0,libraries:1,oldest_snapshot:Math.floor(Date.now()/1000)-240,skew_seconds:120};
                 if(b.action==='restore'){
                     if(b.id!==state.restore?.id||state.restore.operation!=='preflight'||b.confirm!=='restore-demo')fail(400,'restore preflight required');
+                    state.drills=state.drills||[];
+                    state.drills.unshift({id:'drill-'+Date.now(),set_id:state.restore.set_id,state:'done',finished_at:Math.floor(Date.now()/1000),
+                        duration_seconds:17,groups:3,completed:3,verified:59,expired:1});
+                    state.drills=state.drills.slice(0,20);
                     return state.restore={...state.restore,id:'mock-complete',operation:b.action,completed:3,restored:59,expired:1,verified:59};
                 }
                 if(['bgsave','rewrite','snapshot','coordinated'].includes(b.action)){
@@ -2596,6 +2697,7 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
                 const s=mockBackup(state).sets.find(x=>x.id===b.id);
                 if(!s||b.revision!==s.revision)fail(800,'backup set changed');
                 s.operation=b.action;s.revision++;
+                if(b.action==='verify')s.verified_at=Math.floor(Date.now()/1000);
                 if(b.action==='upload'){
                     s.manifest=true;s.uploaded=s.groups;s.issues=['skew'];s.state='done';s.error='';
                     for(const f of s.files){f.uploaded=true;f.upload_error='';}
@@ -2706,3 +2808,56 @@ dashboard.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeou
         }, delay);
     };
 }]);
+
+// 只随 mock-api.js 加载，演练入口重开内存数据，永远保留 mock=1。
+dashboard.component('mockWalkthrough', {
+    bindings: {open: '<', route: '<', onClose: '&'},
+    template: `
+        <aside ng-if="$ctrl.current && !$ctrl.dismissed" class="walkthrough-hint" aria-label="本次演练">
+            <div><strong>演练 · {{$ctrl.current.title}}</strong>
+                <p>{{$ctrl.current.action}}</p>
+                <p class="form-hint">核对结果 · {{$ctrl.current.evidence}}</p></div>
+            <div class="card-actions">
+                <a class="text-button" ng-href="{{$ctrl.start()}}">回到演练入口</a>
+                <button type="button" class="text-button" ng-click="$ctrl.dismissed=true">收起说明</button>
+            </div>
+        </aside>
+        <resource-drawer open="$ctrl.open" title="'选择演练场景'" subtitle="'Mock · 仅浏览器内数据'"
+            show-submit="false" width="680" on-close="$ctrl.onClose()">
+            <p class="form-hint">选择后重新载入当前产品的示例。页面内未保存的操作会清空，不会接入真实集群。</p>
+            <nav class="walkthrough-options" aria-label="演练场景">
+                <button type="button" ng-repeat="item in $ctrl.scenes track by item.name" ng-click="$ctrl.use(item)"
+                    ng-attr-aria-current="{{item.name===$ctrl.current.name?'true':undefined}}">
+                    <b>{{item.title}}</b><span>{{item.action}}</span>
+                </button>
+                <button type="button" ng-click="$ctrl.use()"><b>恢复综合示例</b><span>回到包含多种状态的默认数据。</span></button>
+            </nav>
+        </resource-drawer>`,
+    controller: ['$window', function (win) {
+        this.scenes = [
+            ['healthy','健康基线','overview/monitor','先检查监控链路，再查看实时概览。','4 个入口和 6 个存储节点有有效样本，1024 槽均已分配。'],
+            ['hotspot','单槽热点','diagnostics/traffic','打开槽视图和热键列表，比较第 34 槽与相邻槽。','读流量集中在同一槽。查看键指纹，避免立即迁移整个组。'],
+            ['lag','副本积压','diagnostics/report','从健康报告定位 Group 2，再核对上游连接。','复制链路仍连通，但副本落后 64 MiB。不要仅凭在线状态提升。'],
+            ['failover','主库视图冲突','groups','比对 Group 1 的逻辑主库和 Sentinel 观察到的主库。','候选地址与原主不同，保留现场并暂停再次切换。'],
+            ['proxy-down','入口失联','proxies','按状态找到失联的第一个 Proxy，核对剩余入口。','只有一台管理端不可达，业务端是否中断仍需独立探测。'],
+            ['rebalance','迁槽积压','slots','比较执行中和等待中的槽，检查迁移方向。','有 8 个迁移中和 12 个等待中的槽。先确认当前批次。'],
+            ['backup-stale','备份过期','analysis/backup','打开灾备就绪度，查看完整候选集与最早快照。','文件齐全，最早快照超过时效阈值。应补充新快照并回读。'],
+            ['migration-diff','迁移差异','migration','查看「用户集群 SCAN 迁出」的详情，展开校验与切换报告。','作业结束，校验仍有缺键和过期时间差异。暂停切流。'],
+            ['partial','采样缺口','overview/monitor','查看监控链路和诊断报告，核对登记数和有效样本。','缺少入口和节点样本，缺测不能当作零负载。']
+        ].map(([name,title,path,action,evidence])=>({name,title,path,action,evidence}));
+        const name=new URLSearchParams(win.location.search).get('scenario');
+        this.current=this.scenes.find(item=>item.name===name);
+        const href=item=>'#/'+encodeURIComponent(this.route?.product||'kibikv-demo')+'/'+(item?.path||'overview');
+        this.start=()=>href(this.current);
+        this.use=item=>{
+            const next=new URL(win.location.href);
+            next.search='?mock=1';
+            if (item) next.searchParams.set('scenario', item.name);
+            next.hash=href(item);
+            if (next.search===win.location.search) {
+                win.location.replace(next.href);
+                win.location.reload();
+            } else win.location.assign(next.href);
+        };
+    }]
+});

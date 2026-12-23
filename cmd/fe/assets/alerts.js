@@ -1,5 +1,27 @@
 'use strict';
 
+dashboard.component('alertGuide', {
+    bindings: {item:'<', product:'<'},
+    template: `
+        <details class="alert-guide" ng-if="$ctrl.g">
+            <summary>{{$ctrl.g.title}} · 排查</summary>
+            <p ng-if="$ctrl.g.condition">{{$ctrl.g.condition}} <span ng-if="$ctrl.g.unit && $ctrl.g.unit!=='1'">（单位 {{$ctrl.g.unit}}）</span></p>
+            <p>{{$ctrl.g.advice}}</p>
+            <div class="guide-actions">
+                <a ng-if="$ctrl.g.grafana" ng-href="{{$ctrl.g.grafana}}" target="_blank" rel="noopener noreferrer">故障窗口 ↗</a>
+                <button ng-if="$ctrl.g.page" type="button" class="text-button" ng-click="$ctrl.open()">查看关联页面</button>
+                <a ng-if="$ctrl.g.docs" ng-href="{{$ctrl.g.docs}}" target="_blank" rel="noopener noreferrer">排障手册 ↗</a>
+            </div>
+        </details>`,
+    controller: ['Router', function (Router) {
+        this.$onChanges = () => { this.g = this.item?.guide; };
+        this.open = () => {
+            const [page,id] = this.g.page.split('/');
+            Router.go(this.product,page,id);
+        };
+    }]
+});
+
 dashboard.component('alertsPanel', {
     bindings: {product:'<'},
     template: `
@@ -18,7 +40,7 @@ dashboard.component('alertsPanel', {
             <div class="diag-scroll" ng-if="$ctrl.active.length">
                 <table class="diag-table" aria-label="当前告警"><thead><tr><th>级别 / 规则</th><th>资源</th><th>最近观测</th><th>开始时间</th><th>状态</th><th>处理</th></tr></thead>
                     <tbody><tr ng-repeat="a in $ctrl.active track by a.id">
-                        <td>{{$ctrl.level[a.severity]}} · {{a.rule_id}}</td><td>{{a.resource}}</td>
+                        <td>{{$ctrl.level[a.severity]}} · {{a.rule_id}}<alert-guide item="a" product="$ctrl.product"></alert-guide></td><td>{{a.resource}}</td>
                         <td>{{a.metric}} = {{a.value | number:3}}</td><td>{{$ctrl.date(a.since)}}</td>
                         <td>{{a.missing ? '缺测' : !a.fired ? '持续计时' : $ctrl.delivery[a.suppressed] || '已触发'}} {{a.ack ? '· 已认领' : ''}}</td>
                         <td><button class="button button-secondary" ng-if="a.fired && !a.ack" ng-disabled="$ctrl.busy || $ctrl.draft" ng-click="$ctrl.load({op:'ack',incident_id:a.id})">认领并停止提醒</button>
@@ -76,7 +98,7 @@ dashboard.component('alertsPanel', {
             <div class="diag-scroll"><table class="diag-table" aria-label="告警历史">
                 <thead><tr><th>时间</th><th>操作</th><th>规则</th><th>资源 / 指标</th><th>投递</th></tr></thead>
                 <tbody><tr ng-repeat="h in $ctrl.view.history | filter:$ctrl.query | limitTo:$ctrl.limit track by h.seq">
-                    <td>{{$ctrl.date(h.at)}}</td><td>{{$ctrl.actions[h.action] || h.action}}</td><td>{{h.rule_id}}</td>
+                    <td>{{$ctrl.date(h.at)}}</td><td>{{$ctrl.actions[h.action] || h.action}}</td><td>{{h.rule_id}}<alert-guide item="h" product="$ctrl.product"></alert-guide></td>
                     <td>{{h.resource}} {{h.metric}} {{h.metric && h.action!=='event' ? h.value : ''}}</td>
                     <td>{{$ctrl.delivery[h.delivery]}} {{h.failed.join('、')}}</td>
                 </tr></tbody></table></div>

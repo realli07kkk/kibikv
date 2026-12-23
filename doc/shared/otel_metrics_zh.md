@@ -1,11 +1,11 @@
 ## KibiKV 原生 OpenTelemetry 指标字典
 
-这份字典覆盖 325 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。123 个由 Go 组件直接上报，202 个由 Dashboard 从集群监控帧转换。不同资源可以使用同一个名称，共有 275 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
+这份字典覆盖 338 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。126 个由 Go 组件直接上报，212 个由 Dashboard 从集群监控帧转换。不同资源可以使用同一个名称，共有 285 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
 
 ## 读数约定
 
-- **Gauge**（231 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
-- **Sum**（79 个）是单调累加的累计值。按实例和标签分开计算增量或速率，再按需要聚合。实例重启或手动清零可能重置基线。只有一个样本的短任务请查原值。
+- **Gauge**（242 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
+- **Sum**（81 个）是单调累加的累计值。按实例和标签分开计算增量或速率，再按需要聚合。实例重启或手动清零可能重置基线。只有一个样本的短任务请查原值。
 - **Histogram**（15 个）是以秒计的累计耗时分布。在配套 VictoriaMetrics 中，`_count` 为样本数，`_sum` 为耗时之和，`_bucket` 按 `le` 标记不超过桶边界的样本数。区间均值用同段耗时增量除以样本增量，分位数从桶计算。没有新样本时不应解释为零延迟。
 - **单位**沿用 OTLP 元数据。`1` 表示数量、状态、标识或无量纲比值，`1/s` 表示每秒次数，`{cpu}` 表示核数，`%` 表示百分数。`By` 表示字节，`By/s` 和 `KiBy/s` 分别表示字节每秒和 KiB 每秒。`s`、`us` 表示秒和微秒，`ms/s` 与 `us/s` 表示每秒累计的毫秒和微秒。
 - **资源**用 `service.name` 区分 `kibikv-proxy`、`kibikv-dashboard`、`kibikv-ha`、`kibikv-fe`、`kibikv-admin` 和 `kibikv-shake`，另有 `service.instance.id`、`service.version` 和 `kibikv.component`。每次初始化生成新实例标识。仅 Proxy 和 Dashboard 带 `kibikv.product`。表中「通用」指全部六种组件，短任务可能只在退出时上报一次。
@@ -65,6 +65,14 @@
 | `kibikv_dashboard_pending_slots` | 待核对路由槽数 | Gauge | `1` | Dashboard | — | 已持久化、需要按当前拓扑重新下发或核对的槽数。与迁槽任务排队数分开观察。 |
 | `kibikv_dashboard_deferred_probes_total` | 延后发布探测 | Sum | `1` | Dashboard | — | 探测结果在同步等待预算内未合并，转由后台继续发布的次数。 |
 | `kibikv_dashboard_skipped_probes_total` | 跳过发布探测 | Sum | `1` | Dashboard | — | 拓扑锁忙且后台发布名额已满时仅验证、不合并结果的次数。持续增长时检查控制面争用。 |
+
+### 告警外发
+
+| 指标名 | 简称 | 类型 | 单位 | 来源 | 额外属性 | 含义与判读 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `kibikv_alert_queue_depth` | 等待外发的通知 | Gauge | `1` | Dashboard | — | 当前等待处理的通知记录数，不含正在发送的记录。告警引擎未启用时缺测。 |
+| `kibikv_alert_delivery_failures_total` | 外发未全部成功 | Sum | `1` | Dashboard | — | 本次启动后至少一个渠道投递失败的通知记录数，多渠道失败只计一次。另查通知历史区分部分与全部失败。 |
+| `kibikv_alert_queue_dropped_total` | 外发队列满丢弃 | Sum | `1` | Dashboard | — | 本次启动后因外发队列已满而未入队的记录数。与持久化历史中的跨重启累计分开观察。 |
 
 ### etcd 请求与所有权
 
@@ -376,7 +384,7 @@
 | `kibikv_monitor_key_writes_per_second` | 键写入速率 | Gauge | `1/s` | `group`、`slot` | 流量窗口内记录的键写入次数按秒折算，再按槽或组累加。 |
 | `kibikv_monitor_key_p99_max_us` | 键访问最慢P99 | Gauge | `us` | `group`、`slot` | 该槽在各入口上的采样 P99 最大值，组范围还对所属槽取最大值。结合槽采集稳定性判断。 |
 
-### 迁槽调度与备份
+### 迁槽调度
 
 | 指标名 | 简称 | 类型 | 单位 | 范围 | 含义与判读 |
 | --- | --- | --- | --- | --- | --- |
@@ -387,10 +395,30 @@
 | `kibikv_monitor_migration_paused` | 迁槽暂停 | Gauge | `1` | `cluster` | 当前调速状态要求暂停迁槽为 1，允许继续为 0。 |
 | `kibikv_monitor_migration_proxy_p99_us` | 调速参考P99 | Gauge | `us` | `cluster` | 调速器本轮取得的代理延迟 P99 微秒值。没有任何入口样本覆盖时缺测。 |
 | `kibikv_monitor_migration_failures` | 异常迁移作业数 | Gauge | `1` | `cluster` | 当前列表中失败或异常停止的数据迁移作业数量。作业恢复或移除后可下降。 |
+
+### 备份覆盖
+
+| 指标名 | 简称 | 类型 | 单位 | 范围 | 含义与判读 |
+| --- | --- | --- | --- | --- | --- |
+| `kibikv_monitor_backup_groups` | 应备份组 | Gauge | `1` | `cluster` | 当前拓扑中的组数，拓扑缺失时不能将零解读为全部覆盖。 |
+| `kibikv_monitor_backup_fresh_groups` | 时限内组数 | Gauge | `1` | `cluster` | 各组最近成功文件中生成时间已知、未超过本产品时效阈值的组数，可能来自不同备份集。 |
 | `kibikv_monitor_backup_missing` | 缺少备份 | Gauge | `1` | `cluster` | 备份视图标为缺少备份的对象数量，启用备份并有管理器视图时可见。 |
 | `kibikv_monitor_backup_stale` | 过期或未知备份 | Gauge | `1` | `cluster` | 备份视图中过期与时效未知的对象数之和。缺少备份单独统计。 |
 | `kibikv_monitor_backup_unavailable` | 备份视图不可用 | Gauge | `1` | `cluster` | 已启用备份但管理器缺失或视图不可用时为 1，可用为 0。未开启备份时缺测。 |
 | `kibikv_monitor_backup_used_bytes` | 备份空间占用 | Gauge | `By` | `cluster` | 备份管理器当前统计到的已用字节数。缺测时先检查视图可用性。 |
+
+### 恢复点与演练
+
+| 指标名 | 简称 | 类型 | 单位 | 范围 | 含义与判读 |
+| --- | --- | --- | --- | --- | --- |
+| `kibikv_monitor_backup_candidate` | 完整候选集 | Gauge | `1` | `cluster` | 有一套与当前稳定拓扑匹配且通过归档静态条件的备份集为 1。仍需核对时效、回读与隔离恢复。 |
+| `kibikv_monitor_backup_oldest_seconds` | 最旧快照年龄 | Gauge | `s` | `cluster` | 候选集中最早的文件生成时间距采样时刻的秒数。没有候选时缺测，不能直接推断实际丢失量。 |
+| `kibikv_monitor_backup_skew_seconds` | 组间时间差 | Gauge | `s` | `cluster` | 同一候选集内最新与最旧快照的生成时间差。零不证明跨组一致。 |
+| `kibikv_monitor_backup_coordinated` | 共同停写证据 | Gauge | `1` | `cluster` | 当前候选集具有有效的协调快照证据为 1，普通快照为 0。 |
+| `kibikv_monitor_backup_remote_manifest` | 远端清单证据 | Gauge | `1` | `cluster` | 候选集已确认 S3 清单为 1，本地归档为 0。此值不反映远端实时可达性。 |
+| `kibikv_monitor_backup_readback` | 候选集独立回读 | Gauge | `1` | `cluster` | 候选集最近一次操作为已成功完成的完整校验时为 1。归档或补传后需单独重新校验。 |
+| `kibikv_monitor_restore_age_seconds` | 距最近成功恢复 | Gauge | `s` | `cluster` | 隔离目标当前来源保留的最近一次成功执行至今的秒数。最近 20 次无成功记录时缺测，预检不计入。 |
+| `kibikv_monitor_restore_last_success` | 最近恢复结果 | Gauge | `1` | `cluster` | 目标侧最近一次实际恢复完成为 1，失败或待核对为 0。没有执行记录时缺测，不代表业务验收。 |
 
 ### 数据迁移作业
 

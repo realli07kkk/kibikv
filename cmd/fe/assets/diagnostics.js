@@ -1,23 +1,27 @@
 'use strict';
 
 dashboard.component('diagnosticsPage', {
-    bindings: {product: '<'},
-    controller: function () {
-        this.$onChanges = () => { this.tab = 'latency'; this.candidate = null; };
-        this.openCache = key => { this.candidate = key; this.tab = 'cache'; };
-    },
+    bindings: {product: '<', sectionId: '<'},
+    controller: ['Router', function (Router) {
+        this.select = name => Router.go(this.product,'diagnostics',name==='latency'?'':name);
+        this.$onChanges = changes => {
+            this.tab = ['engine','trace','traffic','cache','sessions','logs','report'].includes(this.sectionId) ? this.sectionId : 'latency';
+            if (changes.product || this.tab!=='cache') this.candidate=null;
+        };
+        this.openCache = key => { this.candidate=key; this.select('cache'); };
+    }],
     template: `
-        <div class="diagnostics-page">
+        <div class="diagnostics-page" help-topic="{{$ctrl.tab}}">
             <page-header title="在线诊断" description="对照请求延迟、槽负载和节点采样，定位影响集群的流量。"></page-header>
             <div class="tabs" aria-label="诊断视图">
-                <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'latency'}" ng-click="$ctrl.tab = 'latency'">请求延迟</button>
-                <button type="button" class="tab-button" ng-class="{active:$ctrl.tab==='engine'}" ng-click="$ctrl.tab='engine'">内核诊断</button>
-                <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'trace'}" ng-click="$ctrl.tab = 'trace'">条件追踪</button>
-                <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'traffic'}" ng-click="$ctrl.tab = 'traffic'">热点与流量</button>
+                <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'latency'}" ng-click="$ctrl.select('latency')">请求延迟</button>
+                <button type="button" class="tab-button" ng-class="{active:$ctrl.tab==='engine'}" ng-click="$ctrl.select('engine')">内核诊断</button>
+                <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'trace'}" ng-click="$ctrl.select('trace')">条件追踪</button>
+                <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'traffic'}" ng-click="$ctrl.select('traffic')">热点与流量</button>
                 <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'cache'}" ng-click="$ctrl.openCache(null)">限时热键缓存</button>
-                <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'sessions'}" ng-click="$ctrl.tab = 'sessions'">客户端会话</button>
-                <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'logs'}" ng-click="$ctrl.tab = 'logs'">Server 日志</button>
-                <button type="button" class="tab-button" ng-class="{active:$ctrl.tab==='report'}" ng-click="$ctrl.tab='report'">健康诊断报告</button>
+                <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'sessions'}" ng-click="$ctrl.select('sessions')">客户端会话</button>
+                <button type="button" class="tab-button" ng-class="{active: $ctrl.tab === 'logs'}" ng-click="$ctrl.select('logs')">Server 日志</button>
+                <button type="button" class="tab-button" ng-class="{active:$ctrl.tab==='report'}" ng-click="$ctrl.select('report')">健康诊断报告</button>
             </div>
             <engine-diagnostics ng-if="$ctrl.tab==='engine'" product="$ctrl.product"></engine-diagnostics>
             <health-report ng-if="$ctrl.tab==='report'" product="$ctrl.product"></health-report>

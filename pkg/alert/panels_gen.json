@@ -1,0 +1,127 @@
+{
+  "cluster.backup_missing": {
+    "uid": "kibikv-recovery",
+    "panel": 10,
+    "unit": "1"
+  },
+  "cluster.backup_stale": {
+    "uid": "kibikv-recovery",
+    "panel": 11,
+    "unit": "1"
+  },
+  "cluster.backup_unavailable": {
+    "uid": "kibikv-recovery",
+    "panel": 12,
+    "unit": "1"
+  },
+  "cluster.error_percent": {
+    "uid": "kibikv-cluster",
+    "panel": 21,
+    "unit": "%"
+  },
+  "group.lag_bytes": {
+    "uid": "kibikv-topology",
+    "panel": 37,
+    "unit": "By"
+  },
+  "group.memory_percent": {
+    "uid": "kibikv-topology",
+    "panel": 18,
+    "unit": "%"
+  },
+  "migration.failed": {
+    "uid": "kibikv-migration",
+    "panel": 11,
+    "unit": "1"
+  },
+  "migration.lag_bytes": {
+    "uid": "kibikv-migration",
+    "panel": 21,
+    "unit": "By"
+  },
+  "migration.stale": {
+    "uid": "kibikv-migration",
+    "panel": 12,
+    "unit": "1"
+  },
+  "proxy.audit_dropped_per_second": {
+    "uid": "kibikv-ingress",
+    "panel": 76,
+    "unit": "1/s"
+  },
+  "proxy.audit_queue_percent": {
+    "uid": "kibikv-ingress",
+    "panel": 74,
+    "unit": "%"
+  },
+  "proxy.audit_storage_error": {
+    "uid": "kibikv-ingress",
+    "panel": 73,
+    "unit": "1"
+  },
+  "proxy.online": {
+    "uid": "kibikv-ingress",
+    "panel": 8,
+    "unit": "1"
+  },
+  "proxy.p99_us": {
+    "uid": "kibikv-ingress",
+    "panel": 18,
+    "unit": "us"
+  },
+  "server.acl_managed_drift": {
+    "uid": "kibikv-server",
+    "panel": 24,
+    "unit": "1"
+  },
+  "server.aof_current_rewrite_time_sec": {
+    "uid": "kibikv-storage",
+    "panel": 32,
+    "unit": "s"
+  },
+  "server.aof_rewrite_failed": {
+    "uid": "kibikv-storage",
+    "panel": 39,
+    "unit": "1"
+  },
+  "server.aof_write_failed": {
+    "uid": "kibikv-storage",
+    "panel": 40,
+    "unit": "1"
+  },
+  "server.latest_fork_usec": {
+    "uid": "kibikv-storage",
+    "panel": 15,
+    "unit": "us"
+  },
+  "server.mem_fragmentation_ratio": {
+    "uid": "kibikv-storage",
+    "panel": 6,
+    "unit": "1"
+  },
+  "server.online": {
+    "uid": "kibikv-server",
+    "panel": 8,
+    "unit": "1"
+  },
+  "server.priority_rejections_per_second": {
+    "uid": "kibikv-server",
+    "panel": 75,
+    "unit": "1/s"
+  },
+  "server.rdb_current_bgsave_time_sec": {
+    "uid": "kibikv-storage",
+    "panel": 22,
+    "unit": "s"
+  },
+  "server.rdb_save_failed": {
+    "uid": "kibikv-storage",
+    "panel": 25,
+    "unit": "1"
+  },
+  "server.script_evictions_per_second": {
+    "uid": "kibikv-server",
+    "panel": 55,
+    "unit": "1/s"
+  }
+}

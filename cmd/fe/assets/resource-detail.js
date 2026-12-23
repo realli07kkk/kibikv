@@ -139,6 +139,8 @@
                             <div class="key-value-item"><dt>进度</dt><dd>{{$ctrl.resource.promoting.planned.resolved ? '路由待确认' : $ctrl.resource.promoting.planned.submitted ? '已记录发送意图，待核实角色' : '锁定中，尚未发起'}}</dd></div>
                             <div class="key-value-item" ng-if="$ctrl.resource.promoting.planned.hold_until"><dt>最早可核对保留原主</dt><dd>{{$ctrl.resource.promoting.planned.hold_until * 1000 | date:'yyyy-MM-dd HH:mm:ss'}}</dd></div>
                         </dl>
+                        <change-record kind="failover" product="$ctrl.product" identity="$ctrl.resource.id"
+                            source="{id:$ctrl.resource.id,servers:$ctrl.resource.servers,promoting:$ctrl.resource.promoting,haState:$ctrl.resource.haState,receipt:$ctrl.failoverReceipt}"></change-record>
                         <p role="status" ng-if="$ctrl.failoverMessage">{{$ctrl.failoverMessage}}</p>
                     </section>
 
@@ -808,6 +810,7 @@
                     if (ctrl.busy() || !ctrl.resource) { return; }
                     ctrl.operationError = '';
                     ctrl.submitting = true;
+                    ctrl.failoverReceipt = 'unknown';
                     ctrl.failoverMessage = body.action === 'check' ? '正在核对复制身份和拓扑…' : '正在核对切换状态…';
                     body.group = ctrl.resource.id;
                     return Api.request('PUT', product, '/api/topom/group/failover/{xauth}', body).then(function (v) {
@@ -822,6 +825,7 @@
                             switched: '主库及 Proxy 路由已核对，请检查其余副本和业务样本。',
                             kept: '已核实原主并重新发布路由。'
                         };
+                        ctrl.failoverReceipt = v.status;
                         ctrl.failoverMessage = states[v.status] || '请刷新并核对切换状态。';
                         Activity.add(product, '计划切换', target(), v.status === 'unconfirmed' ? 'error' : 'success');
                         ctrl.refresh(false);
@@ -837,6 +841,8 @@
                     callFailover({action:'check', index:index}, function (plan) {
                         const destination = plan.mode === 'sentinel' ? '由 Sentinel 选举' : plan.target;
                         return ResourceActions.confirmCurrent(ctrl, ctrl.product, {
+                            record:{kind:'failover',product:ctrl.product,source:{group:plan.group,mode:plan.mode,replicas:plan.replicas,
+                                slots:plan.slots,proxies:plan.proxies,status:plan.status}},
                             title: '确认计划切换 Group-' + plan.group + '？',
                             message: '请确认业务已停写。锁定槽后发起切换，收到回执后仍需核对实际角色和路由。检查结果 90 秒内有效。',
                             details: {'原主':plan.source, '目标':destination, '副本数':plan.replicas, '复制偏移':plan.offset, '槽数':plan.slots, 'Proxy 数':plan.proxies},
@@ -916,6 +922,7 @@
 
                 function activate() {
                     renderedAt = null;
+                    ctrl.failoverReceipt = null;
                     ctrl.failoverMessage = '';
                     contextSequence++;
                     ctrl._mutationSequence = (ctrl._mutationSequence || 0) + 1;

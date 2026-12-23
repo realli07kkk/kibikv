@@ -19,12 +19,23 @@ module:
     # 逐文件引入。工程文档不挂到 content，配置文件不挂到 static。
     - { source: ../doc/shared/proxy_commands_zh.md, target: assets/shared/proxy_commands_zh.md }
     - { source: ../doc/shared/migration_api_zh.md, target: assets/shared/migration_api_zh.md }
+    - { source: ../pkg/alert/guides.json, target: assets/shared/guides.json }
     - { source: ../doc/shared/otel_metrics_zh.md, target: assets/shared/otel_metrics_zh.md }
+    - { source: ../deploy/plans/demo.json, target: assets/plans/demo.json }
+    - { source: ../deploy/plans/development.json, target: assets/plans/development.json }
+    - { source: ../deploy/plans/ha.json, target: assets/plans/ha.json }
+    - { source: ../deploy/plans/secure.json, target: assets/plans/secure.json }
+    - { source: ../deploy/plans/observed.json, target: assets/plans/observed.json }
+    - { source: ../deploy/plans/restore.json, target: assets/plans/restore.json }
     - { source: ../config/proxy.toml, target: assets/defaults/proxy.toml }
     - { source: ../config/dashboard.toml, target: assets/defaults/dashboard.toml }
     - { source: ../doc/pictures/architecture.png, target: assets/images/architecture.png }
     - { source: ../doc/pictures/console-overview.png, target: assets/images/console-overview.png }
     - { source: ../doc/pictures/console-slots.png, target: assets/images/console-slots.png }
+    - { source: ../doc/pictures/console-record.png, target: assets/images/console-record.png }
+    - { source: ../doc/pictures/console-walkthrough.png, target: assets/images/console-walkthrough.png }
+    - { source: ../doc/pictures/console-monitor.png, target: assets/images/console-monitor.png }
+    - { source: ../doc/pictures/console-backup.png, target: assets/images/console-backup.png }
     - { source: ../doc/pictures/console-proxies.png, target: assets/images/console-proxies.png }
     - { source: ../doc/pictures/grafana-overview.png, target: assets/images/grafana-overview.png }
     - { source: ../doc/pictures/grafana-cluster.png, target: assets/images/grafana-cluster.png }
@@ -42,6 +53,9 @@ module:
     - { source: ../doc/pictures/grafana-identity.png, target: assets/images/grafana-identity.png }
     - { source: ../doc/pictures/grafana-migration.png, target: assets/images/grafana-migration.png }
     - { source: ../doc/pictures/grafana-runtime.png, target: assets/images/grafana-runtime.png }
+    - { source: ../doc/pictures/grafana-infrastructure.png, target: assets/images/grafana-infrastructure.png }
+    - { source: ../doc/pictures/grafana-recovery.png, target: assets/images/grafana-recovery.png }
+    - { source: ../doc/pictures/grafana-availability.png, target: assets/images/grafana-availability.png }
     - { source: ../doc/pictures/grafana-export.png, target: assets/images/grafana-export.png }
 
 markup:
@@ -59,6 +73,9 @@ outputs:
   page: [HTML, markdown]
 
 params:
+  version: next
+  version_menu: 手册版本
+  version_menu_pagelinks: false
   logo: favicon.svg
   description: 基于 Valkey 的分布式内存数据平台
   offline_search: true
@@ -81,5 +98,6 @@ menus:
     - { name: 快速开始, pageRef: /docs/quick-start, weight: 20, params: { icon: fa-solid fa-rocket } }
     - { name: 集群运维, pageRef: /docs/operations, weight: 25, params: { icon: fa-solid fa-layer-group } }
     - { name: 命令兼容性, pageRef: /docs/reference/commands, weight: 30, params: { icon: fa-solid fa-terminal } }
+    - { name: 故障排查, pageRef: /docs/troubleshooting, weight: 35, params: { icon: fa-solid fa-stethoscope } }
     - { name: 常见问题, pageRef: /docs/faq, weight: 40, params: { icon: fa-solid fa-circle-question } }
     - { name: GitHub, url: 'https://github.com/realli07kkk/kibikv', weight: 50, params: { icon: fa-brands fa-github } }

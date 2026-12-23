@@ -105,6 +105,12 @@ function_backfill_enabled = false
 alerts_enabled = false
 alert_directory = "data/alerts"
 
+# 可选的用户站、管理控制台和 Grafana 根地址，支持子路径。请勿包含凭据。
+# 用户站填写当前版本的站点根地址，不含末尾的 /docs/。
+docs_base_url = ""
+console_base_url = ""
+grafana_base_url = ""
+
 # 本地异步审计，按产品和节点隔离。单文件 1 至 16 MiB。
 audit_enabled = false
 audit_directory = "data/audit"
@@ -230,6 +236,9 @@ type Config struct {
 	AlertsEnabled         bool              `toml:"alerts_enabled" json:"alerts_enabled"`
 	AlertDirectory        string            `toml:"alert_directory" json:"alert_directory"`
 	AlertChannels         []alert.Channel   `toml:"alert_channels" json:"-"`
+	DocsBaseURL           string            `toml:"docs_base_url" json:"docs_base_url,omitempty"`
+	ConsoleBaseURL        string            `toml:"console_base_url" json:"-"`
+	GrafanaBaseURL        string            `toml:"grafana_base_url" json:"-"`
 	HistoryEnabled        bool              `toml:"history_enabled" json:"history_enabled"`
 	HistoryDirectory      string            `toml:"history_directory" json:"history_directory"`
 	HistoryPeriod         timesize.Duration `toml:"history_period" json:"history_period"`
@@ -372,6 +381,8 @@ func (c *Config) Redacted() *Config {
 	x.Outbound = tlsconfig.Outbound{}
 	x.DataMigrationExternalTLSCAFile = ""
 	x.AlertChannels = nil
+	x.ConsoleBaseURL = ""
+	x.GrafanaBaseURL = ""
 	x.BackupS3ConfigFile = ""
 	x.BackupDirectory = ""
 	x.BackupSourceDirectory = ""
@@ -442,6 +453,9 @@ func (c *Config) Validate() error {
 	}
 	if c.TasksEnabled && (strings.TrimSpace(c.TasksDirectory) == "" || c.TasksParallel < 1 || c.TasksParallel > 8) {
 		return errors.New("tasks require a directory and parallelism between 1 and 8")
+	}
+	if err := c.alertLinks().Validate(); err != nil {
+		return err
 	}
 	if c.AlertsEnabled {
 		if strings.TrimSpace(c.AlertDirectory) == "" || c.HistoryPeriod.Duration() < 5*time.Second || c.HistoryPeriod.Duration() > 5*time.Minute {
@@ -591,4 +605,8 @@ func validateCoordinatorAddr(addr string) error {
 		}
 	}
 	return nil
+}
+
+func (c *Config) alertLinks() alert.Links {
+	return alert.Links{Docs: c.DocsBaseURL, Console: c.ConsoleBaseURL, Grafana: c.GrafanaBaseURL}
 }

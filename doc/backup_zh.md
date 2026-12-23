@@ -110,3 +110,11 @@ backup_allow_legacy_download = false
 检查维护窗口、AOF 重写、跨组停写和恢复准入。恢复到独立的本机空产品，回读两个 DB 的键值及绝对过期时间。通过回环 S3 小对象接收器核对清单、损坏检测和再次校验。仅调整两套临时归档副本的创建时间，核对过期删除和最新完整集保护。未使用真实云桶或跨机恢复环境。
 
 [联调用例](validation/script_coverage_zh.md)包括 `ops-persistence`、`ops-coordinated`、`ops-restore`、`ops-archive`。
+
+## 灾备就绪度与恢复历史
+
+[Readiness](../pkg/backup/readiness.go)在已有目录快照上计算。各组文件时效允许不同批次，早于采样时刻超过时效阈值记过期，快照超过采集或采样时刻 60 秒记未知。候选只取拓扑稳定、逐组与逐槽匹配、最新任务成功且满足 `restoreCandidate` 的同一完整集。比较最旧组生成时间，取该值较新的一套，同秒用 ID 消除歧义。当前拓扑改变时应复核原备份的历史用途，候选为空不等于档案已损坏。无需为刷新页面重新读 RDB 或访问 S3。
+
+`verified_at` 也会在归档和补传完成时出现。独立回读要求候选最后一次操作是完整 `verify`，含本地校验及该集已配置的远端对象与清单。`remote_manifest` 取当时回执。[Dashboard 视图和监控](../pkg/topom/backups.go)只对已知状态出样。PITR 按开关、当前活动 Sentinel 和拓扑初筛，不探测远端 PID，也不自动认定符合闪回条件。etcd、应用流水与业务验收独立保留。
+
+[恢复记录](../pkg/backup/restore.go)保留 `restore.state` 顶层任务字段，同一次原子替换写入当前来源最近 20 次实际执行摘要。预检不进入历史，运行中重启为待核对，写盘异常不能记成功。旧记录没有来源和历史时只兼容读取顶层，旧版写回会失去新增字段，切换来源不会借用原有成功记录。耗时按墙钟记录，不能代表完整 RTO。见[证据用例](../pkg/backup/readiness_test.go)、[备份指南](../site/content/docs/operations/backup.md)和[指标字典](shared/otel_metrics_zh.md)。

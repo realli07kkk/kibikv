@@ -81,6 +81,13 @@
 - 字典或看板查询有改动时，按[模板生成与校验步骤](../deploy/observability/README.md#grafana-看板)重新生成 JSON，检查查询、筛选项、单位和图例。同步更新受影响的[用户指标字典](../site/content/docs/monitoring/metrics.md)、看板图解及截图。
 - 运行受影响的[埋点测试](#验证)、[看板覆盖测试](../deploy/observability/test_dashboards.py)和 `python3 -B site/check.py`。用正常和异常样本核对读数。覆盖测试可以检查字典里的指标是否有对应面板，无法发现从未埋点的失败路径。
 
+## 新增观测与可选外部信号
+
+- [Dashboard](../pkg/topom/telemetry.go)在启用告警引擎时读取外发队列与本进程计数。投递失败按通知记录计数，部分失败也计一次。每种已启用的出口保留最近成功或失败时间，供[监控链路](../site/content/docs/monitoring/coverage.md)核对，避免用成功发送代替接收端回读。
+- [备份采样](../pkg/topom/backups.go)区分逐组文件覆盖、当前拓扑可供预检的候选、时间差、回读与目标侧恢复。只增加集群级字段，备份 ID、组地址、任务号和对象位置不会成为新标签。无候选不报年龄，无执行证据不报成功率。详见[灾备说明](backup_zh.md#灾备就绪度与恢复历史)。
+- [外部模板](../deploy/observability/external.py)通过独立的主机、etcd 与业务探测标签生成专题 13 和 15，不进入 OTLP 计数。专题 14 归集原生备份与恢复指标。业务和入口下钻保留产品、时间和单个资源。告警趋势定位由模板生成器生成稳定 UID 和面板号，当字段转移到新专题时同步检查 [panels_gen.json](../pkg/alert/panels_gen.json)。
+- 本次在 macOS 临时 Grafana 和 VictoriaMetrics 使用隔离合成数据核对 16 张看板、679 个查询目标和 50 个变量查询，另外核对正常、局部异常和无数据的规则表达式。独立构造缺字段、超时未观测、读失败、成功、过期、未来时间、重复或矛盾来源、非法值，逐目标确认缺测告警不重复且不被计入读失败。未接入真实主机 exporter、外部规则引擎或生产通知服务。下列历史记录保留原有版本范围。
+
 ## 验证
 
 ```sh

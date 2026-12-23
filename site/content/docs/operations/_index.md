@@ -33,6 +33,7 @@ no_list: true
 | --- | --- |
 | 新增、摘流或下线业务入口 | [Proxy 纳管与下线](proxies/) · [注册与客户端发现](discovery/) · [连接配额与 Pipeline](proxy-tuning/) |
 | 新建存储组、增加副本、检查复制方向 | [Server 准入与持久化](server/) · [Group 与复制同步](groups/) |
+| 评估故障影响、计算业务 RTO 与 RPO | [恢复目标与演练复盘](resilience/) · [入口探测](/docs/monitoring/availability/) |
 | 主库失联、计划切主或接入自动故障转移 | [Sentinel、HA 与主副本切换](ha/) |
 | 核对键数、扫描前缀与查看内存 | [全局 SCAN、DBSIZE 与 INFO](inspection/) |
 

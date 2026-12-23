@@ -2739,6 +2739,33 @@ textarea.form-control {
     display: block;
 }
 
+.guide-actions {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    margin-top: 8px;
+}
+
+.guide-actions a, .alert-guide summary {
+    font-size: 13px;
+    cursor: pointer;
+    color: var(--primary-strong);
+}
+
+.alert-guide[open] {
+    min-width: min(290px, 62vw);
+    max-width: 400px;
+    white-space: normal;
+}
+
+.alert-guide p, .guide-context p {
+    margin: 6px 0;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+    line-height: 1.65;
+}
+
 .shortcut-grid > p {
     display: flex;
     align-items: center;
@@ -3491,3 +3518,94 @@ textarea.form-control {
 .history-panel .history-targets label { overflow-wrap: anywhere; }
 .history-panel .history-event { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
 .history-panel .history-event time { color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+
+.coverage-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+    gap: 12px;
+}
+
+.coverage-grid > div {
+    display: grid;
+    gap: 6px;
+    padding: 14px;
+    border: 1px solid var(--border);
+    background: var(--surface-subtle);
+    border-radius: var(--radius-small);
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.coverage-grid strong {
+    color: var(--text-primary);
+    font-size: 21px;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.coverage-grid .needs-check {
+    background: var(--warning-soft);
+    color: var(--warning-text);
+}
+
+.report-preview {
+    max-height: 38vh;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+    border-radius: var(--radius-small);
+    padding: 12px;
+    background: var(--surface-subtle);
+}
+
+button.environment-badge { cursor: pointer; }
+button.environment-badge .mock-label { background: none; height: auto; width: auto; }
+.walkthrough-hint { margin: 16px 24px 0; border-left: 3px solid var(--primary, #4268ac); border-radius: 4px; background: #edf4fd; padding: 12px 16px; display: flex; justify-content: space-between; gap: 12px; align-items: center; color: #19375b; font-size: 13px; line-height: 1.55; }
+.walkthrough-hint p { margin: 3px 0 0; }
+.walkthrough-hint .card-actions { flex: none; }
+.walkthrough-options { margin-top: 12px; display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); }
+.walkthrough-options button { text-align: left; border: 1px solid var(--border, #dde3e9); padding: 16px; background: white; border-radius: 9px; line-height: 1.6; font-size: 13px; cursor: pointer; }
+.walkthrough-options button:hover, .walkthrough-options [aria-current] { border-color: #4978bd; background: #f0f6ff; }
+.walkthrough-options button b, .walkthrough-options button span { display: block; }
+.walkthrough-options button span { margin-top: 6px; color: #526177; }
+@media (max-width: 760px) {
+    .walkthrough-hint { display:block; margin:12px 14px 0; }
+    .walkthrough-hint .card-actions { margin-top:6px; }
+    button.environment-badge .mock-label { display: none; }
+}
+
+.change-record { min-width: 0; margin: 8px 0; font-size: 13px; }
+.change-body { display: grid; gap: 10px; padding: 14px; margin: 8px 0; background: var(--surface-subtle); border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
+.change-body > * { min-width: 0; margin: 0; }
+.change-body p, .change-check { color: var(--text-secondary); line-height: 1.6; }
+.change-check { display: flex; gap: 8px; align-items: baseline; cursor: pointer; }
+.change-body .form-label { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-start; gap:10px; }
+.change-body .form-control { max-width: 180px; }
+.change-body summary { cursor: pointer; color: var(--primary); width: fit-content; padding: 4px 0; }
+.change-body .report-preview { background: var(--surface); margin: 8px 0 0; }
+.change-steps ul, .change-steps ol { margin: 6px 0; padding-left: 22px; line-height: 1.7; }
+.change-facts { display: grid; gap: 10px; padding: 12px; background: var(--surface); border-radius: 6px; grid-template-columns: repeat(auto-fit, minmax(min(120px,100%), 1fr)); }
+.change-facts dt { font-weight: normal; font-size: 12px; color: var(--text-secondary); }
+.change-facts dd { font-size: 15px; margin: 4px 0 0; color: var(--text-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
+.change-facts .is-unknown { color: var(--text-secondary); font-weight: normal; }
+.change-facts .is-wide { grid-column: 1 / -1; }
+.change-body .card-actions { flex-wrap: wrap; }
+.confirm-dialog.confirm-dialog--record { width: min(560px, 100%); max-height: 92dvh; grid-template-rows: minmax(0, 1fr) auto; }
+.confirm-dialog--record .confirm-dialog__content { overflow-y: auto; overscroll-behavior: contain; }
+.confirm-dialog--record .report-preview { max-height: 28vh; }
+@media(max-width: 520px) {
+    .confirm-dialog--record .confirm-dialog__icon { display: none; }
+    .confirm-dialog--record .confirm-dialog__content { grid-column: 1 / -1; }
+}
+
+.recovery-readiness { padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+.recovery-readiness .card-header { margin-bottom: 0; }
+.recovery-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(138px, 100%), 1fr)); gap: 8px; }
+.recovery-facts > span { background: var(--surface-subtle); border: 1px solid var(--border); border-radius: 8px; font-size: 12px; color: var(--text-secondary); padding: 12px; }
+.recovery-facts b { display:block; color: var(--text-primary); font-size: 13px; line-height: 1.55; margin-top: 5px; overflow-wrap: anywhere; }
+.recovery-facts .evidence-warning { background: #fff7e9; border-color: #f3dfb5; }
+.recovery-facts .evidence-warning b { color: #854400; }
+.recovery-readiness p { margin: 0; }
+.recovery-readiness summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
+.recovery-readiness details[open] summary { margin-bottom: 10px; }

@@ -22,6 +22,7 @@ import (
 var adminUsage = `
 Usage:
 	kibikv-admin --version
+	kibikv-admin --cluster-plan=FILE [--dashboard=ADDR | --probe=keys|sample|metrics]
 	kibikv-admin --deployment-preflight=PROFILE (--dashboard-config=FILE|--proxy-config=FILE) [--product=NAME] [--admin-cidr=CIDR] [--etcd-config=FILE] [--etcd=URL[,URL...]]
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH] [config|model|stats|slots]
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH]  --start
@@ -87,6 +88,8 @@ Examples:
 
 Options:
 	--deployment-preflight=PROFILE  offline checks for development, staging or production
+	--probe=MODE                    list canaries offline (keys) or explicitly read via Proxy (sample, metrics)
+	--cluster-plan=FILE             offline topology checks, add --dashboard for read-only online comparison
 	--dashboard-config=FILE         check the Dashboard TOML without connecting
 	--proxy-config=FILE             check the Proxy TOML without connecting
 	--admin-cidr=CIDR               narrow the management listener to this subnet
@@ -132,6 +135,13 @@ func main() {
 	// 预检仅访问本机文件。即使进程设置了 OTLP 端点，也不初始化上报或管理客户端。
 	if cfg.Command == "deployment-preflight" {
 		os.Exit(runDeploymentPreflight(cfg, os.Stdout))
+	}
+	if cfg.Command == "cluster-plan" {
+		log.SetLevel(log.LevelInfo)
+		if cfg.Probe.Provided {
+			os.Exit(runProbe(cfg, os.Stdout, os.Stderr))
+		}
+		os.Exit(runClusterPlan(cfg, os.Stdout))
 	}
 	log.SetLevel(log.LevelInfo)
 

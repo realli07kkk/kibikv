@@ -63,6 +63,15 @@
       "icon": "dashboard"
     },
     {
+      "type": "link",
+      "title": "业务入口可用性",
+      "url": "/d/kibikv-availability",
+      "targetBlank": false,
+      "includeVars": true,
+      "keepTime": true,
+      "icon": "dashboard"
+    },
+    {
       "type": "dashboards",
       "title": "全部专题",
       "asDropdown": true,

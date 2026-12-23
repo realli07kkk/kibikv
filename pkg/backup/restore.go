@@ -53,15 +53,31 @@ func (m *Manager) loadRestore() error {
 	}
 	defer f.Close()
 	b, e := io.ReadAll(io.LimitReader(f, 65537))
-	var j RestoreJob
-	if e != nil || n > 65536 || json.Unmarshal(b, &j) != nil || !validUUID(j.ID) || !validUUID(j.SetID) {
+	var state restoreState
+	if e != nil || n > 65536 || json.Unmarshal(b, &state) != nil || !validUUID(state.ID) || !validUUID(state.SetID) || len(state.History) > maxRestoreHistory {
 		return fmt.Errorf("invalid restore record")
+	}
+	j := state.RestoreJob
+	for _, x := range state.History {
+		if !x.valid() {
+			return fmt.Errorf("invalid restore history")
+		}
+	}
+	m.history = nil
+	if state.Source != "" && state.Source == m.cfg.BackupRestoreSourceProduct {
+		m.history = state.History
+	}
+	if state.Source != "" && state.Source != m.cfg.BackupRestoreSourceProduct {
+		// 不能让旧预检授权另一套来源，原文件保留给旧来源重新接管时核对。
+		m.restore = nil
+		return nil
 	}
 	if j.State == "running" || j.Operation == "preflight" && j.State == "done" {
 		j.State, j.Error = "review", "interrupted"
 		if !m.publishRestore(j) {
 			return fmt.Errorf("restore record unavailable")
 		}
+		return nil
 	}
 	m.restore = &j
 	return nil
@@ -72,10 +88,13 @@ func validUUID(id string) bool { u, e := uuid.Parse(id); return e == nil && u.St
 // 必须持有 m.mu；异步执行者拥有独立的任务副本。
 func (m *Manager) publishRestore(j RestoreJob) bool {
 	j.Updated = time.Now().Unix()
-	b, e := json.Marshal(j)
-	if e != nil || m.saveFile(restoreRecord, b) != nil {
+	state := m.restoreState(j)
+	b, e := json.Marshal(state)
+	if m.broken || e != nil || len(b) > 65536 || m.saveFile(restoreRecord, b) != nil {
 		m.broken = true
 		j.State, j.Error = "review", "storage"
+	} else {
+		m.history = state.History
 	}
 	m.restore = &j
 	return !m.broken

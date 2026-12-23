@@ -268,6 +268,7 @@ dashboard.component('slotsPage', {
                     <metric-card ng-repeat="metric in $ctrl.metrics track by metric.key" metric="metric"></metric-card>
                 </div>
 
+                <change-record ng-if="$ctrl.hasSlotData" kind="scale" product="$ctrl.product" source="$ctrl.summary"></change-record>
                 <section class="panel slots-panel slots-runtime" aria-label="迁移执行控制">
                     <div class="slots-runtime__status">
                         <status-tag status="$ctrl.actionStateTone()" label="{{$ctrl.actionStateLabel() || '—'}}"></status-tag>
@@ -1418,6 +1419,7 @@ dashboard.component('slotsPage', {
                 stopPolling();
                 var promise = Confirm.open({
                     title: config.title,
+                    record: config.scope ? {kind:'scale',product,source:{summary:ctrl.summary,...config.scope}} : null,
                     message: config.message,
                     details: config.details,
                     confirmText: config.confirmText || '确认执行',
@@ -1482,6 +1484,7 @@ dashboard.component('slotsPage', {
                 confirmAndMutate({
                     kind: 'some',
                     title: '按数量创建 Slot 迁移？',
+                    scope:{total:value.num,groups:[{gid:value.dst,count:value.num}],from:value.src},
                     message: '将从 ' + groupName(value.src) + ' 迁移 ' + value.num + ' 个 Slot 到 ' + groupName(value.dst) + '。',
                     details: 'src_gid: ' + value.src + '\ndst_gid: ' + value.dst + '\nnum: ' + value.num,
                     confirmText: '确认创建迁移',
@@ -1505,6 +1508,7 @@ dashboard.component('slotsPage', {
                 confirmAndMutate({
                     kind: 'range',
                     title: '按范围创建 Slot 迁移？',
+                    scope:{total:value.end-value.beg+1,groups:[{gid:value.gid,count:value.end-value.beg+1}],beg:value.beg,end:value.end},
                     message: '将把闭区间 [' + value.beg + ', ' + value.end + '] 内的 Slot 迁移到 ' + groupName(value.gid) + '。',
                     details: 'beg: ' + value.beg + '\nend: ' + value.end + '\ngid: ' + value.gid,
                     confirmText: '确认创建迁移',
@@ -1720,6 +1724,7 @@ dashboard.component('slotsPage', {
                 confirmAndMutate({
                     kind: 'rebalance',
                     title: '执行自动 Rebalance？',
+                    scope:{total:ctrl.rebalancePreview.total,groups:ctrl.rebalancePreview.groups},
                     message: '预览涉及 ' + ctrl.rebalancePreview.total + ' 个 Slot。Dashboard 将重新计算并核对计划，确认后创建迁移任务。',
                     details: groupSummary,
                     confirmText: '确认执行 Rebalance',

@@ -79,8 +79,17 @@ func TestBackupsAPI(t *testing.T) {
 		if e := rpc.ApiGetJson(path+"/"+item.ID, &detail); e != nil || detail.State != "done" || len(detail.Files) != 1 || detail.Files[0].Keys != 15 || len(v.Missing) != 0 || calls.Load() != 1 {
 			t.Fatal(e, detail.Summary, detail.Files)
 		}
+		if v.Readiness == nil || v.Readiness.Groups != 1 || v.Readiness.PITR != "disabled" {
+			t.Fatal("missing backup readiness")
+		}
 		f := s.history.frame(time.Now())
 		f.backupMetrics(s)
+		if f.Values[clusterResource]["backup_groups"] != 1 {
+			t.Fatal("group coverage missing")
+		}
+		if _, ok := f.Values[clusterResource]["restore_age_seconds"]; ok {
+			t.Fatal("no drill should have no age")
+		}
 		if f.Values[clusterResource]["backup_missing"] != 0 || f.Values[clusterResource]["backup_used_bytes"] != float64(len(raw)) {
 			t.Fatal(f.Values)
 		}

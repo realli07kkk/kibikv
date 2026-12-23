@@ -17,12 +17,13 @@ dashboard.component('appShell', {
                     </button>
                 </nav>
                 <div class="topbar-actions">
-                    <span class="environment-badge" ng-if="$ctrl.mock"><span></span> Mock</span>
+                    <button type="button" class="environment-badge" ng-if="$ctrl.mock" ng-click="$ctrl.scenariosOpen=true"
+                        aria-label="选择 Mock 演练场景" title="选择演练场景"><span></span> Mock <span class="mock-label">演练</span></button>
                     <button class="icon-button" type="button" ng-click="$ctrl.refresh()" ng-disabled="!$ctrl.route.product"
                         aria-label="刷新当前集群" title="刷新当前集群">
                         <ui-icon name="refresh" size="18" ng-class="{'is-spinning': $ctrl.cluster.refreshing}"></ui-icon>
                     </button>
-                    <button class="icon-button" type="button" ng-click="$ctrl.helpOpen = true" aria-label="打开帮助" title="帮助与快捷键">
+                    <button class="icon-button" type="button" ng-click="$ctrl.openHelp()" aria-label="打开帮助" title="帮助与快捷键">
                         <ui-icon name="help" size="18"></ui-icon>
                     </button>
                     <div class="user-menu-wrap">
@@ -84,6 +85,7 @@ dashboard.component('appShell', {
             </aside>
 
             <main class="workspace" id="workspace" tabindex="-1">
+                <mock-walkthrough ng-if="$ctrl.mock" open="$ctrl.scenariosOpen" route="$ctrl.route" on-close="$ctrl.scenariosOpen=false"></mock-walkthrough>
                 <div class="product-loading page-state-wrap" ng-if="$ctrl.loadingProducts">
                     <loading-skeleton variant="page"></loading-skeleton>
                 </div>
@@ -96,16 +98,16 @@ dashboard.component('appShell', {
 
                 <empty-state ng-if="$ctrl.account && $ctrl.route.product && !$ctrl.invalidProduct && !$ctrl.permits($ctrl.route.page)" icon="lock" title="当前账号无页面权限" description="请切换产品或联系管理员核对授权。" action-label="回到总览" on-action="$ctrl.goHome()"></empty-state>
                 <div class="page-container" ng-if="$ctrl.permits($ctrl.route.page) && $ctrl.products.length && $ctrl.route.product && !$ctrl.productsError && !$ctrl.invalidProduct && !$ctrl.loadingProducts" ng-switch="$ctrl.route.page">
-                    <overview-page ng-switch-when="overview" product="$ctrl.route.product"></overview-page>
+                    <overview-page ng-switch-when="overview" product="$ctrl.route.product" section-id="$ctrl.route.id"></overview-page>
                     <proxies-page ng-switch-when="proxies" product="$ctrl.route.product"></proxies-page>
                     <groups-page ng-switch-when="groups" product="$ctrl.route.product"></groups-page>
                     <slots-page ng-switch-when="slots" product="$ctrl.route.product"></slots-page>
                     <sentinels-page ng-switch-when="sentinels" product="$ctrl.route.product"></sentinels-page>
                     <security-page ng-switch-when="security" product="$ctrl.route.product"></security-page>
-                    <diagnostics-page ng-switch-when="diagnostics" product="$ctrl.route.product"></diagnostics-page>
+                    <diagnostics-page ng-switch-when="diagnostics" product="$ctrl.route.product" section-id="$ctrl.route.id"></diagnostics-page>
                     <parameters-page ng-switch-when="parameters" product="$ctrl.route.product"></parameters-page>
                     <tasks-page ng-switch-when="tasks" product="$ctrl.route.product"></tasks-page>
-                    <analysis-page ng-switch-when="analysis" product="$ctrl.route.product"></analysis-page>
+                    <analysis-page ng-switch-when="analysis" product="$ctrl.route.product" section-id="$ctrl.route.id"></analysis-page>
                     <recovery-page ng-switch-when="recovery" product="$ctrl.route.product"></recovery-page>
                     <migration-page ng-switch-when="migration" product="$ctrl.route.product"></migration-page>
                     <proxy-detail-page ng-switch-when="proxy-detail" product="$ctrl.route.product" resource-id="$ctrl.route.id"></proxy-detail-page>
@@ -122,7 +124,18 @@ dashboard.component('appShell', {
                 show-submit="false" width="640" on-close="$ctrl.helpOpen = false">
                 <div class="help-content">
                     <div class="help-brand" role="group" aria-label="关于 KibiKV"><img src="brand/logo-light.svg" alt="KibiKV" width="140" height="32"><span>1024 Slots. One Logical Database.</span></div>
-                    <section><span class="help-index">01</span><div><h3>从异常定位到资源详情</h3><p>总览页会汇总 Proxy、Redis Server 与 Sentinel 异常。点击异常项或资源名称即可进入详情，查看趋势、配置和本地操作记录。</p></div></section>
+                    <section ng-if="$ctrl.topic" class="guide-context">
+                        <span class="help-index">01</span>
+                        <div><h3>当前页面 · {{$ctrl.topic[0]}}</h3><p>{{$ctrl.topic[2]}}</p>
+                            <p ng-if="$ctrl.cluster.version">Dashboard · {{$ctrl.cluster.version}}</p>
+                            <nav class="guide-actions" aria-label="当前页面帮助" ng-if="$ctrl.doc($ctrl.topic[1])">
+                                <a ng-href="{{$ctrl.doc($ctrl.topic[1])}}" target="_blank" rel="noopener noreferrer">操作指南 ↗</a>
+                                <a ng-href="{{$ctrl.doc('troubleshooting/')}}" target="_blank" rel="noopener noreferrer">故障排查 ↗</a>
+                                <a ng-href="{{$ctrl.doc('reference/versions/')}}" target="_blank" rel="noopener noreferrer">适用版本 ↗</a>
+                            </nav>
+                            <p ng-if="!$ctrl.doc($ctrl.topic[1])">可在同版用户指南搜索「{{$ctrl.topic[0]}}」。管理员可设置 docs_base_url。</p>
+                        </div>
+                    </section>
                     <section><span class="help-index">02</span><div><h3>保留你的工作上下文</h3><p>筛选、分页、侧栏状态和监控布局会保存在当前浏览器。抽屉编辑不会触发路由跳转，也不会打断列表滚动位置。</p></div></section>
                     <section><span class="help-index">03</span><div><h3>安全的危险操作</h3><p>删除、Promote、重平衡和 PITR 等操作均需二次确认。Rebalance 始终先生成预览，再由你确认执行。</p></div></section>
                     <section class="shortcut-grid"><h3>键盘操作</h3><p><kbd>Esc</kbd><span>关闭抽屉或对话框</span></p><p><kbd>Tab</kbd><span>在控件之间移动焦点</span></p></section>
@@ -131,8 +144,8 @@ dashboard.component('appShell', {
             </resource-drawer>
         </div>
     `,
-    controller: ['Api', 'Router', 'ClusterStore', 'Preferences', '$rootScope', '$scope', 'VisibleTimeout',
-        function (Api, Router, ClusterStore, Preferences, $rootScope, $scope, visibleTimeout) {
+    controller: ['Api', 'Router', 'ClusterStore', 'Preferences', '$rootScope', '$scope', 'VisibleTimeout', 'Guides',
+        function (Api, Router, ClusterStore, Preferences, $rootScope, $scope, visibleTimeout, Guides) {
             var ctrl = this;
             ctrl.mock = Api.isMock();
             ctrl.account = Api.account;
@@ -158,6 +171,16 @@ dashboard.component('appShell', {
             ctrl.products = [];
             ctrl.route = Router.parse();
             ctrl.cluster = ClusterStore.state(ctrl.route.product || 'default');
+            let topicTab = '';
+            $scope.$on('guide:topic', (_, tab) => { topicTab = tab; });
+            ctrl.doc = path => Guides.url(ctrl.cluster.config?.docs_base_url, path);
+            ctrl.openHelp = () => {
+                ctrl.topic = Guides.topic(Router.basePage(ctrl.route.page), topicTab);
+                ctrl.helpOpen = true;
+                if (ctrl.route.product && !ctrl.invalidProduct && !ctrl.cluster.version) {
+                    ClusterStore.load(ctrl.route.product).catch(angular.noop);
+                }
+            };
             ctrl.topNavigation = [
                 {label: '集群总览', page: 'overview', icon: 'grid', match: ['overview']},
                 {label: '资源管理', page: 'proxies', icon: 'server', match: ['proxies', 'groups', 'slots', 'sentinels', 'proxy-detail', 'group-detail', 'sentinel-detail']},
@@ -271,6 +294,8 @@ dashboard.component('appShell', {
             };
 
             $scope.$on('route:changed', function (event, route) {
+                if (route.page !== ctrl.route.page) topicTab = '';
+                ctrl.helpOpen = false;
                 ctrl.route = route;
                 ctrl.cluster = ClusterStore.state(route.product || 'default');
                 updateRoute();

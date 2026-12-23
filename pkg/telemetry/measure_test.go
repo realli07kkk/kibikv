@@ -47,6 +47,16 @@ func TestOTelExportHealth(t *testing.T) {
 		t.Fatal("queue admission")
 	}
 	q.finish(q.start(1), nil)
+	pStatus := &Provider{signals: map[string]*exportHealth{"metrics": &h, "logs": q}}
+	observed := pStatus.ExportStatus()
+	if len(observed) != 2 || observed["metrics"].Attempts != 1 || observed["metrics"].Failures != 1 || observed["metrics"].LastFailure == 0 || observed["metrics"].LastSuccess != 0 ||
+		observed["logs"].LastSuccess == 0 || observed["logs"].Queued != 0 || observed["logs"].Dropped != 1 {
+		t.Fatalf("unexpected export status: %+v", observed)
+	}
+	delete(observed, "metrics")
+	if len(pStatus.ExportStatus()) != 2 || (*Provider)(nil).ExportStatus() != nil {
+		t.Fatal("mutated shared state or reported disabled export")
+	}
 	if !q.reserve() || q.inflight.Load() != 0 {
 		t.Fatal("queue release")
 	}

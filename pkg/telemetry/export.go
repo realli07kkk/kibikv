@@ -22,6 +22,7 @@ const (
 type exportHealth struct {
 	capacity                                      int64
 	queued, dropped, inflight, attempts, failures atomic.Int64
+	lastSuccess, lastFailure                      atomic.Int64
 	duration                                      Durations
 }
 
@@ -48,8 +49,33 @@ func (h *exportHealth) finish(start time.Time, err error) error {
 	h.duration.Observe(time.Since(start))
 	if err != nil {
 		h.failures.Add(1)
+		h.lastFailure.Store(time.Now().Unix())
+	} else {
+		h.lastSuccess.Store(time.Now().Unix())
 	}
 	return err
+}
+
+// ExportStatus 仅描述本进程与 Collector 的交接。没有尝试过的信号不推断可用性。
+type ExportStatus struct {
+	Attempts    int64 `json:"attempts"`
+	Failures    int64 `json:"failures"`
+	Dropped     int64 `json:"dropped"`
+	Queued      int64 `json:"queued"`
+	LastSuccess int64 `json:"last_success,omitempty"`
+	LastFailure int64 `json:"last_failure,omitempty"`
+}
+
+func (p *Provider) ExportStatus() map[string]ExportStatus {
+	if p == nil {
+		return nil
+	}
+	out := make(map[string]ExportStatus, len(p.signals))
+	for name, h := range p.signals {
+		out[name] = ExportStatus{Attempts: h.attempts.Load(), Failures: h.failures.Load(), Dropped: h.dropped.Load(),
+			Queued: h.queued.Load(), LastSuccess: h.lastSuccess.Load(), LastFailure: h.lastFailure.Load()}
+	}
+	return out
 }
 func (h *exportHealth) collect(m *Snapshot, signal string) {
 	a := attribute.String("signal", signal)

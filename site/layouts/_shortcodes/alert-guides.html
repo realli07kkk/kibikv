@@ -1,0 +1,6 @@
+{{- $all := resources.Get "shared/guides.json" | transform.Unmarshal -}}
+{{- $rows := slice "| 指标范围或事件 | 排查主题 | 首项检查 |" "| --- | --- | --- |" -}}
+{{- range $key, $v := $all -}}
+  {{- $rows = $rows | append (printf "| `%s` | [%s](%s/) | %s |" $key $v.title $v.manual $v.advice) -}}
+{{- end -}}
+{{- delimit $rows "\n" | safeHTML -}}

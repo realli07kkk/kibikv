@@ -1,6 +1,7 @@
 """构建独立用户站，在带前缀的地址下核对 HTML、搜索和 Agent 发布范围。"""
 
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -35,14 +36,18 @@ class Links(HTMLParser):
     def __init__(self):
         super().__init__()
         self.urls = set()
+        self.current = set()
 
     def handle_starttag(self, tag, attrs):
+        if tag == "a" and dict(attrs).get("aria-current") == "page":
+            self.current.add(dict(attrs).get("href"))
         for key, value in attrs:
             if key in ("href", "src") and value:
                 self.urls.add(value)
 
 
-def check_links(out):
+def check_links(out, editions=None, base=BASE):
+    origin = urlsplit(base)
     for path in out.rglob("*"):
         if not path.is_file() or path.suffix not in (".html", ".md"):
             continue
@@ -57,13 +62,16 @@ def check_links(out):
             urls = re.findall(r"\[[^\]]*\]\(([^)]+)\)", body)
 
         for url in urls:
-            target = urlsplit(urljoin(BASE + path.relative_to(out).as_posix(), url))
-            if target.netloc != ORIGIN.netloc:
+            target = urlsplit(urljoin(base + path.relative_to(out).as_posix(), url))
+            if target.netloc != origin.netloc:
                 continue
-            dest = out / unquote(target.path[len(ORIGIN.path):])
+            # 仅在双版本测试中接受显式提供、实际已构建的另一本手册。
+            if editions and target.path in editions and (editions[target.path] / "index.html").is_file():
+                continue
+            dest = out / unquote(target.path[len(origin.path):])
             if dest.is_dir():
                 dest = dest / "index.html"
-            if not target.path.startswith(ORIGIN.path) or not dest.is_file():
+            if not target.path.startswith(origin.path) or not dest.is_file():
                 raise SystemExit(f"{path.relative_to(out)} 的链接找不到产物 {url}")
 
 
@@ -157,6 +165,52 @@ def check_proxy_flags(out):
                          f"共享命令表缺配置或公开默认值 {sorted(commands - (flags & published))}")
 
 
+def check_guides(out, results, bundle):
+    """检查部署后的真实路径和全文，防止只在源码中看得到。"""
+    root = SITE.parent
+    catalog = json.loads((root / "pkg/alert/guides.json").read_text(encoding="utf-8"))
+    helper = (root / "cmd/fe/assets/guides.js").read_text(encoding="utf-8")
+    routes = set(re.findall(r"\['[^']+', '([a-z0-9/-]+/)',", helper))
+    shell = (root / "cmd/fe/assets/shell.js").read_text(encoding="utf-8")
+    pages = set(re.findall(r'ng-switch-when="([a-z-]+)"', shell))
+    routes.update(re.findall(r"\$ctrl\.doc\('([a-z0-9/-]+/)'\)", shell))
+    topics = set(re.findall(r"^        ([a-z]+): \[", helper, re.M))
+    check_set("控制台帮助", topics, {p for p in pages if not p.endswith("-detail")})
+    for key, entry in catalog.items():
+        routes.add("troubleshooting/" + entry["manual"] + "/")
+        if entry["page"].split("/")[0] not in pages:
+            raise SystemExit(f"{key} 关联了无效控制台入口")
+        for source in (bundle, results[BASE + "docs/troubleshooting/index.md"],
+                       (out / "docs/troubleshooting/index.html").read_text(encoding="utf-8")):
+            if key not in source or entry["title"] not in source:
+                raise SystemExit(f"排障索引缺少 {key}")
+    for route in routes:
+        if BASE + "docs/" + route + "index.md" not in results:
+            raise SystemExit(f"缺少帮助页面 {route}")
+
+
+def check_walkthroughs(out, results):
+    root = SITE.parent
+    mock = (root / "cmd/fe/assets/mock-api.js").read_text(encoding="utf-8")
+    block = mock.split("this.scenes = [", 1)[1].split("].map(", 1)[0]
+    scenes = set(re.findall(r"\['([a-z-]+)','[^']+','([a-z/-]+)',", block))
+    guide = (out / "docs/quick-start/console/index.md").read_text(encoding="utf-8")
+    documented = set(re.findall(r"scenario=([a-z-]+)#/kibikv-demo/([a-z/-]+)", guide))
+    if len(scenes) != 9 or not scenes <= documented:
+        raise SystemExit(f"演练入口未对齐 {scenes - documented}")
+    plans = (out / "docs/deployment/plans/index.md").read_text(encoding="utf-8")
+    examples = [json.loads(raw) for raw in re.findall(r"```json\s+(.+?)\s+```", plans, re.S)]
+    files = sorted((root / "deploy/plans").glob("*.json"))
+    if len(examples) != len(files) or any(json.loads(f.read_text(encoding="utf-8")) not in examples for f in files):
+        raise SystemExit("站点清单内容与离线输入不符")
+    for path in ("operations/read-routing", "operations/proxy-qps", "operations/hot-key-cache",
+                 "operations/mirror", "operations/balance", "operations/ha", "operations/pitr", "migration"):
+        body = results[BASE + "docs/" + path + "/index.md"]
+        for heading in ("适合场景", "前提与第一步", "代价和边界", "如何验证", "停止与回退"):
+            if heading not in body:
+                raise SystemExit(f"{path} 缺少操作前判断 {heading}")
+
+
 def check(out):
     # 从稿件目录推导页面集合，避免另写一份可能过期的路由清单。
     manuscripts = list((SITE / "content/docs").rglob("*.md"))
@@ -187,6 +241,8 @@ def check(out):
     check_set("中文搜索", set(results), docs)
     task_count = check_operations(out, docs)
     check_proxy_flags(out)
+    check_guides(out, results, bundle)
+    check_walkthroughs(out, results)
 
     # 每张预置看板应在图解中有一张同名主图，局部示意图可按需增加。
     templates = SITE.parent / "deploy/observability/dashboards"
@@ -210,6 +266,7 @@ def check(out):
 
     for route, marker in (("deployment/preflight", "deployment-preflight"),
                           ("deployment/preflight", "proxy.protected.toml"),
+                          ("deployment/plans", "--cluster-plan"),
                           ("operations/ha", "dispatch_conflict"),
                           ("reference/commands", "global_scan_enabled"),
                           ("reference/defaults", "dedicated_max_connections"),
@@ -242,9 +299,41 @@ def check(out):
     print(f"检查通过，首页和 {len(docs)} 个用户页面，{task_count} 项运维任务与覆盖表一致，搜索、Agent 输出与站内链接正常。")
 
 
+def check_editions(temp):
+    # 两次独立产物，同域不同前缀。临时版本名仅出现在测试配置。
+    temp.mkdir()
+    names = ("preview-ops", "old-example")
+    editions = {"/preview/": temp / names[0], "/archive/": temp / names[1]}
+    menu = [{"name": name, "version": name, "url": urljoin(BASE, prefix)}
+            for name, prefix in zip(names, editions)]
+    extra = temp / "menu.json"
+    extra.write_text(json.dumps({"params": {"versions": menu}}), encoding="utf-8")
+    for version, (prefix, dest) in zip(names, editions.items()):
+        subprocess.run(["hugo", "--quiet", "--environment", "production", "--minify", "--panicOnWarning",
+                        "--config", "hugo.yaml," + str(extra), "--baseURL", urljoin(BASE, prefix),
+                        "--destination", str(dest)], cwd=SITE, check=True,
+                       env=dict(os.environ, HUGO_PARAMS_VERSION=version))
+        for file in ("docs/reference/versions/index.html", "docs/reference/versions/index.md", "docs/llms-full.txt"):
+            if "手册版本　" + version not in (dest / file).read_text(encoding="utf-8"):
+                raise SystemExit(f"{version} 缺少手册标识 {file}")
+    for prefix, dest in editions.items():
+        for page in ("docs/operations/ha/index.html", "docs/reference/versions/index.html"):
+            html = (dest / page).read_text(encoding="utf-8")
+            links = Links()
+            links.feed(html)
+            for option in menu:
+                if option["url"] not in links.urls:
+                    raise SystemExit(f"{page} 缺少可用的版本首页 {option['name']}")
+            if urljoin(BASE, prefix) not in links.current:
+                raise SystemExit(f"版本菜单未标出当前手册 {prefix}")
+        check_links(dest, editions, urljoin(BASE, prefix))
+    print("双版本临时站点的版本标识和跨目录首页切换正常。")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         subprocess.run(["hugo", "--environment", "production", "--minify", "--printPathWarnings",
                         "--panicOnWarning", "--baseURL", BASE, "--destination", directory],
                        cwd=SITE, check=True)
         check(Path(directory))
+        check_editions(Path(directory) / "_test_versions")

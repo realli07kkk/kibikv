@@ -60,6 +60,9 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 
 ## 管理与运维
 
+- [console_operations_zh.md](console_operations_zh.md) 控制台演练数据、当前页面帮助和统一变更记录的采集、脱敏与验收边界。
+- [cluster_plans_zh.md](cluster_plans_zh.md) 场景清单、离线拓扑检查与单次只读核对的依据、失败条件和人工边界。
+
 - [operations_coverage_zh.md](operations_coverage_zh.md) 按控制台、管理命令和配置任务查工程依据与用户指南。
 - [backup_zh.md](backup_zh.md) RDB 主动快照与归档、AOF 重写、定时窗口、S3 兼容上传与读回校验、下载、恢复检查与独立空产品恢复。
 - [planned_failover_zh.md](planned_failover_zh.md) 计划切主、Sentinel 协调选举、槽锁和重启后的结果复核。

@@ -63,6 +63,15 @@
       "icon": "dashboard"
     },
     {
+      "type": "link",
+      "title": "备份与恢复",
+      "url": "/d/kibikv-recovery",
+      "targetBlank": false,
+      "includeVars": true,
+      "keepTime": true,
+      "icon": "dashboard"
+    },
+    {
       "type": "dashboards",
       "title": "全部专题",
       "asDropdown": true,
@@ -501,7 +510,13 @@
                 "value": null
               }
             ]
-          }
+          },
+          "links": [
+            {
+              "title": "查看备份与恢复",
+              "url": "/d/kibikv-recovery?${__url_time_range}&${__all_variables}"
+            }
+          ]
         },
         "overrides": []
       },
@@ -5444,7 +5459,7 @@
     },
     {
       "type": "row",
-      "title": "迁槽调度与备份",
+      "title": "迁槽调度",
       "collapsed": true,
       "panels": [
         {
@@ -6027,361 +6042,6 @@
           "gridPos": {
             "x": 0,
             "y": 77,
-            "w": 12,
-            "h": 9
-          }
-        },
-        {
-          "title": "缺少备份",
-          "description": "备份视图标为缺少备份的对象数量，启用备份并有管理器视图时可见。\n\nkibikv_monitor_backup_missing · Gauge · 1 · scope=cluster",
-          "type": "timeseries",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "$ds"
-          },
-          "fieldConfig": {
-            "defaults": {
-              "unit": "short",
-              "noValue": "无样本",
-              "mappings": [],
-              "color": {
-                "mode": "palette-classic"
-              },
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "blue",
-                    "value": null
-                  }
-                ]
-              },
-              "custom": {
-                "drawStyle": "line",
-                "lineInterpolation": "linear",
-                "lineWidth": 2,
-                "fillOpacity": 10,
-                "gradientMode": "opacity",
-                "showPoints": "auto",
-                "pointSize": 4,
-                "spanNulls": false,
-                "axisPlacement": "auto",
-                "axisLabel": "",
-                "scaleDistribution": {
-                  "type": "linear"
-                }
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "legend": {
-              "displayMode": "table",
-              "placement": "bottom",
-              "calcs": [
-                "lastNotNull",
-                "max"
-              ],
-              "showLegend": true,
-              "height": 70
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc",
-              "maxHeight": 480
-            }
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "expr": "kibikv_monitor_backup_missing{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
-              "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "$ds"
-              },
-              "format": "time_series",
-              "editorMode": "code",
-              "range": true,
-              "instant": false
-            }
-          ],
-          "id": 80,
-          "gridPos": {
-            "x": 12,
-            "y": 77,
-            "w": 12,
-            "h": 9
-          }
-        },
-        {
-          "title": "过期或未知备份",
-          "description": "备份视图中过期与时效未知的对象数之和。缺少备份单独统计。\n\nkibikv_monitor_backup_stale · Gauge · 1 · scope=cluster",
-          "type": "timeseries",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "$ds"
-          },
-          "fieldConfig": {
-            "defaults": {
-              "unit": "short",
-              "noValue": "无样本",
-              "mappings": [],
-              "color": {
-                "mode": "palette-classic"
-              },
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "blue",
-                    "value": null
-                  }
-                ]
-              },
-              "custom": {
-                "drawStyle": "line",
-                "lineInterpolation": "linear",
-                "lineWidth": 2,
-                "fillOpacity": 10,
-                "gradientMode": "opacity",
-                "showPoints": "auto",
-                "pointSize": 4,
-                "spanNulls": false,
-                "axisPlacement": "auto",
-                "axisLabel": "",
-                "scaleDistribution": {
-                  "type": "linear"
-                }
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "legend": {
-              "displayMode": "table",
-              "placement": "bottom",
-              "calcs": [
-                "lastNotNull",
-                "max"
-              ],
-              "showLegend": true,
-              "height": 70
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc",
-              "maxHeight": 480
-            }
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "expr": "kibikv_monitor_backup_stale{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
-              "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "$ds"
-              },
-              "format": "time_series",
-              "editorMode": "code",
-              "range": true,
-              "instant": false
-            }
-          ],
-          "id": 81,
-          "gridPos": {
-            "x": 0,
-            "y": 86,
-            "w": 12,
-            "h": 9
-          }
-        },
-        {
-          "title": "备份视图不可用",
-          "description": "已启用备份但管理器缺失或视图不可用时为 1，可用为 0。未开启备份时缺测。\n\nkibikv_monitor_backup_unavailable · Gauge · 1 · scope=cluster",
-          "type": "timeseries",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "$ds"
-          },
-          "fieldConfig": {
-            "defaults": {
-              "unit": "short",
-              "noValue": "无样本",
-              "mappings": [
-                {
-                  "type": "value",
-                  "options": {
-                    "0": {
-                      "color": "green",
-                      "text": "正常",
-                      "index": 0
-                    },
-                    "1": {
-                      "color": "red",
-                      "text": "异常",
-                      "index": 1
-                    }
-                  }
-                }
-              ],
-              "color": {
-                "mode": "palette-classic"
-              },
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "green",
-                    "value": null
-                  },
-                  {
-                    "color": "red",
-                    "value": 1
-                  }
-                ]
-              },
-              "custom": {
-                "drawStyle": "line",
-                "lineInterpolation": "stepAfter",
-                "lineWidth": 2,
-                "fillOpacity": 10,
-                "gradientMode": "opacity",
-                "showPoints": "auto",
-                "pointSize": 4,
-                "spanNulls": false,
-                "axisPlacement": "auto",
-                "axisLabel": "",
-                "scaleDistribution": {
-                  "type": "linear"
-                }
-              },
-              "min": 0,
-              "max": 1,
-              "decimals": 0
-            },
-            "overrides": []
-          },
-          "options": {
-            "legend": {
-              "displayMode": "table",
-              "placement": "bottom",
-              "calcs": [
-                "lastNotNull",
-                "max"
-              ],
-              "showLegend": true,
-              "height": 70
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc",
-              "maxHeight": 480
-            }
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "expr": "kibikv_monitor_backup_unavailable{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
-              "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "$ds"
-              },
-              "format": "time_series",
-              "editorMode": "code",
-              "range": true,
-              "instant": false
-            }
-          ],
-          "id": 82,
-          "gridPos": {
-            "x": 12,
-            "y": 86,
-            "w": 12,
-            "h": 9
-          }
-        },
-        {
-          "title": "备份空间占用",
-          "description": "备份管理器当前统计到的已用字节数。缺测时先检查视图可用性。\n\nkibikv_monitor_backup_used_bytes · Gauge · By · scope=cluster",
-          "type": "timeseries",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "$ds"
-          },
-          "fieldConfig": {
-            "defaults": {
-              "unit": "bytes",
-              "noValue": "无样本",
-              "mappings": [],
-              "color": {
-                "mode": "palette-classic"
-              },
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "blue",
-                    "value": null
-                  }
-                ]
-              },
-              "custom": {
-                "drawStyle": "line",
-                "lineInterpolation": "linear",
-                "lineWidth": 2,
-                "fillOpacity": 10,
-                "gradientMode": "opacity",
-                "showPoints": "auto",
-                "pointSize": 4,
-                "spanNulls": false,
-                "axisPlacement": "auto",
-                "axisLabel": "",
-                "scaleDistribution": {
-                  "type": "linear"
-                }
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "legend": {
-              "displayMode": "table",
-              "placement": "bottom",
-              "calcs": [
-                "lastNotNull",
-                "max"
-              ],
-              "showLegend": true,
-              "height": 70
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc",
-              "maxHeight": 480
-            }
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "expr": "kibikv_monitor_backup_used_bytes{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
-              "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "$ds"
-              },
-              "format": "time_series",
-              "editorMode": "code",
-              "range": true,
-              "instant": false
-            }
-          ],
-          "id": 83,
-          "gridPos": {
-            "x": 0,
-            "y": 95,
             "w": 24,
             "h": 9
           }
@@ -6475,7 +6135,7 @@
               "instant": false
             }
           ],
-          "id": 85,
+          "id": 81,
           "gridPos": {
             "x": 0,
             "y": 51,
@@ -6484,7 +6144,7 @@
           }
         }
       ],
-      "id": 84,
+      "id": 80,
       "gridPos": {
         "x": 0,
         "y": 50,

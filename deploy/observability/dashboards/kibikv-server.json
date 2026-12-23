@@ -341,7 +341,13 @@
                 "value": null
               }
             ]
-          }
+          },
+          "links": [
+            {
+              "title": "定位到持久化与内存",
+              "url": "/d/kibikv-storage?${__url_time_range}&${ds:queryparam}&${product:queryparam}&var-server=${__field.labels.resource:percentencode}"
+            }
+          ]
         },
         "overrides": []
       },
@@ -408,7 +414,13 @@
                 "value": null
               }
             ]
-          }
+          },
+          "links": [
+            {
+              "title": "定位到持久化与内存",
+              "url": "/d/kibikv-storage?${__url_time_range}&${ds:queryparam}&${product:queryparam}&var-server=${__field.labels.resource:percentencode}"
+            }
+          ]
         },
         "overrides": []
       },
@@ -999,7 +1011,13 @@
                 "scaleDistribution": {
                   "type": "linear"
                 }
-              }
+              },
+              "links": [
+                {
+                  "title": "定位到持久化与内存",
+                  "url": "/d/kibikv-storage?${__url_time_range}&${ds:queryparam}&${product:queryparam}&var-server=${__field.labels.resource:percentencode}"
+                }
+              ]
             },
             "overrides": []
           },
@@ -1677,7 +1695,13 @@
                 "scaleDistribution": {
                   "type": "linear"
                 }
-              }
+              },
+              "links": [
+                {
+                  "title": "定位到持久化与内存",
+                  "url": "/d/kibikv-storage?${__url_time_range}&${ds:queryparam}&${product:queryparam}&var-server=${__field.labels.resource:percentencode}"
+                }
+              ]
             },
             "overrides": []
           },

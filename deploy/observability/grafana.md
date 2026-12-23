@@ -30,6 +30,11 @@
 | 10 | 高可用与切换，核对故障确认、选举、主库地址和路由回执 | `kibikv-ha` |
 | 11 | 数据迁移，检查作业进度和 Shake 读写 | `kibikv-migration` |
 | 12 | 进程与遥测，按服务排查 SDK 导出与资源消耗 | `kibikv-runtime` |
+| 13 | 主机与 etcd，按主机核对资源和仲裁观测 | `kibikv-infrastructure` |
+| 14 | 备份与恢复，核对快照完整性与隔离目标执行 | `kibikv-recovery` |
+| 15 | 业务入口可用性，逐入口和组核对验证键 | `kibikv-availability` |
+
+13 和 15 需要额外采集。主机和 etcd 使用 `job=kibikv-node`、`job=kibikv-etcd`，两者都带 `product` 和 `host`。业务探测来自独立的 `kibikv-admin --cluster-plan=FILE --probe=metrics`，保留 `product`、`entry`、`group`。所有看板共用同一查询数据源。未接入的专题保持缺测。14 使用 Dashboard 原生观测，恢复记录仅在隔离目标侧可见。
 
 ## 读数与排障
 

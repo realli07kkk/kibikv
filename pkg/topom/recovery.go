@@ -19,19 +19,34 @@ import (
 // RecoveryView 是一次只读核对。它不解锁、不触发重试，也不将缺失的样本解释为成功。
 // 只返回核对所需的字段，不转发原始 INFO、凭据、本地路径或任意后端错误正文。
 type RecoveryView struct {
-	Operations          *ops.Ledger     `json:"operations"`
-	OperationsUncertain bool            `json:"operations_uncertain"`
-	Review              []string        `json:"review_operations,omitempty"`
-	Epoch               int64           `json:"local_epoch"`
-	Owner               bool            `json:"owner_confirmed"`
-	Changed             bool            `json:"snapshot_changed"`
-	Sampled             int64           `json:"sampled_unix"`
-	Journal             *route.Journal  `json:"dispatches"`
-	Uncertain           bool            `json:"journal_uncertain"`
-	PendingSlots        int64           `json:"pending_assignments"`
-	Slots               []RecoverySlot  `json:"slot_actions,omitempty"`
-	Proxies             []RecoveryProxy `json:"proxies"`
-	Groups              []RecoveryGroup `json:"groups"`
+	Placement           *ClusterPlacement `json:"placement,omitempty"`
+	Operations          *ops.Ledger       `json:"operations"`
+	OperationsUncertain bool              `json:"operations_uncertain"`
+	Review              []string          `json:"review_operations,omitempty"`
+	Epoch               int64             `json:"local_epoch"`
+	Owner               bool              `json:"owner_confirmed"`
+	Changed             bool              `json:"snapshot_changed"`
+	Sampled             int64             `json:"sampled_unix"`
+	Journal             *route.Journal    `json:"dispatches"`
+	Uncertain           bool              `json:"journal_uncertain"`
+	PendingSlots        int64             `json:"pending_assignments"`
+	Slots               []RecoverySlot    `json:"slot_actions,omitempty"`
+	Proxies             []RecoveryProxy   `json:"proxies"`
+	Groups              []RecoveryGroup   `json:"groups"`
+}
+
+// ClusterPlacement 只在集群清单核对时按需返回。保持与本次 Recovery 同一份拓扑，
+// 避免分两次请求混用切主或迁槽前后的映射。
+type ClusterPlacement struct {
+	Product         string               `json:"product"`
+	Dashboard       string               `json:"dashboard"`
+	Owners          []int                `json:"owners"`
+	Proxies         map[string][2]string `json:"proxies"`
+	Sentinels       []string             `json:"sentinels"`
+	SentinelPending bool                 `json:"sentinel_pending"`
+	Secure          bool                 `json:"dashboard_protected"`
+	Metrics         bool                 `json:"metrics"`
+	Restore         bool                 `json:"restore"`
 }
 
 type RecoverySlot struct {
@@ -71,6 +86,8 @@ type RecoveryGroup struct {
 }
 
 type RecoveryServer struct {
+	Loading        string `json:"loading,omitempty"`
+	Syncing        string `json:"master_sync_in_progress,omitempty"`
 	Address        string `json:"address"`
 	Action         string `json:"replication_action,omitempty"`
 	State          string `json:"state"`
@@ -133,6 +150,7 @@ func (s *Topom) sampleRecoveryServer(ctx stdcontext.Context, dst *RecoveryServer
 		return
 	}
 	info := st.Stats
+	dst.Loading, dst.Syncing = info["loading"], info["master_sync_in_progress"]
 	dst.Role, dst.RunID = info["role"], info["run_id"]
 	dst.Upstream, dst.Link = info["master_addr"], info["master_link_status"]
 	dst.ReplID, dst.Previous = info["master_replid"], info["master_replid2"]
@@ -163,6 +181,10 @@ func (g *RecoveryGroup) classify() {
 
 // 只允许一个并发核对，所有节点共享截止时间与八个执行器，单个失联入口不延长整轮。
 func (s *Topom) Recovery(parent stdcontext.Context) (*RecoveryView, error) {
+	return s.recovery(parent, false)
+}
+
+func (s *Topom) recovery(parent stdcontext.Context, includePlacement bool) (*RecoveryView, error) {
 	if !s.recoveryBusy.CompareAndSwap(false, true) {
 		return nil, fmt.Errorf("recovery inspection in progress")
 	}
@@ -178,6 +200,24 @@ func (s *Topom) Recovery(parent stdcontext.Context) (*RecoveryView, error) {
 	defer cancel()
 	v := &RecoveryView{Epoch: s.lockRevision.Load(), Sampled: time.Now().Unix(), Journal: s.routeJournal.Load(), Uncertain: s.journalUncertain.Load(), PendingSlots: s.pendingSlotCount.Load()}
 	v.Operations = s.operations.Load()
+	if includePlacement {
+		cfg := s.config
+		p := &ClusterPlacement{Product: cfg.ProductName, Dashboard: s.model.AdminAddr, Owners: make([]int, models.MaxSlotNum),
+			Proxies: make(map[string][2]string, len(snap.proxy)), Metrics: s.otel.MetricsEnabled(),
+			Secure:  cfg.Files.Enabled() && cfg.ConsoleGatewayKeyFile != "" && cfg.AuditEnabled,
+			Restore: cfg.BackupEnabled && cfg.BackupRestoreEnabled}
+		for _, slot := range snap.slots {
+			p.Owners[slot.Id] = slot.GroupId
+		}
+		for token, node := range snap.proxy {
+			p.Proxies[token] = [2]string{node.ProxyAddr, node.AdminAddr}
+		}
+		if snap.sentinel != nil {
+			p.Sentinels = slices.Clone(snap.sentinel.Servers)
+			p.SentinelPending = snap.sentinel.OutOfSync
+		}
+		v.Placement = p
+	}
 	v.OperationsUncertain = s.operationsUncertain.Load()
 	if v.Operations != nil {
 		for id, r := range v.Operations.Entries {
@@ -250,7 +290,7 @@ func (a *apiServer) Recovery(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, err)
 		return
 	}
-	v, err := a.topom.Recovery(r.Context())
+	v, err := a.topom.recovery(r.Context(), r.URL.Query().Get("placement") == "1")
 	if err != nil {
 		a.writeError(w, err)
 		return
@@ -259,8 +299,16 @@ func (a *apiServer) Recovery(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *ApiClient) Recovery() (*RecoveryView, error) {
+	return c.recovery("")
+}
+
+func (c *ApiClient) InspectPlacement() (*RecoveryView, error) {
+	return c.recovery("?placement=1")
+}
+
+func (c *ApiClient) recovery(query string) (*RecoveryView, error) {
 	v := new(RecoveryView)
-	if err := rpc.ApiGetJsonWithTimeout(c.encodeURL("/api/topom/recovery/%s", c.xauth), v, 5*time.Second); err != nil {
+	if err := rpc.ApiGetJsonWithTimeout(c.encodeURL("/api/topom/recovery/%s", c.xauth)+query, v, 5*time.Second); err != nil {
 		return nil, err
 	}
 	return v, nil

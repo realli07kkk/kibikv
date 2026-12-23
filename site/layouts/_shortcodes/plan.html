@@ -1,0 +1,5 @@
+{{- $name := .Get 0 -}}
+{{- if not (findRE "^[a-z]+$" $name) -}}{{- errorf "无效的方案名称 %q" $name -}}{{- end -}}
+{{- with resources.Get (printf "plans/%s.json" $name) -}}
+{{- printf "\n```json\n%s\n```\n" (trim .Content "\n") | safeHTML -}}
+{{- else -}}{{- errorf "缺少方案清单 %s" $name -}}{{- end -}}

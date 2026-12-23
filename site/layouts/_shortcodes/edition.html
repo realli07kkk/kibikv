@@ -1,0 +1,5 @@
+{{- $version := .Site.Params.version | default "next" -}}
+{{- if not (findRE "^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,63}$" $version) -}}
+  {{- errorf "文档版本标识无效" -}}
+{{- end -}}
+{{- $version -}}

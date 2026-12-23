@@ -6,11 +6,17 @@ description: 从产品名出发，核对客户端入口、存储组和槽的实�
 
 使用[内置演示](/docs/quick-start/console/)熟悉页面，或打开本地集群的 `http://127.0.0.1:9090/`。操作前在产品选择器核对名称与环境。带 `mock=1` 的地址只修改模拟数据。
 
+## 在当前页面打开帮助
+
+点击顶栏问号，查看当前页面或子页的操作要点和 Dashboard 构建信息。管理员在 Dashboard 设置 `docs_base_url` 后会出现对应文档、[故障排查](/docs/troubleshooting/)和[版本说明](/docs/reference/versions/)入口。部署地址可包含内网站点子路径。未设置时保留本地提示。
+
+总览、在线诊断和 RDB 数据分析会把所选子页写入地址。交接时可复制页面地址，先确认接收方有对应产品的权限。打开时重新加载数据，历史筛选、未提交的操作和预览内容都不会随地址保存。
+
 ## 按控制台菜单找操作
 
 | 控制台菜单 | 常用操作 |
 | --- | --- |
-| 集群总览 | [历史监控与导出](/docs/monitoring/history/) · [告警中心](/docs/monitoring/alerts/) |
+| 集群总览 | [历史监控与导出](/docs/monitoring/history/) · [告警中心](/docs/monitoring/alerts/) · [监控链路](/docs/monitoring/coverage/) |
 | Proxy 实例 | [上线、刷新与下线](/docs/operations/proxies/) |
 | Group 与 Server | [添加副本与同步复制](/docs/operations/groups/) · [配置副本读](/docs/operations/read-routing/) |
 | Slots 分片 | [按范围迁槽](/docs/operations/slots/) · [容量预测](/docs/operations/capacity/) · [智能均衡](/docs/operations/balance/) · [调速](/docs/operations/migration-pace/) |
@@ -40,6 +46,8 @@ description: 从产品名出发，核对客户端入口、存储组和槽的实�
 ![内置 Mock 的槽分配视图，实际组号以当前产品为准]({{% image-url "console-slots.png" %}})
 
 ## 变更前后核对
+
+高风险操作先[导出操作计划](records/)。执行后从原任务或已刷新的状态页生成结果核对单，结合审计和实际业务证据复查。
 
 提交均衡计划前先核对来源组、目标组和槽范围。如预览后拓扑发生变化，请刷新并重新评估。提交后跟踪队列，等待槽稳定，再用业务账号抽查读写。具体流程见[集群运维](/docs/operations/)。
 

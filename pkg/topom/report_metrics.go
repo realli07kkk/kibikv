@@ -54,27 +54,16 @@ func (s *Topom) healthReport(now time.Time) (HealthReport, error) {
 	if a := s.audit.Status(); a.StorageError || a.Dropped > 0 || a.Failures > 0 {
 		b.add("warning", "安全", "audit_gap", "Dashboard", fmt.Sprintf("本次启动后审计丢弃 %d 条、存储失败 %d 次", a.Dropped, a.Failures), "核对审计目录空间、写入失败记录和队列积压，标记可能缺失的时间段。")
 	}
-	if s.config.AlertsEnabled {
-		if a := s.alerts.Load(); a != nil {
-			v := a.View()
-			var fired, gaps int
-			for _, incident := range v.Active {
-				if incident.Fired > 0 {
-					fired++
-					if incident.Missing {
-						gaps++
-					}
-				}
-			}
-			if fired > 0 {
-				b.add("warning", "告警", "open_alerts", "集群", fmt.Sprintf("未恢复告警 %d 条，其中 %d 条缺少新样本", fired, gaps), "查看告警历史中的资源、持续时间和最后一次采集结果。")
-			}
-			if v.Status != "ready" {
-				b.add("warning", "告警", "alert_store", "Dashboard", "告警状态持久化异常", "检查告警目录权限和磁盘空间。")
-			}
-		} else {
-			b.add("unknown", "告警", "alerts_unavailable", "Dashboard", "告警已配置但尚未就绪", "检查 Dashboard 启动日志和告警存储。")
-		}
+	b.Monitor = s.monitorStatus()
+	a := b.Monitor.Alerts
+	if a.Firing > 0 {
+		b.add("warning", "告警", "open_alerts", "集群", fmt.Sprintf("未恢复告警 %d 条，其中 %d 条缺少新样本", a.Firing, a.Missing), "查看告警历史中的资源、持续时间和最后一次采集结果。")
+	}
+	switch a.Status {
+	case "storage_error":
+		b.add("warning", "告警", "alert_store", "Dashboard", "告警状态持久化异常", "检查告警目录权限和磁盘空间。")
+	case "unavailable":
+		b.add("unknown", "告警", "alerts_unavailable", "Dashboard", "告警已配置但尚未就绪", "检查 Dashboard 启动日志和告警存储。")
 	}
 	if s.history.degraded.Load() {
 		b.add("warning", "采集", "history_degraded", "Dashboard", "近期历史快照保存失败", "检查历史目录和磁盘配额。")
@@ -105,6 +94,7 @@ func (b *reportBuilder) snapshot(snap *topoSnapshot, f *monitor.Frame, enabled b
 		return
 	}
 	b.Coverage.SnapshotState = "ready"
+	b.Monitor.addFrame(f)
 	if f.Dropped > 0 {
 		b.add("unknown", "采集", "snapshot_truncated", "Dashboard", fmt.Sprintf("快照达到上限，跳过 %d 项", f.Dropped), "缩小排查范围并查看各节点的实时数据。")
 	}

@@ -8,9 +8,12 @@ import json
 from pathlib import Path
 import zipfile
 
+import external
+
 ROOT = Path(__file__).resolve().parent
 DICTIONARY = ROOT.parents[1] / "doc/shared/otel_metrics_zh.md"
 OUTPUT = ROOT / "dashboards"
+ALERT = ROOT.parents[1] / "pkg/alert"
 DS = {"type": "prometheus", "uid": "$ds"}
 SCOPES = {
     "cluster": "产品", "proxy": "入口", "server": "节点", "group": "存储组",
@@ -20,10 +23,10 @@ SCOPES = {
 # 每个看板的标题、排查方向、常用跳转与顶部读数。短名省略 kibikv_，范围.字段指监控帧。
 BOARDS = {
     "overview": ("全局总览", "先查采集是否有效，再对照流量、错误、主库和容量。点击卡片进入专题。",
-                 "cluster ingress server control",
+                 "cluster ingress server control availability",
                  "monitor_fresh cluster.proxies_online cluster.primaries_online cluster.qps cluster.error_percent cluster.memory_percent"),
     "cluster": ("集群健康", "按产品比较，集群层仅汇总有效样本。审计取 Dashboard 自身。",
-                "topology ingress control ha",
+                "topology ingress control ha recovery",
                 "cluster.groups cluster.proxies_online cluster.monitor_coverage cluster.replicas_down cluster.slots_unassigned cluster.backup_missing"),
     "topology": ("存储组与槽", "组的容量取主库。槽流量来自在线采集，分析热点前先核对采集批次。",
                  "server cluster migration",
@@ -38,7 +41,7 @@ BOARDS = {
                 "proxy reactor policy",
                 "proxy.online proxy.qps proxy.connections proxy.error_percent proxy.pipeline_pending proxy.p99_us"),
     "proxy": ("代理进程", "直接查看 Proxy 的累计值、连接池和样本。请求分布按命令和阶段筛选。",
-              "ingress reactor policy control",
+              "ingress reactor policy control availability",
               "proxy_qps proxy_connections proxy_backend_ready proxy_pipeline_pending proxy_sample_queue_depth proxy_samples_dropped_total"),
     "reactor": ("Reactor 调度", "只适用于 Reactor 引擎。对照忙时、周期扫描滞后和客户端背压。",
                 "proxy ingress runtime",
@@ -47,7 +50,7 @@ BOARDS = {
                "proxy ingress cluster",
                "command.qps command.error_percent rule.reject_percent error.window_errors"),
     "control": ("控制面与 etcd", "区分 Dashboard 一元 RPC、锁所有权和 Proxy 在线注册，缺少续租样本时先看注册开关。",
-                "ha runtime cluster",
+                "ha runtime cluster infrastructure",
                 "monitor_fresh monitor_age_seconds dashboard_pending_slots coordinator_lock_held coordinator_registered coordinator_lease_ttl_seconds"),
     "ha": ("高可用与切换", "产品筛选作用于 Dashboard 和 Proxy。HA 巡检进程由 HA 实例单独选择。多台 Sentinel 可报告同一故障。",
            "control topology ingress",
@@ -58,14 +61,23 @@ BOARDS = {
     "runtime": ("进程与遥测", "覆盖全部组件，按服务与进程筛选。短任务可切换到覆盖退出时刻的时间范围。",
                 "control proxy migration",
                 "process_uptime_seconds process_cpu_cores process_rss_bytes go_goroutines"),
+    "infrastructure": ("主机与 etcd", "可选外部采集。先核对主机、成员数和独立采集器，再分析容量、仲裁与刷盘。",
+                       "control server storage", ""),
+    "recovery": ("备份与恢复", "分开看各组文件、同一候选集和隔离目标的实际恢复。切换产品查看目标记录。",
+                 "cluster storage ha",
+                 "cluster.backup_groups cluster.backup_fresh_groups cluster.backup_candidate cluster.backup_oldest_seconds cluster.backup_readback cluster.restore_last_success"),
+    "availability": ("业务入口可用性", "可选只读探测。验证应用网络经 Proxy 读取每个预期组的专用键，未覆盖写路径。",
+                     "ingress topology control infrastructure", ""),
 }
+EXTERNAL = {"infrastructure": external.infrastructure, "availability": external.availability}
 STORAGE = {"内存碎片与异步回收", "后台子进程与写时复制", "RDB 快照", "AOF 持久化"}
 # 只有语义明确的状态提供颜色，不替使用者假定延迟或内存 SLO。
-GOOD = {"online", "link_up", "slot_data_stable", "monitor_fresh", "ha_health_available",
+GOOD = {"backup_candidate", "restore_last_success", "backup_readback", "probe", "reach", "leader", "observed",
+        "online", "link_up", "slot_data_stable", "monitor_fresh", "ha_health_available",
         "coordinator_registered", "coordinator_lock_held"}
 BAD = {"failed", "stale", "backup_unavailable", "acl_managed_drift", "audit_storage_error",
        "sentinel_mismatch", "rdb_save_failed", "aof_rewrite_failed", "aof_write_failed"}
-FLAGS = {"primary", "promoting", "migration_paused", "rdb_bgsave_in_progress", "io_threads_active",
+FLAGS = {"backup_coordinated", "backup_remote_manifest", "primary", "promoting", "migration_paused", "rdb_bgsave_in_progress", "io_threads_active",
          "aof_enabled", "aof_rewrite_in_progress", "aof_rewrite_scheduled"}
 UNITS = {"1": "short", "1/s": "ops", "s": "s", "us": "µs", "By": "bytes",
          "By/s": "Bps", "KiBy/s": "Bps", "%": "percent", "{cpu}": "suffix: 核",
@@ -97,12 +109,14 @@ class Metric:
 
     def board(self):
         if self.scope:
+            if self.scope == "cluster" and self.key.startswith(("backup_", "restore_")):
+                return "recovery"
             if self.scope == "server":
                 return "storage" if self.topic in STORAGE else "server"
             return {"cluster": "cluster", "proxy": "ingress", "group": "topology", "slot": "topology",
                     "command": "policy", "rule": "policy", "error": "policy", "migration": "migration"}[self.scope]
         return {"proxy": "proxy", "reactor": "reactor", "shake": "migration", "ha": "ha",
-                "dashboard": "control", "monitor": "control", "coordinator": "control"}.get(
+                "alert": "control", "dashboard": "control", "monitor": "control", "coordinator": "control"}.get(
                     self.key.split("_")[0], "runtime")
 
     def services(self):
@@ -285,7 +299,10 @@ def fields(m, mode, index):
             defaults["thresholds"]["steps"] = [{"color": colors[0], "value": None}, {"color": colors[1], "value": 1}]
             if fixed:
                 defaults["color"] = {"mode": "thresholds"}
-            states = {"online": ("离线", "在线"), "link_up": ("断开", "连通"),
+            states = {"backup_candidate": ("无候选", "有候选"), "backup_readback": ("待校验", "已回读"),
+                      "restore_last_success": ("需复查", "完成"), "probe": ("失败", "一致"),
+                      "reach": ("不可达", "可达"), "leader": ("未见", "有主"), "observed": ("未确认", "有结果"),
+                      "online": ("离线", "在线"), "link_up": ("断开", "连通"),
                       "monitor_fresh": ("无有效帧", "有效"), "slot_data_stable": ("未就绪", "稳定"),
                       "coordinator_lock_held": ("未确认", "持有"), "coordinator_registered": ("未登记", "已登记"),
                       "ha_health_available": ("缺测", "可用")}.get(m.key, ("正常", "异常"))
@@ -315,6 +332,11 @@ def panel(m, service, mode="trend", index=0, dest=None):
     if dest:
         config["defaults"]["links"] = [{"title": "查看" + BOARDS[dest][0],
                                           "url": "/d/kibikv-" + dest + "?${__url_time_range}&${__all_variables}"}]
+    elif m.scope in {"group", "proxy"} and m.key in {"online", "qps", "lag_bytes"}:
+        config["defaults"]["links"] = [drill("availability", m.scope, "resource")]
+    elif m.scope == "server" and m.key in {"rdb_save_failed", "aof_write_failed", "memory_percent", "qps"}:
+        peer = "server" if m.board() == "storage" else "storage"
+        config["defaults"]["links"] = [drill(peer, "server", "resource")]
     if fixed:
         options = dict(colorMode="value", graphMode="none", justifyMode="auto", orientation="auto",
                        textMode="auto", wideLayout=True, reduceOptions={"calcs": ["lastNotNull"], "fields": "", "values": False})
@@ -356,12 +378,56 @@ class Layout:
             self.y = y
 
 
+def drill(dest, variable, label):
+    # 只传递目标支持的筛选项，点击单条曲线时以该行的资源替代 All。
+    return {"title": "定位到" + BOARDS[dest][0], "url": (
+        "/d/kibikv-" + dest + "?${__url_time_range}&${ds:queryparam}&${product:queryparam}"
+        "&var-" + variable + "=${__field.labels." + label + ":percentencode}")}
+
+
+def external_layout(slug, layout):
+    items = EXTERNAL[slug]()
+    def draw(series, fixed=False, i=0):
+        kind = "stat" if fixed else "trend"
+        style = Metric("kibikv_" + series.flag, series.title, "Gauge", "1", "Dashboard", (), "", "")
+        chart = panel(style, "dashboard", kind, i)
+        defaults = chart["fieldConfig"]["defaults"]
+        defaults["unit"] = series.unit
+        if series.drill == "ingress":
+            defaults["links"] = [drill("ingress", "proxy", "entry")]
+        if series.drill == "topology":
+            defaults["links"] = [drill("topology", "group", "group")]
+        chart["targets"] = [target(series.expression, series.legend, instant=fixed)]
+        chart["description"] = series.description + "\n\n可选外部采集，缺测时检查标签与样本时间。"
+        return chart
+
+    cards = items[0][1]
+    layout.row(None, [draw(v, True, i) for i, v in enumerate(cards)], cards=True)
+    for heading, rows in items:
+        layout.row(heading, [draw(v) for v in rows])
+    result = variables([])
+    if slug == "infrastructure":
+        src = 'up{job=~"kibikv-node|kibikv-etcd",product!=""}'
+        result.extend([variable("product", "产品", src, "product"),
+                       variable("host", "主机", src.replace('!=""', '=~"$product"'), "host")])
+    else:
+        src = 'kibikv_probe_timestamp_seconds{product=~"$product"}'
+        result.extend([variable("product", "产品", 'kibikv_probe_timestamp_seconds{product!=""}', "product"),
+                       variable("proxy", "业务入口", src, "entry"),
+                       variable("group", "预期组", src, "group")])
+    return result
+
+
 def make_board(slug, catalog):
     title, brief, nearby, top = BOARDS[slug]
     metrics = [m for m in catalog.values() if m.board() == slug]
     cards = [catalog[k] for k in top.split()]
     layout = Layout()
-    layout.row(None, [panel(m, m.services()[0], "stat", i, m.board() if m.board() != slug else None)
+    opts = None
+    if slug in EXTERNAL:
+        opts = external_layout(slug, layout)
+    else:
+        layout.row(None, [panel(m, m.services()[0], "stat", i, m.board() if m.board() != slug else None)
                       for i, m in enumerate(cards)], cards=True)
     if slug == "overview":
         for topic, keys in [
@@ -372,7 +438,7 @@ def make_board(slug, catalog):
             series = [catalog[k] for k in keys.split()]
             metrics += series
             layout.row(topic, [panel(m, m.services()[0], dest=m.board()) for m in series])
-    else:
+    elif slug not in EXTERNAL:
         rows = defaultdict(list)
         for m in metrics:
             topic = m.topic
@@ -390,10 +456,34 @@ def make_board(slug, catalog):
                   "includeVars": True, "keepTime": True, "targetBlank": False})
     number = list(BOARDS).index(slug)
     return {"uid": "kibikv-" + slug, "title": f"KibiKV {number:02} · {title}", "description": brief,
-            "schemaVersion": 39, "editable": True, "tags": ["KibiKV", "OpenTelemetry", title],
+            "schemaVersion": 39, "editable": True, "tags": ["KibiKV", "外部采集" if slug in EXTERNAL else "OpenTelemetry", title],
             "timezone": "browser", "refresh": "30s", "time": {"from": "now-1h", "to": "now"},
-            "graphTooltip": 1, "links": links, "templating": {"list": variables(metrics + cards)},
+            "graphTooltip": 1, "links": links, "templating": {"list": opts or variables(metrics + cards)},
             "panels": layout.panels}
+
+
+def alert_panels(boards, catalog):
+    """告警只指向同作用域的趋势图。卡片和编号不能作为长期标识。"""
+    guides = json.loads((ALERT / "guides.json").read_text(encoding="utf-8"))
+    targets = {}
+    for key in sorted(guides):
+        if key.startswith("event."):
+            continue
+        metric = catalog[key]
+        board = boards[metric.board()]
+        matches = []
+        for row in board["panels"]:
+            for panel in row.get("panels", []) or [row]:
+                if panel["type"] != "timeseries":
+                    continue
+                if any(metric.name + "{" in q["expr"] and f'scope="{metric.scope}"' in q["expr"]
+                       for q in panel["targets"]):
+                    matches.append(panel["id"])
+        required = {"product"} | ({metric.scope} - {"cluster"})
+        if len(matches) != 1 or not required <= {v["name"] for v in board["templating"]["list"]}:
+            raise ValueError(f"{key} 需要唯一的趋势图和筛选变量，实际 {matches}")
+        targets[key] = {"uid": board["uid"], "panel": matches[0], "unit": metric.unit}
+    return json.dumps(targets, indent=2, ensure_ascii=False) + "\n"
 
 
 def main():
@@ -403,9 +493,10 @@ def main():
     opts = cli.parse_args()
     catalog = read_catalog()
     expected = {}
-    for slug in BOARDS:
-        board = make_board(slug, catalog)
+    boards = {slug: make_board(slug, catalog) for slug in BOARDS}
+    for board in boards.values():
         expected[OUTPUT / (board["uid"] + ".json")] = json.dumps(board, ensure_ascii=False, indent=2) + "\n"
+    expected[ALERT / "panels_gen.json"] = alert_panels(boards, catalog)
     if opts.check:
         different = set(OUTPUT.glob("*.json")) - expected.keys()
         different.update(p for p, body in expected.items() if not p.exists() or p.read_text(encoding="utf-8") != body)
@@ -420,11 +511,12 @@ def main():
         # 只带经审核的静态文件，不遍历 .runtime 或打包本机密码。
         with zipfile.ZipFile(opts.bundle, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for path in expected:
-                archive.write(path, "dashboards/" + path.name)
+                if path.parent == OUTPUT:
+                    archive.write(path, "dashboards/" + path.name)
             archive.write(ROOT / "provisioning/dashboards/kibikv.yaml", "provisioning/dashboards/kibikv.yaml")
             archive.write(ROOT / "grafana.md", "README.md")
             archive.write(DICTIONARY, "otel_metrics_zh.md")
-    print(f"{len(expected)} 个看板，{len({m.name for m in catalog.values()})} 个指标，"
+    print(f"{len(boards)} 个看板，{len({m.name for m in catalog.values()})} 个指标，"
           f"{sum(bool(m.scope) for m in catalog.values())} 个范围与字段组合")
 
 

@@ -100,6 +100,33 @@ func (f *frameBuilder) backupMetrics(s *Topom) {
 		f.Set(clusterResource, "backup_missing", float64(len(v.Missing)))
 		f.Set(clusterResource, "backup_stale", float64(len(v.Stale)+len(v.Unknown)))
 		f.Set(clusterResource, "backup_used_bytes", float64(v.Used))
+		if d := v.Readiness; d != nil {
+			flag := func(name string, ok bool) {
+				var x float64
+				if ok {
+					x = 1
+				}
+				f.Set(clusterResource, name, x)
+			}
+			f.Set(clusterResource, "backup_groups", float64(d.Groups))
+			f.Set(clusterResource, "backup_fresh_groups", float64(d.Fresh))
+			flag("backup_candidate", d.Point != nil)
+			if q := d.Point; q != nil {
+				f.Set(clusterResource, "backup_oldest_seconds", float64(q.Age))
+				f.Set(clusterResource, "backup_skew_seconds", float64(q.Skew))
+				flag("backup_coordinated", q.Coordinated)
+				flag("backup_remote_manifest", q.Remote)
+				flag("backup_readback", q.Readback > 0)
+			}
+			if v.RestoreEnabled {
+				if age, ok := d.LastDrillAge(); ok {
+					f.Set(clusterResource, "restore_age_seconds", age.Seconds())
+				}
+				if len(d.Drills) != 0 {
+					flag("restore_last_success", d.Drills[0].State == "done")
+				}
+			}
+		}
 	}
 }
 
@@ -177,6 +204,19 @@ func (a *apiServer) Backups(w http.ResponseWriter, r *http.Request) {
 	if id == "" {
 		v := m.View(time.Now().Unix())
 		v.Download = download
+		if d := v.Readiness; d != nil {
+			d.PITR = "disabled"
+			if t.config.PitrEnabled {
+				d.PITR = "unknown"
+				if snap, err := t.readTopoSnapshot(); err == nil {
+					if snap.sentinel != nil && len(snap.sentinel.Servers) > 0 {
+						d.PITR = "sentinel"
+					} else if d.TopologyStable {
+						d.PITR = "check_local"
+					}
+				}
+			}
+		}
 		a.writeJSON(w, v)
 		return
 	}

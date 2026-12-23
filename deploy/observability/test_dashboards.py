@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import dashboards as g
 import demo
+import external
 import stack
 
 
@@ -38,15 +39,15 @@ class DashboardTest(unittest.TestCase):
             if name != "kibikv_monitor_":
                 self.assertEqual(fixed[name], {"Gauge": "Gauge", "Counter": "Sum"}.get(call, "Histogram"), name)
         kinds = {m.name: m.kind for m in self.catalog.values()}
-        self.assertEqual(Counter(kinds.values()), {"Sum": 79, "Gauge": 231, "Histogram": 15})
-        self.assertEqual(len(fixed), 123)
+        self.assertEqual(Counter(kinds.values()), {"Sum": 81, "Gauge": 242, "Histogram": 15})
+        self.assertEqual(len(fixed), 126)
         summary = g.DICTIONARY.read_text(encoding="utf-8")
         self.assertIn(f"覆盖 {len(kinds)} 个 OTLP 指标名", summary)
         self.assertIn(f"{len(fixed)} 个由 Go 组件直接上报", summary)
         for kind, count in Counter(kinds.values()).items():
             self.assertIn(f"**{kind}**（{count} 个）", summary)
         self.assertEqual(Counter(m.scope for m in self.catalog.values() if m.scope),
-                         {"cluster": 68, "proxy": 63, "server": 92, "group": 22, "slot": 4,
+                         {"cluster": 78, "proxy": 63, "server": 92, "group": 22, "slot": 4,
                           "migration": 10, "command": 6, "rule": 9, "error": 1})
         for m in self.catalog.values():
             if m.scope:
@@ -83,7 +84,35 @@ class DashboardTest(unittest.TestCase):
                         actual.add((name, scope[1] if scope else ""))
         expected = {(m.name + suffix, m.scope) for m in self.catalog.values()
                     for suffix in (("_bucket", "_sum", "_count") if m.kind == "Histogram" else ("",))}
-        self.assertEqual(actual, expected)
+        probes = {("kibikv_probe_" + key, "") for key in external.PROBE_FIELDS}
+        self.assertEqual(actual, expected | probes)
+
+    def test_external_data_and_panel_destinations(self):
+        generated = {"kibikv-" + k: g.make_board(k, self.catalog) for k in g.BOARDS}
+        self.assertEqual(len(generated), 16)
+        simulated = {x["metric"]["__name__"] for x in demo.rows(1800000000)}
+        external_metrics = set()
+        for uid, board in generated.items():
+            for panel in panels(board["panels"]):
+                for url in panel.get("fieldConfig", {}).get("defaults", {}).get("links", []):
+                    dest, _, args = url["url"].partition("?")
+                    target = generated[dest.removeprefix("/d/")]
+                    self.assertIn("${__url_time_range}", args)
+                    if "__all_variables" not in args:
+                        names = {v["name"] for v in target["templating"]["list"]}
+                        self.assertIn("${product:queryparam}", args)
+                        self.assertIn("${ds:queryparam}", args)
+                        self.assertIn(":percentencode}", args)
+                        self.assertLessEqual(set(re.findall(r"var-([a-z_]+)=", args)), names)
+                if uid.removeprefix("kibikv-") in g.EXTERNAL:
+                    for q in panel.get("targets", []):
+                        external_metrics.update(re.findall(r"\b((?:node_|etcd_|kibikv_probe_)[a-z0-9_]+|up)\{", q["expr"]))
+                        self.assertIn('product=~"$product"', q["expr"])
+        self.assertGreater(len(external_metrics), 20)
+        self.assertFalse(external_metrics - simulated)
+        expected = json.loads(g.alert_panels({s: generated["kibikv-" + s] for s in g.BOARDS}, self.catalog))
+        self.assertEqual(expected, json.loads((g.ALERT / "panels_gen.json").read_text()))
+        self.assertEqual(expected["cluster.backup_missing"]["uid"], "kibikv-recovery")
 
     def test_demo_has_all_series_and_separate_storage(self):
         actual = {(r["metric"]["__name__"], r["metric"].get("scope", "")) for r in demo.rows(1800000000)}

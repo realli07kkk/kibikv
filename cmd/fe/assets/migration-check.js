@@ -157,6 +157,7 @@ dashboard.component('migrationReport',{
                 <span>耗时 {{$ctrl.v.elapsed_seconds|number:1}} 秒 · 读 {{$ctrl.v.stats.read_count|number}} · 写 {{$ctrl.v.stats.write_count|number}}</span>
                 <button type="button" class="text-button" ng-click="$ctrl.save()">导出完成报告 JSON</button>
             </div>
+            <change-record kind="migration" product="$ctrl.product" source="$ctrl.v" identity="$ctrl.jobId"></change-record>
             <p>{{$ctrl.recovery[$ctrl.v.recovery]}} 每分片重连上限 {{$ctrl.v.reconnect_limit_per_shard}} 次，累计成功 {{$ctrl.v.stats.reconnects||0}} 次。</p>
             <div class="diag-scroll" ng-if="$ctrl.v.checkpoints.length">
                 <table class="diag-table" aria-label="逐分片停写确认">

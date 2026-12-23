@@ -70,6 +70,8 @@ type adminConfig struct {
 	Job        cli.String
 
 	DeploymentPreflight cli.String
+	ClusterPlan         cli.String
+	Probe               cli.String
 	DashboardConfig     cli.String
 	ProxyConfig         cli.String
 	AdminCIDR           cli.String
@@ -264,6 +266,8 @@ func newAdminFlagSet(cfg *adminConfig) *flag.FlagSet {
 	fs.Var(&cfg.SentinelResync, "sentinel-resync", "resync sentinels")
 
 	cfg.Coordinator.Bind(fs)
+	fs.Var(&cfg.Probe, "probe", "explicit canary probe mode")
+	fs.Var(&cfg.ClusterPlan, "cluster-plan", "validate topology inventory, optionally compare with Dashboard")
 	return fs
 }
 
@@ -291,7 +295,19 @@ func parseAdminArgs(args []string) (*adminConfig, bool, error) {
 		positional = parsed.Positionals[0]
 	}
 
+	if parsed.IsSet("probe") && !parsed.IsSet("cluster-plan") {
+		return nil, false, fmt.Errorf("--probe requires --cluster-plan")
+	}
 	switch {
+	case parsed.IsSet("cluster-plan"):
+		if cfg.Probe.Provided && (cfg.Dashboard.Provided || cfg.Probe.Value != "keys" && cfg.Probe.Value != "sample" && cfg.Probe.Value != "metrics") {
+			return nil, false, fmt.Errorf("use --probe=keys|sample|metrics without --dashboard")
+		}
+		if len(parsed.Positionals) > 0 || cfg.ClusterPlan.Value == "" || cfg.Dashboard.Provided && cfg.Dashboard.Value == "" {
+			return nil, false, fmt.Errorf("expected --cluster-plan=FILE [--dashboard=ADDR]")
+		}
+		cfg.Command = "cluster-plan"
+		err = parsed.Only("cluster-plan", "dashboard", "probe")
 	case parsed.IsSet("proxy"):
 		if parsed.IsSet("dashboard") {
 			return nil, false, fmt.Errorf("options --proxy and --dashboard are mutually exclusive")

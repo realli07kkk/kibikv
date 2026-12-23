@@ -511,7 +511,7 @@ func (s *Topom) Start(routines bool) error {
 		return errors.Errorf("%w: %w", ErrInitialization, stderrors.Join(err, releaseErr))
 	}
 	if s.config.AlertsEnabled {
-		engine, e := alert.Open(s.config.AlertDirectory, s.config.ProductName, s.config.HistoryPeriod.Duration(), s.config.AlertChannels)
+		engine, e := alert.OpenWithLinks(s.config.AlertDirectory, s.config.ProductName, s.config.HistoryPeriod.Duration(), s.config.AlertChannels, s.config.alertLinks())
 		if e != nil {
 			log.Warnf("alert store unavailable, check local storage and configuration")
 		} else {

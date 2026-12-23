@@ -75,6 +75,7 @@ var httpClient = &http.Client{Timeout: timeout, CheckRedirect: func(_ *http.Requ
 
 func (c Channel) send(product string, r Record) bool {
 	text := fmt.Sprintf("[KibiKV] %s %s %s %s %s %s=%g %s", product, r.Severity, r.Action, r.RuleID, r.Resource, r.Metric, r.Value, time.Unix(r.At, 0).UTC().Format(time.RFC3339))
+	text += r.Guide.message()
 	var payload any
 	switch c.Type {
 	case "email":
@@ -196,6 +197,9 @@ func (e *Engine) Run(stop <-chan struct{}) {
 	}
 }
 func (e *Engine) complete(x delivery, failed []string) {
+	if len(failed) > 0 {
+		e.failedNotifications.Add(1)
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for i := len(e.state.History) - 1; i >= 0; i-- {

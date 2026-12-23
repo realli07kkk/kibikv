@@ -30,6 +30,7 @@ const timeout = 2 * time.Second
 
 type Provider struct {
 	cfg        *settings
+	signals    map[string]*exportHealth
 	logger     log.Logger
 	tracer     trace.Tracer
 	meter      metric.Meter
@@ -59,6 +60,16 @@ func Open(component, product string, collect func(*Snapshot)) (*Provider, error)
 	metrics := new(exportHealth)
 	logs := &exportHealth{capacity: logCapacity}
 	traces := &exportHealth{capacity: traceCapacity}
+	p.signals = make(map[string]*exportHealth, 3)
+	if cfg.metrics.endpoint != "" {
+		p.signals["metrics"] = metrics
+	}
+	if cfg.logs.endpoint != "" {
+		p.signals["logs"] = logs
+	}
+	if cfg.traces.endpoint != "" {
+		p.signals["traces"] = traces
+	}
 	var process processSample
 	sample := func(m *Snapshot) {
 		process.collect(m)

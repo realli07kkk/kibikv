@@ -42,6 +42,8 @@ def labels(m):
         if "source" in fields and service == "ha":
             fields["source"] = "ha"
         yield fields
+        if m.scope == "proxy":
+            yield dict(fields, resource="proxy-b:19000")
         if m.scope == "server":
             yield dict(fields, resource="db-b:6379")
         if "command" in fields:
@@ -64,16 +66,21 @@ def values(m, series, last):
         load = 0.5 + 0.10 * math.sin(n / 7) + 0.06 * math.sin(n * 0.65) + 0.35 * burst
         if replica or series.get("command") == "SET":
             load *= 0.55
-        fixed = {"groups": 1, "groups_with_capacity": 1, "group": 1, "slots": 1024, "proxies": 1,
-                 "primaries_online": 1, "replicas": 1, "proxies_online": 1, "replicas_online": 1,
-                 "replicas_down": 0, "slots_unassigned": 0, "monitor_coverage": 1, "migration_failures": 0,
+        fixed = {"groups": 1, "groups_with_capacity": 1, "group": 1, "slots": 1024, "proxies": 2,
+                 "primaries_online": 1, "replicas": 1, "proxies_online": 2, "replicas_online": 1,
+                 "replicas_down": 0, "slots_unassigned": 0, "monitor_coverage": 2, "migration_failures": 0,
+                 "backup_groups": 1, "backup_fresh_groups": 1, "backup_oldest_seconds": 1800 + n * STEP,
+                 "backup_skew_seconds": 0, "restore_age_seconds": 5400 + n * STEP, "alert_queue_depth": int(74 <= n < 80),
+                 "backup_remote_manifest": 1, "backup_coordinated": 1, "backup_readback": 1,
                  "backup_missing": 0, "backup_stale": 0, "capacity_bytes": 8 << 30, "primary": int(not replica),
-                 "rdb_last_save_time": last - 4000, "ha_health_available": 1, "ha_proxies": 1, "ha_proxies_alive": 1,
+                 "rdb_last_save_time": last - 4000, "ha_health_available": 1, "ha_proxies": 2, "ha_proxies_alive": 2,
                  "ha_servers": 2, "ha_servers_ready": 2, "process_uptime_seconds": 3600 + n * STEP,
                  "monitor_age_seconds": 4, "monitor_dropped": 0, "coordinator_lease_ttl_seconds": 30 - n % 10,
                  "gc_cpu_fraction": 0.012 + 0.01 * burst, "migration_paused": 0, "active_defrag_running": 0,
                  "rdb_bgsave_in_progress": 0, "aof_rewrite_in_progress": 0, "aof_rewrite_scheduled": 0}
-        if k == "ha_identity_addresses_total":
+        if k in ("alert_delivery_failures_total", "alert_queue_dropped_total"):
+            yield int(k == "alert_delivery_failures_total" and n >= 75)
+        elif k == "ha_identity_addresses_total":
             yield n * 2 if series["result"] == "ok" else max(0, min(6, n - 75))
         elif k == "ha_identity_stale_total":
             yield int(n >= 78)
@@ -114,8 +121,58 @@ def values(m, series, last):
             yield round((phase + 5) * load + 3 * math.sin((phase + n) / 6)) if load >= .5 else round(10 * load)
 
 
+def external_rows(ts):
+    """独立的演示标签。时间序列和 job 与可选外部采集的约定一致。"""
+    def series(name, values, **attrs):
+        return dict(metric={"__name__": name, "product": "demo-shop", **attrs},
+                    values=[values(i) for i in range(len(ts))], timestamps=ts)
+
+    for k, host in enumerate(("db-a", "db-b", "mgmt")):
+        node = {"host": host, "job": "kibikv-node", "instance": host + ":9100"}
+        etcd = {"host": host, "job": "kibikv-etcd", "instance": host + ":2379"}
+        for source in (node, etcd):
+            yield series("up", lambda _: 1, **source)
+        def burst(i):
+            return math.exp(-((i-76)/7)**2)
+
+        for core in ("0", "1"):
+            yield series("node_cpu_seconds_total", lambda i: 9000 + i * (20 + k) + 21 * math.sin(i/4),
+                         **node, mode="idle", cpu=core)
+        yield series("node_memory_MemAvailable_bytes", lambda i: int((6+k+math.cos(i/7)-burst(i))*2**30), **node)
+        fs = dict(node, device="nvme0n1", mountpoint="/data", fstype="xfs")
+        yield series("node_filesystem_size_bytes", lambda _: 500 << 30, **fs)
+        yield series("node_filesystem_avail_bytes", lambda i: int((230 + k*12 - i/6)*2**30), **fs)
+        yield series("node_filefd_allocated", lambda i: 2620 + k*20 + 2*i, **node)
+        yield series("node_filefd_maximum", lambda _: 262144, **node)
+        for action, op in (("read", "reads"), ("write", "writes")):
+            yield series("node_disk_" + action + "_time_seconds_total",
+                         lambda i: 100 + (2 + k)*i + 6*math.sin(i/5), **node, device="nvme0n1")
+            yield series("node_disk_" + op + "_completed_total", lambda i: (i+100)*6000, **node, device="nvme0n1")
+        for mode in ("receive", "transmit"):
+            yield series("node_network_" + mode + "_bytes_total",
+                         lambda i: int((i+100 + math.sin(i/3))*(k+2)*2**26), **node, device="eth0")
+        yield series("node_netstat_Tcp_RetransSegs", lambda i: i//5, **node)
+        yield series("node_timex_offset_seconds", lambda i: math.sin(i/10+k)*0.0008, **node)
+        yield series("etcd_server_has_leader", lambda _: 1, **etcd)
+        yield series("etcd_server_leader_changes_seen_total", lambda i: 5 + int(i>74), **etcd)
+        yield series("etcd_server_proposals_failed_total", lambda i: int(i>75), **etcd)
+        for name in ("disk_wal_fsync_duration", "network_peer_round_trip_time"):
+            extra = {"To": "peer-"+str((k+1)%3)} if name.startswith("network") else {}
+            for le, share in (("0.001", 95), ("0.005", 99), ("0.02", 100), ("+Inf", 100)):
+                yield series("etcd_" + name + "_seconds_bucket", lambda i: (i+1)*share,
+                             **etcd, le=le, **extra)
+
+    for k, entry in enumerate(("proxy-a:19000", "proxy-b:19000")):
+        labels = dict(entry=entry, group="1", job="kibikv-probe")
+        yield series("kibikv_probe_timestamp_seconds", lambda i: ts[i]/1000-2, **labels)
+        yield series("kibikv_probe_observed", lambda i: 1, **labels)
+        yield series("kibikv_probe_success", lambda i: int(k!=0 or not 74<=i<=78), **labels)
+        yield series("kibikv_probe_duration_seconds", lambda i: 0.003+0.001*math.cos(i/5)+0.025*burst(i)*(1-k), **labels)
+
+
 def rows(last):
     ts = [(last - STEP * i) * 1000 for i in reversed(range(POINTS))]
+    yield from external_rows(ts)
     for m in read_catalog().values():
         for fields in labels(m):
             def record(suffix, data, **extra):

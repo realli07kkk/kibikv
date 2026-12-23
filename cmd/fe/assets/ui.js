@@ -1255,6 +1255,7 @@
                 cancelText: options.cancelText || '取消',
                 confirmText: options.confirmText || '确认',
                 danger: !!options.danger,
+                record: options.record,
                 deferred: deferred
             };
             digest();
@@ -1280,13 +1281,15 @@
     dashboard.component('confirmDialog', {
         template: `
             <div class="confirm-backdrop" ng-if="$ctrl.state.current" ng-click="$ctrl.backdrop($event)">
-                <section class="confirm-dialog" ng-class="{'confirm-dialog--danger': $ctrl.state.current.danger}"
+                <section class="confirm-dialog" ng-class="{'confirm-dialog--danger': $ctrl.state.current.danger, 'confirm-dialog--record': $ctrl.state.current.record}"
                     role="alertdialog" aria-modal="true" aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-message" tabindex="-1">
                     <div class="confirm-dialog__icon"><ui-icon name="{{$ctrl.state.current.danger ? 'alert' : 'info'}}" size="22"></ui-icon></div>
                     <div class="confirm-dialog__content">
                         <h2 id="confirm-dialog-title">{{$ctrl.state.current.title}}</h2>
                         <p id="confirm-dialog-message">{{$ctrl.state.current.message}}</p>
                         <pre class="confirm-dialog__details" ng-if="$ctrl.state.current.details">{{$ctrl.state.current.details}}</pre>
+                        <change-record ng-if="$ctrl.state.current.record" kind="{{$ctrl.state.current.record.kind}}" phase="plan"
+                            product="$ctrl.state.current.record.product" source="$ctrl.state.current.record.source" identity="$ctrl.state.current.record"></change-record>
                     </div>
                     <div class="confirm-dialog__actions">
                         <button type="button" class="button button-secondary confirm-cancel" ng-click="$ctrl.cancel()">{{$ctrl.state.current.cancelText}}</button>

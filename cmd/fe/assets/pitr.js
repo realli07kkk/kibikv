@@ -108,6 +108,7 @@ dashboard.component('recoveryPage', {
                 subtitle="$ctrl.activeDetailId || '任务标识缺失'" show-submit="false" width="720"
                 error="$ctrl.detailError" on-close="$ctrl.closeDetail()">
                 <div ng-if="$ctrl.detailJob">
+                    <change-record kind="pitr" product="$ctrl.product" source="$ctrl.detailJob" identity="$ctrl.detailJob.id"></change-record>
                     <section class="panel">
                         <div class="card-header">
                             <div>
@@ -907,6 +908,7 @@ dashboard.component('recoveryPage', {
                 stopPolling();
                 var promise = Confirm.open({
                     title: options.title,
+                    record: options.record,
                     message: options.message,
                     details: options.details,
                     confirmText: options.confirmText,
@@ -968,6 +970,7 @@ dashboard.component('recoveryPage', {
                 var localTime = unixSecondsDate(value.truncateTs);
                 return confirmOperation({
                     title: '确认创建 PITR 数据闪回任务？',
+                    record:{kind:'pitr',product:ctrl.product,source:{truncate_ts:Number(value.truncateTs)}},
                     message: '此危险操作会向目标 Master 发送 SHUTDOWN NOSAVE 并截断 AOF。必须已由外部进程管理器接管实例恢复；取消或失败也可能需要人工检查服务与快照。',
                     details: [
                         'server_addr: ' + value.serverAddr,

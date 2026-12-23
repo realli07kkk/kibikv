@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "product": "kibikv-restore",
+  "purpose": "restore",
+  "hosts": [
+    {
+      "ip": "127.0.0.1",
+      "failure_domain": "local",
+      "etcd_client": 2379,
+      "etcd_peer": 2380,
+      "dashboard": 18080,
+      "fe": 9090,
+      "servers": [
+        {
+          "port": 6379,
+          "group": 1,
+          "role": "primary"
+        },
+        {
+          "port": 6479,
+          "group": 2,
+          "role": "primary"
+        }
+      ]
+    }
+  ],
+  "slots": [
+    {
+      "start": 0,
+      "end": 511,
+      "group": 1
+    },
+    {
+      "start": 512,
+      "end": 1023,
+      "group": 2
+    }
+  ]
+}

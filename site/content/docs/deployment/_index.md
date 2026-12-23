@@ -4,6 +4,8 @@ weight: 30
 description: 从源码构建组件，将本地试用配置换成可以独立维护的部署配置。
 ---
 
+准备从单机走向多机时，先按[六种参考拓扑和集群核对](plans/)选环境、核对故障域和验证范围。
+
 ## 从干净的源码目录构建
 
 准备 Git、Make、Go、C 与支持 C++17 的编译器、autoconf、automake、libtool 和 Python 3。根模块声明 Go 1.26.1，工具链选择 Go 1.27.5。外部 etcd 3.7.x 需另行部署。

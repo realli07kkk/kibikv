@@ -36,6 +36,8 @@
 | 控制台或部署任务 | 工程依据 | 用户指南 |
 | --- | --- | --- |
 | 双组建群、客户端读写、命令预检 | [入门](tutorial_zh.md) · [能力边界](capability_boundaries_zh.md) | [建群](../site/content/docs/quick-start/cluster.md) · [命令检查](../site/content/docs/reference/commands.md) |
+| 控制台场景演练与高风险操作核对 | [控制台运维](console_operations_zh.md) | [演练场景](../site/content/docs/quick-start/console.md) · [操作计划与结果核对单](../site/content/docs/console/records.md) · [运维助手](../site/content/docs/reference/agent.md) |
+| 参考拓扑与集群就绪核对 | [集群清单](cluster_plans_zh.md) | [参考拓扑](../site/content/docs/deployment/plans.md) |
 | Dashboard 与 Proxy 部署前离线检查 | [部署档位](build_and_release_zh.md#部署前离线检查) · [Admin](../cmd/admin/deployment.go) | [部署前离线检查](../site/content/docs/deployment/preflight.md) |
 | FE 静态清单、动态发现与产品缺失 | [FE](../cmd/fe/main.go) | [产品发现](../site/content/docs/deployment/discovery.md) |
 | Proxy 纳管、重初始化、下线与客户端发现 | [资源操作](../cmd/fe/assets/resources.js) · [协议扩展](proxy_protocol_extensions_zh.md) | [纳管与下线](../site/content/docs/operations/proxies.md) · [注册与发现](../site/content/docs/operations/discovery.md) |
@@ -82,6 +84,8 @@
 | 会话分组、短连、独享连接和批量终止 | [在线诊断](online_diagnostics_zh.md) | [客户端会话](../site/content/docs/monitoring/sessions.md) |
 | Server 慢日志和大请求日志 | [在线诊断](online_diagnostics_zh.md) | [Server 日志](../site/content/docs/monitoring/server-logs.md) |
 | 历史对比、快照、CSV、Prometheus 与主动上报 | [监控](history_monitoring_zh.md) · [OpenTelemetry](opentelemetry_zh.md) | [历史与指标](../site/content/docs/monitoring/history.md) · [Grafana 看板图解](../site/content/docs/monitoring/grafana.md) · [指标字典](../site/content/docs/monitoring/metrics.md) |
+| 业务入口探测、外部告警与恢复目标 | [独立探测](cluster_plans_zh.md) · [监控](opentelemetry_zh.md) | [独立业务探测](../site/content/docs/monitoring/availability.md) · [恢复复盘](../site/content/docs/operations/resilience.md) |
+| 监控链路与采集覆盖 | [健康与缺测](online_diagnostics_zh.md) · [告警记录](alerts_zh.md) | [监控链路](../site/content/docs/monitoring/coverage.md) |
 | 告警、静默、抑制、通知与恢复 | [告警](alerts_zh.md) | [告警中心](../site/content/docs/monitoring/alerts.md) |
 
 ## 后续增量检查

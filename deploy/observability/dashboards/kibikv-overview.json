@@ -54,6 +54,15 @@
       "icon": "dashboard"
     },
     {
+      "type": "link",
+      "title": "业务入口可用性",
+      "url": "/d/kibikv-availability",
+      "targetBlank": false,
+      "includeVars": true,
+      "keepTime": true,
+      "icon": "dashboard"
+    },
+    {
       "type": "dashboards",
       "title": "全部专题",
       "asDropdown": true,
@@ -2110,8 +2119,8 @@
           },
           "links": [
             {
-              "title": "查看集群健康",
-              "url": "/d/kibikv-cluster?${__url_time_range}&${__all_variables}"
+              "title": "查看备份与恢复",
+              "url": "/d/kibikv-recovery?${__url_time_range}&${__all_variables}"
             }
           ]
         },

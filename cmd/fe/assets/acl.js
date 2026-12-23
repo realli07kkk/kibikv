@@ -5,7 +5,7 @@ dashboard.component('securityPage', {
         product: '<'
     },
     template: `
-        <div class="security-page">
+        <div class="security-page" help-topic="{{$ctrl.activeTab}}">
             <page-header title="安全与限流"
                 description="集中管理 Redis 访问控制、用户规则与每个 Proxy 的 QPS 上限。">
                 <status-tag ng-if="$ctrl.activeTab === 'acl' && $ctrl.acl.loaded" status="$ctrl.acl.syncTone()" label="ACL · {{$ctrl.acl.syncLabel()}}"></status-tag>

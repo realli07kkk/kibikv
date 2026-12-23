@@ -54,6 +54,7 @@ dashboard.component('parametersPage',{
                 </div>
             </form>
         </section>
+        <change-record ng-if="$ctrl.view && !$ctrl.draft" kind="parameters" product="$ctrl.product" source="$ctrl.view" identity="$ctrl.view.revision"></change-record>
         <div class="tabs" ng-if="$ctrl.view && !$ctrl.draft" role="tablist" aria-label="参数管理视图">
             <button ng-repeat="t in $ctrl.tabs" type="button" role="tab" class="tab-button" ng-class="{active:$ctrl.tab===t}"
                 ng-attr-aria-selected="{{$ctrl.tab===t}}" ng-click="$ctrl.tab=t">{{t}}</button>
@@ -216,7 +217,9 @@ dashboard.component('parametersPage',{
             if (next&&!changes.length){c.error='配置没有变化。';return;}
             c.busy=true;
             const details=next?changes.map(t=>t.name+'　'+t.before+' → '+t.after):'向所有已登记 Proxy 重新同步当前版本。';
-            return Confirm.open({title:title+'？',message:'当前版本 #'+c.view.revision+'。连接参数仅用于新连接，迁槽参数在新批次生效。移除覆盖会恢复启动值。',details,confirmText:'确认变更',danger:true})
+            const record={kind:'parameters',product:c.product,source:{revision:c.view.revision,rules:c.view.rules,nodes:c.view.nodes,
+                inconsistent:c.view.inconsistent,changes:changes.length,next:next?.length,resync:!next}};
+            return Confirm.open({title:title+'？',record,message:'当前版本 #'+c.view.revision+'。连接参数仅用于新连接，迁槽参数在新批次生效。移除覆盖会恢复启动值。',details,confirmText:'确认变更',danger:true})
                 .then(()=>{if(id!==epoch)return; c.tab=c.tabs[1]; return c.load({...body,expected_revision:c.view.revision});},
                     ()=>{if(id===epoch)c.busy=false;});
         };

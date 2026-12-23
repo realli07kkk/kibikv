@@ -63,3 +63,30 @@ func TestOTelDashboardShared(t *testing.T) {
 		t.Fatal("stale frame exported")
 	}
 }
+
+func TestOTelAlertCounters(t *testing.T) {
+	recv := oteltest.Start(t)
+	cfg := *config
+	cfg.AlertsEnabled = true
+	cfg.AlertDirectory = t.TempDir()
+	s, err := New(newDiskClient(t), &cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err = s.Start(false); err != nil {
+		t.Fatal(err)
+	}
+	s.captureHistory(time.Now())
+	v, err := s.healthReport(time.Now())
+	if err != nil || v.Monitor.Alerts.Status != "ready" || v.Monitor.Alerts.EvaluatedAt == 0 || len(v.Monitor.Signals) != 3 {
+		t.Fatal(v.Monitor, err)
+	}
+	s.Close()
+	recv.Close()
+	for _, name := range []string{"kibikv_alert_delivery_failures_total", "kibikv_alert_queue_depth", "kibikv_alert_queue_dropped_total"} {
+		if recv.Metrics[name] == nil {
+			t.Fatal(name)
+		}
+	}
+}

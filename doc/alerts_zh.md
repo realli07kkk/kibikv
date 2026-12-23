@@ -72,3 +72,9 @@ password = "REPLACE"
 通过真实会话数触发父子规则，验证静默与抑制，解除静默后认领并关闭会话，核对回环 Webhook 的触发、恢复通知及历史投递结果。未接入外部渠道。
 
 [联调用例](validation/script_coverage_zh.md)包括 `ops-alerts`。
+
+## 处置建议与故障窗口
+
+[处置目录](../pkg/alert/guides.json)按 `scope.metric` 和 `event.kind` 关联全部模板，直接挂载到[用户排障索引](../site/content/docs/troubleshooting/_index.md)。[链接生成](../pkg/alert/guides.go)使用 Dashboard 受信的站点根地址和当前产品，不传入 xauth。链接仅附在视图副本及通知，历史不补写现行阈值。通用 Webhook 的 `record.guide` 为增量字段，机器人与邮件附加处置文本。配置方法和时间窗见[用户说明](../site/content/docs/monitoring/alerts.md)。
+
+[生成器](../deploy/observability/dashboards.py)把趋势图 UID、面板号和单位写入 `pkg/alert/panels_gen.json`，随 Dashboard 编译。调整面板后重新生成并核对同版模板。事件不指向指标面板。自定义指标无匹配时保留通用建议。核对 `go test ./pkg/alert`、看板检查及站点目录，不用面板 ID 推断业务恢复。

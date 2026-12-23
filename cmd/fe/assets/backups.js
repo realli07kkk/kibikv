@@ -14,6 +14,36 @@ dashboard.component('backupSets',{
         <p ng-if="$ctrl.error" role="alert" class="inline-alert inline-alert--error">{{$ctrl.error}}</p>
         <p ng-if="$ctrl.v.issue" role="status" class="inline-alert inline-alert--warning">{{$ctrl.reason($ctrl.v.issue)}}</p>
         <div class="diag-stack" ng-if="$ctrl.v.enabled&&$ctrl.v.source">
+            <section class="diag-stack recovery-readiness" ng-if="$ctrl.v.readiness" aria-label="灾备就绪度">
+                <header class="card-header">
+                    <div><h3 class="card-title">灾备就绪度</h3>
+                        <p class="form-hint">采样于 {{$ctrl.date($ctrl.d.sampled_unix)}} · 归档目录中的记录，仍需在隔离目标上演练。</p></div>
+                    <button class="text-button" ng-if="$ctrl.point" ng-disabled="$ctrl.busy" ng-click="$ctrl.load($ctrl.point.id)">查看候选集</button>
+                </header>
+                <div class="recovery-facts">
+                    <span ng-class="{'evidence-warning':$ctrl.d.fresh!==$ctrl.d.groups||!$ctrl.d.groups}">文件在时限内 <b>{{$ctrl.d.fresh}} / {{$ctrl.d.groups}} 组</b></span>
+                    <span ng-class="{'evidence-warning':!$ctrl.d.topology_stable}">当前拓扑 <b>{{$ctrl.d.topology_stable?'稳定且槽已分配':'待复查'}}</b></span>
+                    <span ng-class="{'evidence-warning':!$ctrl.point||$ctrl.point.age_seconds>$ctrl.v.stale_after}">候选集最旧快照 <b>{{$ctrl.point?($ctrl.age($ctrl.point.age_seconds)+'前'):'无候选集'}}</b></span>
+                    <span ng-if="$ctrl.point">组间时间差 <b>{{$ctrl.point.skew_seconds}} 秒</b></span>
+                    <span ng-if="$ctrl.point">共同停写 <b>{{$ctrl.point.coordinated?'有协调证据':'无证据'}}</b></span>
+                    <span ng-if="$ctrl.point">S3 清单 <b>{{$ctrl.point.remote_manifest?'已确认':'本集无远端证据'}}</b></span>
+                    <span ng-if="$ctrl.point">候选集回读 <b>{{$ctrl.point.readback_at?$ctrl.date($ctrl.point.readback_at):'尚无独立回读证据'}}</b></span>
+                </div>
+                <p class="inline-alert inline-alert--warning" ng-if="!$ctrl.point">没有与当前拓扑匹配的完整候选集。检查槽、归档任务、文件时间与远端清单，不能拼接各组最新文件。</p>
+                <p class="inline-alert inline-alert--warning" ng-if="$ctrl.point.age_seconds>$ctrl.v.stale_after">最旧快照已超过时效阈值，请在恢复前评估可能丢失的更新。</p>
+                <p class="form-hint">原地闪回 · {{$ctrl.scopePITR[$ctrl.d.pitr]||'条件待核实'}}。etcd 元数据备份、目标网络隔离和应用对账需另行确认。</p>
+                <details ng-if="$ctrl.v.restore_enabled">
+                    <summary>本目标的恢复记录 · {{$ctrl.d.drills.length || 0}} 次 · 最近成功 {{$ctrl.lastDrill?$ctrl.date($ctrl.lastDrill.finished_at):'未记录'}}</summary>
+                    <p class="form-hint">只显示当前源产品最近 20 次实际执行。耗时从提交到任务结束，未包含业务切换。预检不计入。</p>
+                    <div class="diag-scroll" ng-if="$ctrl.d.drills.length"><table class="diag-table" aria-label="恢复执行记录">
+                        <thead><tr><th>结束时间</th><th>源备份集</th><th>结果</th><th>组进度</th><th>回读键</th><th>跳过过期</th><th>耗时</th></tr></thead>
+                        <tbody><tr ng-repeat="item in $ctrl.d.drills track by item.id"><td>{{$ctrl.date(item.finished_at)}}</td>
+                            <td class="mono">{{item.set_id}}</td><td>{{$ctrl.states[item.state]||'未知'}}</td><td>{{item.completed}} / {{item.groups}}</td>
+                            <td>{{item.verified}}</td><td>{{item.expired}}</td><td>{{item.duration_seconds}} 秒</td>
+                        </tr></tbody>
+                    </table></div>
+                </details>
+            </section>
             <div class="diag-stack" ng-if="$ctrl.v.snapshot_enabled||$ctrl.v.rewrite_enabled">
                 <div class="diag-controls">
                     <button class="button button-primary" ng-if="$ctrl.v.snapshot_enabled" ng-disabled="$ctrl.busy||$ctrl.v.active||!$ctrl.v.available||!$ctrl.v.in_window" ng-click="$ctrl.persist('snapshot')">生成并归档全部组</button>
@@ -145,6 +175,8 @@ dashboard.component('backupSets',{
         const c=this,path='/api/topom/rdb-analysis/backups/{xauth}';
         let epoch=0;
         c.size=Format.bytes;
+        c.scopePITR={disabled:'未开启',sentinel:'已接入 Sentinel，不适用',check_local:'待核实主库同机、同 PID 空间与 AOF 时间线'};
+        c.age=sec=>sec<60?sec+' 秒':sec<3600?Math.floor(sec/60)+' 分钟':(sec/3600).toFixed(1)+' 小时';
         c.ops={coordinated:'协调快照',bgsave:'生成 RDB',rewrite:'重写 AOF',snapshot:'生成并归档',collect:'归档',upload:'上传',verify:'核验',cancel:'取消'};
         c.states={done:'已完成',failed:'失败',partial:'部分完成',review:'待核对',canceled:'已取消',running:'执行中'};
         const reasons={coordination:'协调快照证据不完整，请核对各节点状态后重新生成。',pause_unconfirmed:'停写未确认',fork_unconfirmed:'共同停写期间未能确认全部 fork',topology_busy:'拓扑变更中',persistence:'持久化未全部确认，见节点回执。',not_started:'未发起',ok:'已确认',checking:'正在核对',busy:'已有后台操作或状态不明',unknown:'结果未知',rejected:'命令被拒绝',failed:'内核报告失败',aof_disabled:'未启用 AOF',fork_policy:'需要 require-fork 及配置读取权限',stale_export:'导出文件与本次快照不符',changed:'节点或持久化状态已变化',clock:'节点时间异常',lastsave_unavailable:'无法确认上次保存时间',disabled:'备份未启用。请在 Dashboard 配置 backup_enabled 和文件来源。',
@@ -171,6 +203,9 @@ dashboard.component('backupSets',{
                 if(c.v?.restore?.id!==v.restore?.id)c.target='';
                 if(!c.restoreID&&v.restore)c.restoreID=v.restore.set_id;
                 c.v=v;c.paginate(0);
+                c.d=v.readiness;
+                c.point=c.d?.point;
+                c.lastDrill=c.d?.drills?.find(x=>x.state==='done'&&x.finished_at<=c.d.sampled_unix);
                 const all=v.sets||[],id=wanted||c.s?.id||v.active;
                 const item=all.find(s=>s.id===id)||all[0];
                 if(!item){c.s=null;return;}

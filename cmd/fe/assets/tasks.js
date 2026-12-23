@@ -77,6 +77,7 @@ dashboard.component('tasksPage',{
             </div>
             <div ng-repeat="t in $ctrl.view.tasks | filter:$ctrl.selected track by t.id"><div>
                 <h3>执行日志 · {{t.id}}</h3>
+                <change-record ng-if="t.kind==='proxy-rollout'" kind="rollout" product="$ctrl.product" source="t" identity="t.id"></change-record>
                 <p ng-if="t.state==='review'">执行结果待核对。先检查目标节点和已生效版本，归档不会再次执行。</p>
                 <p ng-if="t.kind==='proxy-rollout'">目标 SHA-256 <code style="overflow-wrap:anywhere">{{t.digest}}</code> · 共 {{t.targets.length}} 台</p>
                 <p ng-if="t.revision">{{t.policy}} #{{t.revision}} · {{t.digest}}</p>
@@ -143,7 +144,10 @@ dashboard.component('tasksPage',{
         };
         c.confirm=(body,title,message,details)=>{
             const id=epoch;c.busy=true;
-            return Confirm.open({title:title+'？',message,details,confirmText:'确认操作',danger:true})
+            const record=body.spec?.kind==='proxy-rollout'?{kind:'rollout',product:c.product,
+                source:{targets:body.spec.targets.length, available:c.plan.available, min_online:c.plan.min_online,
+                    drain_seconds:c.plan.drain_seconds,verify_seconds:c.plan.verify_seconds}}:null;
+            return Confirm.open({title:title+'？',message,details,record,confirmText:'确认操作',danger:true})
                 .then(()=>{if(id===epoch)return c.load(body);},()=>{if(id===epoch)c.busy=false;});
         };
         c.submit=()=>{

@@ -31,6 +31,7 @@ type Manager struct {
 	wg              sync.WaitGroup
 	lastCleanup     int64
 	restore         *RestoreJob
+	history         []RestoreOutcome
 }
 
 func Open(cfg Options, product string, h Hooks) (*Manager, error) {
@@ -81,7 +82,7 @@ func (m *Manager) nextLocked() int64 {
 }
 
 func (m *Manager) View(now int64) View {
-	topo, _ := m.hooks.Topology()
+	topo, topoErr := m.hooks.Topology()
 	available := m.hooks.Remote != nil
 	if d := m.cfg.BackupSourceDirectory; d != "" {
 		st, e := os.Stat(d)
@@ -92,7 +93,10 @@ func (m *Manager) View(now int64) View {
 	c := m.cfg
 	v := View{Enabled: true, Source: "remote", S3: c.BackupS3ConfigFile != "", Active: m.active, Interval: int64(c.BackupInterval.Duration().Seconds()),
 		Next: m.nextLocked(), Retention: c.BackupRetentionDays, StaleAfter: int64(c.BackupStaleAfter.Duration().Seconds()), Budget: c.BackupMaxBytes.Int64()}
+	d := &Readiness{Sampled: now, Groups: len(topo.Groups), TopologyStable: topoErr == nil && !m.broken && !m.stopped && assigned(topo)}
+	v.Readiness = d
 	if c.BackupRestoreEnabled {
+		d.Drills = slices.Clone(m.history)
 		v.RestoreEnabled, v.RestoreProduct, v.TargetProduct = true, c.BackupRestoreSourceProduct, m.product
 		if m.restore != nil {
 			job := *m.restore
@@ -130,6 +134,7 @@ func (m *Manager) View(now int64) View {
 	latest := map[int]File{}
 	latestID := map[int]string{}
 	for _, s := range m.sets {
+		d.consider(s, topo)
 		v.Sets = append(v.Sets, s.Summary)
 		v.Used += s.Bytes
 		for _, f := range s.Files {
@@ -145,10 +150,12 @@ func (m *Manager) View(now int64) View {
 		switch {
 		case f.Collected == 0:
 			v.Missing = append(v.Missing, g.ID)
-		case f.Snapshot <= 0 || f.Snapshot > f.Collected+60:
+		case f.Snapshot <= 0 || f.Snapshot > f.Collected+60 || f.Snapshot > now+60:
 			v.Unknown = append(v.Unknown, g.ID)
 		case now-f.Snapshot > v.StaleAfter:
 			v.Stale = append(v.Stale, g.ID)
+		default:
+			d.Fresh++
 		}
 	}
 	return v

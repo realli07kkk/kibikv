@@ -35,7 +35,7 @@ env KIBIKV_OTEL_ENABLED=true KIBIKV_OTEL_SAMPLE_EVERY=1 \
 
 ## Grafana 看板
 
-启动时自动读取 [13 张看板](dashboards/) 和[预置配置](provisioning/dashboards/kibikv.yaml)。打开 [KibiKV 总览](http://127.0.0.1:3000/d/kibikv-overview)，从顶部切换专题。面板提示与[指标字典](../../doc/shared/otel_metrics_zh.md)共用同一份说明。逐页截图和排查步骤见[用户站的 Grafana 看板图解](../../site/content/docs/monitoring/grafana.md)。其他环境的导入和变量见 [Grafana 使用指南](grafana.md)。
+启动时自动读取 [16 张看板](dashboards/) 和[预置配置](provisioning/dashboards/kibikv.yaml)。打开 [KibiKV 总览](http://127.0.0.1:3000/d/kibikv-overview)，从顶部切换专题。面板提示与[指标字典](../../doc/shared/otel_metrics_zh.md)共用同一份说明。逐页截图和排查步骤见[用户站的 Grafana 看板图解](../../site/content/docs/monitoring/grafana.md)。其他环境的导入和变量见 [Grafana 使用指南](grafana.md)。
 
 若只需要查看完整布局，在没有运行本机服务时执行下面的命令。
 
@@ -89,3 +89,9 @@ python3 -B -m unittest discover -s deploy/observability
 | Mac 不保存观测数据 | 将查询后端和 Grafana 放到远端，Mac 仅保留开发程序和本机 Collector，向受保护的远端 OTLP 入口发送 | 远端承担存储、权限、保留策略和查询，网络中断期间需明确队列和丢弃策略 |
 
 以上为存储选型说明，当前本机配置只写本地。KibiKV [RDB 归档](../../doc/backup_zh.md) 的 S3 配置独立于这套环境。
+
+## 独立观察与复盘
+
+[外部采集约定](../../site/content/docs/monitoring/availability.md)给出从清单到专用键、文本指标和独立规则的步骤。`rules.py` 读取 Admin 离线输出生成 YAML，默认只包含业务读回与缺测，原生 OTLP 心跳、主机、etcd 和磁盘预算均显式选择。`timeline.py` 只分析已保存的逐轮 JSON 和业务对账证据，详见[恢复目标](../../site/content/docs/operations/resilience.md)。两者只依赖 Python 标准库，不启动后台进程。未接入外部采集时专题 13 和 15 保持缺测。
+
+模板生成同时维护告警到面板的映射 `pkg/alert/panels_gen.json`。运行 `dashboards.py --check` 检查静态模板和映射，运行 `python3 -B -m unittest discover -s deploy/observability` 校验指标覆盖、演示数据、链接变量、缺测及复盘输入。

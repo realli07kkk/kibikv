@@ -35,6 +35,8 @@
 | 运维任务 | 联调证据 | 验证范围和缺口 |
 | --- | --- | --- |
 | 双组建群、客户端读写、命令预检 | `setup`、`cluster-routing` | 搭建双组，按库和分片核对数据。离线命令预检另有独立脚本。 |
+| 控制台场景演练与高风险操作核对 | — | [浏览器用例](../../scripts/validation/browser/tests/console.spec.js)逐一核对场景与六类记录的导出和边界，只覆盖本机页面与模拟回执。 |
+| 参考拓扑与集群就绪核对 | 暂无真机联调断言 | [Admin 清单](../../cmd/admin/cluster_plan_test.go)与[路由读取](../../pkg/topom/recovery_test.go)覆盖离线校验、只读采样及异常状态，不计入真机验收。 |
 | Dashboard 与 Proxy 部署前离线检查 | 暂无真机联调断言 | [离线 CLI 用例](../../cmd/admin/deployment_test.go)和[服务渲染测试](../../deploy/test_render.py)覆盖本机拒绝路径和两份配置的注册开关组合，[Ansible 替身测试](../../ansible/test_preflight.py)核对工作目录和重启顺序，不计入真机验收。 |
 | FE 静态清单、动态发现与产品缺失 | `setup` | 动态发现后核对 FE `/list` 产品名。缺产品丢失与静态清单异常。 |
 | Proxy 纳管、重初始化、下线与客户端发现 | `cluster-proxy-online-registry`、`cluster-proxy-remove-readd`、`proxy-discovery` | 核对摘除、重新上线和客户端视图。缺显式重初始化失败恢复。 |
@@ -81,6 +83,8 @@
 | 会话分组、短连、独享连接和批量终止 | `ops-sessions` | 核对完整秒短连、DB 分组和阻塞会话的独享连接。验证过期目标拒绝、批量关闭和未选连接存活。 |
 | Server 慢日志和大请求日志 | `ops-server-logs` | 触发慢命令、大请求和大回复，逐项与内核日志 ID、值和节点对照，检查阈值过滤和脱敏。 |
 | 历史对比、快照、CSV、Prometheus 与主动上报 | `ops-history` | 两个采样周期、快照、前期对比、CSV 与 Prometheus，回环接收双 Proxy 的 JSON 主动上报。未联调 InfluxDB、StatsD。 |
+| 业务入口探测、外部告警与恢复目标 | — | [探测用例](../../cmd/admin/probe_test.go)和[规则与时间线](../../deploy/observability/test_availability.py)验证本地证据边界，未覆盖跨机故障。 |
+| 监控链路与采集覆盖 | — | 控制台汇总既有健康报告和投递结果，外部信号端到端验证待补。 |
 | 告警、静默、抑制、通知与恢复 | `ops-alerts` | 真实连接触发父子规则，检查静默、抑制、解除、认领、恢复和回环 Webhook。未投递到外部渠道。 |
 
 ## 下一轮优先验证

@@ -204,7 +204,13 @@
           },
           "min": 0,
           "max": 1,
-          "decimals": 0
+          "decimals": 0,
+          "links": [
+            {
+              "title": "定位到业务入口可用性",
+              "url": "/d/kibikv-availability?${__url_time_range}&${ds:queryparam}&${product:queryparam}&var-proxy=${__field.labels.resource:percentencode}"
+            }
+          ]
         },
         "overrides": []
       },
@@ -271,7 +277,13 @@
                 "value": null
               }
             ]
-          }
+          },
+          "links": [
+            {
+              "title": "定位到业务入口可用性",
+              "url": "/d/kibikv-availability?${__url_time_range}&${ds:queryparam}&${product:queryparam}&var-proxy=${__field.labels.resource:percentencode}"
+            }
+          ]
         },
         "overrides": []
       },
@@ -656,7 +668,13 @@
           },
           "min": 0,
           "max": 1,
-          "decimals": 0
+          "decimals": 0,
+          "links": [
+            {
+              "title": "定位到业务入口可用性",
+              "url": "/d/kibikv-availability?${__url_time_range}&${ds:queryparam}&${product:queryparam}&var-proxy=${__field.labels.resource:percentencode}"
+            }
+          ]
         },
         "overrides": []
       },
@@ -993,7 +1011,13 @@
                 "scaleDistribution": {
                   "type": "linear"
                 }
-              }
+              },
+              "links": [
+                {
+                  "title": "定位到业务入口可用性",
+                  "url": "/d/kibikv-availability?${__url_time_range}&${ds:queryparam}&${product:queryparam}&var-proxy=${__field.labels.resource:percentencode}"
+                }
+              ]
             },
             "overrides": []
           },

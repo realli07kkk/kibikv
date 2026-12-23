@@ -68,6 +68,12 @@ func (s *Topom) collectTelemetry(m *telemetry.Snapshot) {
 	m.Durations("kibikv_monitor_collect_duration_seconds", &d.capture)
 	m.Counter("kibikv_monitor_collect_failures_total", d.captureFailures.Load())
 	m.Counter("kibikv_monitor_proxy_probe_failures_total", d.proxyProbeFailures.Load())
+	if a := s.alerts.Load(); a != nil {
+		queued, failed, dropped := a.NotificationStats()
+		m.Gauge("kibikv_alert_queue_depth", float64(queued))
+		m.Counter("kibikv_alert_delivery_failures_total", failed)
+		m.Counter("kibikv_alert_queue_dropped_total", dropped)
+	}
 	d.failover.collect(m)
 	s.ha.probe.Collect(m)
 	if _, ok := s.store.Client().(telemetry.RPCObserver); ok {

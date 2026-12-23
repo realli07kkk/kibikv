@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "product": "kibikv-secure",
+  "purpose": "secure",
+  "hosts": [
+    {
+      "ip": "192.0.2.11",
+      "failure_domain": "zone-11",
+      "etcd_client": 2379,
+      "etcd_peer": 2380,
+      "dashboard": 18080,
+      "fe": 9090
+    },
+    {
+      "ip": "192.0.2.12",
+      "failure_domain": "zone-12",
+      "etcd_client": 2379,
+      "etcd_peer": 2380,
+      "proxies": [
+        {
+          "port": 19000,
+          "admin": 11080
+        }
+      ],
+      "servers": [
+        {
+          "port": 6379,
+          "group": 1,
+          "role": "primary"
+        },
+        {
+          "port": 6380,
+          "group": 2,
+          "role": "replica"
+        }
+      ]
+    },
+    {
+      "ip": "192.0.2.13",
+      "failure_domain": "zone-13",
+      "etcd_client": 2379,
+      "etcd_peer": 2380,
+      "proxies": [
+        {
+          "port": 19000,
+          "admin": 11080
+        }
+      ],
+      "servers": [
+        {
+          "port": 6379,
+          "group": 2,
+          "role": "primary"
+        },
+        {
+          "port": 6380,
+          "group": 1,
+          "role": "replica"
+        }
+      ]
+    }
+  ],
+  "slots": [
+    {
+      "start": 0,
+      "end": 511,
+      "group": 1
+    },
+    {
+      "start": 512,
+      "end": 1023,
+      "group": 2
+    }
+  ]
+}

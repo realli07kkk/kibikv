@@ -103,6 +103,61 @@ test('Slots 清除筛选、刷新焦点、间隔上界', async ({ page }) => {
   await expect(page.locator('.confirm-accept')).toBeVisible();
 });
 
+async function checkRecord(parent, phase, kind, expected, forbidden) {
+  const r=parent.locator('change-record').first();
+  await r.getByRole('button',{name:phase==='plan'?'预览操作计划':'生成结果核对单'}).click();
+  const body=r.getByRole('region',{name:'变更记录预览'});
+  await body.getByLabel(/对照编号/).fill('2048');
+  await body.getByRole('checkbox').first().check();
+  const facts=body.locator('.change-facts');
+  await expect(facts).toBeVisible();
+  await expect(facts).toContainText(expected);
+  await expect(body.locator('pre')).toBeHidden();
+  await body.getByText('查看完整 Markdown',{exact:true}).click();
+  await expect(body.locator('pre')).toBeVisible();
+  const preview=await body.locator('pre').textContent();
+  expect(preview).toContain(expected);
+  expect(preview).toContain('2048');
+  expect(preview).toContain('停止与恢复');
+  expect(preview).toContain('[x]');
+  const page=parent.page();
+  const read=async label=>{
+    const saved=page.waitForEvent('download');
+    await body.getByRole('button',{name:label}).click();
+    return require('fs').readFileSync(await (await saved).path(),'utf8');
+  };
+  expect(await read('导出 Markdown')).toBe(preview);
+  const raw=await read('导出脱敏 JSON');
+  expect(raw+preview).not.toMatch(/random-ticket|node-[ab]:|10\.20\.|kibikv-demo|example-private-value|example\.test|cart:last|:6379|:19000|\.aof|\/var\/|\/tmp\/|proxy-1-/);
+  if(forbidden)expect(raw+preview).not.toContain(forbidden);
+  const data=JSON.parse(raw);
+  expect(data.phase).toBe(phase);
+  expect(data.kind).toBe(kind);
+  expect(data.manual_checks.map(x=>x.checked)).toEqual([true,false]);
+  expect(data.reference).toBe('2048');
+  await r.getByRole('button',{name:'收起记录'}).click();
+  return data;
+}
+
+test('PITR 操作计划与当前记录不含节点或本地路径',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(mock+'recovery');
+  await page.locator('tbody tr .table-link').first().click();
+  const job=page.locator('.resource-drawer').filter({hasText:'PITR 任务详情'});
+  const report=await checkRecord(job,'observation','pitr','成功步骤');
+  expect(report.facts['已记录步骤']).toBeGreaterThan(0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'新建闪回任务'}).first().click();
+  await page.locator('#pitr-server-addr').fill('example.test:6379');
+  await page.locator('#pitr-truncate-ts').fill('1716000000');
+  await page.locator('.resource-drawer__footer .button-primary').click();
+  const dialog=page.getByRole('alertdialog');
+  const plan=await checkRecord(dialog,'plan','pitr','1716000000');
+  expect(plan.facts['截断时刻（Unix 秒）']).toBe(1716000000);
+  await expect(dialog.locator('.confirm-accept')).toBeInViewport();
+  await dialog.locator('.confirm-cancel').click();
+});
+
 test('PITR 拦截毫秒和未来时间，转换需显式确认', async ({ page }) => {
   await page.goto(mock + 'recovery');
   await page.getByRole('button', { name: '新建闪回任务' }).first().click();
@@ -298,6 +353,8 @@ test('迁移确认列出目标与过滤范围，切换手动分片不暴露认�
   await expect(dialog).toContainText('所有 DB');
   await expect(dialog).not.toContainText('example-private-value');
   await snap(page, 'migration-confirm');
+  const plan=await checkRecord(dialog,'plan','migration','清空全部目标 DB');
+  expect(plan.facts['清空全部目标 DB']).toBe(true);
   await page.locator('.confirm-cancel').click();
   await page.locator('#migration-target-scope-manual').check();
   await page.locator('#migration-target-shards').fill('other.test:6380 0-1023');
@@ -325,9 +382,12 @@ test('Rebalance 发送有序计划摘要，计划变更后强制重新预览', a
   await page.goto(real + 'slots');
   await expect(page.locator('button.slot-cell')).toHaveCount(1024);
   await snap(page, 'slots');
+  await checkRecord(page.locator('slots-page'),'observation','scale','已分配槽');
   await page.getByRole('button', { name: '自动 Rebalance' }).click();
   const submit = page.locator('.resource-drawer__footer .button-primary');
   await submit.click();
+  const plan=await checkRecord(page.getByRole('alertdialog'),'plan','scale','G1 × 1');
+  expect(plan.facts['计划槽数']).toBe(2);
   await page.locator('.confirm-accept').click();
   await expect(page.locator('.drawer-error')).toContainText('重新生成预览');
   await expect(submit).toBeDisabled();
@@ -1110,8 +1170,11 @@ test('参数模板、灰度差异、只读引擎信息和按基准版本回滚',
   await p.locator('form').getByRole('checkbox').nth(1).check();
   await p.getByText('预览配置差异').click();
   await expect(dialog).toContainText('550');
+  await checkRecord(dialog,'plan','parameters','变更项数','canary');
   await dialog.getByText('确认变更').click();
   await expect(p).toContainText('当前版本 #2');
+  const receipt=await checkRecord(p,'observation','parameters','就绪入口数','template-A');
+  expect(receipt.facts['配置修订']).toBe(2);
   await p.getByRole('tab',{name:'运行参数'}).click();
   await p.getByLabel('仅显示差异').check();
   await p.getByRole('button',{name:'session_max_pipeline'}).click();
@@ -1374,6 +1437,8 @@ test('备份归档逐组复核 S3 补传、清单与新建归档',async({page})=
   await page.goto(mock+'analysis');
   await page.getByRole('button',{name:'备份归档'}).click();
   const p=page.locator('backup-sets');
+  const dr=p.getByRole('region',{name:'灾备就绪度'});
+  await expect(dr).toContainText('无候选集');
   await expect(p).toContainText('本地 + S3');
   await expect(p).toContainText('远端清单未确认');
   await expect(p).toContainText('各组快照生成时间不同');
@@ -1383,6 +1448,7 @@ test('备份归档逐组复核 S3 补传、清单与新建归档',async({page})=
   await expect(dialog).toContainText('不覆盖');
   await dialog.getByText('确认上传').click();
   await expect(p).toContainText('远端清单已核验');
+  await expect(dr).toContainText('尚无独立回读证据');
   await expect(p.getByRole('table',{name:'备份文件'})).not.toContainText('S3 上传失败');
   await p.getByText('采集时拓扑与清单').click();
   await expect(p.getByRole('table',{name:'备份拓扑'})).toContainText('6379');
@@ -1395,9 +1461,10 @@ test('备份归档逐组复核 S3 补传、清单与新建归档',async({page})=
   await dialog.getByText('确认归档').click();
   await expect(p.getByRole('table',{name:'备份集目录'}).locator('tbody tr')).toHaveCount(2);
   await expect(p).toContainText('archive-2');
-  await p.getByText('重新校验').click();
+  await p.getByRole('button',{name:'重新校验',exact:true}).click();
   await dialog.getByText('确认核验').click();
   await expect(p).toContainText('已完成 · 核验');
+  await expect(dr).not.toContainText('尚无独立回读证据');
 });
 
 test('备份默认关闭，显式授权的下载只指向当前产品',async({page})=>{
@@ -1467,6 +1534,8 @@ test('迁移重连选项限定拓扑，完成报告区分运行进度和切换�
   expect(r.checks.verification).toBe(false);
   expect(r.manual).toHaveLength(5);
   expect(r).not.toHaveProperty('reader');
+  const receipt=await checkRecord(p,'observation','migration','校验通过');
+  expect(receipt.facts['校验通过']).toBe(false);
   await page.reload();
   await page.locator('page-header button').first().click();
   await page.locator('summary').filter({hasText:/^高级选项$/}).click();
@@ -1503,9 +1572,13 @@ test('任务中心滚动升级按勾选顺序绑定清单且不提供重试',asy
   expect(text).toContain(second);
   expect(text.indexOf(second)).toBeLessThan(text.indexOf(first));
   await expect(dialog).toContainText('SHA-256 '+'9'.repeat(64));
+  const plan=await checkRecord(dialog,'plan','rollout','最低在线数','9'.repeat(40));
+  expect(plan.facts['计划入口数']).toBe(2);
   await dialog.getByText('确认操作').click();
   await expect(p.getByRole('table',{name:'调度任务'})).toContainText('Proxy 滚动升级');
   await expect(p).toContainText('共 2 台');
+  const receipt=await checkRecord(p,'observation','rollout','任务状态','9'.repeat(40));
+  expect(receipt.facts['任务状态']).toBe('queued');
 });
 
 test('客户端会话展示独享连接配额和逐页明细', async ({page}) => {
@@ -1708,6 +1781,10 @@ test('隔离恢复绑定预检备份集和目标产品名',async({page})=>{
   await dialog.getByText('确认写入',{exact:true}).click();
   await expect(p).toContainText('回读 59');
   await expect(go).toHaveCount(0);
+  const history=page.getByRole('region',{name:'灾备就绪度'});
+  await history.locator('summary').click();
+  await expect(history.getByRole('table',{name:'恢复执行记录'})).toContainText(id);
+  await expect(history.getByRole('table',{name:'恢复执行记录'})).toContainText('59');
 });
 
 test('函数库核对主副本摘要、分组发布和版本回滚',async({page})=>{
@@ -1776,11 +1853,15 @@ test('计划切换只发送预检票据并核对新主状态', async ({page})=>{
   const dialog=page.getByRole('alertdialog');
   await expect(dialog).toContainText('node-b:6379');
   await expect(dialog).not.toContainText('random-ticket');
+  const plan=await checkRecord(dialog,'plan','failover','影响槽数');
+  expect(plan.facts['影响槽数']).toBe(12);
   await dialog.locator('.confirm-accept').click();
   const panel=page.locator('.planned-failover');
   await expect(panel).toContainText('当前切换待核对');
   await panel.getByRole('button',{name:'核对切换结果'}).click();
   await expect(panel).toContainText('路由已核对');
+  const receipt=await checkRecord(panel,'observation','failover','切换回执');
+  expect(receipt.facts['切换回执']).toBe('switched');
   expect(calls).toEqual([{group:1,action:'check',index:1},{group:1,action:'start',confirm:'FAILOVER',ticket:'random-ticket'},{group:1,action:'verify',id:'current-id'}]);
 });
 
@@ -1880,4 +1961,159 @@ test('外部迁移证书设置随手填端点发送，切回当前产品清除�
   await expect(page.locator('#migration-target-username')).toHaveValue('');
   await expect(page.locator('#migration-target-password')).toHaveValue('');
   await expect(page.locator('#migration-target-tls')).not.toBeChecked();
+});
+
+test('Mock 演练从健康基线跳转到各类故障，始终隔离线上接口',async({page})=>{
+  test.setTimeout(60000);
+  const calls=[];
+  page.on('request',r=>{if(/^\/(api\/|list|topom)/.test(new URL(r.url()).pathname))calls.push(r.url());});
+  await page.goto(mock+'overview');
+  async function select(name,mode) {
+    await page.getByRole('button',{name:'选择 Mock 演练场景'}).click();
+    const menu=page.getByRole('navigation',{name:'演练场景'});
+    await expect(menu.getByRole('button')).toHaveCount(10);
+    await menu.getByRole('button',{name:new RegExp(name)}).click();
+    await expect(page).toHaveURL(new RegExp('mock=1&scenario='+mode+'#'));
+    await expect(page.getByRole('complementary',{name:'本次演练'})).toContainText(name);
+  }
+  await select('健康基线','healthy');
+  const chain=page.locator('monitor-status');
+  await expect(chain).toContainText('4 / 4');
+  await expect(chain).toContainText('6 / 6');
+  await expect(chain.getByRole('table',{name:'OTLP 导出状态'})).toContainText('metrics');
+  await select('主库视图冲突','failover');
+  await expect(page.locator('tbody [data-key="haState"]').first()).toHaveText('冲突');
+  await select('入口失联','proxy-down');
+  await expect(page.locator('tbody [data-key="status"]').first()).toHaveText('错误');
+  await select('迁槽积压','rebalance');
+  await expect(page.locator('button.slot-cell.is-migrating')).toHaveCount(8);
+  await expect(page.locator('button.slot-cell.is-pending')).toHaveCount(12);
+  await select('备份过期','backup-stale');
+  await expect(page.locator('backup-sets')).toContainText('最旧快照已超过时效阈值');
+  await select('迁移差异','migration-diff');
+  await page.locator('tbody tr .table-link').first().click();
+  await page.locator('migration-check').getByText('查看校验结果').click();
+  await expect(page.locator('migration-check')).toContainText('发现差异');
+  await expect(page.locator('migration-check')).toContainText('cart:ttl');
+  await page.keyboard.press('Escape');
+  await select('单槽热点','hotspot');
+  await expect(page.locator('traffic-panel')).toContainText('52,000');
+  await select('副本积压','lag');
+  await expect(page.locator('health-report')).toContainText('落后 64 MiB');
+  await select('采样缺口','partial');
+  await expect(chain).toContainText('覆盖不完整');
+  expect(calls).toEqual([]);
+});
+
+test('监控链路、子页帮助、脱敏预览和下载内容一致',async({page})=>{
+  await page.goto(mock+'overview/monitor');
+  await expect(page.locator('monitor-status')).toContainText('1 / 2');
+  await page.getByRole('button',{name:'打开帮助'}).click();
+  await expect(page.locator('.guide-context')).toContainText('当前页面 · 监控链路');
+  await page.keyboard.press('Escape');
+  await page.getByText('查看健康诊断报告').click();
+  await expect(page).toHaveURL(/diagnostics\/report/);
+  const p=page.locator('health-report');
+  await p.getByText('预览脱敏诊断包').click();
+  const preview=await p.locator('.report-preview').textContent();
+  const data=JSON.parse(preview);
+  expect(data.mock).toBe(true);
+  expect(data.signals.metrics.attempts).toBe(120);
+  expect(data.coverage.proxies).toBe(2);
+  expect(preview).not.toMatch(/kibikv-demo|10\.0\.0|memory_pressure|d234acb|10\.20|secret|token/);
+  const download=page.waitForEvent('download');
+  await p.getByText('下载脱敏 JSON').click();
+  expect(require('fs').readFileSync(await (await download).path(),'utf8')).toBe(preview);
+  await page.locator('#product-select').selectOption({label:'kibikv-order'});
+  await expect(page.locator('.report-preview')).toHaveCount(0);
+  await page.goto(real+'overview');
+  await expect(page.getByRole('button',{name:'选择 Mock 演练场景'})).toHaveCount(0);
+  await expect(page.locator('mock-walkthrough')).toHaveCount(0);
+});
+
+test('告警携带处置依据并能跳到关联资源',async({page})=>{
+  await page.goto(mock+'overview/alerts');
+  const g=page.locator('alert-guide').first();
+  await g.locator('summary').click();
+  await expect(g).toContainText('持续 120 秒');
+  await g.getByText('查看关联页面').click();
+  await expect(page).toHaveURL(/\/groups\/1$/);
+  await expect(page.locator('group-detail-page')).toBeVisible();
+});
+
+test('监控刷新失败保留快照，配置子路径的手册链接只携带主题',async({page})=>{
+  let attempts=0;
+  await page.route('**/topom?*',r=>r.fulfill({json:{version:'test 1.0',config:{docs_base_url:'https://docs.example.invalid/kibi/v1/'},stats:{}}}));
+  await page.route('**/api/topom/stats/**',r=>r.fulfill({json:{}}));
+  await page.route('**/api/topom/diagnostics/report/**',r=>{
+    attempts++;
+    if(attempts===2)return r.fulfill({status:503,json:{Cause:'unavailable'}});
+    if(attempts===3)return r.fulfill({json:{at:1800000010,coverage:{proxies:4}}});
+    return r.fulfill({json:{at:1800000000,coverage:{proxies:3,proxy_samples:attempts===1?2:3,servers:2,server_samples:2,groups:1,primary_samples:1,assigned:1024,fresh_seconds:10}}});
+  });
+  await page.goto(real+'overview/monitor');
+  await page.getByRole('button',{name:'暂停自动刷新'}).click();
+  const chain=page.locator('monitor-status');
+  await expect(chain).toContainText('2 / 3');
+  await expect(chain).toContainText('当前版本未返回链路详情');
+  await page.getByRole('button',{name:'手动刷新'}).click();
+  await expect(chain).toContainText('保留上次结果');
+  await expect(chain).toContainText('2 / 3');
+  await chain.getByRole('button',{name:'刷新链路'}).click();
+  await expect(chain).toContainText('未取得有效的采样时间或覆盖数据');
+  await expect(chain).toContainText('2 / 3');
+  await chain.getByRole('button',{name:'刷新链路'}).click();
+  await expect(chain).toContainText('3 / 3');
+  await expect(chain).not.toContainText('保留上次结果');
+  await page.getByRole('button',{name:'打开帮助'}).click();
+  await expect(page.locator('.guide-context a').first()).toHaveAttribute('href','https://docs.example.invalid/kibi/v1/docs/monitoring/coverage/');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'实时概览'}).click();
+  await expect(page).toHaveURL(/\/overview$/);
+  await page.goBack();
+  await expect(chain).toContainText('3 / 3');
+});
+
+test('诊断和备份子页链接可重开，演练窄屏不撑宽页面',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(mock+'diagnostics');
+  await page.getByRole('button',{name:'健康诊断报告'}).click();
+  await expect(page).toHaveURL(/\/diagnostics\/report$/);
+  await page.reload();
+  await expect(page.locator('health-report')).toContainText('主节点内存');
+  await page.goto(mock+'analysis');
+  await page.getByRole('button',{name:'备份归档'}).click();
+  await expect(page).toHaveURL(/\/analysis\/backup$/);
+  await page.reload();
+  await expect(page.locator('backup-sets')).toContainText('灾备就绪度');
+  await page.getByRole('button',{name:'选择 Mock 演练场景'}).click();
+  await page.getByRole('navigation',{name:'演练场景'}).getByRole('button',{name:/备份过期/}).click();
+  await expect(page.locator('backup-sets')).toContainText('最旧快照已超过时效阈值');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('脱敏诊断包只允许固定状态和标量，拒绝嵌套值和自由文本',async({page})=>{
+  await page.route('**/topom?*',r=>r.fulfill({json:{stats:{},version:'test @'+'a'.repeat(40)}}));
+  await page.route('**/api/topom/stats/**',r=>r.fulfill({json:{}}));
+  await page.route('**/api/topom/diagnostics/report/**',r=>r.fulfill({json:{
+    product:'demo',at:1800000000,totals:{warning:2},findings:[],
+    coverage:{snapshot_state:'stale',proxies:2,proxy_samples:{reason:'private-marker'}},
+    monitor:{period_seconds:15,history:false,storage_error:true,features:{audit:'private-marker',pitr:false},
+      metrics:{qps:[123],memory_percent:17},events:{offline:1,'private-marker':4},
+      alerts:{status:'storage_error',delivery:'private-marker',firing:3},
+      signals:{metrics:{attempts:30,dropped:'private-marker'},'private-marker':{attempts:1}}}
+  }}));
+  await page.goto(real+'diagnostics/report');
+  const p=page.locator('health-report');
+  await p.getByText('预览脱敏诊断包').click();
+  const raw=await p.locator('.report-preview').textContent();
+  const data=JSON.parse(raw);
+  expect(raw).not.toContain('private-marker');
+  expect(data.coverage).toEqual({proxies:2,snapshot_state:'stale'});
+  expect(data.collection).toEqual({period_seconds:15,history:false,storage_error:true});
+  expect(data.features).toEqual({pitr:false});
+  expect(data.indicators).toEqual({memory_percent:17});
+  expect(data.events).toEqual({offline:1});
+  expect(data.alerts).toEqual({firing:3,status:'storage_error'});
+  expect(data.signals).toEqual({metrics:{attempts:30}});
 });

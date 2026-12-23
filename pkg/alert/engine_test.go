@@ -203,6 +203,12 @@ func TestAlertDelivery(t *testing.T) {
 	defer func() { close(stop); <-done }()
 	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); {
 		if got := e.View().History[0]; got.Delivery == "partial" && len(got.Failed) == 1 && got.Failed[0] == "other" && seen.Load() == 5 {
+			if status := e.Summary(); status.Delivery != "partial" || status.WithChannels != 1 || status.Firing != 1 {
+				t.Fatal(status)
+			}
+			if _, failed, dropped := e.NotificationStats(); failed != 1 || dropped != 0 {
+				t.Fatal(failed, dropped)
+			}
 			return
 		}
 		time.Sleep(5 * time.Millisecond)

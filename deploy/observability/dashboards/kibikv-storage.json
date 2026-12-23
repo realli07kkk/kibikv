@@ -204,7 +204,13 @@
           },
           "min": 0,
           "max": 1,
-          "decimals": 0
+          "decimals": 0,
+          "links": [
+            {
+              "title": "定位到存储节点",
+              "url": "/d/kibikv-server?${__url_time_range}&${ds:queryparam}&${product:queryparam}&var-server=${__field.labels.resource:percentencode}"
+            }
+          ]
         },
         "overrides": []
       },
@@ -452,7 +458,13 @@
           },
           "min": 0,
           "max": 1,
-          "decimals": 0
+          "decimals": 0,
+          "links": [
+            {
+              "title": "定位到存储节点",
+              "url": "/d/kibikv-server?${__url_time_range}&${ds:queryparam}&${product:queryparam}&var-server=${__field.labels.resource:percentencode}"
+            }
+          ]
         },
         "overrides": []
       },
@@ -2042,7 +2054,13 @@
               },
               "min": 0,
               "max": 1,
-              "decimals": 0
+              "decimals": 0,
+              "links": [
+                {
+                  "title": "定位到存储节点",
+                  "url": "/d/kibikv-server?${__url_time_range}&${ds:queryparam}&${product:queryparam}&var-server=${__field.labels.resource:percentencode}"
+                }
+              ]
             },
             "overrides": []
           },
@@ -3313,7 +3331,13 @@
               },
               "min": 0,
               "max": 1,
-              "decimals": 0
+              "decimals": 0,
+              "links": [
+                {
+                  "title": "定位到存储节点",
+                  "url": "/d/kibikv-server?${__url_time_range}&${ds:queryparam}&${product:queryparam}&var-server=${__field.labels.resource:percentencode}"
+                }
+              ]
             },
             "overrides": []
           },

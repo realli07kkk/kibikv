@@ -7,6 +7,8 @@ keywords: [deployment-preflight, staging, production, Ansible, systemd]
 
 在 **Dashboard 和每台 Proxy 所在的主机**，用该进程的账号、工作目录、环境变量和同版本的 `kibikv-admin` 分别检查。一次只传一份组件配置。命令只读取本机文件，不启动服务、不连接集群、不写入拓扑，也不初始化遥测。
 
+多机部署先用[集群清单](../plans/)核对端口、槽、副本与故障域。部署后可以用同一清单比对实际拓扑。
+
 ## 选择检查档位
 
 | 档位 | 哪些情况会失败 |
