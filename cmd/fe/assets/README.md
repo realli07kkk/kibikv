@@ -96,6 +96,8 @@ cd scripts/validation/browser
 
 需要复现既有批量截图脚本时，安装其 Playwright 依赖、Chromium 及 OpenSSL 后，在仓库根目录运行 `make kibikv-fe` 和 `node scripts/brand/capture.cjs` 可更新这组截图。脚本仅监听回环地址，创建一次性自签证书和临时账号，使用空 Dashboard 清单。也可按顺序传入 FE 可执行文件和截图输出目录。
 
+另四张演练截图可用 Ego Lite 打开[用户指南中的 Mock 场景](../../../site/content/docs/quick-start/console.md)重拍。在「采样缺口」中拍摄[监控链路](../../../doc/pictures/console-monitor.png)，展开「Mock 演练」拍摄[场景选择器](../../../doc/pictures/console-walkthrough.png)。在「备份过期」中拍摄[备份归档](../../../doc/pictures/console-backup.png)。在「slot 迁移积压」中点击「生成结果核对单」后拍摄[变更记录](../../../doc/pictures/console-record.png)。
+
 ## 图表依赖
 
 实时概览、历史监控、资源详情和容量分析通过 `ui.js` 的 `trendChart` 共享 SVG 渲染器。页面加载仓库内的 `echarts.common.min.js`，无需访问 CDN。缺测值保留断点，历史同期数据用虚线展示，橙色竖线标记事件。

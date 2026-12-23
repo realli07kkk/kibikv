@@ -211,7 +211,7 @@ Dashboard 管理脚本的手工 `remove-lock` 传入连接文件时，会先执�
 | --- | --- |
 | `cmd/` | 可执行入口 `dashboard`、`proxy`、`admin`、`ha`、`fe`、`shake` |
 | `tools/kibikv-bench/` | 独立压测工具及测试 |
-| `assets/brand/` | 已提交的[矢量源、导出资源及生成步骤](../assets/brand/README.md) |
+| `assets/brand/` | 已提交的[图标母版、矢量字标、导出资源及生成步骤](../assets/brand/README.md) |
 | `pkg/` | 核心 Go 包（proxy、topom、models、utils 等） |
 | `config/` | 运行期默认配置，构建时刷新 `dashboard.toml`、`proxy.toml`、`valkey.conf` 和 `sentinel.conf` |
 | `doc/` | 文档与图片 |

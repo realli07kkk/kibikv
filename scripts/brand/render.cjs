@@ -14,10 +14,16 @@ const write = (name, data) => fs.writeFileSync(path.join(brand, name), data);
 const inner = svg => svg.slice(svg.indexOf('>') + 1, svg.lastIndexOf('</svg>')).trimEnd();
 const ink = '#152B3B';
 const snow = '#F0F6FC';
-const icon = read('icon.svg');
+const glass = fs.readFileSync(path.join(brand, 'icon-glass.png'));
 const type = read('wordmark.svg');
 
-function lockup(color, adaptive = false) {
+// SVG 既会作为 img 加载，也会内联在登录页和架构图里，不能依赖相对路径。
+function iconSVG(png) {
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">\n' +
+        '  <image width="64" height="64" href="data:image/png;base64,' + png.toString('base64') + '"/>\n</svg>\n';
+}
+
+function lockup(icon, color, adaptive = false) {
     const css = adaptive ? '  <style>@media (prefers-color-scheme:dark){.word{fill:' + snow + '}}</style>\n' : '';
     const glyphs = inner(type).replaceAll('\n', '\n  ');
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 64" role="img" aria-label="KibiKV">\n' +
@@ -67,72 +73,90 @@ function ico(images) {
     return Buffer.concat([dir, ...images.map(img => img.data)]);
 }
 
-async function render(page, svg, width, height, pixels = false) {
-    const result = await page.evaluate(async ({svg, width, height, pixels}) => {
+async function render(page, source, width, height, pixels = false) {
+    const src = Buffer.isBuffer(source)
+        ? 'data:image/png;base64,' + source.toString('base64')
+        : 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+            source.replace('<svg ', '<svg width="' + width + '" height="' + height + '" '));
+    const result = await page.evaluate(async ({src, width, height, pixels}) => {
         const img = new Image();
-        const markup = svg.replace('<svg ', '<svg width="' + width + '" height="' + height + '" ');
-        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markup);
+        img.src = src;
         await img.decode();
         const canvas = document.createElement('canvas');
         canvas.width = width;
         canvas.height = height;
         const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0);
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, width, height);
+        // PNG 有独立的固有尺寸。防止缩略图只截到母版左上角却仍能正常解码。
+        if (src.startsWith('data:image/png;')) {
+            if (img.naturalWidth !== img.naturalHeight) throw Error('图标母版应为正方形');
+            const alpha = (x, y) => ctx.getImageData(Math.floor(width * x), Math.floor(height * y), 1, 1).data[3];
+            const centers = [[.18, .25], [.18, .75], [.66, .25], [.66, .75], [.37, .49]];
+            if (centers.some(([x, y]) => alpha(x, y) < 128) || alpha(.5, .05) > 32) {
+                throw Error(width + 'px 图标分片、菱形或留白异常');
+            }
+        }
         const rgba = pixels ? Array.from(ctx.getImageData(0, 0, width, height).data) : [];
         return {png: canvas.toDataURL().split(',')[1], rgba};
-    }, {svg, width, height, pixels});
+    }, {src, width, height, pixels});
     return { png: Buffer.from(result.png, 'base64'), rgba: result.rgba };
 }
 
 async function main() {
-    const light = lockup(ink);
-    const dark = lockup(snow);
-    const mono = icon.replace(/fill="#[0-9a-f]{6}"/ig, 'fill="currentColor"');
-    const files = new Map([
-        ['logo.svg', lockup(ink, true)], ['logo-light.svg', light],
-        ['logo-dark.svg', dark], ['icon-mono.svg', mono]
-    ]);
+    const files = new Map();
     // 架构图只同步标识，示例 slot 位置和组件仍由原始 SVG 描述。
     const pictures = path.resolve(__dirname, '../../doc/pictures');
     const diagram = path.join(pictures, 'architecture.svg');
     const source = fs.readFileSync(diagram, 'utf8');
     const marker = /<!-- brand:start -->[\s\S]*?<!-- brand:end -->/;
     if (!marker.test(source)) throw Error('架构图缺少品牌标记');
-    const drawing = source.replace(marker,
-        '<!-- brand:start -->\n' + inner(light).split('\n').filter(Boolean).map(line => '    ' + line).join('\n') +
-        '\n    <!-- brand:end -->');
     const browser = await chromium.launch();
     try {
         const page = await browser.newPage({colorScheme: 'light'});
         await page.route('**/*', route => route.abort());
-        const architecture = await render(page, drawing, 2400, 1292);
-        fs.writeFileSync(diagram, drawing);
-        fs.writeFileSync(path.join(pictures, 'architecture.png'), architecture.png);
         const sizes = [];
         for (const size of [16, 32, 48, 64, 128, 256, 512, 1024]) {
-            const { png, rgba } = await render(page, icon, size, size, size <= 48);
+            const { png, rgba } = await render(page, glass, size, size, size <= 48);
             files.set('icon-' + size + '.png', png);
             if (size <= 48) sizes.push({size, data: dib(size, rgba)});
         }
         files.set('favicon.ico', ico(sizes));
-        for (const [name, source] of [['logo.png', light], ['logo-dark.png', dark]]) {
-            files.set(name, (await render(page, source, 1680, 384)).png);
+        const icon = iconSVG(files.get('icon-512.png'));
+        const mark = iconSVG(files.get('icon-256.png'));
+        const light = lockup(mark, ink);
+        const dark = lockup(mark, snow);
+        files.set('icon.svg', icon);
+        files.set('logo.svg', lockup(mark, ink, true));
+        files.set('logo-light.svg', light);
+        files.set('logo-dark.svg', dark);
+        for (const [name, color] of [['logo.png', ink], ['logo-dark.png', snow]]) {
+            files.set(name, (await render(page, lockup(icon, color), 1680, 384)).png);
         }
         const preview = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 300">' +
             '<path fill="#f7fafc" d="M0 0H560V300H0Z"/><path fill="#101922" d="M560 0H1120V300H560Z"/>' +
             [light, dark].map((svg, i) => '<g transform="translate(' + (560 * i + 70) + ' 102) scale(1.5)">' +
                 inner(svg) + '</g>').join('') + '</svg>';
         files.set('preview.png', (await render(page, preview, 1120, 300)).png);
+        // 控制台、登录页、文档站和架构图只显示小图标，避免内嵌整张母版。
+        const small = iconSVG(files.get('icon-128.png'));
+        const smallLogo = lockup(small, ink);
+        const drawing = source.replace(marker,
+            '<!-- brand:start -->\n' + inner(smallLogo).split('\n').filter(Boolean).map(line => '    ' + line).join('\n') +
+            '\n    <!-- brand:end -->');
+        const architecture = await render(page, drawing, 2400, 1292);
+        fs.writeFileSync(diagram, drawing);
+        fs.writeFileSync(path.join(pictures, 'architecture.png'), architecture.png);
+        fs.mkdirSync(path.join(fe, 'brand'), {recursive:true});
+        fs.writeFileSync(path.join(fe, 'brand/icon.svg'), small);
+        fs.writeFileSync(path.join(fe, 'brand/logo-light.svg'), smallLogo);
+        fs.writeFileSync(path.resolve(__dirname, '../../site/static/favicon.svg'), small);
     } finally {
         await browser.close();
     }
     for (const [name, data] of files) write(name, data);
-    fs.mkdirSync(path.join(fe, 'brand'), {recursive:true});
-    for (const name of ['icon.svg', 'wordmark.svg', 'logo-light.svg']) {
-        fs.copyFileSync(path.join(brand, name), path.join(fe, 'brand', name));
-    }
+    fs.copyFileSync(path.join(brand, 'wordmark.svg'), path.join(fe, 'brand/wordmark.svg'));
     fs.copyFileSync(path.join(brand, 'favicon.ico'), path.join(fe, 'favicon.ico'));
-    fs.copyFileSync(path.join(brand, 'icon.svg'), path.resolve(__dirname, '../../site/static/favicon.svg'));
 }
 
 main().catch(err => { console.error(err); process.exitCode = 1; });

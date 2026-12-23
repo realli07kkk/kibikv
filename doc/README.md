@@ -121,7 +121,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 
 不在 `doc/` 下但承载专项知识的文档：
 
-- [../assets/brand/README.md](../assets/brand/README.md) KibiKV 图标和字标的适用场景、SVG 源文件与导出命令。
+- [../assets/brand/README.md](../assets/brand/README.md) KibiKV 图标和字标的适用场景、透明 PNG 母版、矢量字标与导出命令。
 - [../extern/README.md](../extern/README.md) 说明内嵌引擎目录和构建入口。
 - [../pkg/shake/README.md](../pkg/shake/README.md)：内嵌 RedisShake 内核的来源版本、与上游的差异、为什么每个迁移任务一个进程、升级上游的流程
 - [../third_party/jemalloc-5.2.1/INSTALL.md](../third_party/jemalloc-5.2.1/INSTALL.md) Proxy 使用的上游 C 分配器编译选项。项目入口见[构建指南](build_and_release_zh.md)。

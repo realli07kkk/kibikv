@@ -16,7 +16,7 @@ var loginPage = `<!doctype html>
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>登录 · KibiKV Console</title>
-<link rel="icon" href="/favicon.ico?v=kibikv-1" type="image/x-icon">
+<link rel="icon" href="/favicon.ico?v=kibikv-2" type="image/x-icon">
 <style>
 *{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#f4f6f9;color:#16243a;font:15px system-ui,sans-serif}
 main{width:min(416px,94%);padding:40px 36px;background:white;border:1px solid #dce3eb;border-radius:14px;box-shadow:0 12px 44px #1a376411}
