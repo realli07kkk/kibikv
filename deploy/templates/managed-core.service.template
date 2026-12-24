@@ -1,0 +1,15 @@
+[Unit]
+Description=KibiKV shared Core {NODE}
+After=network-online.target
+
+[Service]
+User=kibikv
+Group=kibikv
+UMask=0077
+EnvironmentFile=/opt/kibikv/etc/{NODE}/core.env
+ExecStart=/opt/kibikv/bin/kibikv-core --clusters=/opt/kibikv/etc/{NODE}/clusters.json --etcd-config=/opt/kibikv/etc/{NODE}/etcd.toml
+Restart=on-failure
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

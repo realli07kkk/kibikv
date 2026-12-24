@@ -4,6 +4,8 @@ weight: 70
 description: 确认 etcd、活动 Core 和旧任期操作，处理任务失败。
 ---
 
+内置 HA 报告 `sentinel_authority` 或 `migration_review_required` 时，先查原选举或迁移，保留锁与操作记录。按[切换排障](../failover/)确认真实角色，禁止强行让位或手工删锁。
+
 管理面异常时已有路由可能仍在服务。暂停新的拓扑修改，分开核对业务入口与管理能力。
 
 [多节点 Core](/docs/operations/managed-core/#6-多节点-core-演练) 出现管理主数量异常、接管受阻或容量不足时，先核对每台节点的采集时间、`--leadership` 和集群探针。切换时旧序列可能短暂保留。备机正常返回未就绪，不能据此单独重启。按 `blocked` 核查绑定、未决操作、复制和 Proxy 准入。切勿对租约锁使用通用解锁。

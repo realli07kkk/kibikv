@@ -32,15 +32,16 @@ class DashboardTest(unittest.TestCase):
         # 直接检查埋点，防止仅凭文档和同源生成的面板相互校验。
         code = "\n".join(p.read_text(encoding="utf-8") for path in ("cmd", "pkg")
                          for p in (root / path).rglob("*.go") if not p.name.endswith("_test.go"))
-        names = set(re.findall(r'"(kibikv_[a-z0-9_]+)"', code)) - {"kibikv_monitor_"}
+        # Server INFO 中的协议字段也带 kibikv_ 前缀，不是上报的指标。
+        names = set(re.findall(r'"(kibikv_[a-z0-9_]+)"', code)) - {"kibikv_monitor_", "kibikv_control_protocol"}
         fixed = {m.name: m.kind for m in self.catalog.values() if not m.scope}
         self.assertEqual(names, fixed.keys())
         for call, name in re.findall(r'\.(Gauge|Counter|Durations?)\("(kibikv_[a-z0-9_]+)"', code):
             if name != "kibikv_monitor_":
                 self.assertEqual(fixed[name], {"Gauge": "Gauge", "Counter": "Sum"}.get(call, "Histogram"), name)
         kinds = {m.name: m.kind for m in self.catalog.values()}
-        self.assertEqual(Counter(kinds.values()), {"Sum": 85, "Gauge": 251, "Histogram": 16})
-        self.assertEqual(len(fixed), 140)
+        self.assertEqual(Counter(kinds.values()), {"Sum": 87, "Gauge": 255, "Histogram": 16})
+        self.assertEqual(len(fixed), 146)
         summary = g.DICTIONARY.read_text(encoding="utf-8")
         self.assertIn(f"覆盖 {len(kinds)} 个 OTLP 指标名", summary)
         self.assertIn(f"{len(fixed)} 个由 Go 组件直接上报", summary)

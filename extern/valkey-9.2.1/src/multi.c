@@ -343,6 +343,17 @@ void execCommand(client *c) {
         return;
     }
 
+    /* 受保护升主必须单独提交。禁止把角色变更夹在其他事务命令之间，
+     * 在执行任何子命令前整体拒绝，避免前半段已产生副作用。 */
+    if (server.kibikv_control_grant && c->mstate) {
+        for (j = 0; j < c->mstate->count; j++) {
+            if (c->mstate->commands[j].cmd->proc == replicaofCommand) {
+                discardTransaction(c);
+                addReplyError(c, "-EXECABORT managed promotion requires a standalone grant");
+                return;
+            }
+        }
+    }
     int conditions_match = checkExecConditions(c);
     if (conditions_match == -1) return;
 

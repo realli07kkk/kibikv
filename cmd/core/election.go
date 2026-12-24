@@ -39,11 +39,14 @@ type clusterElection struct {
 	loss              atomic.Value
 	heartbeat         atomic.Int64
 	attempts, lost    atomic.Int64
+	failovers         topom.FailoverMetrics
+	rejectedHA        atomic.Int64
 	takeovers         telemetry.Durations
 	forwards, unknown atomic.Int64
 }
 
 type tenure struct {
+	ha         *topom.FailoverController
 	controller *clusterElection
 	ctx        context.Context
 	cancel     context.CancelCauseFunc
@@ -177,7 +180,7 @@ func (c *clusterElection) run() {
 			}
 			continue
 		}
-		t := &tenure{controller: c, gate: make(chan struct{}, 1), born: start}
+		t := &tenure{ha: topom.NewFailoverController(c.plan.Failover, c.n.manifest.platform, &c.failovers), controller: c, gate: make(chan struct{}, 1), born: start}
 		t.ctx, t.cancel = context.WithCancelCause(c.ctx)
 		t.view.Store(&v)
 		t.blocker.Store("")
@@ -264,6 +267,17 @@ func (t *tenure) recovered() {
 	})
 }
 
+func (t *tenure) metadataReady() bool {
+	if !t.controller.plan.MetadataWrites {
+		return false
+	}
+	if t.ha == nil {
+		return true
+	}
+	status := t.ha.Status()
+	return status == nil || status.Operation == ""
+}
+
 func (t *tenure) supervise() {
 	c := t.controller
 	period := c.plan.Interval()
@@ -280,7 +294,12 @@ func (t *tenure) supervise() {
 			}
 		})
 	}
-	ticker := time.NewTicker(min(period/4, 250*time.Millisecond))
+	inspectInterval := period
+	if c.plan.Failover.EffectiveMode() != models.FailoverOff {
+		timings, _ := c.plan.Failover.Timings()
+		inspectInterval = min(inspectInterval, timings.Interval)
+	}
+	ticker := time.NewTicker(min(inspectInterval, period/4, 250*time.Millisecond))
 	defer ticker.Stop()
 	var checked time.Time
 	for t.ctx.Err() == nil {
@@ -289,7 +308,7 @@ func (t *tenure) supervise() {
 			t.cancel(errors.New(reason))
 			break
 		}
-		if t.valid() && time.Since(checked) >= period && t.checkPending.CompareAndSwap(false, true) {
+		if t.valid() && time.Since(checked) >= inspectInterval && t.checkPending.CompareAndSwap(false, true) {
 			checked = time.Now()
 			workers.Go(func() { defer t.checkPending.Store(false); t.inspect() })
 		}
@@ -409,6 +428,19 @@ func (t *tenure) inspect() {
 		blocker = err.Error()
 	}
 	if blocker == "" {
+		f, err := snap.Failover()
+		if err != nil {
+			blocker = "failover_record_invalid"
+		} else {
+			blocker = t.ha.Step(ctx, t.top, v.Term, f, t.valid, func(group *models.Group) (int64, error) {
+				if group.Failover == nil {
+					return c.data.RetireFailover(ctx, v.Term, snap, c.n.manifest.platform, t.valid)
+				}
+				return c.data.AdvanceFailover(ctx, v.Term, snap, group, t.valid)
+			})
+		}
+	}
+	if blocker == "" {
 		// 未完成复探时维持受限阶段，避免失联入口反复触发阶段切换。
 		prepare := func() (models.Term, bool) {
 			if v.Term.Phase == models.RecoveryOnly {
@@ -472,7 +504,7 @@ func (c *clusterElection) collect(s *telemetry.Snapshot) {
 	if t := c.current.Load(); t != nil {
 		if t.ready() {
 			ready = 1
-			if c.plan.MetadataWrites {
+			if t.metadataReady() {
 				writable = 1
 			}
 		}
@@ -487,6 +519,14 @@ func (c *clusterElection) collect(s *telemetry.Snapshot) {
 			s.Gauge("kibikv_core_lease_ack_age_seconds", t.age(&t.lastLease).Seconds(), attrs...)
 		}
 	}
+	if c.plan.Failover.EffectiveMode() != models.FailoverOff {
+		var ha *topom.FailoverController
+		if t := c.current.Load(); t != nil {
+			ha = t.ha
+		}
+		c.failovers.Collect(s, ha, attrs)
+	}
+	s.Counter("kibikv_core_failover_legacy_rejected_total", c.rejectedHA.Load(), attrs...)
 	s.Gauge("kibikv_core_capacity_exhausted", exhausted, attrs...)
 	s.Gauge("kibikv_core_metadata_write_ready", writable, attrs...)
 	s.Gauge("kibikv_core_leader_ready", ready, attrs...)

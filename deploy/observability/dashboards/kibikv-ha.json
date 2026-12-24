@@ -1,7 +1,7 @@
 {
   "uid": "kibikv-ha",
   "title": "KibiKV 10 · 高可用与切换",
-  "description": "产品筛选作用于 Core 和 Proxy。HA 巡检进程由 HA 实例单独选择。多台 Sentinel 可报告同一故障。",
+  "description": "产品筛选作用于 Core 和 Proxy。内置巡检看 Core，兼容部署看 HA，分开展示以免重复计数。多台 Sentinel 可报告同一故障。",
   "schemaVersion": 39,
   "editable": true,
   "tags": [
@@ -183,8 +183,8 @@
   },
   "panels": [
     {
-      "title": "巡检样本可用",
-      "description": "最近一次 HA 轮询成功取得健康样本为 1，取不到为 0。为 0 时本轮节点数会缺失。\n\nkibikv_ha_health_available · Gauge · 1",
+      "title": "HA · 巡检样本可用",
+      "description": "独立 HA 无集群标签，内置 HA 按活动任期带集群标签，以下四项相同。最近一次 HA 轮询成功取得新鲜健康样本为 1，取不到为 0。为 0 时本轮节点数会缺失。\n\nkibikv_ha_health_available · Gauge · 1",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -252,7 +252,7 @@
         {
           "refId": "A",
           "expr": "kibikv_ha_health_available{\"service.name\"=\"kibikv-ha\",\"service.instance.id\"=~\"$ha_id\"}",
-          "legendFormat": "{{service.instance.id}}",
+          "legendFormat": "{{service.name}} · {{cluster_id}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
             "uid": "$ds"
@@ -272,7 +272,7 @@
       }
     },
     {
-      "title": "正常代理数",
+      "title": "HA · 正常代理数",
       "description": "HA 把状态判为存活的 Proxy 数。与同轮受检代理数比较。\n\nkibikv_ha_proxies_alive · Gauge · 1",
       "type": "stat",
       "datasource": {
@@ -319,7 +319,7 @@
         {
           "refId": "A",
           "expr": "kibikv_ha_proxies_alive{\"service.name\"=\"kibikv-ha\",\"service.instance.id\"=~\"$ha_id\"}",
-          "legendFormat": "{{service.instance.id}}",
+          "legendFormat": "{{service.name}} · {{cluster_id}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
             "uid": "$ds"
@@ -339,7 +339,7 @@
       }
     },
     {
-      "title": "同步就绪节点数",
+      "title": "HA · 同步就绪节点数",
       "description": "巡检判为同步就绪的节点数，包括角色正确的主库以及上游匹配且链路正常的副本。\n\nkibikv_ha_servers_ready · Gauge · 1",
       "type": "stat",
       "datasource": {
@@ -386,7 +386,7 @@
         {
           "refId": "A",
           "expr": "kibikv_ha_servers_ready{\"service.name\"=\"kibikv-ha\",\"service.instance.id\"=~\"$ha_id\"}",
-          "legendFormat": "{{service.instance.id}}",
+          "legendFormat": "{{service.name}} · {{cluster_id}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
             "uid": "$ds"
@@ -486,8 +486,8 @@
       }
     },
     {
-      "title": "巡检样本可用",
-      "description": "最近一次 HA 轮询成功取得健康样本为 1，取不到为 0。为 0 时本轮节点数会缺失。\n\nkibikv_ha_health_available · Gauge · 1",
+      "title": "HA · 巡检样本可用",
+      "description": "独立 HA 无集群标签，内置 HA 按活动任期带集群标签，以下四项相同。最近一次 HA 轮询成功取得新鲜健康样本为 1，取不到为 0。为 0 时本轮节点数会缺失。\n\nkibikv_ha_health_available · Gauge · 1",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -572,7 +572,7 @@
         {
           "refId": "A",
           "expr": "kibikv_ha_health_available{\"service.name\"=\"kibikv-ha\",\"service.instance.id\"=~\"$ha_id\"}",
-          "legendFormat": "{{service.instance.id}}",
+          "legendFormat": "{{service.name}} · {{cluster_id}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
             "uid": "$ds"
@@ -587,12 +587,118 @@
       "gridPos": {
         "x": 0,
         "y": 5,
-        "w": 12,
+        "w": 8,
         "h": 9
       }
     },
     {
-      "title": "受检代理数",
+      "title": "Core · 巡检样本可用",
+      "description": "独立 HA 无集群标签，内置 HA 按活动任期带集群标签，以下四项相同。最近一次 HA 轮询成功取得新鲜健康样本为 1，取不到为 0。为 0 时本轮节点数会缺失。\n\nkibikv_ha_health_available · Gauge · 1",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "无样本",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "color": "red",
+                  "text": "缺测",
+                  "index": 0
+                },
+                "1": {
+                  "color": "green",
+                  "text": "可用",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "axisLabel": "",
+            "scaleDistribution": {
+              "type": "linear"
+            }
+          },
+          "min": 0,
+          "max": 1,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true,
+          "height": 70
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 480
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kibikv_ha_health_available{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+          "legendFormat": "{{kibikv.product}} · {{service.name}} · {{cluster_id}} · {{service.instance.id}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 7,
+      "gridPos": {
+        "x": 8,
+        "y": 5,
+        "w": 8,
+        "h": 9
+      }
+    },
+    {
+      "title": "HA · 受检代理数",
       "description": "HA 轮询样本中按代理标识统计的 Proxy 总数，包含异常和缺测成员。\n\nkibikv_ha_proxies · Gauge · 1",
       "type": "timeseries",
       "datasource": {
@@ -655,7 +761,7 @@
         {
           "refId": "A",
           "expr": "kibikv_ha_proxies{\"service.name\"=\"kibikv-ha\",\"service.instance.id\"=~\"$ha_id\"}",
-          "legendFormat": "{{service.instance.id}}",
+          "legendFormat": "{{service.name}} · {{cluster_id}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
             "uid": "$ds"
@@ -666,16 +772,99 @@
           "instant": false
         }
       ],
-      "id": 7,
+      "id": 8,
       "gridPos": {
-        "x": 12,
+        "x": 16,
         "y": 5,
-        "w": 12,
+        "w": 8,
         "h": 9
       }
     },
     {
-      "title": "正常代理数",
+      "title": "Core · 受检代理数",
+      "description": "HA 轮询样本中按代理标识统计的 Proxy 总数，包含异常和缺测成员。\n\nkibikv_ha_proxies · Gauge · 1",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "无样本",
+          "mappings": [],
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "axisLabel": "",
+            "scaleDistribution": {
+              "type": "linear"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true,
+          "height": 70
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 480
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kibikv_ha_proxies{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+          "legendFormat": "{{kibikv.product}} · {{service.name}} · {{cluster_id}} · {{service.instance.id}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 9,
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 8,
+        "h": 9
+      }
+    },
+    {
+      "title": "HA · 正常代理数",
       "description": "HA 把状态判为存活的 Proxy 数。与同轮受检代理数比较。\n\nkibikv_ha_proxies_alive · Gauge · 1",
       "type": "timeseries",
       "datasource": {
@@ -738,7 +927,7 @@
         {
           "refId": "A",
           "expr": "kibikv_ha_proxies_alive{\"service.name\"=\"kibikv-ha\",\"service.instance.id\"=~\"$ha_id\"}",
-          "legendFormat": "{{service.instance.id}}",
+          "legendFormat": "{{service.name}} · {{cluster_id}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
             "uid": "$ds"
@@ -749,16 +938,99 @@
           "instant": false
         }
       ],
-      "id": 8,
+      "id": 10,
       "gridPos": {
-        "x": 0,
+        "x": 8,
         "y": 14,
-        "w": 12,
+        "w": 8,
         "h": 9
       }
     },
     {
-      "title": "受检节点数",
+      "title": "Core · 正常代理数",
+      "description": "HA 把状态判为存活的 Proxy 数。与同轮受检代理数比较。\n\nkibikv_ha_proxies_alive · Gauge · 1",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "无样本",
+          "mappings": [],
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "axisLabel": "",
+            "scaleDistribution": {
+              "type": "linear"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true,
+          "height": 70
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 480
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kibikv_ha_proxies_alive{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+          "legendFormat": "{{kibikv.product}} · {{service.name}} · {{cluster_id}} · {{service.instance.id}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 11,
+      "gridPos": {
+        "x": 16,
+        "y": 14,
+        "w": 8,
+        "h": 9
+      }
+    },
+    {
+      "title": "HA · 受检节点数",
       "description": "轮询结果中按地址计数的存储节点总数，包含主库与副本。\n\nkibikv_ha_servers · Gauge · 1",
       "type": "timeseries",
       "datasource": {
@@ -821,7 +1093,7 @@
         {
           "refId": "A",
           "expr": "kibikv_ha_servers{\"service.name\"=\"kibikv-ha\",\"service.instance.id\"=~\"$ha_id\"}",
-          "legendFormat": "{{service.instance.id}}",
+          "legendFormat": "{{service.name}} · {{cluster_id}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
             "uid": "$ds"
@@ -832,16 +1104,99 @@
           "instant": false
         }
       ],
-      "id": 9,
+      "id": 12,
       "gridPos": {
-        "x": 12,
-        "y": 14,
-        "w": 12,
+        "x": 0,
+        "y": 23,
+        "w": 8,
         "h": 9
       }
     },
     {
-      "title": "同步就绪节点数",
+      "title": "Core · 受检节点数",
+      "description": "轮询结果中按地址计数的存储节点总数，包含主库与副本。\n\nkibikv_ha_servers · Gauge · 1",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "无样本",
+          "mappings": [],
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "axisLabel": "",
+            "scaleDistribution": {
+              "type": "linear"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true,
+          "height": 70
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 480
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kibikv_ha_servers{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+          "legendFormat": "{{kibikv.product}} · {{service.name}} · {{cluster_id}} · {{service.instance.id}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 13,
+      "gridPos": {
+        "x": 8,
+        "y": 23,
+        "w": 8,
+        "h": 9
+      }
+    },
+    {
+      "title": "HA · 同步就绪节点数",
       "description": "巡检判为同步就绪的节点数，包括角色正确的主库以及上游匹配且链路正常的副本。\n\nkibikv_ha_servers_ready · Gauge · 1",
       "type": "timeseries",
       "datasource": {
@@ -904,7 +1259,7 @@
         {
           "refId": "A",
           "expr": "kibikv_ha_servers_ready{\"service.name\"=\"kibikv-ha\",\"service.instance.id\"=~\"$ha_id\"}",
-          "legendFormat": "{{service.instance.id}}",
+          "legendFormat": "{{service.name}} · {{cluster_id}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
             "uid": "$ds"
@@ -915,17 +1270,100 @@
           "instant": false
         }
       ],
-      "id": 10,
+      "id": 14,
+      "gridPos": {
+        "x": 16,
+        "y": 23,
+        "w": 8,
+        "h": 9
+      }
+    },
+    {
+      "title": "Core · 同步就绪节点数",
+      "description": "巡检判为同步就绪的节点数，包括角色正确的主库以及上游匹配且链路正常的副本。\n\nkibikv_ha_servers_ready · Gauge · 1",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "无样本",
+          "mappings": [],
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "axisLabel": "",
+            "scaleDistribution": {
+              "type": "linear"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true,
+          "height": 70
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 480
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kibikv_ha_servers_ready{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+          "legendFormat": "{{kibikv.product}} · {{service.name}} · {{cluster_id}} · {{service.instance.id}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 15,
       "gridPos": {
         "x": 0,
-        "y": 23,
-        "w": 12,
+        "y": 32,
+        "w": 8,
         "h": 9
       }
     },
     {
       "title": "HA · 故障确认耗时",
-      "description": "HA 从首次疑似到定向复探确认，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。\n\nkibikv_ha_failure_detection_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+      "description": "独立 HA 从首次疑似到定向复探确认，内置 core 记录每组首次复探确认故障耗时，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。\n\nkibikv_ha_failure_detection_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1024,17 +1462,17 @@
           "instant": false
         }
       ],
-      "id": 11,
+      "id": 16,
       "gridPos": {
-        "x": 12,
-        "y": 23,
-        "w": 12,
+        "x": 8,
+        "y": 32,
+        "w": 8,
         "h": 9
       }
     },
     {
       "title": "HA · 故障确认耗时 · 样本数",
-      "description": "HA 从首次疑似到定向复探确认，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。\n\nkibikv_ha_failure_detection_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
+      "description": "独立 HA 从首次疑似到定向复探确认，内置 core 记录每组首次复探确认故障耗时，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。\n\nkibikv_ha_failure_detection_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1107,17 +1545,17 @@
           "instant": false
         }
       ],
-      "id": 12,
+      "id": 17,
       "gridPos": {
-        "x": 0,
+        "x": 16,
         "y": 32,
-        "w": 12,
+        "w": 8,
         "h": 9
       }
     },
     {
       "title": "Core · 故障确认耗时",
-      "description": "HA 从首次疑似到定向复探确认，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。\n\nkibikv_ha_failure_detection_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+      "description": "独立 HA 从首次疑似到定向复探确认，内置 core 记录每组首次复探确认故障耗时，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。\n\nkibikv_ha_failure_detection_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1216,17 +1654,17 @@
           "instant": false
         }
       ],
-      "id": 13,
+      "id": 18,
       "gridPos": {
-        "x": 12,
-        "y": 32,
-        "w": 12,
+        "x": 0,
+        "y": 41,
+        "w": 8,
         "h": 9
       }
     },
     {
       "title": "Core · 故障确认耗时 · 样本数",
-      "description": "HA 从首次疑似到定向复探确认，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。\n\nkibikv_ha_failure_detection_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。多台 Sentinel 可分别确认同一次故障。",
+      "description": "独立 HA 从首次疑似到定向复探确认，内置 core 记录每组首次复探确认故障耗时，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。\n\nkibikv_ha_failure_detection_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。多台 Sentinel 可分别确认同一次故障。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1299,17 +1737,17 @@
           "instant": false
         }
       ],
-      "id": 14,
+      "id": 19,
       "gridPos": {
-        "x": 0,
+        "x": 8,
         "y": 41,
-        "w": 12,
+        "w": 8,
         "h": 9
       }
     },
     {
       "title": "HA · 候选选择与选举耗时",
-      "description": "HA 记录本地选择副本所用时间，Sentinel 记录发起选举到当选或未当选。按来源和成功标记分开分析。\n\nkibikv_ha_election_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+      "description": "独立 HA 和内置 core 记录本地选择副本所用时间，Sentinel 记录发起选举到当选或未当选。按来源和成功标记分开分析。\n\nkibikv_ha_election_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1408,17 +1846,17 @@
           "instant": false
         }
       ],
-      "id": 15,
+      "id": 20,
       "gridPos": {
-        "x": 12,
+        "x": 16,
         "y": 41,
-        "w": 12,
+        "w": 8,
         "h": 9
       }
     },
     {
       "title": "HA · 候选选择与选举耗时 · 样本数",
-      "description": "HA 记录本地选择副本所用时间，Sentinel 记录发起选举到当选或未当选。按来源和成功标记分开分析。\n\nkibikv_ha_election_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
+      "description": "独立 HA 和内置 core 记录本地选择副本所用时间，Sentinel 记录发起选举到当选或未当选。按来源和成功标记分开分析。\n\nkibikv_ha_election_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1491,17 +1929,17 @@
           "instant": false
         }
       ],
-      "id": 16,
+      "id": 21,
       "gridPos": {
         "x": 0,
         "y": 50,
-        "w": 12,
+        "w": 8,
         "h": 9
       }
     },
     {
       "title": "Core · 候选选择与选举耗时",
-      "description": "HA 记录本地选择副本所用时间，Sentinel 记录发起选举到当选或未当选。按来源和成功标记分开分析。\n\nkibikv_ha_election_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+      "description": "独立 HA 和内置 core 记录本地选择副本所用时间，Sentinel 记录发起选举到当选或未当选。按来源和成功标记分开分析。\n\nkibikv_ha_election_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1600,17 +2038,17 @@
           "instant": false
         }
       ],
-      "id": 17,
+      "id": 22,
       "gridPos": {
-        "x": 12,
+        "x": 8,
         "y": 50,
-        "w": 12,
+        "w": 8,
         "h": 9
       }
     },
     {
       "title": "Core · 候选选择与选举耗时 · 样本数",
-      "description": "HA 记录本地选择副本所用时间，Sentinel 记录发起选举到当选或未当选。按来源和成功标记分开分析。\n\nkibikv_ha_election_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
+      "description": "独立 HA 和内置 core 记录本地选择副本所用时间，Sentinel 记录发起选举到当选或未当选。按来源和成功标记分开分析。\n\nkibikv_ha_election_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1683,17 +2121,17 @@
           "instant": false
         }
       ],
-      "id": 18,
+      "id": 23,
       "gridPos": {
-        "x": 0,
-        "y": 59,
-        "w": 12,
+        "x": 16,
+        "y": 50,
+        "w": 8,
         "h": 9
       }
     },
     {
       "title": "路由下发耗时",
-      "description": "Core 最终下发变更路由至收到回执或报错的单次耗时，区分普通提升、带停服入口的 HA 提升、计划切主与 Sentinel。ha_deferred 成功表示其余入口已确认，停服入口待补发。ha_retained 计原路由重新下发，无角色变化。没有受影响的 slot 或代理时不计。\n\nkibikv_ha_route_convergence_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+      "description": "内置 core 统计锁定状态的新路由下发与核对。其他来源统计 Core 最终下发变更路由至收到回执或报错的单次耗时，区分普通提升、带停服入口的 HA 提升、计划切主与 Sentinel。ha_deferred 成功表示其余入口已确认，停服入口待补发。ha_retained 计原路由重新下发，无角色变化。没有受影响的 slot 或代理时不计。\n\nkibikv_ha_route_convergence_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1792,17 +2230,17 @@
           "instant": false
         }
       ],
-      "id": 19,
+      "id": 24,
       "gridPos": {
-        "x": 12,
+        "x": 0,
         "y": 59,
-        "w": 12,
+        "w": 8,
         "h": 9
       }
     },
     {
       "title": "路由下发耗时 · 样本数",
-      "description": "Core 最终下发变更路由至收到回执或报错的单次耗时，区分普通提升、带停服入口的 HA 提升、计划切主与 Sentinel。ha_deferred 成功表示其余入口已确认，停服入口待补发。ha_retained 计原路由重新下发，无角色变化。没有受影响的 slot 或代理时不计。\n\nkibikv_ha_route_convergence_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
+      "description": "内置 core 统计锁定状态的新路由下发与核对。其他来源统计 Core 最终下发变更路由至收到回执或报错的单次耗时，区分普通提升、带停服入口的 HA 提升、计划切主与 Sentinel。ha_deferred 成功表示其余入口已确认，停服入口待补发。ha_retained 计原路由重新下发，无角色变化。没有受影响的 slot 或代理时不计。\n\nkibikv_ha_route_convergence_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1875,11 +2313,11 @@
           "instant": false
         }
       ],
-      "id": 20,
+      "id": 25,
       "gridPos": {
-        "x": 0,
-        "y": 68,
-        "w": 12,
+        "x": 8,
+        "y": 59,
+        "w": 8,
         "h": 9
       }
     },
@@ -1998,11 +2436,11 @@
           "instant": false
         }
       ],
-      "id": 21,
+      "id": 26,
       "gridPos": {
-        "x": 12,
-        "y": 68,
-        "w": 12,
+        "x": 16,
+        "y": 59,
+        "w": 8,
         "h": 9
       }
     },
@@ -2112,10 +2550,10 @@
               "instant": false
             }
           ],
-          "id": 23,
+          "id": 28,
           "gridPos": {
             "x": 0,
-            "y": 78,
+            "y": 69,
             "w": 12,
             "h": 9
           }
@@ -2195,10 +2633,10 @@
               "instant": false
             }
           ],
-          "id": 24,
+          "id": 29,
           "gridPos": {
             "x": 12,
-            "y": 78,
+            "y": 69,
             "w": 12,
             "h": 9
           }
@@ -2304,10 +2742,10 @@
               "instant": false
             }
           ],
-          "id": 25,
+          "id": 30,
           "gridPos": {
             "x": 0,
-            "y": 87,
+            "y": 78,
             "w": 12,
             "h": 9
           }
@@ -2387,10 +2825,10 @@
               "instant": false
             }
           ],
-          "id": 26,
+          "id": 31,
           "gridPos": {
             "x": 12,
-            "y": 87,
+            "y": 78,
             "w": 12,
             "h": 9
           }
@@ -2510,10 +2948,10 @@
               "instant": false
             }
           ],
-          "id": 27,
+          "id": 32,
           "gridPos": {
             "x": 0,
-            "y": 96,
+            "y": 87,
             "w": 12,
             "h": 9
           }
@@ -2633,10 +3071,10 @@
               "instant": false
             }
           ],
-          "id": 28,
+          "id": 33,
           "gridPos": {
             "x": 12,
-            "y": 96,
+            "y": 87,
             "w": 12,
             "h": 9
           }
@@ -2756,10 +3194,10 @@
               "instant": false
             }
           ],
-          "id": 29,
+          "id": 34,
           "gridPos": {
             "x": 0,
-            "y": 105,
+            "y": 96,
             "w": 12,
             "h": 9
           }
@@ -2879,10 +3317,10 @@
               "instant": false
             }
           ],
-          "id": 30,
+          "id": 35,
           "gridPos": {
             "x": 12,
-            "y": 105,
+            "y": 96,
             "w": 12,
             "h": 9
           }
@@ -2962,10 +3400,10 @@
               "instant": false
             }
           ],
-          "id": 31,
+          "id": 36,
           "gridPos": {
             "x": 0,
-            "y": 114,
+            "y": 105,
             "w": 12,
             "h": 9
           }
@@ -3085,19 +3523,19 @@
               "instant": false
             }
           ],
-          "id": 32,
+          "id": 37,
           "gridPos": {
             "x": 12,
-            "y": 114,
+            "y": 105,
             "w": 12,
             "h": 9
           }
         }
       ],
-      "id": 22,
+      "id": 27,
       "gridPos": {
         "x": 0,
-        "y": 77,
+        "y": 68,
         "w": 24,
         "h": 1
       }

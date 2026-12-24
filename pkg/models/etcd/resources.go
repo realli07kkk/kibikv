@@ -321,7 +321,7 @@ func (c *Client) RefreshBoot(id models.ClusterIdentity, r models.Resource, expec
 			return fmt.Errorf("proxy topology mismatch")
 		}
 		p.StartTime = r.BootID
-		p.AdmissionDigest, p.AdmissionEpoch, p.ControlProtocol = "", 0, 0
+		p.AdmissionDigest, p.AdmissionEpoch, p.ControlProtocol, p.FailoverProtocol = "", 0, 0, 0
 		p.StopDigest = ""
 		p.ReinitRequired = true
 		ops = append(ops, v3.OpPut(o.Target, string(p.Encode())))

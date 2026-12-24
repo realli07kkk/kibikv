@@ -5,6 +5,8 @@ weight: 160
 description: 按单个 slot、数量或范围迁移数据，检查队列状态，区分取消待执行动作与暂停调度。
 ---
 
+[共享 Core](../managed-core/) 的租约模式不执行旧迁移命令。启用前先清空未决 Action。遇到 `migration_review_required` 时保留原记录，核对源、目标及全部入口，禁止根据空键数自行解锁或重发已送达的批次。
+
 进入「slot 分片」。先查看 1024 个 slot 的分布和迁移 Action。用业务入口的 `SLOTSHASHKEY` 核对代表键，记录原组、目标组、复制健康、目标余量和当前队列。跨集群搬迁使用[数据迁移](/docs/migration/)。
 
 ## 选择 slot 迁移方式

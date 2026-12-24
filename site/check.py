@@ -184,6 +184,12 @@ def check_guides(out, results, bundle):
                        (out / "docs/troubleshooting/index.html").read_text(encoding="utf-8")):
             if key not in source or entry["title"] not in source:
                 raise SystemExit(f"排障索引缺少 {key}")
+    managed = "docs/operations/managed-core/"
+    for source in (bundle, results[BASE + managed + "index.md"],
+                   (out / managed / "index.html").read_text(encoding="utf-8")):
+        for name in ("failover_mode", "failover_max_replica_down", "import-ha", "primary_still_linked"):
+            if name not in source:
+                raise SystemExit(f"缺少共享 Core 巡检说明 {name}")
     for route in routes:
         if BASE + "docs/" + route + "index.md" not in results:
             raise SystemExit(f"缺少帮助页面 {route}")

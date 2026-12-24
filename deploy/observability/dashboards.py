@@ -52,7 +52,7 @@ BOARDS = {
     "control": ("控制面与 etcd", "区分 Core 一元 RPC、锁所有权和 Proxy 在线注册，缺少续租样本时先看注册开关。",
                 "ha runtime cluster infrastructure",
                 "monitor_fresh monitor_age_seconds dashboard_pending_slots coordinator_lock_held coordinator_registered coordinator_lease_ttl_seconds"),
-    "ha": ("高可用与切换", "产品筛选作用于 Core 和 Proxy。HA 巡检进程由 HA 实例单独选择。多台 Sentinel 可报告同一故障。",
+    "ha": ("高可用与切换", "产品筛选作用于 Core 和 Proxy。内置巡检看 Core，兼容部署看 HA，分开展示以免重复计数。多台 Sentinel 可报告同一故障。",
            "control topology ingress",
            "ha_health_available ha_proxies_alive ha_servers_ready ha_subscription_failures_total"),
     "migration": ("数据迁移", "作业按产品和作业 ID 筛选。Shake 没有产品标签，使用独立的进程选择器。",
@@ -75,7 +75,7 @@ STORAGE = {"内存碎片与异步回收", "后台子进程与写时复制", "RDB
 GOOD = {"backup_candidate", "restore_last_success", "backup_readback", "probe", "reach", "leader", "observed",
         "core_leader_ready", "core_metadata_write_ready", "core_cluster_online", "online", "link_up", "slot_data_stable", "monitor_fresh", "ha_health_available",
         "coordinator_registered", "coordinator_lock_held"}
-BAD = {"core_recovery_blocked", "core_capacity_exhausted", "failed", "stale", "backup_unavailable", "acl_managed_drift", "audit_storage_error",
+BAD = {"core_failover_sample_stale", "core_failover_drain_pending", "core_failover_fenced_pending", "core_recovery_blocked", "core_capacity_exhausted", "failed", "stale", "backup_unavailable", "acl_managed_drift", "audit_storage_error",
        "sentinel_mismatch", "rdb_save_failed", "aof_rewrite_failed", "aof_write_failed"}
 FLAGS = {"backup_coordinated", "backup_remote_manifest", "primary", "promoting", "migration_paused", "rdb_bgsave_in_progress", "io_threads_active",
          "aof_enabled", "aof_rewrite_in_progress", "aof_rewrite_scheduled"}
@@ -313,6 +313,9 @@ def fields(m, mode, index):
                       "core_leader_ready": ("本机未就绪", "本机主管就绪"),
                       "core_metadata_write_ready": ("关闭", "允许空组写入"),
                       "core_recovery_blocked": ("无阻塞", "接管受阻"),
+                      "core_failover_sample_stale": ("新鲜", "缺测或过期"),
+                      "core_failover_drain_pending": ("无未决", "排空未确认"),
+                      "core_failover_fenced_pending": ("无未决", "隔离待核对"),
                       "core_capacity_exhausted": ("有余量或未竞争", "容量不足"),
                       "core_cluster_online": ("未接管或停止", "运行中"), "monitor_fresh": ("无有效帧", "有效"), "slot_data_stable": ("未就绪", "稳定"),
                       "coordinator_lock_held": ("未确认", "持有"), "coordinator_registered": ("未登记", "已登记"),

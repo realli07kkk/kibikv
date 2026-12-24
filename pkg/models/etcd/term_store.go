@@ -224,7 +224,7 @@ func (e *Election) Submit(ctx context.Context, t models.Term, s *Snapshot, op mo
 			return empty, ErrUnsafe
 		}
 	}
-	cond := append(e.fence(t), absent(key), sameRevision(countKey, rev))
+	cond := append(e.fence(t), absent(models.FailoverPath(t.Name)), absent(key), sameRevision(countKey, rev))
 	cond = append(cond, v3.Compare(v3.ModRevision(models.ProductDir(t.Name)+"/"), "<", s.revision+1).WithPrefix())
 	var change v3.Op
 	switch op.Action {
@@ -295,18 +295,25 @@ func (e *Election) ConfirmAdmission(ctx context.Context, term models.Term, s *Sn
 	if b.Target != key || !b.Resource.MatchesProxy(actual, term.Name) || json.Unmarshal(s.data[key], &proxy) != nil || !b.Resource.MatchesProxy(&proxy, term.Name) {
 		return ErrUnsafe
 	}
-	if proxy.AdmissionEpoch == term.Epoch {
-		if proxy.AdmissionDigest != digest || proxy.StopDigest != actual.StopDigest || proxy.ReinitRequired {
+	if proxy.AdmissionEpoch == term.Epoch && proxy.AdmissionDigest == digest {
+		if proxy.StopDigest != actual.StopDigest || proxy.ReinitRequired {
 			return ErrConflict
 		}
 		return nil
 	}
+	if proxy.AdmissionEpoch == term.Epoch {
+		f, err := s.Failover()
+		if err != nil || f == nil || f.Hold != "" || f.Phase != models.Completed || !f.OriginalEntry(&proxy) {
+			return ErrConflict
+		}
+	}
 	if proxy.AdmissionEpoch > term.Epoch || proxy.StopDigest != "" && proxy.StopDigest != actual.StopDigest {
 		return ErrConflict
 	}
+	proxy.FailoverProtocol = actual.FailoverProtocol
 	proxy.AdmissionEpoch, proxy.AdmissionDigest = term.Epoch, digest
 	proxy.ControlProtocol, proxy.StopDigest, proxy.ReinitRequired = actual.ControlProtocol, actual.StopDigest, false
-	cond := append(e.fence(term), sameRevision(key, s.versions[key]))
+	cond := append(e.fence(term), sameRevision(key, s.versions[key]), sameRevision(models.FailoverPath(term.Name), s.versions[models.FailoverPath(term.Name)]))
 	if !valid() {
 		return ErrNotLeader
 	}

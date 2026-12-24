@@ -359,6 +359,9 @@ func (s *Topom) resumePromotions() {
 		return
 	}
 	for gid, g := range snap.group {
+		if g.Failover != nil {
+			continue
+		}
 		if p := g.Promoting.Planned; p != nil {
 			// 不走普通提升，响应丢失或 Core 重启后只核对物理角色和路由。
 			if p.Submitted || p.Resolved != "" {
@@ -399,6 +402,9 @@ func (s *Topom) promoteServer(gid int, addr, resumeState string, guard *promotio
 		return err
 	}
 
+	if g.Failover != nil {
+		return errors.New("managed promotion requires its original operation")
+	}
 	if g.Promoting.Planned != nil {
 		return errors.New("planned failover in progress")
 	}
@@ -550,34 +556,7 @@ func (s *Topom) promoteServer(gid int, addr, resumeState string, guard *promotio
 		if err := s.ensureGroupMaster(g.Servers[index].Addr, g.Promoting.RunID); err != nil {
 			return err
 		}
-		var slice = make([]*models.GroupServer, 0, len(g.Servers))
-		slice = append(slice, g.Servers[index])
-		for i, x := range g.Servers {
-			if i != index && i != 0 {
-				slice = append(slice, x)
-			}
-		}
-		slice = append(slice, g.Servers[0])
-
-		next := ctx.maxSyncActionIndex() + 1
-		for i, x := range slice {
-			clearSyncAction(x)
-			// 自动升主后，仅重挂可证明仍属于旧复制链的其他副本。
-			// 旧主可能有独立写入，需要人工核对。
-			if g.Promoting.RunID != "" && i > 0 {
-				x.ReplicaGroup = false
-				if i < len(slice)-1 {
-					x.Action.Index = next
-					next++
-					x.Action.State = models.ActionPending
-					x.Action.PreviousMaster = g.Servers[0].Addr
-					x.Action.ReplID = g.Promoting.ReplID
-					x.Action.MasterRunID = g.Promoting.RunID
-				}
-			}
-		}
-
-		g.Servers = slice
+		g.Servers = promotedMembers(g, ctx.maxSyncActionIndex()+1, true)
 		g.Master = g.Master.Promotion()
 		g.Promoting.Index = 0
 		g.Promoting.State = models.ActionFinished
@@ -1064,4 +1043,36 @@ func (s *Topom) syncExecutor(addr string, generation *syncGeneration) (func() er
 		}
 		return nil
 	}, nil
+}
+
+// 两种提升共用原成员排序、禁用旧副本读和清理同步动作的规则。租约模式不调度未保护的重挂命令。
+func promotedMembers(g *models.Group, next int, resync bool) []*models.GroupServer {
+	index := g.Promoting.Index
+	var slice = make([]*models.GroupServer, 0, len(g.Servers))
+	slice = append(slice, g.Servers[index])
+	for i, x := range g.Servers {
+		if i != index && i != 0 {
+			slice = append(slice, x)
+		}
+	}
+	slice = append(slice, g.Servers[0])
+
+	for i, x := range slice {
+		clearSyncAction(x)
+		// 自动升主后，仅重挂可证明仍属于旧复制链的其他副本。
+		// 旧主可能有独立写入，需要人工核对。
+		if g.Promoting.RunID != "" && i > 0 {
+			x.ReplicaGroup = false
+			if resync && i < len(slice)-1 {
+				x.Action.Index = next
+				next++
+				x.Action.State = models.ActionPending
+				x.Action.PreviousMaster = g.Servers[0].Addr
+				x.Action.ReplID = g.Promoting.ReplID
+				x.Action.MasterRunID = g.Promoting.RunID
+			}
+		}
+	}
+
+	return slice
 }

@@ -40,6 +40,31 @@ class TestDeploymentRender(unittest.TestCase):
             self.assertEqual(result.returncode == 0, ok or script == "gen.py", result.stderr)
             self.assertNotIn("secret-marker", result.stdout + result.stderr)
 
+    def test_shared_core(self):
+        node = self.work / "node.json"
+        m = {"core_node_id": "a", "core_nodes": {"a": "127.0.0.1:18080"},
+             "admin_addr": "127.0.0.1:18080", "clusters": [
+                 {"name": name, "mode": "ManagedLease", "core_ha": {"failover_mode": "observe"}}
+                 for name in ("orders", "users")]}
+        def run():
+            node.write_text(json.dumps(m))
+            return subprocess.run([sys.executable, "-B", self.work / "render.py",
+                                   "--managed-core", node, "--output-dir", self.root], capture_output=True)
+
+        self.assertEqual(run().returncode, 0)
+        unit, = self.root.iterdir()
+        self.assertEqual(unit.name, "kibikv_core_a.service")
+        self.assertEqual(stat.S_IMODE(unit.stat().st_mode) & 0o022, 0)
+        text = unit.read_text()
+        self.assertEqual(text.count("ExecStart="), 1)
+        self.assertNotIn("kibikv-ha", text)
+        self.assertIn("--clusters=/opt/kibikv/etc/a/clusters.json", text)
+        self.assertIn("--etcd-config=/opt/kibikv/etc/a/etcd.toml", text)
+        m["clusters"][1]["core_ha"]["failover_mode"] = "auto"
+        self.assertNotEqual(run().returncode, 0)
+        m["core_node_id"] = "../a"
+        self.assertNotEqual(run().returncode, 0)
+
     def test_development(self):
         for product in ("alpha", "beta"):
             self.render(product)

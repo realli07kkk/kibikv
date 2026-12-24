@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import argparse
 import json
 import os
 import re
@@ -239,9 +240,38 @@ class Product:
             p.render()
 
 
-if __name__ == "__main__":
+def render_managed(manifest, output):
+    # 每个节点一个单元。身份、证书、凭据和清单仍由部署方在目标机提供。
+    with open(manifest, encoding="utf-8") as f:
+        m = json.load(f)
+    node = m.get("core_node_id", "")
+    if (not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*", node)
+            or not m.get("clusters") or not m.get("admin_addr")
+            or node not in m.get("core_nodes", {})):
+        raise ValueError("managed Core requires a registered node and clusters")
+    for spec in m["clusters"]:
+        if (spec.get("mode") != "ManagedLease" or not isinstance(spec.get("core_ha"), dict)
+                or spec["core_ha"].get("failover_mode", "off") not in ("off", "observe")):
+            raise ValueError("managed deployment requires ManagedLease with off or observe")
+    unit = readfile(os.path.join(os.path.dirname(__file__), "templates"), "managed-core.service.template")
+    generate(output, f"kibikv_core_{node}.service", unit.format(NODE=node))
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--managed-core", metavar="MANIFEST")
+    parser.add_argument("--output-dir")
+    args = parser.parse_args()
+    if args.managed_core or args.output_dir:
+        if not args.managed_core or not args.output_dir:
+            parser.error("--managed-core and --output-dir must be used together")
+        return render_managed(args.managed_core, args.output_dir)
     with open("config.json") as f:
         config = json.load(f)
     with open("instance.json") as f:
         config["instance"] = json.load(f)
     Product(config).render()
+
+
+if __name__ == "__main__":
+    main()

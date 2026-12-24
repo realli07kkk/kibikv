@@ -935,6 +935,11 @@ static int codisSlotsmgrt(client *c, sds host, int port, codisSlotsmgrtSocket *p
                                     rbuf, sizeof(rbuf)) != 0) {
             return -1;
         }
+        /* 旧同步协议只返回 +OK，不能作为受管迁移的删除凭据。 */
+        if (server.kibikv_control_grant) {
+            addReplyError(c, "managed migration permit required");
+            return -1;
+        }
         if (rbuf[0] != '+') {
             serverLog(LL_WARNING,
                       "slotsmgrt: migration failed, reading from target %s:%d: nkeys = %d, "

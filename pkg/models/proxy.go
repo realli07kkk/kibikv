@@ -6,9 +6,10 @@ package models
 import "github.com/realli07kkk/kibikv/pkg/utils/tlsconfig"
 
 type Proxy struct {
-	AdmissionEpoch  int64  `json:"admission_epoch,omitempty"`
-	AdmissionDigest string `json:"admission_digest,omitempty"`
-	ControlProtocol int    `json:"control_protocol,omitempty"`
+	AdmissionEpoch   int64  `json:"admission_epoch,omitempty"`
+	AdmissionDigest  string `json:"admission_digest,omitempty"`
+	FailoverProtocol int    `json:"failover_protocol,omitempty"`
+	ControlProtocol  int    `json:"control_protocol,omitempty"`
 	// 每次启动生成独立的退出凭证，纳管时只公布摘要。旧版本没有此字段。
 	StopDigest     string            `json:"stop_digest,omitempty"`
 	AdminTLS       *tlsconfig.Status `json:"admin_tls,omitempty"`

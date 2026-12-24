@@ -2,6 +2,7 @@ package topom
 
 import (
 	stdcontext "context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -36,16 +37,17 @@ func (l *leaseReader) Delete(string) error                     { return ErrNotOn
 func (l *leaseReader) Close() error                            { return nil }
 
 type LeaseView struct {
-	topom   *Topom
-	reader  *leaseReader
-	handler http.Handler
+	probeBudget time.Duration
+	topom       *Topom
+	reader      *leaseReader
+	handler     http.Handler
 }
 
 func NewLeaseView(config *Config, opts ManagedOptions, model models.Topom, snap LeaseSnapshot) (*LeaseView, error) {
 	if opts.Validate() != nil || opts.Name != config.ProductName || config.ConsoleGatewayKeyFile == "" || model.Leadership == nil {
 		return nil, fmt.Errorf("invalid lease identity")
 	}
-	m := &managedRuntime{ManagedOptions: opts, resources: make(map[string]models.Resource)}
+	m := &managedRuntime{lease: true, ManagedOptions: opts, resources: make(map[string]models.Resource)}
 	for _, r := range opts.Resources {
 		m.resources[r.Address] = r
 	}
@@ -85,7 +87,10 @@ func (v *LeaseView) Refresh(snap LeaseSnapshot, term models.Term) error {
 	if err != nil {
 		return fmt.Errorf("snapshot_invalid")
 	}
-	if len(s.pendingSlots) > 0 || s.routeJournal.Load().PendingCount() != 0 || len(s.aclSync.pending) != 0 || len(ctx.sentinel.Servers) > 0 {
+	if len(ctx.sentinel.Servers) > 0 {
+		return fmt.Errorf("sentinel_authority")
+	}
+	if len(s.pendingSlots) > 0 || s.routeJournal.Load().PendingCount() != 0 || len(s.aclSync.pending) != 0 {
 		return fmt.Errorf("pending_control_operation")
 	}
 	if raw, err := snap.Read(models.SlotSelectionPath(term.Name), false); err != nil || raw != nil {
@@ -107,7 +112,10 @@ func (v *LeaseView) Refresh(snap LeaseSnapshot, term models.Term) error {
 			}
 		}
 		assigned = assigned || slot.GroupId != 0
-		if slot.Action.State != models.ActionNothing || slot.Action.Blocked != "" || slot.GroupId != 0 && (ctx.group[slot.GroupId] == nil || len(ctx.group[slot.GroupId].Servers) == 0) {
+		if slot.Action.State != models.ActionNothing || slot.Action.Blocked != "" || slot.Action.TargetId != 0 {
+			return fmt.Errorf("migration_review_required")
+		}
+		if slot.GroupId != 0 && (ctx.group[slot.GroupId] == nil || len(ctx.group[slot.GroupId].Servers) == 0) {
 			return fmt.Errorf("unstable_slot")
 		}
 	}
@@ -116,8 +124,15 @@ func (v *LeaseView) Refresh(snap LeaseSnapshot, term models.Term) error {
 	}
 	members := 0
 	for _, g := range ctx.group {
-		if g.OutOfSync || g.Promoting.State != "" || g.MasterPending || g.PitrJobID != "" || g.Election != nil || g.Promoting.Planned != nil {
+		if g.OutOfSync || g.Promoting.State != "" && g.Failover == nil || g.MasterPending || g.PitrJobID != "" || g.Election != nil || g.Promoting.Planned != nil {
 			return fmt.Errorf("unstable_group")
+		}
+		if g.Failover != nil {
+			raw, err := snap.Read(models.FailoverPath(term.Name), true)
+			var active models.Failover
+			if err != nil || json.Unmarshal(raw, &active) != nil || active.Group != g.Id || active.OperationID != g.Failover.OperationID || active.ClusterIdentity != term.ClusterIdentity {
+				return fmt.Errorf("failover_record_invalid")
+			}
 		}
 		for _, srv := range g.Servers {
 			if srv == nil || srv.Action.State != models.ActionNothing && srv.Action.State != "synced" {
@@ -156,16 +171,27 @@ func (v *LeaseView) Reconcile(parent stdcontext.Context, t models.Term, valid fu
 	for _, g := range snap.group {
 		var replicationID string
 		for i, srv := range g.Servers {
+			// 未经复入核验的旧主及其他原副本均不参与新路由。
+			if g.Failover != nil && g.Failover.Phase == models.Completed && i > 0 {
+				continue
+			}
 			if !valid() {
 				return ErrNotOnline
 			}
-			c, err := redis.NewClientWithContext(parent, srv.Addr, s.config.BackendAuthIdentity(), 2*time.Second)
+			budget := 2 * time.Second
+			if v.probeBudget > 0 {
+				budget = min(budget, v.probeBudget)
+			}
+			probe, cancel := stdcontext.WithTimeout(parent, budget)
+			c, err := redis.NewClientWithContext(probe, srv.Addr, s.config.BackendAuthIdentity(), budget)
 			if err != nil {
+				cancel()
 				return fmt.Errorf("server_unreachable")
 			}
 			started := time.Now()
 			info, err := c.Info()
 			c.Close()
+			cancel()
 			if err != nil || info["run_id"] != s.managed.resources[srv.Addr].BootID || info["server_name"] != valkeyServerName || info["master_replid"] == "" {
 				return fmt.Errorf("server_identity_changed")
 			}

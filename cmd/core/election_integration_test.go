@@ -53,6 +53,7 @@ func newHA(t *testing.T, count int, setup func(*haFixture, *clusterSpec)) *haFix
 		}
 		m.Clusters = append(m.Clusters, s)
 	}
+	m.platform = f.manifest.platform
 	for _, s := range m.Clusters {
 		cfg, err := s.config(m.StateDir, m.AdminAddr)
 		mustNode(t, err)
@@ -359,7 +360,7 @@ func TestLeaseLateProgressCannotRevive(t *testing.T) {
 }
 
 func TestLeaseProbesAndTelemetry(t *testing.T) {
-	f := newHA(t, 2, nil)
+	f := newHA(t, 2, func(_ *haFixture, s *clusterSpec) { s.HA.Mode = models.FailoverObserve })
 	recv := oteltest.Start(t)
 	n, err := newCoreNode(f.manifest, f.a)
 	mustNode(t, err)
@@ -406,9 +407,18 @@ func TestLeaseProbesAndTelemetry(t *testing.T) {
 		if res.StatusCode != 409 {
 			t.Fatal("forged hop", res.StatusCode)
 		}
+		legacy, err := http.NewRequest("PUT", "http://"+n.addr+path+"/api/topom/group/promote/"+rpc.NewXAuth(s.Name)+"/1/node", nil)
+		mustNode(t, err)
+		mustNode(t, f.root.ForCluster(s.ID, s.Generation).Derive(consoleauth.HA).Sign(legacy, consoleauth.Identity{Role: consoleauth.HA, User: consoleauth.HA}, time.Now()))
+		denied, err := http.DefaultClient.Do(legacy)
+		mustNode(t, err)
+		denied.Body.Close()
+		if denied.StatusCode != 403 {
+			t.Fatal("legacy HA accepted", denied.StatusCode)
+		}
 	}
 	n.otel.Close()
-	for k, want := range map[string]float64{"leader_ready": 2, "metadata_write_ready": 1, "recovery_blocked": 0, "capacity_exhausted": 0} {
+	for k, want := range map[string]float64{"leader_ready": 2, "metadata_write_ready": 1, "recovery_blocked": 0, "capacity_exhausted": 0, "failover_sample_stale": 0, "failover_fenced_pending": 0, "failover_drain_pending": 0} {
 		points := recv.Metrics["kibikv_core_"+k].GetGauge().GetDataPoints()
 		var got float64
 		for _, pt := range points {
@@ -417,6 +427,13 @@ func TestLeaseProbesAndTelemetry(t *testing.T) {
 		if len(points) != 2 || got != want {
 			t.Fatal(k, len(points), got)
 		}
+	}
+	points := recv.Metrics["kibikv_core_failover_legacy_rejected_total"].GetSum().GetDataPoints()
+	if len(points) != 2 || points[0].GetAsInt() != 1 || points[1].GetAsInt() != 1 {
+		t.Fatal("legacy HA rejection missing", points)
+	}
+	if len(recv.Metrics["kibikv_ha_health_available"].GetGauge().GetDataPoints()) != 2 {
+		t.Fatal("missing embedded HA samples")
 	}
 	if len(recv.Metrics["kibikv_core_takeover_duration_seconds"].GetHistogram().GetDataPoints()) != 2 {
 		t.Fatal("takeover histogram missing")

@@ -23,6 +23,7 @@ import (
 
 	coordarg "github.com/realli07kkk/kibikv/cmd/internal/coordinator"
 	"github.com/realli07kkk/kibikv/pkg/consoleauth"
+	"github.com/realli07kkk/kibikv/pkg/failover"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/models/etcd"
 	"github.com/realli07kkk/kibikv/pkg/telemetry"
@@ -34,6 +35,7 @@ import (
 )
 
 type nodeManifest struct {
+	platform  failover.Platform // 由受信部署绑定，不能通过 JSON 注入隔离命令或跳过准入。
 	NodeID    string            `json:"core_node_id,omitempty"`
 	Nodes     map[string]string `json:"core_nodes,omitempty"`
 	Capacity  capacity          `json:"capacity,omitempty"`

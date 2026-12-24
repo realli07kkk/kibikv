@@ -2,6 +2,8 @@
 
 KibiKV 基于 Valkey 提供透明分片。应用使用 Redis 协议连接 Proxy。请先核对[命令兼容清单](unsupported_cmds.md)。准备升级时，先阅读[同代升级与回滚](kibikv_rename_migration_zh.md)。
 
+使用共享 Core 时按[多节点管理指南](../site/content/docs/operations/managed-core.md)逐集群开启内置观察。下文独立 HA 的启动方式仅用于单机管理模式。
+
 ## 版本分界
 
 当前主线只支持外部部署的 etcd 3.7.x 作为 coordinator：控制面的拓扑与目标配置写入 etcd，业务键仍由 kibikv-server 保存。Go 依赖固定为 `go.etcd.io/etcd/client/v3 v3.7.4`，新二进制不包含旧驱动、回退开关、双写和旧的 proxy 注册协议。显式使用旧 CLI/TOML 参数会在建立连接前报错，并提示旧线 SHA（错误文本不带参数值）。

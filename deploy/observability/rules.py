@@ -95,9 +95,14 @@ def rules(layout, *, otel=False, node=False, etcd=False, disk_percent=None):
         add("CoreLeaderCount", f"sum by (cluster_id) (last_over_time(kibikv_core_leader_ready{dash}[90s])) != 1",
             "集群就绪管理主数量异常，逐台核对管理任期和探针。", hold="2m", page="control", board="control")
         for key, name, title in (("capacity_exhausted", "CapacityExhausted", "接管容量不足，请检查节点和并发恢复预算。"),
+                                 ("failover_sample_stale", "FailoverStale", "内置 HA 缺少新鲜巡检，请核对集群恢复与复探。"),
+                                 ("failover_drain_pending", "FailoverDrain", "切换排空未确认，请核对全部入口与在途请求。"),
+                                 ("failover_fenced_pending", "FailoverFenced", "请核对旧主持续隔离、当前角色及未决升主。"),
                                  ("recovery_blocked", "RecoveryBlocked", "恢复核对受阻，请核对身份、复制、路由和准入回执。")):
             add("Core" + name, f"max by (cluster_id) (last_over_time(kibikv_core_{key}{dash}[90s])) > 0",
                 title, hold="2m", page="control", board="control")
+        add("CoreLegacyHA", f"sum by (cluster_id) (increase(kibikv_core_failover_legacy_rejected_total{dash}[5m])) > 0",
+            "检测到旧 HA 服务请求，请核对自动拉起和密钥回收。", hold="0s", page="control", board="control")
         fresh = "kibikv_monitor_fresh" + dash
         add("FrameStale", f"absent_over_time({fresh}[2m]) or (max({fresh}) == 0)",
             "Core 未提供新鲜监控帧，暂停依据旧值作变更。", page="monitoring", board="control")

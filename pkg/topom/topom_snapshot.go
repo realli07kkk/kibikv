@@ -255,6 +255,9 @@ func cloneSlotMapping(m *models.SlotMapping) *models.SlotMapping {
 
 func cloneGroup(g *models.Group) *models.Group {
 	cp := *g
+	if f := g.Failover; f != nil {
+		cp.Failover = f.Clone()
+	}
 	if e := g.Election; e != nil {
 		x := *e
 		cp.Election = &x

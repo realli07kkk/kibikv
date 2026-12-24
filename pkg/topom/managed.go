@@ -31,6 +31,7 @@ type ManagedOptions struct {
 }
 
 type managedRuntime struct {
+	lease bool
 	ManagedOptions
 	client    ManagedClient
 	resources map[string]models.Resource

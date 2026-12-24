@@ -424,6 +424,9 @@ func (ctx *context) isGroupLocked(gid int) bool {
 		return true
 	}
 	if g := ctx.group[gid]; g != nil {
+		if g.Failover != nil && g.Failover.Phase != models.Completed {
+			return true
+		}
 		switch g.Promoting.State {
 		case models.ActionNothing:
 			return false

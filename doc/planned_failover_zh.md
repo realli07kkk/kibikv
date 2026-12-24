@@ -2,6 +2,8 @@
 
 业务操作见[切换指南](../site/content/docs/operations/ha.md#发起计划切换)。Core `planned_failover_enabled` 默认关闭。旧的手动提升、HA 故障复探与 Sentinel 自动切换保持原入口。锁定 slot 前还要检查该组有无待应用选举、待确认的主库下发或有效的主库冲突。成功复核后随组保存 Sentinel 实际配置代际或已核实的人工提升代次，详见[主库裁决](runtime_and_recovery_zh.md)。Proxy 禁止业务客户端发起 FAILOVER 和 SENTINEL FAILOVER。
 
+[共享控制面](managed_core_zh.md#切换隔离与复入)不受理此接口。已有计划切换、选举或受管提升会阻止第二个执行者，单机的自动恢复函数不会推进受管组记录。
+
 ## 请求和执行
 
 [控制器](../pkg/topom/failover.go)提供 `PUT /api/topom/group/failover/{xauth}`。开启分权后允许产品 DBA、Admin 和签名管理 CLI，HA 服务身份不能调用。请求体上限 4096 字节，不接受自选地址、凭据、命令文本、FORCE 或用户指定超时。动作及字段如下。

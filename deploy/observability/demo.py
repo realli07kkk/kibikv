@@ -39,6 +39,10 @@ def labels(m):
         if m.scope:
             fields.update(scope=m.scope, resource=RESOURCES[m.scope])
         fields.update({key: ATTRS[key] for key in m.labels})
+        if service == "ha":
+            fields.pop("cluster_id", None)
+        if m.key == "core_failover_decisions_total":
+            fields["result"] = "observe"
         if "source" in fields and service == "ha":
             fields["source"] = "ha"
         yield fields
@@ -91,9 +95,11 @@ def values(m, series, last):
             yield int(76 <= n < 84)
         elif k == "ha_identity_recovered_total":
             yield int(n >= 84)
+        elif k in ("core_failover_sample_stale", "core_failover_drain_pending", "core_failover_fenced_pending"):
+            yield int(65 <= n < 68)
         elif k in ("core_recovery_blocked", "core_capacity_exhausted"):
             yield int(k == "core_recovery_blocked" and 64 <= n < 70)
-        elif k in ("core_progress_age_seconds", "core_lease_ack_age_seconds", "core_ownership_age_seconds"):
+        elif k in ("core_failover_sample_age_seconds", "core_progress_age_seconds", "core_lease_ack_age_seconds", "core_ownership_age_seconds"):
             yield 0.2 + n % 4 * 0.4
         elif k in ("core_cluster_online", "core_leader_ready", "core_metadata_write_ready"):
             yield int(not 64 <= n < 70)

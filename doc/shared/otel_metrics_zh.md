@@ -1,11 +1,11 @@
 ## KibiKV 原生 OpenTelemetry 指标字典
 
-这份字典覆盖 352 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。140 个由 Go 组件直接上报，212 个由 Core 从集群监控帧转换。不同资源可以使用同一个名称，共有 285 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
+这份字典覆盖 358 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。146 个由 Go 组件直接上报，212 个由 Core 从集群监控帧转换。不同资源可以使用同一个名称，共有 285 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
 
 ## 读数约定
 
-- **Gauge**（251 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
-- **Sum**（85 个）是单调累加的累计值。按实例和标签分开计算增量或速率，再按需要聚合。实例重启或手动清零可能重置基线。只有一个样本的短任务请查原值。
+- **Gauge**（255 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
+- **Sum**（87 个）是单调累加的累计值。按实例和标签分开计算增量或速率，再按需要聚合。实例重启或手动清零可能重置基线。只有一个样本的短任务请查原值。
 - **Histogram**（16 个）是以秒计的累计耗时分布。在配套 VictoriaMetrics 中，`_count` 为样本数，`_sum` 为耗时之和，`_bucket` 按 `le` 标记不超过桶边界的样本数。区间均值用同段耗时增量除以样本增量，分位数从桶计算。没有新样本时不应解释为零延迟。
 - **单位**沿用 OTLP 元数据。`1` 表示数量、状态、标识或无量纲比值，`1/s` 表示每秒次数，`{cpu}` 表示核数，`%` 表示百分数。`By` 表示字节，`By/s` 和 `KiBy/s` 分别表示字节每秒和 KiB 每秒。`s`、`us` 表示秒和微秒，`ms/s` 与 `us/s` 表示每秒累计的毫秒和微秒。
 - **资源**用 `service.name` 区分 `kibikv-proxy`、`kibikv-core`、`kibikv-ha`、`kibikv-console`、`kibikv-admin` 和 `kibikv-shake`，另有 `service.instance.id`、`service.version` 和 `kibikv.component`。单机每次初始化生成新实例标识。共享 Core 同一进程共用实例标识，进程指标只上报一次。每个运行集群带 `kibikv.product`、`kibikv.cluster.id` 和 `kibikv.cluster.generation`。节点上报的集群在线状态用数据点属性 `kibikv.product` 和 `cluster_id` 区分集群。表中「通用」指全部六种组件，短任务可能只在退出时上报一次。
@@ -75,6 +75,12 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | `kibikv_core_leader_ready` | 管理主就绪 | Gauge | `1` | Core | `cluster_id` | 本节点持有已确认的 Ready 任期时为 1。按集群跨节点求和，正常为 1。备机为 0，缺测另查进程。 |
 | `kibikv_core_metadata_write_ready` | 元数据写入就绪 | Gauge | `1` | Core | `cluster_id` | 管理主就绪且显式开放空分组增删时为 1。不能据此放行后端操作。 |
+| `kibikv_core_failover_sample_age_seconds` | 内置巡检样本年龄 | Gauge | `s` | Core | `cluster_id` | 最近一次完整巡检距今的秒数。仅启用内置巡检且当前任期已有样本时提供。 |
+| `kibikv_core_failover_sample_stale` | 内置巡检样本失效 | Gauge | `1` | Core | `cluster_id` | 任期内未取得样本或样本年龄超过两轮周期与 5 秒的较大值为 1。关闭和待机不报。 |
+| `kibikv_core_failover_drain_pending` | 入口排空未确认 | Gauge | `1` | Core | `cluster_id` | 排空超时或紧急冻结回执未齐为 1。不能据此释放连接或重放业务。 |
+| `kibikv_core_failover_fenced_pending` | 旧主隔离待核对 | Gauge | `1` | Core | `cluster_id` | 隔离结果未知、已隔离尚未确认升主或持续隔离证明失效时为 1。 |
+| `kibikv_core_failover_decisions_total` | 内置巡检与提升 | Sum | `1` | Core | `cluster_id`、`result` | 本机累计分组评估 observe、阻塞判定 blocked、执行端提交尝试 submitted、完成提交 completed。阻塞可跨轮重复，提交尝试不代表实际送达。 |
+| `kibikv_core_failover_legacy_rejected_total` | 旧 HA 身份拒绝 | Sum | `1` | Core | `cluster_id` | 租约模式拒绝已验签的旧 HA 服务请求次数。无效签名不计。 |
 | `kibikv_core_recovery_blocked` | 接管受阻 | Gauge | `1` | Core | `cluster_id` | 本地任期存在未通过的恢复核对时为 1。原因见授权状态接口。 |
 | `kibikv_core_capacity_exhausted` | 接管容量不足 | Gauge | `1` | Core | `cluster_id` | 本轮因活动集群、资源或并发恢复预算不足而等待时为 1。 |
 | `kibikv_core_lease_ack_age_seconds` | 续租确认年龄 | Gauge | `s` | Core | `cluster_id` | 从最后一次成功续租的请求发出到采样的秒数。未确认或无本地任期时缺测。 |
@@ -126,14 +132,14 @@
 
 | 指标名 | 简称 | 类型 | 单位 | 组件 | 额外属性 | 含义与判读 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `kibikv_ha_health_available` | 巡检样本可用 | Gauge | `1` | HA | — | 最近一次 HA 轮询成功取得健康样本为 1，取不到为 0。为 0 时本轮节点数会缺失。 |
-| `kibikv_ha_proxies` | 受检代理数 | Gauge | `1` | HA | — | HA 轮询样本中按代理标识统计的 Proxy 总数，包含异常和缺测成员。 |
-| `kibikv_ha_proxies_alive` | 正常代理数 | Gauge | `1` | HA | — | HA 把状态判为存活的 Proxy 数。与同轮受检代理数比较。 |
-| `kibikv_ha_servers` | 受检节点数 | Gauge | `1` | HA | — | 轮询结果中按地址计数的存储节点总数，包含主库与副本。 |
-| `kibikv_ha_servers_ready` | 同步就绪节点数 | Gauge | `1` | HA | — | 巡检判为同步就绪的节点数，包括角色正确的主库以及上游匹配且链路正常的副本。 |
-| `kibikv_ha_failure_detection_duration_seconds` | 故障确认耗时 | Histogram | `s` | HA、Core | `source` | HA 从首次疑似到定向复探确认，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。 |
-| `kibikv_ha_election_duration_seconds` | 候选选择与选举耗时 | Histogram | `s` | HA、Core | `source`、`success` | HA 记录本地选择副本所用时间，Sentinel 记录发起选举到当选或未当选。按来源和成功标记分开分析。 |
-| `kibikv_ha_route_convergence_duration_seconds` | 路由下发耗时 | Histogram | `s` | Core | `source`、`success` | Core 最终下发变更路由至收到回执或报错的单次耗时，区分普通提升、带停服入口的 HA 提升、计划切主与 Sentinel。ha_deferred 成功表示其余入口已确认，停服入口待补发。ha_retained 计原路由重新下发，无角色变化。没有受影响的 slot 或代理时不计。 |
+| `kibikv_ha_health_available` | 巡检样本可用 | Gauge | `1` | HA、Core | `cluster_id` | 独立 HA 无集群标签，内置 HA 按活动任期带集群标签，以下四项相同。最近一次 HA 轮询成功取得新鲜健康样本为 1，取不到为 0。为 0 时本轮节点数会缺失。 |
+| `kibikv_ha_proxies` | 受检代理数 | Gauge | `1` | HA、Core | `cluster_id` | HA 轮询样本中按代理标识统计的 Proxy 总数，包含异常和缺测成员。 |
+| `kibikv_ha_proxies_alive` | 正常代理数 | Gauge | `1` | HA、Core | `cluster_id` | HA 把状态判为存活的 Proxy 数。与同轮受检代理数比较。 |
+| `kibikv_ha_servers` | 受检节点数 | Gauge | `1` | HA、Core | `cluster_id` | 轮询结果中按地址计数的存储节点总数，包含主库与副本。 |
+| `kibikv_ha_servers_ready` | 同步就绪节点数 | Gauge | `1` | HA、Core | `cluster_id` | 巡检判为同步就绪的节点数，包括角色正确的主库以及上游匹配且链路正常的副本。 |
+| `kibikv_ha_failure_detection_duration_seconds` | 故障确认耗时 | Histogram | `s` | HA、Core | `source` | 独立 HA 从首次疑似到定向复探确认，内置 core 记录每组首次复探确认故障耗时，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。 |
+| `kibikv_ha_election_duration_seconds` | 候选选择与选举耗时 | Histogram | `s` | HA、Core | `source`、`success` | 独立 HA 和内置 core 记录本地选择副本所用时间，Sentinel 记录发起选举到当选或未当选。按来源和成功标记分开分析。 |
+| `kibikv_ha_route_convergence_duration_seconds` | 路由下发耗时 | Histogram | `s` | Core | `source`、`success` | 内置 core 统计锁定状态的新路由下发与核对。其他来源统计 Core 最终下发变更路由至收到回执或报错的单次耗时，区分普通提升、带停服入口的 HA 提升、计划切主与 Sentinel。ha_deferred 成功表示其余入口已确认，停服入口待补发。ha_retained 计原路由重新下发，无角色变化。没有受影响的 slot 或代理时不计。 |
 | `kibikv_ha_subscription_failures_total` | 选举订阅失败 | Sum | `1` | Core | `source` | Core 独立监听 Sentinel 选举事件失败的次数。上升时检查订阅权限和网络，原有切主通知通道独立。 |
 
 ### 主库地址核对

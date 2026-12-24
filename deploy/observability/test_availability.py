@@ -34,6 +34,10 @@ class EvidenceTest(unittest.TestCase):
         self.assertIn("sum by (cluster_id)", expr["KibiKVCoreLeaderCount"])
         self.assertIn("kibikv_core_capacity_exhausted", expr["KibiKVCoreCapacityExhausted"])
         self.assertIn("kibikv_core_recovery_blocked", expr["KibiKVCoreRecoveryBlocked"])
+        self.assertIn("kibikv_core_failover_sample_stale", expr["KibiKVCoreFailoverStale"])
+        self.assertIn("kibikv_core_failover_drain_pending", expr["KibiKVCoreFailoverDrain"])
+        self.assertIn("kibikv_core_failover_fenced_pending", expr["KibiKVCoreFailoverFenced"])
+        self.assertIn("kibikv_core_failover_legacy_rejected_total", expr["KibiKVCoreLegacyHA"])
         self.assertEqual(len(rules.rules(self.layout)["groups"][0]["rules"]), 10)
         for row in generated:
             ref = row["annotations"]

@@ -140,7 +140,7 @@ Proxy 可以使用同样的 `--core=主机:端口/clusters/名称` 或从 etcd �
 
 ## 6. 多节点 Core 演练
 
-使用同一份集群清单启动多个候选节点。每台都能接收请求，每个集群只允许一台主管。Core 故障时只接管失去管理主的集群。独立的 `kibikv-ha`、Sentinel 和自动提升均须停用。后端主库故障时保持阻塞，需人工核对。
+使用同一份集群清单启动多个候选节点。每台都能接收请求，每个集群只允许一台主管。Core 故障时只接管失去管理主的集群。停用独立的 `kibikv-ha`、自动拉起和 Sentinel，回收旧 HA 服务密钥。可按集群开启[内置观察](#内置观察)。后端主库故障时保持受限，需人工核对。
 
 ### 先从持久模式准备
 
@@ -211,6 +211,31 @@ KIBIKV_CORE_KEY_FILE=/etc/kibikv/orders-keys/codis-proxy.key ./bin/kibikv-proxy 
 ./bin/kibikv-core --clusters=/etc/kibikv/ha-node.json --etcd-config=/etc/kibikv/etcd.toml
 ```
 
+### 内置观察
+
+管理主选举和数据主库切换是两个独立设置。省略 `failover_mode` 时关闭内置观察。要观察订单集群，在启用租约前将以下字段合入各候选清单中订单的 `core_ha` 对象。保留原租约参数。支付集群可继续关闭。已启用租约的集群按[开写和回退](#开写和回退)先切回持久模式，修改清单再重新启用。单改一台节点会导致控制计划不匹配。
+
+```json
+{
+  "failover_mode": "observe",
+  "failover_interval": "5s",
+  "failover_probe_timeout": "200ms",
+  "failover_max_replica_down": "50s"
+}
+```
+
+巡检周期、单次探测时限和可接受的副本断链时长各自独立。调整频率后核对断链上限，探测时限不能超过巡检周期。存量独立 HA 可用以下文件代替上文的 `op.json`，执行同一条 `--cluster-op` 命令预览转换结果。实际配置请替换集群身份、原周期和原 `--no-maintains` 状态。
+
+```json
+{"action":"import-ha","name":"orders","cluster_id":"4d6303e4-6ab5-48bc-9dea-487d3da62571","generation":1,"legacy_interval":"5","no_maintains":true}
+```
+
+预览只输出建议字段，不改清单或 etcd。原周期为 5 秒时，断链上限换算为 50 秒。即使原服务允许自动操作，预览也只启用观察。首次观察会额外发起只读复探。
+
+共享节点可在仓库根目录执行 `python3 deploy/render.py --managed-core /etc/kibikv/ha-node.json --output-dir ./units`。每份清单只生成一份 Core 服务单元。模板使用 `kibikv` 用户和 `/opt/kibikv/bin/kibikv-core`。部署方须在 `/opt/kibikv/etc/节点名/` 准备 `clusters.json`、`etcd.toml` 和 `core.env`，限制文件权限并核对服务用户有权读取及写入私有状态目录。模板不复制凭据，不安装服务。
+
+**当前发行入口不接受生产 `auto`。** 出现 `auto requires an independently admitted external fencing platform` 时，先核对清单和选主状态。按上述步骤回到 `off` 或 `observe`。不要以断链、旧主不可达或停止 Proxy 代替独立的禁写和重启闭锁。
+
 ### 连接和核对
 
 ```sh
@@ -218,6 +243,8 @@ CORES=core-a:18080,core-b:18080,core-c:18080
 ./bin/kibikv-admin --core="$CORES" --cluster=orders --leadership
 ./bin/kibikv-admin --core="$CORES" --cluster=orders --list-group
 ```
+
+查看 `--leadership` 返回的 `leader.node_id`。如果接入的是备机，请用该管理主的地址再查本机 `failover`。核对 `mode=observe`、`epoch` 和持续更新的 `sampled_at`。`groups` 显示逐组原因。`healthy` 表示本轮主库正常，`candidate` 只表示找到候选，`primary_still_linked` 表示副本仍看得到原主，`replica_too_old` 表示超过准许窗口。主库异常时先核对[切换故障](../../troubleshooting/failover/)。确认没有提升动作、原主角色未被修改，其他集群仍可用。
 
 Admin 仍使用订单集群的 `codis-admin.key`。在 Console 主机上以同一地址表启动登录模式，保持原登录目录单实例读写，并给账号显式授权。`--core-endpoints` 与 `--core-list`、etcd 发现互斥。
 

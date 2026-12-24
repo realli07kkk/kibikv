@@ -358,6 +358,13 @@ distclean: clean
 gotest: kibikv-deps
 	go test $(VERSION_LDFLAGS) ./cmd/... ./pkg/... ./internal/...
 
+.PHONY: test-managed-ha
+test-managed-ha: kibikv-deps
+	@test -x "$(KIBIKV_ETCD_SERVER_BINARY)" && test -x "$(KIBIKV_TEST_KIBIKV_SERVER)" || { echo "Set KIBIKV_ETCD_SERVER_BINARY and KIBIKV_TEST_KIBIKV_SERVER to executable paths"; exit 1; }
+	@case "$$(go env GOOS)" in darwin|linux) ;; *) echo "Local isolation tests require Unix sockets and signals"; exit 1;; esac
+	KIBIKV_ETCD_SERVER_BINARY="$(abspath $(KIBIKV_ETCD_SERVER_BINARY))" KIBIKV_TEST_KIBIKV_SERVER="$(abspath $(KIBIKV_TEST_KIBIKV_SERVER))" go test -race -count=1 -run '^Test(Failover|LeaseProbesAndTelemetry|ManagedMigration)' ./cmd/core ./pkg/failover ./pkg/models/etcd ./pkg/topom ./pkg/proxy
+	python3 -B -m unittest discover -s deploy -p test_render.py
+
 .PHONY: test-valkey-slots
 test-valkey-slots: kibikv-server
 	cd $(VALKEY9_DIR) && ./runtest --single integration/kibikv-slots --clients 1

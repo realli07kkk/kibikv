@@ -6,6 +6,17 @@ description: 检查 Sentinel、物理主库、主库别名、路由回执与客�
 
 出现 `master_conflict`、切主回执不明或疑似双主时，先停写并隔离旧主。不要再次发起提升。
 
+## 多节点 Core
+
+先从 [内置观察](../../operations/managed-core/#内置观察) 查看当前任期和阻塞原因。观察模式不会发出升主命令。若在隔离演练中看到下列状态，保留操作号和原候选，按同一动作核对。
+
+| 状态 | 处理 |
+| --- | --- |
+| `entry_unconfirmed`、`drain_pending` | 比对登记与在线入口的启动身份、锁和长请求。所有入口都要确认，缺失响应不能当作下线 |
+| `fence_unavailable`、`old_writer_unknown` | 封闭业务写入和旁路，独立检查旧主进程及防重启措施。禁止仅凭超时认定已禁写 |
+| `fenced_but_not_promoted`、`submission_unknown` | 保持隔离和锁定。核对真实主从角色、复制历史与操作回执，不能重发提升、换候选或放回旧主 |
+| `Completed` | 验证每个入口的实际写入和读回。保留旧主闭锁，隔离核对数据和副本同步后再处理启动身份变化 |
+
 ## 先做只读检查
 
 1. 记录组号、选举方式和操作 ID。比较每台 Sentinel 的主地址和 `config-epoch`，另查 Core 的下发序号。

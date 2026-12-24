@@ -2487,6 +2487,7 @@ struct valkeyServer {
     /* Cluster */
     int cluster_enabled;                                   /* Is cluster enabled? */
     /* 加载配置时检查 codis_enabled 与 cluster_enabled 互斥。 */
+    char *kibikv_control_grant; /* 本地管理许可文件，默认禁用。 */
     int codis_enabled;                                     /* Is Codis 1024-slot mode enabled? */
     int codis_rdb_export_enabled;                          /* Is Codis RDB HTTP export enabled? */
     char *codis_rdb_export_auth;                           /* Auth token for Codis RDB HTTP export */
@@ -4593,6 +4594,7 @@ void pttlCommand(client *c);
 void expiretimeCommand(client *c);
 void pexpiretimeCommand(client *c);
 void persistCommand(client *c);
+int consumePromotionGrant(client *c);
 void replicaofCommand(client *c);
 void roleCommand(client *c);
 void debugCommand(client *c);

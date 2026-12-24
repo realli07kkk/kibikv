@@ -262,6 +262,9 @@ func (s *Proxy) setup(config *Config) error {
 			return errors.New("invalid Proxy control identity")
 		}
 		s.model.ControlProtocol = models.LeaseProtocol
+		if _, ok := s.control.reader.(models.PermitReader); ok {
+			s.model.FailoverProtocol = 1
+		}
 	}
 	if l, err := net.Listen(proto, config.AdminAddr); err != nil {
 		return errors.Trace(err)
@@ -659,6 +662,14 @@ func (s *Proxy) FillSlots(slots []*models.Slot) error {
 	if s.closed {
 		return ErrClosedProxy
 	}
+	// 稳定配置、切换协议和旧管理函数都不能引入无代次的迁移快照。
+	if s.control != nil {
+		for _, m := range slots {
+			if m == nil || m.MigrateFrom != "" || m.MigrateFromGroupId != 0 {
+				return errRouteConflict
+			}
+		}
+	}
 	// Router.FillSlots folds the whole push into one hot key cache scan, so
 	// every caller (this one, Proxy.FillSlot, Router.FillSlot) shares the same
 	// batch path without nesting a second batch here.
@@ -676,6 +687,10 @@ func (s *Proxy) switchObservedMasters(masters map[int]string, source *redis.Sent
 var errStaleMasterProbe = errors.New("master observation changed during identity probe")
 
 func (s *Proxy) switchMasterEpochs(masters map[int]string, epochs map[int]int64, source *redis.Sentinel) error {
+	if s.control != nil {
+		s.control.mu.Lock()
+		defer s.control.mu.Unlock()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -693,6 +708,22 @@ func (s *Proxy) switchMasterEpochs(masters map[int]string, epochs map[int]int64,
 	if len(masters) == 0 {
 		s.ha.masters = make(map[int]string)
 		return nil
+	}
+	// 管理冻结期间仍保留较新的选举证据。锁、旧地址和派发水位不得被订阅绕过。
+	if s.control != nil && len(s.control.frozen) > 0 {
+		masters = maps.Clone(masters)
+		for gid := range s.control.frozen {
+			state := d.masters[gid]
+			addr := masters[gid]
+			if epoch, ok := epochs[gid]; ok && addr != "" && epoch > state.PendingEpoch && epoch > state.Evidence.Epoch {
+				state.Conflict, state.PendingEpoch = addr, epoch
+				d.masters[gid] = state
+			}
+			delete(masters, gid)
+		}
+		if len(masters) == 0 {
+			return nil
+		}
 	}
 	p := d.planMasters(masters, epochs)
 	merge := false

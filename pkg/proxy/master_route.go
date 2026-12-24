@@ -14,10 +14,11 @@ import (
 // MasterRoute 同时用于诊断和组级校验。Since 是首次偏离的 Unix 秒，
 // 不随重复报告刷新。Core 的任期仍由各 slot 单独校验。
 type MasterRoute struct {
-	Addr     string                `json:"address"`
-	Evidence models.MasterEvidence `json:"evidence,omitzero"`
-	Since    int64                 `json:"pending_since,omitempty"`
-	Conflict string                `json:"conflicting_address,omitempty"`
+	Addr         string                `json:"address"`
+	Evidence     models.MasterEvidence `json:"evidence,omitzero"`
+	Since        int64                 `json:"pending_since,omitempty"`
+	Conflict     string                `json:"conflicting_address,omitempty"`
+	PendingEpoch int64                 `json:"pending_sentinel_epoch,omitempty"`
 }
 
 func (d *Router) masterRoutes() map[int]MasterRoute {

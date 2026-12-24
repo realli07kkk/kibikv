@@ -26,6 +26,7 @@ type controlGate struct {
 	endpoints string
 	installed models.Term
 	applied   string
+	frozen    map[int]string
 }
 
 func WithControl(id models.ClusterIdentity, endpoints string, key consoleauth.Key, reader models.TermReader) Option {
@@ -40,9 +41,10 @@ type StableConfig struct {
 }
 type controlMessage struct {
 	models.Admission
-	Nonce  string        `json:"nonce"`
-	Config *StableConfig `json:"config,omitempty"`
-	Proof  string        `json:"proof"`
+	Route  *models.RoutePermit `json:"route,omitempty"`
+	Nonce  string              `json:"nonce"`
+	Config *StableConfig       `json:"config,omitempty"`
+	Proof  string              `json:"proof"`
 }
 type admissionReceipt struct {
 	models.Admission
@@ -67,18 +69,26 @@ func (c *ApiClient) AdmitWithReceipt(ctx context.Context, a models.Admission, cf
 		ctx, cancel = context.WithTimeout(ctx, c.timeout)
 		defer cancel()
 	}
-	msg := controlMessage{Nonce: rand.Text(), Admission: a, Config: cfg}
+	return c.controlRequest(ctx, controlMessage{Admission: a, Config: cfg}, key)
+}
+
+func (c *ApiClient) ApplyRoutePermit(ctx context.Context, a models.Admission, q models.RoutePermit, key consoleauth.Key) error {
+	_, err := c.controlRequest(ctx, controlMessage{Admission: a, Route: &q}, key)
+	return err
+}
+func (c *ApiClient) controlRequest(ctx context.Context, msg controlMessage, key consoleauth.Key) (string, error) {
+	msg.Nonce = rand.Text()
 	digest := msg.digest()
 	msg.Proof = key.Attest("control-v1", digest)
 	var ack admissionReceipt
 	if err := c.ApiPutJsonWithContext(ctx, c.encodeURL("/api/proxy/control/%s", c.xauth), msg, &ack); err != nil {
 		return "", err
 	}
-	if ack.Admission != a || ack.Applied != digest || !key.ValidAttestation(ack.Proof, "receipt-v1", digest) {
+	if ack.Admission != msg.Admission || ack.Applied != digest || !key.ValidAttestation(ack.Proof, "receipt-v1", digest) {
 		return "", fmt.Errorf("invalid Proxy admission receipt")
 	}
 	// 持久回执比较同一任期的配置意图。阶段切换会改变完整消息签名，但不会改变配置摘要。
-	return cfg.digest(), nil
+	return msg.Config.digest(), nil
 }
 
 func (c *StableConfig) digest() string {
@@ -151,14 +161,21 @@ func (p *Proxy) admit(ctx context.Context, msg controlMessage) (admissionReceipt
 	if err := verify(); err != nil {
 		return ack, err
 	}
-	if msg.Config == nil {
+	if msg.Route != nil {
+		if msg.Config != nil || !t.SameOwner(g.installed) || t.Phase != models.RecoveryOnly {
+			return ack, fmt.Errorf("route permit not installed")
+		}
+		if err := p.applyPermit(ctx, t, *msg.Route); err != nil {
+			return ack, err
+		}
+	} else if msg.Config == nil {
 		if t.Epoch > g.installed.Epoch {
 			g.applied = ""
 		}
 		g.installed = t
 	} else {
 		intent := msg.Config.digest()
-		if !t.SameOwner(g.installed) || t.Phase == models.RecoveryOnly || (g.applied != "" && g.applied != intent) {
+		if len(g.frozen) != 0 || !t.SameOwner(g.installed) || t.Phase == models.RecoveryOnly || (g.applied != "" && g.applied != intent) {
 			return ack, fmt.Errorf("term not admitted or conflicting intent")
 		}
 		if g.applied == "" {

@@ -93,6 +93,58 @@
 - 真实 Proxy 的路由用例与六集群并发用例分开执行。单组 1024 个 slot 下，原业务连接在暂停时及接管后读到原值。三成员 etcd 多数派演练单独执行。跨节点丢响应由客户端故障注入模拟。
 - [规则生成器](../deploy/observability/rules.py)和看板离线用例通过。独立 VictoriaMetrics 导入三组各三节点的合成序列，验证唯一就绪主管、零主管、两份就绪样本、容量不足、恢复阻塞和全体缺测。未演练通知送达。
 
+## 第三阶段数据面高可用
+
+**交付边界**　多节点发行入口支持按集群关闭或观察，受保护升主仅在隔离演练中开放。管理主自动接管沿用上一节的租约。生产自动切主仍需平台准入。单机管理、旧配置、独立 HA 和普通 Server 的原有行为保持兼容。
+
+### 内置巡检与操作权限
+
+- [策略](../pkg/models/failover.go)归入各集群的 `core_ha`，[控制计划](../cmd/core/admission.go)与 etcd 登记值逐字段比对。默认 `off`。`observe` 只读复探并报告候选。旧轮询值通过 [import-ha](../cmd/core/cluster_op.go) 一次换算，调整巡检周期不会放宽断链阈值。显式申请 `auto` 需要 `external_fence`、断链和排空上限、独立平台及匹配清单。服务入口没有默认驱动，清单不能注入驱动、命令、主机或绕过检查。
+- 每届 [tenure](../cmd/core/election.go) 独占一个 [FailoverController](../pkg/topom/failover_controller.go)，复用本集群的串行管理通道和稳定巡检样本。可疑组另建短连接，握手和 INFO 共享一个截止。跨任期不复用样本。缺测、认证或命令错误、进程改变、仍在线的复制链、历史分叉、加载、全量同步及过龄均不得用作候选证据。沿用 [PromotionCandidate](../pkg/topom/ha_candidate.go) 的排序。
+- [租约入口](../cmd/core/leadership_http.go)拒绝旧 HA 身份。待机不发起巡检。遇到 Sentinel、未决计划切换、备份恢复、复制或迁移动作，保留现场并报告限制。共享模式尚未纳管外部 Sentinel。Proxy 在管理冻结内记录更高选举代次与冲突地址，不覆盖锁定地址。稳定路由上的原有选举仲裁保持不变。
+- `--leadership` 的 `failover_mode` 表示期望策略。当前管理主的 `failover` 另列样本时间、任期、组判定、操作号、隔离代次、阶段和阻塞原因。`metadata_writes` 仅授权既有空组操作，不授权升主。仍有待复入记录时写就绪为假。
+
+### 切换、隔离与复入
+
+[协调器条件事务](../pkg/models/etcd/failover.go)同时写入原有分组的 `promoting`、`managed_failover` 与 `/codis3/{name}/core-ha/failover`，读取要求版本和内容一致。每集群串行处理一项切换，普通写和排空退管在归档前均受限。既有单机恢复路径跳过受管动作。候选、旧主、成员身份、入口启动版本、完整 slot 范围及复制证据不得随重试改变。
+
+| 持久阶段 | 允许推进的条件 |
+| --- | --- |
+| Preparing | 已在受限任期复探、确认登记与无冲突，平台通过预检。向全部已准入的 Proxy 发布本组锁，等待旧引用归还 |
+| EntryFrozen | 全部入口签收，重新核对候选和剩余窗口，由独立执行端停止精确绑定的旧进程并保持重启闭锁。缺少任何入口都阻塞，本版不使用停服回执豁免 |
+| OldPrimaryFenced、PromotionPermitted | 持续隔离、候选、全入口锁和当前任期再次核对。隔离后失败保留锁和证据，禁止自动退回原主 |
+| PromotionPossiblySubmitted | 先记可能送达，再由执行端记录唯一提交并使用专用连接发一次。连接断开、进程退出或换届后只查原记录。只有真实新主进程、原复制历史和偏移、持续隔离与已提交证据同时吻合才能继续 |
+| RoleConfirmed、RouteConfirmed | 复用分组成员重排规则，不把其他副本加入读池。先锁定下发新路由，核对所有入口后再分发解锁。失联、冲突、旧代次或部分回执不标成功 |
+| Completed | 复核实际角色、稳定路由和持续隔离，恢复业务探针。旧主仍处于隔离中。隔离失证后进入受限，向可达入口请求重新冻结并告警。失联入口无法保证同步冻结 |
+
+[独立执行端](../pkg/failover/fence.go)使用按资源串行的独占状态目录。先验证当前执行权再判断幂等，隔离和接管分别递增独立代次。已提交的切换可换届重新声明隔离，原任期不能解除。提交前失权、无法证明是否发包或 `fenced_but_not_promoted` 必须保留原动作供人工复核。禁止删除记录、解除旧主闭锁或直接改组顺序。此版没有通用的人工强制继续接口。
+
+旧主数据核对完成后，独立执行端按 `Fenced → RecoveryQuarantine → ReplicaVerified → Released` 逐步接受同任期、匹配证明版本的授权。复入时先封闭业务、只允许复制，核对新主、复制进度与只读限制。成功后将原动作归档到 `core-ha/history/{operation_id}`。重启改变的 run_id 不会被自动认领，保留 `recovery_only`，按身份变更流程排空、回到持久模式并核实 `refresh-boot`。异步复制可能丢失尚未复制的数据。
+
+### 执行点和迁移边界
+
+[受保护 Server](valkey_kibikv_server_zh.md)仅接受[专用本机授权](../pkg/failover/guard.go)。[入口协议](../pkg/proxy/control_route.go)按当前管理锁及操作版本自行回读目标。全部目标预检后发布锁，排空超时保留连接与旧引用，相同动作可以重查。稳定业务请求不访问 etcd。
+
+[三方许可原型](../pkg/failover/migration.go)将集群、部署、迁移 ID、代次、slot、DB 范围、入口、路由与两端启动身份绑定。每个范围由单个执行服务独占。先持久化未决批次，再写目标。源端删除前重新验证真实 ACK、批次和许可。冻结、排空、核对逐方签收，未知结果保留 Review，旧代次不得触发删除。演练使用隔离的单键传输和锁定入口，未把此适配器接入线上 SLOTS 同步及半异步执行链。租约模式拒绝旧迁移，受保护 Server 拒绝无许可命令与专用读取器的迟到 ACK。缺少源或目标继承证据时不得换届续跑。
+
+### 本地验证与生产准入
+
+| 场景 | 可复查的证据与限制 |
+| --- | --- |
+| 观察、旧身份和独立授权 | [真实主从与双集群](../cmd/core/failover_integration_test.go)、[管理入口与 OTLP](../cmd/core/election_integration_test.go)、[候选判定](../pkg/topom/failover_controller_test.go) |
+| 冻结与隔离 | [排空与选举冲突](../pkg/proxy/control_route_test.go)、[本机闭锁、未知回执、换届与复入](../cmd/core/failover_integration_test.go)、[迟到解除和版本拒绝](../pkg/failover/fence_test.go) |
+| 旧事务及迁移代次 | 同一可执行文件验证受保护 MULTI 整体拒绝。[迁移演练](../cmd/core/migration_integration_test.go)在两种转发标记下检查成功、迟到、丢失和目标证据不符，未模拟真实生产流量或被替换的物理主机 |
+| 部署和采集 | [构建目标](build_and_release_zh.md)、[渲染检查](../deploy/test_render.py)、[指标口径](shared/otel_metrics_zh.md)。单机包继续兼容 `kibikv-ha`，共享节点模板只启动 Core |
+
+**本机记录（2026-12-24，macOS arm64）**　以 `d424cb8d` 为基线的第三阶段改动使用临时 etcd 3.7.4、单独构建的仓内 Valkey 9.2.2、真实 Proxy 及测试进程中的 Core。`make test-managed-ha` 显式传入两个二进制路径，启用 `-race`。演练分别使用 1 秒与 5 秒巡检，断链上限同为 60 秒。结果如下。
+
+- 观察模式连续两轮选出候选，未写升主记录，另一集群保持原任期。隔离平台拒绝预检时原主恢复后仍可直写，未触发提升。
+- 在带外闭锁和全入口冻结后，实际命令成功但回执丢失。核对角色后 1024 个 slot 均切至新主，原业务连接读到已复制的值并能写入。模拟管理主任期丢失时，接管代次从 1 递增到 2，没有第二次发包。
+- 隔离后复验失败保持原锁。模拟命令尚未送达时，实际角色仍是副本，连续复核不重发。失去持续隔离证据时，持久化冲突并重新冻结已解锁入口，旧解锁许可失效。复入路径另验关闭 TCP、只读副本追平和原动作归档。
+- 兼容回归中的 26 项 `TestCommunication` 和原 Valkey `integration/kibikv-slots` 的 14 项均通过。服务渲染 6 项、观测工具 16 项通过。用户站另核对 HTML、中文搜索、Agent 全文和命令示例。未在实际 systemd 或 Grafana 服务部署。
+
+**未验收项**　仅测试适配器持有本轮子进程句柄，模拟停机、闭锁和复入。Core 管理主失权通过取消当前任期注入。未验证物理断电、异机执行端、断电后持久性、故障域隔离和 Linux 多机。上线前需按 [Linux 验证 SOP](validation/linux_validation_sop_zh.md) 独立验收，旧版 Linux 记录不覆盖新增协议。
+
 ## 阶段一验证范围
 
 | 验收项 | 本机回归入口 |

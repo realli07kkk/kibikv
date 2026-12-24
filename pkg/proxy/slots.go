@@ -176,7 +176,18 @@ func (s *Slot) waitInflightDrained() {
 func (s *Slot) blockAndWait() {
 	s.lockMu.Lock()
 	defer s.lockMu.Unlock()
+	s.publishBlockedLocked()
+	s.waitInflightDrained()
+}
 
+// 发布锁后旧引用仍由请求路径归还。受管排空在所有相关 slot 发布后才开始有界等待。
+func (s *Slot) publishBlocked() {
+	s.lockMu.Lock()
+	defer s.lockMu.Unlock()
+	s.publishBlockedLocked()
+}
+
+func (s *Slot) publishBlockedLocked() {
 	if st := s.state.Load(); !st.locked {
 		ch := make(chan struct{})
 		s.unlockC.Store(&ch)
@@ -193,7 +204,6 @@ func (s *Slot) blockAndWait() {
 	if s.router != nil {
 		s.router.dedicated.invalidateSlot(s.id)
 	}
-	s.waitInflightDrained()
 }
 
 // unblock publishes the new snapshot and wakes every request waiting for the

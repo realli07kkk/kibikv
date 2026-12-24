@@ -18,6 +18,7 @@ const (
 
 // ControlPlan 只包含可公开的集群策略。指纹由集群密钥对安装清单和关键配置计算。
 type ControlPlan struct {
+	Failover FailoverPolicy `json:"failover,omitzero"`
 	ClusterIdentity
 	Protocol       int               `json:"protocol"`
 	EtcdID         uint64            `json:"etcd_id,string"`
@@ -32,6 +33,13 @@ type ControlPlan struct {
 }
 
 func (p ControlPlan) ValidatePlan() error {
+	timing, err := p.Failover.Timings()
+	if err != nil {
+		return err
+	}
+	if p.Failover.EffectiveMode() == FailoverAuto && (timing.Drain >= p.Limit() || timing.Probe >= p.Limit()) {
+		return fmt.Errorf("failover timeouts must fit the renewal deadline")
+	}
 	if p.Validate() != nil || p.Protocol != LeaseProtocol || p.EtcdID == 0 || p.Fingerprint == "" || len(p.Nodes) < 2 || len(p.Nodes) > 32 {
 		return fmt.Errorf("invalid control plan")
 	}

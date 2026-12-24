@@ -2093,6 +2093,653 @@
           }
         },
         {
+          "title": "内置巡检样本年龄",
+          "description": "最近一次完整巡检距今的秒数。仅启用内置巡检且当前任期已有样本时提供。\n\nkibikv_core_failover_sample_age_seconds · Gauge · s",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_failover_sample_age_seconds{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 23,
+          "gridPos": {
+            "x": 0,
+            "y": 51,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "内置巡检样本失效",
+          "description": "任期内未取得样本或样本年龄超过两轮周期与 5 秒的较大值为 1。关闭和待机不报。\n\nkibikv_core_failover_sample_stale · Gauge · 1",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "0": {
+                      "color": "green",
+                      "text": "新鲜",
+                      "index": 0
+                    },
+                    "1": {
+                      "color": "red",
+                      "text": "缺测或过期",
+                      "index": 1
+                    }
+                  }
+                }
+              ],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "red",
+                    "value": 1
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "stepAfter",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              },
+              "min": 0,
+              "max": 1,
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_failover_sample_stale{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 24,
+          "gridPos": {
+            "x": 12,
+            "y": 51,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "入口排空未确认",
+          "description": "排空超时或紧急冻结回执未齐为 1。不能据此释放连接或重放业务。\n\nkibikv_core_failover_drain_pending · Gauge · 1",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "0": {
+                      "color": "green",
+                      "text": "无未决",
+                      "index": 0
+                    },
+                    "1": {
+                      "color": "red",
+                      "text": "排空未确认",
+                      "index": 1
+                    }
+                  }
+                }
+              ],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "red",
+                    "value": 1
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "stepAfter",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              },
+              "min": 0,
+              "max": 1,
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_failover_drain_pending{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 25,
+          "gridPos": {
+            "x": 0,
+            "y": 60,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "旧主隔离待核对",
+          "description": "隔离结果未知、已隔离尚未确认升主或持续隔离证明失效时为 1。\n\nkibikv_core_failover_fenced_pending · Gauge · 1",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "0": {
+                      "color": "green",
+                      "text": "无未决",
+                      "index": 0
+                    },
+                    "1": {
+                      "color": "red",
+                      "text": "隔离待核对",
+                      "index": 1
+                    }
+                  }
+                }
+              ],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "red",
+                    "value": 1
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "stepAfter",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              },
+              "min": 0,
+              "max": 1,
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_failover_fenced_pending{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 26,
+          "gridPos": {
+            "x": 12,
+            "y": 60,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "内置巡检与提升",
+          "description": "本机累计分组评估 observe、阻塞判定 blocked、执行端提交尝试 submitted、完成提交 completed。阻塞可跨轮重复，提交尝试不代表实际送达。\n\nkibikv_core_failover_decisions_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_failover_decisions_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "累计 · {{kibikv.product}} · {{cluster_id}} · {{result}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "rate(kibikv_core_failover_decisions_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
+              "legendFormat": "每秒 · {{kibikv.product}} · {{cluster_id}} · {{result}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 27,
+          "gridPos": {
+            "x": 0,
+            "y": 69,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "旧 HA 身份拒绝",
+          "description": "租约模式拒绝已验签的旧 HA 服务请求次数。无效签名不计。\n\nkibikv_core_failover_legacy_rejected_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_failover_legacy_rejected_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "累计 · {{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "rate(kibikv_core_failover_legacy_rejected_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
+              "legendFormat": "每秒 · {{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 28,
+          "gridPos": {
+            "x": 12,
+            "y": 69,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
           "title": "接管受阻",
           "description": "本地任期存在未通过的恢复核对时为 1。原因见授权状态接口。\n\nkibikv_core_recovery_blocked · Gauge · 1",
           "type": "timeseries",
@@ -2190,10 +2837,10 @@
               "instant": false
             }
           ],
-          "id": 23,
+          "id": 29,
           "gridPos": {
             "x": 0,
-            "y": 51,
+            "y": 78,
             "w": 12,
             "h": 9
           }
@@ -2296,10 +2943,10 @@
               "instant": false
             }
           ],
-          "id": 24,
+          "id": 30,
           "gridPos": {
             "x": 12,
-            "y": 51,
+            "y": 78,
             "w": 12,
             "h": 9
           }
@@ -2379,10 +3026,10 @@
               "instant": false
             }
           ],
-          "id": 25,
+          "id": 31,
           "gridPos": {
             "x": 0,
-            "y": 60,
+            "y": 87,
             "w": 12,
             "h": 9
           }
@@ -2462,10 +3109,10 @@
               "instant": false
             }
           ],
-          "id": 26,
+          "id": 32,
           "gridPos": {
             "x": 12,
-            "y": 60,
+            "y": 87,
             "w": 12,
             "h": 9
           }
@@ -2545,10 +3192,10 @@
               "instant": false
             }
           ],
-          "id": 27,
+          "id": 33,
           "gridPos": {
             "x": 0,
-            "y": 69,
+            "y": 96,
             "w": 12,
             "h": 9
           }
@@ -2668,10 +3315,10 @@
               "instant": false
             }
           ],
-          "id": 28,
+          "id": 34,
           "gridPos": {
             "x": 12,
-            "y": 69,
+            "y": 96,
             "w": 12,
             "h": 9
           }
@@ -2791,10 +3438,10 @@
               "instant": false
             }
           ],
-          "id": 29,
+          "id": 35,
           "gridPos": {
             "x": 0,
-            "y": 78,
+            "y": 105,
             "w": 12,
             "h": 9
           }
@@ -2914,10 +3561,10 @@
               "instant": false
             }
           ],
-          "id": 30,
+          "id": 36,
           "gridPos": {
             "x": 12,
-            "y": 78,
+            "y": 105,
             "w": 12,
             "h": 9
           }
@@ -3037,10 +3684,10 @@
               "instant": false
             }
           ],
-          "id": 31,
+          "id": 37,
           "gridPos": {
             "x": 0,
-            "y": 87,
+            "y": 114,
             "w": 12,
             "h": 9
           }
@@ -3146,10 +3793,10 @@
               "instant": false
             }
           ],
-          "id": 32,
+          "id": 38,
           "gridPos": {
             "x": 12,
-            "y": 87,
+            "y": 114,
             "w": 12,
             "h": 9
           }
@@ -3229,10 +3876,10 @@
               "instant": false
             }
           ],
-          "id": 33,
+          "id": 39,
           "gridPos": {
             "x": 0,
-            "y": 96,
+            "y": 123,
             "w": 24,
             "h": 9
           }
@@ -3326,7 +3973,7 @@
               "instant": false
             }
           ],
-          "id": 35,
+          "id": 41,
           "gridPos": {
             "x": 0,
             "y": 43,
@@ -3449,7 +4096,7 @@
               "instant": false
             }
           ],
-          "id": 36,
+          "id": 42,
           "gridPos": {
             "x": 8,
             "y": 43,
@@ -3572,7 +4219,7 @@
               "instant": false
             }
           ],
-          "id": 37,
+          "id": 43,
           "gridPos": {
             "x": 16,
             "y": 43,
@@ -3581,7 +4228,7 @@
           }
         }
       ],
-      "id": 34,
+      "id": 40,
       "gridPos": {
         "x": 0,
         "y": 42,
@@ -3709,7 +4356,7 @@
               "instant": false
             }
           ],
-          "id": 39,
+          "id": 45,
           "gridPos": {
             "x": 0,
             "y": 44,
@@ -3832,7 +4479,7 @@
               "instant": false
             }
           ],
-          "id": 40,
+          "id": 46,
           "gridPos": {
             "x": 8,
             "y": 44,
@@ -3941,7 +4588,7 @@
               "instant": false
             }
           ],
-          "id": 41,
+          "id": 47,
           "gridPos": {
             "x": 16,
             "y": 44,
@@ -4024,7 +4671,7 @@
               "instant": false
             }
           ],
-          "id": 42,
+          "id": 48,
           "gridPos": {
             "x": 0,
             "y": 53,
@@ -4133,7 +4780,7 @@
               "instant": false
             }
           ],
-          "id": 43,
+          "id": 49,
           "gridPos": {
             "x": 8,
             "y": 53,
@@ -4216,7 +4863,7 @@
               "instant": false
             }
           ],
-          "id": 44,
+          "id": 50,
           "gridPos": {
             "x": 16,
             "y": 53,
@@ -4339,7 +4986,7 @@
               "instant": false
             }
           ],
-          "id": 45,
+          "id": 51,
           "gridPos": {
             "x": 0,
             "y": 62,
@@ -4462,7 +5109,7 @@
               "instant": false
             }
           ],
-          "id": 46,
+          "id": 52,
           "gridPos": {
             "x": 8,
             "y": 62,
@@ -4585,7 +5232,7 @@
               "instant": false
             }
           ],
-          "id": 47,
+          "id": 53,
           "gridPos": {
             "x": 16,
             "y": 62,
@@ -4708,7 +5355,7 @@
               "instant": false
             }
           ],
-          "id": 48,
+          "id": 54,
           "gridPos": {
             "x": 0,
             "y": 71,
@@ -4831,7 +5478,7 @@
               "instant": false
             }
           ],
-          "id": 49,
+          "id": 55,
           "gridPos": {
             "x": 8,
             "y": 71,
@@ -4954,7 +5601,7 @@
               "instant": false
             }
           ],
-          "id": 50,
+          "id": 56,
           "gridPos": {
             "x": 16,
             "y": 71,
@@ -5060,7 +5707,7 @@
               "instant": false
             }
           ],
-          "id": 51,
+          "id": 57,
           "gridPos": {
             "x": 0,
             "y": 80,
@@ -5183,7 +5830,7 @@
               "instant": false
             }
           ],
-          "id": 52,
+          "id": 58,
           "gridPos": {
             "x": 8,
             "y": 80,
@@ -5306,7 +5953,7 @@
               "instant": false
             }
           ],
-          "id": 53,
+          "id": 59,
           "gridPos": {
             "x": 16,
             "y": 80,
@@ -5315,7 +5962,7 @@
           }
         }
       ],
-      "id": 38,
+      "id": 44,
       "gridPos": {
         "x": 0,
         "y": 43,
@@ -5426,7 +6073,7 @@
               "instant": false
             }
           ],
-          "id": 55,
+          "id": 61,
           "gridPos": {
             "x": 0,
             "y": 45,
@@ -5509,7 +6156,7 @@
               "instant": false
             }
           ],
-          "id": 56,
+          "id": 62,
           "gridPos": {
             "x": 12,
             "y": 45,
@@ -5592,7 +6239,7 @@
               "instant": false
             }
           ],
-          "id": 57,
+          "id": 63,
           "gridPos": {
             "x": 0,
             "y": 54,
@@ -5715,7 +6362,7 @@
               "instant": false
             }
           ],
-          "id": 58,
+          "id": 64,
           "gridPos": {
             "x": 12,
             "y": 54,
@@ -5838,7 +6485,7 @@
               "instant": false
             }
           ],
-          "id": 59,
+          "id": 65,
           "gridPos": {
             "x": 0,
             "y": 63,
@@ -5961,7 +6608,7 @@
               "instant": false
             }
           ],
-          "id": 60,
+          "id": 66,
           "gridPos": {
             "x": 12,
             "y": 63,
@@ -6084,7 +6731,7 @@
               "instant": false
             }
           ],
-          "id": 61,
+          "id": 67,
           "gridPos": {
             "x": 0,
             "y": 72,
@@ -6093,7 +6740,7 @@
           }
         }
       ],
-      "id": 54,
+      "id": 60,
       "gridPos": {
         "x": 0,
         "y": 44,

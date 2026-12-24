@@ -5301,6 +5301,10 @@ void replicationHandlePrimaryDisconnection(void) {
 }
 
 void replicaofCommand(client *c) {
+    if (server.kibikv_control_grant && !consumePromotionGrant(c)) {
+        addReplyError(c, "-NOPERM missing or stale promotion grant");
+        return;
+    }
     /* REPLICAOF is not allowed in cluster mode as replication is automatically
      * configured using the current address of the primary node. */
     if (server.cluster_enabled) {

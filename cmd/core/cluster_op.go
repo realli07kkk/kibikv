@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/consoleauth"
 	"github.com/realli07kkk/kibikv/pkg/models"
@@ -15,13 +17,15 @@ import (
 // 危险操作单独执行，不随节点启动重放。身份、预期版本及隔离确认全部显式给出。
 type clusterOperation struct {
 	models.ClusterIdentity
-	Action     string `json:"action"`
-	Expected   int64  `json:"expected_revision,omitempty"`
-	Isolated   bool   `json:"isolation_confirmed,omitempty"`
-	Kind       string `json:"kind,omitempty"`
-	ResourceID string `json:"resource_id,omitempty"`
-	DrainID    string `json:"drain_id,omitempty"`
-	Output     string `json:"output_dir,omitempty"`
+	LegacyInterval string `json:"legacy_interval,omitempty"`
+	NoMaintains    bool   `json:"no_maintains,omitempty"`
+	Action         string `json:"action"`
+	Expected       int64  `json:"expected_revision,omitempty"`
+	Isolated       bool   `json:"isolation_confirmed,omitempty"`
+	Kind           string `json:"kind,omitempty"`
+	ResourceID     string `json:"resource_id,omitempty"`
+	DrainID        string `json:"drain_id,omitempty"`
+	Output         string `json:"output_dir,omitempty"`
 }
 
 func runClusterOperation(m nodeManifest, cfg *coreConfig) error {
@@ -35,6 +39,13 @@ func runClusterOperation(m nodeManifest, cfg *coreConfig) error {
 	for _, spec := range m.Clusters {
 		if spec.ClusterIdentity != op.ClusterIdentity || (spec.Mode != models.ManagedPersistent && spec.Mode != models.ManagedLease) {
 			continue
+		}
+		if op.Action == "import-ha" {
+			preview, err := importHA(op.LegacyInterval, op.NoMaintains)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(os.Stdout).Encode(preview)
 		}
 		if op.Action == "issue-keys" {
 			c := topom.NewDefaultConfig()
@@ -115,4 +126,25 @@ func runClusterOperation(m nodeManifest, cfg *coreConfig) error {
 		}
 	}
 	return fmt.Errorf("unknown operation, cluster or resource")
+}
+
+// 只转换旧参数，不把旧的自动执行权限带入新部署。频率与断链上限从此独立。
+func importHA(interval string, noMaintains bool) (models.FailoverPolicy, error) {
+	if interval == "" {
+		interval = "5s"
+	}
+	if _, err := strconv.Atoi(interval); err == nil {
+		interval += "s"
+	}
+	d, err := time.ParseDuration(interval)
+	if err != nil || d < 10*time.Millisecond || d > time.Hour {
+		return models.FailoverPolicy{}, fmt.Errorf("invalid legacy_interval")
+	}
+	p := models.FailoverPolicy{Mode: models.FailoverObserve, Interval: d.String(), MaxDown: (max(1, d*10/time.Second) * time.Second).String(), Probe: min(200*time.Millisecond, d).String()}
+	if !noMaintains {
+		p.Fence = models.ExternalFence
+		p.Drain = "1s"
+	}
+	_, err = p.Timings()
+	return p, err
 }

@@ -28,6 +28,9 @@ type slotAdmissionError struct {
 func (e *slotAdmissionError) Unwrap() error { return e.error }
 
 func (s *Topom) ProcessSlotAction() error {
+	if s.managed != nil && s.managed.lease {
+		return errors.New("managed migration permit required")
+	}
 	for s.IsOnline() {
 		marks := make(map[int]bool)
 		seen := make(map[int]bool)
@@ -184,6 +187,9 @@ type slotActionMigration struct {
 // (nil, nil) when the action cannot run right now: the slot action is disabled,
 // or one of the groups is promoting.
 func (s *Topom) newSlotActionMigration(sid int) (*slotActionMigration, error) {
+	if s.managed != nil && s.managed.lease {
+		return nil, errors.New("managed migration permit required")
+	}
 	var (
 		from, dest string
 		method     int

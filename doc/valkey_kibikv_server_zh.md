@@ -2,6 +2,8 @@
 
 `make kibikv-server` 使用定制 Valkey 9.2.2 构建 `bin/kibikv-server`。启用 `codis-enabled yes` 后，引擎沿用 Codis 的 1024 个 slot 的分片协议。以下配置名、错误文本和 C 标识符与实际引擎保持一致。详见[改名兼容约定](kibikv_rename_migration_zh.md)。
 
+**隔离演练专用**　`kibikv-control-grant` 默认关闭，只允许启动时指定绝对路径并同时启用 Codis、私有 Unix 套接字。启用后 INFO 显示 `kibikv_control_protocol:1`。旧管理、迁移、角色和配置写被限制。专用 ACL 身份 `kibikv-fence` 通过本机连接单独提交升主，执行点验证短期许可、进程、连接、复制历史、偏移和断链窗口后消费，事务预先整体拒绝。私有目录必须由可信执行者独占。此协议不能代替旧主业务隔离。既有 Linux 验收不涵盖它。见[隔离演练](managed_core_zh.md#第三阶段数据面高可用)。
+
 来源：决策与不变量见 [Valkey 9.2 实施契约](valkey9_codis_server_contract_zh.md)（D1–D15、§4、§7、附录 A/B），实际落地与偏差见 [实施记录](valkey9_implementation_record_zh.md)。Redis 8 内嵌引擎已停用，原有实现见[历史文档](redis8_codis_server_zh.md)。
 
 **Valkey 9.2.2 已在 Linux amd64 完成 A0–A8 功能与集成验证。** 2026-12-23 [ENV-05 引擎与 slot 迁移](validation/env05_linux_regression_zh.md#引擎与-slot-迁移)的 11 项用例全部通过。引擎 A6 只核对 IO 线程功能共存，未做长稳和性能测试。9.2.1 见[历史记录](validation/valkey9_codis_server_zh.md)。

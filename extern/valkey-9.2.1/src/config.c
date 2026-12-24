@@ -673,6 +673,11 @@ void loadServerConfigFromString(sds config) {
         goto loaderr;
     }
     /* Codis: cluster mode and Codis 1024-slot mode are mutually exclusive. */
+    if (server.kibikv_control_grant && (!server.codis_enabled || !server.unixsocket ||
+        server.kibikv_control_grant[0] != '/' || (server.unix_ctx_config.perm & 077))) {
+        err = "kibikv-control-grant requires Codis mode, an absolute path and a private unixsocket";
+        goto loaderr;
+    }
     if (server.cluster_enabled && server.codis_enabled) {
         err = "codis-enabled and cluster-enabled are mutually exclusive";
         goto loaderr;
@@ -3563,6 +3568,7 @@ standardConfig static_configs[] = {
     createStringConfig("dbfilename", NULL, MODIFIABLE_CONFIG | PROTECTED_CONFIG, ALLOW_EMPTY_STRING, server.rdb_filename, "dump.rdb", isValidDBfilename, NULL),
     /* Codis: RDB HTTP export token and slot migration auth credentials. */
     createStringConfig("codis-rdb-export-auth", NULL, IMMUTABLE_CONFIG | SENSITIVE_CONFIG, EMPTY_STRING_IS_NULL, server.codis_rdb_export_auth, NULL, NULL, NULL),
+    createStringConfig("kibikv-control-grant", NULL, IMMUTABLE_CONFIG | SENSITIVE_CONFIG, EMPTY_STRING_IS_NULL, server.kibikv_control_grant, NULL, NULL, NULL),
     createStringConfig("codis-migration-auth-user", NULL, MODIFIABLE_CONFIG | SENSITIVE_CONFIG, EMPTY_STRING_IS_NULL, server.codis_migration_auth_user, NULL, NULL, NULL),
     createStringConfig("codis-migration-auth-pass", NULL, MODIFIABLE_CONFIG | SENSITIVE_CONFIG, EMPTY_STRING_IS_NULL, server.codis_migration_auth_pass, NULL, NULL, NULL),
     createStringConfig("appendfilename", NULL, IMMUTABLE_CONFIG, ALLOW_EMPTY_STRING, server.aof_filename, "appendonly.aof", isValidAOFfilename, NULL),

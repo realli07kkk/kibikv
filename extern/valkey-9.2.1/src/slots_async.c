@@ -603,6 +603,10 @@ static int slotsmgrtAsyncConsumeReplies(client *c) {
         return C_ERR;
     }
 
+    /* 专用 ACK 读取器不经过 processCommand。未协商代次的旧回调永远不能触发源删除。 */
+    if (server.kibikv_control_grant)
+        return slotsmgrtAsyncFail(ac, c, "managed migration permit required");
+
     /* 本次读取最多确认进入回调前发送的消息。回调中新入队的消息
      * 尚未上网，不能用同一缓冲区的多余字节确认它们。 */
     long outstanding = ac->sending_msgs;
@@ -1611,6 +1615,7 @@ static int slotsrestoreAsyncAckHandle(client *c) {
         return C_ERR;
     }
 
+    if (server.kibikv_control_grant) return C_ERR;
     /* Codis: the same accounting core the dedicated ACK reader uses. */
     preventCommandPropagation(c);
     slotsmgrtAsyncAckSuccess(c, ac);

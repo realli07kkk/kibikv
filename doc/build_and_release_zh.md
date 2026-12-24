@@ -2,6 +2,12 @@
 
 本仓库用 Go modules 管理 Go 依赖，`make` 是唯一的常规构建入口：它负责编译 Go 二进制、内嵌的 Valkey 9.2.2 KibiKV Server、前端资源和默认配置。本文说明常用命令、Go modules 约定、`kibikv-server` 的编译依赖与排障、多平台发布布局，以及测试和路径约定。
 
+## 共享 Core 的隔离验收
+
+在 macOS 或 Linux 完成本机编译后，显式指定两个可执行文件，运行 `KIBIKV_ETCD_SERVER_BINARY=/absolute/path/etcd KIBIKV_TEST_KIBIKV_SERVER="$PWD/bin/kibikv-server" make test-managed-ha`。缺少引擎或 etcd 时目标会失败。该目标运行竞态测试和部署渲染。使用临时目录、回环监听和本轮创建的子进程，不能替代生产断电验收。详见[验证范围](managed_core_zh.md#本地验证与生产准入)。
+
+打包仍检查兼容的独立 HA 二进制。共享节点用 [managed-core 模板](../deploy/templates/managed-core.service.template)，只依赖 Core 和目标机上的受管配置。部署渲染不会签发密钥、切换目录模式或安装服务。
+
 ## 常用命令
 
 更新内嵌命令元数据时，先审核 [静态单键清单](../pkg/proxy/internal/commandgen/reviewed.go)，再运行 `go generate -mod=readonly ./pkg/proxy`，核对 `single_key_gen.go` 和命令兼容测试。普通构建使用已提交的生成表。验证分片还需在 `tools/kibikv-bench` 内执行 `go test -mod=readonly ./...`。有新引擎产物时，用 `KIBIKV_TEST_KIBIKV_SERVER` 指定本次构建的绝对路径以运行真实进程测试。参考[故障场景](runtime_and_recovery_zh.md)。

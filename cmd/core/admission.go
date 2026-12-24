@@ -14,6 +14,7 @@ import (
 )
 
 type leaseSettings struct {
+	models.FailoverPolicy
 	Writes   bool  `json:"metadata_writes,omitempty"`
 	TTL      int64 `json:"lease_ttl_seconds,omitempty"`
 	Deadline int64 `json:"renew_deadline_seconds,omitempty"`
@@ -79,9 +80,17 @@ func (m nodeManifest) plan(spec clusterSpec, c *topom.Config, id uint64) (models
 	if err != nil {
 		return p, root, "", err
 	}
-	p = models.ControlPlan{ClusterIdentity: spec.ClusterIdentity, Protocol: models.LeaseProtocol, EtcdID: id, Nodes: m.Nodes,
+	p = models.ControlPlan{Failover: h.FailoverPolicy, ClusterIdentity: spec.ClusterIdentity, Protocol: models.LeaseProtocol, EtcdID: id, Nodes: m.Nodes,
 		Fingerprint:    key.Attest("control-plan-v1", string(data), c.ProductAuth, c.BackendAuthUsername, c.BackendAuthPassword),
 		MetadataWrites: h.Writes, TTL: h.TTL, Deadline: h.Deadline, Retry: h.Retry, DrainTimeout: h.Drain}
+	if p.Failover.EffectiveMode() == models.FailoverAuto {
+		if m.platform == nil {
+			return p, root, "", fmt.Errorf("auto requires an independently admitted external fencing platform")
+		}
+		if err := m.platform.Admit(p, spec.Resources); err != nil {
+			return p, root, "", err
+		}
+	}
 	return p, root, fmt.Sprintf("%x", sha256.Sum256(key[:])), p.ValidatePlan()
 }
 

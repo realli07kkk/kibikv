@@ -34,7 +34,7 @@ func (c *Client) ChangeLeaseMode(action string, p models.ControlPlan, authority 
 		return ErrControlChanged
 	}
 	key := controlKey(m.Name)
-	cond := m.stopped()
+	cond := append(m.stopped(), absent(models.FailoverPath(m.Name)))
 	var configOp v3.Op
 	next := m.clusterRecord
 	if action == "enable-lease" {
@@ -71,7 +71,7 @@ func (c *Client) ChangeLeaseMode(action string, p models.ControlPlan, authority 
 			if m.State != "Active" || current.DrainID != "" {
 				return ErrControlChanged
 			}
-			cond = append(m.fence(), absent(restorePath(m.Name)), sameRevision(key, expected))
+			cond = append(m.fence(), absent(restorePath(m.Name)), absent(models.FailoverPath(m.Name)), sameRevision(key, expected))
 			next.State = "Draining"
 			p.DrainID = drain
 		case "disable-lease", "abort-drain":
@@ -108,7 +108,7 @@ func validUUID(s string) bool {
 }
 func samePlan(a, b models.ControlPlan) bool {
 	return a.ClusterIdentity == b.ClusterIdentity && a.Protocol == b.Protocol && a.EtcdID == b.EtcdID &&
-		a.Fingerprint == b.Fingerprint && a.MetadataWrites == b.MetadataWrites && a.TTL == b.TTL && a.Deadline == b.Deadline &&
+		a.Failover == b.Failover && a.Fingerprint == b.Fingerprint && a.MetadataWrites == b.MetadataWrites && a.TTL == b.TTL && a.Deadline == b.Deadline &&
 		a.Retry == b.Retry && a.DrainTimeout == b.DrainTimeout && maps.Equal(a.Nodes, b.Nodes)
 }
 

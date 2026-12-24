@@ -58,6 +58,8 @@ Core 和 Console 更名后，`service.name` 为 `kibikv-core` 和 `kibikv-consol
 
 ## 共享 Core 的采集边界
 
+[内置巡检](../pkg/topom/failover_metrics.go)按本机集群保留累计量，按活动任期重建样本和故障确认起点。观察时以 Core 来源查看健康、代理和复制节点数量，独立 HA 的进程指标单独展示。健康样本缺失时不补节点零值。管理接管和数据切主耗时分开。新增巡检失效、排空未决、隔离待核对与旧身份拒绝告警，具体判据见[指标字典](shared/otel_metrics_zh.md)。
+
 [共享 Core](managed_core_zh.md) 由节点上报 `kibikv_core_cluster_online`，按清单中的集群 ID 和名称区分启动失败、停止与运行。进程时长、goroutine、CPU 和内存只在节点采集。每个集群的独立导出器沿用节点实例 ID，附带集群身份、代次和兼容名称。看板变量同时检索进程时长与该在线指标，使无 Proxy 样本的共享集群也能被选择。租约模式下，健康备机的在线和就绪值均为 0。按集群聚合 `kibikv_core_leader_ready`，持续无主时结合进程缺测、容量、受限恢复、租约、权属和管理进展年龄区分根因。只读管理主的元数据写入就绪值为 0。详见[多节点指标](shared/otel_metrics_zh.md#多节点-core-选主与接管)和[故障注入](../cmd/core/election_integration_test.go)。测试见 [provider_test.go](../pkg/telemetry/provider_test.go) 与 [node_integration_test.go](../cmd/core/node_integration_test.go)。
 
 [独立告警规则](../deploy/observability/rules.py)的 `--otel` 使用清单样本兼容共享 Core 的进程心跳。租约模式按集群聚合近期就绪、容量和阻塞采样。全体缺测时用采集中断规则识别，单个备机的零值不触发无主告警。

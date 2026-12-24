@@ -93,6 +93,9 @@ func (c *clusterElection) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, ok := c.verifier.Verify(r, time.Now())
+	if ok && id.Role == consoleauth.HA {
+		c.rejectedHA.Add(1)
+	}
 	if !ok || id.Role == consoleauth.HA {
 		problem(w, 403, "forbidden")
 		return
@@ -252,18 +255,20 @@ func safeRead(path, auth string) bool {
 }
 func (c *clusterElection) leadershipStatus(w http.ResponseWriter, v etcd.LeadershipView, err error) {
 	status := map[string]any{"cluster_id": c.plan.ID, "generation": c.plan.Generation, "node_id": c.n.manifest.NodeID, "role": c.status.Load(), "sample_time": time.Now().UTC(), "source": "local", "stale": err != nil, "last_loss": c.loss.Load(), "confirmed": err == nil, "metadata_writes": c.plan.MetadataWrites, "write_ready": false, "leader_ready": false, "candidates": c.plan.Nodes}
+	status["failover_mode"] = c.plan.Failover.EffectiveMode()
 	if err == nil {
 		status["leader"] = v.Term
 		status["revision"] = v.Revision
 	}
 	if t := c.current.Load(); t != nil {
 		status["blocked"] = t.blocker.Load()
+		status["failover"] = t.ha.Status()
 		status["lease_age_ms"] = t.age(&t.lastLease).Milliseconds()
 		status["ownership_age_ms"] = t.age(&t.lastKV).Milliseconds()
 		status["progress_age_ms"] = t.age(&t.lastProgress).Milliseconds()
 		if err == nil && v.Term == t.view.Load().Term && t.ready() {
 			status["leader_ready"] = true
-			status["write_ready"] = c.plan.MetadataWrites
+			status["write_ready"] = t.metadataReady()
 		}
 	}
 	reply(w, 200, status)
@@ -312,6 +317,10 @@ func (c *clusterElection) forward(w http.ResponseWriter, r *http.Request, leader
 
 func (t *tenure) write(ctx context.Context, w http.ResponseWriter, r *http.Request, id consoleauth.Identity, term models.Term, snap *etcd.Snapshot, path, auth string) {
 	c := t.controller
+	if f, err := snap.Failover(); err != nil || f != nil {
+		problem(w, 409, "failover_pending")
+		return
+	}
 	op := models.OperationReceipt{ClusterIdentity: c.plan.ClusterIdentity, Actor: id.User, Role: id.Role, ID: r.Header.Get(consoleauth.OperationHeader)}
 	if op.ID == "" {
 		problem(w, 409, "operation_id_required")

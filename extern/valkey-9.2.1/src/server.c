@@ -4198,7 +4198,63 @@ int incrCommandStatsOnError(struct serverCommand *cmd, int flags) {
  * preventCommandReplication(client *c);
  *
  */
+/* 受保护实例的管理写仅允许本机受信执行者提交。迁移工具尚未声明三方许可时
+ * 一律拒绝，包括嵌套命令。普通业务不访问协调器，也不读取许可文件。 */
+static int guardedManagementCommand(client *c) {
+    struct serverCommand *cmd = c->cmd;
+    const char *name = cmd->fullname;
+    if (cmd->proc == replicaofCommand) {
+        return !c->flag.unix_socket || !c->user || sdslen(c->user->name) != sizeof("kibikv-fence") - 1 ||
+               strcmp(c->user->name, "kibikv-fence") ||
+               c->argc != 3 || stringObjectLen(c->argv[1]) != 2 || stringObjectLen(c->argv[2]) != 3 ||
+               strcasecmp(objectGetVal(c->argv[1]), "NO") ||
+               strcasecmp(objectGetVal(c->argv[2]), "ONE");
+    }
+    if (!strncasecmp(name, "slotsmgrt", 9) || !strncasecmp(name, "slotsrestore", 12) ||
+        !strcasecmp(name, "slotsdel") || !strcasecmp(name, "migrate")) return 1;
+    if (cmd->proc == syncCommand) return c->argc > 3;
+    if (cmd->proc == replconfCommand || !strcasecmp(name, "config|get") ||
+        !strcasecmp(name, "info") || !strcasecmp(name, "client|id") ||
+        !strcasecmp(name, "client|setname")) return 0;
+    return (cmd->flags & CMD_ADMIN) != 0;
+}
+
+/* 只在升主执行点消费本机许可。许可文件由独立管理服务独占创建，路径位于
+ * 受保护目录。连接标识、一次性授权号、进程和复制历史必须全部一致。
+ * 管理服务撤销和重发串行化，切换前必须等待旧许可消费或失效。 */
+int consumePromotionGrant(client *c) {
+    if (!server.kibikv_control_grant) return 1;
+    if (guardedManagementCommand(c) || !c->name || !server.cached_primary || !server.repl_down_since ||
+        !server.primary_host || server.primary || server.loading || server.repl_state == REPL_STATE_TRANSFER)
+        return 0;
+    int fd = open(server.kibikv_control_grant, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return 0;
+    char data[512], expected[512];
+    struct stat st;
+    int ok = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == geteuid() &&
+             !(st.st_mode & 077) && st.st_nlink == 1 && st.st_size > 0 && st.st_size < (off_t)sizeof(data);
+    ssize_t n = ok ? read(fd, data, sizeof(data) - 1) : -1;
+    close(fd);
+    if (n <= 0 || n != st.st_size) return 0;
+    data[n] = 0;
+    long long expiry, offset, max_down;
+    long long now = mstime();
+    long long down = now / 1000 - server.repl_down_since;
+    if (sscanf(data, "%lld %lld %lld", &expiry, &offset, &max_down) != 3 || expiry <= now ||
+        expiry > now + 5000 || offset < 0 || server.cached_primary->repl_data->reploff < offset ||
+        max_down < 1 || max_down > 86400 || down < 0 || down > max_down) return 0;
+    int len = snprintf(expected, sizeof(expected), "%lld %lld %lld %s %llu %s %s\n",
+                       expiry, offset, max_down, server.runid, (unsigned long long)c->id, server.replid,
+                       (const char *)objectGetVal(c->name));
+    if (len != n || memcmp(data, expected, n)) return 0;
+    return unlink(server.kibikv_control_grant) == 0;
+}
+
 void call(client *c, int flags) {
+    if (server.kibikv_control_grant && !isAOFLoadingContext() && guardedManagementCommand(c)) {
+        addReplyError(c, "managed control required");
+        return;
+    }
     if (bgIteration_blockClientIfRequired(c)) return;
 
     server.in_call++;
@@ -4785,6 +4841,10 @@ int processCommand(client *c) {
 
     const int obey_client = mustObeyClient(c);
 
+    if (server.kibikv_control_grant && guardedManagementCommand(c)) {
+        rejectCommandFormat(c, 0, "-NOPERM managed control required");
+        return C_OK;
+    }
     if (c->flag.multi && c->cmd->flags & CMD_NO_MULTI) {
         sds nomulti_err =
             sdscatprintf(sdsempty(), "Command '%s' not allowed inside a transaction", c->cmd->fullname);
@@ -6588,6 +6648,8 @@ sds genValkeyInfoString(dict *section_dict, int all_sections, int everything) {
                 "config_file:%s\r\n", server.configfile ? server.configfile : "",
                 "io_threads_active:%i\r\n", server.active_io_threads_num > 1,
                 "availability_zone:%s\r\n", server.availability_zone));
+
+        if (server.kibikv_control_grant) info = sdscat(info, "kibikv_control_protocol:1\r\n");
 
         /* Conditional properties */
         if (isShutdownInitiated()) {

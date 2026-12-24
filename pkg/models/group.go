@@ -6,6 +6,7 @@ package models
 const MaxGroupId = 9999
 
 type Group struct {
+	Failover *Failover `json:"managed_failover,omitempty"`
 	// 迁移批次排空前保留已核对的候选。主库提交和全体入口确认间的窗口单独记录。
 	Election      *MasterCandidate `json:"pending_election,omitempty"`
 	MasterPending bool             `json:"master_sync_pending,omitempty"`
