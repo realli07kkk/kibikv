@@ -21,7 +21,7 @@ product_name: "{{ 'codis-demo' if kibikv_legacy_inventory else 'kibikv-demo' }}"
 
 product_auth: test
 
-dashboard_addr: 127.0.0.1:18080
+core_addr: "{{ dashboard_addr | default('127.0.0.1:18080') }}"
 
 proxy_addr: 127.0.0.1:19000
 
@@ -35,13 +35,13 @@ redis_sentinel_workdir: /data/sentinel-26379
 
 redis_sentinel_port: 26379
 
-# 仅用于 Dashboard 和 Proxy。开发档继续渲染示例，其他档复制部署方提供的完整 TOML。
+# 仅用于 Core 和 Proxy。开发档继续渲染示例，其他档复制部署方提供的完整 TOML。
 # *_config_src 在控制端，其余文件路径在目标机。环境变量只传路径，不在清单中存凭据。
-kibikv_dashboard_profile: development
+kibikv_core_profile: "{{ kibikv_dashboard_profile | default('development') }}"
 kibikv_proxy_profile: development
-kibikv_dashboard_config_src: ""
+kibikv_core_config_src: "{{ kibikv_dashboard_config_src | default('') }}"
 kibikv_proxy_config_src: ""
-kibikv_dashboard_etcd_config: ""
+kibikv_core_etcd_config: "{{ kibikv_dashboard_etcd_config | default('') }}"
 kibikv_proxy_etcd_config: ""
-kibikv_dashboard_environment: {}
+kibikv_core_environment: "{{ kibikv_dashboard_environment | default({}) }}"
 kibikv_proxy_environment: {}

@@ -21,7 +21,7 @@ func TestServiceProbeOfflineAndReadOnly(t *testing.T) {
 	for _, name := range []string{"USER", "PASSWORD", "CA", "CERT", "KEY"} {
 		t.Setenv("KIBIKV_PROBE_"+name, "")
 	}
-	for _, args := range [][]string{{"--probe=sample"}, {"--cluster-plan=plan", "--probe=sample", "--dashboard=foo"}, {"--cluster-plan=plan", "--probe=run"}} {
+	for _, args := range [][]string{{"--probe=sample"}, {"--cluster-plan=plan", "--probe=sample", "--core=foo"}, {"--cluster-plan=plan", "--probe=run"}} {
 		if _, _, err := parseAdminArgs(args); err == nil {
 			t.Fatal("unsafe probe mode", args)
 		}

@@ -2,7 +2,7 @@
 """Proxy-side functional checks on a validation cluster (etcd 3.7 line).
 
 Covers the proxy features that are configured in ``proxy.toml`` rather than
-through the dashboard: ``CLUSTER NODES`` compatibility (``all`` / ``self`` /
+through the core: ``CLUSTER NODES`` compatibility (``all`` / ``self`` /
 ``disabled``), ``CLIENT LIST``, single-key Stream routing, the hot key cache
 (with cross-proxy broadcast invalidation) and the session AUTH brute-force
 guard, SDK discovery, global queries, and stateful sessions. Config-file

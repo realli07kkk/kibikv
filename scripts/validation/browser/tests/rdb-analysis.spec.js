@@ -9,7 +9,7 @@ const {
   api,
   confirmDialog,
   loadContext,
-  openFE,
+  openConsole,
   pollJob,
   redisCli,
   waitForDrawer,
@@ -189,7 +189,7 @@ test('RDB analysis: uploads an RDB file, reports objects/file size > 0 and clear
   seedLiveKeys();
   saveDefaultRdb();
 
-  await openFE(page, '/analysis');
+  await openConsole(page, '/analysis');
   await expect(page.locator('.analysis-page')).toBeVisible();
   await page.getByRole('button', { name: '新建分析' }).first().click();
   const editor = await waitForDrawer(page, '新建 RDB 分析');
@@ -241,7 +241,7 @@ test('RDB analysis: remote fetch from a cluster master, reports objects/file siz
 
   seedLiveKeys();
 
-  await openFE(page, '/analysis');
+  await openConsole(page, '/analysis');
   await expect(page.locator('.analysis-page')).toBeVisible();
   await page.getByRole('button', { name: '新建分析' }).first().click();
   const editor = await waitForDrawer(page, '新建 RDB 分析');
@@ -269,7 +269,7 @@ test('RDB analysis: remote fetch from a cluster master, reports objects/file siz
   const response = await responsePromise;
   const payload = await response.json();
   if (response.status() === 800 && JSON.stringify(payload).includes('remote fetch is disabled')) {
-    test.skip(true, `dashboard reports: ${payload.Cause || JSON.stringify(payload)}`);
+    test.skip(true, `core reports: ${payload.Cause || JSON.stringify(payload)}`);
   }
   expect(response.status(), JSON.stringify(payload)).toBe(200);
   expect(payload.id).toBeTruthy();
@@ -288,11 +288,11 @@ test('RDB analysis: remote fetch from a cluster master, reports objects/file siz
 
   const cleared = await clearJobThroughUi(page);
   if (!cleared) {
-    // The spec is still valid: afterAll removes the job through the dashboard
-    // API when this FE build does not expose a clear/remove button.
+    // The spec is still valid: afterAll removes the job through the core
+    // API when this Console build does not expose a clear/remove button.
     test.info().annotations.push({
       type: 'note',
-      description: 'FE has no 清除任务 button; cleanup relies on the dashboard API',
+      description: 'Console has no 清除任务 button; cleanup relies on the core API',
     });
   } else {
     await expect(page.locator('.analysis-page')).toContainText('还没有 RDB 分析任务');

@@ -19,13 +19,13 @@ func TestDeploymentPreflightArgs(t *testing.T) {
 	for _, args := range [][]string{
 		{"--deployment-preflight=prod", "--proxy-config=c"},
 		{"--deployment-preflight=production"},
-		{"--deployment-preflight=staging", "--proxy-config=a", "--dashboard-config=b"},
+		{"--deployment-preflight=staging", "--proxy-config=a", "--core-config=b"},
 		{"--deployment-preflight=production", "--proxy-config=a", "--force"},
 		{"--deployment-preflight=production", "--proxy-config=a", "--admin-cidr=0.0.0.0/0"},
 		{"--deployment-preflight=development", "--proxy-config=a", "--admin-cidr=bad"},
 		{"--deployment-preflight=development", "--proxy-config=a", "--proxy=127.0.0.1:1", "--shutdown"},
-		{"--deployment-preflight=development", "--dashboard-config=a", "--config-restore=x", "--confirm"},
-		{"--deployment-preflight=staging", "--dashboard-config=a", "--etcd-preflight"},
+		{"--deployment-preflight=development", "--core-config=a", "--config-restore=x", "--confirm"},
+		{"--deployment-preflight=staging", "--core-config=a", "--etcd-preflight"},
 		{"--proxy-config=a", "--config-convert=b"},
 	} {
 		if parseAdminUsageError(t, args...) == nil {
@@ -36,7 +36,7 @@ func TestDeploymentPreflightArgs(t *testing.T) {
 
 func cleanDeploymentEnv(t *testing.T) {
 	t.Helper()
-	for _, prefix := range []string{"KIBIKV_DASHBOARD_", "CODIS_DASHBOARD_", "KIBIKV_PROXY_ADMIN_"} {
+	for _, prefix := range []string{"KIBIKV_CORE_", "KIBIKV_DASHBOARD_", "CODIS_DASHBOARD_", "KIBIKV_PROXY_ADMIN_"} {
 		for _, field := range []string{"KEY_FILE", "TLS_CA_FILE", "TLS_CERT_FILE", "TLS_KEY_FILE"} {
 			t.Setenv(prefix+field, "")
 		}
@@ -73,7 +73,7 @@ func checkDeployment(t *testing.T, pass bool, profile string, args ...string) ma
 
 func TestDeploymentPreflightSamples(t *testing.T) {
 	cleanDeploymentEnv(t)
-	for _, role := range []string{"proxy", "dashboard"} {
+	for _, role := range []string{"proxy", "core"} {
 		file := "--" + role + "-config=../../config/" + role + ".toml"
 		for _, level := range []string{development, staging, production} {
 			want := "error"
@@ -109,8 +109,8 @@ func deploymentCredentials(t *testing.T) (testtls.Pair, string, string) {
 	if err := root.Derive(consoleauth.Proxy).Save(child); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("KIBIKV_DASHBOARD_KEY_FILE", child)
-	t.Setenv("KIBIKV_DASHBOARD_TLS_CA_FILE", pair.CA)
+	t.Setenv("KIBIKV_CORE_KEY_FILE", child)
+	t.Setenv("KIBIKV_CORE_TLS_CA_FILE", pair.CA)
 	t.Setenv("KIBIKV_PROXY_ADMIN_TLS_CA_FILE", pair.CA)
 	t.Setenv("KIBIKV_PROXY_ADMIN_TLS_CERT_FILE", pair.Cert)
 	t.Setenv("KIBIKV_PROXY_ADMIN_TLS_KEY_FILE", pair.Key)
@@ -185,7 +185,7 @@ admin_tls_key_file = %q
 	}
 }
 
-func TestDeploymentPreflightDashboard(t *testing.T) {
+func TestDeploymentPreflightCore(t *testing.T) {
 	pair, key, common := deploymentCredentials(t)
 	base := common + fmt.Sprintf("console_gateway_key_file=%q\ndata_migration_enabled=false\n", key)
 	etcd := "--etcd-config=" + deploymentFile(t, fmt.Sprintf("endpoints=[\"https://etcd.invalid:2379\"]\nca_file=%q\ncert_file=%q\nkey_file=%q\n", pair.CA, pair.Cert, pair.Key))
@@ -194,10 +194,10 @@ func TestDeploymentPreflightDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	configured := base + fmt.Sprintf("backup_enabled=true\nbackup_directory=%q\nbackup_source_directory=%q\nbackup_interval=\"24h\"\n", dest, src)
-	valid := "--dashboard-config=" + deploymentFile(t, configured)
+	valid := "--core-config=" + deploymentFile(t, configured)
 	checkDeployment(t, true, production, valid, etcd)
 	s3 := deploymentFile(t, `{"endpoint":"https://storage.invalid","bucket":"orders","region":"local","access_key_id":"private-test","secret_access_key":"private-value"}`)
-	withS3 := "--dashboard-config=" + deploymentFile(t, configured+fmt.Sprintf("backup_s3_config_file=%q\n", s3))
+	withS3 := "--core-config=" + deploymentFile(t, configured+fmt.Sprintf("backup_s3_config_file=%q\n", s3))
 	checkDeployment(t, true, production, withS3, etcd)
 	if err := os.Chmod(s3, 0644); err != nil {
 		t.Fatal(err)
@@ -214,13 +214,13 @@ func TestDeploymentPreflightDashboard(t *testing.T) {
 	if err := os.Chmod(filepath.Dir(worker), 0700); err != nil {
 		t.Fatal(err)
 	}
-	checkDeployment(t, true, production, "--dashboard-config="+deploymentFile(t, jobs), etcd)
+	checkDeployment(t, true, production, "--core-config="+deploymentFile(t, jobs), etcd)
 	if err := os.Rename(worker, filepath.Join(filepath.Dir(worker), "codis-shake")); err != nil {
 		t.Fatal(err)
 	}
-	checkDeployment(t, true, production, "--dashboard-config="+deploymentFile(t, jobs), etcd)
+	checkDeployment(t, true, production, "--core-config="+deploymentFile(t, jobs), etcd)
 	checkDeployment(t, false, production, valid, etcd, "--etcd=http://etcd.invalid:2379")
-	if checkDeployment(t, true, staging, "--dashboard-config="+deploymentFile(t, base), etcd)["backup_enabled"] != "warning" {
+	if checkDeployment(t, true, staging, "--core-config="+deploymentFile(t, base), etcd)["backup_enabled"] != "warning" {
 		t.Fatal("预发未提醒备份")
 	}
 	for _, tc := range []struct{ body, name string }{
@@ -235,7 +235,7 @@ func TestDeploymentPreflightDashboard(t *testing.T) {
 		{configured + "backup_retention_days=0", "config"},
 		{configured + "backup_allow_legacy_download=true", "backup_allow_legacy_download"},
 	} {
-		if issues := checkDeployment(t, false, production, "--dashboard-config="+deploymentFile(t, tc.body), etcd); issues[tc.name] != "error" {
+		if issues := checkDeployment(t, false, production, "--core-config="+deploymentFile(t, tc.body), etcd); issues[tc.name] != "error" {
 			t.Fatal(tc.name, issues)
 		}
 	}
@@ -249,7 +249,7 @@ func TestDeploymentPreflightDashboard(t *testing.T) {
 
 func TestDeploymentPreflightEtcdFiles(t *testing.T) {
 	pair, key, common := deploymentCredentials(t)
-	cfg := "--dashboard-config=" + deploymentFile(t, common+fmt.Sprintf("console_gateway_key_file=%q\n", key))
+	cfg := "--core-config=" + deploymentFile(t, common+fmt.Sprintf("console_gateway_key_file=%q\n", key))
 	dir := filepath.Dir(pair.Key)
 	path := filepath.Join(dir, "etcd.toml")
 	leaf, err := filepath.Rel(dir, pair.Cert)

@@ -73,7 +73,7 @@ func TestIntegrationRestoreAndFence(t *testing.T) {
 	checkCoordinator(t, err)
 	checkCoordinator(t, b.Update(restorePath(p), marker))
 	if _, err := sa.AcquireLock(&models.Topom{ProductName: p}); err == nil {
-		t.Fatal("dashboard started during restore")
+		t.Fatal("core started during restore")
 	}
 	if _, err := a.TopologySnapshot(p); err == nil {
 		t.Fatal("incomplete dump")
@@ -97,7 +97,7 @@ func TestIntegrationRestoreAndFence(t *testing.T) {
 	checkCoordinator(t, b.RestoreTopology("other", map[string][]byte{models.GroupPath("other", 1): group.Encode(), models.SlotPath("other", 0): kvs[sa.SlotPath(0)]}))
 	held, err = sa.AcquireLock(&models.Topom{ProductName: p})
 	checkCoordinator(t, err)
-	a.BindDashboard(p, held.CreateRevision)
+	a.BindCore(p, held.CreateRevision)
 	markerKey := models.PendingSlotsPath(p)
 	checkCoordinator(t, a.Update(markerKey, []byte("[1]")))
 	cond, err := a.markerConditions(a.owner.Load(), markerKey)
@@ -182,21 +182,21 @@ func TestIntegrationOnlineRole(t *testing.T) {
 	}
 }
 
-func TestIntegrationChangedDashboards(t *testing.T) {
+func TestIntegrationChangedCores(t *testing.T) {
 	srv := startEtcd(t, "http")
 	srv.waitReady(t, nil)
 	c := newTestClient(t, &Config{Endpoints: []string{srv.endpoint}})
 	checkCoordinator(t, c.Update(models.LockPath("alpha"), []byte("one")))
-	_, rev, err := c.ChangedDashboards(0)
+	_, rev, err := c.ChangedCores(0)
 	checkCoordinator(t, err)
 	checkCoordinator(t, c.Update(models.SlotPath("alpha", 1), []byte("two")))
 	checkCoordinator(t, c.Update(models.LockPath("beta"), []byte("three")))
-	names, newRev, err := c.ChangedDashboards(rev)
+	names, newRev, err := c.ChangedCores(rev)
 	checkCoordinator(t, err)
 	if len(names) != 1 || names[0] != "beta" || newRev <= rev {
 		t.Fatalf("changed names=%v rev=%d", names, newRev)
 	}
-	names, _, err = c.ChangedDashboards(newRev + 999)
+	names, _, err = c.ChangedCores(newRev + 999)
 	checkCoordinator(t, err)
 	if len(names) != 2 {
 		t.Fatalf("revision rollback: %v", names)
@@ -277,7 +277,7 @@ func TestIntegrationRecoveryRecordsFenced(t *testing.T) {
 	sa, sb := models.NewStore(a, product), models.NewStore(b, product)
 	first, err := sa.AcquireLock(&models.Topom{ProductName: product})
 	checkCoordinator(t, err)
-	a.BindDashboard(product, first.CreateRevision)
+	a.BindCore(product, first.CreateRevision)
 	keys := []string{models.RouteJournalPath(product), models.OperationsPath(product)}
 	v1, v2 := []byte(`{"revision":1}`), []byte(`{"revision":2}`)
 	for _, k := range keys {
@@ -298,7 +298,7 @@ func TestIntegrationRecoveryRecordsFenced(t *testing.T) {
 	checkCoordinator(t, sa.ReleaseLock(first))
 	second, err := sb.AcquireLock(&models.Topom{ProductName: product})
 	checkCoordinator(t, err)
-	b.BindDashboard(product, second.CreateRevision)
+	b.BindCore(product, second.CreateRevision)
 	for _, k := range keys {
 		if err := a.Update(k, v2); Classify(err) != KindRejected {
 			t.Fatalf("旧任期提交 %s %v", k, err)

@@ -286,7 +286,7 @@ func (s *Store) AcquireLock(t *Topom) (*LockOwnership, error) {
 		return nil, err
 	}
 	if t.OwnerID == "" {
-		// The dashboard retries Start on the same Topom, so one id per
+		// The core retries Start on the same Topom, so one id per
 		// process start lets those retries recover the same lock.
 		t.OwnerID = uuid.NewString()
 	}

@@ -67,7 +67,7 @@ type Topom struct {
 	alerts       atomic.Pointer[alert.Engine]
 	history      historyCollector
 	otel         *telemetry.Provider
-	observations dashboardMetrics
+	observations coreMetrics
 	tasks        atomic.Pointer[ops.Queue]
 	backups      atomic.Pointer[backup.Manager]
 	taskSlots    slotObservation
@@ -314,7 +314,7 @@ func New(client models.Client, config *Config) (*Topom, error) {
 	}
 
 	s.audit = audit.Open(config.Settings, config.ProductName, "dashboard/"+s.model.AdminAddr)
-	provider, err := telemetry.Open("dashboard", config.ProductName, s.collectTelemetry)
+	provider, err := telemetry.Open("core", config.ProductName, s.collectTelemetry)
 	if err != nil {
 		s.Close()
 		return nil, err
@@ -478,7 +478,9 @@ func (s *Topom) Start(routines bool) error {
 		s.online = true
 		s.lockRevision.Store(owner.CreateRevision)
 		s.observations.lockConfirmed.Store(1)
-		if c, ok := s.store.Client().(models.DashboardWriter); ok {
+		if c, ok := s.store.Client().(models.CoreWriter); ok {
+			c.BindCore(s.config.ProductName, owner.CreateRevision)
+		} else if c, ok := s.store.Client().(models.DashboardWriter); ok {
 			c.BindDashboard(s.config.ProductName, owner.CreateRevision)
 		}
 		// 每个持锁期从空缓存开始。初始化成功前，只允许锁内加载数据。
@@ -660,7 +662,7 @@ func (s *Topom) XAuth() string {
 // so a mistyped value cannot turn the periodic refresh into a busy loop.
 const statsRefreshPeriodMin = 100 * time.Millisecond
 
-// statsRefreshPeriod is the configured Dashboard stats refresh cadence. A
+// statsRefreshPeriod is the configured Core stats refresh cadence. A
 // zero value (an older config file without the key) keeps the 1s default.
 func (s *Topom) statsRefreshPeriod() time.Duration {
 	d := s.config.StatsRefreshPeriod.Duration()

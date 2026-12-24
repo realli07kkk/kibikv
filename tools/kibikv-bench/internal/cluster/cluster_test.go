@@ -10,15 +10,15 @@ import (
 )
 
 func TestProxyOnlineArgsMatchSetupCluster(t *testing.T) {
-	const dashboard = "--dashboard=127.0.0.1:18080"
+	const core = "--core=127.0.0.1:18080"
 	const endpoints = "--etcd=http://localhost:2379,http://localhost:2381"
 	for _, tc := range []struct {
 		name string
 		args []string
 		want []string
 	}{
-		{"legacy", nil, []string{dashboard, "--etcd-config", "options.toml"}},
-		{"config", []string{"--etcd-config", "options.toml"}, []string{dashboard, "--etcd-config", "options.toml"}},
+		{"legacy", nil, []string{core, "--etcd-config", "options.toml"}},
+		{"config", []string{"--etcd-config", "options.toml"}, []string{core, "--etcd-config", "options.toml"}},
 		{"explicit", []string{"--etcd-config", "options.toml", endpoints}, []string{"--etcd-config", "options.toml", endpoints}},
 		{"different-config", []string{"--etcd-config", "other.toml"}, nil},
 		{"different-endpoints", []string{"--etcd-config", "options.toml", "--etcd=http://localhost:9999"}, nil},
@@ -26,7 +26,7 @@ func TestProxyOnlineArgsMatchSetupCluster(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var spec Spec
-			if err := json.Unmarshal([]byte(`{"dashboard":{"port":18080},"features":{"proxy_online":true},
+			if err := json.Unmarshal([]byte(`{"core":{"port":18080},"features":{"proxy_online":true},
 				"coordinator":{"config_file":"options.toml","endpoints":["http://localhost:2379","http://localhost:2381"]}}`), &spec); err != nil {
 				t.Fatal(err)
 			}
@@ -46,7 +46,7 @@ func TestLoadClusterAndTOMLRewrite(t *testing.T) {
   "status": "ready",
   "product": "codis-demo",
   "bin_dir": "/tmp/codis/bin",
-  "dashboard": {"addr": "0.0.0.0:18080", "port": 18080},
+  "core": {"addr": "0.0.0.0:18080", "port": 18080},
   "groups": [
     {"gid": 1, "servers": [{"addr": "127.0.0.1:6379", "role": "master"}, {"addr": "127.0.0.1:6380", "role": "replica"}]},
     {"gid": 2, "servers": [{"addr": "127.0.0.1:6381", "role": "master"}]}
@@ -101,5 +101,16 @@ func TestMirrorTargetRejectsStaleBinary(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "mirror-target")); !os.IsNotExist(err) {
 		t.Fatalf("预检失败不应创建压测目标目录")
+	}
+}
+
+func TestLoadLegacyCore(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cluster.json")
+	if err := os.WriteFile(path, []byte(`{"dashboard":{"addr":"localhost:18080"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Load(path)
+	if err != nil || s.Core == nil || s.Core.Addr != "localhost:18080" || s.Raw["dashboard"] == nil || s.Raw["core"] != nil {
+		t.Fatal(s, err)
 	}
 }

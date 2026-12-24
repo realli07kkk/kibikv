@@ -9,7 +9,7 @@ from dashboards import BAD, FLAGS, GOOD, read_catalog
 
 PORT = 18428
 UID = "kibikv-demo"
-SERVICES = ("proxy", "dashboard", "fe", "ha", "admin", "shake")
+SERVICES = ("proxy", "core", "console", "ha", "admin", "shake")
 RESOURCES = {"cluster": "total", "server": "db-a:6379", "proxy": "proxy-a:19000", "group": "1",
              "slot": "512", "migration": "import-01", "rule": "read-routing:reports", "command": "GET",
              "error": "BUSY"}
@@ -34,7 +34,7 @@ def labels(m):
     for service in owners:
         fields = {"service.name": "kibikv-" + service, "service.instance.id": "demo-" + service + "-01",
                   "kibikv.component": service, "service.version": "demo"}
-        if service in ("proxy", "dashboard"):
+        if service in ("proxy", "core"):
             fields["kibikv.product"] = "demo-shop"
         if m.scope:
             fields.update(scope=m.scope, resource=RESOURCES[m.scope])

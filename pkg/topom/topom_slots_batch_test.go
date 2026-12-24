@@ -106,7 +106,7 @@ func slotRange(beg, end int, gid int) []*models.SlotMapping {
 
 // TestSlotsAssignGroupMidBatchFailureContract is the critical multi-batch
 // failure test: 1024 slots split into 8 batches, batch 3 fails, and the
-// Dashboard must not write through, must leave every involved slot dirty, and
+// Core must not write through, must leave every involved slot dirty, and
 // must converge with etcd's partial commit on the next re-read.
 func TestSlotsAssignGroupMidBatchFailureContract(t *testing.T) {
 	state := modelstest.NewState()

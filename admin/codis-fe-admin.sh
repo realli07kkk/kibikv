@@ -1,1 +1,1 @@
-kibikv-fe-admin.sh
+kibikv-console-admin.sh

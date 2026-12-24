@@ -6,7 +6,7 @@
 
 更新内嵌命令元数据时，先审核 [静态单键清单](../pkg/proxy/internal/commandgen/reviewed.go)，再运行 `go generate -mod=readonly ./pkg/proxy`，核对 `single_key_gen.go` 和命令兼容测试。普通构建使用已提交的生成表。验证分片还需在 `tools/kibikv-bench` 内执行 `go test -mod=readonly ./...`。有新引擎产物时，用 `KIBIKV_TEST_KIBIKV_SERVER` 指定本次构建的绝对路径以运行真实进程测试。参考[故障场景](runtime_and_recovery_zh.md)。
 
-`make` 的默认目标是 `build-all`。本机构建包含 `kibikv-server`、`kibikv-dashboard`、`kibikv-proxy`、`kibikv-admin`、`kibikv-ha`、`kibikv-fe`、`kibikv-shake` 和 `kibikv-bench`。完整产物包含兼容命令与许可文件。旧的 `make codis-<组件>` 和 `make codis-deps` 转到对应的新目标，详见[兼容入口和升级说明](kibikv_rename_migration_zh.md)。
+`make` 的默认目标是 `build-all`。本机构建包含 `kibikv-server`、`kibikv-core`、`kibikv-proxy`、`kibikv-admin`、`kibikv-ha`、`kibikv-console`、`kibikv-shake` 和 `kibikv-bench`。完整产物包含兼容命令与许可文件。`make kibikv-dashboard`、`make kibikv-fe` 和已有的 `codis-*` 目标转到对应的新目标，详见[兼容入口和升级说明](kibikv_rename_migration_zh.md)。
 
 | 命令 | 作用 |
 | --- | --- |
@@ -14,20 +14,20 @@
 | `make gotest` | 用版本 ldflags 执行 `go test ./cmd/... ./pkg/... ./internal/...` |
 | `make test-valkey-slots` | 先执行 `kibikv-server` 构建，再用 Tcl 运行[内核 slot 与迁移契约](valkey_kibikv_server_zh.md#内核升级核对)。需要 Tcl 8.5、8.6 或 9.0 和本机回环端口 |
 | `make gobench` | 在 `./pkg/...` 上跑 benchmark（`-gcflags -l -bench=. -v`） |
-| `make kibikv-dashboard` | 只构建 dashboard，并用新二进制重写 `config/dashboard.toml` |
+| `make kibikv-core` | 只构建 core，并用新二进制重写 `config/core.toml` |
 | `make kibikv-proxy` | 只构建 proxy（带 `cgo_jemalloc`），并重写 `config/proxy.toml`；Linux 上会先跑 `jemalloc-config` |
 | `make kibikv-shake` | 构建数据迁移 worker `bin/kibikv-shake` |
 | `make kibikv-bench` | 通过独立模块构建 `bin/kibikv-bench` |
-| `make kibikv-fe` | 构建控制台网关，复制 `FE_RUNTIME_ASSETS` 列出的静态文件。日常构建无需图形工具 |
+| `make kibikv-console` | 构建控制台网关，复制 `CONSOLE_RUNTIME_ASSETS` 列出的静态文件。日常构建无需图形工具 |
 | `make kibikv-server` | 构建内嵌 Valkey 9.2.2，产出 `bin/kibikv-server` 与 `valkey-*` helper，并重写 `config/valkey.conf`、`config/sentinel.conf` |
 | `make build-platforms` / `make release-platforms` | 按 `TARGET_PLATFORMS` 矩阵构建平台产物到 `bin/<os>-<arch>/` |
-| `make build-no-redis-platform` | 只构建 Go 入口与 FE assets 到 `bin/<os>-<arch>-no-redis/`，不含 KibiKV Server |
+| `make build-no-redis-platform` | 只构建 Go 入口与 Console assets 到 `bin/<os>-<arch>-no-redis/`，不含 KibiKV Server |
 | `make clean` | 删除 `bin/`、`scripts/tmp/` 和 `pkg/topom/gotest.tmp` |
 | `make distclean` | 在 `clean` 基础上清理内嵌 Valkey 9.2.2 及其 jemalloc 构建输出 |
 
 几个容易踩到的行为：
 
-- `make kibikv-proxy` 和 `make kibikv-dashboard` 会顺带刷新对应默认配置文件，配置文件格式属于对外契约，不要随手改动。
+- `make kibikv-proxy` 和 `make kibikv-core` 会顺带刷新对应默认配置文件，配置文件格式属于对外契约，不要随手改动。
 - `make kibikv-server` 生成 `config/valkey.conf` 时会在 `databases` 行后注入 `codis-enabled yes`（1024 slot 模式）和 `codis-migration-auth-user` / `codis-migration-auth-pass` 空占位，并校验注入结果；`config/sentinel.conf` 由 Valkey 9.2.2 的 `sentinel.conf` 注释掉 `sentinel` 行后生成。这两份文件是生成物，改配置模板请改 `extern/valkey-9.2.1` 下的原始文件。
 - Go 单组件 target 依赖 `kibikv-deps`，创建 `bin/`、`config/`、`scripts/tmp/` 并用 `version` 脚本生成 `bin/version` 与 `bin/version.ldflags`。`kibikv-server` target 直接构建内嵌 Valkey 9.2.2。
 
@@ -35,7 +35,7 @@
 
 ```bash
 go test ./cmd/... ./pkg/...
-go build -o bin/kibikv-dashboard ./cmd/dashboard
+go build -o bin/kibikv-core ./cmd/core
 # 仅 Linux 首次构建或清理后需要先生成 Proxy 的平台头文件
 if [ "$(go env GOHOSTOS)" = linux ]; then make jemalloc-config; fi
 go build -tags cgo_jemalloc -o bin/kibikv-proxy ./cmd/proxy
@@ -121,12 +121,12 @@ make build-no-redis-platform TARGET_OS=darwin TARGET_ARCH=arm64
 - **平台校验**：`TARGET_OS` 只接受 `darwin` / `linux`，`TARGET_ARCH` 只接受 `amd64` / `arm64`，label 还要过字符白名单检查。校验发生在 `rm -rf bin/<label>` 之前，任何直接调用产物写入 target 的方式都绕不过去。
 - **交叉构建 fail-fast**：完整发行构建或启用 CGO 的目标与 host 不一致时，必须显式设置 `ALLOW_CROSS_FULL_BUILD=1` 并提供目标编译器（`PLATFORM_CC_<os>_<arch>`，必要时 `PLATFORM_CXX_<os>_<arch>`），否则命令直接失败并打印 host、target 和缺失条件，不会把 host 的 Valkey 产物复制成 target 产物。
 - **配置生成在 host 侧**：`default-configs` 先用 host 可执行程序生成配置到 `scripts/tmp/default-config-bin`，平台构建只复制配置，绝不在 host 上运行目标平台二进制。
-- **产物平台自检**：构建结束对 `kibikv-dashboard`、`kibikv-proxy`、`kibikv-server` 跑 `file`，按目标平台匹配 Mach-O / ELF 与架构特征，不匹配即失败。
+- **产物平台自检**：构建结束对 `kibikv-core`、`kibikv-proxy`、`kibikv-server` 跑 `file`，按目标平台匹配 Mach-O / ELF 与架构特征，不匹配即失败。
 
 这层能力的边界需要写清楚：
 
 1. 不保证在任意 host 上完整交叉构建任意 target；完整跨平台产物仍依赖目标平台构建环境或明确配置好的 C/cgo cross toolchain。
-2. 不改变运行期协议、proxy 路由、dashboard 行为或 Valkey 数据格式。
+2. 不改变运行期协议、proxy 路由、core 行为或 Valkey 数据格式。
 3. 不负责 CI 发布流水线、release 包上传或生产部署编排。
 4. 完整平台产物包含 C/C++ 构建的 Valkey Server 和使用 `cgo_jemalloc` 的 proxy。完整平台产物要求 CGO。目标为 Linux 且使用 jemalloc 时必须在同一 OS 和架构上执行配置探测。仅构建 Go 组件时可用 `PROXY_JEMALLOC=0` 切换至系统分配器，或用 `CGO_ENABLED=0` 回退 Go 堆并跳过 C 工具链检查。生成默认配置的宿主程序统一禁用 CGO。
 
@@ -134,7 +134,7 @@ make build-no-redis-platform TARGET_OS=darwin TARGET_ARCH=arm64
 
 ## 部署前离线检查
 
-[`kibikv-admin --deployment-preflight`](../cmd/admin/deployment.go) 是独立的本机命令。用法、档位和排障见[用户指南](../site/content/docs/deployment/preflight.md)。仅接受一份 Dashboard 或 Proxy 配置。命令分派早于遥测与管理客户端初始化。报告只输出固定检查名、等级和处理提示，避免把 TOML 原文、文件路径、凭据和 SDK 错误写入日志。
+[`kibikv-admin --deployment-preflight`](../cmd/admin/deployment.go) 是独立的本机命令。用法、档位和排障见[用户指南](../site/content/docs/deployment/preflight.md)。仅接受一份 Core 或 Proxy 配置。命令分派早于遥测与管理客户端初始化。报告只输出固定检查名、等级和处理提示，避免把 TOML 原文、文件路径、凭据和 SDK 错误写入日志。
 
 组件沿用各自的默认值与 `Validate`。开发档保留额外字段兼容性，预发和生产档通过 `LoadStrict` 拒绝未识别字段。etcd 沿用 [Args.Build](../cmd/internal/coordinator/args.go) 的实际启动优先级。检查 TLS、密钥和 S3 设置时复用运行时加载器，不拨号、不运行备份或外部工具。存量产品不要改名，遇到示例名称时通过 `--product` 明确核对命名空间。命令不会推断启动时另行覆盖的参数，实际使用的产品、目录、凭据和环境应与检查一致。
 
@@ -144,37 +144,37 @@ make build-no-redis-platform TARGET_OS=darwin TARGET_ARCH=arm64
 
 ```yaml
 product_name: orders
-kibikv_dashboard_profile: production
-kibikv_dashboard_config_src: /secure/inventory/orders/dashboard.toml
-kibikv_dashboard_etcd_config: /etc/kibikv/etcd.toml
-kibikv_dashboard_environment:
+kibikv_core_profile: production
+kibikv_core_config_src: /secure/inventory/orders/core.toml
+kibikv_core_etcd_config: /etc/kibikv/etcd.toml
+kibikv_core_environment:
   KIBIKV_PROXY_ADMIN_TLS_CA_FILE: /etc/kibikv/tls/proxy-ca.pem
-  KIBIKV_PROXY_ADMIN_TLS_CERT_FILE: /etc/kibikv/tls/dashboard-client.pem
-  KIBIKV_PROXY_ADMIN_TLS_KEY_FILE: /etc/kibikv/tls/dashboard-client.key
+  KIBIKV_PROXY_ADMIN_TLS_CERT_FILE: /etc/kibikv/tls/core-client.pem
+  KIBIKV_PROXY_ADMIN_TLS_KEY_FILE: /etc/kibikv/tls/core-client.key
 kibikv_proxy_profile: production
 kibikv_proxy_config_src: /secure/inventory/orders/proxy.toml
 kibikv_proxy_environment:
-  KIBIKV_DASHBOARD_KEY_FILE: /etc/kibikv/keys/codis-proxy.key
-  KIBIKV_DASHBOARD_TLS_CA_FILE: /etc/kibikv/tls/dashboard-ca.pem
+  KIBIKV_CORE_KEY_FILE: /etc/kibikv/keys/codis-proxy.key
+  KIBIKV_CORE_TLS_CA_FILE: /etc/kibikv/tls/core-ca.pem
 ```
 
 预发和生产档的管理脚本以安装根目录 `kibikv_install_dir` 为工作目录。候选文件参数、服务配置中按工作目录解析的路径和身份环境变量均以此为基准，建议使用绝对路径。开发档保留调用者的工作目录。需要在线注册的 Proxy 另设 `kibikv_proxy_etcd_config`。预发和生产档用同一管理脚本对待安装文件执行 `copy.validate`，并在 `start`、`start-foreground`、`restart` 之前复验现有文件，防止只更换证书或权限时跳过检查。首次检查失败时不停止旧进程。角色会先更新二进制和管理脚本，校验失败不代表整个部署事务已回滚。手动执行 `preflight [FILE]` 不替换文件，开发档的独立 Proxy 主机需要自行提供同版本 Admin。
 
-Dashboard 管理脚本的手工 `remove-lock` 传入连接文件时，会先执行在线 `--etcd-preflight`。直接访问协调器的 Admin 不能从 Dashboard 配置补全地址，连接文件必须明确列出端点。原有的人工核对、指定 `create_revision` 仍然必要。离线部署检查本身不触发此流程。
+Core 管理脚本的手工 `remove-lock` 传入连接文件时，会先执行在线 `--etcd-preflight`。直接访问协调器的 Admin 不能从 Core 配置补全地址，连接文件必须明确列出端点。原有的人工核对、指定 `create_revision` 仍然必要。离线部署检查本身不触发此流程。
 
 ### systemd 示例
 
 两套产品目录保留原渲染入口，共用 [render.py](../deploy/render.py)。产品 JSON 可设置 `deployment_profile`。开发档输出权限为 0600 的 TOML。其他档位拒绝非空 `product_auth`，只生成单元和运维脚本，引用独立提供的 `*.protected.toml`、`*.env` 与需要的 `etcd.toml`。启动前同一进程环境中的 `ExecStartPre` 使用与 `ExecStart` 一致的路径。systemd 重启时旧进程可能已停止，替换前仍需单独执行候选配置预检。给管理脚本另配管理工具的子密钥与 TLS 身份。
 
-预发和生产档中，两个命令始终传入实例目录下的 `--etcd-config` 路径。Dashboard 需要该文件。Proxy 注册只看 `proxy.protected.toml` 的 `etcd_register_online`，产品 JSON 的同名字段只用于生成开发档配置。按 [Proxy 启动分支](../cmd/proxy/main.go)，单独指定连接文件不会启用注册或发现。Proxy 未注册且未通过 `--etcd` 发现 Dashboard 时，预检和启动都不读取该文件。切换注册状态前重新预检。
+预发和生产档中，两个命令始终传入实例目录下的 `--etcd-config` 路径。Core 需要该文件。Proxy 注册只看 `proxy.protected.toml` 的 `etcd_register_online`，产品 JSON 的同名字段只用于生成开发档配置。按 [Proxy 启动分支](../cmd/proxy/main.go)，单独指定连接文件不会启用注册或发现。Proxy 未注册且未通过 `--etcd` 发现 Core 时，预检和启动都不读取该文件。切换注册状态前重新预检。
 
-检查入口为 `go test -mod=readonly ./cmd/admin -run '^TestDeployment'` 和 `python3 -B -m unittest deploy.test_render`。[渲染测试](../deploy/test_render.py)用 Go 构建临时 Admin，以 OpenSSL 生成测试证书，交叉验证 JSON 和受保护 TOML 的四种注册组合及缺少连接文件时的结果。在已安装 Jinja2 的 Ansible 环境执行 `python3 -B ansible/test_preflight.py`，用替身程序检查脚本的退出顺序和参数。以上两种部署入口均只覆盖 Dashboard 与 Proxy。主机隔离、FE 登录、Server 与 Sentinel、etcd 多数派、文件系统挂载和实际恢复能力另行核对。
+检查入口为 `go test -mod=readonly ./cmd/admin -run '^TestDeployment'` 和 `python3 -B -m unittest deploy.test_render`。[渲染测试](../deploy/test_render.py)用 Go 构建临时 Admin，以 OpenSSL 生成测试证书，交叉验证 JSON 和受保护 TOML 的四种注册组合及缺少连接文件时的结果。在已安装 Jinja2 的 Ansible 环境执行 `python3 -B ansible/test_preflight.py`，用替身程序检查脚本的退出顺序和参数。以上两种部署入口均只覆盖 Core 与 Proxy。主机隔离、Console 登录、Server 与 Sentinel、etcd 多数派、文件系统挂载和实际恢复能力另行核对。
 
 ## 发布检查
 
 - 完整本机构建、平台构建和不含引擎的平台构建都会调用 [package_licenses.py](../scripts/package_licenses.py)。保留每个发行目录的 `LICENSE`、`MIT-LICENSE.txt`、`wandoujia_license.txt`、`AUTHORS.md`、`THIRD_PARTY_NOTICES.md`、`licenses/` 及前端运行依赖中的授权文本。单组件目标用于开发，请用完整产物准备发行。
 - 从当前版本重新构建并将完整发行包部署到空目录。覆盖旧文件会留下已移除的前端资源或分配器封装。旧包和历史源码仍受其当时随附组件的授权约束。
-- 检查 `licenses/go/modules.tsv`、[第三方分发声明](../THIRD_PARTY_NOTICES.md)和 [FE 资源](../cmd/fe/assets/README.md)。控制台使用 Apache ECharts。保留 `assets/node_modules/` 中的图表脚本、`LICENSE`、`NOTICE` 和子组件声明。
+- 检查 `licenses/go/modules.tsv`、[第三方分发声明](../THIRD_PARTY_NOTICES.md)和 [Console 资源](../cmd/console/assets/README.md)。控制台使用 Apache ECharts。保留 `assets/node_modules/` 中的图表脚本、`LICENSE`、`NOTICE` 和子组件声明。
 - CI 在完整构建后运行 `python3 -B scripts/validation/build/run_build_contract.py --only binaries-version`。该检查也会验证分发许可、Go 模块清单，并扫描 `bin/` 下其他平台子目录中的旧组件。
 - 现有 [Travis 配置](../.travis.yml)将发布条件限制到 `realli07kkk/kibikv` 的标签，并要求配置 `KIBIKV_RELEASE_TOKEN`。改名前的仓库和普通分支不会因此发布。不要将令牌写入仓库。
 
@@ -193,7 +193,7 @@ Dashboard 管理脚本的手工 `remove-lock` 传入连接文件时，会先执�
 
 [ENV-05 Linux amd64](validation/env05_linux_regression_zh.md#验证基线与计数)的宿主构建、默认配置和 CLI 契约通过。首轮 `gate/gotest` 的并发 slot 迁移用例未达到最低切换次数，修正测试协调后完整门禁通过。[依赖审计](validation/env05_linux_regression_zh.md#传输加密与依赖)保留 AngularJS high 例外。[后续补验](validation/env05_linux_regression_zh.md#部署与观测)覆盖 Linux amd64 发行包、arm64 无内核交叉包、Ansible、systemd 模板和两版 Proxy 滚动回退。arm64 原生运行和完整交叉构建仍需对应工具链。发布 Sentinel 模板去除样例主库时同时忽略指令大小写，防止遗留未定义主库的参数。
 
-[`../scripts/validation/build/run_build_contract.py`](../scripts/validation/build/run_build_contract.py) 校验本文提到的构建目标与 CLI 契约，共 8 个 case：`build-all`（`make build-all`）、`binaries-version`（每个产物 `--version`，并断言 `kibikv-server` 是 Valkey 9.2.2、产物名是 `valkey-cli` / `valkey-check-aof`）、`default-config-dashboard` / `default-config-proxy`（`--default-config` 输出与 `config/dashboard.toml`、`config/proxy.toml` 逐行一致）、`help-no-legacy-coordinator`（各组件 `--help` 不出现旧 coordinator 选项 token）、`legacy-option-rejected`（`--filesystem` / `--zookeeper` 在解析阶段被拒并给出旧线 SHA）、`platform-no-redis-host`（host 平台 `make build-no-redis-platform` 的产物清单）、`gotest`（可选，需 `--with-gotest`）。它只做 host 平台：跨平台产物仍依赖目标工具链（`ALLOW_CROSS_FULL_BUILD=1` + `PLATFORM_CC_<os>_<arch>`），不覆盖运行期行为、性能与交叉 C 工具链构建。
+[`../scripts/validation/build/run_build_contract.py`](../scripts/validation/build/run_build_contract.py) 校验本文提到的构建目标与 CLI 契约，共 8 个 case：`build-all`（`make build-all`）、`binaries-version`（每个产物 `--version`，并断言 `kibikv-server` 是 Valkey 9.2.2、产物名是 `valkey-cli` / `valkey-check-aof`）、`default-config-core` / `default-config-proxy`（`--default-config` 输出与 `config/core.toml`、`config/proxy.toml` 逐行一致）、`help-no-legacy-coordinator`（各组件 `--help` 不出现旧 coordinator 选项 token）、`legacy-option-rejected`（`--filesystem` / `--zookeeper` 在解析阶段被拒并给出旧线 SHA）、`platform-no-redis-host`（host 平台 `make build-no-redis-platform` 的产物清单）、`gotest`（可选，需 `--with-gotest`）。它只做 host 平台：跨平台产物仍依赖目标工具链（`ALLOW_CROSS_FULL_BUILD=1` + `PLATFORM_CC_<os>_<arch>`），不覆盖运行期行为、性能与交叉 C 工具链构建。
 
 `binaries-version` 核对 `Valkey`、`v=9.2.2` 和工具名称。[功能验证脚本](../scripts/validation/valkey/run_functional_gate.py) 检查 `bin/kibikv-server`、`bin/valkey-cli`、`bin/valkey-benchmark` 和 `config/valkey.conf`，再用临时 etcd 集群验证同步与半异步迁移。
 
@@ -209,11 +209,11 @@ Dashboard 管理脚本的手工 `remove-lock` 传入连接文件时，会先执�
 
 | 路径 | 用途 |
 | --- | --- |
-| `cmd/` | 可执行入口 `dashboard`、`proxy`、`admin`、`ha`、`fe`、`shake` |
+| `cmd/` | 可执行入口 `core`、`proxy`、`admin`、`ha`、`console`、`shake` |
 | `tools/kibikv-bench/` | 独立压测工具及测试 |
 | `assets/brand/` | 已提交的[图标母版、矢量字标、导出资源及生成步骤](../assets/brand/README.md) |
 | `pkg/` | 核心 Go 包（proxy、topom、models、utils 等） |
-| `config/` | 运行期默认配置，构建时刷新 `dashboard.toml`、`proxy.toml`、`valkey.conf` 和 `sentinel.conf` |
+| `config/` | 运行期默认配置，构建时刷新 `core.toml`、`proxy.toml`、`valkey.conf` 和 `sentinel.conf` |
 | `doc/` | 文档与图片 |
 | `extern/valkey-9.2.1/` | 内嵌 Valkey 9.2.2 源码（当前引擎），必须被 git 跟踪 |
 | `third_party/` | jemalloc 5.2.1 的 C 源文件和 `rdb` 本地替换模块 |
@@ -224,7 +224,7 @@ Dashboard 管理脚本的手工 `remove-lock` 传入连接文件时，会先执�
 
 - 内嵌引擎只保留 `extern/valkey-9.2.1/`。根 `.gitignore` 中的 `!extern/valkey-9.2.1/**/Makefile` 例外确保 Git 能跟踪构建文件。
 - `extern/` 下的生成物（`.o`、`.a`、jemalloc 的 `Makefile` / `lib/`）不要提交，也不要手改；需要重建时用 `make clean` / `make distclean` 再走正常构建。
-- 重新生成 `config/dashboard.toml` 用 `go run ./cmd/dashboard --default-config`，它直接打印带注释的 `DefaultConfig` 常量；不要用 `Config.String()`，后者会丢掉注释压成裸 key 列表。
+- 重新生成 `config/core.toml` 用 `go run ./cmd/core --default-config`，它直接打印带注释的 `DefaultConfig` 常量；不要用 `Config.String()`，后者会丢掉注释压成裸 key 列表。
 
 ## 相关文档
 

@@ -1,10 +1,10 @@
-[kibikv-dashboard-servers]
+[kibikv-core-servers]
 127.0.0.1
 [kibikv-proxy-servers]
 127.0.0.1
 [kibikv-servers]
 127.0.0.1
-[kibikv-fe-servers]
+[kibikv-console-servers]
 127.0.0.1
 [redis-sentinel-servers]
 127.0.0.1

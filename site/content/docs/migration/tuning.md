@@ -22,4 +22,4 @@ description: 限定迁移范围和同名键处理方式，控制目标分片写�
 
 只有源端位置连续、所有写入已确认且能继续部分复制时才恢复。观察 `reconnect_attempts`、`reconnects` 和 `recovering`。只要还有分片在恢复，即使 `aof_lag_bytes` 很小也不能切流。配置[迁移告警](/docs/monitoring/alerts/)，保存完成报告。
 
-worker 退出、任务已停或 Dashboard 重启后不能跨进程续传。复核已写入数据与目标冲突策略，再决定是否从头开始。切换前按[停写核对](../cutover/)与[逐键校验](../verify/)验收。
+worker 退出、任务已停或 Core 重启后不能跨进程续传。复核已写入数据与目标冲突策略，再决定是否从头开始。切换前按[停写核对](../cutover/)与[逐键校验](../verify/)验收。

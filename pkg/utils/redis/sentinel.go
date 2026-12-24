@@ -467,7 +467,7 @@ collect:
 }
 
 // 仅达到多数响应的轮次可推进代际。缺少新主报告时不重发历史地址，
-// 以免覆盖 Dashboard 的更新。一个组的旧报告不能阻塞其他组恢复。
+// 以免覆盖 Core 的更新。一个组的旧报告不能阻塞其他组恢复。
 func (s *Sentinel) acceptMasters(current map[int]masterObservation) map[int]string {
 	masters := make(map[int]string)
 	s.observedMu.Lock()

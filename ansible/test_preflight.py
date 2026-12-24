@@ -26,10 +26,10 @@ class TestRolePreflight(unittest.TestCase):
         self.key = str(self.root / "client files" / "key-$USER")
         self.env = Environment(undefined=StrictUndefined, trim_blocks=True)
         self.env.filters["quote"] = shlex.quote
-        for name in ["kibikv-admin", "kibikv-proxy", "kibikv-dashboard"]:
+        for name in ["kibikv-admin", "kibikv-proxy", "kibikv-core"]:
             exe = self.root / "bin" / name
             exe.write_text("""#!/usr/bin/env bash
-printf '%s\\n' "${0##*/}" "$@" "identity=${KIBIKV_DASHBOARD_KEY_FILE:-$KIBIKV_PROXY_ADMIN_TLS_KEY_FILE}" "cwd=$PWD" >> "$CALLS"
+printf '%s\\n' "${0##*/}" "$@" "identity=${KIBIKV_CORE_KEY_FILE:-$KIBIKV_PROXY_ADMIN_TLS_KEY_FILE}" "cwd=$PWD" >> "$CALLS"
 if [[ ${0##*/} == kibikv-admin ]]; then exit "$CHECK_RESULT"; fi
 """)
             exe.chmod(0o700)
@@ -38,12 +38,12 @@ if [[ ${0##*/} == kibikv-admin ]]; then exit "$CHECK_RESULT"; fi
         template = ROLES / ("kibikv-" + role) / "templates" / ("kibikv-" + role + "-admin.sh")
         script = self.root / "admin" / template.name
         prefix = f"kibikv_{role}_"
-        key = "KIBIKV_DASHBOARD_KEY_FILE" if role == "proxy" else "KIBIKV_PROXY_ADMIN_TLS_KEY_FILE"
+        key = "KIBIKV_CORE_KEY_FILE" if role == "proxy" else "KIBIKV_PROXY_ADMIN_TLS_KEY_FILE"
         script.write_text(self.env.from_string(template.read_text()).render({
             prefix + "profile": profile,
             prefix + "etcd_config": self.etcd if profile != "development" else "",
             prefix + "environment": {key: self.key},
-            "dashboard_addr": "127.0.0.1:18080", "product_name": "orders",
+            "core_addr": "127.0.0.1:18080", "product_name": "orders",
             "etcd_endpoints": "http://127.0.0.1:2379",
         }))
         script.chmod(0o700)
@@ -62,7 +62,7 @@ if [[ ${0##*/} == kibikv-admin ]]; then exit "$CHECK_RESULT"; fi
         return p.stdout, self.calls.read_text().splitlines()
 
     def test_rejection_precedes_stop(self):
-        for role in ("dashboard", "proxy"):
+        for role in ("core", "proxy"):
             stdout, calls = self.run_role(role, "restart", result=1)
             self.assertNotIn("stopping", stdout)
             self.assertEqual(calls[0], "kibikv-admin")
@@ -73,7 +73,7 @@ if [[ ${0##*/} == kibikv-admin ]]; then exit "$CHECK_RESULT"; fi
             self.assertIn(f"--{role}-config=/tmp/candidate file", calls)
 
     def test_check_and_service_share_inputs(self):
-        for role in ("dashboard", "proxy"):
+        for role in ("core", "proxy"):
             _, calls = self.run_role(role, "start-foreground", profile="staging")
             start = calls.index("kibikv-" + role)
             self.assertIn("--deployment-preflight=staging", calls[:start])
@@ -86,13 +86,13 @@ if [[ ${0##*/} == kibikv-admin ]]; then exit "$CHECK_RESULT"; fi
             self.assertNotIn("kibikv-admin", calls)
 
     def test_missing_endpoints_block_manual_unlock(self):
-        _, calls = self.run_role("dashboard", "remove-lock", "42", result=1)
+        _, calls = self.run_role("core", "remove-lock", "42", result=1)
         self.assertIn("--etcd-preflight", calls)
         self.assertIn("--etcd-config=" + self.etcd, calls)
         self.assertNotIn("--remove-lock", calls)
 
     def test_working_directory(self):
-        for role in ("dashboard", "proxy"):
+        for role in ("core", "proxy"):
             for profile in ("staging", "production"):
                 _, calls = self.run_role(role, "start-foreground", profile=profile)
                 self.assertEqual(calls.count("cwd=" + str(self.root.resolve())), 2)

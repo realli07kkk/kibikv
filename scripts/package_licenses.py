@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 VALKEY = Path("extern/valkey-9.2.1")
-GO_COMPONENTS = ("admin", "dashboard", "fe", "ha", "proxy", "shake", "bench")
+GO_COMPONENTS = ("admin", "core", "console", "ha", "proxy", "shake", "bench")
 NOTICES = re.compile(r"^(?:licen[cs]e|notice|copying|copyright|authors|patents)(?:[.-].*)?$", re.I)
 
 

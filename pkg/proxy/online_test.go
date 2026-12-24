@@ -446,7 +446,7 @@ func TestProxyOnlineRegistrationUsesModelAddr(t *testing.T) {
 	defer s.Close()
 
 	// No --host-proxy (it has no TOML field) and the default proxy_addr: the
-	// record address must come from the model the dashboard issued.
+	// record address must come from the model the core issued.
 	const modelAddr = "10.0.0.5:19000"
 	selfAddr := s.Model().ProxyAddr
 	m := *s.Model()

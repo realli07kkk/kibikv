@@ -2,7 +2,7 @@
 // Licensed under the MIT (MIT-LICENSE.txt) license.
 
 // Command kibikv-shake runs one KibiKV data migration task. It embeds the
-// RedisShake v4.8.0 kernel (pkg/shake) and is started by kibikv-dashboard as
+// RedisShake v4.8.0 kernel (pkg/shake) and is started by kibikv-core as
 //
 //	kibikv-shake --spec <job-dir>/spec.json
 //
@@ -33,7 +33,7 @@ Usage:
 
 Options:
 	--inspect=MODE       read-only inspection using the JSON input on stdin.
-	--spec=FILE          run the migration described by the spec.json written by kibikv-dashboard.
+	--spec=FILE          run the migration described by the spec.json written by kibikv-core.
 `
 
 var (

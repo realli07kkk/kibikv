@@ -7,7 +7,7 @@ description: 对比主节点内存与负载，模拟移除一组，判断是否�
 
 打开「slot 分片 → 容量分析」。先看各组主节点的已用内存、`maxmemory` 和利用率，再看 QPS 峰均比与高流量 slot。副本占用不计入主库可用容量。尚未开启[历史采集](/docs/monitoring/history/)时，当前值仍可用于初筛。
 
-调整上限后，等下一次采样并与主库的 `INFO memory` 核对。`maxmemory=0` 表示未设置上限，整体推算会暂停。同一地址上的进程变更后，如果采样缺少上限，Dashboard 会在下一轮重新查询配置。持续缺失时检查 `INFO` 和 `CONFIG GET maxmemory` 的权限与返回值。
+调整上限后，等下一次采样并与主库的 `INFO memory` 核对。`maxmemory=0` 表示未设置上限，整体推算会暂停。同一地址上的进程变更后，如果采样缺少上限，Core 会在下一轮重新查询配置。持续缺失时检查 `INFO` 和 `CONFIG GET maxmemory` 的权限与返回值。
 
 ## 模拟一次缩容
 

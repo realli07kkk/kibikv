@@ -1,4 +1,4 @@
-"""私有 FE 账号和服务子密钥，签名链路上的审计和 Proxy 滚动部署。"""
+"""私有 Console 账号和服务子密钥，签名链路上的审计和 Proxy 滚动部署。"""
 
 from http.cookies import SimpleCookie
 import json
@@ -23,7 +23,7 @@ class Session:
         headers = {"X-Codis-Console": "1"}
         if self.cookie:
             headers["Cookie"] = self.cookie
-        result, hdr = https(self.lab.fe_port, self.lab.context, path, body=body, headers=headers,
+        result, hdr = https(self.lab.console_port, self.lab.context, path, body=body, headers=headers,
                             status=status, method=method or ("GET" if body is None else "PUT"))
         return result, hdr
 
@@ -47,13 +47,13 @@ class Session:
 def prepare(lab):
     lab.account = lab.root / "console"
     lab.password = secrets.token_hex(16)
-    subprocess.run([lab.bin / "kibikv-fe", "--init-console=" + str(lab.account)],
+    subprocess.run([lab.bin / "kibikv-console", "--init-console=" + str(lab.account)],
                    input=(lab.password + "\n").encode(), check=True, capture_output=True, timeout=15)
     lab.ca = Authority(lab.root)
     cert, key = lab.ca.issue("console")
     lab.context = lab.ca.context()
     audited = dict(audit_enabled=True, audit_directory=str(lab.root / "audit"))
-    lab.setup(flags=("--no-fe",), dashboard=dict(audited, tasks_enabled=True, tasks_directory=str(lab.root / "tasks")),
+    lab.setup(flags=("--no-console",), core=dict(audited, tasks_enabled=True, tasks_directory=str(lab.root / "tasks")),
               proxy=dict(audited, proxy_rollout_enabled=True))
     # 升级预检要求 Action 为空。只收尾建群时已验证成功的复制动作。
     for group in vlib.topom_stats(lab.cluster)["group"]["models"]:
@@ -61,19 +61,19 @@ def prepare(lab):
             if member.get("action", {}).get("state") == "synced":
                 lab.admin("--sync-action", "--remove", "--addr=" + member["server"])
     lab.manifest = lab.root / "rollout.json"
-    lab.replace("dashboard", dict(console_gateway_key_file=str(lab.account / "gateway.key"),
+    lab.replace("core", dict(console_gateway_key_file=str(lab.account / "gateway.key"),
                                   proxy_rollout_file=str(lab.manifest)))
-    lab.cli_env = {"KIBIKV_DASHBOARD_KEY_FILE": str(lab.account / "codis-admin.key")}
-    lab.cli = [lab.bin / "kibikv-admin", "--dashboard=" + lab.dashboard["addr"], "--slots-status"]
-    wait("signed dashboard CLI", lambda: vlib.run(lab.cli, env=lab.cli_env, check=False)["returncode"] == 0)
-    lab.fe_port = vlib.free_port()
-    lab.start("console", [lab.bin / "kibikv-fe", f"--listen={HOST}:{lab.fe_port}",
+    lab.cli_env = {"KIBIKV_CORE_KEY_FILE": str(lab.account / "codis-admin.key")}
+    lab.cli = [lab.bin / "kibikv-admin", "--core=" + lab.core["addr"], "--slots-status"]
+    wait("signed core CLI", lambda: vlib.run(lab.cli, env=lab.cli_env, check=False)["returncode"] == 0)
+    lab.console_port = vlib.free_port()
+    lab.start("console", [lab.bin / "kibikv-console", f"--listen={HOST}:{lab.console_port}",
                           "--assets-dir=" + str(lab.bin / "assets"), "--console-auth-dir=" + str(lab.account),
                           "--tls-cert-file=" + cert, "--tls-key-file=" + key,
                           *lab.cluster["coordinator"]["connection_args"]])
-    vlib.wait_tcp(f"{HOST}:{lab.fe_port}", timeout=15)
+    vlib.wait_tcp(f"{HOST}:{lab.console_port}", timeout=15)
     lab.admin_session = Session(lab).login("admin", lab.password)
-    wait("FE product discovery", lambda: lab.product in lab.admin_session.request("/list")[0])
+    wait("Console product discovery", lambda: lab.product in lab.admin_session.request("/list")[0])
 
 
 def console(lab, case):
@@ -81,7 +81,7 @@ def console(lab, case):
     admin = lab.admin_session
     reader = Session(lab)
     reader.request("/list", status=401)
-    equal(vlib.topom_json(lab.cluster, "GET", "/topom")[0], 403, "unsigned dashboard")
+    equal(vlib.topom_json(lab.cluster, "GET", "/topom")[0], 403, "unsigned core")
     slots = json.loads(vlib.run(lab.cli, env=lab.cli_env, truncate=False)["stdout"])
     equal(len(slots), 1024, "signed CLI")
     revision = admin.request("/console/accounts")[0]["revision"]
@@ -108,9 +108,9 @@ def console(lab, case):
 
 
 def audit(lab, case):
-    """读取 FE 登录、签名拒绝、管理员变更和 Proxy 写审计，验证导出与脱敏。"""
+    """读取 Console 登录、签名拒绝、管理员变更和 Proxy 写审计，验证导出与脱敏。"""
     admin = lab.admin_session
-    equal(vlib.topom_json(lab.cluster, "GET", "/topom")[0], 403, "unsigned dashboard")
+    equal(vlib.topom_json(lab.cluster, "GET", "/topom")[0], 403, "unsigned core")
     admin.api("proxy/qps-limit", dict(limit=3000))
     name, payload = "ops:private:" + secrets.token_hex(8), secrets.token_hex(24)
     with connect(lab.proxies[0]) as client:
@@ -205,7 +205,7 @@ esac
         require(not (lab.root / "installing").exists(), "installed before drain")
     wait("install hook", lambda: (lab.root / "installing").exists(), timeout=15)
     equal(command(survivor, "GET", "ops:release"), "before", "remaining capacity")
-    env = {"KIBIKV_DASHBOARD_KEY_FILE": str(lab.account / "codis-proxy.key")}
+    env = {"KIBIKV_CORE_KEY_FILE": str(lab.account / "codis-proxy.key")}
     lab.replace("proxy", {}, binary=candidate, env=env)
     vlib.wait_proxy_online(node["admin_addr"], timeout=25)
     equal(command(node, "GET", "ops:release"), "before", "replacement read")

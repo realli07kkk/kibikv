@@ -12,7 +12,7 @@ import (
 )
 
 // MasterRoute 同时用于诊断和组级校验。Since 是首次偏离的 Unix 秒，
-// 不随重复报告刷新。Dashboard 的任期仍由各 slot 单独校验。
+// 不随重复报告刷新。Core 的任期仍由各 slot 单独校验。
 type MasterRoute struct {
 	Addr     string                `json:"address"`
 	Evidence models.MasterEvidence `json:"evidence,omitzero"`
@@ -220,7 +220,7 @@ func slotMasters(m *models.Slot) [2]slotMaster {
 	return [2]slotMaster{{m.BackendAddrGroupId, m.BackendAddr, m.BackendMaster}, {m.MigrateFromGroupId, m.MigrateFrom, m.MigrateMaster}}
 }
 
-func (d *Router) applyDashboardSlot(m *models.Slot, method forwardMethod, updated map[int]string, aliases map[int]slotMaster) error {
+func (d *Router) applyCoreSlot(m *models.Slot, method forwardMethod, updated map[int]string, aliases map[int]slotMaster) error {
 	slot := &d.slots[m.Id]
 	old := slot.state.Load()
 	targets := slotMasters(m)
@@ -260,7 +260,7 @@ func (d *Router) applyDashboardSlot(m *models.Slot, method forwardMethod, update
 			d.confirmAlias(x.gid, x.addr)
 			updated[x.gid] = x.addr
 		}
-		// Dashboard 已认可当前地址或提供了更新的证据，不再按旧别名回切。
+		// Core 已认可当前地址或提供了更新的证据，不再按旧别名回切。
 		delete(d.aliasChecks, x.gid)
 		if route, ok := d.masters[x.gid]; ok && route.Addr == x.addr && route.Since != 0 {
 			updated[x.gid] = x.addr
@@ -288,7 +288,7 @@ func (d *Router) applyDashboardSlot(m *models.Slot, method forwardMethod, update
 }
 
 // 仅对实际变化的地址触发排空。部分批次携带更高代际时，把同组其他 slot 标为
-// 等待核对，保持原来的锁、转发方式及 Dashboard 水位，直到收到各自的确认。
+// 等待核对，保持原来的锁、转发方式及 Core 水位，直到收到各自的确认。
 func (d *Router) finishMasterUpdate(updated map[int]string) {
 	if len(d.masters) == 0 && len(updated) == 0 {
 		return

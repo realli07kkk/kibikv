@@ -102,19 +102,23 @@ func Listener(l net.Listener, cfg *tls.Config) net.Listener {
 }
 
 const (
+	CoreTLSKeyEnv      = "KIBIKV_CORE_TLS_KEY_FILE"
 	DashboardTLSKeyEnv = "KIBIKV_DASHBOARD_TLS_KEY_FILE"
 	DashboardKeyEnv    = "CODIS_DASHBOARD_TLS_KEY_FILE"
 )
 
-// DashboardClient 仅作用于到 Dashboard 的链路。保留正常主机名校验。
+// CoreClient 仅作用于到 Core 的链路。保留正常主机名校验。
 // CA 指定 system 时使用系统信任根，其他情况只信任指定 PEM。
-func DashboardClient() (*tls.Config, error) {
-	root := compat.Env("KIBIKV_DASHBOARD_TLS_CA_FILE", "CODIS_DASHBOARD_TLS_CA_FILE")
-	cert, key := compat.Env("KIBIKV_DASHBOARD_TLS_CERT_FILE", "CODIS_DASHBOARD_TLS_CERT_FILE"), compat.Env(DashboardTLSKeyEnv, DashboardKeyEnv)
-	return clientConfig("Dashboard", root, cert, key)
+func CoreClient() (*tls.Config, error) {
+	root := compat.CoreEnv("TLS_CA_FILE")
+	cert, key := compat.CoreEnv("TLS_CERT_FILE"), compat.CoreEnv("TLS_KEY_FILE")
+	return clientConfig("Core", root, cert, key)
 }
 
-// ProxyAdminClient 与 Dashboard 的信任根、身份和传输配置独立，管理端仅开放双向 TLS。
+// Deprecated: use CoreClient.
+func DashboardClient() (*tls.Config, error) { return CoreClient() }
+
+// ProxyAdminClient 与 Core 的信任根、身份和传输配置独立，管理端仅开放双向 TLS。
 func ProxyAdminClient() (*tls.Config, error) {
 	root, cert, key := os.Getenv("KIBIKV_PROXY_ADMIN_TLS_CA_FILE"), os.Getenv("KIBIKV_PROXY_ADMIN_TLS_CERT_FILE"), os.Getenv("KIBIKV_PROXY_ADMIN_TLS_KEY_FILE")
 	if (root != "" || cert != "" || key != "") && (root == "" || cert == "" || key == "") {

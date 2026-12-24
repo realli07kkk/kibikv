@@ -2,7 +2,7 @@
 // Licensed under the MIT (MIT-LICENSE.txt) license.
 
 // Package migration is the KibiKV side of the data integration console. It
-// defines the JSON spec that kibikv-dashboard hands to a kibikv-shake worker
+// defines the JSON spec that kibikv-core hands to a kibikv-shake worker
 // process, the KibiKV (static shard topology) reader / writer compositions built
 // on top of the vendored RedisShake packages, and the worker pipeline itself.
 package migration
@@ -104,7 +104,7 @@ type Advanced struct {
 	Ncpu               int    `json:"ncpu,omitempty"`
 	StatusPort         int    `json:"status_port,omitempty"`
 	LogLevel           string `json:"log_level,omitempty"`
-	// TargetRedisMaxQPSUnlimited lets Go callers (kibikv-dashboard) express the
+	// TargetRedisMaxQPSUnlimited lets Go callers (kibikv-core) express the
 	// explicit "0 means unlimited" that a JSON document says with
 	// target_redis_max_qps:0. It exists because the exported int cannot record
 	// presence; setting TargetRedisMaxQPS=0 alone still means "keep the 300000
@@ -136,7 +136,7 @@ type Advanced struct {
 	// above 1MiB are clamped to 1MiB.
 	RedisClientBufferSize int `json:"redis_client_buffer_size,omitempty"`
 	// Dir is the RedisShake working directory. kibikv-shake already runs inside
-	// the job directory, so the dashboard leaves it empty (meaning "."). Tests
+	// the job directory, so the core leaves it empty (meaning "."). Tests
 	// point it at a temp directory.
 	Dir string `json:"dir,omitempty"`
 
@@ -180,7 +180,7 @@ func (a *Advanced) UnmarshalJSON(data []byte) error {
 
 // MarshalJSON keeps the Spec wire format stable. An explicit 0 that means
 // "unlimited" is emitted even though the field has omitempty, so a spec that
-// was loaded with an explicit 0 round-trips through kibikv-dashboard unchanged.
+// was loaded with an explicit 0 round-trips through kibikv-core unchanged.
 func (a Advanced) MarshalJSON() ([]byte, error) {
 	b, err := json.Marshal(advancedJSON(a))
 	if err != nil {
@@ -201,7 +201,7 @@ func (a Advanced) MarshalJSON() ([]byte, error) {
 	return json.Marshal(m)
 }
 
-// Spec is the complete description of one migration task. kibikv-dashboard
+// Spec is the complete description of one migration task. kibikv-core
 // writes it as spec.json into the job directory and kibikv-shake executes it.
 type Spec struct {
 	ID       string   `json:"id"`
@@ -212,8 +212,8 @@ type Spec struct {
 	Filter   Filter   `json:"filter"`
 	Advanced Advanced `json:"advanced"`
 
-	// ParentPID is the kibikv-dashboard pid. The worker stops itself when the
-	// parent disappears so a crashed dashboard never leaves orphan workers.
+	// ParentPID is the kibikv-core pid. The worker stops itself when the
+	// parent disappears so a crashed core never leaves orphan workers.
 	ParentPID int `json:"parent_pid,omitempty"`
 }
 
@@ -279,7 +279,7 @@ func (s *Spec) OneShot() bool {
 	return s.Mode == ModeScan || s.Mode == ModeRDB
 }
 
-// Validate checks the spec the same way in the dashboard (before spawning) and
+// Validate checks the spec the same way in the core (before spawning) and
 // in the worker (before touching any Redis).
 func (s *Spec) Validate() error {
 	if s == nil {

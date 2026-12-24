@@ -7,24 +7,24 @@ description: 选择自动或手动纳管方式，区分在线注册与可用性�
 
 ## 新增业务入口
 
-先核对产品名、后端身份、管理签名、证书和业务及管理两组地址。Dashboard 需要访问 Proxy **管理端口**，应用访问业务端口。下面的地址仅适用于本地示例。
+先核对产品名、后端身份、管理签名、证书和业务及管理两组地址。Core 需要访问 Proxy **管理端口**，应用访问业务端口。下面的地址仅适用于本地示例。
 
 | 启动选择 | 适用情况 |
 | --- | --- |
-| `--dashboard=127.0.0.1:18080` | 已知活动 Dashboard，启动时请求上线 |
-| `--etcd=…` | 从 etcd 中发现该产品的 Dashboard |
+| `--core=127.0.0.1:18080` | 已知活动 Core，启动时请求上线 |
+| `--etcd=…` | 从 etcd 中发现该产品的 Core |
 | 省略以上参数和 `--fillslots` | 等待在「Proxy 实例 → 创建 Proxy」输入管理地址，或通过 Admin 纳管 |
 | `--fillslots=FILE` | 使用受控的离线 slot 表。无法自动跟随在线拓扑变更，不用于普通扩容 |
 
 三种显式上线方式互斥。`--etcd-config` 可单独提供连接参数。手工纳管前确认 Proxy 进程已运行。首次创建使用 `--create-proxy`，重复 token 会被拒绝。`--online-proxy` 可更新同 token 的注册信息并重新初始化，先确认实际进程与地址。
 
 ```sh
-./bin/kibikv-admin --dashboard=127.0.0.1:18080 --list-proxy
-./bin/kibikv-admin --dashboard=127.0.0.1:18080 --proxy-status
+./bin/kibikv-admin --core=127.0.0.1:18080 --list-proxy
+./bin/kibikv-admin --core=127.0.0.1:18080 --proxy-status
 ./bin/kibikv-admin --proxy=127.0.0.1:11080 slots
 ```
 
-核对路由与 Dashboard 一致，检查 ACL、限流、治理策略回执，再通过新业务地址做读写抽查。监控错误率后才增加权重。
+核对路由与 Core 一致，检查 ACL、限流、治理策略回执，再通过新业务地址做读写抽查。监控错误率后才增加权重。
 
 ## 在线列表与健康检查
 

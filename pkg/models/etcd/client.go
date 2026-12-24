@@ -71,7 +71,7 @@ type Client struct {
 	client         *clientv3.Client
 	requestTimeout time.Duration
 	closed         atomic.Bool
-	owner          atomic.Pointer[dashboardOwner]
+	owner          atomic.Pointer[coreOwner]
 	metrics        *rpcMetrics
 	clusterID      uint64
 	versions       []string
@@ -504,13 +504,13 @@ func (c *Client) List(path string, must bool) ([]string, error) {
 	return results, nil
 }
 
-// ChangedDashboards 只传输游标之后有变化的键名。etcd 可在服务端扫描
+// ChangedCores 只传输游标之后有变化的键名。etcd 可在服务端扫描
 // 整个前缀；删除事件由调用方复查已知的 topom 键来发现。
-func (c *Client) ChangedDashboards(after int64) ([]string, int64, error) {
-	return c.ChangedDashboardsContext(context.Background(), after)
+func (c *Client) ChangedCores(after int64) ([]string, int64, error) {
+	return c.ChangedCoresContext(context.Background(), after)
 }
 
-func (c *Client) ChangedDashboardsContext(parent context.Context, after int64) ([]string, int64, error) {
+func (c *Client) ChangedCoresContext(parent context.Context, after int64) ([]string, int64, error) {
 	if err := c.checkOpen(); err != nil {
 		return nil, 0, err
 	}
@@ -540,7 +540,7 @@ func (c *Client) ChangedDashboardsContext(parent context.Context, after int64) (
 				products = append(products, product)
 			}
 		}
-		log.Debugf("etcd discovery revision=%d keys=%d key_bytes=%d dashboards=%d duration=%s", resp.Header.Revision, len(resp.Kvs), n, len(products), time.Since(start))
+		log.Debugf("etcd discovery revision=%d keys=%d key_bytes=%d cores=%d duration=%s", resp.Header.Revision, len(resp.Kvs), n, len(products), time.Since(start))
 		return products, resp.Header.Revision, nil
 	}
 }

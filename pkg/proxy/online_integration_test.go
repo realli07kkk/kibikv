@@ -609,7 +609,7 @@ func a5MustNodes(t *testing.T, p *a5Proxy) map[string]bool {
 // a5StartProxyWithoutHostProxy starts a proxy shaped like the default
 // proxy.toml: only proxy_addr is configured, because --host-proxy has no TOML
 // field and the test does not pass the option either. The address published in
-// the online record can therefore only come from the model the dashboard
+// the online record can therefore only come from the model the core
 // issues (contract §4). It returns the proxy and its client port.
 func a5StartProxyWithoutHostProxy(t *testing.T, product, compat string, register bool, refresh time.Duration, endpoint string) (*a5Proxy, string) {
 	t.Helper()

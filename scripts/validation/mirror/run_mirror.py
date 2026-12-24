@@ -639,7 +639,7 @@ def case_filter_and_trigger(evidence, ctx):
             require(
                 status == 200 and isinstance(acl, dict) and acl.get("enabled") is False
                 and proxy_full_stats(cluster, 0).get("acl_auth_enabled") is False,
-                "trigger=dispatch requires ACL disabled on both dashboard and proxy 0",
+                "trigger=dispatch requires ACL disabled on both core and proxy 0",
             )
             restart_proxy0(
                 ctx,

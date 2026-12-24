@@ -22,7 +22,7 @@ KIBIKV_PROXY_DAEMON_FILE=$KIBIKV_LOG_DIR/kibikv-proxy.out
 
 KIBIKV_PROXY_CONF_FILE=$KIBIKV_CONF_DIR/proxy.toml
 
-KIBIKV_DASHBOARD_ADDR={{ dashboard_addr | quote }}
+KIBIKV_CORE_ADDR={{ core_addr | quote }}
 
 {% set profile = kibikv_proxy_profile | default('development') %}
 {% set etcd_file = kibikv_proxy_etcd_config | default('') %}
@@ -66,11 +66,11 @@ start)
          exit 0
       fi
     fi
-    nohup "$KIBIKV_PROXY_BIN" "--config=${KIBIKV_PROXY_CONF_FILE}" "${KIBIKV_ETCD_ARGS[@]}" "--dashboard=${KIBIKV_DASHBOARD_ADDR}" \
+    nohup "$KIBIKV_PROXY_BIN" "--config=${KIBIKV_PROXY_CONF_FILE}" "${KIBIKV_ETCD_ARGS[@]}" "--core=${KIBIKV_CORE_ADDR}" \
     "--log=$KIBIKV_PROXY_LOG_FILE" "--log-level=INFO" "--ncpu=4" "--pidfile=$KIBIKV_PROXY_PID_FILE" > "$KIBIKV_PROXY_DAEMON_FILE" 2>&1 < /dev/null &
     ;;
 start-foreground)
-    "$KIBIKV_PROXY_BIN" "--config=${KIBIKV_PROXY_CONF_FILE}" "${KIBIKV_ETCD_ARGS[@]}" "--dashboard=${KIBIKV_DASHBOARD_ADDR}" \
+    "$KIBIKV_PROXY_BIN" "--config=${KIBIKV_PROXY_CONF_FILE}" "${KIBIKV_ETCD_ARGS[@]}" "--core=${KIBIKV_CORE_ADDR}" \
     "--log-level=DEBUG" "--pidfile=$KIBIKV_PROXY_PID_FILE"
     ;;
 stop)

@@ -155,7 +155,7 @@ func TestMasterProbeCommitsOnlyCurrentGroups(t *testing.T) {
 // 首轮 PING、INFO 各自小于单地址上限，合计却超过了它。
 // 模拟同一实例的两个地址，重报不能放宽代际，也不能把副本读当成已确认。
 func TestMasterAliasConverges(t *testing.T) {
-	for _, scene := range []string{"timeout", "failed", "dashboard", "different"} {
+	for _, scene := range []string{"timeout", "failed", "core", "different"} {
 		t.Run(scene, func(t *testing.T) {
 			p := newBareProxy(t)
 			p.router = NewRouter(newProxyConfig())
@@ -194,7 +194,7 @@ func TestMasterAliasConverges(t *testing.T) {
 			if st := p.router.GetSlot(1); st.BackendAddr != b || st.BackendMaster.Epoch != 2 || !p.HasSwitched() || info.Load() != 1 {
 				t.Fatalf("首次选举未及时采用 B %+v，INFO 次数 %d", st, info.Load())
 			}
-			if scene != "dashboard" {
+			if scene != "core" {
 				observe()
 				if scene != "different" && (p.router.GetSlot(1).BackendAddr != a || info.Load() != 2) {
 					t.Errorf("同代际重报未复核别名，INFO 次数 %d", info.Load())
@@ -320,13 +320,13 @@ func TestMasterAliasRetryBudget(t *testing.T) {
 	m.BackendMaster.Epoch++
 	mustNoError(t, d.FillSlot(m))
 	if st := d.GetSlot(5); !st.Locked || d.HasSwitched() || st.BackendAddr != a.Addr() || a.CountCommand("INFO") != 4 {
-		t.Fatalf("重试耗尽后 Dashboard 应能独立核对 %+v", st)
+		t.Fatalf("重试耗尽后 Core 应能独立核对 %+v", st)
 	}
 	checkMetrics(0, 1)
 }
 
 func TestMasterAliasRecheckStale(t *testing.T) {
-	for _, scene := range []string{"sentinel", "dashboard", "monitor", "watermark", "tenure"} {
+	for _, scene := range []string{"sentinel", "core", "monitor", "watermark", "tenure"} {
 		t.Run(scene, func(t *testing.T) {
 			p := newBareProxy(t)
 			p.router = NewRouter(newProxyConfig())
@@ -415,7 +415,7 @@ func TestMasterAliasRecheckStale(t *testing.T) {
 	}
 }
 
-func TestMasterAliasDashboardBatch(t *testing.T) {
+func TestMasterAliasCoreBatch(t *testing.T) {
 	d := testRouter(t)
 	to := hotKeySwitchBackend(t, "new", "to")
 	from := hotKeySwitchBackend(t, "old", "from")

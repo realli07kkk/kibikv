@@ -114,7 +114,7 @@ type ProxyDelta struct {
 }
 
 func (c *Control) Snapshot(t *Topology, targets []string) (*Snapshot, error) {
-	if t.Source == "dashboard" {
+	if t.Source == "core" {
 		now, err := c.FetchTopology()
 		if err != nil {
 			return nil, err
@@ -139,7 +139,7 @@ func (c *Control) Snapshot(t *Topology, targets []string) (*Snapshot, error) {
 			withReads = true
 		}
 	}
-	if withReads && c.Spec.Dashboard != nil {
+	if withReads && c.Spec.Core != nil {
 		if err := c.readCounters(s); err != nil {
 			return nil, err
 		}
@@ -160,7 +160,7 @@ func (c *Control) readCounters(s *Snapshot) error {
 			} `json:"counters"`
 		} `json:"proxies"`
 	}
-	if err := c.dashboardView("/api/topom/policies/{xauth}/read-routing", &data); err != nil {
+	if err := c.coreView("/api/topom/policies/{xauth}/read-routing", &data); err != nil {
 		return fmt.Errorf("read-routing: %w", err)
 	}
 	s.ReadRouting = map[string]RoutingCounters{}

@@ -2,10 +2,10 @@
   "name": "kibikv-browser-validation",
   "version": "1.0.0",
   "private": true,
-  "description": "Playwright browser validation for the KibiKV dashboard FE",
+  "description": "Playwright browser validation for the KibiKV core Console",
   "scripts": {
     "test": "playwright test",
-    "test:smoke": "playwright test tests/fe-smoke.spec.js",
+    "test:smoke": "playwright test tests/console-smoke.spec.js",
     "test:acl": "playwright test tests/acl.spec.js",
     "test:qps": "playwright test tests/qps-limit.spec.js",
     "test:pitr": "playwright test tests/pitr.spec.js",

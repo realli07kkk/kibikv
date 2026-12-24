@@ -212,3 +212,15 @@ func TestValidationHelpers(t *testing.T) {
 		t.Fatalf("CountSet() = %d", args.CountSet("name", "debug", "missing"))
 	}
 }
+
+func TestLongAliasPreservesValuesAndTerminator(t *testing.T) {
+	cfg := &testFlags{}
+	aliases := map[string]string{"old-name": "name", "n": "name"}
+	args, _, err := Parse(newTestFlagSet(cfg), []string{"--old-name", "--old-name=literal", "--", "--name=positional"}, aliases)
+	if err != nil || cfg.name.Value != "--old-name=literal" || !args.IsSet("name") || args.IsSet("old-name") || !args.Legacy["name"] || len(args.Positionals) != 1 || args.Positionals[0] != "--name=positional" {
+		t.Fatal(cfg, args, err)
+	}
+	if _, _, err := Parse(newTestFlagSet(&testFlags{}), []string{"-nA", "--old-name=B"}, aliases); err == nil {
+		t.Fatal("同时接受了短选项和旧名称")
+	}
+}

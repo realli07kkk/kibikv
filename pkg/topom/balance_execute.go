@@ -13,7 +13,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
 )
 
-// 预览凭据由当前 Dashboard 持有。请求只提交一次性标识，不能传入自选的 slot 映射。
+// 预览凭据由当前 Core 持有。请求只提交一次性标识，不能传入自选的 slot 映射。
 type balanceTicket struct {
 	user    string
 	preview *balancePreview

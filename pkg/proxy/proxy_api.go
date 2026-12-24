@@ -502,10 +502,10 @@ func (c *ApiClient) ForceGC() error {
 }
 
 func (c *ApiClient) Start() error {
-	return c.StartWithDashboard("")
+	return c.StartWithCore("")
 }
 
-func (c *ApiClient) StartWithDashboard(addr string) error {
+func (c *ApiClient) StartWithCore(addr string) error {
 	u := c.encodeURL("/api/proxy/start/%s", c.xauth)
 	if addr != "" {
 		u += "?dashboard=" + url.QueryEscape(addr)
@@ -605,3 +605,6 @@ func (c *ApiClient) InvalidateHotKeyCache(req *HotKeyCacheInvalidationRequest) (
 	}
 	return result, nil
 }
+
+// Deprecated: use StartWithCore.
+func (c *ApiClient) StartWithDashboard(addr string) error { return c.StartWithCore(addr) }

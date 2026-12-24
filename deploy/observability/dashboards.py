@@ -25,7 +25,7 @@ BOARDS = {
     "overview": ("全局总览", "先查采集是否有效，再对照流量、错误、主库和容量。点击卡片进入专题。",
                  "cluster ingress server control availability",
                  "monitor_fresh cluster.proxies_online cluster.primaries_online cluster.qps cluster.error_percent cluster.memory_percent"),
-    "cluster": ("集群健康", "按产品比较，集群层仅汇总有效样本。审计取 Dashboard 自身。",
+    "cluster": ("集群健康", "按产品比较，集群层仅汇总有效样本。审计取 Core 自身。",
                 "topology ingress control ha recovery",
                 "cluster.groups cluster.proxies_online cluster.monitor_coverage cluster.replicas_down cluster.slots_unassigned cluster.backup_missing"),
     "topology": ("存储组与 slot", "组的容量取主库。slot 流量来自在线采集，分析热点前先核对采集批次。",
@@ -37,7 +37,7 @@ BOARDS = {
     "storage": ("持久化与内存", "比较 fork、写时复制、后台快照与刷盘。未启用 AOF 时部分面板为空。",
                 "server cluster topology",
                 "server.rdb_save_failed server.aof_enabled server.aof_rewrite_failed server.aof_write_failed"),
-    "ingress": ("代理入口", "按 Proxy 地址比较 Dashboard 采集的窗口。扩展监控、审计和诊断可能按需启用。",
+    "ingress": ("代理入口", "按 Proxy 地址比较 Core 采集的窗口。扩展监控、审计和诊断可能按需启用。",
                 "proxy reactor policy",
                 "proxy.online proxy.qps proxy.connections proxy.error_percent proxy.pipeline_pending proxy.p99_us"),
     "proxy": ("代理进程", "直接查看 Proxy 的累计值、连接池和样本。请求分布按命令和阶段筛选。",
@@ -49,10 +49,10 @@ BOARDS = {
     "policy": ("命令与策略", "命令、错误码和规则分开筛选。错误窗口与命令 P99 需要在线延迟诊断。",
                "proxy ingress cluster",
                "command.qps command.error_percent rule.reject_percent error.window_errors"),
-    "control": ("控制面与 etcd", "区分 Dashboard 一元 RPC、锁所有权和 Proxy 在线注册，缺少续租样本时先看注册开关。",
+    "control": ("控制面与 etcd", "区分 Core 一元 RPC、锁所有权和 Proxy 在线注册，缺少续租样本时先看注册开关。",
                 "ha runtime cluster infrastructure",
                 "monitor_fresh monitor_age_seconds dashboard_pending_slots coordinator_lock_held coordinator_registered coordinator_lease_ttl_seconds"),
-    "ha": ("高可用与切换", "产品筛选作用于 Dashboard 和 Proxy。HA 巡检进程由 HA 实例单独选择。多台 Sentinel 可报告同一故障。",
+    "ha": ("高可用与切换", "产品筛选作用于 Core 和 Proxy。HA 巡检进程由 HA 实例单独选择。多台 Sentinel 可报告同一故障。",
            "control topology ingress",
            "ha_health_available ha_proxies_alive ha_servers_ready ha_subscription_failures_total"),
     "migration": ("数据迁移", "作业按产品和作业 ID 筛选。Shake 没有产品标签，使用独立的进程选择器。",
@@ -83,7 +83,7 @@ UNITS = {"1": "short", "1/s": "ops", "s": "s", "us": "µs", "By": "bytes",
          "By/s": "Bps", "KiBy/s": "Bps", "%": "percent", "{cpu}": "suffix: 核",
          "ms/s": "suffix: ms/s", "us/s": "suffix: µs/s"}
 SERIES = ("#70B5FF", "#60CEC2", "#96A8FF")
-SOURCES = {"dashboard": "Dashboard 实例", "proxy": "Proxy 实例", "ha": "HA 实例",
+SOURCES = {"core": "Core 实例", "proxy": "Proxy 实例", "ha": "HA 实例",
            "shake": "Shake 实例", "any": "进程实例"}
 
 
@@ -145,7 +145,7 @@ def read_catalog():
         for scope in ([""] if attrs else origin.split("、")):
             if scope and (scope not in SCOPES or not name.startswith("kibikv_monitor_")):
                 raise ValueError(line)
-            m = Metric(name, title, kind, unit, "Dashboard" if scope else origin, labels, desc, topic, scope)
+            m = Metric(name, title, kind, unit, "Core" if scope else origin, labels, desc, topic, scope)
             result[m.ident] = m
     return result
 
@@ -163,8 +163,9 @@ def variable(name, label, expr, key):
 def matchers(service):
     if service == "any":
         return ['"service.name"=~"$service"', '"service.instance.id"=~"$any_id"']
-    out = [f'"service.name"="kibikv-{service}"']
-    if service in ("dashboard", "proxy"):
+    # 滚动升级时也能查到旧 Core 实例，避免历史区间断档。
+    out = ['"service.name"=~"kibikv-(core|dashboard)"' if service == "core" else f'"service.name"="kibikv-{service}"']
+    if service in ("core", "proxy"):
         out.append('"kibikv.product"=~"$product"')
     return out + [f'"service.instance.id"=~"${service}_id"']
 
@@ -174,7 +175,7 @@ def variables(metrics):
     variables = [dict(type="datasource", name="ds", label="数据源", query="prometheus", refresh=1,
                       current={"text": "VictoriaMetrics", "value": "kibikv-metrics"}, options=[])]
     uptime = "kibikv_process_uptime_seconds"
-    if services & {"dashboard", "proxy"}:
+    if services & {"core", "proxy"}:
         variables.append(variable("product", "产品", uptime + '{"kibikv.product"!=""}', "kibikv.product"))
     if "any" in services:
         variables.append(variable("service", "服务", uptime, "service.name"))
@@ -187,7 +188,7 @@ def variables(metrics):
         if scope == "cluster" or not any(m.scope == scope for m in metrics):
             continue
         # 对资源直接取标签集合。低频错误或刚结束的迁移不依赖当前时刻有样本。
-        selector = ",".join(matchers("dashboard") + [f'scope="{scope}"'])
+        selector = ",".join(matchers("core") + [f'scope="{scope}"'])
         anchor = {"server": "online", "group": "online", "proxy": "online", "migration": "failed",
                   "slot": "key_qps", "error": "window_errors"}.get(scope)
         if anchor:
@@ -220,7 +221,7 @@ def selector(m, service, suffix=""):
 
 def legend(m, service):
     labels = []
-    if service in ("dashboard", "proxy"):
+    if service in ("core", "proxy"):
         labels.append("kibikv.product")
     if m.scope and m.scope != "cluster":
         labels.append("resource")
@@ -321,7 +322,7 @@ def panel(m, service, mode="trend", index=0, dest=None):
     if mode == "samples":
         title += " · 样本数"
         desc += "\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。"
-        if m.key == "ha_failure_detection_duration_seconds" and service == "dashboard":
+        if m.key == "ha_failure_detection_duration_seconds" and service == "core":
             desc += "多台 Sentinel 可分别确认同一次故障。"
     elif m.kind == "Histogram":
         desc += "\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。"
@@ -389,8 +390,8 @@ def external_layout(slug, layout):
     items = EXTERNAL[slug]()
     def draw(series, fixed=False, i=0):
         kind = "stat" if fixed else "trend"
-        style = Metric("kibikv_" + series.flag, series.title, "Gauge", "1", "Dashboard", (), "", "")
-        chart = panel(style, "dashboard", kind, i)
+        style = Metric("kibikv_" + series.flag, series.title, "Gauge", "1", "Core", (), "", "")
+        chart = panel(style, "core", kind, i)
         defaults = chart["fieldConfig"]["defaults"]
         defaults["unit"] = series.unit
         if series.drill == "ingress":

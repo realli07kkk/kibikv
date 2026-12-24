@@ -48,8 +48,8 @@ func (t *cmdAdmin) Main(cfg *adminConfig) {
 		t.handleConfigConvert(cfg)
 	case "config-restore":
 		t.handleConfigRestore(cfg)
-	case "dashboard-list":
-		t.handleDashboardList(cfg)
+	case "core-list":
+		t.handleCoreList(cfg)
 	}
 }
 
@@ -560,46 +560,62 @@ func writeProxies(store *models.Store, proxies []*models.Proxy) error {
 	return nil
 }
 
-// dashboardListEntry is one product of --dashboard-list. The field order is
+// coreListEntry is one product of --core-list. The field order is
 // part of the operator-facing output.
-type dashboardListEntry struct {
-	Name      string `json:"name"`
-	Dashboard string `json:"dashboard"`
+type coreListEntry struct {
+	Name string `json:"name"`
+	Core string `json:"core"`
 }
 
-func (t *cmdAdmin) handleDashboardList(cfg *adminConfig) {
+// 旧的 --dashboard-list 输出可直接交给尚未升级的 FE。
+func marshalCoreList(nodes []*coreListEntry, legacy bool) ([]byte, error) {
+	if !legacy {
+		return json.MarshalIndent(nodes, "", "    ")
+	}
+	type entry struct {
+		Name      string `json:"name"`
+		Dashboard string `json:"dashboard"`
+	}
+	list := make([]entry, len(nodes))
+	for i, n := range nodes {
+		list[i] = entry{n.Name, n.Core}
+	}
+	return json.MarshalIndent(list, "", "    ")
+}
+
+func (t *cmdAdmin) handleCoreList(cfg *adminConfig) {
 	client := t.newTopomClient()
 	defer client.Close()
 
-	nodes, err := listDashboards(client)
+	nodes, err := listCores(client)
 	if err != nil {
 		panicStep(err)
 	}
 
-	if b, err := json.MarshalIndent(nodes, "", "    "); err != nil {
+	if b, err := marshalCoreList(nodes, cfg.legacyCoreList); err != nil {
 		log.PanicErrorf(err, "json encode failed")
 	} else {
 		fmt.Println(string(b))
 	}
 }
 
-// listDashboards resolves the dashboard address of every product. The product
+// listCores resolves the core address of every product. The product
 // list is one List round trip; the lock records then come from one ReadBatch
 // per maxTxnOps products instead of one read per product. When the client has
 // no BatchReader, or the batch read fails (the failure cannot be attributed to
 // a single product), the historical per-product read runs instead, so the
 // reported error text stays exactly the same.
-func listDashboards(client models.Client) ([]*dashboardListEntry, error) {
+func listCores(client models.Client) ([]*coreListEntry, error) {
 	list, err := client.List(models.CodisDir, false)
 	if err != nil {
 		return nil, &stepError{format: "list products failed", err: err}
 	}
 
-	entries := make([]*dashboardListEntry, 0, len(list))
+	entries := make([]*coreListEntry, 0, len(list))
 	paths := make([]string, 0, len(list))
 	for _, path := range list {
 		name := filepath.Base(path)
-		entries = append(entries, &dashboardListEntry{Name: name})
+		entries = append(entries, &coreListEntry{Name: name})
 		paths = append(paths, models.LockPath(name))
 	}
 
@@ -631,7 +647,7 @@ func listDashboards(client models.Client) ([]*dashboardListEntry, error) {
 		if err := json.Unmarshal(b, t); err != nil {
 			return nil, &stepError{format: "decode json failed", err: err}
 		}
-		entries[i].Dashboard = t.AdminAddr
+		entries[i].Core = t.AdminAddr
 	}
 	return entries, nil
 }

@@ -50,21 +50,24 @@ func (c *Control) ConfigureTLS() error {
 	load := func(prefix string) (*tls.Config, error) {
 		value := func(suffix string) string {
 			v := os.Getenv("KIBIKV_" + prefix + "_TLS_" + suffix + "_FILE")
-			if v == "" && prefix == "DASHBOARD" {
-				v = os.Getenv("CODIS_DASHBOARD_TLS_" + suffix + "_FILE")
+			if v == "" && prefix == "CORE" {
+				v = os.Getenv("KIBIKV_DASHBOARD_TLS_" + suffix + "_FILE")
+				if v == "" {
+					v = os.Getenv("CODIS_DASHBOARD_TLS_" + suffix + "_FILE")
+				}
 			}
 			return v
 		}
 		return ClientTLS(value("CA"), value("CERT"), value("KEY"))
 	}
-	if c.Spec.Dashboard != nil {
-		cfg, err := load("DASHBOARD")
+	if c.Spec.Core != nil {
+		cfg, err := load("CORE")
 		if err != nil {
-			return fmt.Errorf("dashboard TLS: %w", err)
+			return fmt.Errorf("core TLS: %w", err)
 		}
 		if cfg != nil {
 			c.HTTP = managementClient(cfg)
-			c.dashboardScheme = "https"
+			c.coreScheme = "https"
 		}
 	}
 	if len(c.Spec.Proxies) > 0 {

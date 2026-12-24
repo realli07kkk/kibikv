@@ -25,16 +25,16 @@ KibiKV 是基于 [Codis](https://github.com/CodisLabs/codis) 独立演进的开�
 
 ![带标签的键落在第 136 号 slot，Proxy 通过本地 slot 表找到 Group 1](doc/pictures/architecture.png)
 
-收到 `GET cart:{42}` 时，Proxy 计算 `CRC32("42") % 1024`，得到第 136 号 slot。同样使用 `{42}` 的 `orders:{42}` 会在按标签迁移时一起移动。图中的分组只是示例，实际 slot 表由 Dashboard 下发。外部 etcd 3.7.x 保存拓扑、配置和产品锁，业务数据保存在各个 Server 组中。
+收到 `GET cart:{42}` 时，Proxy 计算 `CRC32("42") % 1024`，得到第 136 号 slot。同样使用 `{42}` 的 `orders:{42}` 会在按标签迁移时一起移动。图中的分组只是示例，实际 slot 表由 Core 下发。外部 etcd 3.7.x 保存拓扑、配置和产品锁，业务数据保存在各个 Server 组中。
 
 | 组件 | 职责 |
 | --- | --- |
 | `kibikv-server` | 基于定制 Valkey 9.2.2 存储数据，支持 slot 迁移、复制和持久化 |
 | `kibikv-proxy` | 提供 Redis 协议入口，按 slot 路由请求并执行流量策略 |
-| `kibikv-dashboard` | 管理拓扑、在线扩缩容、配置和运维任务 |
+| `kibikv-core` | 管理拓扑、在线扩缩容、配置和运维任务 |
 | `kibikv-admin` | 通过命令行管理集群、检查元数据和恢复拓扑锁 |
-| `kibikv-ha` | 检查健康状态，向 Dashboard 发起带保护条件的副本提升请求 |
-| `kibikv-fe` | 提供 KibiKV Console 和管理 API 网关 |
+| `kibikv-ha` | 检查健康状态，向 Core 发起带保护条件的副本提升请求 |
+| `kibikv-console` | 提供 KibiKV Console 和管理 API 网关 |
 | `kibikv-shake` | 使用内嵌 RedisShake 内核，每个数据迁移任务独立运行 |
 | `kibikv-bench` | [独立压测工具](tools/kibikv-bench/README.md)，可核对负载的 slot 覆盖率 |
 
@@ -51,13 +51,13 @@ KibiKV 是基于 [Codis](https://github.com/CodisLabs/codis) 独立演进的开�
 
 截图取自内置 **Mock**，图中数据仅用于演示界面。另见[登录页](doc/pictures/console-login.png)、[slot 分配](doc/pictures/console-slots.png)、[Proxy 实例](doc/pictures/console-proxies.png)和[窄屏导航](doc/pictures/console-mobile.png)。
 
-在仓库根目录用空 Dashboard 清单启动本地预览。这一步只需要 Go 构建环境与 Make。
+在仓库根目录用空 Core 清单启动本地预览。这一步只需要 Go 构建环境与 Make。
 
 ```sh
-make kibikv-fe
+make kibikv-console
 demo_dir=$(mktemp -d)
-printf '[]\n' > "$demo_dir/dashboards.json"
-./bin/kibikv-fe --listen=127.0.0.1:18080 --dashboard-list="$demo_dir/dashboards.json"
+printf '[]\n' > "$demo_dir/cores.json"
+./bin/kibikv-console --listen=127.0.0.1:18080 --core-list="$demo_dir/cores.json"
 ```
 
 打开[本地预览](http://127.0.0.1:18080/?mock=1#/kibikv-demo/overview)。刷新页面会重置 Mock 数据。按 Ctrl+C 结束预览。
@@ -71,7 +71,7 @@ go version
 make
 ./bin/kibikv-server --version
 ./bin/kibikv-proxy --version
-./bin/kibikv-dashboard --help
+./bin/kibikv-core --help
 ```
 
 八个组件、Valkey 工具、控制台资源和许可文件都在 `bin/` 下。etcd 3.7.x 需要单独安装。将 `etcd` 放在 PATH 中后，可运行下面的检查。脚本启动隔离的本地进程，演练同步和半异步 slot 迁移，完成后关闭这些进程。
@@ -86,7 +86,9 @@ python3 scripts/valkey9_local_validation.py --etcd-bin "$(command -v etcd)"
 
 默认使用 RESP2。请按[命令兼容清单](doc/unsupported_cmds.md)核对多键操作、脚本和管理命令。[RESP3 协商、阻塞命令、Pub/Sub 和事务](doc/proxy_stateful_zh.md)需要显式启用，并受路由条件限制。部分 Cluster 发现命令可帮助兼容客户端找到 Proxy。KibiKV 不实现完整 Redis Cluster 协议、集群总线或 `MOVED` / `ASK` 路由。
 
-## 从 Codis 迁移
+## 组件改名与迁移
+
+集群管控进程改为 `kibikv-core`，管理界面和 API 网关改为 `kibikv-console`。新部署使用 `config/core.toml`、`--core` 和 `--core-list`。发行包保留 `kibikv-dashboard` 和 `kibikv-fe` 兼容链接。升级时请成套替换 Console 程序和 `assets/`。
 
 同代升级时，保留原 `product_name`、etcd 地址、`/codis3/{product}/` 元数据、凭据、数据文件和工作目录。构建产物为旧 `codis-*` 命令提供兼容链接。新示例显式设置 `kibikv-demo`，原配置省略产品名时仍沿用 `codis-demo`。
 

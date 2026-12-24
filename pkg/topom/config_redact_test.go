@@ -26,7 +26,7 @@ func TestConfigStringRedactsCredentials(t *testing.T) {
 }
 
 // TestOverviewJSONHasNoCoordinatorAuthField pins that the removed
-// coordinator_auth option never resurfaces in the dashboard overview JSON.
+// coordinator_auth option never resurfaces in the core overview JSON.
 func TestOverviewJSONHasNoCoordinatorAuthField(t *testing.T) {
 	c := NewDefaultConfig()
 

@@ -8,7 +8,7 @@ const { createRequire } = require('node:module');
 const fromBrowser = createRequire(path.resolve(__dirname, '../validation/browser/package.json'));
 const { chromium } = fromBrowser('@playwright/test');
 const brand = path.resolve(__dirname, '../../assets/brand');
-const fe = path.resolve(__dirname, '../../cmd/fe/assets');
+const consoleAssets = path.resolve(__dirname, '../../cmd/console/assets');
 const read = name => fs.readFileSync(path.join(brand, name), 'utf8');
 const write = (name, data) => fs.writeFileSync(path.join(brand, name), data);
 const inner = svg => svg.slice(svg.indexOf('>') + 1, svg.lastIndexOf('</svg>')).trimEnd();
@@ -147,16 +147,16 @@ async function main() {
         const architecture = await render(page, drawing, 2400, 1292);
         fs.writeFileSync(diagram, drawing);
         fs.writeFileSync(path.join(pictures, 'architecture.png'), architecture.png);
-        fs.mkdirSync(path.join(fe, 'brand'), {recursive:true});
-        fs.writeFileSync(path.join(fe, 'brand/icon.svg'), small);
-        fs.writeFileSync(path.join(fe, 'brand/logo-light.svg'), smallLogo);
+        fs.mkdirSync(path.join(consoleAssets, 'brand'), {recursive:true});
+        fs.writeFileSync(path.join(consoleAssets, 'brand/icon.svg'), small);
+        fs.writeFileSync(path.join(consoleAssets, 'brand/logo-light.svg'), smallLogo);
         fs.writeFileSync(path.resolve(__dirname, '../../site/static/favicon.svg'), small);
     } finally {
         await browser.close();
     }
     for (const [name, data] of files) write(name, data);
-    fs.copyFileSync(path.join(brand, 'wordmark.svg'), path.join(fe, 'brand/wordmark.svg'));
-    fs.copyFileSync(path.join(brand, 'favicon.ico'), path.join(fe, 'favicon.ico'));
+    fs.copyFileSync(path.join(brand, 'wordmark.svg'), path.join(consoleAssets, 'brand/wordmark.svg'));
+    fs.copyFileSync(path.join(brand, 'favicon.ico'), path.join(consoleAssets, 'favicon.ico'));
 }
 
 main().catch(err => { console.error(err); process.exitCode = 1; });

@@ -1,1 +1,1 @@
-kibikv-dashboard-admin.sh
+kibikv-core-admin.sh

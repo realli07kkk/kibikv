@@ -299,7 +299,7 @@ func TestSentinelVoterReadiness(t *testing.T) {
 	}
 }
 
-// 只暂停 Dashboard 的订阅。主从复制、Sentinel 选举和 Proxy 监听都走真实进程及 TCP。
+// 只暂停 Core 的订阅。主从复制、Sentinel 选举和 Proxy 监听都走真实进程及 TCP。
 func TestSentinelElectionRoutesValkey(t *testing.T) {
 	s, nodes := failoverFixture(t, 1)
 	cfg := proxy.NewDefaultConfig()
@@ -370,5 +370,5 @@ func TestSentinelElectionRoutesValkey(t *testing.T) {
 	if route := p.Slots()[id]; route.BackendAddr != nodes[1].addr || route.BackendMaster != proof {
 		t.Fatal(route)
 	}
-	t.Logf("Sentinel config-epoch %d → %d, Dashboard 旧路由未回退，重订阅后全组确认", initial.Epoch, proof.Epoch)
+	t.Logf("Sentinel config-epoch %d → %d, Core 旧路由未回退，重订阅后全组确认", initial.Epoch, proof.Epoch)
 }

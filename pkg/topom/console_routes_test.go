@@ -79,7 +79,7 @@ func TestConsoleRoutePermissions(t *testing.T) {
 	for route := range want {
 		t.Errorf("权限清单中的路由未注册 %v", route)
 	}
-	t.Logf("已逐项核对 %d 条 Dashboard 管理路由", len(registered))
+	t.Logf("已逐项核对 %d 条 Core 管理路由", len(registered))
 }
 
 func consoleRouteRoles(t *testing.T, method, path string) []string {
@@ -102,7 +102,7 @@ func consoleRouteRoles(t *testing.T, method, path string) []string {
 		}
 		if err == nil {
 			if actual, ok := v.Verify(req, now); !ok || actual != id {
-				t.Fatalf("%s %s %s 未通过 Dashboard 身份复核", role, method, path)
+				t.Fatalf("%s %s %s 未通过 Core 身份复核", role, method, path)
 			}
 			accepted = append(accepted, role)
 		}

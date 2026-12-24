@@ -176,7 +176,7 @@ func (s *Topom) GroupAddServer(gid int, dc, addr string) error {
 	// Replicas take the same path: every server must be a Valkey kibikv-server
 	// before it can join a group. Adding a server always checks it in real time
 	// (D12 first line of defense), and the check runs outside Topom.mu so the
-	// admission RPCs cannot block the Dashboard.
+	// admission RPCs cannot block the Core.
 	if err := s.admitValkeySlotServer(s.stats.redisp, addr, true); err != nil {
 		return err
 	}
@@ -351,7 +351,7 @@ func (s *Topom) resumePromotions() {
 	}
 	for gid, g := range snap.group {
 		if p := g.Promoting.Planned; p != nil {
-			// 不走普通提升，响应丢失或 Dashboard 重启后只核对物理角色和路由。
+			// 不走普通提升，响应丢失或 Core 重启后只核对物理角色和路由。
 			if p.Submitted || p.Resolved != "" {
 				s.resumePlanned(gid, p.ID)
 			}

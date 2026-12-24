@@ -18,7 +18,7 @@ const (
 	roundTimeout   = 500 * time.Millisecond
 )
 
-// Prober 按 Router 或 Dashboard 实例共享并发名额，不共享不同轮次的结果。
+// Prober 按 Router 或 Core 实例共享并发名额，不共享不同轮次的结果。
 type Prober struct {
 	ctx      context.Context
 	cancel   context.CancelFunc

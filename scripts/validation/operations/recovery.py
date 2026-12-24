@@ -8,7 +8,7 @@ from pitr.run_pitr import PitrApi, prepare_truncate_point, verify_maintenance, w
 
 
 def prepare(lab):
-    lab.setup(flags=("--no-fe",))
+    lab.setup(flags=("--no-console",))
 
 
 def recovery(lab, case):
@@ -16,7 +16,7 @@ def recovery(lab, case):
     master = lab.master()
     run_id = info(master, "server")["run_id"]
     point = prepare_truncate_point(master, lab.product, "recovery")
-    api = PitrApi(lab.dashboard["addr"], lab.cluster["xauth"])
+    api = PitrApi(lab.core["addr"], lab.cluster["xauth"])
 
     # 仅在一次性主库拒绝关机，让真实作业在锁定 slot 后、截断前失败。
     equal(command(master, "ACL", "SETUSER", "default", "-shutdown"), "OK", "deny shutdown")
@@ -42,17 +42,17 @@ def recovery(lab, case):
     lab.api("recovery/ack", ack, expected_error="expected previous epoch")
     locked = verify_maintenance(lab, job_id)
 
-    lab.replace("dashboard", {})
+    lab.replace("core", {})
 
     def inspect():
         # 重启后端口可能先于持锁就绪。完整 JSON 超过了命令日志的截断上限。
-        result = vlib.admin_cmd(lab.repo, lab.dashboard["port"], "recovery", check=False, truncate=False)
+        result = vlib.admin_cmd(lab.repo, lab.core["port"], "recovery", check=False, truncate=False)
         if result["returncode"] == 0:
             view = json.loads(result["stdout"])
             if view["owner_confirmed"] and not view["snapshot_changed"]:
                 return view
 
-    view = wait("new Dashboard owner", inspect)
+    view = wait("new Core owner", inspect)
     epoch = view["local_epoch"]
     require(epoch > old["epoch"], "expected a new epoch")
     equal(view["review_operations"], [job_id], "handover review list")

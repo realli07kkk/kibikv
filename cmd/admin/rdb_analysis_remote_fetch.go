@@ -11,15 +11,15 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/utils/log"
 )
 
-func (t *cmdDashboard) handleRDBAnalysisRemoteFetch(cfg *adminConfig) {
+func (t *cmdCore) handleRDBAnalysisRemoteFetch(cfg *adminConfig) {
 	c := t.newTopomClient()
 	serverAddr := argumentMust(cfg.Server, "--server")
 	options := parseRDBAnalysisRemoteFetchOptions(cfg)
 
-	log.Debugf("call rpc rdb-analysis-remote-fetch to dashboard %s", t.addr)
+	log.Debugf("call rpc rdb-analysis-remote-fetch to core %s", t.addr)
 	id, err := c.StartRDBAnalysisRemoteFetch(serverAddr, options)
 	if err != nil {
-		log.PanicErrorf(err, "call rpc rdb-analysis-remote-fetch to dashboard %s failed", t.addr)
+		log.PanicErrorf(err, "call rpc rdb-analysis-remote-fetch to core %s failed", t.addr)
 	}
 	log.Debugf("call rpc rdb-analysis-remote-fetch OK")
 	fmt.Println(id)

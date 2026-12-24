@@ -1,6 +1,6 @@
 # 计划切换与切换结果复核
 
-业务操作见[切换指南](../site/content/docs/operations/ha.md#发起计划切换)。Dashboard `planned_failover_enabled` 默认关闭。旧的手动提升、HA 故障复探与 Sentinel 自动切换保持原入口。锁定 slot 前还要检查该组有无待应用选举、待确认的主库下发或有效的主库冲突。成功复核后随组保存 Sentinel 实际配置代际或已核实的人工提升代次，详见[主库裁决](runtime_and_recovery_zh.md)。Proxy 禁止业务客户端发起 FAILOVER 和 SENTINEL FAILOVER。
+业务操作见[切换指南](../site/content/docs/operations/ha.md#发起计划切换)。Core `planned_failover_enabled` 默认关闭。旧的手动提升、HA 故障复探与 Sentinel 自动切换保持原入口。锁定 slot 前还要检查该组有无待应用选举、待确认的主库下发或有效的主库冲突。成功复核后随组保存 Sentinel 实际配置代际或已核实的人工提升代次，详见[主库裁决](runtime_and_recovery_zh.md)。Proxy 禁止业务客户端发起 FAILOVER 和 SENTINEL FAILOVER。
 
 ## 请求和执行
 
@@ -9,7 +9,7 @@
 | action | 其他字段 | 行为 |
 | --- | --- | --- |
 | check | group、index | 只读检查。无 Sentinel 时 index 为组内副本下标，从 1 开始。有 Sentinel 时为 0。若已有操作则返回 pending 和 id |
-| start | group、ticket、confirm 为 FAILOVER | 仅消费同一操作者在本 Dashboard 的 90 秒一次性预览。每组保留最新一份，最多 64 组。开始后返回 accepted 或回执不明的 unconfirmed |
+| start | group、ticket、confirm 为 FAILOVER | 仅消费同一操作者在本 Core 的 90 秒一次性预览。每组保留最新一份，最多 64 组。开始后返回 accepted 或回执不明的 unconfirmed |
 | verify | group、id | 读回复制关系，核准后持久化主库顺序并同步路由。成功返回 switched |
 | keep | group、id、confirm 为 KEEP | 仅在选举结束、旧主未变、复制历史和原配置代际仍匹配时发布原路由，返回 kept。不会向内核发送 ABORT |
 
@@ -24,13 +24,13 @@
 
 [拓扑记录](../pkg/models/group.go)将 planned 随 promoting 写入协调器。进入 prepared 前再验证一次，slot 锁下发所有相关 Proxy 后再次复核。索引为 -1，普通提升和旧的候选续跑逻辑均不能接管。先保存 Submitted 再发送一次。网络错误或进程中断可能使实际送达情况未知。确认期间拒绝修改该组成员、slot 迁移和增删或重写 Sentinel 监控。
 
-[结果复核](../pkg/topom/failover_finish.go)由控制台触发或随现有 Dashboard 每 5 秒的提升续跑执行。即使关闭新入口，已有记录仍可核对。后台不重复发起切换，不强制提升，不自动恢复未切换的原主。新主必须是允许的副本，其第二复制 ID 要覆盖锁定 slot 后记录的旧主水位，旧主已成为副本，Sentinel 模式还要求所有记录收敛到更新的配置代际。原主保护等待期为 15 秒，Sentinel 场景还要覆盖观察到的最长 failover-timeout 及余量。
+[结果复核](../pkg/topom/failover_finish.go)由控制台触发或随现有 Core 每 5 秒的提升续跑执行。即使关闭新入口，已有记录仍可核对。后台不重复发起切换，不强制提升，不自动恢复未切换的原主。新主必须是允许的副本，其第二复制 ID 要覆盖锁定 slot 后记录的旧主水位，旧主已成为副本，Sentinel 模式还要求所有记录收敛到更新的配置代际。原主保护等待期为 15 秒，Sentinel 场景还要覆盖观察到的最长 failover-timeout 及余量。
 
-物理角色确认后先保存 finished，所有 Proxy 确认后清除切换状态。若部分 Proxy 已接收路由而另一些失败，保持停写并重试核对。新主发布后关闭副本读标记。直接切换产生的级联副本仅在确认经旧主接收同一复制历史时安排带上游和进程校验的 Sync Action。复制关系、落盘配置及副本读重新启用由运维复核。切换中的进程重启、复制历史分叉或额外选举可能需要停写后人工恢复。处理完所有 pending 记录再降级 Dashboard。
+物理角色确认后先保存 finished，所有 Proxy 确认后清除切换状态。若部分 Proxy 已接收路由而另一些失败，保持停写并重试核对。新主发布后关闭副本读标记。直接切换产生的级联副本仅在确认经旧主接收同一复制历史时安排带上游和进程校验的 Sync Action。复制关系、落盘配置及副本读重新启用由运维复核。切换中的进程重启、复制历史分叉或额外选举可能需要停写后人工恢复。处理完所有 pending 记录再降级 Core。
 
 [ENV-05 单机](validation/env05_linux_regression_zh.md#单机功能覆盖)的 `ops-failover` 完成直接切换和三个同机 Sentinel 协调切换。[三机故障复验](validation/env05_linux_regression_zh.md#高可用与恢复)另验六次旧主回挂、复制追平与直接计划切回。[后续三机演练](validation/env05_linux_regression_zh.md#分区恢复与高可用)分别验证了跨机 Sentinel 选举和计划切回、多候选按同一复制历史的偏移选主。保留原主的自动恢复仅适用于未提交的独立 HA 提升，不改变计划切换恢复规则。
 
-启用 [OTLP 指标](opentelemetry_zh.md#协调器与故障切换)后，Dashboard 通过额外的只读连接观察 Sentinel 选举，另计最终路由下发耗时。订阅结果不参与预检、切换或成功判定。
+启用 [OTLP 指标](opentelemetry_zh.md#协调器与故障切换)后，Core 通过额外的只读连接观察 Sentinel 选举，另计最终路由下发耗时。订阅结果不参与预检、切换或成功判定。
 
 ## 真机验证脚本
 

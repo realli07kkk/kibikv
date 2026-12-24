@@ -202,7 +202,7 @@
   "panels": [
     {
       "title": "请求吞吐",
-      "description": "Proxy 周期统计报告的每秒操作数。窗口与 Dashboard 两帧差分的调用速率可能不同。\n\nkibikv_proxy_qps · Gauge · 1/s",
+      "description": "Proxy 周期统计报告的每秒操作数。窗口与 Core 两帧差分的调用速率可能不同。\n\nkibikv_proxy_qps · Gauge · 1/s",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -617,7 +617,7 @@
     },
     {
       "title": "请求吞吐",
-      "description": "Proxy 周期统计报告的每秒操作数。窗口与 Dashboard 两帧差分的调用速率可能不同。\n\nkibikv_proxy_qps · Gauge · 1/s",
+      "description": "Proxy 周期统计报告的每秒操作数。窗口与 Core 两帧差分的调用速率可能不同。\n\nkibikv_proxy_qps · Gauge · 1/s",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",

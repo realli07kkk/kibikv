@@ -384,7 +384,7 @@ func TestBackupCanceledVerificationKeepsLastCompleteSet(t *testing.T) {
 	if s.State != "done" || s.Verified == 0 {
 		t.Fatal(s.Summary)
 	}
-	// 模拟排队成功后、开始校验文件前收到取消，随后 Dashboard 重启。
+	// 模拟排队成功后、开始校验文件前收到取消，随后 Core 重启。
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	s.Operation = "verify"

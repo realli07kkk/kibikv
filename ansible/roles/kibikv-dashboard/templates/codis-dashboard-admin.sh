@@ -1,1 +1,0 @@
-kibikv-dashboard-admin.sh

@@ -11,11 +11,11 @@ The ZooKeeper, Consul and filesystem coordinators and the Jodis discovery mechan
 ## Components
 
 - **KibiKV Server** embeds a customized Valkey 9.2.2 with 1024 slots and slot migration commands.
-- **KibiKV Proxy** serves the Redis protocol and applies routing updates from the Dashboard.
-- **KibiKV Dashboard** manages topology, slot migrations, and configuration. It stores its metadata in etcd 3.7.x.
-- **KibiKV Admin** runs management commands and supports coordinator operations such as reading and removing a stale Dashboard lock.
-- **KibiKV FE** manages clusters through Dashboard APIs. It loads a static Dashboard list or discovers Dashboards through etcd.
-- **KibiKV Shake** is the worker the Dashboard launches for [cross-cluster data migration](data_migration_zh.md).
+- **KibiKV Proxy** serves the Redis protocol and applies routing updates from the Core.
+- **KibiKV Core** manages topology, slot migrations, and configuration. It stores its metadata in etcd 3.7.x.
+- **KibiKV Admin** runs management commands and supports coordinator operations such as reading and removing a stale Core lock.
+- **KibiKV Console** manages clusters through Core APIs. It loads a static Core list or discovers Core instances through etcd.
+- **KibiKV Shake** is the worker the Core launches for [cross-cluster data migration](data_migration_zh.md).
 - **KibiKV HA** checks health and requests protected replica promotion.
 - **[KibiKV Bench](../tools/kibikv-bench/README.md)** generates test workloads and reports slot coverage.
 
@@ -28,7 +28,7 @@ go version
 make
 ```
 
-`make` builds the eight components, Valkey tools, FE assets, compatibility links and license notices in `bin/`. It refreshes the defaults in `config/`. Keep installed settings separate from the samples.
+`make` builds the eight components, Valkey tools, Console assets, compatibility links and license notices in `bin/`. It refreshes the defaults in `config/`. Keep installed settings separate from the samples.
 
 ## Running a KibiKV cluster
 
@@ -47,11 +47,11 @@ Use an isolated local test environment. Check that the endpoint points to a dedi
 ./bin/kibikv-admin --etcd=http://127.0.0.1:2379 --etcd-preflight --product=kibikv-demo
 ```
 
-Choose another product name when the prefix is not empty. This check only confirms the namespace for the deployer; concurrent Dashboards are always serialized by the persistent topom lock (see "KibiKV Admin").
+Choose another product name when the prefix is not empty. This check only confirms the namespace for the deployer; concurrent Core instances are always serialized by the persistent topom lock (see "KibiKV Admin").
 
 ### Start the demo cluster
 
-Run these commands from the repository root. The demo uses `http://127.0.0.1:2379`, two kibikv-server instances, and a proxy that registers itself online and is brought online by the Dashboard. It requires ports 2379 (etcd), 6379 and 6479 (kibikv-server), 9090 (FE), 11080 (proxy admin), 18080 (Dashboard), and 19000 (proxy client) to be available. Keep the shell open so you can use the saved PIDs to stop the demo.
+Run these commands from the repository root. The demo uses `http://127.0.0.1:2379`, two kibikv-server instances, and a proxy that registers itself online and is brought online by the Core. It requires ports 2379 (etcd), 6379 and 6479 (kibikv-server), 9090 (Console), 11080 (proxy admin), 18080 (Core), and 19000 (proxy client) to be available. Keep the shell open so you can use the saved PIDs to stop the demo.
 
 ```bash
 demo_dir=$(mktemp -d "${TMPDIR:-/tmp}/kibikv-demo.XXXXXX")
@@ -63,7 +63,7 @@ dial_timeout = "5s"
 request_timeout = "5s"
 EOF
 
-cat > "$demo_dir/dashboard.toml" <<EOF
+cat > "$demo_dir/core.toml" <<EOF
 product_name = "kibikv-demo"
 coordinator_name = "etcd"
 coordinator_addr = "http://127.0.0.1:2379"
@@ -79,9 +79,9 @@ proxy_addr = "127.0.0.1:19000"
 etcd_register_online = true
 EOF
 
-./bin/kibikv-dashboard --config="$demo_dir/dashboard.toml" --etcd-config="$demo_dir/etcd.toml" \
-  > "$demo_dir/dashboard.log" 2>&1 &
-dashboard_pid=$!
+./bin/kibikv-core --config="$demo_dir/core.toml" --etcd-config="$demo_dir/etcd.toml" \
+  > "$demo_dir/core.log" 2>&1 &
+core_pid=$!
 
 ./bin/kibikv-server config/valkey.conf --bind 127.0.0.1 --dir "$demo_dir/redis-a" --port 6379 \
   --pidfile "$demo_dir/redis-a.pid" > "$demo_dir/redis-a.log" 2>&1 &
@@ -91,24 +91,24 @@ server_a_pid=$!
   --pidfile "$demo_dir/redis-b.pid" > "$demo_dir/redis-b.log" 2>&1 &
 server_b_pid=$!
 
-./bin/kibikv-proxy --config="$demo_dir/proxy.toml" --dashboard=127.0.0.1:18080 \
+./bin/kibikv-proxy --config="$demo_dir/proxy.toml" --core=127.0.0.1:18080 \
   --etcd-config="$demo_dir/etcd.toml" > "$demo_dir/proxy.log" 2>&1 &
 proxy_pid=$!
 
-./bin/kibikv-fe --listen=127.0.0.1:9090 --etcd-config="$demo_dir/etcd.toml" \
-  > "$demo_dir/fe.log" 2>&1 &
-fe_pid=$!
+./bin/kibikv-console --listen=127.0.0.1:9090 --etcd-config="$demo_dir/etcd.toml" \
+  > "$demo_dir/console.log" 2>&1 &
+console_pid=$!
 ```
 
-`--dashboard` brings the proxy online through the Dashboard, while `--etcd-config` only supplies the etcd connection options; both can be combined. Once the proxy is online and knows its token it registers in the background, so an unreachable etcd never blocks going online. `kibikv-fe` uses the dynamic source: it enumerates the products under `/codis3` and reads each `topom` for the Dashboard address.
+`--core` brings the proxy online through the Core, while `--etcd-config` only supplies the etcd connection options; both can be combined. Once the proxy is online and knows its token it registers in the background, so an unreachable etcd never blocks going online. `kibikv-console` uses the dynamic source: it enumerates the products under `/codis3` and reads each `topom` for the Core address.
 
 The generated `config/valkey.conf` includes `codis-enabled yes`. The example writes the server logs to `$demo_dir/redis-*.log`. If you use `admin/kibikv-server-admin.sh start` with the default config, the server's standard output is captured in `log/kibikv-server.out`. The script's stop command expects `/tmp/valkey_6379.pid`, which requires an explicit `pidfile` setting.
 
-Wait for the Dashboard and both kibikv-server instances to become ready before running the next commands (the loop gives up after about 30 seconds):
+Wait for the Core and both kibikv-server instances to become ready before running the next commands (the loop gives up after about 30 seconds):
 
 ```bash
 for i in $(seq 1 60); do
-  ./bin/kibikv-admin --dashboard=127.0.0.1:18080 --slots-status >/dev/null 2>&1 \
+  ./bin/kibikv-admin --core=127.0.0.1:18080 --slots-status >/dev/null 2>&1 \
     && [ "$(./bin/valkey-cli -h 127.0.0.1 -p 6379 PING)" = PONG ] \
     && [ "$(./bin/valkey-cli -h 127.0.0.1 -p 6479 PING)" = PONG ] && { echo READY; break; }
   sleep 0.5
@@ -119,18 +119,18 @@ If you do not see `READY`, inspect the logs under `$demo_dir` and the listening 
 
 ### Create two groups and initialize slots
 
-Open `http://127.0.0.1:9090/` and select `kibikv-demo`. Check that the proxy is online, create Group 1 with `127.0.0.1:6379` and Group 2 with `127.0.0.1:6479` under `Group 与 Server`, then in `Slots 分片` choose `自动 Rebalance`, review the plan, and confirm it. You can also use the CLI once the Dashboard and Valkey are ready.
+Open `http://127.0.0.1:9090/` and select `kibikv-demo`. Check that the proxy is online, create Group 1 with `127.0.0.1:6379` and Group 2 with `127.0.0.1:6479` under `Group 与 Server`, then in `Slots 分片` choose `自动 Rebalance`, review the plan, and confirm it. You can also use the CLI once the Core and Valkey are ready.
 
 ```bash
-./bin/kibikv-admin --dashboard=127.0.0.1:18080 --create-group --gid=1
-./bin/kibikv-admin --dashboard=127.0.0.1:18080 --group-add --gid=1 --addr=127.0.0.1:6379
-./bin/kibikv-admin --dashboard=127.0.0.1:18080 --create-group --gid=2
-./bin/kibikv-admin --dashboard=127.0.0.1:18080 --group-add --gid=2 --addr=127.0.0.1:6479
-./bin/kibikv-admin --dashboard=127.0.0.1:18080 --rebalance
-./bin/kibikv-admin --dashboard=127.0.0.1:18080 --rebalance --confirm
+./bin/kibikv-admin --core=127.0.0.1:18080 --create-group --gid=1
+./bin/kibikv-admin --core=127.0.0.1:18080 --group-add --gid=1 --addr=127.0.0.1:6379
+./bin/kibikv-admin --core=127.0.0.1:18080 --create-group --gid=2
+./bin/kibikv-admin --core=127.0.0.1:18080 --group-add --gid=2 --addr=127.0.0.1:6479
+./bin/kibikv-admin --core=127.0.0.1:18080 --rebalance
+./bin/kibikv-admin --core=127.0.0.1:18080 --rebalance --confirm
 ```
 
-The Dashboard processes slot actions in the background after you confirm Rebalance. Wait for all 1024 slots to be assigned to the two groups (512 each) and for the actions to finish in the Slots page. With the CLI, run `./bin/kibikv-admin --dashboard=127.0.0.1:18080 --slots-status` and check that each slot has `backend_addr_group_id` set to 1 or 2 and none has `locked: true`. Unassigned entries can omit `backend_addr_group_id`. The proxy needs a moment to apply the new slot mapping, so retry once if an immediate write or read fails.
+The Core processes slot actions in the background after you confirm Rebalance. Wait for all 1024 slots to be assigned to the two groups (512 each) and for the actions to finish in the Slots page. With the CLI, run `./bin/kibikv-admin --core=127.0.0.1:18080 --slots-status` and check that each slot has `backend_addr_group_id` set to 1 or 2 and none has `locked: true`. Unassigned entries can omit `backend_addr_group_id`. The proxy needs a moment to apply the new slot mapping, so retry once if an immediate write or read fails.
 
 Check two keys through the client port. `cart:{42}` and `cart:{0}` hash to slots 136 and 801. They belong to different groups in this clean demo. Expect OK for each SET and ok for each GET. Check the owning server directly to verify placement.
 
@@ -145,11 +145,11 @@ Check two keys through the client port. `cart:{42}` and `cart:{0}` hash to slots
 ### Stop the demo
 
 ```bash
-kill "$fe_pid" "$proxy_pid" "$dashboard_pid" "$server_b_pid" "$server_a_pid"
-wait "$fe_pid" "$proxy_pid" "$dashboard_pid" "$server_b_pid" "$server_a_pid"
+kill "$console_pid" "$proxy_pid" "$core_pid" "$server_b_pid" "$server_a_pid"
+wait "$console_pid" "$proxy_pid" "$core_pid" "$server_b_pid" "$server_a_pid"
 ```
 
-After shutdown, the Dashboard lock should be absent. Expect `null` from this read-only check. The demo files remain in `$demo_dir` and etcd keeps the topology. For a new demo use an empty product namespace or a fresh disposable etcd instance.
+After shutdown, the Core lock should be absent. Expect `null` from this read-only check. The demo files remain in `$demo_dir` and etcd keeps the topology. For a new demo use an empty product namespace or a fresh disposable etcd instance.
 
 ```bash
 ./bin/kibikv-admin --etcd-config="$demo_dir/etcd.toml" --product=kibikv-demo --show-lock
@@ -159,7 +159,7 @@ After shutdown, the Dashboard lock should be absent. Expect `null` from this rea
 
 ### etcd connection options (shared by four components)
 
-Dashboard, FE, Admin and Proxy share the same connection options:
+Core, Console, Admin and Proxy share the same connection options:
 
 - `--etcd=URL[,URL...]`: one or more HTTP(S) client URLs of the same cluster, comma separated. Empty entries, embedded credentials, file paths and mixed HTTP/HTTPS are rejected.
 - `--etcd-config=FILE`: a standalone TOML connection file, parsed with the same rules by all four programs; each role can use its own credentials.
@@ -174,7 +174,7 @@ Top-level fields of the connection file:
 | `username`, `password` | strings, default empty | set both or neither; a file holding a password is readable only by the runtime account, and the password must never appear in CLI, URLs, logs or config dumps |
 | `ca_file`, `cert_file`, `key_file` | file paths, default empty | HTTPS uses the system trust store or an explicit CA and verifies the host name; the client certificate and key come in pairs; relative paths resolve against the connection file's directory |
 
-Addresses resolve in this order: explicit `--etcd` → connection file `endpoints` → the Dashboard's `coordinator_addr` → `http://127.0.0.1:2379`. Every other connection field comes from the file or its default. An explicit empty address or an invalid file fails before a connection is attempted; nothing falls back silently.
+Addresses resolve in this order: explicit `--etcd` → connection file `endpoints` → the Core's `coordinator_addr` → `http://127.0.0.1:2379`. Every other connection field comes from the file or its default. An explicit empty address or an invalid file fails before a connection is attempted; nothing falls back silently.
 
 Production HTTPS/mTLS connection file (each role uses its own certificates):
 
@@ -185,40 +185,40 @@ cert_file = "tls/client.pem"
 key_file = "tls/client-key.pem"
 ```
 
-Grant the Dashboard read and write access to the product's persistent metadata, including the lock and recovery markers. A registering Proxy needs **READWRITE** on its exact `/codis3/{product}/online-proxies/{token}` key for conditional creation and verification. The `all` mode also reads the product's `online-proxies/` prefix. Automatic startup via `--etcd` also reads the product's `topom` key. Dynamic FE needs read access under `/codis3/` across products. Use static FE for strict product isolation. Grant Admin permissions per operation.
+Grant the Core read and write access to the product's persistent metadata, including the lock and recovery markers. A registering Proxy needs **READWRITE** on its exact `/codis3/{product}/online-proxies/{token}` key for conditional creation and verification. The `all` mode also reads the product's `online-proxies/` prefix. Automatic startup via `--etcd` also reads the product's `topom` key. Dynamic Console needs read access under `/codis3/` across products. Use static Console for strict product isolation. Grant Admin permissions per operation.
 
 HTTP and HTTPS clients check endpoint status in parallel within `dial_timeout`. Conflicting cluster IDs fail startup. Unreachable endpoints stay out of the pool until a later check confirms their cluster ID. The first role operation verifies the required permissions. Registration-only proxies connect in the background.
 
 ```bash
-kibikv-dashboard --config=dashboard.toml --etcd-config=etcd.toml
-kibikv-fe --listen=127.0.0.1:9090 --etcd-config=etcd.toml
-kibikv-admin --dashboard-list --etcd-config=etcd.toml
-kibikv-proxy --config=proxy.toml --dashboard=127.0.0.1:18080 --etcd-config=etcd.toml
+kibikv-core --config=core.toml --etcd-config=etcd.toml
+kibikv-console --listen=127.0.0.1:9090 --etcd-config=etcd.toml
+kibikv-admin --core-list --etcd-config=etcd.toml
+kibikv-proxy --config=proxy.toml --core=127.0.0.1:18080 --etcd-config=etcd.toml
 ```
 
-### KibiKV Dashboard
+### KibiKV Core
 
-Run each binary with `--help` for its startup flags. The Dashboard and Proxy support `--default-config`; regenerate the defaults with `./bin/kibikv-dashboard --default-config`. See [dashboard.toml](../config/dashboard.toml) and [proxy.toml](../config/proxy.toml) for the full defaults.
+Run each binary with `--help` for its startup flags. The Core and Proxy support `--default-config`; regenerate the defaults with `./bin/kibikv-core --default-config`. See [core.toml](../config/core.toml) and [proxy.toml](../config/proxy.toml) for the full defaults.
 
-The Dashboard always uses etcd: `coordinator_name` defaults to and only accepts `"etcd"`, `coordinator_addr` is only an address fallback, and credentials plus TLS material belong in the connection file. The old `coordinator_auth` was removed and is rejected when present.
+The Core always uses etcd: `coordinator_name` defaults to and only accepts `"etcd"`, `coordinator_addr` is only an address fallback, and credentials plus TLS material belong in the connection file. The old `coordinator_auth` was removed and is rejected when present.
 
 ```bash
-./bin/kibikv-dashboard --config=config/dashboard.toml
+./bin/kibikv-core --config=config/core.toml
 ```
 
-On startup the Dashboard acquires the product's persistent lock `/codis3/{product}/topom` (no lease attached, value carries a per-process random `owner_id`); admin writes and background topology work start after the topology has loaded. Initialization failure triggers a conditional lock release and exits the process. On a conflict it logs the holder's `admin_addr`/`owner_id`/`create_revision` and retries every 2 seconds (about 16 attempts); a permission or authentication refusal exits immediately; an unknown result retries and reads the lock back instead of interpreting an unreadable state as a free lock. A normal stop releases the lock with the revision this process acquired; an abnormal exit leaves the lock for the operator to remove (see "KibiKV Admin" and the [FAQ](FAQ_en.md)). The Dashboard no longer offers `--remove-lock`.
+On startup the Core acquires the product's persistent lock `/codis3/{product}/topom` (no lease attached, value carries a per-process random `owner_id`); admin writes and background topology work start after the topology has loaded. Initialization failure triggers a conditional lock release and exits the process. On a conflict it logs the holder's `admin_addr`/`owner_id`/`create_revision` and retries every 2 seconds (about 16 attempts); a permission or authentication refusal exits immediately; an unknown result retries and reads the lock back instead of interpreting an unreadable state as a free lock. A normal stop releases the lock with the revision this process acquired; an abnormal exit leaves the lock for the operator to remove (see "KibiKV Admin" and the [FAQ](FAQ_en.md)). The Core no longer offers `--remove-lock`.
 
-Set matching `product_name` and `product_auth` on the Dashboard and Proxy. Configure client passwords through `session_auth` or [KibiKV ACL](kibikv_acl_zh.md), and backend service credentials through `backend_auth_username` and `backend_auth_password`.
+Set matching `product_name` and `product_auth` on the Core and Proxy. Configure client passwords through `session_auth` or [KibiKV ACL](kibikv_acl_zh.md), and backend service credentials through `backend_auth_username` and `backend_auth_password`.
 
 ### KibiKV Proxy
 
-`admin_addr` is the admin HTTP address (default port 11080); `proxy_addr` is the client address (default port 19000). Automatic online entries are `--dashboard=ADDR` (through the Dashboard), `--etcd` (through the Dashboard address published in etcd) and `--fillslots=FILE`; at most one of them may be given. With none of them the proxy waits for the Dashboard to add it manually on the `Proxy 实例` page. The proxy routes client requests only after slot sync and going online.
+`admin_addr` is the admin HTTP address (default port 11080); `proxy_addr` is the client address (default port 19000). Automatic online entries are `--core=ADDR` (through the Core), `--etcd` (through the Core address published in etcd) and `--fillslots=FILE`; at most one of them may be given. With none of them the proxy waits for the Core to add it manually on the `Proxy 实例` page. The proxy routes client requests only after slot sync and going online.
 
 ```bash
-./bin/kibikv-admin --dashboard=127.0.0.1:18080 --create-proxy --addr=127.0.0.1:11080
+./bin/kibikv-admin --core=127.0.0.1:18080 --create-proxy --addr=127.0.0.1:11080
 ```
 
-The TOML gains `etcd_register_online` (default `false`): after the Dashboard adds the proxy and it knows its token, it connects lazily in the background and publishes its online record; failures are retried with a bounded backoff and never block going online. `cluster_nodes_compat` stays `disabled`/`self`/`all` (`all` requires registration), and `cluster_nodes_refresh_period` is kept (default `30s`). See "Proxy availability and discovery" for the record and `CLUSTER NODES` semantics.
+The TOML gains `etcd_register_online` (default `false`): after the Core adds the proxy and it knows its token, it connects lazily in the background and publishes its online record; failures are retried with a bounded backoff and never block going online. `cluster_nodes_compat` stays `disabled`/`self`/`all` (`all` requires registration), and `cluster_nodes_refresh_period` is kept (default `30s`). See "Proxy availability and discovery" for the record and `CLUSTER NODES` semantics.
 
 ### KibiKV Server
 
@@ -228,27 +228,27 @@ The TOML gains `etcd_register_online` (default `false`): after the Dashboard add
 
 Your own configuration must also include `codis-enabled yes`. See the [Valkey 9.2 KibiKV Server extension](valkey_kibikv_server_zh.md) for the configuration surface, slot model and migration commands. kibikv-server does not depend on etcd.
 
-### KibiKV FE (optional)
+### KibiKV Console (optional)
 
-`--listen` is required. The Dashboard list has exactly one source: the static `--dashboard-list=FILE` or the dynamic etcd source, selected by giving `--etcd` or `--etcd-config` (giving both counts as one source). The dynamic source enumerates the products under `/codis3` and reads each `topom`, so the FE account needs those read permissions.
+`--listen` is required. The Core list has exactly one source: the static `--core-list=FILE` or the dynamic etcd source, selected by giving `--etcd` or `--etcd-config` (giving both counts as one source). The dynamic source enumerates the products under `/codis3` and reads each `topom`, so the Console account needs those read permissions.
 
 ```bash
-./bin/kibikv-admin --dashboard-list --etcd-config=etcd.toml > kibikv.json
-./bin/kibikv-fe --dashboard-list=kibikv.json --listen=127.0.0.1:9090
+./bin/kibikv-admin --core-list --etcd-config=etcd.toml > kibikv.json
+./bin/kibikv-console --core-list=kibikv.json --listen=127.0.0.1:9090
 ```
 
-Dynamic discovery stops immediately on permission errors. It makes up to three attempts at the first read, two seconds apart. The first successful snapshot becomes the initial routing table. Subsequent refreshes request changed key names and check existing dashboard keys for deletion. Read errors preserve previously published addresses.
+Dynamic discovery stops immediately on permission errors. It makes up to three attempts at the first read, two seconds apart. The first successful snapshot becomes the initial routing table. Subsequent refreshes request changed key names and check existing core keys for deletion. Read errors preserve previously published addresses.
 
 ### KibiKV Admin
 
-Normal topology operations go through the Dashboard API and keep their previous usage. Commands that access metadata directly require at least one shared option (`--etcd` or `--etcd-config`):
+Normal topology operations go through the Core API and keep their previous usage. Commands that access metadata directly require at least one shared option (`--etcd` or `--etcd-config`):
 
 - `--show-lock --product=NAME` prints the product lock as JSON (at least `product`, `admin_addr`, `owner_id`, `create_revision`, plus `mod_revision` and `lease`); it prints `null` and exits successfully when there is no lock.
 - `--remove-lock --product=NAME --expected-revision=N --confirm` deletes only that revision in a transaction. A missing revision, a non-positive revision or a missing `--confirm` fails; an absent lock, a revision mismatch, an unknown result or a refused request all exit non-zero with distinct messages, and a replacement lock found on read-back is always kept.
-- `--dashboard-list` lists the Dashboard address of every product under `/codis3` (redirect it into a static FE list); `--config-dump` dumps this product's metadata and only emits the Codis 3.x format (the old `-1`, which read a Codis 1.x/ZK tree, was removed).
+- `--core-list` lists the Core address of every product under `/codis3` (redirect it into a static Console list); `--config-dump` dumps this product's metadata and only emits the Codis 3.x format (the old `-1`, which read a Codis 1.x/ZK tree, was removed).
 - `--etcd-preflight --product=NAME` checks every endpoint and returns the cluster ID, server versions and product key count. Require zero keys before provisioning a new product.
 - `--config-dump` reads groups, slots and proxies in one transaction. It excludes business data, ACL, QPS, Sentinel and online leases.
-- `--config-restore=FILE --product=NAME --confirm` restores into an empty product, including unassigned slots without actions. Omit `--confirm` for validation and preview. Stop older components first. An interrupted multi-batch restore keeps a `restore` marker and blocks new Dashboard startup and dumps. Resume with the original file and product. Older binaries ignore the marker.
+- `--config-restore=FILE --product=NAME --confirm` restores into an empty product, including unassigned slots without actions. Omit `--confirm` for validation and preview. Stop older components first. An interrupted multi-batch restore keeps a `restore` marker and blocks new Core startup and dumps. Resume with the original file and product. Older binaries ignore the marker.
 - `--config-convert FILE` is a pure file conversion and connects to nothing.
 
 An abnormal exit leaves the persistent lock behind. Isolate the old process and its auto-restart first, read the lock, then remove it with the revision you observed:
@@ -258,10 +258,10 @@ An abnormal exit leaves the persistent lock behind. Isolate the old process and 
 ./bin/kibikv-admin --etcd-config=etcd.toml --product=kibikv-demo --remove-lock --expected-revision=417 --confirm
 ```
 
-If a proxy exited abnormally and cannot be removed normally, confirm the process is gone and force-remove it from the Dashboard.
+If a proxy exited abnormally and cannot be removed normally, confirm the process is gone and force-remove it from the Core.
 
 ```bash
-./bin/kibikv-admin --dashboard=127.0.0.1:18080 --remove-proxy --addr=127.0.0.1:11080 --force
+./bin/kibikv-admin --core=127.0.0.1:18080 --remove-proxy --addr=127.0.0.1:11080 --force
 ```
 
 ### Deploy with Ansible
@@ -275,7 +275,7 @@ ansible-playbook -i hosts site.yml --syntax-check
 
 ## Proxy availability and discovery
 
-A product can have multiple proxies, kept in sync by the Dashboard through its admin API.
+A product can have multiple proxies, kept in sync by the Core through its admin API.
 
 ### Online registration
 
@@ -307,7 +307,7 @@ Jodis was the discovery mechanism of the old line: clients read `/jodis/{product
 
 With Sentinel configured, Sentinel owns failover. Otherwise `kibikv-ha` requests promotion only after a fresh group probe confirms the failure and the candidate's upstream, replication history, sync state and link downtime pass validation. HA leaves failed proxies and replicas registered. Isolate the old master and verify its data manually. Check the remaining replicas and restore replica reads only after they catch up. A failed shutdown requires both listener ports to refuse connections before `--force` can remove a proxy.
 
-For upgrades from earlier HA implementations, pause migrations, PITR and automatic promotions. Upgrade servers and proxies first, then Dashboard, FE and HA. The new HA skips automatic promotion when the Dashboard cannot confirm a fresh probe. For a same-generation name change, follow the [rename checklist](kibikv_rename_migration_zh.md).
+For upgrades from earlier HA implementations, pause migrations, PITR and automatic promotions. Upgrade servers and proxies first, then Core, Console and HA. The new HA skips automatic promotion when the Core cannot confirm a fresh probe. For a same-generation name change, follow the [rename checklist](kibikv_rename_migration_zh.md).
 
 ## Upgrading from Codis 2.x (old line only)
 

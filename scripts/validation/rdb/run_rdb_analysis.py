@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Real-machine validation of RDB Analysis (remote fetch / upload / workspace).
 
-Covers the Valkey 9.2 KibiKV Server RDB HTTP export and the three dashboard inputs
-that feed the same parser: ``remote-http:`` (dashboard pulls ``GET
+Covers the Valkey 9.2 KibiKV Server RDB HTTP export and the three core inputs
+that feed the same parser: ``remote-http:`` (core pulls ``GET
 /codis/rdb/latest`` from a server in the current product), ``upload:`` (browser
 style multipart upload) and ``workspace:`` (a path under
 ``rdb_analysis_workspace``).
@@ -29,7 +29,7 @@ SCRIPT = "scripts/validation/rdb/run_rdb_analysis.py"
 FEATURE = "rdb-analysis"
 SCOPE = (
     "RDB HTTP export, remote fetch, upload, workspace, group aggregation and snapshot comparison on a "
-    "local validation cluster; browser FE interaction, RDB parser version matrix and "
+    "local validation cluster; browser Console interaction, RDB parser version matrix and "
     "performance are out of scope"
 )
 
@@ -62,7 +62,7 @@ def require(condition, message):
 
 
 def cause_of(data):
-    """Return the dashboard error text of an HTTP 800 response."""
+    """Return the core error text of an HTTP 800 response."""
     if isinstance(data, dict):
         for key in ("Cause", "cause"):
             value = data.get(key)
@@ -198,7 +198,7 @@ def multipart_body(file_path, fields):
 
 
 def temp_files(workspace):
-    """Return the dashboard temp files left under uploads/ and remote/."""
+    """Return the core temp files left under uploads/ and remote/."""
     names = []
     for sub in ("uploads", "remote"):
         directory = Path(workspace) / sub
@@ -289,15 +289,15 @@ def wait_job(api, job_id, timeout, poll=0.3):
 
 
 # ---------------------------------------------------------------------------
-# dashboard API
+# core API
 # ---------------------------------------------------------------------------
 
 
 class RdbApi(object):
     """Thin client for the /api/topom/rdb-analysis/* endpoints."""
 
-    def __init__(self, dashboard_addr, xauth):
-        self.base = "http://{}".format(str(dashboard_addr).rstrip("/"))
+    def __init__(self, core_addr, xauth):
+        self.base = "http://{}".format(str(core_addr).rstrip("/"))
         self.root = self.base + "/api/topom/rdb-analysis/"
         self.xauth = xauth
 
@@ -392,12 +392,12 @@ class Context(object):
         self.xauth = cluster.get("xauth") or vlib.xauth_for(self.product)
         self.features = cluster.get("features") or {}
         self.secret = self.features.get("rdb_export_auth") or ""
-        dashboard = cluster.get("dashboard") or {}
-        self.dashboard = dashboard
+        core = cluster.get("core") or {}
+        self.core = core
         self.api = (
-            RdbApi(dashboard.get("addr"), self.xauth) if dashboard.get("addr") else None
+            RdbApi(core.get("addr"), self.xauth) if core.get("addr") else None
         )
-        self.conf_text = vlib.read_text(dashboard.get("conf")) if dashboard.get("conf") else ""
+        self.conf_text = vlib.read_text(core.get("conf")) if core.get("conf") else ""
         self.workspace = None
         self.dbfilename = None
         self.master, self.replica = self._pick_targets()
@@ -471,12 +471,12 @@ def remove_job(case, ctx, item, settle_timeout=30):
 def case_precheck(evidence, ctx):
     with evidence.case(
         "rdb-precheck",
-        "RDB export, dashboard remote fetch and the analysis workspace are configured",
+        "RDB export, core remote fetch and the analysis workspace are configured",
     ) as case:
         case.set(
             product=ctx.product,
-            dashboard=ctx.dashboard.get("addr"),
-            dashboard_conf=ctx.dashboard.get("conf"),
+            core=ctx.core.get("addr"),
+            core_conf=ctx.core.get("conf"),
             features={
                 "rdb_export": bool(ctx.features.get("rdb_export")),
                 "rdb_export_auth_present": bool(ctx.secret),
@@ -485,7 +485,7 @@ def case_precheck(evidence, ctx):
         )
         problems = []
         if ctx.api is None:
-            problems.append("cluster.json has no dashboard.addr")
+            problems.append("cluster.json has no core.addr")
         if ctx.master is None:
             problems.append("cluster.json has no group master")
         if not ctx.features.get("rdb_export"):
@@ -503,11 +503,11 @@ def case_precheck(evidence, ctx):
             workspace=ctx.workspace,
         )
         if not remote_enabled:
-            problems.append("dashboard conf has no rdb_analysis_remote_fetch_enabled = true")
+            problems.append("core conf has no rdb_analysis_remote_fetch_enabled = true")
         if not (auth_match and auth_match.group(1).strip()):
-            problems.append("dashboard conf has no rdb_analysis_remote_fetch_auth")
+            problems.append("core conf has no rdb_analysis_remote_fetch_auth")
         if not ctx.workspace:
-            problems.append("dashboard conf has no rdb_analysis_workspace")
+            problems.append("core conf has no rdb_analysis_workspace")
 
         if ctx.master is not None:
             if ping(ctx.master) != "PONG":
@@ -612,7 +612,7 @@ def case_export_direct(evidence, ctx):
 def case_remote_fetch(evidence, ctx):
     with evidence.case(
         "rdb-remote-fetch",
-        "write one key per type, SAVE, fetch the RDB through the dashboard and assert the analysis",
+        "write one key per type, SAVE, fetch the RDB through the core and assert the analysis",
     ) as case:
         if ctx.guard(case):
             return
@@ -641,7 +641,7 @@ def case_remote_fetch(evidence, ctx):
 
         # The export endpoint serves whatever dbfilename SAVE wrote, so refresh
         # the artifact here: upload/workspace then analyse the exact same bytes
-        # the dashboard pulls in this case.
+        # the core pulls in this case.
         status, body, headers = export_rdb(ctx.master, ctx.secret)
         require(status == 200, "export before remote fetch returned {}".format(status))
         ctx.artifact = store_artifact(ctx.workdir, ctx.master, body)
@@ -1111,7 +1111,7 @@ def case_cleanup(evidence, ctx):
         )
         require(
             all(f.get("removed") for f in workspace_files) and not (set(temps_after) - set(ctx.temps_before)),
-            "dashboard temp files leaked: before={} after={}".format(
+            "core temp files leaked: before={} after={}".format(
                 ctx.temps_before, temps_after
             ),
         )
@@ -1121,7 +1121,7 @@ def case_cleanup(evidence, ctx):
                 ping(ctx.master) == "PONG",
                 "master {} stopped answering PING".format(ctx.master["addr"]),
             )
-        case.step("workspace copy and dashboard temp files are clean", temp_files=temps_after)
+        case.step("workspace copy and core temp files are clean", temp_files=temps_after)
 
 
 # ---------------------------------------------------------------------------

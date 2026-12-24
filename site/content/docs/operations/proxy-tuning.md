@@ -42,7 +42,7 @@ linkTitle: 连接配额与 Pipeline
 
 ### 在容器内设置预算
 
-Proxy、Dashboard 和 FE 可显式使用 `--ncpu=auto`，让 Go 按运行时策略处理 CPU。核对环境中的 `GOMAXPROCS` 是否已显式设置。Proxy 的自动模式不能和 `--max-ncpu` 同用，省略或使用数字保留原行为。
+Proxy、Core 和 Console 可显式使用 `--ncpu=auto`，让 Go 按运行时策略处理 CPU。核对环境中的 `GOMAXPROCS` 是否已显式设置。Proxy 的自动模式不能和 `--max-ncpu` 同用，省略或使用数字保留原行为。
 
 `proxy_memory_mode = "runtime"` 会将 Proxy 的实际堆占位和堆外额度置零。`proxy_memory_limit` 为正时设置 Go 内存软限制，为 0 时保留当前限制，包括 `GOMEMLIMIT`。先为其他进程、内核和运行时以外的内存留余量。摘流并重启一台，对照相同并发下的 GC、RSS、P99 和断开数，确认后再推广。需要回退时恢复原启动参数和配置。
 

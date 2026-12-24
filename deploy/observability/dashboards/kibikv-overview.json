@@ -114,9 +114,9 @@
         }
       },
       {
-        "name": "dashboard_id",
+        "name": "core_id",
         "type": "query",
-        "label": "Dashboard 实例",
+        "label": "Core 实例",
         "datasource": {
           "type": "prometheus",
           "uid": "$ds"
@@ -132,9 +132,9 @@
           "value": "$__all"
         },
         "options": [],
-        "definition": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\"}[$__range]), \"choice\", \"$1\", \"service.instance.id\", \"(.+)\")))",
+        "definition": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\"}[$__range]), \"choice\", \"$1\", \"service.instance.id\", \"(.+)\")))",
         "query": {
-          "query": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\"}[$__range]), \"choice\", \"$1\", \"service.instance.id\", \"(.+)\")))",
+          "query": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\"}[$__range]), \"choice\", \"$1\", \"service.instance.id\", \"(.+)\")))",
           "refId": "StandardVariableQuery"
         }
       }
@@ -216,7 +216,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_fresh{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+          "expr": "kibikv_monitor_fresh{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -289,7 +289,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_proxies_online{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
+          "expr": "kibikv_monitor_proxies_online{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -362,7 +362,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_primaries_online{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
+          "expr": "kibikv_monitor_primaries_online{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -435,7 +435,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_qps{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
+          "expr": "kibikv_monitor_qps{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -508,7 +508,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_error_percent{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
+          "expr": "kibikv_monitor_error_percent{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -581,7 +581,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_memory_percent{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
+          "expr": "kibikv_monitor_memory_percent{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -683,7 +683,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_qps{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
+          "expr": "kibikv_monitor_qps{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -772,7 +772,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_p99_max_us{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
+          "expr": "kibikv_monitor_p99_max_us{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -861,7 +861,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_error_percent{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
+          "expr": "kibikv_monitor_error_percent{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -950,7 +950,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_connections{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
+          "expr": "kibikv_monitor_connections{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1052,7 +1052,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_monitor_coverage{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
+          "expr": "kibikv_monitor_monitor_coverage{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1141,7 +1141,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_replicas_down{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
+          "expr": "kibikv_monitor_replicas_down{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1230,7 +1230,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_slots_unassigned{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
+          "expr": "kibikv_monitor_slots_unassigned{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1319,7 +1319,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_lag_bytes{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
+          "expr": "kibikv_monitor_lag_bytes{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1421,7 +1421,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_used_bytes{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
+          "expr": "kibikv_monitor_used_bytes{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1510,7 +1510,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_capacity_bytes{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
+          "expr": "kibikv_monitor_capacity_bytes{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1599,7 +1599,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_memory_percent{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
+          "expr": "kibikv_monitor_memory_percent{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1688,7 +1688,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_groups_with_capacity{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
+          "expr": "kibikv_monitor_groups_with_capacity{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1723,7 +1723,7 @@
     },
     {
       "title": "集群采集耗时",
-      "description": "Dashboard 执行一次采集的总时间，含等待、读拓扑、请求 Proxy、整理帧和已启用的本地处理。\n\nkibikv_monitor_collect_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+      "description": "Core 执行一次采集的总时间，含等待、读拓扑、请求 Proxy、整理帧和已启用的本地处理。\n\nkibikv_monitor_collect_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1790,7 +1790,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, rate(kibikv_monitor_collect_duration_seconds_bucket{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval]))",
+          "expr": "histogram_quantile(0.95, rate(kibikv_monitor_collect_duration_seconds_bucket{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval]))",
           "legendFormat": "P95 · {{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1803,7 +1803,7 @@
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.99, rate(kibikv_monitor_collect_duration_seconds_bucket{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval]))",
+          "expr": "histogram_quantile(0.99, rate(kibikv_monitor_collect_duration_seconds_bucket{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval]))",
           "legendFormat": "P99 · {{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1816,7 +1816,7 @@
         },
         {
           "refId": "C",
-          "expr": "kibikv_monitor_collect_duration_seconds_sum{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"} / (kibikv_monitor_collect_duration_seconds_count{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"} > 0)",
+          "expr": "kibikv_monitor_collect_duration_seconds_sum{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"} / (kibikv_monitor_collect_duration_seconds_count{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"} > 0)",
           "legendFormat": "累计均值 · {{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1838,7 +1838,7 @@
     },
     {
       "title": "控制权确认",
-      "description": "最近获取或核对 Dashboard 所有权成功为 1，未取得、校验失败或释放为 0。未额外轮询锁。\n\nkibikv_coordinator_lock_held · Gauge · 1",
+      "description": "最近获取或核对 Core 所有权成功为 1，未取得、校验失败或释放为 0。未额外轮询锁。\n\nkibikv_coordinator_lock_held · Gauge · 1",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1928,7 +1928,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_coordinator_lock_held{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+          "expr": "kibikv_coordinator_lock_held{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1950,7 +1950,7 @@
     },
     {
       "title": "主库地址变化",
-      "description": "Dashboard 连续观察到组内第一台节点地址发生变化的累计次数，含手动提升。首次建立基线不计。\n\nkibikv_monitor_ha_switches · Sum · 1 · scope=cluster\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+      "description": "Core 连续观察到组内第一台节点地址发生变化的累计次数，含手动提升。首次建立基线不计。\n\nkibikv_monitor_ha_switches · Sum · 1 · scope=cluster\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -2044,7 +2044,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_ha_switches{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
+          "expr": "kibikv_monitor_ha_switches{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}",
           "legendFormat": "累计 · {{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -2057,7 +2057,7 @@
         },
         {
           "refId": "B",
-          "expr": "rate(kibikv_monitor_ha_switches{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}[$__rate_interval])",
+          "expr": "rate(kibikv_monitor_ha_switches{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}[$__rate_interval])",
           "legendFormat": "每秒 · {{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -2146,7 +2146,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_backup_stale{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
+          "expr": "kibikv_monitor_backup_stale{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",

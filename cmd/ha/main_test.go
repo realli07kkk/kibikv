@@ -80,18 +80,18 @@ func haStringArg(cfg *haConfig, flag string) cli.String {
 		return cfg.LogLevel
 	case "--interval":
 		return cfg.Interval
-	case "--dashboard":
-		return cfg.Dashboard
+	case "--core":
+		return cfg.Core
 	default:
 		panic("unknown ha flag " + flag)
 	}
 }
 
-var haStringFlags = []string{"--log", "--log-level", "--interval", "--dashboard"}
+var haStringFlags = []string{"--log", "--log-level", "--interval", "--core"}
 
-// TestHARequiresDashboard pins that the run form of kibikv-ha always requires
-// --dashboard; --version is the only standalone form.
-func TestHARequiresDashboard(t *testing.T) {
+// TestHARequiresCore pins that the run form of kibikv-ha always requires
+// --core; --version is the only standalone form.
+func TestHARequiresCore(t *testing.T) {
 	tests := [][]string{
 		{},
 		{"--no-maintains"},
@@ -102,7 +102,7 @@ func TestHARequiresDashboard(t *testing.T) {
 	}
 	for _, argv := range tests {
 		if err := parseHAUsageError(t, argv...); err == nil {
-			t.Fatalf("argv %v: expected parse error without --dashboard", argv)
+			t.Fatalf("argv %v: expected parse error without --core", argv)
 		}
 	}
 }
@@ -115,14 +115,14 @@ func TestHAVersionFlagIsBool(t *testing.T) {
 	}
 	haMustBool(t, cfg.NoMaintains, "--no-maintains", false)
 
-	cfg = parseHAUsage(t, "--dashboard=127.0.0.1:18080")
+	cfg = parseHAUsage(t, "--core=127.0.0.1:18080")
 	haMustBool(t, cfg.Version, "--version", false)
-	haMustString(t, cfg.Dashboard, "--dashboard", "127.0.0.1:18080")
+	haMustString(t, cfg.Core, "--core", "127.0.0.1:18080")
 }
 
 func TestHAVersionIsExclusiveWithRunFlags(t *testing.T) {
 	tests := [][]string{
-		{"--version", "--dashboard=127.0.0.1:18080"},
+		{"--version", "--core=127.0.0.1:18080"},
 		{"--version", "--no-maintains"},
 		{"--version", "--log=/tmp/ha.log"},
 	}
@@ -136,21 +136,21 @@ func TestHAVersionIsExclusiveWithRunFlags(t *testing.T) {
 // TestHANoMaintainsIsBool pins main()'s use of cfg.NoMaintains and the
 // default of maintains=true when the flag is absent.
 func TestHANoMaintainsIsBool(t *testing.T) {
-	cfg := parseHAUsage(t, "--dashboard=127.0.0.1:18080")
+	cfg := parseHAUsage(t, "--core=127.0.0.1:18080")
 	haMustBool(t, cfg.NoMaintains, "--no-maintains", false)
 
-	cfg = parseHAUsage(t, "--dashboard=127.0.0.1:18080", "--no-maintains")
+	cfg = parseHAUsage(t, "--core=127.0.0.1:18080", "--no-maintains")
 	haMustBool(t, cfg.NoMaintains, "--no-maintains", true)
 }
 
 func TestHAStringFlagsBindValues(t *testing.T) {
 	argv := []string{
 		"--log=/tmp/ha.log", "--log-level=DEBUG", "--interval=10",
-		"--dashboard=127.0.0.1:18080",
+		"--core=127.0.0.1:18080",
 	}
 	want := map[string]string{
 		"--log": "/tmp/ha.log", "--log-level": "DEBUG", "--interval": "10",
-		"--dashboard": "127.0.0.1:18080",
+		"--core": "127.0.0.1:18080",
 	}
 	cfg := parseHAUsage(t, argv...)
 	for flag, value := range want {
@@ -164,12 +164,12 @@ func TestHAStringFlagsBindValues(t *testing.T) {
 // main() (it exits on n <= 0), not in the parser. The flag migration keeps
 // "parse first, validate later" behavior.
 func TestHAIntervalIsNotValidatedByParser(t *testing.T) {
-	cfg := parseHAUsage(t, "--dashboard=127.0.0.1:18080", "--interval=0")
+	cfg := parseHAUsage(t, "--core=127.0.0.1:18080", "--interval=0")
 	haMustString(t, cfg.Interval, "--interval", "0")
 }
 
 func TestHAShortLogAlias(t *testing.T) {
-	cfg := parseHAUsage(t, "-l", "/tmp/ha.log", "--dashboard=127.0.0.1:18080")
+	cfg := parseHAUsage(t, "-l", "/tmp/ha.log", "--core=127.0.0.1:18080")
 	haMustString(t, cfg.Log, "--log", "/tmp/ha.log")
 }
 
@@ -180,5 +180,14 @@ func TestHAHelp(t *testing.T) {
 	}
 	if !help || cfg != nil {
 		t.Fatalf("cfg = %+v, help = %v; want nil, true", cfg, help)
+	}
+}
+
+func TestLegacyCoreAddress(t *testing.T) {
+	if c := parseHAUsage(t, "--dashboard", "localhost:18080"); c.Core.Value != "localhost:18080" {
+		t.Fatal(c.Core)
+	}
+	if parseHAUsageError(t, "--dashboard=a", "--core=b") == nil {
+		t.Fatal("地址冲突")
 	}
 }

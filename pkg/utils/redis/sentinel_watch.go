@@ -6,7 +6,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/utils"
 )
 
-// WatchMasters 由 Proxy 和 Dashboard 各自登记为后台任务。订阅与查询分开，
+// WatchMasters 由 Proxy 和 Core 各自登记为后台任务。订阅与查询分开，
 // 突发通知合并为一次补查。Cancel 立即中断订阅、查询和退避，返回前收回订阅协程。
 func (s *Sentinel) WatchMasters(servers []string, apply func(map[int]string, map[int]int64, *Sentinel) error) {
 	defer utils.Recover("sentinel masters watcher")

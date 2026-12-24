@@ -71,10 +71,10 @@ kibikv-bench --cluster /root/.runtime/realmachine/cluster.json --preflight --out
 
 #### slot 表与角色
 
-- [拓扑解析](internal/cluster/topology.go)按清单顺序选择有 slot 的组，支持非连续 GID、交错分 slot、非等分和零 slot 备用组。配置 Dashboard 时查询 `GET /api/topom/stats/{xauth}`。当前主库取 `group.models[].servers[0].server`，地址必须在本组清单中。已完成的组内切主无需改旧 `role`。新主库不在清单内时，核实后更新清单。
-- 要求 KibiKV 的 1024 个 slot 各出现一次。拒绝未分配、迁移、锁定、待补发、组提升、PITR、组未同步、Sentinel 主库不一致以及未纳管或待重新初始化的入口。配置了 Dashboard 就必须能读取有效快照，查询失败会中止。控制台分权签名当前未接入，不能用 TLS 替代签名。
-- 不含 Dashboard 的静态清单可在顶层 `slots` 放 1024 条 `{"id":0,"group_id":7}` 形式的映射，或使用 `kibikv-admin --slots-status` 返回的数组（含 `backend_addr_group_id` 和 `backend_addr`）。主库按 `role=master` 或 `primary` 选择，未标角色时用第一台。只有省略 Dashboard 和 `slots` 才按建群脚本的初始连续等分推算，余数归最后一组，证据标为 `manifest.equal`。已重分片的集群须提供实际映射。
-- [入口核对](internal/cases/preflight.go)会在写入前检查目标主库 `INFO replication` 和代理 `PING`。提供 `admin_addr` 时还读取 `/proxy` 对照产品、在线状态及每 slot 的 GID 和主库地址。在 Dashboard 和 Proxy 管理面都可用、代理正在执行 ACL 时核对账号的 DB 绑定。缺少管理端信息时无法确认该入口的本地路由、ACL 绑定或策略计数。
+- [拓扑解析](internal/cluster/topology.go)按清单顺序选择有 slot 的组，支持非连续 GID、交错分 slot、非等分和零 slot 备用组。配置 Core 时查询 `GET /api/topom/stats/{xauth}`。当前主库取 `group.models[].servers[0].server`，地址必须在本组清单中。已完成的组内切主无需改旧 `role`。新主库不在清单内时，核实后更新清单。
+- 要求 KibiKV 的 1024 个 slot 各出现一次。拒绝未分配、迁移、锁定、待补发、组提升、PITR、组未同步、Sentinel 主库不一致以及未纳管或待重新初始化的入口。配置了 Core 就必须能读取有效快照，查询失败会中止。控制台分权签名当前未接入，不能用 TLS 替代签名。
+- 不含 Core 的静态清单可在顶层 `slots` 放 1024 条 `{"id":0,"group_id":7}` 形式的映射，或使用 `kibikv-admin --slots-status` 返回的数组（含 `backend_addr_group_id` 和 `backend_addr`）。主库按 `role=master` 或 `primary` 选择，未标角色时用第一台。只有省略 Core 和 `slots` 才按建群脚本的初始连续等分推算，余数归最后一组，证据标为 `manifest.equal`。已重分片的集群须提供实际映射。
+- [入口核对](internal/cases/preflight.go)会在写入前检查目标主库 `INFO replication` 和代理 `PING`。提供 `admin_addr` 时还读取 `/proxy` 对照产品、在线状态及每 slot 的 GID 和主库地址。在 Core 和 Proxy 管理面都可用、代理正在执行 ACL 时核对账号的 DB 绑定。缺少管理端信息时无法确认该入口的本地路由、ACL 绑定或策略计数。
 - [样本观测](internal/cluster/snapshot.go)在计时窗口外核对路由和进程，窗口内由后端 INFO 轮询检查角色、进程 ID 和持久化。各次读取不能构成原子快照，无法排除两次探测之间发生且已恢复的瞬时变更。测量期间应停止运维变更和其他流量。
 
 #### 认证与传输
@@ -87,7 +87,7 @@ kibikv-bench --cluster /root/.runtime/realmachine/cluster.json --preflight --out
 | --- | --- |
 | Proxy 业务端及 `--target` | `--tls-ca-file`、`--tls-cert-file`、`--tls-key-file` |
 | 清单中的后端 | `--backend-tls-ca-file`、`--backend-tls-cert-file`、`--backend-tls-key-file` |
-| Dashboard | [管理端环境变量](../../doc/tls_zh.md) `KIBIKV_DASHBOARD_TLS_{CA,CERT,KEY}_FILE`，逐项兼容 `CODIS_DASHBOARD_TLS_*` |
+| Core | [管理端环境变量](../../doc/tls_zh.md) `KIBIKV_CORE_TLS_{CA,CERT,KEY}_FILE`，逐项兼容 `CODIS_DASHBOARD_TLS_*` |
 | Proxy 管理端 | `KIBIKV_PROXY_ADMIN_TLS_{CA,CERT,KEY}_FILE`，启用时必须提供三项 |
 
 #### 运行测量
@@ -161,8 +161,8 @@ kibikv-bench \
 | `proxy-single` | 单 Proxy 独立容量（仅打 proxy 0，其余空闲），记录 `capacity_mode="single-proxy"` | 校验 1024 slot 与各分片请求均衡 |
 | `proxy-multi` | 全部 Proxy 并发（集群端到端容量），记录 `capacity_mode="all-proxies-concurrent"` 与总连接数 | 集群 `< 2` 个 proxy 时记 `blocked` |
 | `multikey` | N 键 `MGET`/`MSET`（默认 `--multikey-batch 100`），通过 slot 交错表保证每批跨 slot / 跨分片 | 按真实归属选 slot，记录每命令平均 slot 数与组数、cmd/s 和 keys/s |
-| `scenario-qps` | 通过 Dashboard API 动态开启 QPS 限流（`--scenario-qps-limit`），对比 off/on 并记录 `rejected_delta` | 已有限额或未同步时阻塞。还原前复查版本，QPS API 缺少条件写，要求独占变更窗口 |
-| `scenario-acl` | 通过 Dashboard API 开启 KibiKV ACL，校验未认证被拒，再以随机 `perfbench_*` 临时账号认证压测对比 off/on | 已有 ACL、账号、角色或未完成的发布时阻塞。写入和还原都带 `expected_revision` |
+| `scenario-qps` | 通过 Core API 动态开启 QPS 限流（`--scenario-qps-limit`），对比 off/on 并记录 `rejected_delta` | 已有限额或未同步时阻塞。还原前复查版本，QPS API 缺少条件写，要求独占变更窗口 |
+| `scenario-acl` | 通过 Core API 开启 KibiKV ACL，校验未认证被拒，再以随机 `perfbench_*` 临时账号认证压测对比 off/on | 已有 ACL、账号、角色或未完成的发布时阻塞。写入和还原都带 `expected_revision` |
 | `scenario-hotkey` | 改写 proxy 0 TOML 开启 HotKeyCache 并重启，Zipf 热键 GET 对比 off/on，校验 `hot_key_cache.hits > 0` | `defer` 还原原 TOML 并重启 proxy |
 | `scenario-mirror` | 启动一次性 `kibikv-server` 目标，改写 proxy 0 TOML 开启 Mirror 并重启，SET 对比 off/on，校验 `mirror.commands > 0` | `defer` 还原原 TOML、重启 proxy 并停止目标进程 |
 | `soak` | 长稳浸泡（默认 `--soak-duration 30m`，采样间隔 `--soak-interval 30s`），记录吞吐稳定性、错误率、各入口的资源与会话、后端内存和连接数 | 任意错误判失败。入口重启、策略版本变化或主库进程变化时中止 |
@@ -177,7 +177,7 @@ kibikv-bench \
 - [多键选取](internal/keyspace/keyspace.go)从前 65536 个编号内的非空 slot 构建索引，按实际归属分组后等距选 slot。多组场景保证每批至少跨两个组，不保证每批覆盖全部组。批量小于 2、键空间不能跨 slot 或无法覆盖有 slot 的组时中止。多键使用确定性轮转，不采用单键的 Zipf 分布。
 - 旧版并行直连可能把读写送到非归属主库，单主库和顺序模式也曾在每个组写入完整键空间。请使用干净测试集群和同一版本工具重测 A/B。顺序结果之和不能解释为并发容量。任何一轮失败或阻塞时保留各轮证据，不生成跨轮显著性结论。
 - 热键与镜像场景需本机验证配置和进程。仅支持回环业务与管理地址，改配置前核对 PID、产品及地址。远端不采集本机同 PID 的 RSS 和 FD。操作系统异常中断或管理面失联时仍须人工核对配置与进程。
-- 重启 Proxy 时按 `setup_cluster.py` 的 `coordinator.connection_args` 选择上线方式。单独传入 etcd 地址的集群保留 `--etcd` 和 `--etcd-config`。参数和清单中的文件或地址不一致时，在改配置前阻塞。旧清单缺少该字段时沿用 Dashboard 和可选的 `config_file`。若 `features.proxy_online=true`，每次重启还要等到 `etcd_registration.registered=true`。
+- 重启 Proxy 时按 `setup_cluster.py` 的 `coordinator.connection_args` 选择上线方式。单独传入 etcd 地址的集群保留 `--etcd` 和 `--etcd-config`。参数和清单中的文件或地址不一致时，在改配置前阻塞。旧清单缺少该字段时沿用 Core 和可选的 `config_file`。若 `features.proxy_online=true`，每次重启还要等到 `etcd_registration.registered=true`。
 
 ## 5. 关键参数速查
 
@@ -207,7 +207,7 @@ kibikv-bench \
   - 单 case：`id` / `title` / `status` / `started_at` / `duration_sec` / `steps` / `data` / `error` / `reason`
   - `data.topology` 记录来源、各组实时主库、候选副本、slot 数和按 slot 号排列的 GID 数组的 SHA-256。静态清单记录声明值。
   - 样本中的 `per_target` 按连接地址统计成功数、错误数和吞吐。`read_misses` 按键统计空读，包括允许空读的校准和跳过预填充场景。`server_errors` 细分 `qps_limit`、`rate_limit`、`command_control`、`NOPERM`、`TRYAGAIN` 等。原始错误汇总仍在 `error_types`。
-  - `proxy_before` 记录目标入口的进程和策略版本。`proxy_deltas` 按地址记录 QPS 拒绝、缓存命中与未命中、镜像命令、丢弃与丢失增量。已发布读策略时，通过 Dashboard 获取 `read_routing` 的规则计数增量，包括主库、副本、同机房、回主、降权和拒绝。计数包含同期其他流量，观察和执行规则可同时匹配，分片读计数不等于客户端命令数。缺字段表示没有采集，不能推断为零。
+  - `proxy_before` 记录目标入口的进程和策略版本。`proxy_deltas` 按地址记录 QPS 拒绝、缓存命中与未命中、镜像命令、丢弃与丢失增量。已发布读策略时，通过 Core 获取 `read_routing` 的规则计数增量，包括主库、副本、同机房、回主、降权和拒绝。计数包含同期其他流量，观察和执行规则可同时匹配，分片读计数不等于客户端命令数。缺字段表示没有采集，不能推断为零。
   - `avg_unique_shards_per_batch` 和 `avg_unique_slots_per_batch` 用于核验跨组多键负载。窗口中发现拓扑、进程、策略版本变化或计数回退时，保留无效样本并标记 `aborted`，停止后续负载。
   - `soak.intervals[].proxies` 按业务地址保存窗口结束时各个管理端上报的 `sessions`、`rusage`、`runtime` 和 PID。每个窗口重新建连，采集时压测连接已关闭，`sessions.alive` 不能反映峰值。只有本机回环地址和清单 PID 均核对通过时才附带 `process`，其中 FD 数仅 Linux 可用。原 `proxy_proc`、`proxy_goroutines`、`proxy_sessions` 和增长汇总仍指第一个入口。
   - 所有样本（含 `valid: false` 的作废样本及其 `invalid_reasons`、`error_types`、`interference`、`generator_cpu`、`slot_coverage`）全部保留，绝不静默丢弃。

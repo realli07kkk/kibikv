@@ -25,7 +25,7 @@ func topomRefusedAddr(t *testing.T) string {
 	return addr
 }
 
-// TestResyncSlotMappingsStampsDispatchVersion proves the Dashboard stamps
+// TestResyncSlotMappingsStampsDispatchVersion proves the Core stamps
 // every FillSlots intent with the tenure epoch (the /topom lock CreateRevision)
 // and a monotonically increasing per-process sequence.
 func TestResyncSlotMappingsStampsDispatchVersion(t *testing.T) {
@@ -183,11 +183,11 @@ func TestSlotActionPrepareRollbackUsesNewDispatchSeq(t *testing.T) {
 	}
 }
 
-// TestDispatchEpochAdvancesAcrossDashboardTenures shows why the epoch is the
-// lock CreateRevision: a successor Dashboard tenure always gets a strictly
+// TestDispatchEpochAdvancesAcrossCoreTenures shows why the epoch is the
+// lock CreateRevision: a successor Core tenure always gets a strictly
 // higher epoch, which is the protocol-level guarantee behind the
 // --bump-revision recovery path.
-func TestDispatchEpochAdvancesAcrossDashboardTenures(t *testing.T) {
+func TestDispatchEpochAdvancesAcrossCoreTenures(t *testing.T) {
 	state := modelstest.NewState()
 
 	first, err := New(state.NewClient(), config)

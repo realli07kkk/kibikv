@@ -9,7 +9,7 @@ const {
   dataRow,
   isPitrTerminal,
   loadContext,
-  openFE,
+  openConsole,
   pollJob,
   redisCli,
   sleep,
@@ -18,7 +18,7 @@ const {
 
 test.describe.configure({ mode: 'serial' });
 
-// A successful job polls the dashboard for up to 180s; leave room for the
+// A successful job polls the core for up to 180s; leave room for the
 // marker-window sleeps and page assertions around that poll.
 test.setTimeout(240 * 1000);
 
@@ -151,7 +151,7 @@ test('PITR: rejects truncate_ts = 0 on the client without creating a job', async
     }
   });
 
-  await openFE(page, '/recovery');
+  await openConsole(page, '/recovery');
   const editor = await openCreateDrawer(page);
   await selectMaster(editor, ctx.pitrMaster);
   await editor.locator('#pitr-truncate-ts').fill('0');
@@ -161,7 +161,7 @@ test('PITR: rejects truncate_ts = 0 on the client without creating a job', async
     .toContainText('大于 0');
   await expect(editor).toContainText('请修正表单中的错误后重试');
   await expect(confirmDialog(page)).toHaveCount(0);
-  expect(createRequests, 'invalid truncate_ts must not reach the dashboard').toEqual([]);
+  expect(createRequests, 'invalid truncate_ts must not reach the core').toEqual([]);
 
   await editor.locator('.drawer-close').click();
   await expect(page.locator('.resource-drawer')).toHaveCount(0);
@@ -182,7 +182,7 @@ test('PITR: creates a job for a marker window, exposes 9 done steps and deletes 
   redisCli(ctx, ctx.pitrMaster, 'SET', AFTER_KEY, 'after');
   await sleep(1600);
 
-  await openFE(page, '/recovery');
+  await openConsole(page, '/recovery');
   const editor = await openCreateDrawer(page);
   await selectMaster(editor, ctx.pitrMaster);
   await editor.locator('#pitr-truncate-ts').fill(String(truncateTs));
@@ -195,7 +195,7 @@ test('PITR: creates a job for a marker window, exposes 9 done steps and deletes 
             Number(item.truncate_ts) === truncateTs,
     180 * 1000
   );
-  expect(job, 'a new PITR job should be visible through the dashboard API').toBeTruthy();
+  expect(job, 'a new PITR job should be visible through the core API').toBeTruthy();
   createdJobIds.add(job.id);
 
   expect(job.state).toBe('succeeded');
@@ -240,12 +240,12 @@ test('PITR: a non-existent server fails with "doesn\'t exist" and can be deleted
 
   const baselineIds = new Set((await listJobs(request)).map((job) => job.id));
 
-  await openFE(page, '/recovery');
+  await openConsole(page, '/recovery');
   const editor = await openCreateDrawer(page);
 
   const manualInput = editor.locator('#pitr-server-addr');
   if (await manualInput.count() === 0) {
-    test.skip(true, 'this FE build does not allow typing server_addr manually');
+    test.skip(true, 'this Console build does not allow typing server_addr manually');
   }
   await manualInput.fill(MISSING_SERVER);
   await editor.locator('#pitr-truncate-ts').fill(String(Math.floor(Date.now() / 1000)));
@@ -256,7 +256,7 @@ test('PITR: a non-existent server fails with "doesn\'t exist" and can be deleted
     (item) => !baselineIds.has(item.id) && item.server_addr === MISSING_SERVER,
     90 * 1000
   );
-  expect(job, 'the dashboard should record the failed PITR attempt').toBeTruthy();
+  expect(job, 'the core should record the failed PITR attempt').toBeTruthy();
   createdJobIds.add(job.id);
   expect(job.state).toBe('failed');
   expect(job.error).toContain("doesn't exist");

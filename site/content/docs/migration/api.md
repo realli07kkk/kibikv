@@ -1,7 +1,7 @@
 ---
 title: 数据迁移 API 参考
 weight: 90
-description: 通过 Dashboard HTTP 接口预览拓扑、预检请求、跟踪任务和启动校验。
+description: 通过 Core HTTP 接口预览拓扑、预检请求、跟踪任务和启动校验。
 ---
 
 ## 调用前提
@@ -12,7 +12,7 @@ description: 通过 Dashboard HTTP 接口预览拓扑、预检请求、跟踪任
 
 ## 只读预检请求
 
-手填端点通过 `"tls": true` 选择加密连接。提前在 Dashboard 配置[外部端点 TLS](../#外部端点-tls)。请求不接收证书路径。列表与详情的 `tls_verify=true` 表示已配置校验，连接是否成功以预检及任务状态为准。
+手填端点通过 `"tls": true` 选择加密连接。提前在 Core 配置[外部端点 TLS](../#外部端点-tls)。请求不接收证书路径。列表与详情的 `tls_verify=true` 表示已配置校验，连接是否成功以预检及任务状态为准。
 
 向 `preflight` 接口发送 `POST` 请求，使用下列 JSON 请求体。将示例地址换成已授权的隔离源。在 API 中，`codis` 表示 KibiKV，`current` 指当前产品。用拓扑预览的 `groups` 填入当前端的 `expected_groups` 可在创建时复核分组。
 

@@ -231,7 +231,7 @@ type pitrServerLock struct {
 	owner string // job id currently holding the lock
 }
 
-// NewPitrManager constructs the manager from dashboard config. The manager is
+// NewPitrManager constructs the manager from core config. The manager is
 // always constructed (even when disabled) so the API can return a precise
 // "pitr disabled" error instead of a nil dereference.
 func NewPitrManager(config *Config) *PitrManager {
@@ -261,7 +261,7 @@ func NewPitrManager(config *Config) *PitrManager {
 	}
 }
 
-// Enabled reports whether PITR is enabled in dashboard config.
+// Enabled reports whether PITR is enabled in core config.
 func (m *PitrManager) Enabled() bool {
 	return m.enabled
 }

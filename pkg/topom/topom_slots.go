@@ -599,7 +599,7 @@ func (s *Topom) SlotsRebalance(confirm bool) (map[int]int, error) {
 	return s.slotsRebalance(confirm, "")
 }
 
-// 与 FE 按 slot 编号升序计算同一摘要，不依赖 JSON 的键顺序。
+// 与 Console 按 slot 编号升序计算同一摘要，不依赖 JSON 的键顺序。
 func slotPlanDigest(plans map[int]int) string {
 	h := sha256.New()
 	for sid := 0; sid < MaxSlotNum; sid++ {

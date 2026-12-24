@@ -16,7 +16,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/proxy"
 )
 
-// Dashboard 仅持进程期密钥，密文随 Proxy 的活动规则一起销毁。
+// Core 仅持进程期密钥，密文随 Proxy 的活动规则一起销毁。
 // 重启后重新输入键，通过本轮随机挑战核验，不向控制台回传明文或密文。
 type cacheTickets struct {
 	box  cipher.AEAD

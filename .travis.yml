@@ -18,7 +18,8 @@ script:
 
 before_deploy:
     - export DEPLOY_TARGET="kibikv-${TRAVIS_TAG}-$(go env GOHOSTOS)-$(go env GOHOSTARCH)"
-    - cp config/dashboard.toml config/proxy.toml config/valkey.conf config/sentinel.conf bin/
+    - cp config/core.toml config/proxy.toml config/valkey.conf config/sentinel.conf bin/
+    - ln -sfn core.toml bin/dashboard.toml
     - mv bin "${DEPLOY_TARGET}"
     - zip -yr "${DEPLOY_TARGET}.zip" "${DEPLOY_TARGET}"
     - tar -czf "${DEPLOY_TARGET}.tar.gz" "${DEPLOY_TARGET}"

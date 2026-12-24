@@ -1,4 +1,4 @@
-// Package consoleauth 定义 FE、Dashboard 和内部服务共同使用的管理权限。
+// Package consoleauth 定义 Console、Core 和内部服务共同使用的管理权限。
 package consoleauth
 
 import (

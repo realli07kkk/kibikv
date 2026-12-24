@@ -925,11 +925,11 @@ func TestPitrErrorPrecedenceOverCancel(t *testing.T) {
 // != nil. We construct the expected default map shape docopt produces.
 func TestAdminPitrDispatchBooleans(t *testing.T) {
 	// docopt-go represents absent boolean options as false (bool), not nil.
-	// The dispatch in cmdDashboard.Main and handlePitrCommand must therefore
+	// The dispatch in cmdCore.Main and handlePitrCommand must therefore
 	// type-assert .(bool). We simulate the default (overview) argv: no pitr
 	// flags set → all must be false.
 	d := map[string]any{
-		"--dashboard":                 "127.0.0.1:18080",
+		"--core":                      "127.0.0.1:18080",
 		"--pitr-create":               false,
 		"--pitr-list":                 false,
 		"--pitr-get":                  false,

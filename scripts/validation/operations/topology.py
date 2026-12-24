@@ -9,11 +9,11 @@ from rdb.run_rdb_analysis import RdbApi, wait_job
 
 
 def prepare(lab):
-    lab.setup(dashboard=dict(planned_failover_enabled=True))
+    lab.setup(core=dict(planned_failover_enabled=True))
 
 
 def settled(lab, slot, target):
-    vlib.wait_slot_actions_drained(lab.repo, lab.dashboard["port"], timeout=90,
+    vlib.wait_slot_actions_drained(lab.repo, lab.core["port"], timeout=90,
                                    expect=lambda slots: any(row["id"] == slot and row.get(
                                        "backend_addr_group_id", row.get("group_id")) == target for row in slots))
 
@@ -31,7 +31,7 @@ def balance(lab, case):
             client.send("SET", key, str(i) + "b" * 4096)
             if i % 32 == 31:
                 equal([client.read_reply() for _ in range(32)], ["OK"] * 32, "seed slots")
-    api = RdbApi(lab.dashboard["addr"], lab.cluster["xauth"])
+    api = RdbApi(lab.core["addr"], lab.cluster["xauth"])
     jobs = []
     for group in lab.groups:
         node = group["servers"][0]

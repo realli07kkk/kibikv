@@ -28,7 +28,7 @@ module:
     - { source: ../deploy/plans/observed.json, target: assets/plans/observed.json }
     - { source: ../deploy/plans/restore.json, target: assets/plans/restore.json }
     - { source: ../config/proxy.toml, target: assets/defaults/proxy.toml }
-    - { source: ../config/dashboard.toml, target: assets/defaults/dashboard.toml }
+    - { source: ../config/core.toml, target: assets/defaults/core.toml }
     - { source: ../doc/pictures/architecture.png, target: assets/images/architecture.png }
     - { source: ../doc/pictures/console-overview.png, target: assets/images/console-overview.png }
     - { source: ../doc/pictures/console-slots.png, target: assets/images/console-slots.png }

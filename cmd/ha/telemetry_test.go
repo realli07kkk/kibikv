@@ -16,7 +16,7 @@ func TestOTelHACandidateSelection(t *testing.T) {
 	stats := &topom.Stats{}
 	stats.Group.Models = []*models.Group{haGroup(1, primary, replica)}
 	stats.Group.Stats = map[string]*topom.RedisStats{primary: haTimeoutStats, replica: haSlaveStats(primary, "up", "0")}
-	d := newFakeDashboard(t, stats)
+	d := newFakeCore(t, stats)
 	var timing haTiming
 	p, err := telemetry.Open("ha", "", timing.collect)
 	if err != nil {

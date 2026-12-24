@@ -1,9 +1,0 @@
-[Unit]
-Description=KibiKV Dashboard [{PRODUCT_NAME}]@{ADMIN_PORT}
-[Service]
-{PREFLIGHT}ExecStart={BIN_PATH}/kibikv-dashboard \
-    --config={CONFIG_FILE}{ETCD_ARG} --log={LOG_PATH}/{INSTANCE}/dashboard.log
-Restart=always
-[Install]
-WantedBy=default.target
-Alias=codis_dashboard_{ADMIN_PORT}.service

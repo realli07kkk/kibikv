@@ -38,14 +38,14 @@ def stop_order(cluster):
             ("kibikv-proxy-{}".format(proxy.get("index")), proxy.get("pid"), None,
              vlib.component_guards("proxy", "-c " + proxy["conf"]))
         )
-    fe = cluster.get("fe") or {}
-    if fe:
-        guards = vlib.component_guards("fe", "--listen=" + fe["listen"])
-        targets.append(("kibikv-fe", fe.get("pid"), None, guards))
-    dashboard = cluster.get("dashboard") or {}
-    if dashboard:
-        targets.append(("kibikv-dashboard", dashboard.get("pid"), None,
-                        vlib.component_guards("dashboard", "-c " + dashboard["conf"])))
+    console = cluster.get("console") or {}
+    if console:
+        guards = vlib.component_guards("console", "--listen=" + console["listen"])
+        targets.append(("kibikv-console", console.get("pid"), None, guards))
+    core = cluster.get("core") or {}
+    if core:
+        targets.append(("kibikv-core", core.get("pid"), None,
+                        vlib.component_guards("core", "-c " + core["conf"])))
     for group in reversed(cluster.get("groups") or []):
         for server in reversed(group.get("servers") or []):
             targets.append(
@@ -74,12 +74,12 @@ def cluster_ports(cluster):
     for key in ("client_port", "peer_port"):
         if coordinator.get("mode") == "local" and coordinator.get(key):
             ports.append(int(coordinator[key]))
-    dashboard = cluster.get("dashboard") or {}
-    if dashboard.get("port"):
-        ports.append(int(dashboard["port"]))
-    fe = cluster.get("fe") or {}
-    if fe.get("addr"):
-        ports.append(int(fe["addr"].rsplit(":", 1)[1]))
+    core = cluster.get("core") or {}
+    if core.get("port"):
+        ports.append(int(core["port"]))
+    console = cluster.get("console") or {}
+    if console.get("addr"):
+        ports.append(int(console["addr"].rsplit(":", 1)[1]))
     for proxy in cluster.get("proxies") or []:
         for key in ("port", "admin_port"):
             if proxy.get(key):

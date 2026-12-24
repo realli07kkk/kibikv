@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Real-machine validation of PITR (point-in-time recovery / data flashback).
 
-Drives the dashboard HTTP API against a cluster created by
+Drives the core HTTP API against a cluster created by
 ``scripts/validation/env/setup_cluster.py``: builds a legal truncate point from
 the live AOF (#TS annotations), runs the 9-step state machine, verifies the
 recovered keyspace plus replica resync, exercises every synchronous rejection
@@ -26,9 +26,9 @@ import vlib
 SCRIPT = "scripts/validation/pitr/run_pitr.py"
 FEATURE = "pitr-flashback"
 SCOPE = (
-    "single Valkey KibiKV Server PITR orchestrated by kibikv-dashboard on a local "
+    "single Valkey KibiKV Server PITR orchestrated by kibikv-core on a local "
     "validation cluster; cross-group consistency, proxy read-only switching, "
-    "performance and FE browser interaction are out of scope"
+    "performance and Console browser interaction are out of scope"
 )
 
 STEP_ORDER = (
@@ -45,7 +45,7 @@ STEP_ORDER = (
 TERMINAL_STATES = ("succeeded", "failed", "cancelled")
 RESYNC_TIMEOUT = 60
 # A cancel that lands after the shutdown step leaves the master down: the
-# dashboard only runs `pitr_restart_command` on the restart step, which the
+# core only runs `pitr_restart_command` on the restart step, which the
 # cancelled job never reaches (S17 window). Wait for the configured hook to
 # bring the server back instead of failing on the first PING.
 RESTART_AFTER_CANCEL_TIMEOUT = 120
@@ -65,7 +65,7 @@ def require(condition, message):
 
 
 def cause_of(data):
-    """Return the dashboard error text of an HTTP 800 response."""
+    """Return the core error text of an HTTP 800 response."""
     if isinstance(data, dict):
         for key in ("Cause", "cause"):
             value = data.get(key)
@@ -298,7 +298,7 @@ def wait_replica_in_sync(master, replica, timeout=RESYNC_TIMEOUT):
 
 
 def restart_server(repo, server, timeout=40):
-    """Start a kibikv-server from its conf (dashboard never forks redis itself)."""
+    """Start a kibikv-server from its conf (core never forks redis itself)."""
     bin_path = vlib.require_valkey_server(vlib.component_path(Path(repo) / "bin" / "kibikv-server"))
     log_path = Path(server.get("log") or (Path(repo) / ".runtime" / "pitr-server.log"))
     log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -341,7 +341,7 @@ def wait_master_restart_after_cancel(ctx, case, timeout=RESTART_AFTER_CANCEL_TIM
     """Wait until the master answers PING again after a cancelled job.
 
     A cancel that lands after ``shutdown`` leaves the server down and the job
-    never reaches ``restart`` (S17 window). The dashboard's own restart hook
+    never reaches ``restart`` (S17 window). The core's own restart hook
     (``pitr_restart_command`` from cluster.json, rendered by setup_cluster.py)
     only probes and relaunches the server that stopped answering PING, so the
     script kicks it while polling instead of killing or starting kibikv-server
@@ -387,15 +387,15 @@ def wait_master_restart_after_cancel(ctx, case, timeout=RESTART_AFTER_CANCEL_TIM
 
 
 # ---------------------------------------------------------------------------
-# dashboard API
+# core API
 # ---------------------------------------------------------------------------
 
 
 class PitrApi(object):
     """Thin client for the /api/topom/pitr/* endpoints."""
 
-    def __init__(self, dashboard_addr, xauth):
-        self.base = "http://{}".format(str(dashboard_addr).rstrip("/"))
+    def __init__(self, core_addr, xauth):
+        self.base = "http://{}".format(str(core_addr).rstrip("/"))
         self.xauth = xauth
 
     def jobs(self, token=None):
@@ -482,10 +482,10 @@ class Context(object):
         self.workdir = Path(cluster.get("workdir") or (self.repo / ".runtime"))
         self.product = cluster.get("product") or ""
         self.xauth = cluster.get("xauth") or vlib.xauth_for(self.product)
-        dashboard = cluster.get("dashboard") or {}
-        self.dashboard = dashboard
+        core = cluster.get("core") or {}
+        self.core = core
         self.api = (
-            PitrApi(dashboard.get("addr"), self.xauth) if dashboard.get("addr") else None
+            PitrApi(core.get("addr"), self.xauth) if core.get("addr") else None
         )
         self.master, self.replica, self.other_master = self._pick_targets()
         self.jobs = JobRegistry()
@@ -563,7 +563,7 @@ def case_precheck(evidence, ctx):
         features = ctx.cluster.get("features") or {}
         case.set(
             product=ctx.product,
-            dashboard=ctx.dashboard.get("addr"),
+            core=ctx.core.get("addr"),
             master=ctx.master.get("addr") if ctx.master else None,
             replica=ctx.replica.get("addr") if ctx.replica else None,
             other_master=ctx.other_master.get("addr") if ctx.other_master else None,
@@ -572,7 +572,7 @@ def case_precheck(evidence, ctx):
         )
         problems = []
         if ctx.api is None:
-            problems.append("cluster.json has no dashboard.addr")
+            problems.append("cluster.json has no core.addr")
         if ctx.master is None:
             problems.append("cluster.json has no group master")
         if ctx.replica is None:
@@ -628,7 +628,7 @@ def verify_maintenance(ctx, job_id):
     stats = vlib.topom_stats(ctx.cluster)
     group = next(g for g in stats["group"]["models"] if g["id"] == group_id)
     require((group.get("pitr_job_id") or "") == job_id, "unexpected PITR maintenance owner")
-    slots = [s for s in vlib.slots_status(ctx.repo, ctx.dashboard["port"])
+    slots = [s for s in vlib.slots_status(ctx.repo, ctx.core["port"])
              if s.get("backend_addr_group_id") == group_id]
     require(slots and all(bool(s.get("locked")) == bool(job_id) for s in slots),
             "PITR slot locks do not match group maintenance")
@@ -1192,7 +1192,7 @@ def case_lock_until_remove(evidence, ctx):
 
 def cancel_at_checker(lab, after):
     """在检查器动文件前、已截断但未返回后分别取消。只用独立产品，保留原套件主库。"""
-    from env.setup_cluster import wait_dashboard_ready
+    from env.setup_cluster import wait_core_ready
     from operations.lab import wait
 
     marker = lab.root / "checker.ready"
@@ -1202,10 +1202,10 @@ def cancel_at_checker(lab, after):
     wrapper.write_text('#!/bin/sh\nset -eu\ntest "$1" = --truncate-to-timestamp\n'
                        + check + f": > {shlex.quote(str(marker))}\nexec sleep 90\n")
     wrapper.chmod(0o700)
-    lab.setup(flags=("--no-fe",))
-    lab.replace("dashboard", {"pitr_redis_check_aof_bin": str(wrapper)})
-    wait_dashboard_ready(lab.repo, lab.dashboard["port"])
-    api = PitrApi(lab.dashboard["addr"], lab.cluster["xauth"])
+    lab.setup(flags=("--no-console",))
+    lab.replace("core", {"pitr_redis_check_aof_bin": str(wrapper)})
+    wait_core_ready(lab.repo, lab.core["port"])
+    api = PitrApi(lab.core["addr"], lab.cluster["xauth"])
     node = lab.master()
     point = prepare_truncate_point(node, lab.product, "truncate")
     status, created = api.create(node["addr"], point["truncate_ts"])
@@ -1264,7 +1264,7 @@ def case_xauth_guard(evidence, ctx):
         "pitr-xauth-guard", "the PITR API requires a valid xauth token"
     ) as case:
         if ctx.api is None:
-            case.blocked("cluster.json has no dashboard")
+            case.blocked("cluster.json has no core")
             return
         no_auth_status, _ = ctx.api.jobs(token="")
         wrong_status, wrong_body = ctx.api.jobs(token="deadbeef")

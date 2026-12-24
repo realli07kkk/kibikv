@@ -6,7 +6,7 @@ from operations.lab import command, equal, require
 
 
 def prepare(lab):
-    lab.setup(dashboard={"function_management_enabled": True, "function_backfill_enabled": True})
+    lab.setup(core={"function_management_enabled": True, "function_backfill_enabled": True})
 
 
 def parameters(lab, case):
@@ -20,6 +20,7 @@ def parameters(lab, case):
     initial = {n["token"]: n["startup"][field] for n in nodes}
     rev = view["revision"]
     template = dict(id="base", component="proxy", template=True, values={field: 3456})
+    # Core 在参数组协议与持久化数据中沿用 dashboard 标识。
     rules = [template, dict(id="gray", component="proxy", targets=[token], values={field: 4567}),
              dict(id="pace", component="dashboard", values={"migration_parallel_slots": 3})]
 

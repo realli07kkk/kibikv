@@ -25,7 +25,7 @@ session_auth_bruteforce_admin = false
 
 ## 行为边界
 
-- 保护范围只覆盖 KibiKV Proxy 的客户端 `AUTH` 命令，不影响 `product_auth`、dashboard/topom `xauth`、etcd 连接文件里的 coordinator 凭据或后端 Redis auth。
+- 保护范围只覆盖 KibiKV Proxy 的客户端 `AUTH` 命令，不影响 `product_auth`、core/topom `xauth`、etcd 连接文件里的 coordinator 凭据或后端 Redis auth。
 - 锁定状态只存在于当前 proxy 进程内，不写入 coordinator，不跨 proxy 同步，proxy 重启后清空。
 - 每个 Proxy 最多跟踪 4,096 个来源 IP。失败记录与锁定记录按到期时间分别维护。认证时立即检查当前来源是否到期，记录失败时分批清理其他过期项，读取统计时清完已到期的记录。达到上限时优先淘汰最近一次失败时间最早的未锁定来源。如果全部来源仍被锁定，则暂时拒绝新来源的认证，直到有锁到期或手动解锁。IPv6 来源按去掉区域标识后的地址计数。
 - 锁定期间，单密码模式拒绝该 IP 未认证连接的 `AUTH`。ACL 模式还会拒绝已认证连接的重新 `AUTH`。
@@ -54,7 +54,7 @@ stats 不包含完整 IP 列表，也不会输出客户端提交的密码。锁�
 - 查看明细和手动解锁需在 Proxy 额外启用 `session_auth_bruteforce_admin = true`，重启后生效，仅开放给受信管理网络。未启用时控制台只有汇总。管理入口沿用 xauth 鉴权。
 - GET `/api/topom/auth-guard/{xauth}`，可用 target 指定 Proxy token，ip 精确过滤 IPv4 或 IPv6，locked 默认为 true，设 false 同时查看未到阈值的来源。page 从 1 起，每节点每页 50 项，锁定优先，按到期时间排序。until_ms 为 Unix 毫秒。未锁定行没有 lock_id。
 - 核实来源、NAT 影响和目标节点后，同路径 PUT `{"confirm":true,"token":"节点标识","boot":"进程标识","ip":"192.0.2.23","lock_id":"7"}`。四项标识来自同一条查询结果，lock_id 使用字符串。拒绝通配、进程重启、锁定已失效、锁定编号变化和重复解锁。单 Proxy 路径为 `/api/proxy/auth-guard/{xauth}`。管理面未确认时先刷新核对。
-- 手动解锁只清除此节点当前锁定和对应失败累计，允许重新认证，不替客户端登录。历史累计 failures 和 locks 不回减。manual_unlocks 与自动到期 unlocks 分开统计。启用监控后 Dashboard 记录 auth_unlock 事件，事件不含来源 IP。启用本地审计后可查管理操作和结果。
+- 手动解锁只清除此节点当前锁定和对应失败累计，允许重新认证，不替客户端登录。历史累计 failures 和 locks 不回减。manual_unlocks 与自动到期 unlocks 分开统计。启用监控后 Core 记录 auth_unlock 事件，事件不含来源 IP。启用本地审计后可查管理操作和结果。
 
 ## 真机验证脚本
 

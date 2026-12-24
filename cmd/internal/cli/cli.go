@@ -69,6 +69,7 @@ func (b *Bool) IsBoolFlag() bool { return true }
 type Args struct {
 	Positionals []string
 	Flags       map[string]bool
+	Legacy      map[string]bool // 以旧的长选项调用时，按规范名称记录，便于保留原输出格式。
 }
 
 // IsSet reports whether the named option appeared on the command line.
@@ -143,13 +144,23 @@ func flagNames(names []string) string {
 	return strings.Join(labels, ", ")
 }
 
-// Parse parses argv against fs. aliases maps short spellings (without a
+// Parse parses argv against fs. aliases maps short and legacy long spellings (without a
 // dash) onto their canonical long names; a self-mapping keeps a spelling
 // short-only. Short values may be attached or separate and boolean short
 // options may be clustered. It returns help=true for -h/--help without
 // exiting.
 func Parse(fs *flag.FlagSet, argv []string, aliases map[string]string) (*Args, bool, error) {
 	fs.SetOutput(io.Discard)
+	// 旧长选项与新选项共用 flag.Value。只在解析选项时识别别名，保留参数值和 -- 后的内容。
+	for alias, name := range aliases {
+		if len(alias) > 1 {
+			f := fs.Lookup(name)
+			if f == nil || fs.Lookup(alias) != nil {
+				return nil, false, fmt.Errorf("invalid long option alias --%s for --%s", alias, name)
+			}
+			fs.Var(f.Value, alias, f.Usage)
+		}
+	}
 
 	flags, positionals, err := normalize(fs, argv, aliases)
 	if errors.Is(err, flag.ErrHelp) {
@@ -165,7 +176,24 @@ func Parse(fs *flag.FlagSet, argv []string, aliases map[string]string) (*Args, b
 		return nil, false, err
 	}
 	args := &Args{Positionals: positionals, Flags: make(map[string]bool)}
-	fs.Visit(func(f *flag.Flag) { args.Flags[f.Name] = true })
+	var conflict error
+	fs.Visit(func(f *flag.Flag) {
+		name := f.Name
+		if canonical, ok := aliases[name]; ok && len(name) > 1 {
+			if args.Legacy == nil {
+				args.Legacy = make(map[string]bool)
+			}
+			args.Legacy[canonical] = true
+			name = canonical
+		}
+		if args.Flags[name] {
+			conflict = fmt.Errorf("option --%s conflicts with its legacy alias", name)
+		}
+		args.Flags[name] = true
+	})
+	if conflict != nil {
+		return nil, false, conflict
+	}
 	return args, false, nil
 }
 
@@ -194,7 +222,7 @@ func normalize(fs *flag.FlagSet, argv []string, aliases map[string]string) ([]st
 			if name == "help" {
 				return nil, nil, flag.ErrHelp
 			}
-			if _, ok := aliases[name]; ok {
+			if _, ok := aliases[name]; ok && len(name) == 1 {
 				return nil, nil, fmt.Errorf("flag provided but not defined: --%s", name)
 			}
 			f := fs.Lookup(name)

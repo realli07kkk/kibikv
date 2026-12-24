@@ -4,10 +4,10 @@ const brandEnv = require('../env');
 
 // Shared helpers for the KibiKV browser validation suite.
 //
-// The FE is an AngularJS single page app served by cmd/fe. Product selection
+// The Console is an AngularJS single page app served by cmd/console. Product selection
 // lives in the URL hash (#/<product>/<page>); the ?forward=<product> query is
-// only read by the kibikv-fe reverse proxy when the page calls the dashboard
-// API. It is not persisted in localStorage, so openFE() sets both.
+// only read by the kibikv-console reverse proxy when the page calls the core
+// API. It is not persisted in localStorage, so openConsole() sets both.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -19,7 +19,7 @@ const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const TERMINAL_PITR_STATES = ['succeeded', 'failed', 'cancelled'];
 const DEFAULT_PRODUCT = 'kibikv-validation';
 const DEFAULT_BASE_URL = 'http://127.0.0.1:8080';
-const DEFAULT_DASHBOARD = '127.0.0.1:18080';
+const DEFAULT_CORE = '127.0.0.1:18080';
 const RDB_SEED_KEY = 'kibikv-browser-validation:rdb-seed';
 // 仓库中的离线 RDB 样本用于本地无法读取主库文件的情况。
 const SAMPLE_RDB = path.resolve(__dirname, '..', 'fixtures', 'sample.rdb');
@@ -181,10 +181,10 @@ function loadContext() {
 
   const repo = path.resolve(brandEnv('REPO') || (cluster && cluster.repo) || REPO_ROOT);
   const product = brandEnv('PRODUCT') || (cluster && cluster.product) || DEFAULT_PRODUCT;
-  const baseURL = brandEnv('FE_URL') || (cluster && cluster.fe && cluster.fe.url) || DEFAULT_BASE_URL;
-  const dashboard = brandEnv('DASHBOARD_ADDR') ||
-        (cluster && cluster.dashboard && cluster.dashboard.addr) ||
-        DEFAULT_DASHBOARD;
+  const baseURL = brandEnv('CONSOLE_URL') || ((cluster?.console || cluster?.fe)?.url) || DEFAULT_BASE_URL;
+  const core = brandEnv('CORE_ADDR') ||
+        ((cluster?.core || cluster?.dashboard)?.addr) ||
+        DEFAULT_CORE;
   const redisCli = brandEnv('REDIS_CLI') ||
         process.env.REDIS_CLI ||
         path.join(repo, 'bin', 'valkey-cli');
@@ -200,7 +200,7 @@ function loadContext() {
   const context = {
     baseURL: baseURL.replace(/\/+$/, ''),
     product,
-    dashboard,
+    core,
     xauth,
     cluster,
     repo,
@@ -211,7 +211,7 @@ function loadContext() {
     sampleRdb: fallbackSampleRdb(),
   };
   // Resolving the upload fixture may run `valkey-cli SAVE` and seed a key.
-  // Keep it lazy so read-only specs (fe-smoke, ACL, QPS, PITR) never touch
+  // Keep it lazy so read-only specs (console-smoke, ACL, QPS, PITR) never touch
   // Redis just by loading the context.
   let rdbResolved = false;
   let rdbValue = null;
@@ -230,7 +230,7 @@ function loadContext() {
   return cachedContext;
 }
 
-async function openFE(page, hashPath) {
+async function openConsole(page, hashPath) {
   const ctx = loadContext();
   const suffix = hashPath ? (hashPath.startsWith('/') ? hashPath : `/${hashPath}`) : '';
   const url = `${ctx.baseURL}/?forward=${encodeURIComponent(ctx.product)}` +
@@ -262,7 +262,7 @@ async function parseResponse(response) {
 
 async function api(request, method, apiPath, body) {
   const ctx = loadContext();
-  const url = `http://${ctx.dashboard}${apiPath}`;
+  const url = `http://${ctx.core}${apiPath}`;
   const options = { method, headers: {} };
   if (body !== undefined) {
     options.headers['content-type'] = 'application/json';
@@ -272,7 +272,7 @@ async function api(request, method, apiPath, body) {
   return parseResponse(response);
 }
 
-async function feApi(request, apiPath) {
+async function consoleApi(request, apiPath) {
   const ctx = loadContext();
   const separator = apiPath.includes('?') ? '&' : '?';
   const url = `${ctx.baseURL}${apiPath}${separator}forward=${encodeURIComponent(ctx.product)}`;
@@ -373,10 +373,10 @@ module.exports = {
   confirmDialog,
   dataRow,
   drawer,
-  feApi,
+  consoleApi,
   isPitrTerminal,
   loadContext,
-  openFE,
+  openConsole,
   pollJob,
   redisCli,
   sleep,

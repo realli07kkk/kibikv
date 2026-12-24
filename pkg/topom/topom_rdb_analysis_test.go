@@ -99,7 +99,7 @@ func TestRDBAnalysisManagerParsesWorkspaceFile(t *testing.T) {
 }
 
 // TestRDBAnalysisManagerParsesValkey92RDB feeds the mixed-type Valkey 9.2
-// fixture (VALKEY081) through the dashboard analysis pipeline: every type must
+// fixture (VALKEY081) through the core analysis pipeline: every type must
 // be counted and a path hash must not abort the parse (acceptance A5).
 func TestRDBAnalysisManagerParsesValkey92RDB(t *testing.T) {
 	cfg := NewDefaultConfig()
@@ -145,7 +145,7 @@ func TestRDBAnalysisManagerUploadGeneratesUUIDV7JobID(t *testing.T) {
 }
 
 func TestRDBAnalysisConfigAllowsOldConfigWithoutRDBFields(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "dashboard.toml")
+	path := filepath.Join(t.TempDir(), "core.toml")
 	assert.MustNoError(t, os.WriteFile(path, []byte(`
 coordinator_name = "etcd"
 coordinator_addr = "http://127.0.0.1:2379"

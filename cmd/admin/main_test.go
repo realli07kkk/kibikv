@@ -66,8 +66,8 @@ func adminStringArg(cfg *adminConfig, flag string) cli.String {
 	switch flag {
 	case "--proxy":
 		return cfg.Proxy
-	case "--dashboard":
-		return cfg.Dashboard
+	case "--core":
+		return cfg.Core
 	case "--auth":
 		return cfg.Auth
 	case "--addr":
@@ -183,8 +183,8 @@ func adminBoolArg(cfg *adminConfig, flag string) cli.Bool {
 		return cfg.RemoveLock
 	case "--config-dump":
 		return cfg.ConfigDump
-	case "--dashboard-list":
-		return cfg.DashboardList
+	case "--core-list":
+		return cfg.CoreList
 	case "--slots-assign":
 		return cfg.SlotsAssign
 	case "--slots-status":
@@ -280,7 +280,7 @@ func adminBoolArg(cfg *adminConfig, flag string) cli.Bool {
 var adminBoolFlags = []string{
 	"-v", "--start", "--shutdown", "--offline", "--locked", "--all", "--confirm",
 	"--force", "--remove-proxy", "--reinit-proxy", "--enable", "--disable",
-	"--include-expired", "--show-lock", "--remove-lock", "--config-dump", "--dashboard-list",
+	"--include-expired", "--show-lock", "--remove-lock", "--config-dump", "--core-list",
 	"--slots-assign", "--slots-status", "--list-proxy", "--create-proxy",
 	"--online-proxy", "--proxy-status", "--list-group", "--create-group",
 	"--remove-group", "--resync-group", "--group-add", "--group-del",
@@ -292,15 +292,15 @@ var adminBoolFlags = []string{
 	"--remove", "config", "model", "stats", "slots", "group", "proxy",
 }
 
-// TestAdminProxyAndDashboardAreMutuallyExclusive pins the two top-level modes.
-func TestAdminProxyAndDashboardAreMutuallyExclusive(t *testing.T) {
+// TestAdminProxyAndCoreAreMutuallyExclusive pins the two top-level modes.
+func TestAdminProxyAndCoreAreMutuallyExclusive(t *testing.T) {
 	tests := [][]string{
-		{"--proxy=127.0.0.1:11080", "--dashboard=127.0.0.1:18080"},
+		{"--proxy=127.0.0.1:11080", "--core=127.0.0.1:18080"},
 		{"--proxy=127.0.0.1:11080", "--start", "--shutdown"},
 		{"--proxy=127.0.0.1:11080", "--start", "--forcegc"},
 		{"--proxy=127.0.0.1:11080", "model", "stats"},
-		{"--dashboard=127.0.0.1:18080", "--shutdown", "--reload"},
-		{"--dashboard=127.0.0.1:18080", "--create-group", "--remove-group", "--gid=1"},
+		{"--core=127.0.0.1:18080", "--shutdown", "--reload"},
+		{"--core=127.0.0.1:18080", "--create-group", "--remove-group", "--gid=1"},
 	}
 	for _, argv := range tests {
 		if err := parseAdminUsageError(t, argv...); err == nil {
@@ -314,7 +314,7 @@ func TestAdminProxyAndDashboardAreMutuallyExclusive(t *testing.T) {
 func TestAdminProxyOverviewCommands(t *testing.T) {
 	cfg := parseAdminUsage(t, "--proxy=127.0.0.1:11080")
 	adminMustString(t, adminStringArg(cfg, "--proxy"), "--proxy", "127.0.0.1:11080")
-	adminMustUnset(t, adminStringArg(cfg, "--dashboard"), "--dashboard")
+	adminMustUnset(t, adminStringArg(cfg, "--core"), "--core")
 	adminMustUnset(t, adminStringArg(cfg, "--auth"), "--auth")
 	for _, cmd := range []string{"config", "model", "stats", "slots"} {
 		adminMustBool(t, adminBoolArg(cfg, cmd), cmd, false)
@@ -355,17 +355,17 @@ func TestAdminProxyCommandFlags(t *testing.T) {
 func TestAdminProxyAuthFlagBinds(t *testing.T) {
 	cfg := parseAdminUsage(t, "--proxy=127.0.0.1:11080", "--auth=secret")
 	adminMustString(t, adminStringArg(cfg, "--auth"), "--auth", "secret")
-	adminMustUnset(t, adminStringArg(cfg, "--dashboard"), "--dashboard")
+	adminMustUnset(t, adminStringArg(cfg, "--core"), "--core")
 	adminMustUnset(t, adminStringArg(cfg, "--product"), "--product")
 }
 
-// TestAdminDashboardOverviewAndDispatchKeys pins the fields main()/cmdDashboard
+// TestAdminCoreOverviewAndDispatchKeys pins the fields main()/cmdCore
 // use to choose a handler. In particular the positional `proxy` command must
 // not collide with the --proxy flag, and the admin-only flags must default to
 // false so the dispatch cannot select them accidentally.
-func TestAdminDashboardOverviewAndDispatchKeys(t *testing.T) {
-	cfg := parseAdminUsage(t, "--dashboard=127.0.0.1:18080")
-	adminMustString(t, adminStringArg(cfg, "--dashboard"), "--dashboard", "127.0.0.1:18080")
+func TestAdminCoreOverviewAndDispatchKeys(t *testing.T) {
+	cfg := parseAdminUsage(t, "--core=127.0.0.1:18080")
+	adminMustString(t, adminStringArg(cfg, "--core"), "--core", "127.0.0.1:18080")
 	adminMustUnset(t, adminStringArg(cfg, "--proxy"), "--proxy")
 	adminMustUnset(t, adminStringArg(cfg, "--config-convert"), "--config-convert")
 	adminMustUnset(t, adminStringArg(cfg, "--config-restore"), "--config-restore")
@@ -373,22 +373,22 @@ func TestAdminDashboardOverviewAndDispatchKeys(t *testing.T) {
 		adminMustBool(t, adminBoolArg(cfg, flag), flag, false)
 	}
 
-	cfg = parseAdminUsage(t, "--dashboard=127.0.0.1:18080", "proxy")
+	cfg = parseAdminUsage(t, "--core=127.0.0.1:18080", "proxy")
 	adminMustBool(t, adminBoolArg(cfg, "proxy"), "proxy", true)
 	adminMustUnset(t, adminStringArg(cfg, "--proxy"), "--proxy")
 	adminMustUnset(t, adminStringArg(cfg, "--config-convert"), "--config-convert")
 
-	cfg = parseAdminUsage(t, "--dashboard=127.0.0.1:18080", "group")
+	cfg = parseAdminUsage(t, "--core=127.0.0.1:18080", "group")
 	adminMustBool(t, adminBoolArg(cfg, "group"), "group", true)
 	adminMustUnset(t, adminStringArg(cfg, "--proxy"), "--proxy")
 
-	cfg = parseAdminUsage(t, "-v", "--dashboard=127.0.0.1:18080", "--log-level=WARN")
+	cfg = parseAdminUsage(t, "-v", "--core=127.0.0.1:18080", "--log-level=WARN")
 	adminMustBool(t, adminBoolArg(cfg, "-v"), "-v", true)
 	adminMustString(t, adminStringArg(cfg, "--log-level"), "--log-level", "WARN")
 }
 
 func TestAdminSlotsAssignRequiredArgs(t *testing.T) {
-	cfg := parseAdminUsage(t, "--dashboard=127.0.0.1:18080",
+	cfg := parseAdminUsage(t, "--core=127.0.0.1:18080",
 		"--slots-assign", "--beg=0", "--end=1023", "--gid=1")
 	adminMustBool(t, adminBoolArg(cfg, "--slots-assign"), "--slots-assign", true)
 	adminMustString(t, adminStringArg(cfg, "--beg"), "--beg", "0")
@@ -397,17 +397,17 @@ func TestAdminSlotsAssignRequiredArgs(t *testing.T) {
 	adminMustBool(t, adminBoolArg(cfg, "--offline"), "--offline", false)
 	adminMustBool(t, adminBoolArg(cfg, "--confirm"), "--confirm", false)
 
-	cfg = parseAdminUsage(t, "--dashboard=127.0.0.1:18080",
+	cfg = parseAdminUsage(t, "--core=127.0.0.1:18080",
 		"--slots-assign", "--beg=0", "--end=1023", "--offline", "--confirm")
 	adminMustBool(t, adminBoolArg(cfg, "--offline"), "--offline", true)
 	adminMustBool(t, adminBoolArg(cfg, "--confirm"), "--confirm", true)
 	adminMustUnset(t, adminStringArg(cfg, "--gid"), "--gid")
 
 	tests := [][]string{
-		{"--dashboard=d", "--slots-assign", "--beg=0", "--end=1023"},
-		{"--dashboard=d", "--slots-assign", "--beg=0", "--end=1023", "--gid=1", "--offline"},
-		{"--dashboard=d", "--slots-assign", "--end=1023", "--gid=1"},
-		{"--dashboard=d", "--slots-assign", "--beg=0", "--gid=1"},
+		{"--core=d", "--slots-assign", "--beg=0", "--end=1023"},
+		{"--core=d", "--slots-assign", "--beg=0", "--end=1023", "--gid=1", "--offline"},
+		{"--core=d", "--slots-assign", "--end=1023", "--gid=1"},
+		{"--core=d", "--slots-assign", "--beg=0", "--gid=1"},
 	}
 	for _, argv := range tests {
 		if err := parseAdminUsageError(t, argv...); err == nil {
@@ -417,26 +417,26 @@ func TestAdminSlotsAssignRequiredArgs(t *testing.T) {
 }
 
 func TestAdminProxyAdminRequiredSelectors(t *testing.T) {
-	cfg := parseAdminUsage(t, "--dashboard=127.0.0.1:18080", "--remove-proxy", "--token=t")
+	cfg := parseAdminUsage(t, "--core=127.0.0.1:18080", "--remove-proxy", "--token=t")
 	adminMustBool(t, adminBoolArg(cfg, "--remove-proxy"), "--remove-proxy", true)
 	adminMustString(t, adminStringArg(cfg, "--token"), "--token", "t")
 	adminMustBool(t, adminBoolArg(cfg, "--force"), "--force", false)
 	adminMustUnset(t, adminStringArg(cfg, "--addr"), "--addr")
 	adminMustUnset(t, adminStringArg(cfg, "--pid"), "--pid")
 
-	cfg = parseAdminUsage(t, "--dashboard=127.0.0.1:18080", "--remove-proxy", "--pid=7", "--force")
+	cfg = parseAdminUsage(t, "--core=127.0.0.1:18080", "--remove-proxy", "--pid=7", "--force")
 	adminMustString(t, adminStringArg(cfg, "--pid"), "--pid", "7")
 	adminMustBool(t, adminBoolArg(cfg, "--force"), "--force", true)
 
-	cfg = parseAdminUsage(t, "--dashboard=127.0.0.1:18080", "--reinit-proxy", "--all")
+	cfg = parseAdminUsage(t, "--core=127.0.0.1:18080", "--reinit-proxy", "--all")
 	adminMustBool(t, adminBoolArg(cfg, "--reinit-proxy"), "--reinit-proxy", true)
 	adminMustBool(t, adminBoolArg(cfg, "--all"), "--all", true)
 
 	tests := [][]string{
-		{"--dashboard=d", "--remove-proxy"},
-		{"--dashboard=d", "--remove-proxy", "--addr=a", "--token=t"},
-		{"--dashboard=d", "--reinit-proxy"},
-		{"--dashboard=d", "--reinit-proxy", "--all", "--token=t"},
+		{"--core=d", "--remove-proxy"},
+		{"--core=d", "--remove-proxy", "--addr=a", "--token=t"},
+		{"--core=d", "--reinit-proxy"},
+		{"--core=d", "--reinit-proxy", "--all", "--token=t"},
 	}
 	for _, argv := range tests {
 		if err := parseAdminUsageError(t, argv...); err == nil {
@@ -446,38 +446,38 @@ func TestAdminProxyAdminRequiredSelectors(t *testing.T) {
 }
 
 func TestAdminGroupCommands(t *testing.T) {
-	cfg := parseAdminUsage(t, "--dashboard=127.0.0.1:18080", "--create-group", "--gid=1")
+	cfg := parseAdminUsage(t, "--core=127.0.0.1:18080", "--create-group", "--gid=1")
 	adminMustBool(t, adminBoolArg(cfg, "--create-group"), "--create-group", true)
 	adminMustString(t, adminStringArg(cfg, "--gid"), "--gid", "1")
 
-	cfg = parseAdminUsage(t, "--dashboard=127.0.0.1:18080", "--group-add", "--gid=1", "--addr=127.0.0.1:6379")
+	cfg = parseAdminUsage(t, "--core=127.0.0.1:18080", "--group-add", "--gid=1", "--addr=127.0.0.1:6379")
 	adminMustBool(t, adminBoolArg(cfg, "--group-add"), "--group-add", true)
 	adminMustString(t, adminStringArg(cfg, "--addr"), "--addr", "127.0.0.1:6379")
 	adminMustUnset(t, adminStringArg(cfg, "--datacenter"), "--datacenter")
 
-	cfg = parseAdminUsage(t, "--dashboard=127.0.0.1:18080", "--group-add", "--gid=1", "--addr=127.0.0.1:6379", "--datacenter=dc1")
+	cfg = parseAdminUsage(t, "--core=127.0.0.1:18080", "--group-add", "--gid=1", "--addr=127.0.0.1:6379", "--datacenter=dc1")
 	adminMustString(t, adminStringArg(cfg, "--datacenter"), "--datacenter", "dc1")
 
-	cfg = parseAdminUsage(t, "--dashboard=127.0.0.1:18080", "--replica-groups", "--gid=1", "--addr=127.0.0.1:6379", "--enable")
+	cfg = parseAdminUsage(t, "--core=127.0.0.1:18080", "--replica-groups", "--gid=1", "--addr=127.0.0.1:6379", "--enable")
 	adminMustBool(t, adminBoolArg(cfg, "--replica-groups"), "--replica-groups", true)
 	adminMustBool(t, adminBoolArg(cfg, "--enable"), "--enable", true)
 	adminMustBool(t, adminBoolArg(cfg, "--disable"), "--disable", false)
 
-	cfg = parseAdminUsage(t, "--dashboard=127.0.0.1:18080", "--resync-group")
+	cfg = parseAdminUsage(t, "--core=127.0.0.1:18080", "--resync-group")
 	adminMustBool(t, adminBoolArg(cfg, "--resync-group"), "--resync-group", true)
 	adminMustUnset(t, adminStringArg(cfg, "--gid"), "--gid")
 	adminMustBool(t, adminBoolArg(cfg, "--all"), "--all", false)
 
-	cfg = parseAdminUsage(t, "--dashboard=127.0.0.1:18080", "--resync-group", "--all")
+	cfg = parseAdminUsage(t, "--core=127.0.0.1:18080", "--resync-group", "--all")
 	adminMustBool(t, adminBoolArg(cfg, "--all"), "--all", true)
 
 	tests := [][]string{
-		{"--dashboard=d", "--create-group"},
-		{"--dashboard=d", "--group-add", "--gid=1"},
-		{"--dashboard=d", "--group-del", "--gid=1"},
-		{"--dashboard=d", "--replica-groups", "--gid=1", "--addr=a"},
-		{"--dashboard=d", "--replica-groups", "--gid=1", "--addr=a", "--enable", "--disable"},
-		{"--dashboard=d", "--resync-group", "--gid=1", "--all"},
+		{"--core=d", "--create-group"},
+		{"--core=d", "--group-add", "--gid=1"},
+		{"--core=d", "--group-del", "--gid=1"},
+		{"--core=d", "--replica-groups", "--gid=1", "--addr=a"},
+		{"--core=d", "--replica-groups", "--gid=1", "--addr=a", "--enable", "--disable"},
+		{"--core=d", "--resync-group", "--gid=1", "--all"},
 	}
 	for _, argv := range tests {
 		if err := parseAdminUsageError(t, argv...); err == nil {
@@ -487,7 +487,7 @@ func TestAdminGroupCommands(t *testing.T) {
 }
 
 func TestAdminSlotAndSyncActionCommands(t *testing.T) {
-	cfg := parseAdminUsage(t, "--dashboard=127.0.0.1:18080", "--sync-action", "--create", "--addr=127.0.0.1:6379")
+	cfg := parseAdminUsage(t, "--core=127.0.0.1:18080", "--sync-action", "--create", "--addr=127.0.0.1:6379")
 	if cfg.Command != "sync-action" {
 		t.Fatalf("sync-action command = %q", cfg.Command)
 	}
@@ -496,32 +496,32 @@ func TestAdminSlotAndSyncActionCommands(t *testing.T) {
 	adminMustBool(t, adminBoolArg(cfg, "--remove"), "--remove", false)
 	adminMustString(t, adminStringArg(cfg, "--addr"), "--addr", "127.0.0.1:6379")
 
-	cfg = parseAdminUsage(t, "--dashboard=127.0.0.1:18080", "--slot-action", "--create", "--sid=1", "--gid=2")
+	cfg = parseAdminUsage(t, "--core=127.0.0.1:18080", "--slot-action", "--create", "--sid=1", "--gid=2")
 	adminMustBool(t, adminBoolArg(cfg, "--slot-action"), "--slot-action", true)
 	adminMustBool(t, adminBoolArg(cfg, "--create"), "--create", true)
 	adminMustString(t, adminStringArg(cfg, "--sid"), "--sid", "1")
 	adminMustString(t, adminStringArg(cfg, "--gid"), "--gid", "2")
 
-	cfg = parseAdminUsage(t, "--dashboard=127.0.0.1:18080", "--slot-action", "--create-some", "--gid-from=1", "--gid-to=2", "--num-slots=3")
+	cfg = parseAdminUsage(t, "--core=127.0.0.1:18080", "--slot-action", "--create-some", "--gid-from=1", "--gid-to=2", "--num-slots=3")
 	adminMustBool(t, adminBoolArg(cfg, "--create-some"), "--create-some", true)
 	adminMustString(t, adminStringArg(cfg, "--gid-from"), "--gid-from", "1")
 	adminMustString(t, adminStringArg(cfg, "--gid-to"), "--gid-to", "2")
 	adminMustString(t, adminStringArg(cfg, "--num-slots"), "--num-slots", "3")
 
-	cfg = parseAdminUsage(t, "--dashboard=127.0.0.1:18080", "--slot-action", "--interval=3")
+	cfg = parseAdminUsage(t, "--core=127.0.0.1:18080", "--slot-action", "--interval=3")
 	adminMustString(t, adminStringArg(cfg, "--interval"), "--interval", "3")
 	adminMustUnset(t, adminStringArg(cfg, "--disabled"), "--disabled")
-	cfg = parseAdminUsage(t, "--dashboard=127.0.0.1:18080", "--slot-action", "--disabled=abc")
+	cfg = parseAdminUsage(t, "--core=127.0.0.1:18080", "--slot-action", "--disabled=abc")
 	adminMustString(t, adminStringArg(cfg, "--disabled"), "--disabled", "abc")
 	adminMustUnset(t, adminStringArg(cfg, "--interval"), "--interval")
 
 	tests := [][]string{
-		{"--dashboard=d", "--sync-action", "--create"},
-		{"--dashboard=d", "--sync-action", "--create", "--remove", "--addr=a"},
-		{"--dashboard=d", "--slot-action", "--create", "--sid=1"},
-		{"--dashboard=d", "--slot-action", "--create", "--gid=1"},
-		{"--dashboard=d", "--slot-action", "--create-some", "--gid-from=1", "--gid-to=2"},
-		{"--dashboard=d", "--slot-action", "--interval=3", "--disabled=abc"},
+		{"--core=d", "--sync-action", "--create"},
+		{"--core=d", "--sync-action", "--create", "--remove", "--addr=a"},
+		{"--core=d", "--slot-action", "--create", "--sid=1"},
+		{"--core=d", "--slot-action", "--create", "--gid=1"},
+		{"--core=d", "--slot-action", "--create-some", "--gid-from=1", "--gid-to=2"},
+		{"--core=d", "--slot-action", "--interval=3", "--disabled=abc"},
 	}
 	for _, argv := range tests {
 		if err := parseAdminUsageError(t, argv...); err == nil {
@@ -531,26 +531,26 @@ func TestAdminSlotAndSyncActionCommands(t *testing.T) {
 }
 
 func TestAdminACLAndRebalanceCommands(t *testing.T) {
-	cfg := parseAdminUsage(t, "--dashboard=127.0.0.1:18080", "--rebalance")
+	cfg := parseAdminUsage(t, "--core=127.0.0.1:18080", "--rebalance")
 	adminMustBool(t, adminBoolArg(cfg, "--rebalance"), "--rebalance", true)
 	adminMustBool(t, adminBoolArg(cfg, "--confirm"), "--confirm", false)
-	cfg = parseAdminUsage(t, "--dashboard=127.0.0.1:18080", "--rebalance", "--confirm")
+	cfg = parseAdminUsage(t, "--core=127.0.0.1:18080", "--rebalance", "--confirm")
 	adminMustBool(t, adminBoolArg(cfg, "--confirm"), "--confirm", true)
 
-	cfg = parseAdminUsage(t, "--dashboard=127.0.0.1:18080", "--acl")
+	cfg = parseAdminUsage(t, "--core=127.0.0.1:18080", "--acl")
 	adminMustBool(t, adminBoolArg(cfg, "--acl"), "--acl", true)
 	adminMustBool(t, adminBoolArg(cfg, "--acl-sync"), "--acl-sync", false)
 	adminMustUnset(t, adminStringArg(cfg, "--acl-set"), "--acl-set")
 
-	cfg = parseAdminUsage(t, "--dashboard=127.0.0.1:18080", "--acl-set=/tmp/acl.json", "--confirm")
+	cfg = parseAdminUsage(t, "--core=127.0.0.1:18080", "--acl-set=/tmp/acl.json", "--confirm")
 	adminMustString(t, adminStringArg(cfg, "--acl-set"), "--acl-set", "/tmp/acl.json")
 	adminMustBool(t, adminBoolArg(cfg, "--confirm"), "--confirm", true)
 	adminMustBool(t, adminBoolArg(cfg, "--acl"), "--acl", false)
 
-	cfg = parseAdminUsage(t, "--dashboard=127.0.0.1:18080", "--acl-sync")
+	cfg = parseAdminUsage(t, "--core=127.0.0.1:18080", "--acl-sync")
 	adminMustBool(t, adminBoolArg(cfg, "--acl-sync"), "--acl-sync", true)
 
-	cfg = parseAdminUsage(t, "--dashboard=127.0.0.1:18080", "--sentinel-add", "--addr=127.0.0.1:26379")
+	cfg = parseAdminUsage(t, "--core=127.0.0.1:18080", "--sentinel-add", "--addr=127.0.0.1:26379")
 	adminMustBool(t, adminBoolArg(cfg, "--sentinel-add"), "--sentinel-add", true)
 	adminMustString(t, adminStringArg(cfg, "--addr"), "--addr", "127.0.0.1:26379")
 	adminMustBool(t, adminBoolArg(cfg, "--sentinel-del"), "--sentinel-del", false)
@@ -568,7 +568,7 @@ func TestAdminTailCommands(t *testing.T) {
 	adminMustEtcd(t, cfg, "http://127.0.0.1:2379")
 	adminMustBool(t, adminBoolArg(cfg, "--remove-lock"), "--remove-lock", false)
 	adminMustUnset(t, adminStringArg(cfg, "--proxy"), "--proxy")
-	adminMustUnset(t, adminStringArg(cfg, "--dashboard"), "--dashboard")
+	adminMustUnset(t, adminStringArg(cfg, "--core"), "--core")
 
 	cfg = parseAdminUsage(t, "--remove-lock", "--product=test-product",
 		"--expected-revision=417", "--confirm", "--etcd-config=/etc/etcd.toml")
@@ -600,7 +600,7 @@ func TestAdminTailCommands(t *testing.T) {
 	adminMustUnset(t, adminStringArg(cfg, "--config-restore"), "--config-restore")
 	adminMustUnset(t, adminStringArg(cfg, "--product"), "--product")
 	adminMustUnset(t, adminStringArg(cfg, "--proxy"), "--proxy")
-	adminMustUnset(t, adminStringArg(cfg, "--dashboard"), "--dashboard")
+	adminMustUnset(t, adminStringArg(cfg, "--core"), "--core")
 	adminMustBool(t, adminBoolArg(cfg, "--config-dump"), "--config-dump", false)
 
 	cfg = parseAdminUsage(t, "--config-restore=/tmp/config.json", "--product=test-product", "--etcd-config=/etc/etcd.toml")
@@ -611,8 +611,8 @@ func TestAdminTailCommands(t *testing.T) {
 		"--etcd=http://127.0.0.1:2379", "--confirm")
 	adminMustBool(t, adminBoolArg(cfg, "--confirm"), "--confirm", true)
 
-	cfg = parseAdminUsage(t, "--dashboard-list", "--etcd=http://127.0.0.1:2379")
-	adminMustBool(t, adminBoolArg(cfg, "--dashboard-list"), "--dashboard-list", true)
+	cfg = parseAdminUsage(t, "--core-list", "--etcd=http://127.0.0.1:2379")
+	adminMustBool(t, adminBoolArg(cfg, "--core-list"), "--core-list", true)
 	adminMustUnset(t, adminStringArg(cfg, "--product"), "--product")
 	adminMustBool(t, adminBoolArg(cfg, "--remove-lock"), "--remove-lock", false)
 
@@ -626,8 +626,8 @@ func TestAdminTailCommands(t *testing.T) {
 		{"--config-dump", "--etcd=http://x:2379"},
 		{"--config-convert=/tmp/config.json", "--product=p"},
 		{"--config-restore=/tmp/config.json", "--product=p"},
-		{"--dashboard-list"},
-		{"--dashboard-list", "--product=p", "--etcd=http://127.0.0.1:2379"},
+		{"--core-list"},
+		{"--core-list", "--product=p", "--etcd=http://127.0.0.1:2379"},
 	}
 	for _, argv := range tests {
 		if err := parseAdminUsageError(t, argv...); err == nil {
@@ -646,7 +646,7 @@ func TestAdminTailRequiresSharedCoordinator(t *testing.T) {
 		{"--remove-lock", "--product=p", "--expected-revision=1", "--confirm"},
 		{"--config-dump", "--product=p"},
 		{"--config-restore=/tmp/config.json", "--product=p"},
-		{"--dashboard-list"},
+		{"--core-list"},
 	}
 	for _, argv := range tests {
 		err := parseAdminUsageError(t, argv...)
@@ -692,29 +692,29 @@ func TestAdminTailRequiresSharedCoordinator(t *testing.T) {
 }
 
 func TestAdminPitrRequiredArgs(t *testing.T) {
-	cfg := parseAdminUsage(t, "--dashboard=127.0.0.1:18080",
+	cfg := parseAdminUsage(t, "--core=127.0.0.1:18080",
 		"--pitr-create", "--server=127.0.0.1:6379", "--truncate-ts=1716000000")
 	adminMustBool(t, adminBoolArg(cfg, "--pitr-create"), "--pitr-create", true)
 	adminMustString(t, adminStringArg(cfg, "--server"), "--server", "127.0.0.1:6379")
 	adminMustString(t, adminStringArg(cfg, "--truncate-ts"), "--truncate-ts", "1716000000")
 	adminMustBool(t, adminBoolArg(cfg, "--pitr-list"), "--pitr-list", false)
 
-	cfg = parseAdminUsage(t, "--dashboard=127.0.0.1:18080", "--pitr-list")
+	cfg = parseAdminUsage(t, "--core=127.0.0.1:18080", "--pitr-list")
 	adminMustBool(t, adminBoolArg(cfg, "--pitr-list"), "--pitr-list", true)
 	adminMustUnset(t, adminStringArg(cfg, "--job"), "--job")
 
 	for _, cmd := range []string{"--pitr-get", "--pitr-cancel", "--pitr-remove"} {
-		cfg = parseAdminUsage(t, "--dashboard=127.0.0.1:18080", cmd, "--job=job-1")
+		cfg = parseAdminUsage(t, "--core=127.0.0.1:18080", cmd, "--job=job-1")
 		adminMustBool(t, adminBoolArg(cfg, cmd), cmd, true)
 		adminMustString(t, adminStringArg(cfg, "--job"), "--job", "job-1")
 	}
 
 	tests := [][]string{
-		{"--dashboard=d", "--pitr-create", "--server=127.0.0.1:6379"},
-		{"--dashboard=d", "--pitr-create", "--truncate-ts=1716000000"},
-		{"--dashboard=d", "--pitr-get"},
-		{"--dashboard=d", "--pitr-cancel"},
-		{"--dashboard=d", "--pitr-remove"},
+		{"--core=d", "--pitr-create", "--server=127.0.0.1:6379"},
+		{"--core=d", "--pitr-create", "--truncate-ts=1716000000"},
+		{"--core=d", "--pitr-get"},
+		{"--core=d", "--pitr-cancel"},
+		{"--core=d", "--pitr-remove"},
 	}
 	for _, argv := range tests {
 		if err := parseAdminUsageError(t, argv...); err == nil {
@@ -727,7 +727,7 @@ func TestAdminPitrRequiredArgs(t *testing.T) {
 // documented bridge into topom.RDBAnalysisOptions, so the migration preserves
 // both names and value mapping.
 func TestAdminRDBAnalysisRemoteFetchContract(t *testing.T) {
-	cfg := parseAdminUsage(t, "--dashboard=127.0.0.1:18080",
+	cfg := parseAdminUsage(t, "--core=127.0.0.1:18080",
 		"--rdb-analysis-remote-fetch", "--server=127.0.0.1:6379")
 	adminMustBool(t, adminBoolArg(cfg, "--rdb-analysis-remote-fetch"), "--rdb-analysis-remote-fetch", true)
 	adminMustString(t, adminStringArg(cfg, "--server"), "--server", "127.0.0.1:6379")
@@ -742,7 +742,7 @@ func TestAdminRDBAnalysisRemoteFetchContract(t *testing.T) {
 		t.Fatalf("options = %+v, want zero value", options)
 	}
 
-	cfg = parseAdminUsage(t, "--dashboard=127.0.0.1:18080",
+	cfg = parseAdminUsage(t, "--core=127.0.0.1:18080",
 		"--rdb-analysis-remote-fetch", "--server=127.0.0.1:6379",
 		"--topn=10", "--prefix-sep=:,|", "--max-depth=4", "--regex=^user:",
 		"--include-expired")
@@ -760,7 +760,7 @@ func TestAdminRDBAnalysisRemoteFetchContract(t *testing.T) {
 		t.Fatalf("prefix separators = %v, want [:] [|]", options.PrefixSeparators)
 	}
 
-	if err := parseAdminUsageError(t, "--dashboard=d", "--rdb-analysis-remote-fetch"); err == nil {
+	if err := parseAdminUsageError(t, "--core=d", "--rdb-analysis-remote-fetch"); err == nil {
 		t.Fatal("expected parse error without --server")
 	}
 }
@@ -768,7 +768,7 @@ func TestAdminRDBAnalysisRemoteFetchContract(t *testing.T) {
 // TestAdminRDBIntegerFlagsAreStrings pins that the parser does no numeric
 // validation: "abc" parses and fails later in argumentInteger.
 func TestAdminRDBIntegerFlagsAreStrings(t *testing.T) {
-	cfg := parseAdminUsage(t, "--dashboard=127.0.0.1:18080",
+	cfg := parseAdminUsage(t, "--core=127.0.0.1:18080",
 		"--rdb-analysis-remote-fetch", "--server=127.0.0.1:6379", "--topn=abc")
 	adminMustString(t, adminStringArg(cfg, "--topn"), "--topn", "abc")
 }
@@ -778,13 +778,13 @@ func TestAdminShortAliases(t *testing.T) {
 	adminMustString(t, adminStringArg(cfg, "--auth"), "--auth", "secret")
 	adminMustBool(t, adminBoolArg(cfg, "--shutdown"), "--shutdown", true)
 
-	cfg = parseAdminUsage(t, "-g", "1", "--dashboard=127.0.0.1:18080", "--create-group")
+	cfg = parseAdminUsage(t, "-g", "1", "--core=127.0.0.1:18080", "--create-group")
 	adminMustString(t, adminStringArg(cfg, "--gid"), "--gid", "1")
 
-	cfg = parseAdminUsage(t, "-x", "127.0.0.1:11080", "--dashboard=127.0.0.1:18080", "--remove-proxy")
+	cfg = parseAdminUsage(t, "-x", "127.0.0.1:11080", "--core=127.0.0.1:18080", "--remove-proxy")
 	adminMustString(t, adminStringArg(cfg, "--addr"), "--addr", "127.0.0.1:11080")
 
-	cfg = parseAdminUsage(t, "-t", "token-1", "--dashboard=127.0.0.1:18080", "--remove-proxy")
+	cfg = parseAdminUsage(t, "-t", "token-1", "--core=127.0.0.1:18080", "--remove-proxy")
 	adminMustString(t, adminStringArg(cfg, "--token"), "--token", "token-1")
 }
 
@@ -807,7 +807,7 @@ func TestAdminOptionsAfterPositional(t *testing.T) {
 func TestAdminUsageLinesParse(t *testing.T) {
 	lines := [][]string{
 		{"--version"},
-		{"--deployment-preflight=staging", "--dashboard-config=dashboard.toml", "--etcd-config=etcd.toml", "--product=orders"},
+		{"--deployment-preflight=staging", "--core-config=core.toml", "--etcd-config=etcd.toml", "--product=orders"},
 		{"--deployment-preflight=production", "--proxy-config=proxy.toml", "--admin-cidr=10.0.0.0/8"},
 		{"--proxy=127.0.0.1:11080"},
 		{"--proxy=127.0.0.1:11080", "config"},
@@ -818,56 +818,56 @@ func TestAdminUsageLinesParse(t *testing.T) {
 		{"--proxy=127.0.0.1:11080", "--reset-stats"},
 		{"--proxy=127.0.0.1:11080", "--forcegc"},
 
-		{"--dashboard=127.0.0.1:18080"},
-		{"--dashboard=127.0.0.1:18080", "group"},
-		{"--dashboard=127.0.0.1:18080", "--shutdown"},
-		{"--dashboard=127.0.0.1:18080", "--reload"},
-		{"--dashboard=127.0.0.1:18080", "--log-level=WARN"},
-		{"--dashboard=127.0.0.1:18080", "--slots-assign", "--beg=0", "--end=1023", "--gid=1", "--confirm"},
-		{"--dashboard=127.0.0.1:18080", "--slots-status"},
-		{"--dashboard=127.0.0.1:18080", "--list-proxy"},
-		{"--dashboard=127.0.0.1:18080", "--create-proxy", "--addr=127.0.0.1:11080"},
-		{"--dashboard=127.0.0.1:18080", "--online-proxy", "--addr=127.0.0.1:11080"},
-		{"--dashboard=127.0.0.1:18080", "--remove-proxy", "--token=t", "--force"},
-		{"--dashboard=127.0.0.1:18080", "--reinit-proxy", "--all", "--force"},
-		{"--dashboard=127.0.0.1:18080", "--proxy-status"},
-		{"--dashboard=127.0.0.1:18080", "--list-group"},
-		{"--dashboard=127.0.0.1:18080", "--create-group", "--gid=1"},
-		{"--dashboard=127.0.0.1:18080", "--remove-group", "--gid=1"},
-		{"--dashboard=127.0.0.1:18080", "--resync-group", "--all"},
-		{"--dashboard=127.0.0.1:18080", "--group-add", "--gid=1", "--addr=127.0.0.1:6379", "--datacenter=dc1"},
-		{"--dashboard=127.0.0.1:18080", "--group-del", "--gid=1", "--addr=127.0.0.1:6379"},
-		{"--dashboard=127.0.0.1:18080", "--group-status"},
-		{"--dashboard=127.0.0.1:18080", "--replica-groups", "--gid=1", "--addr=127.0.0.1:6379", "--enable"},
-		{"--dashboard=127.0.0.1:18080", "--promote-server", "--gid=1", "--addr=127.0.0.1:6379"},
-		{"--dashboard=127.0.0.1:18080", "--sync-action", "--create", "--addr=127.0.0.1:6379"},
-		{"--dashboard=127.0.0.1:18080", "--sync-action", "--remove", "--addr=127.0.0.1:6379"},
-		{"--dashboard=127.0.0.1:18080", "--slot-action", "--create", "--sid=1", "--gid=2"},
-		{"--dashboard=127.0.0.1:18080", "--slot-action", "--remove", "--sid=1"},
-		{"--dashboard=127.0.0.1:18080", "--slot-action", "--create-some", "--gid-from=1", "--gid-to=2", "--num-slots=3"},
-		{"--dashboard=127.0.0.1:18080", "--slot-action", "--create-range", "--beg=0", "--end=1", "--gid=2"},
-		{"--dashboard=127.0.0.1:18080", "--slot-action", "--interval=3"},
-		{"--dashboard=127.0.0.1:18080", "--slot-action", "--disabled=1"},
-		{"--dashboard=127.0.0.1:18080", "--rebalance", "--confirm"},
-		{"--dashboard=127.0.0.1:18080", "--acl"},
-		{"--dashboard=127.0.0.1:18080", "--acl-set=/tmp/acl.json", "--confirm"},
-		{"--dashboard=127.0.0.1:18080", "--acl-sync"},
-		{"--dashboard=127.0.0.1:18080", "--rdb-analysis-remote-fetch", "--server=127.0.0.1:6379", "--topn=10", "--prefix-sep=:,", "--max-depth=1", "--regex=^user:", "--include-expired"},
-		{"--dashboard=127.0.0.1:18080", "--pitr-create", "--server=127.0.0.1:6379", "--truncate-ts=1716000000"},
-		{"--dashboard=127.0.0.1:18080", "--pitr-list"},
-		{"--dashboard=127.0.0.1:18080", "--pitr-get", "--job=job-1"},
-		{"--dashboard=127.0.0.1:18080", "--pitr-cancel", "--job=job-1"},
-		{"--dashboard=127.0.0.1:18080", "--pitr-remove", "--job=job-1"},
-		{"--dashboard=127.0.0.1:18080", "--sentinel-add", "--addr=127.0.0.1:26379"},
-		{"--dashboard=127.0.0.1:18080", "--sentinel-del", "--addr=127.0.0.1:26379", "--force"},
-		{"--dashboard=127.0.0.1:18080", "--sentinel-resync"},
+		{"--core=127.0.0.1:18080"},
+		{"--core=127.0.0.1:18080", "group"},
+		{"--core=127.0.0.1:18080", "--shutdown"},
+		{"--core=127.0.0.1:18080", "--reload"},
+		{"--core=127.0.0.1:18080", "--log-level=WARN"},
+		{"--core=127.0.0.1:18080", "--slots-assign", "--beg=0", "--end=1023", "--gid=1", "--confirm"},
+		{"--core=127.0.0.1:18080", "--slots-status"},
+		{"--core=127.0.0.1:18080", "--list-proxy"},
+		{"--core=127.0.0.1:18080", "--create-proxy", "--addr=127.0.0.1:11080"},
+		{"--core=127.0.0.1:18080", "--online-proxy", "--addr=127.0.0.1:11080"},
+		{"--core=127.0.0.1:18080", "--remove-proxy", "--token=t", "--force"},
+		{"--core=127.0.0.1:18080", "--reinit-proxy", "--all", "--force"},
+		{"--core=127.0.0.1:18080", "--proxy-status"},
+		{"--core=127.0.0.1:18080", "--list-group"},
+		{"--core=127.0.0.1:18080", "--create-group", "--gid=1"},
+		{"--core=127.0.0.1:18080", "--remove-group", "--gid=1"},
+		{"--core=127.0.0.1:18080", "--resync-group", "--all"},
+		{"--core=127.0.0.1:18080", "--group-add", "--gid=1", "--addr=127.0.0.1:6379", "--datacenter=dc1"},
+		{"--core=127.0.0.1:18080", "--group-del", "--gid=1", "--addr=127.0.0.1:6379"},
+		{"--core=127.0.0.1:18080", "--group-status"},
+		{"--core=127.0.0.1:18080", "--replica-groups", "--gid=1", "--addr=127.0.0.1:6379", "--enable"},
+		{"--core=127.0.0.1:18080", "--promote-server", "--gid=1", "--addr=127.0.0.1:6379"},
+		{"--core=127.0.0.1:18080", "--sync-action", "--create", "--addr=127.0.0.1:6379"},
+		{"--core=127.0.0.1:18080", "--sync-action", "--remove", "--addr=127.0.0.1:6379"},
+		{"--core=127.0.0.1:18080", "--slot-action", "--create", "--sid=1", "--gid=2"},
+		{"--core=127.0.0.1:18080", "--slot-action", "--remove", "--sid=1"},
+		{"--core=127.0.0.1:18080", "--slot-action", "--create-some", "--gid-from=1", "--gid-to=2", "--num-slots=3"},
+		{"--core=127.0.0.1:18080", "--slot-action", "--create-range", "--beg=0", "--end=1", "--gid=2"},
+		{"--core=127.0.0.1:18080", "--slot-action", "--interval=3"},
+		{"--core=127.0.0.1:18080", "--slot-action", "--disabled=1"},
+		{"--core=127.0.0.1:18080", "--rebalance", "--confirm"},
+		{"--core=127.0.0.1:18080", "--acl"},
+		{"--core=127.0.0.1:18080", "--acl-set=/tmp/acl.json", "--confirm"},
+		{"--core=127.0.0.1:18080", "--acl-sync"},
+		{"--core=127.0.0.1:18080", "--rdb-analysis-remote-fetch", "--server=127.0.0.1:6379", "--topn=10", "--prefix-sep=:,", "--max-depth=1", "--regex=^user:", "--include-expired"},
+		{"--core=127.0.0.1:18080", "--pitr-create", "--server=127.0.0.1:6379", "--truncate-ts=1716000000"},
+		{"--core=127.0.0.1:18080", "--pitr-list"},
+		{"--core=127.0.0.1:18080", "--pitr-get", "--job=job-1"},
+		{"--core=127.0.0.1:18080", "--pitr-cancel", "--job=job-1"},
+		{"--core=127.0.0.1:18080", "--pitr-remove", "--job=job-1"},
+		{"--core=127.0.0.1:18080", "--sentinel-add", "--addr=127.0.0.1:26379"},
+		{"--core=127.0.0.1:18080", "--sentinel-del", "--addr=127.0.0.1:26379", "--force"},
+		{"--core=127.0.0.1:18080", "--sentinel-resync"},
 
 		{"--show-lock", "--product=test-product", "--etcd=http://127.0.0.1:2379"},
 		{"--remove-lock", "--product=test-product", "--expected-revision=417", "--confirm", "--etcd-config=/etc/etcd.toml"},
 		{"--config-dump", "--product=test-product", "--etcd=http://127.0.0.1:2379"},
 		{"--config-convert=/tmp/config.json"},
 		{"--config-restore=/tmp/config.json", "--product=test-product", "--etcd=http://127.0.0.1:2379", "--confirm"},
-		{"--dashboard-list", "--etcd-config=/etc/etcd.toml"},
+		{"--core-list", "--etcd-config=/etc/etcd.toml"},
 	}
 	want := []string{
 		"version", "deployment-preflight", "deployment-preflight",
@@ -881,7 +881,7 @@ func TestAdminUsageLinesParse(t *testing.T) {
 		"acl-sync", "rdb-analysis-remote-fetch", "pitr-create", "pitr-list", "pitr-get",
 		"pitr-cancel", "pitr-remove", "sentinel-add", "sentinel-del", "sentinel-resync",
 		"show-lock", "remove-lock", "config-dump", "config-convert", "config-restore",
-		"dashboard-list",
+		"core-list",
 	}
 	if len(want) != len(lines) {
 		t.Fatalf("test table mismatch: %d usage lines, %d expected commands", len(lines), len(want))
@@ -916,7 +916,7 @@ func TestAdminHelp(t *testing.T) {
 	}
 }
 func TestAdminRecoveryParsing(t *testing.T) {
-	const d = "--dashboard=127.0.0.1:18080"
+	const d = "--core=127.0.0.1:18080"
 	if c := parseAdminUsage(t, d, "recovery"); c.Command != "recovery" {
 		t.Fatal(c.Command)
 	}

@@ -80,7 +80,7 @@ func TestReadRoutingUsesOnlyCounters(t *testing.T) {
 		{"address":"10.0.0.3:19000","status":"behind"}]}`)
 	}))
 	defer srv.Close()
-	ctrl := NewControl(&Spec{Dashboard: &DashboardSpec{Addr: strings.TrimPrefix(srv.URL, "http://")}, XAuth: "test"}, "", "")
+	ctrl := NewControl(&Spec{Core: &CoreSpec{Addr: strings.TrimPrefix(srv.URL, "http://")}, XAuth: "test"}, "", "")
 	const addr = "10.0.0.2:19000"
 	p := ProxyView{}
 	p.Stats.Policies = map[string]PolicyVersion{"read-routing": {Revision: 8, Digest: "hash"}}
@@ -101,7 +101,7 @@ func TestReadRoutingUsesOnlyCounters(t *testing.T) {
 	}
 }
 
-func TestDashboardTLSWithRedirectAndXAuthProtection(t *testing.T) {
+func TestCoreTLSWithRedirectAndXAuthProtection(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/redirect" {
 			http.Redirect(w, r, "/next", 302)
@@ -110,7 +110,7 @@ func TestDashboardTLSWithRedirectAndXAuthProtection(t *testing.T) {
 		if r.URL.Path == "/next" {
 			t.Error("followed redirect")
 		}
-		json.NewEncoder(w).Encode(testDashboardStats())
+		json.NewEncoder(w).Encode(testCoreStats())
 	}))
 	defer srv.Close()
 	path := filepath.Join(t.TempDir(), "ca.pem")
@@ -119,12 +119,12 @@ func TestDashboardTLSWithRedirectAndXAuthProtection(t *testing.T) {
 	}
 	s := testSpec()
 	s.XAuth = "secret-token"
-	s.Dashboard = &DashboardSpec{Addr: strings.TrimPrefix(srv.URL, "https://")}
-	t.Setenv("KIBIKV_DASHBOARD_TLS_CA_FILE", path)
+	s.Core = &CoreSpec{Addr: strings.TrimPrefix(srv.URL, "https://")}
+	t.Setenv("KIBIKV_CORE_TLS_CA_FILE", path)
 	t.Setenv("CODIS_DASHBOARD_TLS_CA_FILE", "unused")
 	for _, prefix := range []string{"KIBIKV", "CODIS"} {
-		t.Setenv(prefix+"_DASHBOARD_TLS_CERT_FILE", "")
-		t.Setenv(prefix+"_DASHBOARD_TLS_KEY_FILE", "")
+		t.Setenv(prefix+"_CORE_TLS_CERT_FILE", "")
+		t.Setenv(prefix+"_CORE_TLS_KEY_FILE", "")
 	}
 	ctrl := NewControl(s, "", "")
 	if err := ctrl.ConfigureTLS(); err != nil {
@@ -133,7 +133,7 @@ func TestDashboardTLSWithRedirectAndXAuthProtection(t *testing.T) {
 	if _, err := ctrl.FetchTopology(); err != nil {
 		t.Fatal(err)
 	}
-	if err := ctrl.dashboardView("redirect", new(any)); err == nil || !strings.Contains(err.Error(), "302") {
+	if err := ctrl.coreView("redirect", new(any)); err == nil || !strings.Contains(err.Error(), "302") {
 		t.Fatalf("redirect handling: %v", err)
 	}
 	srv.Close()
@@ -144,7 +144,7 @@ func TestDashboardTLSWithRedirectAndXAuthProtection(t *testing.T) {
 
 func TestLocalProcessGuard(t *testing.T) {
 	s := testSpec()
-	s.Dashboard = &DashboardSpec{Addr: "host1:18080"}
+	s.Core = &CoreSpec{Addr: "host1:18080"}
 	s.Proxies = []ProxySpec{{Addr: "10.0.0.2:19000", AdminAddr: "10.0.0.2:11080", PID: 123, Conf: "/tmp/none"}}
 	ctrl := NewControl(s, "", "")
 	if err := ctrl.CheckLocalProxy(0); err == nil {

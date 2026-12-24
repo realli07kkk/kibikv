@@ -155,7 +155,7 @@ func TestSlotActionExecutorSemiAsyncResponse(x *testing.T) {
 }
 
 // TestSlotActionMigratingRechecksAdmissionAfterRestart covers the recovery path:
-// an ActionMigrating task persisted before a dashboard restart is never picked up
+// an ActionMigrating task persisted before a core restart is never picked up
 // by SlotActionPrepareFilter, so newSlotActionExecutor must re-run the shared
 // D12 admission check before it hands out a SLOTSMGRT executor. A source or
 // target that stopped being a Valkey kibikv-server fails the task with the same
@@ -197,7 +197,7 @@ func TestSlotActionMigratingRechecksAdmissionAfterRestart(x *testing.T) {
 
 	// seed persists groups and the ActionMigrating slot into a coordinator
 	// namespace, then opens a fresh Topom over the same namespace, which is what
-	// a dashboard restart does.
+	// a core restart does.
 	restart := func(t *testing.T, src, dst *fakeServer) *Topom {
 		state := modelstest.NewState()
 		first, err := New(state.NewClient(), config)

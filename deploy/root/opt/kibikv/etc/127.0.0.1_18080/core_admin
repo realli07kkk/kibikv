@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+
+set -e
+
+/opt/kibikv/bin/kibikv-admin --core=127.0.0.1:18080 "$@"

@@ -72,7 +72,7 @@ python3 -B -m unittest -b scripts/validation/*/test_*.py
 
 ## 单机验证
 
-**host1 布局。** 一个本地 etcd、一个 Dashboard、一个 FE、两个 Proxy、两组各一主一副本。组 1 占 slot 0–511，组 2 占 slot 512–1023。默认回环监听、动态端口，启用 AOF/PITR、RDB 导出与 Proxy 在线注册。Dashboard 按任务拉起 `kibikv-shake`，HA 只在最后的故障场景启动。以本轮脚本清单核对地址，不能套用三机端口。
+**host1 布局。** 一个本地 etcd、一个 Core、一个 Console、两个 Proxy、两组各一主一副本。组 1 占 slot 0–511，组 2 占 slot 512–1023。默认回环监听、动态端口，启用 AOF/PITR、RDB 导出与 Proxy 在线注册。Core 按任务拉起 `kibikv-shake`，HA 只在最后的故障场景启动。以本轮脚本清单核对地址，不能套用三机端口。
 
 ### 独立运维验证
 
@@ -151,20 +151,20 @@ PY
 
 | 私网主机 | 常驻组件与 TCP 端口 | 额外职责 |
 | --- | --- | --- |
-| host1 / `H1` | etcd 2379/2380，Dashboard 18080，FE 8080 | 构建、Admin、取证、业务探针。按场景起一个 HA 或由 Dashboard 启动迁移 worker |
+| host1 / `H1` | etcd 2379/2380，Core 18080，Console 8080 | 构建、Admin、取证、业务探针。按场景起一个 HA 或由 Core 启动迁移 worker |
 | host2 / `H2` | etcd 2379/2380，Proxy 1 业务 19000、管理 11080，组 1 主 6379，组 2 副本 6380 | 组 2 上游为 `H3:6379`，host1 故障时接管探针 |
 | host3 / `H3` | etcd 2379/2380，Proxy 2 业务 19000、管理 11080，组 2 主 6379，组 1 副本 6380 | 组 1 上游为 `H2:6379` |
 
 | 入站目标 | 限定来源 |
 | --- | --- |
 | 三台 2380（peer）、2379（client） | 本轮三台私网 IP |
-| host1 18080、8080 | 18080 允许 FE、运维和两个 Proxy，8080 允许运维。远端浏览器临时规则见下文 |
-| host2、host3 11080 | host1 的 Dashboard 与运维工具 |
+| host1 18080、8080 | 18080 允许 Console、运维和两个 Proxy，8080 允许运维。远端浏览器临时规则见下文 |
+| host2、host3 11080 | host1 的 Core 与运维工具 |
 | host2、host3 19000 | host1 的验证客户端。测 host1 故障时临时加 host2 探针 |
 | host2、host3 6379、6380 | 本轮三台私网 IP，支持管理、复制、双向 slot 迁移及取证 |
 | SSH 22 | 优先已有私网通道。如需 EIP，仅 host1，来源限执行者当前出口 `/32`，由 host1 管理另外两机 |
 
-除明确放行的 SSH、FE 和 Dashboard 外均不开放公网。用私有文件保存运行配置，运行账号可读写实例目录和需要 `CONFIG REWRITE` 的文件。每进程一个本轮专属 systemd unit，记录 unit 名、启动参数、工作目录、重启策略、PID 与日志位置。unit 的 `WorkingDirectory` 设为本机 `ROOT`，`ExecStart` 使用下文命令展开后的绝对路径、实际 IP 与角色。Bash 数组不能直接写入 unit。按顺序以前台模式启动，逐步验收。
+除明确放行的 SSH、Console 和 Core 外均不开放公网。用私有文件保存运行配置，运行账号可读写实例目录和需要 `CONFIG REWRITE` 的文件。每进程一个本轮专属 systemd unit，记录 unit 名、启动参数、工作目录、重启策略、PID 与日志位置。unit 的 `WorkingDirectory` 设为本机 `ROOT`，`ExecStart` 使用下文命令展开后的绝对路径、实际 IP 与角色。Bash 数组不能直接写入 unit。按顺序以前台模式启动，逐步验收。
 
 ### 一、协调器
 
@@ -191,7 +191,7 @@ etcd_args=(--name "$ROLE" --data-dir "$D/etcd" --auth-token simple
 ```
 
 2. 在各机用 `"$ETCD_BIN" "${etcd_args[@]}"` 的展开结果配置 unit 并启动。示例沿用隔离私网 HTTP + simple token + RBAC。启用认证前建好管理员和角色账号，核对权限再启用。需要加密的环境按既定 CA、证书和 HTTPS 配置执行，禁止降级。每角色独立 `$C/etcd-<角色>.toml`，顶层 `endpoints` 为三个完整 client URL 组成的 TOML 字符串数组。`username` 和 `password` 成对写入，权限 `0600`。使用 mTLS 时配 `ca_file`、`cert_file` 和 `key_file`。
-3. Dashboard 读写 `/codis3/<product>/`，动态 FE 读取 `/codis3/` 发现信息，Admin 授予预检与查锁所需权限。各 Proxy 读取本产品 `online-proxies/` 前缀，读写自身 `online-proxies/<token>` 键。可在纳管后从 `--list-proxy` 核对 token 再完成精确授权，等后台注册成功。etcdctl 另用有检查权限的身份，凭据由受限环境注入。传给 Admin 的 `etcd-admin.toml` 与当前集群一致，避免同时设置其他预检身份。
+3. Core 读写 `/codis3/<product>/`，动态 Console 读取 `/codis3/` 发现信息，Admin 授予预检与查锁所需权限。各 Proxy 读取本产品 `online-proxies/` 前缀，读写自身 `online-proxies/<token>` 键。可在纳管后从 `--list-proxy` 核对 token 再完成精确授权，等后台注册成功。etcdctl 另用有检查权限的身份，凭据由受限环境注入。传给 Admin 的 `etcd-admin.toml` 与当前集群一致，避免同时设置其他预检身份。
 4. host1 验证成员、端点和新产品命名空间。要求三成员健康、同一 cluster ID、唯一 leader、版本符合计划，且 `namespace_keys=0`。已有键、权限错误、结果未知均停止新建。不要关闭空前缀检查或自行删锁。
 
 ```bash
@@ -203,15 +203,15 @@ bin/kibikv-admin --etcd-config="$C/etcd-admin.toml" --etcd-preflight \
   --product="$PRODUCT" >"$OUT/preflight.json"
 ```
 
-### 二、引擎与 Dashboard
+### 二、引擎与 Core
 
 - host2、host3 先起两个 6379，再起两个 6380。每实例复制一份配置，分别设置 `bind` 为本机私网 IP、`port`、独立 `dir`、`pidfile` 和日志，`daemonize no`、`codis-enabled yes`、`cluster-enabled no`。四实例统一设置本轮 `requirepass` 和 `primaryauth`（旧称 `masterauth`）。仅 6380 写入 `replicaof <对侧私网 IP> 6379`。启动命令为 `bin/kibikv-server <该实例的配置文件>`。
 - host1 把本轮后端口令放在仅运行账号可读的 `$C/backend.pass`。用 `VALKEYCLI_AUTH` 仅给单条后端 `bin/valkey-cli -h <IP> -p <端口>` 命令注入凭据，核对四个 `PING` 和 `INFO replication`。两个主库分别看到一个在线副本。两个副本的 `master_host`、`master_port` 与上表一致，`master_link_status:up`、`master_sync_in_progress:0`。
-- 从默认模板生成各机配置副本。Dashboard 与两台 Proxy 使用同一 `product_name`（`$PRODUCT`）、匹配的 `product_auth`，`backend_auth_password` 与后端口令一致。业务 `session_auth` 单独控制。Dashboard 使用 `coordinator_name = "etcd"`、`admin_addr = "<H1>:18080"`，RDB 与迁移工作区指向本轮目录，`data_migration_shake_bin` 指向当前构建。三机保持 `pitr_enabled = false`，Dashboard 与主库不共享本机 PID 和 AOF 文件。
-- host1 启动唯一 Dashboard。unit 命令为 `bin/kibikv-dashboard --config="$C/dashboard.toml" --host-admin="$H1:18080" --etcd-config="$C/etcd-dashboard.toml"`。先用下列只读命令确认 API 可达、锁的 `product`、`admin_addr` 正确且 `owner_id`、`create_revision` 有效。若有其他持有者立即停止。
+- 从默认模板生成各机配置副本。Core 与两台 Proxy 使用同一 `product_name`（`$PRODUCT`）、匹配的 `product_auth`，`backend_auth_password` 与后端口令一致。业务 `session_auth` 单独控制。Core 使用 `coordinator_name = "etcd"`、`admin_addr = "<H1>:18080"`，RDB 与迁移工作区指向本轮目录，`data_migration_shake_bin` 指向当前构建。三机保持 `pitr_enabled = false`，Core 与主库不共享本机 PID 和 AOF 文件。
+- host1 启动唯一 Core。unit 命令为 `bin/kibikv-core --config="$C/core.toml" --host-admin="$H1:18080" --etcd-config="$C/etcd-core.toml"`。先用下列只读命令确认 API 可达、锁的 `product`、`admin_addr` 正确且 `owner_id`、`create_revision` 有效。若有其他持有者立即停止。
 
 ```bash
-admin() { "$ROOT/bin/kibikv-admin" --dashboard="$H1:18080" "$@"; }
+admin() { "$ROOT/bin/kibikv-admin" --core="$H1:18080" "$@"; }
 admin --slots-status >"$OUT/slots-before.json"
 bin/kibikv-admin --etcd-config="$C/etcd-admin.toml" --show-lock \
   --product="$PRODUCT" >"$OUT/lock-before.json"
@@ -240,19 +240,19 @@ admin --slots-status >"$OUT/slots-initial.json"
 
 确认 slot 归属和复制收敛后再纳管 Proxy。等待期间可重读 `admin stats`，检查 `group.models`、`group.stats` 和 `slots`，不要重复创建同步动作。
 
-### 四、Proxy 与 FE
+### 四、Proxy 与 Console
 
-host2、host3 的 `proxy.toml` 分别把 `proxy_addr`、`admin_addr` 绑定本机私网 19000 和 11080，设置 `etcd_register_online = true`、`cluster_nodes_compat = "all"`。每机各起一个 Proxy，最后在 host1 起 FE。以下为各 unit 对应命令，不在同一终端串行执行。
+host2、host3 的 `proxy.toml` 分别把 `proxy_addr`、`admin_addr` 绑定本机私网 19000 和 11080，设置 `etcd_register_online = true`、`cluster_nodes_compat = "all"`。每机各起一个 Proxy，最后在 host1 起 Console。以下为各 unit 对应命令，不在同一终端串行执行。
 
 ```bash
 # host2 和 host3
 bin/kibikv-proxy --config="$C/proxy.toml" --host-admin="$SELF:11080" \
-  --host-proxy="$SELF:19000" --dashboard="$H1:18080" --etcd-config="$C/etcd-proxy.toml"
+  --host-proxy="$SELF:19000" --core="$H1:18080" --etcd-config="$C/etcd-proxy.toml"
 # host1
-bin/kibikv-fe --listen="$H1:8080" --assets-dir="$ROOT/bin/assets" --etcd-config="$C/etcd-fe.toml"
+bin/kibikv-console --listen="$H1:8080" --assets-dir="$ROOT/bin/assets" --etcd-config="$C/etcd-console.toml"
 ```
 
-`--dashboard` 用于上线，可与 `--etcd-config` 同用，不能同时指定 `--etcd` 自动上线。注册是异步的，进程存活不能代替发现和读写检查。
+`--core` 用于上线，可与 `--etcd-config` 同用，不能同时指定 `--etcd` 自动上线。注册是异步的，进程存活不能代替发现和读写检查。
 
 ## 就绪核对
 
@@ -260,10 +260,10 @@ bin/kibikv-fe --listen="$H1:8080" --assets-dir="$ROOT/bin/assets" --etcd-config=
 
 | 检查 | 就绪条件 | 证据 |
 | --- | --- | --- |
-| 身份与锁 | 版本、实际监听、通告地址、产品和拓扑符合计划。首次部署前缀为空。唯一 Dashboard 持有当前产品的锁 | 单机建群清单中的 `coordinator.namespace_keys_before` 和环境报告中的 `runtime_config.coordinator.topom_lock`。三机保存成员表、端点状态、`--show-lock` |
+| 身份与锁 | 版本、实际监听、通告地址、产品和拓扑符合计划。首次部署前缀为空。唯一 Core 持有当前产品的锁 | 单机建群清单中的 `coordinator.namespace_keys_before` 和环境报告中的 `runtime_config.coordinator.topom_lock`。三机保存成员表、端点状态、`--show-lock` |
 | 组与 slot | 两组各一主一副本，顺序、上游和复制链路正确，无 `out_of_sync`，同步动作为空或 `synced`。1024 个不重复 ID 完整覆盖 0–1023，初始各组 512 个，无锁、无残留迁移 | `--group-status`、`admin stats`、`--slots-status` 的 `backend_addr_group_id`、`backend_addr`、`locked`、`migrate_from`，四节点 `INFO replication` |
 | 双 Proxy | 两台均 `online=true`，两条不同 token 和地址的在线记录带有效租约。各自 `CLUSTER NODES` 列出两个已连接节点，只有本机标 `myself`。SDK 逻辑 slot 0–16383 无缺口或重叠，与 1024 个业务 slot 分开核对 | 单机 `registry.views`、`registry.leases`。三机保存 `--proxy-status`、各管理端 `/proxy/stats`、在线键与租约 |
-| 业务与 FE | 每个 Proxy 各写读两个分属不同组的临时键，直连对应主从核实值，删除探针。FE `/list` 包含本轮产品 | 单机 `status=ready`、4 条 `routing_checks` 和建群日志。三机保存每次探针的时间、入口、slot、落点与读回值 |
+| 业务与 Console | 每个 Proxy 各写读两个分属不同组的临时键，直连对应主从核实值，删除探针。Console `/list` 包含本轮产品 | 单机 `status=ready`、4 条 `routing_checks` 和建群日志。三机保存每次探针的时间、入口、slot、落点与读回值 |
 
 三机在 host1 保存基线。以下 `phase` 每轮更换，采样包括各主机的 `ss -ltnp`、unit 实况和日志。对照上表，不能只检查命令能否返回。
 
@@ -275,7 +275,7 @@ admin --proxy-status >"$phase/proxies.txt"
 admin stats >"$phase/stats.json"
 admin --slots-status >"$phase/slots.json"
 "${ec[@]}" get "/codis3/$PRODUCT/online-proxies/" --prefix -w json >"$phase/online.json"
-curl -fsS --max-time 10 "http://$H1:8080/list" >"$phase/fe.json"
+curl -fsS --max-time 10 "http://$H1:8080/list" >"$phase/console.json"
 for host in "$H2" "$H3"; do
   curl -fsS --max-time 10 "http://$host:11080/proxy/stats" >"$phase/$host-proxy.json"
   bin/valkey-cli -h "$host" -p 19000 --raw CLUSTER NODES >"$phase/$host-nodes.txt"
@@ -321,36 +321,36 @@ done >"$phase/routing.txt" 2>&1
 | --- | --- |
 | 跨机复制 | 按上表对照两组的实际落点，在另一 Proxy 读回同值。故障前确认探针已在目标副本可读。分别记录复制 ID、偏移、全量同步状态和恢复后读回值。 |
 | 跨机 slot 迁移 | 以 `sop:$RUN_ID:{42}` 为例，先实测 slot 136 当前属于组 1，另置组 2 对照键。写完保留未改动的基准键，再执行 `admin --slot-action --create --sid=136 --gid=2`。等待动作清空、锁释放、归属为组 2 且连续稳定至少 1.5 秒，按需 `admin --resync-group --all`。两 Proxy 读值不变，目标主从有键、源主从无键、对照键不变。用同一命令改为 `--gid=1` 迁回，重新核验并只删除本轮测试键。禁止用 `--slots-assign` 代替带数据 slot 迁移。 |
-| 数据节点故障 | 只在授权窗口操作。确认可隔离旧主，记录停止对象。事先调整目标 unit 重启策略，避免干扰观察窗口，无 Sentinel 时在 host1 单独运行 `bin/kibikv-ha --dashboard="$H1:18080"`，确认已发现目标。先从存活入口探测两个组，再按计划停止一个主库进程或隔离一台数据主机，两种结果分开记。验证存活 etcd 多数派、受影响组的副本提升、另一组的读写、客户端换入口和旧主隔离。 |
-| host1 整机故障 | 先让 host2 独立运行两入口探针并就地留证，确认恢复通道不依赖 host1。验证剩余两个 etcd 成员、已有 Proxy 路由、数据读写。单实例 Dashboard、FE、HA 会随 host1 中断。恢复后先核实锁归属再恢复服务，取回 host2 时间线。 |
-| etcd 三成员 A6 | 只在明确要求时逐项执行。① leader 切换，核对新 leader 与原锁。② 隔离一个成员的 peer 流量，保留客户端通路，观察多数派、在线租约及两入口读写。③ 失去多数派后恢复，核对依赖存储的操作有界失败、未出现第二个锁持有者、恢复后 owner 与创建修订符合预期。④ 正常退出放在最后，核对 Proxy 在线键撤销和 Dashboard 锁释放。四项分别判定，单成员结果不能代替。 |
+| 数据节点故障 | 只在授权窗口操作。确认可隔离旧主，记录停止对象。事先调整目标 unit 重启策略，避免干扰观察窗口，无 Sentinel 时在 host1 单独运行 `bin/kibikv-ha --core="$H1:18080"`，确认已发现目标。先从存活入口探测两个组，再按计划停止一个主库进程或隔离一台数据主机，两种结果分开记。验证存活 etcd 多数派、受影响组的副本提升、另一组的读写、客户端换入口和旧主隔离。 |
+| host1 整机故障 | 先让 host2 独立运行两入口探针并就地留证，确认恢复通道不依赖 host1。验证剩余两个 etcd 成员、已有 Proxy 路由、数据读写。单实例 Core、Console、HA 会随 host1 中断。恢复后先核实锁归属再恢复服务，取回 host2 时间线。 |
+| etcd 三成员 A6 | 只在明确要求时逐项执行。① leader 切换，核对新 leader 与原锁。② 隔离一个成员的 peer 流量，保留客户端通路，观察多数派、在线租约及两入口读写。③ 失去多数派后恢复，核对依赖存储的操作有界失败、未出现第二个锁持有者、恢复后 owner 与创建修订符合预期。④ 正常退出放在最后，核对 Proxy 在线键撤销和 Core 锁释放。四项分别判定，单成员结果不能代替。 |
 
-故障前确认可回滚，按场景设定收敛期限。观察到双主风险、归属不明、意外影响或无法取证时停止注入并隔离风险。记录最后一次成功、首个错误、选主、首次恢复和持续稳定的时间，以及失败、超时、错值和未确认写入。断连期间不能仅凭 Dashboard 缓存读成功判定 etcd 健康。
+故障前确认可回滚，按场景设定收敛期限。观察到双主风险、归属不明、意外影响或无法取证时停止注入并隔离风险。记录最后一次成功、首个错误、选主、首次恢复和持续稳定的时间，以及失败、超时、错值和未确认写入。断连期间不能仅凭 Core 缓存读成功判定 etcd 健康。
 
 **恢复顺序。** 先撤销本轮隔离，恢复协调器多数派。控制旧主不能独立接收写入，确认当前权威主库和数据差异，再恢复其他成员。当前 HA 会保留旧主，不能假定自动回挂。停本轮 HA，按已确认拓扑恢复副本关系并追平。需要切回时走经确认的计划切换，结果未知先读回。恢复 unit 原策略、两组位置和入口，重做就绪核对。未恢复的差异列入问题，不能开始下一个破坏性场景。
 
 ## 远端浏览器
 
-**优先使用本机 Ego Lite（`ego-browser`）直连 Linux 的 FE 和 Dashboard。** Playwright 仅作备用。ECS 不安装或启动浏览器，不做 SSH 端口转发。服务器端工具只用于构建、准备测试数据和核对结果。确认实际出口 IPv4，按授权仅对该 `/32` 临时开放 TCP 8080、18080，记录规则 ID 与撤销人。不能安全直连时记 `blocked`，不得改用开放全网或离线页面代签。
+**优先使用本机 Ego Lite（`ego-browser`）直连 Linux 的 Console 和 Core。** Playwright 仅作备用。ECS 不安装或启动浏览器，不做 SSH 端口转发。服务器端工具只用于构建、准备测试数据和核对结果。确认实际出口 IPv4，按授权仅对该 `/32` 临时开放 TCP 8080、18080，记录规则 ID 与撤销人。不能安全直连时记 `blocked`，不得改用开放全网或离线页面代签。
 
 ### host1 准备一次性产品
 
-**三机跳过本节，直接使用已部署的 host1，转到[本地 runner 执行](#本地-runner-执行)。** 常规回归使用单独的全新产品。先确认端口空闲、主机防火墙和安全组默认拒绝其余外部入站。`--listen 0.0.0.0` 同时作用于 **Dashboard、FE、Proxy 管理和业务端**，`--bind 127.0.0.1` 只约束 Server。不要放行随机 Proxy 端口。`--keep-cluster` 无法改变原回环监听。
+**三机跳过本节，直接使用已部署的 host1，转到[本地 runner 执行](#本地-runner-执行)。** 常规回归使用单独的全新产品。先确认端口空闲、主机防火墙和安全组默认拒绝其余外部入站。`--listen 0.0.0.0` 同时作用于 **Core、Console、Proxy 管理和业务端**，`--bind 127.0.0.1` 只约束 Server。不要放行随机 Proxy 端口。`--keep-cluster` 无法改变原回环监听。
 
 ```bash
-python3 -B scripts/validation/env/setup_cluster.py --product "$PRODUCT-fe" \
-  --etcd-bin "$ETCD_BIN" --groups 2 --replicas 1 --proxies 2 --fe \
-  --listen 0.0.0.0 --bind 127.0.0.1 --fe-port 8080 --dashboard-port 18080 \
-  --workdir "$OUT/fe-work" --output "$OUT/fe.cluster.json" >"$OUT/fe-setup.log" 2>&1
-python3 -B scripts/validation/env/collect_env.py --cluster "$OUT/fe.cluster.json" \
-  --output "$OUT/fe-env.json"
-ss -ltnp >"$OUT/fe-listeners.txt"
+python3 -B scripts/validation/env/setup_cluster.py --product "$PRODUCT-console" \
+  --etcd-bin "$ETCD_BIN" --groups 2 --replicas 1 --proxies 2 --console \
+  --listen 0.0.0.0 --bind 127.0.0.1 --console-port 8080 --core-port 18080 \
+  --workdir "$OUT/console-work" --output "$OUT/console.cluster.json" >"$OUT/console-setup.log" 2>&1
+python3 -B scripts/validation/env/collect_env.py --cluster "$OUT/console.cluster.json" \
+  --output "$OUT/console-env.json"
+ss -ltnp >"$OUT/console-listeners.txt"
 ```
 
 复核就绪条件后，只在 host1 提取浏览器必要字段。原始清单包含凭据、PID 和工作目录，保留原件供拆除，不能直接覆盖地址。
 
 ```bash
-python3 - "$OUT/fe.cluster.json" "$OUT/browser-input.json" "$PRODUCT-fe" <<'PY'
+python3 - "$OUT/console.cluster.json" "$OUT/browser-input.json" "$PRODUCT-console" <<'PY'
 import json, pathlib, sys
 src, dst, product = sys.argv[1:]
 c = json.loads(pathlib.Path(src).read_text())
@@ -368,9 +368,9 @@ PY
 使用同版源码。默认流程不需要安装 Playwright 或另行下载 Chromium。按[准备环境](#准备环境)设置相同的 `RUN_ID` 和本地 `ROLE=runner`，设置 `EIP` 为本轮 host1 的可直连地址。清除其他 `KIBIKV_*`、`CODIS_*` 覆盖。按部署方式设置 `TOPOLOGY`，不要从文件是否存在猜测拓扑。
 
 - 单机设 `TOPOLOGY=single`，将上一步 `browser-input.json` 安全复制到**本地** `$OUT`。本轮会改变 ACL、QPS 和任务状态，禁止同产品并发跑 Python 场景。
-- 三机设 `TOPOLOGY=three`，使用现有 `$PRODUCT`，仅做 `fe-smoke.spec.js` 页面冒烟。该结果不能计作全套联调。
+- 三机设 `TOPOLOGY=three`，使用现有 `$PRODUCT`，仅做 `console-smoke.spec.js` 页面冒烟。该结果不能计作全套联调。
 
-先对两种工具做相同的身份检查。单机预期产品是 `$PRODUCT-fe`，三机是 `$PRODUCT`。本地访问 FE 的 `/list` 和 Dashboard 的 `/api/topom/model`，前者必须包含预期产品，后者的 `product_name` 要与它相同。单机还要对照脱敏清单。不要把临时账号、密钥或原始清单交给页面。若出现 503，分别保留静态资源和业务请求的状态、来源、正文类型及页面提示，脱敏后再与 ECS 回环响应对照。
+先对两种工具做相同的身份检查。单机预期产品是 `$PRODUCT-console`，三机是 `$PRODUCT`。本地访问 Console 的 `/list` 和 Core 的 `/api/topom/model`，前者必须包含预期产品，后者的 `product_name` 要与它相同。单机还要对照脱敏清单。不要把临时账号、密钥或原始清单交给页面。若出现 503，分别保留静态资源和业务请求的状态、来源、正文类型及页面提示，脱敏后再与 ECS 回环响应对照。
 
 #### 首选 Ego Lite
 
@@ -390,18 +390,18 @@ PY
 pw_args=(--workers=1 --reporter=list,json --output "$OUT/playwright-artifacts")
 unset KIBIKV_CLUSTER CODIS_CLUSTER KIBIKV_PRODUCT CODIS_PRODUCT
 case "$TOPOLOGY" in
-  single) export KIBIKV_PRODUCT="$PRODUCT-fe" KIBIKV_CLUSTER="$OUT/browser-input.json" ;;
+  single) export KIBIKV_PRODUCT="$PRODUCT-console" KIBIKV_CLUSTER="$OUT/browser-input.json" ;;
   three)  export KIBIKV_PRODUCT="$PRODUCT" KIBIKV_EXPECT_PITR=0
-          pw_args+=(tests/fe-smoke.spec.js) ;;
+          pw_args+=(tests/console-smoke.spec.js) ;;
   *) exit 1 ;;
 esac
 cd "$ROOT/scripts/validation/browser"
 npm ci
 npx playwright install chromium
 export KIBIKV_REMOTE=1
-export KIBIKV_FE_URL="http://$EIP:8080" KIBIKV_DASHBOARD_ADDR="$EIP:18080"
-curl --noproxy "$EIP" -fsS --max-time 10 "$KIBIKV_FE_URL/list" >"$OUT/fe-list.json"
-curl --noproxy "$EIP" -fsS --max-time 10 "http://$KIBIKV_DASHBOARD_ADDR/api/topom/model" >"$OUT/model.json"
+export KIBIKV_CONSOLE_URL="http://$EIP:8080" KIBIKV_CORE_ADDR="$EIP:18080"
+curl --noproxy "$EIP" -fsS --max-time 10 "$KIBIKV_CONSOLE_URL/list" >"$OUT/console-list.json"
+curl --noproxy "$EIP" -fsS --max-time 10 "http://$KIBIKV_CORE_ADDR/api/topom/model" >"$OUT/model.json"
 python3 - "$OUT" "$KIBIKV_PRODUCT" "$TOPOLOGY" <<'PY'
 import json, pathlib, sys
 root, product, topology = sys.argv[1:]
@@ -409,9 +409,9 @@ def read(name):
     return json.loads((pathlib.Path(root) / name).read_text())
 if topology == "single" and product != read("browser-input.json")["product"]:
     raise SystemExit("browser manifest product mismatch")
-if (product not in read("fe-list.json")
+if (product not in read("console-list.json")
         or product != read("model.json")["product_name"]):
-    raise SystemExit("FE or Dashboard product mismatch")
+    raise SystemExit("Console or Core product mismatch")
 PY
 export PLAYWRIGHT_JSON_OUTPUT_NAME="$OUT/playwright.json"
 rc=0
@@ -438,11 +438,11 @@ test "$rc" -eq 0
 3. **拆除单机。** 自动拆除时复核 `teardown-<id>.json`，勿二次拆除。手动建群、选择保留后需释放或失败中断时，核对清单与工作目录标记、产品和 PID 身份。浏览器集群在 host1 用下方命令。保留的套件产品改用 `setup-<id>.json`，另指定输出名。清单不完整时先查组件日志和逐个进程，禁止按名称批量终止。独立运维环境另查 `notes`、`kibikv-ops-*` 私有目录、端口及额外进程。
 
 ```bash
-python3 -B scripts/validation/env/teardown_cluster.py --cluster "$OUT/fe.cluster.json" \
-  --output "$OUT/fe-cleanup.json"
+python3 -B scripts/validation/env/teardown_cluster.py --cluster "$OUT/console.cluster.json" \
+  --output "$OUT/console-cleanup.json"
 ```
 
-4. **拆除三机。** 按台账停止探针、HA 与任务，确认无在途动作，再依次停 FE、两端 Proxy、Dashboard、各副本和主库，最后停自建 etcd。协调器仍在线时确认两条在线键消失、`--show-lock` 返回 `null`。逐台核实 unit、PID 和端口，外部 etcd 不拆。没有明确授权不删除已有命名空间。
+4. **拆除三机。** 按台账停止探针、HA 与任务，确认无在途动作，再依次停 Console、两端 Proxy、Core、各副本和主库，最后停自建 etcd。协调器仍在线时确认两条在线键消失、`--show-lock` 返回 `null`。逐台核实 unit、PID 和端口，外部 etcd 不拆。没有明确授权不删除已有命名空间。
 5. **核销资源。** 单机清理报告须对应原清单，`errors` 为空、`ports_released=true`、`workdir_removed=true`，核对 `stopped` 与实际监听。检查 `git status --porcelain` 与初值。将所需证据安全拉回本地 `.runtime/linux-validation/<RUN_ID>/` 按角色归档，核对可读性和 SHA256 后再释放机器。排除密钥、口令文件、虚拟环境和临时构建树。逐项核实本轮 ECS、云盘、EIP、带宽、安全组及规则、密钥对的释放或保留状态。授权保留时写明对象、目的、负责人、到期日与后续清理方法。未核实前不得登记“已销毁”。
 
 ## 报告
@@ -479,7 +479,7 @@ python3 -B scripts/validation/env/teardown_cluster.py --cluster "$OUT/fe.cluster
 - 工具链　<Go、编译器、Python/redis-py、Ego Lite 与 ego-browser、备用时的 Node/npm 和 Playwright/Chromium、审计工具>
 - 组件　<Valkey 版本、构建方式、TLS、etcd 来源/版本/SHA256/成员与鉴权模式>
 - 产品与清单　<产品别名、RUN_ID、suite.run_id、单机清单或三机 unit 清单路径>
-- 就绪核对　<成员与锁、拓扑、复制、租约、两端发现、路由、FE 对应证据>
+- 就绪核对　<成员与锁、拓扑、复制、租约、两端发现、路由、Console 对应证据>
 
 ## 执行与结果
 | 阶段或用例 ID | 位置 | 实际命令及参数（脱敏） | 退出码/状态 | 通过/失败/阻塞/跳过 | 时长 | 预期与实测 | 证据 |

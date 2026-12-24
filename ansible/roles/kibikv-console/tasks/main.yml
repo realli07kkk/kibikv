@@ -1,0 +1,26 @@
+---
+- name: Copy kibikv-console binary
+  copy: src={{ kibikv_dir }}/bin/kibikv-console dest={{ kibikv_install_dir }}/bin/kibikv-console mode=0755
+
+- name: Copy kibikv-console assets
+  copy: src={{ kibikv_dir }}/bin/assets dest={{ kibikv_install_dir }}/bin
+
+- name: Remove retired Highcharts assets after copying current assets
+  file:
+    path: "{{ kibikv_install_dir }}/bin/assets/node_modules/highcharts"
+    state: absent
+
+- name: Copy kibikv-console admin script
+  template: src=kibikv-console-admin.sh dest={{ kibikv_install_dir }}/admin/kibikv-console-admin.sh mode=0755
+
+- name: Install compatibility links
+  include_tasks: "{{ playbook_dir }}/roles/common/tasks/aliases.yml"
+  vars:
+    kibikv_entries:
+      bin/kibikv-fe: kibikv-console
+      bin/codis-fe: kibikv-console
+      admin/kibikv-fe-admin.sh: kibikv-console-admin.sh
+      admin/codis-fe-admin.sh: kibikv-console-admin.sh
+
+- name: Restart kibikv-console service
+  command: "{{ kibikv_install_dir }}/admin/kibikv-console-admin.sh restart"

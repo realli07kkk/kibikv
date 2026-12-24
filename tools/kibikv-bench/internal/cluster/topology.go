@@ -30,7 +30,7 @@ type ActiveGroup struct {
 	Slots        int      `json:"slots"`
 }
 
-// 同时兼容 Dashboard 的 SlotMapping 与 --slots-status、/proxy/slots 的 Slot。
+// 同时兼容 Core 的 SlotMapping 与 --slots-status、/proxy/slots 的 Slot。
 // 0 是合法 slot 号，缺失 id 必须能和 0 区分。
 type slotRow struct {
 	ID           *int   `json:"id"`
@@ -60,7 +60,7 @@ type groupModel struct {
 	OutOfSync bool   `json:"out_of_sync"`
 }
 
-type dashboardStats struct {
+type coreStats struct {
 	Closed      bool `json:"closed"`
 	Coordinator struct {
 		Pending int `json:"pending_slots"`
@@ -101,7 +101,7 @@ func readJSON(cli *http.Client, url string, dst any) error {
 	return nil
 }
 
-func (c *Control) dashboardView(path string, dst any) error {
+func (c *Control) coreView(path string, dst any) error {
 	u, err := c.topomURL(path)
 	if err != nil {
 		return err
@@ -157,22 +157,22 @@ func (c *Control) FetchTopology() (Topology, error) {
 	if spec.Status != "" && spec.Status != "ready" {
 		return t, fmt.Errorf("cluster status %q is not ready", spec.Status)
 	}
-	var stats dashboardStats
+	var stats coreStats
 	models := map[int]groupModel{}
 	rows := spec.Slots
 	t.Source = "manifest.slots"
-	if spec.Dashboard != nil {
-		t.Source = "dashboard"
-		if err := c.dashboardView("/api/topom/stats/{xauth}", &stats); err != nil {
-			return t, fmt.Errorf("dashboard stats: %w", err)
+	if spec.Core != nil {
+		t.Source = "core"
+		if err := c.coreView("/api/topom/stats/{xauth}", &stats); err != nil {
+			return t, fmt.Errorf("core stats: %w", err)
 		}
 		if stats.Closed || stats.Coordinator.Pending != 0 {
-			return t, fmt.Errorf("dashboard closed or pending slot dispatch (%d)", stats.Coordinator.Pending)
+			return t, fmt.Errorf("core closed or pending slot dispatch (%d)", stats.Coordinator.Pending)
 		}
 		rows = stats.Slots
 		for _, m := range stats.Group.Models {
 			if _, dup := models[m.ID]; dup {
-				return t, fmt.Errorf("duplicate dashboard group %d", m.ID)
+				return t, fmt.Errorf("duplicate core group %d", m.ID)
 			}
 			models[m.ID] = m
 		}
@@ -183,7 +183,7 @@ func (c *Control) FetchTopology() (Topology, error) {
 	}
 	var owners [keyspace.MaxSlotNum]int
 	_, explicit := spec.Raw["slots"]
-	if spec.Dashboard == nil && rows == nil && !explicit {
+	if spec.Core == nil && rows == nil && !explicit {
 		t.Source = "manifest.equal"
 		shards := spec.ShardInfos()
 		if len(shards) == 0 || len(shards) > len(owners) {
@@ -217,7 +217,7 @@ func (c *Control) FetchTopology() (Topology, error) {
 		if counts[gid] == 0 {
 			continue
 		}
-		current, err := activeGroup(g, gid, counts[gid], spec.Dashboard != nil, models[gid], stats.Sentinels.Masters[strconv.Itoa(gid)], servers)
+		current, err := activeGroup(g, gid, counts[gid], spec.Core != nil, models[gid], stats.Sentinels.Masters[strconv.Itoa(gid)], servers)
 		if err != nil {
 			return t, err
 		}
@@ -238,7 +238,7 @@ func (c *Control) FetchTopology() (Topology, error) {
 	return t, nil
 }
 
-func (spec *Spec) checkProxies(stats *dashboardStats) (map[string]bool, error) {
+func (spec *Spec) checkProxies(stats *coreStats) (map[string]bool, error) {
 	proxies := map[string]bool{}
 	for _, p := range spec.Proxies {
 		addr := p.ConnectAddr()
@@ -257,7 +257,7 @@ func (spec *Spec) checkProxies(stats *dashboardStats) (map[string]bool, error) {
 				return nil, err
 			}
 		}
-		if spec.Dashboard != nil {
+		if spec.Core != nil {
 			found := false
 			for _, m := range stats.Proxy.Models {
 				if ConnectAddr(m.Addr) == addr {

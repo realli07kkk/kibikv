@@ -41,3 +41,14 @@ func TestBinarySelection(t *testing.T) {
 	}
 	check(old, current)
 }
+
+func TestCoreEnvPriority(t *testing.T) {
+	t.Setenv("KIBIKV_CORE_KEY_FILE", "")
+	t.Setenv("KIBIKV_DASHBOARD_KEY_FILE", "")
+	for _, name := range []string{"CODIS_DASHBOARD_KEY_FILE", "KIBIKV_DASHBOARD_KEY_FILE", "KIBIKV_CORE_KEY_FILE"} {
+		t.Setenv(name, name)
+		if got := CoreEnv("KEY_FILE"); got != name {
+			t.Fatalf("got %q want %q", got, name)
+		}
+	}
+}

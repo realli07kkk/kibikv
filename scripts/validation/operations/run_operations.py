@@ -27,8 +27,8 @@ CASES = [(name, fn) for modules in PROFILES.values() for module in modules for n
 @contextmanager
 def local_environment():
     # 防止本机运维配置改变临时 etcd 的数据目录，或让 CLI 携带外部管理身份。
-    prefixes = ("ETCD_", "ETCDCTL_", "KIBIKV_ETCDCTL_", "CODIS_ETCDCTL_", "KIBIKV_DASHBOARD_",
-                "CODIS_DASHBOARD_", "KIBIKV_PROXY_ADMIN_", "CODIS_PROXY_ADMIN_")
+    prefixes = ("ETCD_", "ETCDCTL_", "KIBIKV_ETCDCTL_", "CODIS_ETCDCTL_", "KIBIKV_CORE_",
+                "KIBIKV_DASHBOARD_", "CODIS_DASHBOARD_", "KIBIKV_PROXY_ADMIN_", "CODIS_PROXY_ADMIN_")
     bypass = ("no_proxy", "NO_PROXY")
     saved = {k: v for k, v in os.environ.items() if k in bypass or (k.startswith(prefixes) and k != "ETCD_BIN")}
     try:

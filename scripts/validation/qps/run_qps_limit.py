@@ -43,7 +43,7 @@ PROXY_STATS_PATH = "/proxy/stats"
 
 
 def topom_url(cluster, path):
-    return "http://{}{}".format(cluster["dashboard"]["addr"], path)
+    return "http://{}{}".format(cluster["core"]["addr"], path)
 
 
 def qps_url(cluster):
@@ -515,7 +515,7 @@ def case_qps_disable_limit_0(evidence, ctx):
 
 def case_qps_proxy_restart_replay(evidence, ctx):
     with evidence.case(
-        "qps-proxy-restart-replay", "a restarted proxy replays limit=7 from the dashboard"
+        "qps-proxy-restart-replay", "a restarted proxy replays limit=7 from the core"
     ) as case:
         cluster = ctx["cluster"]
         view = put_qps(cluster, 7)

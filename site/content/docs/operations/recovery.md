@@ -1,18 +1,18 @@
 ---
-title: Dashboard 接管后核对路由与未完成操作
+title: Core 接管后核对路由与未完成操作
 linkTitle: 接管核对
 weight: 275
 description: 检查锁持有者、Proxy 实际 slot 表和主副复制历史，定位丢失回执的入口，归档已核实的旧任务。
 ---
 
-旧 Dashboard 失联、slot 迁移中断、发布超时或主库切换后，先暂停新的拓扑变更和重复提交。若旧持有者可能仍在运行，按[元数据与锁恢复](../metadata/)隔离旧实例，确认只有一个 Dashboard 持锁。接管查询不会抢锁或自动修复数据。
+旧 Core 失联、slot 迁移中断、发布超时或主库切换后，先暂停新的拓扑变更和重复提交。若旧持有者可能仍在运行，按[元数据与锁恢复](../metadata/)隔离旧实例，确认只有一个 Core 持锁。接管查询不会抢锁或自动修复数据。
 
 ## 读取现场
 
-使用同版本的 `kibikv-admin` 和 Dashboard 管理地址。开启分权时使用[管理工具子密钥](/docs/security/)。结果包含内部地址、进程标识、复制历史和任务信息，请保存在受控位置。
+使用同版本的 `kibikv-admin` 和 Core 管理地址。开启分权时使用[管理工具子密钥](/docs/security/)。结果包含内部地址、进程标识、复制历史和任务信息，请保存在受控位置。
 
 ```sh
-./bin/kibikv-admin --dashboard=127.0.0.1:18080 recovery
+./bin/kibikv-admin --core=127.0.0.1:18080 recovery
 ```
 
 1. 先看 `owner_confirmed` 是否为 `true`。核对 `local_epoch` 与当前锁创建版本。`snapshot_changed`、`journal_uncertain` 或 `operations_uncertain` 为 `true` 表示现场发生变化或写入结果待核对。先确认协调器健康和持有者，再重新采样。
@@ -45,7 +45,7 @@ description: 检查锁持有者、Proxy 实际 slot 表和主副复制历史，�
 只有旧任期、仍待核对、已完成现场核实的记录才用以下命令。将三个变量分别设为该条记录的 ID、原任期和版本。不要填当前持有者版本、全表 revision 或任务尝试次数。
 
 ```sh
-./bin/kibikv-admin --dashboard=127.0.0.1:18080 \
+./bin/kibikv-admin --core=127.0.0.1:18080 \
   --recovery-ack="$OPERATION_ID" --record-epoch="$RECORD_EPOCH" \
   --record-version="$RECORD_VERSION" --confirm
 ```

@@ -204,7 +204,7 @@ def wait_admin_ready(bin_dir, admin_port, timeout=40):
             return
         last = result
         time.sleep(0.5)
-    raise ValidationError("dashboard admin is not ready: {}".format(short_text(last)))
+    raise ValidationError("core admin is not ready: {}".format(short_text(last)))
 
 
 def wait_proxy_ready(bin_dir, proxy_port, timeout=40):
@@ -220,7 +220,7 @@ def wait_proxy_ready(bin_dir, proxy_port, timeout=40):
 
 
 def admin_cmd(bin_dir, admin_port, *args, timeout=30, check=True, stdout_limit=4000):
-    cmd = [vlib.component_path(bin_dir / "kibikv-admin"), "--dashboard=127.0.0.1:{}".format(admin_port)]
+    cmd = [vlib.component_path(bin_dir / "kibikv-admin"), "--core=127.0.0.1:{}".format(admin_port)]
     cmd.extend(args)
     return run(cmd, cwd=bin_dir.parent, timeout=timeout, check=check, stdout_limit=stdout_limit)
 
@@ -246,7 +246,7 @@ def write_redis_conf(path, port, data_dir, base_conf):
     Path(path).write_text("\n".join(lines) + "\n")
 
 
-def write_dashboard_conf(path, admin_port, etcd_client_url, product_name, migration_method):
+def write_core_conf(path, admin_port, etcd_client_url, product_name, migration_method):
     lines = [
         'coordinator_name = "etcd"',
         'coordinator_addr = "{}"'.format(etcd_client_url),
@@ -336,7 +336,7 @@ def wait_slot_migration(bin_dir, admin_port, slot_ids, timeout=60):
 
 
 def require_binaries(repo, bin_dir):
-    names = ["kibikv-admin", "kibikv-dashboard", "kibikv-proxy", SERVER, CLI]
+    names = ["kibikv-admin", "kibikv-core", "kibikv-proxy", SERVER, CLI]
     missing = [name for name in names if not vlib.component_path(bin_dir / name).exists()]
     if missing:
         raise ValidationError("missing binaries: {}".format(", ".join(missing)))
@@ -351,7 +351,7 @@ def collect_versions(repo, bin_dir):
         "codis_cli": [bin_dir / CLI, "--version"],
         "codis_admin": [vlib.component_path(bin_dir / "kibikv-admin"), "--version"],
         "codis_proxy": [vlib.component_path(bin_dir / "kibikv-proxy"), "--version"],
-        "codis_dashboard": [vlib.component_path(bin_dir / "kibikv-dashboard"), "--version"],
+        "codis_dashboard": [vlib.component_path(bin_dir / "kibikv-core"), "--version"],
     }
     versions = {}
     for name, cmd in commands.items():
@@ -368,8 +368,8 @@ def start_redis(processes, bin_path, conf, cwd, log_path, name):
     return proc
 
 
-def start_dashboard(processes, bin_dir, conf, cwd, log_path):
-    proc = ManagedProcess("kibikv-dashboard", [vlib.component_path(bin_dir / "kibikv-dashboard"), "-c", conf], cwd, log_path)
+def start_core(processes, bin_dir, conf, cwd, log_path):
+    proc = ManagedProcess("kibikv-core", [vlib.component_path(bin_dir / "kibikv-core"), "-c", conf], cwd, log_path)
     processes.append(proc)
     return proc
 
@@ -381,7 +381,7 @@ def start_proxy(processes, bin_dir, conf, admin_port, cwd, log_path):
             vlib.component_path(bin_dir / "kibikv-proxy"),
             "-c",
             conf,
-            "--dashboard=127.0.0.1:{}".format(admin_port),
+            "--core=127.0.0.1:{}".format(admin_port),
         ],
         cwd,
         log_path,
@@ -414,7 +414,7 @@ def run_e2e_scenario(repo, bin_dir, work_root, migration_method, keep_temp):
     ports = {
         "redis_group_1": free_port(),
         "redis_group_2": free_port(),
-        "dashboard_admin": free_port(),
+        "core_admin": free_port(),
         "proxy_admin": free_port(),
         "proxy": free_port(),
     }
@@ -449,38 +449,38 @@ def run_e2e_scenario(repo, bin_dir, work_root, migration_method, keep_temp):
         wait_redis_ping(bin_dir, ports["redis_group_2"])
         result["events"].append("Valkey group masters are ready ({})".format(base_conf))
 
-        dashboard_conf = conf / "dashboard.toml"
-        write_dashboard_conf(dashboard_conf, ports["dashboard_admin"], etcd["client_url"], product_name, migration_method)
-        start_dashboard(processes, bin_dir, dashboard_conf, repo, logs / "dashboard.log")
-        wait_tcp(ports["dashboard_admin"])
-        wait_admin_ready(bin_dir, ports["dashboard_admin"])
-        result["events"].append("dashboard is ready")
+        core_conf = conf / "core.toml"
+        write_core_conf(core_conf, ports["core_admin"], etcd["client_url"], product_name, migration_method)
+        start_core(processes, bin_dir, core_conf, repo, logs / "core.log")
+        wait_tcp(ports["core_admin"])
+        wait_admin_ready(bin_dir, ports["core_admin"])
+        result["events"].append("core is ready")
 
-        admin_cmd(bin_dir, ports["dashboard_admin"], "--create-group", "--gid=1")
+        admin_cmd(bin_dir, ports["core_admin"], "--create-group", "--gid=1")
         admin_cmd(
             bin_dir,
-            ports["dashboard_admin"],
+            ports["core_admin"],
             "--group-add",
             "--gid=1",
             "--addr=127.0.0.1:{}".format(ports["redis_group_1"]),
             "--datacenter=local-mac",
         )
-        admin_cmd(bin_dir, ports["dashboard_admin"], "--create-group", "--gid=2")
+        admin_cmd(bin_dir, ports["core_admin"], "--create-group", "--gid=2")
         admin_cmd(
             bin_dir,
-            ports["dashboard_admin"],
+            ports["core_admin"],
             "--group-add",
             "--gid=2",
             "--addr=127.0.0.1:{}".format(ports["redis_group_2"]),
             "--datacenter=local-mac",
         )
-        admin_cmd(bin_dir, ports["dashboard_admin"], "--slots-assign", "--beg=0", "--end=1023", "--gid=1", "--confirm")
-        admin_cmd(bin_dir, ports["dashboard_admin"], "--slot-action", "--interval=0")
+        admin_cmd(bin_dir, ports["core_admin"], "--slots-assign", "--beg=0", "--end=1023", "--gid=1", "--confirm")
+        admin_cmd(bin_dir, ports["core_admin"], "--slot-action", "--interval=0")
         result["events"].append("groups and initial slot map are configured")
 
         proxy_conf = conf / "proxy.toml"
         write_proxy_conf(proxy_conf, ports["proxy_admin"], ports["proxy"], product_name)
-        start_proxy(processes, bin_dir, proxy_conf, ports["dashboard_admin"], repo, logs / "proxy.log")
+        start_proxy(processes, bin_dir, proxy_conf, ports["core_admin"], repo, logs / "proxy.log")
         wait_tcp(ports["proxy_admin"])
         wait_proxy_ready(bin_dir, ports["proxy"])
         result["events"].append("proxy is online")
@@ -503,7 +503,7 @@ def run_e2e_scenario(repo, bin_dir, work_root, migration_method, keep_temp):
         result["events"].append("proxy read/write checks passed before migration")
 
         for sid in slot_ids:
-            migrate_slot(bin_dir, ports["dashboard_admin"], sid)
+            migrate_slot(bin_dir, ports["core_admin"], sid)
         for item in keys:
             assert_redis_value(bin_dir, ports["proxy"], item["key"], item["value"], db=item["db"])
         result["events"].append("proxy read/write checks passed after migration")
@@ -528,7 +528,7 @@ def run_e2e_scenario(repo, bin_dir, work_root, migration_method, keep_temp):
         result["target_checks"] = target_checks
         result["events"].append("source/target key placement checks passed")
 
-        final_slots = wait_slot_migration(bin_dir, ports["dashboard_admin"], slot_ids, timeout=5)
+        final_slots = wait_slot_migration(bin_dir, ports["core_admin"], slot_ids, timeout=5)
         result["final_slots"] = final_slots
         result["status"] = "passed"
         return result

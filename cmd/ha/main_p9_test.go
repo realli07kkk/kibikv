@@ -21,9 +21,9 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
-// fakeDashboard serves the dashboard API kibikv-ha talks to and records every
+// fakeCore serves the core API kibikv-ha talks to and records every
 // repair call, so the tests can observe ordering, concurrency and safety.
-type fakeDashboard struct {
+type fakeCore struct {
 	server *httptest.Server
 
 	mu    sync.Mutex
@@ -46,26 +46,26 @@ type fakeDashboard struct {
 	maxInFlight int
 }
 
-func newFakeDashboard(t *testing.T, stats *topom.Stats) *fakeDashboard {
+func newFakeCore(t *testing.T, stats *topom.Stats) *fakeCore {
 	t.Helper()
-	d := &fakeDashboard{stats: stats}
+	d := &fakeCore{stats: stats}
 	d.server = httptest.NewServer(http.HandlerFunc(d.serve))
 	t.Cleanup(d.server.Close)
 	return d
 }
 
-func (d *fakeDashboard) addr() string {
+func (d *fakeCore) addr() string {
 	return strings.TrimPrefix(d.server.URL, "http://")
 }
 
-func (d *fakeDashboard) client(t *testing.T) *topom.ApiClient {
+func (d *fakeCore) client(t *testing.T) *topom.ApiClient {
 	t.Helper()
 	c := topom.NewApiClient(d.addr())
 	c.SetXAuth("codis-demo")
 	return c
 }
 
-func (d *fakeDashboard) serve(w http.ResponseWriter, req *http.Request) {
+func (d *fakeCore) serve(w http.ResponseWriter, req *http.Request) {
 	path := req.URL.Path
 	d.recordPath(req.URL.RequestURI())
 	switch {
@@ -110,37 +110,37 @@ func (d *fakeDashboard) serve(w http.ResponseWriter, req *http.Request) {
 	}
 }
 
-func (d *fakeDashboard) getStats() *topom.Stats {
+func (d *fakeCore) getStats() *topom.Stats {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.stats
 }
 
-func (d *fakeDashboard) setStats(s *topom.Stats) {
+func (d *fakeCore) setStats(s *topom.Stats) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.stats = s
 }
 
-func (d *fakeDashboard) setProbe(h *topom.Health) {
+func (d *fakeCore) setProbe(h *topom.Health) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.probe = h
 }
 
-func (d *fakeDashboard) getProbe() *topom.Health {
+func (d *fakeCore) getProbe() *topom.Health {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.probe
 }
 
-func (d *fakeDashboard) recordPath(uri string) {
+func (d *fakeCore) recordPath(uri string) {
 	d.mu.Lock()
 	d.paths = append(d.paths, uri)
 	d.mu.Unlock()
 }
 
-func (d *fakeDashboard) requestPaths() []string {
+func (d *fakeCore) requestPaths() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return append([]string(nil), d.paths...)
@@ -148,7 +148,7 @@ func (d *fakeDashboard) requestPaths() []string {
 
 // record runs one simulated repair: it keeps the call in flight for d.delay so
 // the tests can tell a serial repair loop from a concurrent one.
-func (d *fakeDashboard) record(dst *[]string, item string) {
+func (d *fakeCore) record(dst *[]string, item string) {
 	d.mu.Lock()
 	d.inFlight++
 	if d.inFlight > d.maxInFlight {
@@ -167,13 +167,13 @@ func (d *fakeDashboard) record(dst *[]string, item string) {
 	d.mu.Unlock()
 }
 
-func (d *fakeDashboard) summary() (removed, deleted, promoted []string, maxInFlight int) {
+func (d *fakeCore) summary() (removed, deleted, promoted []string, maxInFlight int) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return append([]string(nil), d.removed...), append([]string(nil), d.deleted...), append([]string(nil), d.promoted...), d.maxInFlight
 }
 
-func (d *fakeDashboard) writeJSON(w http.ResponseWriter, v any) {
+func (d *fakeCore) writeJSON(w http.ResponseWriter, v any) {
 	body, err := json.Marshal(v)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -183,12 +183,12 @@ func (d *fakeDashboard) writeJSON(w http.ResponseWriter, v any) {
 	_, _ = w.Write(body)
 }
 
-func (d *fakeDashboard) writeOK(w http.ResponseWriter) {
+func (d *fakeCore) writeOK(w http.ResponseWriter) {
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(`"OK"`))
 }
 
-// healthFromStats derives the steady-state health payload a real dashboard
+// healthFromStats derives the steady-state health payload a real core
 // would return from the cached stats, for tests that do not override it. It
 // mirrors pkg/topom's buildHealth, including the Missing marker for a server
 // that has no collected sample.
@@ -287,7 +287,7 @@ func TestHAUnavailableReplicaIsNotRetired(t *testing.T) {
 	stats := &topom.Stats{}
 	stats.Group.Models = []*models.Group{haGroup(1, "master", addr)}
 	stats.Group.Stats = map[string]*topom.RedisStats{"master": haMasterStats(), addr: haErrorStats}
-	d := newFakeDashboard(t, stats)
+	d := newFakeCore(t, stats)
 	c := d.client(t)
 	start := time.Now()
 	for range 3 {
@@ -332,7 +332,7 @@ func TestHAMultipleUnconfirmedFaultsAreRetained(t *testing.T) {
 		"127.0.0.1:7020": haMasterStats(),
 		"127.0.0.1:7021": haSlaveStats("127.0.0.1:7020", "up", "0"),
 	}
-	d := newFakeDashboard(t, stats)
+	d := newFakeCore(t, stats)
 	d.delay = 100 * time.Millisecond
 	client := d.client(t)
 	hc := newHealthyChecker(client)
@@ -358,7 +358,7 @@ func TestHAConcurrentPromotionsInDifferentGroups(t *testing.T) {
 		"127.0.0.1:7010": haErrorStats,
 		"127.0.0.1:7011": haSlaveStats("127.0.0.1:7010", "down", "3"),
 	}
-	d := newFakeDashboard(t, stats)
+	d := newFakeCore(t, stats)
 	d.delay = 100 * time.Millisecond
 	client := d.client(t)
 	hc := newHealthyChecker(client)
@@ -382,13 +382,13 @@ func TestHAConcurrentPromotionsInDifferentGroups(t *testing.T) {
 	}
 }
 
-func (d *fakeDashboard) removedSnapshot() []string {
+func (d *fakeCore) removedSnapshot() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return append([]string(nil), d.removed...)
 }
 
-// TestHADoesNotDoublePromote pins the safety rule that a group the dashboard
+// TestHADoesNotDoublePromote pins the safety rule that a group the core
 // already reports as promoting is left alone.
 func TestHADoesNotDoublePromote(t *testing.T) {
 	stats := &topom.Stats{}
@@ -399,10 +399,10 @@ func TestHADoesNotDoublePromote(t *testing.T) {
 		"127.0.0.1:7000": haTimeoutStats,
 		"127.0.0.1:7001": haSlaveStats("127.0.0.1:7000", "down", "3"),
 	}
-	d := newFakeDashboard(t, stats)
+	d := newFakeCore(t, stats)
 	client := d.client(t)
 
-	// The dashboard reports the group is already being promoted.
+	// The core reports the group is already being promoted.
 	stats.Group.Models[0].Promoting.State = "promoting"
 	newHealthyChecker(client).Maintains(client, 50)
 	if _, _, promoted, _ := d.summary(); len(promoted) != 0 {
@@ -417,7 +417,7 @@ func TestHADoesNotDoublePromote(t *testing.T) {
 		t.Fatalf("promoted = %v, want the synced slave exactly once", promoted)
 	}
 
-	// The dashboard now reports the promotion in progress; a later cycle must
+	// The core now reports the promotion in progress; a later cycle must
 	// not promote a second time.
 	stats.Group.Models[0].Promoting.State = "promoting"
 	newHealthyChecker(client).Maintains(client, 50)
@@ -439,7 +439,7 @@ func TestHANeverPromotesUnhealthySlave(t *testing.T) {
 			"127.0.0.1:7001": haErrorStats,
 			"127.0.0.1:7002": haSlaveStats("127.0.0.1:7000", "down", "3"),
 		}
-		d := newFakeDashboard(t, stats)
+		d := newFakeCore(t, stats)
 		client := d.client(t)
 		hc := newHealthyChecker(client)
 		hc.Maintains(client, 50)
@@ -459,7 +459,7 @@ func TestHANeverPromotesUnhealthySlave(t *testing.T) {
 			"127.0.0.1:7000": haTimeoutStats,
 			"127.0.0.1:7001": haErrorStats,
 		}
-		d := newFakeDashboard(t, stats)
+		d := newFakeCore(t, stats)
 		client := d.client(t)
 		hc := newHealthyChecker(client)
 		hc.Maintains(client, 50)
@@ -483,7 +483,7 @@ func TestHAProbeConfirmsBeforePromotion(t *testing.T) {
 	}
 
 	t.Run("probe says the master is alive", func(t *testing.T) {
-		d := newFakeDashboard(t, stats)
+		d := newFakeCore(t, stats)
 		d.setProbe(&topom.Health{
 			Proxy: map[string]bool{},
 			Servers: map[string]*topom.ServerHealth{
@@ -500,7 +500,7 @@ func TestHAProbeConfirmsBeforePromotion(t *testing.T) {
 	})
 
 	t.Run("probe confirms the master is down", func(t *testing.T) {
-		d := newFakeDashboard(t, stats)
+		d := newFakeCore(t, stats)
 		d.setProbe(&topom.Health{
 			Proxy: map[string]bool{},
 			Servers: map[string]*topom.ServerHealth{
@@ -524,7 +524,7 @@ func TestHAProbeConfirmsBeforePromotion(t *testing.T) {
 		// Cached stats say the slave has been in sync, the fresh probe reveals a
 		// broken link that has only just gone down (< maxdown), so it is
 		// preferred over the "ready" sample.
-		d := newFakeDashboard(t, stats)
+		d := newFakeCore(t, stats)
 		d.setProbe(&topom.Health{
 			Proxy: map[string]bool{},
 			Servers: map[string]*topom.ServerHealth{
@@ -595,7 +595,7 @@ func TestHAMissingServerSampleIsNotHealthy(t *testing.T) {
 		"127.0.0.1:7000": haTimeoutStats,
 		// 127.0.0.1:7001 has no sample at all.
 	}
-	d := newFakeDashboard(t, stats)
+	d := newFakeCore(t, stats)
 	client := d.client(t)
 	hc := newHealthyChecker(client)
 
@@ -620,7 +620,7 @@ func TestHAMissingMasterSampleIsNotSyncReady(t *testing.T) {
 		// just gone down, which is what makes it a promotion candidate.
 		"127.0.0.1:7001": haSlaveStats("127.0.0.1:7000", "down", "3"),
 	}
-	d := newFakeDashboard(t, stats)
+	d := newFakeCore(t, stats)
 	client := d.client(t)
 	hc := newHealthyChecker(client)
 
@@ -648,7 +648,7 @@ func TestHAsteadyStatePollUsesHealthEndpoint(t *testing.T) {
 		"127.0.0.1:7000": haTimeoutStats,
 		"127.0.0.1:7001": haSlaveStats("127.0.0.1:7000", "down", "3"),
 	}
-	d := newFakeDashboard(t, stats)
+	d := newFakeCore(t, stats)
 	client := d.client(t)
 
 	hc := newHealthyChecker(client)

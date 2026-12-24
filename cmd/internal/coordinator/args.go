@@ -130,7 +130,7 @@ func (f *Flags) Parse() (Args, bool, error) {
 // connection file, when given, is loaded and validated first; endpoints then
 // come from --etcd, the file, fallbackAddr or the built-in default, in that
 // order, while every other connection field comes from the file or its
-// default. fallbackAddr is the dashboard coordinator_addr and may hold several
+// default. fallbackAddr is the core coordinator_addr and may hold several
 // comma separated URLs. All errors are returned before a connection is
 // attempted; nothing silently falls back to another address.
 func (a Args) Build(fallbackAddr string) (*etcd.Config, error) {
@@ -150,7 +150,7 @@ func (a Args) Build(fallbackAddr string) (*etcd.Config, error) {
 }
 
 // BuildForPreflight 要求部署明确提供地址。返回的布尔值表示文件自身包含地址，
-// 以便注册型 Proxy 继续使用 --dashboard 与该连接文件。
+// 以便注册型 Proxy 继续使用 --core 与该连接文件。
 func (a Args) BuildForPreflight() (*etcd.Config, bool, error) {
 	cfg, err := a.loadConfig()
 	if err != nil {
@@ -200,7 +200,7 @@ func (a Args) loadConfig() (*etcd.Config, error) {
 
 // resolveEndpoints applies the documented address precedence. The connection
 // file and the default are resolved by pkg/models/etcd so the endpoint rules
-// live in one place; the dashboard fallback is parsed with the same rules.
+// live in one place; the core fallback is parsed with the same rules.
 func (a Args) resolveEndpoints(file []string, fallbackAddr string) ([]string, error) {
 	if a.HasEndpoints || strings.TrimSpace(a.EndpointsFlag) != "" {
 		return etcd.ResolveEndpointsFlag(a.EndpointsFlag, a.HasEndpoints, nil, "")

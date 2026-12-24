@@ -1,6 +1,6 @@
 # 容量预测与扩缩容评估
 
-在「slot 分片 → 容量分析」查看各组主节点容量排行、利用率与 QPS 峰均比、历史曲线和流量最高的 20 个 slot。使用 Dashboard 已有 INFO 与[历史监控](history_monitoring_zh.md)，不主动开启流量采样或修改拓扑。未启用历史时仍可检查当前主节点占用。读接口为 `GET /api/topom/monitor/capacity/{xauth}`。
+在「slot 分片 → 容量分析」查看各组主节点容量排行、利用率与 QPS 峰均比、历史曲线和流量最高的 20 个 slot。使用 Core 已有 INFO 与[历史监控](history_monitoring_zh.md)，不主动开启流量采样或修改拓扑。未启用历史时仍可检查当前主节点占用。读接口为 `GET /api/topom/monitor/capacity/{xauth}`。
 
 | 参数 | 范围 | 默认 |
 | --- | --- | --- |

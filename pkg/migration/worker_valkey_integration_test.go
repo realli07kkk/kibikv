@@ -27,7 +27,7 @@ type testValkeyServer struct {
 
 // startTestValkeyServer launches bin/kibikv-server on a free port. KibiKV
 // targets carry `codis-enabled yes`, so every server of the test topology is
-// started exactly like kibikv-dashboard starts a KibiKV group server. The test is
+// started exactly like kibikv-core starts a KibiKV group server. The test is
 // skipped when the Valkey kibikv-server binary was not built.
 func startTestValkeyServer(t *testing.T) *testValkeyServer {
 	t.Helper()

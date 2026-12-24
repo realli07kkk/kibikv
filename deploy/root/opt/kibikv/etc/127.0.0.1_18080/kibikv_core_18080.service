@@ -1,0 +1,9 @@
+[Unit]
+Description=KibiKV Core [demo-alpha]@18080
+[Service]
+ExecStart=/opt/kibikv/bin/kibikv-core \
+    --config=/opt/kibikv/etc/127.0.0.1_18080/core.toml --log=/opt/kibikv/log/127.0.0.1_18080/core.log
+Restart=always
+[Install]
+WantedBy=default.target
+Alias=kibikv_dashboard_18080.service codis_dashboard_18080.service

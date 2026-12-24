@@ -22,7 +22,7 @@ KIBIKV_PROXY_DAEMON_FILE=$KIBIKV_LOG_DIR/kibikv-proxy.out
 
 KIBIKV_PROXY_CONF_FILE=$KIBIKV_CONF_DIR/proxy.toml
 
-KIBIKV_DASHBOARD_ADDR="127.0.0.1:18080"
+KIBIKV_CORE_ADDR="127.0.0.1:18080"
 
 echo $KIBIKV_PROXY_CONF_FILE
 
@@ -40,11 +40,11 @@ start)
          exit 0
       fi
     fi
-    nohup "$KIBIKV_PROXY_BIN" "--config=${KIBIKV_PROXY_CONF_FILE}" "--dashboard=${KIBIKV_DASHBOARD_ADDR}" \
+    nohup "$KIBIKV_PROXY_BIN" "--config=${KIBIKV_PROXY_CONF_FILE}" "--core=${KIBIKV_CORE_ADDR}" \
     "--log=$KIBIKV_PROXY_LOG_FILE" "--log-level=INFO" "--ncpu=4" "--pidfile=$KIBIKV_PROXY_PID_FILE" > "$KIBIKV_PROXY_DAEMON_FILE" 2>&1 < /dev/null &
     ;;
 start-foreground)
-    "$KIBIKV_PROXY_BIN" "--config=${KIBIKV_PROXY_CONF_FILE}" "--dashboard=${KIBIKV_DASHBOARD_ADDR}" \
+    "$KIBIKV_PROXY_BIN" "--config=${KIBIKV_PROXY_CONF_FILE}" "--core=${KIBIKV_CORE_ADDR}" \
     "--log-level=DEBUG" "--pidfile=$KIBIKV_PROXY_PID_FILE"
     ;;
 stop)

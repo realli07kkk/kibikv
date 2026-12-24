@@ -62,7 +62,7 @@ authorityKeyIdentifier=keyid:always
         return {prefix + "_cert_file": pair[0], prefix + "_key_file": pair[1],
                 prefix + ("_ca_file" if outbound else "_client_ca_file"): self.ca}
 
-    def environment(self, pair, prefix="KIBIKV_DASHBOARD_TLS"):
+    def environment(self, pair, prefix="KIBIKV_CORE_TLS"):
         return {k.upper(): v for k, v in self.files(pair, prefix, outbound=True).items()}
 
 

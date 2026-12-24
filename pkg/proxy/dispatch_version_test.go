@@ -201,7 +201,7 @@ func TestDispatchVersionUnversionedAllowedUntilWatermark(t *testing.T) {
 	c.SetXAuth(config.ProductName, config.ProductAuth, p.Model().Token)
 
 	// No watermark yet: an unversioned push (local --fillslots / old
-	// Dashboard) is accepted.
+	// Core) is accepted.
 	mustNoError(t, c.FillSlots(&models.Slot{Id: 1, BackendAddr: "127.0.0.1:7001"}))
 
 	// Establish a versioned watermark.
@@ -430,8 +430,8 @@ func TestDispatchVersionSentinelSwitchMastersNotBlocked(t *testing.T) {
 		t.Fatalf("sentinel moved slot watermarks to (%d,%d)", slot.lastEpoch, slot.lastSeq)
 	}
 
-	// An idempotent replay of the last Dashboard dispatch does not undo the
-	// sentinel failover: the per-slot payload matches what the Dashboard sent.
+	// An idempotent replay of the last Core dispatch does not undo the
+	// sentinel failover: the per-slot payload matches what the Core sent.
 	mustNoError(t, r.FillSlot(dispatched))
 	if got := r.GetSlot(sid).BackendAddr; got != sentinelMaster {
 		t.Fatalf("idempotent replay overwrote the sentinel failover: %s", got)

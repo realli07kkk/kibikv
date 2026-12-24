@@ -697,7 +697,7 @@ func TestMigrationLoopCancellation(t *testing.T) {
 
 // TestStatsAPIDuringMigration keeps the V6 latency criterion: /api/topom/stats
 // must stay fast while a migration is running, even when Topom.mu is held by a
-// slow control-plane operation. The dashboard read path is lock-free, and the
+// slow control-plane operation. The core read path is lock-free, and the
 // migration loop no longer takes that lock at all.
 func TestStatsAPIDuringMigration(t *testing.T) {
 	serverAdmission.reset()

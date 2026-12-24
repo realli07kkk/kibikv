@@ -34,7 +34,7 @@ import (
 // by the parser tests.
 const proxyUsage = `
 Usage:
-	kibikv-proxy [--ncpu=N [--max-ncpu=MAX]] [--config=CONF] [--log=FILE] [--log-level=LEVEL] [--host-admin=ADDR] [--host-proxy=ADDR] [--dashboard=ADDR|--etcd=URL[,URL...]|--fillslots=FILE] [--etcd-config=FILE] [--ulimit=NLIMIT] [--pidfile=FILE] [--product_name=NAME] [--product_auth=AUTH] [--session_auth=AUTH]
+	kibikv-proxy [--ncpu=N [--max-ncpu=MAX]] [--config=CONF] [--log=FILE] [--log-level=LEVEL] [--host-admin=ADDR] [--host-proxy=ADDR] [--core=ADDR|--etcd=URL[,URL...]|--fillslots=FILE] [--etcd-config=FILE] [--ulimit=NLIMIT] [--pidfile=FILE] [--product_name=NAME] [--product_auth=AUTH] [--session_auth=AUTH]
 	kibikv-proxy  --default-config
 	kibikv-proxy  --version
 
@@ -45,16 +45,16 @@ Options:
 	-c CONF, --config=CONF      run with the specific configuration.
 	-l FILE, --log=FILE         set path/name of daliy rotated log file.
 	--log-level=LEVEL           set the log-level, should be INFO,WARN,DEBUG or ERROR, default is INFO.
-	--dashboard=ADDR            bring the proxy online through the dashboard at ADDR.
-	--etcd=URL[,URL...]         bring the proxy online through the dashboard address published in etcd.
+	--core=ADDR                 bring the proxy online through Core at ADDR.
+	--etcd=URL[,URL...]         bring the proxy online through the Core address published in etcd.
 	--fillslots=FILE            fill the slots from FILE, then start the proxy.
 	--etcd-config=FILE          read the etcd connection options from FILE; the file only supplies
 	                            connection options (used by the online registration) and does not
 	                            select an online entry.
 	--ulimit=NLIMIT             run 'ulimit -n' to check the maximum number of open file descriptors.
 
-The automatic online entries --dashboard, --etcd and --fillslots are mutually
-exclusive; when all of them are omitted the proxy waits for the dashboard to
+The automatic online entries --core, --etcd and --fillslots are mutually
+exclusive; when all of them are omitted the proxy waits for Core to
 add it manually.
 
 Online registration (TOML etcd_register_online = true) publishes the proxy's
@@ -89,8 +89,8 @@ func main() {
 
 	}
 
-	if err := rpc.ConfigureDashboardClient(consoleauth.Proxy); err != nil {
-		log.PanicError(err, "configure dashboard identity")
+	if err := rpc.ConfigureCoreClient(consoleauth.Proxy); err != nil {
+		log.PanicError(err, "configure core identity")
 	}
 	if cfg.Log.Provided {
 		w, err := log.NewRollingFile(cfg.Log.Value, log.DailyRolling)
@@ -158,14 +158,14 @@ func main() {
 		log.Warnf("option --host-proxy = %s", cfg.HostProxy.Value)
 	}
 
-	var dashboard string
-	if cfg.Dashboard.Provided {
-		dashboard = cfg.Dashboard.Value
-		log.Warnf("option --dashboard = %s", dashboard)
+	var core string
+	if cfg.Core.Provided {
+		core = cfg.Core.Value
+		log.Warnf("option --core = %s", core)
 	}
 
 	if cfg.Etcd.HasEndpoints {
-		log.Warnf("option --etcd is set, the dashboard address will be read from etcd")
+		log.Warnf("option --etcd is set, the core address will be read from etcd")
 	}
 	if cfg.Etcd.HasConfigFile {
 		log.Warnf("option --etcd-config = %s", cfg.Etcd.ConfigFile)
@@ -247,11 +247,11 @@ func main() {
 	}()
 
 	switch cfg.onlineMode() {
-	case onlineDashboard:
+	case onlineCore:
 		if cfg.Etcd.HasConfigFile {
-			log.Warnf("option --etcd-config only supplies etcd connection options; the proxy is brought online by the dashboard and registers itself in the background")
+			log.Warnf("option --etcd-config only supplies etcd connection options; the proxy is brought online by the core and registers itself in the background")
 		}
-		go AutoOnlineWithDashboard(s, dashboard)
+		go AutoOnlineWithCore(s, core)
 	case onlineEtcd:
 		go AutoOnlineWithCoordinator(s, cfg.Etcd)
 	case onlineFillSlots:
@@ -260,7 +260,7 @@ func main() {
 			go AutoOnlineWithFillSlots(s, slots)
 		}
 	case onlineManual:
-		log.Warnf("no automatic online entry was given, waiting for the dashboard to add this proxy")
+		log.Warnf("no automatic online entry was given, waiting for the core to add this proxy")
 	}
 
 	for !s.IsClosed() && !s.IsOnline() {
@@ -336,12 +336,12 @@ func AutoGOMAXPROCS(min, max int) {
 	}
 }
 
-func AutoOnlineWithDashboard(p *proxy.Proxy, dashboard string) {
+func AutoOnlineWithCore(p *proxy.Proxy, core string) {
 	for i := 0; i < 10; i++ {
 		if p.IsClosed() || p.IsOnline() {
 			return
 		}
-		if OnlineProxy(p, dashboard) {
+		if OnlineProxy(p, core) {
 			return
 		}
 		time.Sleep(time.Second * 3)
@@ -349,7 +349,7 @@ func AutoOnlineWithDashboard(p *proxy.Proxy, dashboard string) {
 	log.Panicf("online proxy failed")
 }
 
-// AutoOnlineWithCoordinator brings the proxy online through the dashboard
+// AutoOnlineWithCoordinator brings the proxy online through the core
 // address published in the product's topom. The etcd client is created here so
 // its lifetime covers the whole retry loop.
 func AutoOnlineWithCoordinator(p *proxy.Proxy, etcdArgs coordarg.Args) {
@@ -405,8 +405,8 @@ func onlineRegistryFactory(args coordarg.Args, enabled bool) proxy.OnlineRegistr
 	}
 }
 
-func OnlineProxy(p *proxy.Proxy, dashboard string) bool {
-	client := topom.NewApiClient(dashboard)
+func OnlineProxy(p *proxy.Proxy, core string) bool {
+	client := topom.NewApiClient(core)
 	t, err := client.Model()
 	if err != nil {
 		log.WarnErrorf(err, "rpc fetch model failed")

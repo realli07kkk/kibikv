@@ -73,7 +73,7 @@ class ProfileTest(unittest.TestCase):
                 suite.verify_evidence(step, bad)
 
     def test_runner_ignores_host_credentials_and_etcd_config_only_in_its_own_scope(self):
-        unrelated = {"KIBIKV_DASHBOARD_KEY_FILE", "CODIS_DASHBOARD_TLS_CA_FILE", "KIBIKV_PROXY_ADMIN_TLS_KEY_FILE",
+        unrelated = {"KIBIKV_CORE_KEY_FILE", "KIBIKV_DASHBOARD_KEY_FILE", "CODIS_DASHBOARD_TLS_CA_FILE", "KIBIKV_PROXY_ADMIN_TLS_KEY_FILE",
                      "CODIS_ETCDCTL_USER", "KIBIKV_ETCDCTL_USER", "ETCDCTL_USER", "ETCD_CONFIG_FILE", "ETCD_DATA_DIR"}
         env = dict.fromkeys(unrelated, "foreign")
         env.update(ETCD_BIN="local-etcd", KIBIKV_TEST_TLS_SERVER="local-tls", no_proxy="original")
@@ -118,7 +118,7 @@ class ProfileTest(unittest.TestCase):
 
 
 class LabTest(unittest.TestCase):
-    def test_rejection_requires_both_dashboard_status_and_expected_cause(self):
+    def test_rejection_requires_both_core_status_and_expected_cause(self):
         with tempfile.TemporaryDirectory() as directory, Lab(directory, "etcd") as lab:
             lab.cluster = {}
             expected = {"Cause": "policy changed: refresh before saving"}

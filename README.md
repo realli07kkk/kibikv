@@ -17,7 +17,7 @@ KibiKV is an independently maintained fork of [Codis](https://github.com/CodisLa
 
 ## Why KibiKV?
 
-Connect a Redis client to a proxy and use ordinary keys. The proxy looks up each key's slot locally. When you add capacity, the Dashboard can move slots to new server groups while clients keep using the same endpoints. Operators can inspect routing, set limits and investigate a slow request from one console.
+Connect a Redis client to a proxy and use ordinary keys. The proxy looks up each key's slot locally. When you add capacity, the Core can move slots to new server groups while clients keep using the same endpoints. Operators can inspect routing, set limits and investigate a slow request from one console.
 
 The name combines **Kibi**, the binary prefix for 2¹⁰ or 1024, and **KV**, short for Key-Value. The 1024 slots are a tribute to the transparent sharding design inherited from Codis.
 
@@ -25,16 +25,16 @@ The name combines **Kibi**, the binary prefix for 2¹⁰ or 1024, and **KV**, sh
 
 ![A tagged key maps to slot 136. The proxy looks up Group 1 without contacting etcd.](doc/pictures/architecture.png)
 
-For `GET cart:{42}`, the proxy computes `CRC32("42") % 1024` and looks up slot 136. A second key such as `orders:{42}` travels with it during tag-aware migration. The group boundaries in the diagram are an example. The Dashboard publishes the actual map. External etcd 3.7.x stores topology, configuration and the product lock. The server groups hold the keys.
+For `GET cart:{42}`, the proxy computes `CRC32("42") % 1024` and looks up slot 136. A second key such as `orders:{42}` travels with it during tag-aware migration. The group boundaries in the diagram are an example. The Core publishes the actual map. External etcd 3.7.x stores topology, configuration and the product lock. The server groups hold the keys.
 
 | Component | Role |
 | --- | --- |
 | `kibikv-server` | Customized Valkey 9.2.2 with slot migration, replication and persistence |
 | `kibikv-proxy` | Redis protocol endpoint, slot routing and traffic policies |
-| `kibikv-dashboard` | Topology, online scaling, configuration and operational jobs |
+| `kibikv-core` | Topology, online scaling, configuration and operational jobs |
 | `kibikv-admin` | Management CLI, metadata inspection and lock recovery |
 | `kibikv-ha` | Health checks and requests for guarded replica promotion |
-| `kibikv-fe` | KibiKV Console and management API gateway |
+| `kibikv-console` | KibiKV Console and management API gateway |
 | `kibikv-shake` | A separate RedisShake-based worker for each data transfer |
 | `kibikv-bench` | [Standalone load generator](tools/kibikv-bench/README.md) with slot coverage checks |
 
@@ -51,13 +51,13 @@ For `GET cart:{42}`, the proxy computes `CRC32("42") % 1024` and looks up slot 1
 
 This is the built-in **Mock** dataset. The chart illustrates the interface and carries no benchmark claim. See [login](doc/pictures/console-login.png), [slot assignment](doc/pictures/console-slots.png), [proxy instances](doc/pictures/console-proxies.png) and [mobile navigation](doc/pictures/console-mobile.png).
 
-From the repository root, run a local preview with an empty Dashboard list. You only need the Go build environment and Make for this step.
+From the repository root, run a local preview with an empty Core list. You only need the Go build environment and Make for this step.
 
 ```sh
-make kibikv-fe
+make kibikv-console
 demo_dir=$(mktemp -d)
-printf '[]\n' > "$demo_dir/dashboards.json"
-./bin/kibikv-fe --listen=127.0.0.1:18080 --dashboard-list="$demo_dir/dashboards.json"
+printf '[]\n' > "$demo_dir/cores.json"
+./bin/kibikv-console --listen=127.0.0.1:18080 --core-list="$demo_dir/cores.json"
 ```
 
 Open [the local preview](http://127.0.0.1:18080/?mock=1#/kibikv-demo/overview). Refreshing resets changes to the Mock data. Press Ctrl+C to stop the preview.
@@ -71,7 +71,7 @@ go version
 make
 ./bin/kibikv-server --version
 ./bin/kibikv-proxy --version
-./bin/kibikv-dashboard --help
+./bin/kibikv-core --help
 ```
 
 The eight components, Valkey tools, console assets and notices are under `bin/`. Install etcd 3.7.x separately. With `etcd` on your PATH, the following smoke test starts disposable local processes, exercises synchronous and semi-async migration and stops them.
@@ -80,13 +80,15 @@ The eight components, Valkey tools, console assets and notices are under `bin/`.
 python3 scripts/valkey9_local_validation.py --etcd-bin "$(command -v etcd)"
 ```
 
-For a running cluster, follow the [two-group tutorial](doc/tutorial_en.md#start-the-demo-cluster). It covers the etcd connection file, both servers, Dashboard and Proxy startup, console access, slot assignment and read/write checks. Use isolated management endpoints and configure [authentication](doc/console_roles_zh.md) and [TLS](doc/tls_zh.md) before exposing any service.
+For a running cluster, follow the [two-group tutorial](doc/tutorial_en.md#start-the-demo-cluster). It covers the etcd connection file, both servers, Core and Proxy startup, console access, slot assignment and read/write checks. Use isolated management endpoints and configure [authentication](doc/console_roles_zh.md) and [TLS](doc/tls_zh.md) before exposing any service.
 
 ## Client compatibility
 
 The default client protocol is RESP2. Check the [command matrix](doc/unsupported_cmds.md) for restrictions on multi-key operations, scripts and administrative commands. [RESP3 negotiation, blocking operations, Pub/Sub and transactions](doc/proxy_stateful_zh.md) require explicit settings and have routing limits. Selected Cluster discovery replies can help compatible clients find proxies. KibiKV does not implement the full Redis Cluster protocol, cluster bus or `MOVED`/`ASK` routing.
 
-## Moving from Codis
+## Component names and upgrades
+
+The cluster controller is now `kibikv-core`. The web UI and API gateway run in `kibikv-console`. Use `config/core.toml`, `--core` and `--core-list` for new deployments. Packages include compatibility links for `kibikv-dashboard` and `kibikv-fe`. Upgrade Console and its `assets/` directory together.
 
 For a same-generation upgrade, keep your `product_name`, etcd endpoints, `/codis3/{product}/` metadata, credentials, data files and work directories. Old `codis-*` commands are available as compatibility links. New sample configs specify `kibikv-demo`. Omitting the product in an existing config still selects `codis-demo`.
 

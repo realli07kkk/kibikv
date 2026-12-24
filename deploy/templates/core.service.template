@@ -1,0 +1,9 @@
+[Unit]
+Description=KibiKV Core [{PRODUCT_NAME}]@{ADMIN_PORT}
+[Service]
+{PREFLIGHT}ExecStart={BIN_PATH}/kibikv-core \
+    --config={CONFIG_FILE}{ETCD_ARG} --log={LOG_PATH}/{INSTANCE}/core.log
+Restart=always
+[Install]
+WantedBy=default.target
+Alias=kibikv_dashboard_{ADMIN_PORT}.service codis_dashboard_{ADMIN_PORT}.service

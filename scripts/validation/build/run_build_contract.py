@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build and CLI contract validation for the KibiKV tree.
 
-Cases: build-all, binaries-version, default-config-dashboard,
+Cases: build-all, binaries-version, default-config-core,
 default-config-proxy, help-no-legacy-coordinator, legacy-option-rejected,
 platform-no-redis-host and gotest. Every case is recorded in one Evidence JSON
 document; the exit code follows the evidence status (0 passed, 1 failed,
@@ -12,9 +12,9 @@ without failures or blockers.
 The script only checks the build products and the documented CLI contract; it
 never touches cluster state. ``make build-all`` and
 ``make build-no-redis-platform`` rewrite the Go binaries under ``bin/`` (and the
-platform target regenerates ``config/dashboard.toml`` / ``config/proxy.toml``,
+platform target regenerates ``config/core.toml`` / ``config/proxy.toml``,
 which must stay byte-identical to the tracked files - that is what
-default-config-dashboard / default-config-proxy assert).
+default-config-core / default-config-proxy assert).
 
 On macOS the same commands run against darwin binaries: the result is a local
 regression record and not a Linux real-machine release verdict.
@@ -42,9 +42,9 @@ CLI_TIMEOUT = 60
 
 GO_BINARIES = (
     "kibikv-admin",
-    "kibikv-dashboard",
+    "kibikv-core",
     "kibikv-proxy",
-    "kibikv-fe",
+    "kibikv-console",
     "kibikv-ha",
     "kibikv-shake",
     "kibikv-bench",
@@ -73,9 +73,16 @@ def check_package(directory, server):
     notices = LICENSE_FILES + (("licenses/extern/valkey-9.2.1/COPYING",) if server else ())
     problems = []
     for name in names:
-        old = directory / name.replace("kibikv-", "codis-", 1)
-        if not old.is_symlink() or old.readlink() != Path(name) or not old.is_file():
-            problems.append("invalid compatibility link: {}".format(old))
+        previous = {"kibikv-core": "kibikv-dashboard", "kibikv-console": "kibikv-fe"}.get(name, name)
+        aliases = [previous.replace("kibikv-", "codis-", 1)]
+        if previous != name:
+            aliases.append(previous)
+        for alias in aliases:
+            old = directory / alias
+            if not old.is_symlink() or old.readlink() != Path(name) or not old.is_file():
+                problems.append("invalid compatibility link: {}".format(old))
+    if (directory / "core.toml").exists() and not (directory / "dashboard.toml").is_file():
+        problems.append("missing compatibility config: dashboard.toml")
     for name in notices:
         f = directory / name
         if not f.is_file() or f.stat().st_size == 0:
@@ -95,7 +102,7 @@ def check_package(directory, server):
 
 # ``--default-config`` must print the tracked config verbatim.
 DEFAULT_CONFIG_CASES = (
-    ("default-config-dashboard", "kibikv-dashboard", "config/dashboard.toml"),
+    ("default-config-core", "kibikv-core", "config/core.toml"),
     ("default-config-proxy", "kibikv-proxy", "config/proxy.toml"),
 )
 
@@ -104,15 +111,15 @@ DEFAULT_CONFIG_CASES = (
 LEGACY_COORDINATOR_TOKENS = ("--zookeeper", "--filesystem", "--consul", "--jodis")
 
 LEGACY_OPTION_ENTRIES = (
-    ("kibikv-admin", ["--filesystem=/tmp/x", "--dashboard-list"]),
-    ("kibikv-dashboard", ["--filesystem=/tmp/x"]),
+    ("kibikv-admin", ["--filesystem=/tmp/x", "--core-list"]),
+    ("kibikv-core", ["--filesystem=/tmp/x"]),
     ("kibikv-proxy", ["--zookeeper=127.0.0.1:2181", "-c", "/dev/null"]),
 )
 
 LEGACY_OPTION_TEXT = "no longer supported"
 
 PLATFORM_BINARIES = GO_BINARIES
-PLATFORM_FILES = ("dashboard.toml", "proxy.toml", "valkey.conf", "sentinel.conf")
+PLATFORM_FILES = ("core.toml", "proxy.toml", "valkey.conf", "sentinel.conf")
 PLATFORM_DIRS = ("assets",)
 
 VALKEY_VERSION = vlib.VALKEY_VERSION
@@ -130,7 +137,7 @@ VERSION_MARKERS = (
 CASES = (
     "build-all",
     "binaries-version",
-    "default-config-dashboard",
+    "default-config-core",
     "default-config-proxy",
     "help-no-legacy-coordinator",
     "legacy-option-rejected",
@@ -179,14 +186,18 @@ def build_parser():
 
 def resolve_selection(only, skip):
     """Return the ordered list of case ids to run."""
+    def canonical(values):
+        return ["default-config-core" if value == "default-config-dashboard" else value
+                for value in _flatten(values)]
+
     selected = set(CASES)
-    wanted = _flatten(only)
+    wanted = canonical(only)
     if wanted:
         unknown = sorted(set(wanted) - set(CASES))
         if unknown:
             raise ValueError("unknown --only case(s): {}; known: {}".format(", ".join(unknown), ", ".join(CASES)))
         selected = set(wanted)
-    dropped = _flatten(skip)
+    dropped = canonical(skip)
     if dropped:
         unknown = sorted(set(dropped) - set(CASES))
         if unknown:
@@ -584,18 +595,18 @@ def case_platform_no_redis(evidence, repo, workdir, skip):
             return
         case.step("no-redis platform bundle is complete", files=len(listing))
         file_result = vlib.run(
-            ["file", target_dir / "kibikv-dashboard"],
+            ["file", target_dir / "kibikv-core"],
             cwd=repo,
             timeout=CLI_TIMEOUT,
             check=False,
             log_path=log_path,
         )
         case.set(
-            file_command="file {}".format(target_dir / "kibikv-dashboard"),
+            file_command="file {}".format(target_dir / "kibikv-core"),
             file_returncode=file_result["returncode"],
             file_type=file_result["stdout"].strip()[:500],
         )
-        case.step("kibikv-dashboard artifact type", type=first_line(file_result["stdout"]))
+        case.step("kibikv-core artifact type", type=first_line(file_result["stdout"]))
 
 
 def case_gotest(evidence, repo, workdir, with_gotest):
@@ -669,7 +680,7 @@ def main(argv=None):
     evidence.note("selected cases: {}".format(", ".join(selected)))
     evidence.note(
         "make targets executed by this script rewrite bin/ (gitignored); make build-no-redis-platform "
-        "also regenerates config/dashboard.toml and config/proxy.toml from --default-config, which the "
+        "also regenerates config/core.toml and config/proxy.toml from --default-config, which the "
         "default-config cases require to stay identical to the tracked files"
     )
 

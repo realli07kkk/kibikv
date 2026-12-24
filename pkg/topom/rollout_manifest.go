@@ -78,7 +78,7 @@ func loadRollout(path string) (rolloutManifest, error) {
 	return m, nil
 }
 
-// 输出可能包含运维凭据。既不捕获输出，也不传递 Dashboard 的环境和文件描述符。
+// 输出可能包含运维凭据。既不捕获输出，也不传递 Core 的环境和文件描述符。
 func (s *Topom) rolloutHook(ctx stdcontext.Context, m rolloutManifest, phase, token, boot string) error {
 	switch phase {
 	case "prepare", "withdraw", "install", "restore":

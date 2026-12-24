@@ -1,4 +1,4 @@
-// Package ops 管理单个 Dashboard 持锁期的有界运维队列，不保存任意命令或凭据。
+// Package ops 管理单个 Core 持锁期的有界运维队列，不保存任意命令或凭据。
 package ops
 
 import (
@@ -168,7 +168,7 @@ func Open(dir, product string, limit int, runner Runner, notify Notify) (*Queue,
 		}
 		if t.State == Running || t.State == Canceling {
 			t.State = Review
-			t.note(now, "Dashboard 已重启，需核对执行结果")
+			t.note(now, "Core 已重启，需核对执行结果")
 			q.data.Tasks[id] = t
 		}
 	}

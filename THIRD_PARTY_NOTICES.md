@@ -55,7 +55,7 @@ project license files and [AUTHORS.md](AUTHORS.md). Keep these files together.
 | [zrender 6.1.0](https://github.com/ecomfe/zrender/blob/6.1.0/LICENSE) | BSD-3-Clause, Baidu Inc., `zrender/LICENSE` |
 | [tslib 2.3.0](https://github.com/microsoft/tslib/blob/2.3.0/LICENSE.txt) | 0BSD, Microsoft Corporation, `tslib/LICENSE.txt` and `tslib/CopyrightNotice.txt` |
 
-Paths in this table are relative to `cmd/fe/assets/node_modules/` in source
+Paths in this table are relative to `cmd/console/assets/node_modules/` in source
 and `assets/node_modules/` in distributions. The console ships the unmodified
 `echarts/dist/echarts.common.min.js` bundle. Keep the notices for its bundled
 dependencies even though the browser only loads a single chart script.

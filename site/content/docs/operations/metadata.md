@@ -1,32 +1,32 @@
 ---
-title: etcd 元数据与 Dashboard 锁恢复
+title: etcd 元数据与 Core 锁恢复
 weight: 270
-description: 检查产品命名空间、备份和恢复拓扑，安全处理活动 Dashboard 冲突与异常遗留锁。
+description: 检查产品命名空间、备份和恢复拓扑，安全处理活动 Core 冲突与异常遗留锁。
 linkTitle: etcd 元数据与锁恢复
 ---
 
-每个产品只应有一个活动 Dashboard。以下命令在管理机执行，请先把示例文件路径和产品名替换为实际值。优先检查[连接文件](/docs/deployment/)、凭据、集群 ID 和端点版本。
+每个产品只应有一个活动 Core。以下命令在管理机执行，请先把示例文件路径和产品名替换为实际值。优先检查[连接文件](/docs/deployment/)、凭据、集群 ID 和端点版本。
 
 ```sh
 ETCD_CONFIG=/etc/kibikv/etcd.toml
 PRODUCT=orders-test
 ./bin/kibikv-admin --etcd-config="$ETCD_CONFIG" --product="$PRODUCT" --etcd-preflight
-./bin/kibikv-admin --etcd-config="$ETCD_CONFIG" --dashboard-list
+./bin/kibikv-admin --etcd-config="$ETCD_CONFIG" --core-list
 ./bin/kibikv-admin --etcd-config="$ETCD_CONFIG" --product="$PRODUCT" --show-lock
 ```
 
-## Dashboard 提示已有持有者
+## Core 提示已有持有者
 
 持久锁不会因进程失联自动过期。正常停止后查到 `null` 才表示当前没有锁。无 quorum、鉴权失败、读取超时都属于状态未知。
 
 1. 记录 `admin_addr`、`owner_id`、`create_revision`。确认是否重复部署、正在升级或网络分区。能正常停止的实例先正常停机，再回读。
 2. 只有确认旧实例已退出、已隔离且不会被拉起，才处理遗留锁。在现场重新读取并核对上述三项。持有者变更时停止，不要追着新版本删锁。
 3. 对确认失效的锁，保留产品名和连接文件，将查询命令中的 `--show-lock` 换成 `--remove-lock --expected-revision=原锁创建版本 --confirm`。使用 **create_revision**，不填其他 revision。结果未知或版本冲突时先重新调查，禁止循环重试。
-4. 确认状态后只启动一个 Dashboard。按[接管核对](../recovery/)复查持有者、组、slot、各入口实际路由和未完成动作。拓扑意外为空时先排查连错环境，避免初始化。
+4. 确认状态后只启动一个 Core。按[接管核对](../recovery/)复查持有者、组、slot、各入口实际路由和未完成动作。拓扑意外为空时先排查连错环境，避免初始化。
 
-## Dashboard 无法加载拓扑
+## Core 无法加载拓扑
 
-缺失的 slot 键允许表示未分配。已存在的空值、`null`、与路径不符的 slot ID、分组 ID 或 Proxy token 会阻止加载。Dashboard 锁、ACL、Sentinel 和 Proxy QPS 限制记录也不能用 `null` 代替有效对象。升级前若曾手工修改元数据，先核对这些记录及组成员、slot 迁移和升主状态。
+缺失的 slot 键允许表示未分配。已存在的空值、`null`、与路径不符的 slot ID、分组 ID 或 Proxy token 会阻止加载。Core 锁、ACL、Sentinel 和 Proxy QPS 限制记录也不能用 `null` 代替有效对象。升级前若曾手工修改元数据，先核对这些记录及组成员、slot 迁移和升主状态。
 
 重载失败时，查询仍可能看到上一份完整快照。暂停拓扑变更，按报错核对产品、键路径和最近一次可信备份。保留现场，避免删除异常键来绕过检查。恢复记录后重新加载，核对主库、slot 归属和待同步状态。
 

@@ -1,7 +1,7 @@
 ---
 title: 管理锁冲突或任务结果未知
 weight: 70
-description: 确认 etcd、活动 Dashboard 和旧任期操作，处理任务失败。
+description: 确认 etcd、活动 Core 和旧任期操作，处理任务失败。
 ---
 
 管理面异常时已有路由可能仍在服务。暂停新的拓扑修改，分开核对业务入口与管理能力。

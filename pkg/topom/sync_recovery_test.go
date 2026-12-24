@@ -212,7 +212,7 @@ func TestSyncRecoveryStartupFailureReleasesLock(t *testing.T) {
 	}
 }
 
-func TestSyncRecoveryOnDashboardStart(t *testing.T) {
+func TestSyncRecoveryOnCoreStart(t *testing.T) {
 	var calls atomic.Int32
 	node := newSyncServer(t, &calls)
 	c := newDiskClient(t)

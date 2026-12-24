@@ -79,7 +79,7 @@ class Coordinator:
         self.addr = config.get("addr", "http://127.0.0.1:2379")
 
 
-class Dashboard():
+class Core():
     def __init__(self, product, config):
         self.product = product
         self.env = product.env
@@ -90,7 +90,7 @@ class Dashboard():
         self.coordinator = Coordinator(config.get("coordinator", {}))
 
         if self.admin_addr == "":
-            raise Exception("dashboard.admin_addr not found")
+            raise Exception("core.admin_addr not found")
         if self.coordinator.name != "etcd":
             raise Exception("coordinator.name must be etcd, the only supported coordinator")
         if self.coordinator.addr == "":
@@ -115,20 +115,20 @@ class Dashboard():
         base = os.path.join(generate_root, self.env.etc_path.lstrip('/'), self.admin_addr.replace(':', '_'))
 
         kwargs["INSTANCE"] = os.path.basename(base)
-        render_service(base, "dashboard", self.admin_port, self.product.profile, kwargs)
+        render_service(base, "core", self.admin_port, self.product.profile, kwargs)
 
         admin = os.path.join(self.env.bin_path, "kibikv-admin")
-        generate_bash(base, "dashboard_admin", "{} --dashboard={} \"$@\"".format(admin, self.admin_addr))
+        generate_bash(base, "core_admin", "{} --core={} \"$@\"".format(admin, self.admin_addr))
 
         scripts = 'd=1\n'
         for p in proxylist:
-            scripts += "sleep $d; {} --dashboard={} --online-proxy --addr={}".format(admin, self.admin_addr, p.admin_addr)
+            scripts += "sleep $d; {} --core={} --online-proxy --addr={}".format(admin, self.admin_addr, p.admin_addr)
             scripts += "\n"
         generate_bash(base, "foreach_proxy_online", scripts)
 
         scripts = 'd=1\n'
         for p in proxylist:
-            scripts += "sleep $d; {} --dashboard={} --reinit-proxy --addr={}".format(admin, self.admin_addr, p.admin_addr)
+            scripts += "sleep $d; {} --core={} --reinit-proxy --addr={}".format(admin, self.admin_addr, p.admin_addr)
             scripts += "\n"
         generate_bash(base, "foreach_proxy_reinit", scripts)
 
@@ -222,7 +222,9 @@ class Product:
                 raise ValueError("invalid product_name")
 
         self.env = Env(config.get("env", {}))
-        self.dashboard = Dashboard(self, config.get("dashboard", {}))
+        if "core" in config and "dashboard" in config and config["core"] != config["dashboard"]:
+            raise ValueError("conflicting core and dashboard configuration")
+        self.core = Core(self, config.get("core", config.get("dashboard", {})))
 
         self.proxylist = []
         if "proxy" in config:
@@ -232,7 +234,7 @@ class Product:
         self.proxylist.sort(key=lambda p: p.datacenter + "|" + p.proxy_addr)
 
     def render(self):
-        self.dashboard.render(self.proxylist)
+        self.core.render(self.proxylist)
         for p in self.proxylist:
             p.render()
 

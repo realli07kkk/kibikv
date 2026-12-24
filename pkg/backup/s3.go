@@ -27,7 +27,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
 )
 
-// 密钥只从 Dashboard 主机上的独立文件读取。配置、SDK 原始错误和上游响应均不传给管理接口。
+// 密钥只从 Core 主机上的独立文件读取。配置、SDK 原始错误和上游响应均不传给管理接口。
 type s3Config struct {
 	Endpoint  string `json:"endpoint"`
 	Bucket    string `json:"bucket"`

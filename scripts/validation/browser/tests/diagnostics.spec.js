@@ -3,7 +3,7 @@
 const brandEnv = require('../env');
 
 const { test, expect } = require('@playwright/test');
-const { api, loadContext, openFE, redisCli, SERVER_ONLY_SKIP } = require('./helpers');
+const { api, loadContext, openConsole, redisCli, SERVER_ONLY_SKIP } = require('./helpers');
 
 test('在线诊断按 Proxy 收集延迟，隐藏命令参数，停止时清空 @serverOnly', async ({ page, request }) => {
   const ctx = loadContext();
@@ -12,7 +12,7 @@ test('在线诊断按 Proxy 收集延迟，隐藏命令参数，停止时清空 
   const clear = { sample_every: 0, slow_us: 0, seconds: 0 };
   await api(request, 'PUT', path, clear);
   try {
-    await openFE(page, '/diagnostics');
+    await openConsole(page, '/diagnostics');
     const panel = page.locator('latency-panel');
     await expect(panel).toContainText('关闭');
     await panel.locator('#latency-rate').fill('1');
@@ -87,7 +87,7 @@ test('热点诊断分开统计客户端、slot 与后端，支持二进制键和
       expect(redisCli(ctx, addr, 'CONFIG', 'SET', config[0], '32', config[1], '100', config[2], '2')).toBe('OK');
     }
     await batch(proxies[0], [select, ['SET', key, 'value'], ['SET', big, Buffer.alloc(100000, 97)]]);
-    await openFE(page, '/diagnostics');
+    await openConsole(page, '/diagnostics');
     await page.getByRole('button', { name: '热点与流量' }).click();
     const panel = page.locator('traffic-panel');
     await panel.locator('#hot-rate').fill('1');

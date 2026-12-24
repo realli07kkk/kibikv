@@ -43,7 +43,7 @@ func tlsProxy(t testing.TB, raw, mutual bool) (string, *tls.Config) {
 	if p.Model().TLS == nil || p.Model().TLS.Mutual != mutual || p.reactor != nil {
 		t.Fatal("TLS engine", p.Model())
 	}
-	client, err := tlsconfig.DashboardClient()
+	client, err := tlsconfig.CoreClient()
 	if err != nil {
 		t.Fatal(err)
 	}

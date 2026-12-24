@@ -24,8 +24,8 @@ func TestRedactRPCURL(t *testing.T) {
 		{"http://localhost/api/proxy/stats/0123456789abcdef0123456789abcdef/1", "http://localhost/api/proxy/stats/:xauth/1"},
 		{"http://localhost/api/topom/slots/action/create/0123456789abcdef0123456789abcdef/3/1", "http://localhost/api/topom/slots/action/create/:xauth/3/1"},
 		{
-			"http://127.0.0.1:8080/api/dashboard/overview",
-			"http://127.0.0.1:8080/api/dashboard/overview",
+			"http://127.0.0.1:8080/api/core/overview",
+			"http://127.0.0.1:8080/api/core/overview",
 		},
 	}
 	for _, c := range cases {

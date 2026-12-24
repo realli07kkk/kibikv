@@ -15,7 +15,7 @@ import (
 
 // kibikv-proxy resolves its config and logs the effective options inside
 // main(), so the startup contract is verified by re-executing this test binary
-// as a real kibikv-proxy process, like cmd/fe/startup_test.go.
+// as a real kibikv-proxy process, like cmd/console/startup_test.go.
 const (
 	proxyStartupHelperEnv = "KIBIKV_PROXY_STARTUP_HELPER"
 	proxyStartupArgsEnv   = "KIBIKV_PROXY_STARTUP_ARGS"
@@ -55,7 +55,7 @@ func runKibiKVProxy(t *testing.T, argv ...string) (string, error) {
 // records whether credentials are set: neither the option lines, the config
 // echo nor an error text may carry the --product_auth or --session_auth value.
 // An unlistenable proxy_addr keeps the run short and independent of backends
-// and of the dashboard, which are reached only after the options were logged.
+// and of the core, which are reached only after the options were logged.
 func TestKibiKVProxyStartupLogDoesNotPrintCredentials(t *testing.T) {
 	const productSecret = "proxy-product-secret-4a"
 	const sessionSecret = "proxy-session-secret-4a"

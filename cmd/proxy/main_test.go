@@ -83,8 +83,8 @@ func proxyStringArg(cfg *proxyConfig, flag string) cli.String {
 		return cfg.HostAdmin
 	case "--host-proxy":
 		return cfg.HostProxy
-	case "--dashboard":
-		return cfg.Dashboard
+	case "--core":
+		return cfg.Core
 	case "--fillslots":
 		return cfg.FillSlots
 	case "--ulimit":
@@ -104,7 +104,7 @@ func proxyStringArg(cfg *proxyConfig, flag string) cli.String {
 
 var proxyStringFlags = []string{
 	"--ncpu", "--max-ncpu", "--config", "--log", "--log-level",
-	"--host-admin", "--host-proxy", "--dashboard", "--fillslots",
+	"--host-admin", "--host-proxy", "--core", "--fillslots",
 	"--ulimit", "--pidfile", "--product_name", "--product_auth", "--session_auth",
 }
 
@@ -158,7 +158,7 @@ func TestProxyOneShotFlagsAreExclusive(t *testing.T) {
 		{"--default-config", "--etcd=http://127.0.0.1:2379"},
 		{"--version", "--config=/tmp/codis.conf"},
 		{"--version", "--log=/tmp/proxy.log"},
-		{"--version", "--dashboard=127.0.0.1:18080"},
+		{"--version", "--core=127.0.0.1:18080"},
 	}
 	for _, argv := range tests {
 		if err := parseProxyUsageError(t, argv...); err == nil {
@@ -182,7 +182,7 @@ func TestProxyStringFlagsBindValues(t *testing.T) {
 		"--ncpu=8", "--max-ncpu=16", "--config=/etc/codis.conf",
 		"--log=/tmp/proxy.log", "--log-level=DEBUG",
 		"--host-admin=:11080", "--host-proxy=:19000",
-		"--dashboard=127.0.0.1:18080", "--ulimit=65535",
+		"--core=127.0.0.1:18080", "--ulimit=65535",
 		"--pidfile=/tmp/proxy.pid", "--product_name=test-product",
 		"--product_auth=product-secret", "--session_auth=session-secret",
 	}
@@ -190,7 +190,7 @@ func TestProxyStringFlagsBindValues(t *testing.T) {
 		"--ncpu": "8", "--max-ncpu": "16", "--config": "/etc/codis.conf",
 		"--log": "/tmp/proxy.log", "--log-level": "DEBUG",
 		"--host-admin": ":11080", "--host-proxy": ":19000",
-		"--dashboard": "127.0.0.1:18080", "--ulimit": "65535",
+		"--core": "127.0.0.1:18080", "--ulimit": "65535",
 		"--pidfile": "/tmp/proxy.pid", "--product_name": "test-product",
 		"--product_auth": "product-secret", "--session_auth": "session-secret",
 	}
@@ -224,11 +224,11 @@ func TestProxyOnlineMode(t *testing.T) {
 		configFile string
 	}{
 		{"manual", nil, onlineManual, ""},
-		{"dashboard", []string{"--dashboard=127.0.0.1:18080"}, onlineDashboard, ""},
+		{"core", []string{"--core=127.0.0.1:18080"}, onlineCore, ""},
 		{"etcd", []string{"--etcd=http://127.0.0.1:2379"}, onlineEtcd, ""},
 		{"fillslots", []string{"--fillslots=/tmp/slots.json"}, onlineFillSlots, ""},
 		{"etcd config only", []string{"--etcd-config=/etc/codis/etcd.toml"}, onlineManual, "/etc/codis/etcd.toml"},
-		{"dashboard with etcd config", []string{"--dashboard=127.0.0.1:18080", "--etcd-config=/etc/codis/etcd.toml"}, onlineDashboard, "/etc/codis/etcd.toml"},
+		{"core with etcd config", []string{"--core=127.0.0.1:18080", "--etcd-config=/etc/codis/etcd.toml"}, onlineCore, "/etc/codis/etcd.toml"},
 		{"etcd with etcd config", []string{"--etcd=http://127.0.0.1:2379", "--etcd-config=/etc/codis/etcd.toml"}, onlineEtcd, "/etc/codis/etcd.toml"},
 		{"fillslots with etcd config", []string{"--fillslots=/tmp/slots.json", "--etcd-config=/etc/codis/etcd.toml"}, onlineFillSlots, "/etc/codis/etcd.toml"},
 	}
@@ -252,7 +252,7 @@ func TestProxyOnlineMode(t *testing.T) {
 // online entry may be given.
 func TestProxyOnlineEntriesAreMutuallyExclusive(t *testing.T) {
 	sources := [][]string{
-		{"--dashboard=127.0.0.1:18080"},
+		{"--core=127.0.0.1:18080"},
 		{"--etcd=http://127.0.0.1:2379"},
 		{"--fillslots=/tmp/slots.json"},
 	}
@@ -272,11 +272,11 @@ func TestProxyOnlineEntriesAreMutuallyExclusive(t *testing.T) {
 
 // TestProxyEtcdConfigCombinesWithEntries pins that --etcd-config only carries
 // connection options and therefore combines with every online entry, including
-// the "dashboard plus etcd registration" combination.
+// the "core plus etcd registration" combination.
 func TestProxyEtcdConfigCombinesWithEntries(t *testing.T) {
 	config := "--etcd-config=/etc/codis/etcd.toml"
 	for _, entry := range [][]string{
-		{"--dashboard=127.0.0.1:18080"},
+		{"--core=127.0.0.1:18080"},
 		{"--etcd=http://127.0.0.1:2379"},
 		{"--fillslots=/tmp/slots.json"},
 		{},
@@ -341,7 +341,7 @@ func TestProxyUsageHasNoLegacyCoordinator(t *testing.T) {
 			t.Fatalf("usage still mentions %q:\n%s", legacy, proxyUsage)
 		}
 	}
-	for _, want := range []string{"--dashboard", "--etcd", "--etcd-config", "--fillslots", "mutually"} {
+	for _, want := range []string{"--core", "--etcd", "--etcd-config", "--fillslots", "mutually"} {
 		if !strings.Contains(proxyUsage, want) {
 			t.Fatalf("usage does not mention %q:\n%s", want, proxyUsage)
 		}
@@ -495,5 +495,14 @@ func TestProxyRuntimeCPU(t *testing.T) {
 	}
 	if _, _, err := parseProxyArgs([]string{"--ncpu=auto", "--max-ncpu=8"}); err == nil {
 		t.Fatal("自动策略与旧调节器互斥")
+	}
+}
+
+func TestLegacyCoreAddress(t *testing.T) {
+	if c := parseProxyUsage(t, "--dashboard", "localhost:18080"); c.Core.Value != "localhost:18080" {
+		t.Fatal(c.Core)
+	}
+	if parseProxyUsageError(t, "--dashboard=a", "--core=b") == nil {
+		t.Fatal("地址冲突")
 	}
 }

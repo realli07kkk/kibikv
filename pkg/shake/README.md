@@ -1,7 +1,7 @@
 # pkg/shake — 内嵌的 RedisShake 内核
 
 本目录是 RedisShake `internal/` 的逐文件拷贝，用于给 KibiKV 数据集成控制台
-（`cmd/shake` 的 `kibikv-shake` + dashboard `DataMigrationManager`）提供
+（`cmd/shake` 的 `kibikv-shake` + core `DataMigrationManager`）提供
 Reader / Writer / RDB 解析 / 过滤 / 状态统计能力。
 
 ## 来源（provenance）
@@ -31,7 +31,7 @@ Go 的 `internal` 包规则禁止其它 module 导入上游 `internal/`，因此
 | [client/proto/license.txt](client/proto/license.txt) | 保留上游文件 | 记录 go-redis 的移植来源 |
 | `config/config.go` | 删除 `LoadConfig` / `envWithFallback`（viper + TOML + zerolog 控制台输出），新增 `Default()`（内部只调 `defaults.SetDefaults`） | `kibikv-shake` 通过 JSON spec 接收配置，不读 TOML，也不引入 viper |
 | `log/func.go` | `Panicf` 的栈帧前缀从 `redis-shake/main.go` 改为 `github.com/realli07kkk/kibikv/cmd/shake/main.go`（输出显示为 `kibikv/cmd/...`）；`os.Exit(1)` 语义不变 | 栈日志指向真正的入口 |
-| `status/handler.go` | 状态端口从 `:<port>` 改为只绑定 `127.0.0.1:<port>`，并只打印一行状态地址提示 | 状态由同机 dashboard 轮询，不对网络暴露 |
+| `status/handler.go` | 状态端口从 `:<port>` 改为只绑定 `127.0.0.1:<port>`，并只打印一行状态地址提示 | 状态由同机 core 轮询，不对网络暴露 |
 | `utils/UniqueQueue.go` | **已删除**：K2 用有界强类型队列替代后再无调用方 | 清理 M2 遗留死代码 |
 | 格式化 | **已变化**：M2 之前一律不对上游文件执行 `gofmt`（保持与上游可 diff）；M2 起按仓库 `AGENTS.md` 要求，**对本次改动过的文件执行了 `gofmt`**，因此 `gofmt -l pkg/shake` 现已为空。代价是这些文件与上游不再逐字节可 diff | 升级上游时：未改动的文件仍应保持上游原样（不要顺手 gofmt）；已改动文件需人工合并 |
 
@@ -47,15 +47,15 @@ RedisShake 的运行模型是“一个进程一个任务”：
   （默认 65536，约 1.5 MB/分片），见下文「M2 性能改动」；`utils/UniqueQueue.go`
   随后已删除。
 
-因此 KibiKV 不在 dashboard 进程内直接调用这些包，而是由 dashboard 为每个任务拉起
+因此 KibiKV 不在 core 进程内直接调用这些包，而是由 core 为每个任务拉起
 `bin/kibikv-shake --spec <job>/spec.json` 子进程（工作目录为任务目录），通过
 `status_port`（只绑 `127.0.0.1`）的 HTTP 接口采集进度，用 SIGTERM / SIGKILL 控制
 生命周期。运行方式与上游 `redis-shake <config>` 一样是“一进程一任务”，差别只在
-配置来源：上游读 TOML，这里由 dashboard 生成 `spec.json`。
+配置来源：上游读 TOML，这里由 core 生成 `spec.json`。
 
 ## KibiKV 相关的组合层
 
-KibiKV 使用固定的 1024 个 slot。Proxy 的全局 `SCAN` 和可选的 Cluster 发现接口无法提供复制流。迁移需要直连真实分片，迁移协议沿用 `kind="codis"` 和 `codis_scope`。选择当前产品为源端或目标端时，dashboard 在创建任务时从 topom 快照导出 Group Master 地址与 1024 slot 归属写入 spec，
+KibiKV 使用固定的 1024 个 slot。Proxy 的全局 `SCAN` 和可选的 Cluster 发现接口无法提供复制流。迁移需要直连真实分片，迁移协议沿用 `kind="codis"` 和 `codis_scope`。选择当前产品为源端或目标端时，core 在创建任务时从 topom 快照导出 Group Master 地址与 1024 slot 归属写入 spec，
 由 `pkg/migration` 用本目录的 `reader` / `writer` 组合出静态拓扑的
 `StaticClusterReader` / `StaticClusterWriter`：每个分片一个 standalone reader，
 写入按 KibiKV 的 `crc32(hashTagOrKey) % 1024`（与 `pkg/proxy.Hash` 同一实现）路由，
@@ -70,7 +70,7 @@ KibiKV 使用固定的 1024 个 slot。Proxy 的全局 `SCAN` 和可选的 Clust
 | --- | --- | --- |
 | **并发安全修复**（先于 M2） | `reader/sync_standalone_reader.go`、`reader/scan_standalone_reader.go`、`reader/rdb_reader.go`、`writer/redis_standalone_writer.go`、`writer/file_writer.go`、`writer/redis_cluster_writer.go`、`pkg/migration/topology.go` | 读者 `stat` 结构加 `statMu` + 整体快照（`updateStat` / `snapshotStat`），写者数值计数改 `sync/atomic` 快照读取，cluster writer 的可变 `stat` 切片改为每次新建；测试侧改为每协程独占一个 `*redis.Client` |
 | **K1** | `status/status.go`、`status/handler.go` | 废除全局单消费者 `chan func()`；128 条常见命令映射为 `[128]atomic.Uint64` 固定位置，其余走 `sync.Map`；1s ticker 原子聚合 OPS。移除了仅因串行消费者才可能触发的 3s `408` 分支 |
-| **KSN 同键保序** | `reader/scan_standalone_reader.go` | 启用键空间通知时按 DB 和键分配 DUMP 连接，队列容量由所有连接均分，连接数不超过队列容量。删除、过期与 SCAN 同序读取，键不存在时发送 DEL。只适用于内核 KSN，Dashboard 的一次性 scan 不启用通知。 |
+| **KSN 同键保序** | `reader/scan_standalone_reader.go` | 启用键空间通知时按 DB 和键分配 DUMP 连接，队列容量由所有连接均分，连接数不超过队列容量。删除、过期与 SCAN 同序读取，键不存在时发送 DEL。只适用于内核 KSN，Core 的一次性 scan 不启用通知。 |
 | **K2** | `reader/scan_standalone_reader.go`、`client/redis.go`、`pkg/migration/spec.go` | `COUNT` 默认 `1 → 2000`（`Advanced.ScanCount`）；`utils.NewUniqueQueue(100000000)` 换为有界强类型 `chan dbKey`（默认 65536，1.6 GB/分片 → 约 1.5 MB/分片）；新增 `SendNoFlush`/`SendStringsNoFlush` 与每 128–256 key 批量 `Flush`；`ScanDumpParallel` 默认 4（`Advanced.ScanDumpParallel`）；队列容量 `Advanced.ScanQueueSize`。非 KSN 去重集合仅在 `RESTORE` 带 `REPLACE` 时移除（否则重复 key 会 `BUSYKEY → Panicf`）。`utils/UniqueQueue.go` 已删除 |
 | **K3** | `log/func.go`、`log/init.go`、`writer/redis_standalone_writer.go`、`pkg/migration/worker.go`、`entry/entry.go` | 新增原子级 `IsDebugEnabled()`，热路径 `Debugf` 加守卫不再求值 `e.String()`；logger 改 `atomic.Pointer`；`commandPipeline` 在 `Filter.Function==""` 时跳过 `RunFunction` 与第二次 `Parse()`；`ParseWithoutSlots()` / `ComputeSlots()` 拆分，CRC16 仅在「原生 Cluster 目标 **或** 配置了 slot 过滤器 **或** 配置了 Lua function」时计算（设计原文的「仅原生 Cluster」会让 `filter_slot.go` 静默 fail-open，故修正） |
 | **K4** | `client/proto/writer.go`、`entry/entry.go`、`client/redis.go`、`writer/redis_standalone_writer.go`、`config/config.go`、`pkg/migration/spec.go`、`pkg/migration/worker.go` | `proto.Writer.WriteStringSlice` / `AppendStringSlice` / `StringSliceSize`；`Entry.Serialize()` 改为单次精确分配、新增零分配 `Entry.WriteTo(*proto.Writer)` 并接入 writer 热路径（`client.ProtoWriter` 直写，线字节与 `Serialize` 一致）；客户端缓冲 `4KB/32KB → 256KB`（`SetRedisBufferSizes`，上限 1MiB，`LegacyRedisBufferSizes` 可恢复旧值；已接入 `Advanced.RedisClientBufferSize`，默认 262144） |

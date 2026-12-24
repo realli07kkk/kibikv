@@ -151,7 +151,7 @@ func (m *PitrManager) stepValidate(ctx stdcontext.Context, job *PitrJob, deps Pi
 // (and only those — NOT port/bind/*file, which would be fork-restart residue).
 // It verifies appendonly and aof-timestamp-enabled are both on; both are
 // immutable-ish Redis configs that the operator must have enabled beforehand
-// (dashboard never flips them). Runs while the server is still UP.
+// (core never flips them). Runs while the server is still UP.
 func (m *PitrManager) stepPrereq(ctx stdcontext.Context, job *PitrJob, deps PitrDeps) error {
 	config, err := deps.ConfigGet(ctx, job.ServerAddr, "appendonly")
 	if err != nil {
@@ -628,7 +628,7 @@ func truncateOutput(out []byte) string {
 
 // stepRestart optionally executes pitr_restart_command (a kick, e.g.
 // `systemctl restart kibikv-server@group3`) and then ALWAYS polls INFO until the
-// server is reachable again. Dashboard never forks kibikv-server directly. If
+// server is reachable again. Core never forks kibikv-server directly. If
 // pitr_restart_command is unset, this step is pure polling (the operator's
 // process manager must bring the server back up).
 func (m *PitrManager) stepRestart(ctx stdcontext.Context, job *PitrJob, deps PitrDeps) error {

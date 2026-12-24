@@ -59,7 +59,7 @@ func TestOTelConfiguration(t *testing.T) {
 
 func TestOTelHTTP(t *testing.T) {
 	recv := oteltest.Start(t)
-	p, err := Open("fe", "test-product", func(m *Snapshot) {
+	p, err := Open("console", "test-product", func(m *Snapshot) {
 		m.Counter("kibikv_test_total", 42)
 		m.Gauge("kibikv_test_active", 5)
 	})
@@ -89,7 +89,7 @@ func TestOTelHTTP(t *testing.T) {
 	p.Close()
 	p.Close()
 	recv.Close()
-	if recv.Contains("private-") || !recv.Contains("test-product") || !recv.Contains("kibikv-fe") {
+	if recv.Contains("private-") || !recv.Contains("test-product") || !recv.Contains("kibikv-console") {
 		t.Fatal("invalid resource or leaked secret")
 	}
 	s := recv.Spans["POST /admin/{auth}"]

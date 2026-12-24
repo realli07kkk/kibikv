@@ -22,7 +22,7 @@ type proxyConfig struct {
 	LogLevel    cli.String
 	HostAdmin   cli.String
 	HostProxy   cli.String
-	Dashboard   cli.String
+	Core        cli.String
 	FillSlots   cli.String
 	Ulimit      cli.String
 	Pidfile     cli.String
@@ -38,8 +38,9 @@ type proxyConfig struct {
 }
 
 var proxyFlagAliases = map[string]string{
-	"c": "config",
-	"l": "log",
+	"dashboard": "core",
+	"c":         "config",
+	"l":         "log",
 }
 
 func newProxyFlagSet(cfg *proxyConfig) *flag.FlagSet {
@@ -53,7 +54,7 @@ func newProxyFlagSet(cfg *proxyConfig) *flag.FlagSet {
 	fs.Var(&cfg.LogLevel, "log-level", "set the log-level")
 	fs.Var(&cfg.HostAdmin, "host-admin", "set the admin listen address")
 	fs.Var(&cfg.HostProxy, "host-proxy", "set the proxy listen address")
-	fs.Var(&cfg.Dashboard, "dashboard", "dashboard address")
+	fs.Var(&cfg.Core, "core", "core address")
 	fs.Var(&cfg.FillSlots, "fillslots", "fill slots from file")
 	fs.Var(&cfg.Ulimit, "ulimit", "check the maximum number of open file descriptors")
 	fs.Var(&cfg.Pidfile, "pidfile", "write process id to file")
@@ -85,10 +86,10 @@ func parseProxyArgs(args []string) (*proxyConfig, bool, error) {
 	}
 
 	// The three automatic online entries are mutually exclusive; all of them
-	// may be omitted so the dashboard adds the proxy manually. --etcd-config
+	// may be omitted so the core adds the proxy manually. --etcd-config
 	// is not an entry: it only carries connection options, so it may be
 	// combined with any of them (for the online registration).
-	if err := parsed.AtMostOne("dashboard", "etcd", "fillslots"); err != nil {
+	if err := parsed.AtMostOne("core", "etcd", "fillslots"); err != nil {
 		return nil, false, err
 	}
 	if parsed.IsSet("max-ncpu") && !parsed.IsSet("ncpu") {
@@ -111,7 +112,7 @@ type onlineSource int
 
 const (
 	onlineManual onlineSource = iota
-	onlineDashboard
+	onlineCore
 	onlineEtcd
 	onlineFillSlots
 )
@@ -119,11 +120,11 @@ const (
 // onlineMode reports how the proxy is brought online. The order follows the
 // documented precedence and the parser rejects more than one entry. A config
 // file alone is not an entry: it only carries connection options, so such a
-// proxy waits for the dashboard to add it manually.
+// proxy waits for the core to add it manually.
 func (c *proxyConfig) onlineMode() onlineSource {
 	switch {
-	case c.Dashboard.Provided:
-		return onlineDashboard
+	case c.Core.Provided:
+		return onlineCore
 	case c.Etcd.HasEndpoints:
 		return onlineEtcd
 	case c.FillSlots.Provided:

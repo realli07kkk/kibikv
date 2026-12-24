@@ -82,7 +82,7 @@ func testControl(t *testing.T, handler http.HandlerFunc) *cluster.Control {
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	return cluster.NewControl(&cluster.Spec{Dashboard: &cluster.DashboardSpec{Addr: strings.TrimPrefix(srv.URL, "http://")}, XAuth: "test", Proxies: []cluster.ProxySpec{{Addr: "host:19000", AdminAddr: "host:11080"}}}, "", "")
+	return cluster.NewControl(&cluster.Spec{Core: &cluster.CoreSpec{Addr: strings.TrimPrefix(srv.URL, "http://")}, XAuth: "test", Proxies: []cluster.ProxySpec{{Addr: "host:19000", AdminAddr: "host:11080"}}}, "", "")
 }
 
 func TestRestoreChecksRevision(t *testing.T) {

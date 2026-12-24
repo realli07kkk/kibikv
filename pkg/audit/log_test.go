@@ -126,7 +126,7 @@ func TestAuditConcurrentCloseAndFull(t *testing.T) {
 	}
 }
 func TestAuditManagement(t *testing.T) {
-	l := Open(settings(t), "p", "dashboard")
+	l := Open(settings(t), "p", "core")
 	mux := http.NewServeMux()
 	state := "before"
 	mux.HandleFunc("PUT /api/test/{xauth}/{name}", func(w http.ResponseWriter, r *http.Request) { state = "after"; w.WriteHeader(403) })

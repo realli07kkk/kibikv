@@ -714,7 +714,7 @@ func TestDataMigrationPersistence(t *testing.T) {
 		t.Fatal("persisted store must not contain credentials")
 	}
 
-	// A job that was running when the dashboard went down is marked failed.
+	// A job that was running when the core went down is marked failed.
 	store := dataMigrationStore{Jobs: []*DataMigrationJob{{
 		ID: "dm-stale", Name: "stale", Mode: migration.ModeSync, State: DataMigrationStateRunning, PID: 4242,
 		CreatedAt: time.Now(), UpdatedAt: time.Now(),

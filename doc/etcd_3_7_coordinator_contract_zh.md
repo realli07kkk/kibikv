@@ -68,7 +68,7 @@ done
 | `proxy/proxy-{token}`、`sentinel` | Dashboard 在纳管 proxy 或配置 Sentinel 时写入相应记录。纳管记录独立于在线状态，proxy 模型不再生成 `jodis_path`。 |
 | `acl`、`proxy_qps_limit` | 首次建群允许键缺失。配置后持久化 ACL 用户、密码哈希、规则、DB 绑定或 QPS 上限，保留各自的启用或限额语义、业务 revision 与更新时间。业务 revision 独立于 etcd MVCC revision。 |
 
-**Store 行为。** 保留上层 `models.Store`，底层收窄到实际调用的操作。`Create` 用 `Txn` 比较 `Version(key)==0` 后写入；`Update` 为单键 upsert；普通 `Delete` 精确删键，键已缺失时视为达成目标；存在并发重建时不得无条件重放删除。`Read/List(must=false)` 对缺失返回空结果，`must=true` 对缺失返回可区分的错误。列表用带尾部斜杠的前缀查询，返回去重、排序的直接子路径，支持 FE 在 `/codis3` 枚举 product。空目录由前缀语义处理。超时、拒绝访问、失去 quorum 均返回错误，不能被翻译成空集群。删除只由旧驱动或 Jodis 使用的顺序节点、watch 等接口前，先核对调用方。[现有 Client 接口](../pkg/models/client.go) · [FE 动态发现](../cmd/fe/main.go)
+**Store 行为。** 保留上层 `models.Store`，底层收窄到实际调用的操作。`Create` 用 `Txn` 比较 `Version(key)==0` 后写入；`Update` 为单键 upsert；普通 `Delete` 精确删键，键已缺失时视为达成目标；存在并发重建时不得无条件重放删除。`Read/List(must=false)` 对缺失返回空结果，`must=true` 对缺失返回可区分的错误。列表用带尾部斜杠的前缀查询，返回去重、排序的直接子路径，支持 FE 在 `/codis3` 枚举 product。空目录由前缀语义处理。超时、拒绝访问、失去 quorum 均返回错误，不能被翻译成空集群。删除只由旧驱动或 Jodis 使用的顺序节点、watch 等接口前，先核对调用方。[现有 Client 接口](../pkg/models/client.go) · [FE 动态发现](../cmd/console/main.go)
 
 ### 写请求的三种结果
 
@@ -146,7 +146,7 @@ codis-admin --dashboard-list --etcd-config=etcd.toml
 codis-proxy --config=proxy.toml --dashboard=127.0.0.1:18080 --etcd-config=etcd.toml
 ```
 
-删除生产工厂、默认配置、帮助与部署入口里的 ZooKeeper、Consul 和 filesystem 选择，以及 `jodis_*` 配置和两套旧注册路径。对显式旧 CLI/TOML 参数报出选项名和旧线 SHA，错误文本不带参数值；TOML 即使旧字段值为空也能检测。保留静态 FE 地址文件和 Proxy slots 文件，它们各自提供启动输入。[共享 CLI](../cmd/internal/coordinator/args.go) · [FE](../cmd/fe/args.go) · [Admin](../cmd/admin/args.go) · [Proxy](../cmd/proxy/args.go)
+删除生产工厂、默认配置、帮助与部署入口里的 ZooKeeper、Consul 和 filesystem 选择，以及 `jodis_*` 配置和两套旧注册路径。对显式旧 CLI/TOML 参数报出选项名和旧线 SHA，错误文本不带参数值；TOML 即使旧字段值为空也能检测。保留静态 FE 地址文件和 Proxy slots 文件，它们各自提供启动输入。[共享 CLI](../cmd/internal/coordinator/args.go) · [FE](../cmd/console/args.go) · [Admin](../cmd/admin/args.go) · [Proxy](../cmd/proxy/args.go)
 
 ## 4. Proxy 在线注册与 CLUSTER NODES
 

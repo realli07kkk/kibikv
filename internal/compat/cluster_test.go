@@ -57,7 +57,7 @@ func TestProductAndConfigCompatibility(t *testing.T) {
 			t.Fatal(err)
 		}
 		if p.ProductName != want || d.ProductName != want {
-			t.Fatalf("input %q: proxy %q dashboard %q", name, p.ProductName, d.ProductName)
+			t.Fatalf("input %q: proxy %q core %q", name, p.ProductName, d.ProductName)
 		}
 	}
 	if !strings.Contains(proxy.DefaultConfig, `product_name = "kibikv-demo"`) || !strings.Contains(topom.DefaultConfig, `product_name = "kibikv-demo"`) {

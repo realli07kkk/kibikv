@@ -24,15 +24,15 @@ import (
 // The snapshot is derived state. The cache it is copied from stays guarded by
 // Topom.mu; see the lock-ordering comment on the Topom type.
 type topoSnapshot struct {
-	groupVersion        map[int]uint64
-	dashboardParameters map[string]int64
-	members             map[string]*statsMember
-	publishedUnix       int64
-	slots               []*models.SlotMapping
-	group               map[int]*models.Group
-	proxy               map[string]*models.Proxy
-	sentinel            *models.Sentinel
-	acl                 *models.ACL
+	groupVersion   map[int]uint64
+	coreParameters map[string]int64
+	members        map[string]*statsMember
+	publishedUnix  int64
+	slots          []*models.SlotMapping
+	group          map[int]*models.Group
+	proxy          map[string]*models.Proxy
+	sentinel       *models.Sentinel
+	acl            *models.ACL
 
 	proxyQPSLimit *models.ProxyQPSLimit
 	policies      policyBook
@@ -166,21 +166,21 @@ func (s *Topom) publishTopoSnapshot() {
 	}
 	method, _ := models.ParseForwardMethod(s.config.MigrationMethod)
 	s.topo.Store(&topoSnapshot{
-		publishedUnix:       time.Now().Unix(),
-		groupVersion:        versions,
-		dashboardParameters: dashboardOverrides(s.cache.policies),
-		members:             members,
-		slots:               slots,
-		group:               group,
-		proxy:               proxy,
-		sentinel:            cloneSentinel(s.cache.sentinel),
-		acl:                 cloneACL(s.cache.acl),
-		proxyQPSLimit:       cloneProxyQPSLimit(s.cache.proxyQPSLimit),
-		policies:            s.cache.policies,
-		forwardMethod:       method,
-		aclPending:          len(s.aclSync.pending) > 0,
-		aclApply:            s.aclSync.lastApply,
-		aclProxies:          s.aclSync.proxies,
+		publishedUnix:  time.Now().Unix(),
+		groupVersion:   versions,
+		coreParameters: coreOverrides(s.cache.policies),
+		members:        members,
+		slots:          slots,
+		group:          group,
+		proxy:          proxy,
+		sentinel:       cloneSentinel(s.cache.sentinel),
+		acl:            cloneACL(s.cache.acl),
+		proxyQPSLimit:  cloneProxyQPSLimit(s.cache.proxyQPSLimit),
+		policies:       s.cache.policies,
+		forwardMethod:  method,
+		aclPending:     len(s.aclSync.pending) > 0,
+		aclApply:       s.aclSync.lastApply,
+		aclProxies:     s.aclSync.proxies,
 	})
 }
 

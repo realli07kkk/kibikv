@@ -5,11 +5,11 @@
   roles:
     - common
 
-- name: Install kibikv-dashboard
-  hosts: "~^(kibikv|codis)-dashboard-servers$"
+- name: Install kibikv-core
+  hosts: "~^(kibikv-core|(kibikv|codis)-dashboard)-servers$"
   remote_user: "{{ kibikv_user }}"
   roles:
-    - kibikv-dashboard
+    - kibikv-core
 
 - name: Install kibikv-proxy
   hosts: "~^(kibikv|codis)-proxy-servers$"
@@ -29,8 +29,8 @@
   roles:
     - redis-sentinel
 
-- name: Install kibikv-fe
-  hosts: "~^(kibikv|codis)-fe-servers$"
+- name: Install kibikv-console
+  hosts: "~^(kibikv-console|(kibikv|codis)-fe)-servers$"
   remote_user: "{{ kibikv_user }}"
   roles:
-    - kibikv-fe
+    - kibikv-console

@@ -42,7 +42,7 @@ class ClusterTest(unittest.TestCase):
     def test_range_case_is_selectable_by_its_reported_id(self):
         with tempfile.TemporaryDirectory() as d:
             doc, output = Path(d) / "cluster.json", Path(d) / "evidence.json"
-            vlib.save_cluster({"bin_dir": d, "groups": [], "dashboard": {"port": 0}}, doc)
+            vlib.save_cluster({"bin_dir": d, "groups": [], "core": {"port": 0}}, doc)
             case_id = "cluster-slot-migrate-range-under-load"
             argv = ["--cluster", str(doc), "--output", str(output), "--only", case_id]
             self.assertEqual(scenarios.main(argv), 2)
@@ -69,7 +69,7 @@ class ClusterTest(unittest.TestCase):
         admin.assert_not_called()
 
     def test_failed_registry_assertion_still_restores_removed_proxy(self):
-        cluster = dict(features={"proxy_online": True}, dashboard={"port": 1},
+        cluster = dict(features={"proxy_online": True}, core={"port": 1},
                        proxies=[{"index": 0}, {"index": 1, "admin_port": 2, "admin_addr": "host:2"}])
         ctx = dict(cluster=cluster, repo=Path("."), cluster_path="cluster.json")
         evidence = vlib.Evidence("test", "test", "test")

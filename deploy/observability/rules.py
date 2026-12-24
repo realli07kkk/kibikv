@@ -82,15 +82,15 @@ def rules(layout, *, otel=False, node=False, etcd=False, disk_percent=None):
             group=str(group), level="critical", page="routing", hold="30s")
 
     if otel:
-        for service, title in (("dashboard", "Dashboard"), ("proxy", "Proxy")):
-            src = f'{{"service.name"="kibikv-{service}","kibikv.product"="{product}"}}'
+        dash = f'{{"service.name"=~"kibikv-(core|dashboard)","kibikv.product"="{product}"}}'
+        for service, title in (("core", "Core"), ("proxy", "Proxy")):
+            src = dash if service == "core" else f'{{"service.name"="kibikv-proxy","kibikv.product"="{product}"}}'
             heartbeat = "kibikv_process_uptime_seconds" + src
             add(service.title() + "MetricsMissing", f"absent_over_time({heartbeat}[2m])",
                 title + " 所有进程的原生指标中断，核对进程、Collector 和存储。", page="monitoring", board="runtime")
-        dash = f'{{"service.name"="kibikv-dashboard","kibikv.product"="{product}"}}'
         fresh = "kibikv_monitor_fresh" + dash
         add("FrameStale", f"absent_over_time({fresh}[2m]) or (max({fresh}) == 0)",
-            "Dashboard 未提供新鲜监控帧，暂停依据旧值作变更。", page="monitoring", board="control")
+            "Core 未提供新鲜监控帧，暂停依据旧值作变更。", page="monitoring", board="control")
         for key, name, title in (("delivery_failures", "DeliveryFailed", "告警通知发生渠道失败。"),
                                  ("queue_dropped", "AlertDropped", "告警通知队列已丢弃记录。")):
             add(name, f"sum(increase(kibikv_alert_{key}_total{dash}[5m])) > 0",

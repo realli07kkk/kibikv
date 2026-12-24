@@ -37,7 +37,7 @@ const deprecatedCoordinatorSHA = "c635ade0424a1448fb251f32b88d64ca7cf9a555"
 const DefaultConfig = `
 ##################################################
 #                                                #
-#                  KibiKV Dashboard              #
+#                  KibiKV Core                   #
 #                                                #
 ##################################################
 
@@ -66,7 +66,7 @@ sentinel_tls_ca_file = ""
 sentinel_tls_cert_file = ""
 sentinel_tls_key_file = ""
 
-# Dashboard 管理入口。证书和私钥必须成对设置，额外配置客户端 CA 即要求双向认证。
+# Core 管理入口。证书和私钥必须成对设置，额外配置客户端 CA 即要求双向认证。
 tls_cert_file = ""
 tls_key_file = ""
 tls_client_ca_file = ""
@@ -77,7 +77,7 @@ admin_addr = "0.0.0.0:18080"
 # 开启控制台角色授权时填写 gateway.key 的路径。留空兼容原有管理接口。
 console_gateway_key_file = ""
 
-# Set how often the dashboard refreshes redis/proxy stats. Lower it together
+# Set how often the core refreshes redis/proxy stats. Lower it together
 # with kibikv-ha's --interval for sub-second failover; 250ms-500ms is the
 # practical range. One collection never times out sooner than 1s.
 stats_refresh_period = "1s"
@@ -90,7 +90,7 @@ history_period = "15s"
 history_retention_days = 30
 history_max_bytes = "256mb"
 
-# 仅在持有集群管理锁的 Dashboard 上运行，任务历史按产品保存在本机。
+# 仅在持有集群管理锁的 Core 上运行，任务历史按产品保存在本机。
 tasks_enabled = false
 tasks_directory = "data/tasks"
 tasks_parallel = 2
@@ -167,7 +167,7 @@ backup_max_bytes = "512gb"
 backup_allow_legacy_download = false
 
 # Set configs for PITR (point-in-time recovery) jobs.
-# pitr_enabled default false; enable only on a dashboard that shares a
+# pitr_enabled default false; enable only on a core that shares a
 # filesystem with the target Valkey 9.2 KibiKV Servers and can run valkey-check-aof.
 pitr_enabled = false
 pitr_redis_check_aof_bin = "bin/valkey-check-aof"
@@ -177,7 +177,7 @@ pitr_restart_command = ""
 
 # Set configs for the data integration console (data migration driven by the
 # embedded RedisShake kernel). Each task runs as one kibikv-shake worker process
-# started by this dashboard; the binary must be executable on the dashboard host
+# started by this core; the binary must be executable on the core host
 # and must be able to reach the source and target Redis servers directly.
 # data_migration_workspace holds spec.json, shake.log and console.log per task.
 data_migration_enabled = true
@@ -254,7 +254,7 @@ type Config struct {
 
 	AdminAddr string `toml:"admin_addr" json:"admin_addr"`
 
-	// StatsRefreshPeriod is the Dashboard stats refresh cadence. Zero keeps
+	// StatsRefreshPeriod is the Core stats refresh cadence. Zero keeps
 	// the 1s default so older config files stay loadable.
 	StatsRefreshPeriod timesize.Duration `toml:"stats_refresh_period" json:"stats_refresh_period"`
 

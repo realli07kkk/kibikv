@@ -230,7 +230,7 @@ func TestFilterBlockKeyPrefix(t *testing.T) {
 	}
 }
 
-// TestEntryCountString pins the status line format used by the dashboard.
+// TestEntryCountString pins the status line format used by the core.
 func TestEntryCountString(t *testing.T) {
 	var count status.EntryCount
 	if got := count.String(); !strings.Contains(got, "read_count=[") {

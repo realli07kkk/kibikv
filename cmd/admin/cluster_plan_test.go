@@ -50,10 +50,10 @@ func TestClusterPlanTemplatesAndBoundaries(t *testing.T) {
 		if r := run(); !r.Passed || r.Phase != "offline" || r.Assigned != 1024 {
 			t.Fatal(r)
 		}
-		if r := run("--dashboard=127.0.0.1:99"); r.Passed || r.Phase != "online" || r.Findings[len(r.Findings)-1].Check != "live.endpoint" {
+		if r := run("--core=127.0.0.1:99"); r.Passed || r.Phase != "online" || r.Findings[len(r.Findings)-1].Check != "live.endpoint" {
 			t.Fatal("target mismatch should not connect")
 		}
-		p.Hosts[0].FE = p.Hosts[0].Dashboard
+		p.Hosts[0].Console = p.Hosts[0].Core
 		r := &planReport{Passed: true}
 		p.validate(r)
 		if r.Passed {
@@ -81,7 +81,7 @@ func TestClusterPlanTemplatesAndBoundaries(t *testing.T) {
 			t.Fatal("invalid reference topology accepted")
 		}
 	}
-	for _, args := range [][]string{{"--cluster-plan=a", "--force"}, {"--cluster-plan=a", "--dashboard=aa", "--remove-proxy"}, {"--cluster-plan=a", "--proxy=b"}, {"--cluster-plan=a", "x"}, {"--cluster-plan="}} {
+	for _, args := range [][]string{{"--cluster-plan=a", "--force"}, {"--cluster-plan=a", "--core=aa", "--remove-proxy"}, {"--cluster-plan=a", "--proxy=b"}, {"--cluster-plan=a", "x"}, {"--cluster-plan="}} {
 		if _, _, err := parseAdminArgs(args); err == nil {
 			t.Fatal(args)
 		}
@@ -103,7 +103,7 @@ func TestClusterPlanTemplatesAndBoundaries(t *testing.T) {
 }
 
 func sampledCluster(p clusterPlan, l planLayout) *topom.RecoveryView {
-	c := &topom.ClusterPlacement{Product: p.Product, Dashboard: l.dashboard, Owners: slices.Clone(l.owners[:]), Proxies: map[string][2]string{}, Sentinels: slices.Clone(l.sentinels)}
+	c := &topom.ClusterPlacement{Product: p.Product, Dashboard: l.core, Owners: slices.Clone(l.owners[:]), Proxies: map[string][2]string{}, Sentinels: slices.Clone(l.sentinels)}
 	v := &topom.RecoveryView{Placement: c, Owner: true, Sampled: time.Now().Unix()}
 	for addr, admin := range l.proxies {
 		c.Proxies[admin] = [2]string{addr, admin}
@@ -201,15 +201,15 @@ func TestClusterPlanOnlineOneRead(t *testing.T) {
 		json.NewEncoder(w).Encode(v)
 	}))
 	defer srv.Close()
-	l.dashboard = srv.Listener.Addr().String()
-	p.Hosts[0].Dashboard = int(netip.MustParseAddrPort(l.dashboard).Port())
+	l.core = srv.Listener.Addr().String()
+	p.Hosts[0].Core = int(netip.MustParseAddrPort(l.core).Port())
 	v = sampledCluster(p, l)
 	path := filepath.Join(t.TempDir(), "plan")
 	b, _ := json.Marshal(p)
 	if err := os.WriteFile(path, b, 0600); err != nil {
 		t.Fatal(err)
 	}
-	cfg, _, err := parseAdminArgs([]string{"--cluster-plan=" + path, "--dashboard=" + l.dashboard})
+	cfg, _, err := parseAdminArgs([]string{"--cluster-plan=" + path, "--core=" + l.core})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,6 +232,47 @@ func TestClusterPlanKeepsBlockingFindings(t *testing.T) {
 	for _, key := range []string{"live.slots", "live.owner"} {
 		if !slices.ContainsFunc(r.Findings, func(x deploymentFinding) bool { return x.Level == "error" && x.Check == key }) {
 			t.Fatalf("lost blocking evidence for %s", key)
+		}
+	}
+}
+
+func TestRenamedPlanFields(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "plan.json")
+	for _, tt := range []struct {
+		host string
+		ok   bool
+	}{
+		{`{"core":18080,"console":9090}`, true},
+		{`{"dashboard":18080,"fe":9090}`, true},
+		{`{"core":18080,"dashboard":10000}`, false},
+		{`{"console":9090,"fe":10000}`, false},
+		{`{"dashboard":18080,"unknown":1}`, false},
+	} {
+		if err := os.WriteFile(f, []byte(`{"hosts":[`+tt.host+`]}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		p, ok := readClusterPlan(f)
+		if ok != tt.ok || ok && (len(p.Hosts) != 1 || p.Hosts[0].Core != 18080 || p.Hosts[0].Console != 9090) {
+			t.Fatal(tt.host, p, ok)
+		}
+	}
+}
+
+func TestAdminCoreOptions(t *testing.T) {
+	if c := parseAdminUsage(t, "--dashboard", "localhost:18080", "stats"); c.Core.Value != "localhost:18080" {
+		t.Fatal(c.Core)
+	}
+	if parseAdminUsageError(t, "--core=a", "--dashboard=b", "--shutdown") == nil {
+		t.Fatal("地址冲突")
+	}
+	if c := parseAdminUsage(t, "--deployment-preflight=development", "--dashboard-config=old.toml"); !c.legacyCoreConfig || c.CoreConfig.Value != "old.toml" {
+		t.Fatal(c.CoreConfig)
+	}
+	for _, flag := range []string{"core", "dashboard"} {
+		cfg := parseAdminUsage(t, "--"+flag+"-list", "--etcd=http://localhost:2379")
+		b, err := marshalCoreList([]*coreListEntry{{Name: "demo", Core: "a"}}, cfg.legacyCoreList)
+		if err != nil || strings.Join(strings.Fields(string(b)), "") != `[{"name":"demo","`+flag+`":"a"}]` {
+			t.Fatal(string(b), err)
 		}
 	}
 }

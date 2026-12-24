@@ -55,7 +55,7 @@ RESTART_VALUE = "acl-restart-value"
 
 
 def topom_url(cluster, path):
-    return "http://{}{}".format(cluster["dashboard"]["addr"], path)
+    return "http://{}{}".format(cluster["core"]["addr"], path)
 
 
 def acl_url(cluster):
@@ -166,7 +166,7 @@ def acl_user_lines(bin_dir, addr):
 def admin_cmd(ctx, *args, timeout=60, truncate=True):
     command = [
         str(vlib.component_path(Path(ctx["bin_dir"]) / "kibikv-admin")),
-        "--dashboard={}".format(ctx["cluster"]["dashboard"]["addr"]),
+        "--core={}".format(ctx["cluster"]["core"]["addr"]),
     ]
     command.extend(str(arg) for arg in args)
     return vlib.run(

@@ -126,7 +126,7 @@ func aclSetRoleCommand(role *models.ACLRole) aclPipelineCommand {
 	return aclPipelineCommand{args: args, desc: "ACL SETROLE " + role.Name}
 }
 
-// 账号名称不允许冒号。沿用旧待恢复记录的数组格式，旧 Dashboard 也不会把角色当用户删除。
+// 账号名称不允许冒号。沿用旧待恢复记录的数组格式，旧 Core 也不会把角色当用户删除。
 const pendingRolePrefix = "role:"
 
 func (s *Topom) checkNewACLRoles(addr string, added []string) error {

@@ -51,8 +51,8 @@ var CaseDescriptions = map[string]string{
 	"proxy-single":    "Single Proxy independent capacity (proxy 0 active, others idle)",
 	"proxy-multi":     "All Proxies concurrently (cluster end-to-end capacity)",
 	"multikey":        "Cross-slot N-key MGET/MSET (default 100 keys/op)",
-	"scenario-qps":    "Product QPS limiter enabled via Dashboard API (restored in defer)",
-	"scenario-acl":    "KibiKV ACL enabled via Dashboard API with AUTH per conn (restored in defer)",
+	"scenario-qps":    "Product QPS limiter enabled via Core API (restored in defer)",
+	"scenario-acl":    "KibiKV ACL enabled via Core API with AUTH per conn (restored in defer)",
 	"scenario-hotkey": "HotKeyCache enabled via static proxy TOML + restart (restored in defer)",
 	"scenario-mirror": "Mirror enabled via static proxy TOML + disposable target (restored in defer)",
 	"soak":            "Long-running soak test (throughput stability, errors, memory/FD/goroutine growth)",
@@ -409,7 +409,7 @@ func attachCommonMeta(c *evidence.Case, bctx *Context) {
 	c.Set("binaries", bctx.Binaries)
 	c.Set("head", bctx.Head)
 	c.Set("host", bctx.Host)
-	c.Set("shard_map_live_from_topom", bctx.Topology.Source == "dashboard")
+	c.Set("shard_map_live_from_topom", bctx.Topology.Source == "core")
 	if bctx.Cluster != nil {
 		c.Set("topology", bctx.Topology)
 	}
@@ -785,8 +785,8 @@ func runScenarioQPS(ctx context.Context, doc *evidence.Document, bctx *Context) 
 	defer c.Finish()
 	attachCommonMeta(c, bctx)
 
-	if bctx.Cluster == nil || bctx.Cluster.Dashboard == nil || len(bctx.Cluster.Proxies) == 0 {
-		c.Blocked("scenario-qps requires --cluster with dashboard and at least 1 proxy")
+	if bctx.Cluster == nil || bctx.Cluster.Core == nil || len(bctx.Cluster.Proxies) == 0 {
+		c.Blocked("scenario-qps requires --cluster with core and at least 1 proxy")
 		return
 	}
 	proxy := bctx.Cluster.Proxies[0]
@@ -879,12 +879,12 @@ func runScenarioQPS(ctx context.Context, doc *evidence.Document, bctx *Context) 
 }
 
 func runScenarioACL(ctx context.Context, doc *evidence.Document, bctx *Context) {
-	c := doc.StartCase("scenario-acl", "KibiKV ACL enabled via Dashboard API (restored in defer)")
+	c := doc.StartCase("scenario-acl", "KibiKV ACL enabled via Core API (restored in defer)")
 	defer c.Finish()
 	attachCommonMeta(c, bctx)
 
-	if bctx.Cluster == nil || bctx.Cluster.Dashboard == nil || len(bctx.Cluster.Proxies) == 0 {
-		c.Blocked("scenario-acl requires --cluster with dashboard and at least 1 proxy")
+	if bctx.Cluster == nil || bctx.Cluster.Core == nil || len(bctx.Cluster.Proxies) == 0 {
+		c.Blocked("scenario-acl requires --cluster with core and at least 1 proxy")
 		return
 	}
 	proxy := bctx.Cluster.Proxies[0]

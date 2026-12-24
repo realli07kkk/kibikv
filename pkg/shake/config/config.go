@@ -2,7 +2,7 @@
 //
 // Vendored from RedisShake v4.8.0 (internal/config/config.go). The TOML /
 // viper file loading of upstream LoadConfig is not used by kibikv-shake, which
-// receives a JSON spec from kibikv-dashboard, so it is replaced by Default()
+// receives a JSON spec from kibikv-core, so it is replaced by Default()
 // which applies the same struct defaults that upstream applied at startup.
 package config
 

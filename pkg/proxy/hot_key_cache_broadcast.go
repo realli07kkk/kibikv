@@ -207,7 +207,7 @@ func (r *hotKeyCacheBroadcastReporter) flushPending(pending map[int32]map[string
 			continue
 		}
 		for len(keys) != 0 {
-			// 自动策略可使同一前缀的长键集中失效。与 Dashboard 的原始字节上限对齐。
+			// 自动策略可使同一前缀的长键集中失效。与 Core 的原始字节上限对齐。
 			n, size := 0, 0
 			for n < len(keys) && n < HotKeyCacheBroadcastMaxKeys {
 				if n > 0 && size+len(keys[n]) > 64<<10 {

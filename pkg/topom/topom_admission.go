@@ -38,7 +38,7 @@ type serverAdmissionCache struct {
 
 // serverAdmission is the process-wide admission cache. Admission is a property
 // of the backend address and required profile. Verdicts are produced
-// only for addresses this process talked to, so a restarted dashboard starts
+// only for addresses this process talked to, so a restarted core starts
 // empty and re-checks every node once.
 var serverAdmission = &serverAdmissionCache{entries: make(map[string]serverAdmissionEntry)}
 

@@ -1,10 +1,10 @@
 ---
 title: 独立业务探测与外部告警
 weight: 63
-description: 在 Dashboard 之外检查入口、各组验证键、主机和 etcd，识别信号中断和实际读取失败。
+description: 在 Core 之外检查入口、各组验证键、主机和 etcd，识别信号中断和实际读取失败。
 ---
 
-如果只使用控制台，可以继续使用[内置告警](../alerts/)。需要监控 Dashboard 自身停机或入口从应用网不可达时，在独立观察点执行以下步骤。探测不依赖 Dashboard 在线，不负责自动修复。
+如果只使用控制台，可以继续使用[内置告警](../alerts/)。需要监控 Core 自身停机或入口从应用网不可达时，在独立观察点执行以下步骤。探测不依赖 Core 在线，不负责自动修复。
 
 ## 1. 选择实际业务路径
 
@@ -79,7 +79,7 @@ python3 -B deploy/observability/rules.py probe-inventory.json --otel --node --et
 
 - 正常时，确认所有预期组合均有近期数据。观察点停止更新应触发缺测，不要依赖旧的成功值。
 - 单入口失败查[业务连接](/docs/troubleshooting/access/)。同组全部入口失败查[slot 与路由](/docs/troubleshooting/routing/)。缺测目标不会被当作明确读回失败。
-- Dashboard 全部实例无样本、Proxy 全部实例无样本、采集帧不新鲜和外发异常分别判断。在隔离观察点验证通知通道，不与内置告警共用唯一故障点。
+- Core 全部实例无样本、Proxy 全部实例无样本、采集帧不新鲜和外发异常分别判断。在隔离观察点验证通知通道，不与内置告警共用唯一故障点。
 - 观察不到多数 etcd 成员只表示无法确认，先暂停变更，按[管理锁排查](/docs/troubleshooting/control/)核实。不要自动解锁或切主。
 
 需要核算恢复时间时，保留每轮 `--probe=sample` 的整行输出并参阅[恢复目标与演练复盘](/docs/operations/resilience/)。

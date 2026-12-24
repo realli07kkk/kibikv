@@ -281,7 +281,7 @@ func (d *forwardHelper) forward2(s *Slot, st *slotState, r *Request) (*BackendCo
 // pickBackend 保留未命中读策略时的连接选择，也用于强制回主。
 func (d *forwardHelper) pickBackend(s *Slot, st *slotState, r *Request, seed uint, masterOnly bool) *BackendConn {
 	database, identity := r.Database, r.ACLIdentity
-	// Sentinel 只确认主库。切换前的副本列表等 Dashboard 重新下发后才能使用。
+	// Sentinel 只确认主库。切换前的副本列表等 Core 重新下发后才能使用。
 	if st.migrateBC == nil && !st.switched && !masterOnly && len(st.replicaGroups) != 0 {
 		for _, group := range st.replicaGroups {
 			var i = seed

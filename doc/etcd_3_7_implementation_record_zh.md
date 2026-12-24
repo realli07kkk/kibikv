@@ -362,7 +362,7 @@ darwin/arm64，默认 tags，基线与候选同 flags（`-trimpath -buildvcs=fal
 | [cmd/internal/coordinator/args.go](../cmd/internal/coordinator/args.go) | 96 行共享 CLI：zookeeper / zookeeper-auth / filesystem / consul / consul-auth；`FlagNames()` 被 admin tail 模式与 `args_test.go` 硬编码 |
 | [pkg/topom/config.go](../pkg/topom/config.go) | Dashboard 配置 `coordinator_name/addr/auth`；Validate 不校验取值 |
 | [pkg/proxy/config.go](../pkg/proxy/config.go) | `jodis_*`、`cluster_nodes_compat`/`cluster_nodes_refresh_period`；`all` 模式强制 jodis |
-| [cmd/fe/main.go](../cmd/fe/main.go) | `:302-322` 列 `/codis3` 并读各 product `topom` 取 `admin_addr`，5s 缓存；静态文件为 JSON 数组 |
+| [cmd/fe/main.go](../cmd/console/main.go) | `:302-322` 列 `/codis3` 并读各 product `topom` 取 `admin_addr`，5s 缓存；静态文件为 JSON 数组 |
 | [cmd/admin/args.go](../cmd/admin/args.go) | `:522-570` tail 模式；`--remove-lock` 需 `--product`；`dumpConfigV1` 写死 `/zk/codis/db_%s` |
 | [cmd/proxy/args.go](../cmd/proxy/args.go) | 无 `--etcd` flag；`AtMostOne("dashboard","zookeeper","filesystem","consul","fillslots")`（`:85-87`） |
 | `git show c635ade0:pkg/proxy/jodis.go`、[pkg/proxy/cluster_nodes.go](../pkg/proxy/cluster_nodes.go) | jodis.go 161 行；cluster_nodes.go 435 行，`all` 模式列 jodis 前缀 |

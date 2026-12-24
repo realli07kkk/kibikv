@@ -18,9 +18,9 @@ proxy_qps_limit = 0
 
 该阈值是 per-proxy 语义。假设同一个 product 下有 3 个 proxy，并设置 `proxy_qps_limit = 10000`，则每个 proxy 各自最多接受约 10000 QPS，整体上限约为 30000 QPS，不是 3 个 proxy 共享 10000 QPS。
 
-## Dashboard 管理
+## Core 管理
 
-proxy 本地配置只决定启动时的初始运行态。proxy 加入 dashboard 管理后，可以通过 kibikv-fe 页面中的 `Proxy QPS Limit` 区域修改 product 级目标配置。dashboard/topom 会把目标配置写入 coordinator：
+proxy 本地配置只决定启动时的初始运行态。proxy 加入 core 管理后，可以通过 kibikv-console 页面中的 `Proxy QPS Limit` 区域修改 product 级目标配置。core/topom 会把目标配置写入 coordinator：
 
 ```text
 /codis3/{product}/proxy_qps_limit
@@ -45,11 +45,11 @@ PUT body 示例：
 
 返回字段包含 `revision`、`limit`、`enabled` 和 `sync_status`。`sync_status` 可能是：
 
-- `not_configured`：coordinator 里还没有 dashboard 管理的目标配置。
+- `not_configured`：coordinator 里还没有 core 管理的目标配置。
 - `ready`：目标 revision 已成功下发给当前 online proxy，或当前没有 online proxy。
 - `proxy_sync_failed:<token>`：目标配置已保存，但部分 proxy 下发失败。可以排查对应 proxy admin 地址连通性后重新提交或 reinit。
 
-Dashboard 更新必须在单个 JSON 对象中明确提交整数 `limit`，直接更新 Proxy 还需提交 `revision`。空请求、缺失字段、null、重复字段和无效 JSON 都会返回错误。关闭限流请显式传 `{"limit":0}`。
+Core 更新必须在单个 JSON 对象中明确提交整数 `limit`，直接更新 Proxy 还需提交 `revision`。空请求、缺失字段、null、重复字段和无效 JSON 都会返回错误。关闭限流请显式传 `{"limit":0}`。
 
 ## 请求行为
 
@@ -67,19 +67,19 @@ ERR proxy qps limit exceeded
 
 ## 运行期调整
 
-dashboard/topom 下发配置时会调用单个 proxy 的 admin API：
+core/topom 下发配置时会调用单个 proxy 的 admin API：
 
 ```text
 PUT /api/proxy/qps-limit/:xauth
 ```
 
-该接口只负责修改当前 proxy 进程运行态，不写 coordinator。运维应优先通过 kibikv-fe 或 dashboard/topom API 修改 product 级配置，避免单 proxy 临时值在下一次 dashboard sync 或 reinit 后被覆盖。
+该接口只负责修改当前 proxy 进程运行态，不写 coordinator。运维应优先通过 kibikv-console 或 core/topom API 修改 product 级配置，避免单 proxy 临时值在下一次 core sync 或 reinit 后被覆盖。
 
 业务客户端的 Redis 协议 `CONFIG` 命令仍不开放。当前版本不支持通过业务 Redis 连接执行 `CONFIG SET proxy_qps_limit ...` 修改限流阈值。
 
 ## 观测
 
-开启 QPS limit 或 dashboard 下发过 revision 后，proxy stats JSON 中包含 `qps_limit` 字段：
+开启 QPS limit 或 core 下发过 revision 后，proxy stats JSON 中包含 `qps_limit` 字段：
 
 ```json
 {
@@ -105,7 +105,7 @@ PUT /api/proxy/qps-limit/:xauth
 
 [API 验证脚本](../scripts/validation/qps/run_qps_limit.py)有 12 项检查，覆盖突发与回填、非法限额、关闭、重启重放、AUTH / QUIT 豁免和清理。`qps-backend-writes` 在限额为 1 时对每个 Proxy 连发 10 条 INCR，要求 1 条成功、9 条拒绝，核对 Proxy 计数、全部主库的 `cmdstat_incr` 增量和最终键值。为避免混入其他写入，请使用没有其他客户端的一次性环境。
 
-- 浏览器：[`../scripts/validation/browser/tests/qps-limit.spec.js`](../scripts/validation/browser/tests/qps-limit.spec.js)，覆盖 0 -> 3 -> 0 的 FE 编辑与回读。
+- 浏览器：[`../scripts/validation/browser/tests/qps-limit.spec.js`](../scripts/validation/browser/tests/qps-limit.spec.js)，覆盖 0 -> 3 -> 0 的 Console 编辑与回读。
 - 实测差异：`PUT /api/topom/proxy/qps-limit/{xauth}` 成功时一律返回 `sync_status="ready"`，`proxy_sync_failed:<token>` 只能通过随后的 GET 观测；proxy stats 无 xauth 路径是 `GET /proxy/stats`（带 xauth 为 `/api/proxy/stats/{xauth}`）。
 - 实测差异：`AUTH` / `QUIT` 不限流，但 `PING`、`ACL WHOAMI`、`INFO`、`SELECT`、`CLIENT LIST` 等本地命令会被限流（上文只提了前者）。
 - [脚本约定](../scripts/validation/README.md#运行约定)与[历史验证记录](validation/README.md#真机环境记录)。
@@ -131,7 +131,7 @@ PUT /api/proxy/qps-limit/:xauth
 }
 ```
 
-- `targets` 是 Proxy token 数组，留空表示当前及后续纳管的全部节点。单条规则可设 `disabled`，定时用 Unix 秒 `starts_at`（含）和 `expires_at`（不含），0 表示不限。无需 Dashboard 在线即可到期。确保节点时钟同步。
+- `targets` 是 Proxy token 数组，留空表示当前及后续纳管的全部节点。单条规则可设 `disabled`，定时用 Unix 秒 `starts_at`（含）和 `expires_at`（不含），0 表示不限。无需 Core 在线即可到期。确保节点时钟同步。
 - 规则 ID 唯一。按 `priority` 从高到低，同级按提交顺序，`observe` 和 `enforce` 各取首条匹配规则。仅观察统计模拟拒绝与模拟延迟。每类最多 128 条，规则 JSON 压缩空白后最多 64 KiB。
 - 以 `{"expected_revision":1,"retry":true}` 补发当前版本。重复下发不重置额度。以 `{"expected_revision":1,"rollback":0}` 回滚，生成新版本并保留原始时间和节点范围。显式提交 `rules: []` 清空。空请求、null、冲突版本、重复或未知字段均拒绝。
 - 目标和历史一起保存在 `/codis3/{product}/policies/rate-limit`。部分下发失败后目标仍然有效。节点状态为 `ready`、`behind`、`unconfirmed`、`unsupported` 或 `conflict`。定期采样向支持该策略的落后节点补发。已有进程在管理面故障时保持当前策略，新进程在纳管时重放。混合版本应先向已支持的节点灰度，旧节点不会执行限流。运行态接口 `/api/proxy/policies/{xauth}/rate-limit` 仅用于管理面同步与查询。
@@ -142,7 +142,7 @@ PUT /api/proxy/qps-limit/:xauth
 
 QPS 与输入字节使用独立令牌桶。默认桶容量为一秒额度，可用 `burst` 覆盖 QPS 桶容量。输入按原始帧或重编码 RESP 长度计算。超出 `max_request`、QPS 或输入额度，整条请求在转发前返回 `ERR proxy rate limit exceeded`。下行字节按有序回复计费，容量为一秒，软限速每条最多延迟 250 ms，封顶计入 `capped`。大回复或并发高时可超过目标带宽，已执行的写入仍返回原结果。Reactor 只暂停相关连接。节点计数随进程重启或规则变更清零。
 
-实现见 [匹配](../pkg/proxy/policy_match.go)、[准入和输出](../pkg/proxy/rate_policy.go)、[版本下发](../pkg/topom/topom_policy.go) 及 [控制台](../cmd/fe/assets/policies.js)。以上功能与原 QPS 真机记录分开验收。
+实现见 [匹配](../pkg/proxy/policy_match.go)、[准入和输出](../pkg/proxy/rate_policy.go)、[版本下发](../pkg/topom/topom_policy.go) 及 [控制台](../cmd/console/assets/policies.js)。以上功能与原 QPS 真机记录分开验收。
 
 ## IP 连接保护
 
@@ -160,7 +160,7 @@ QPS 与输入字节使用独立令牌桶。默认桶容量为一秒额度，可�
 - `source` 可设 IP 或规范 CIDR，留空时匹配所有 TCP 来源。每个代理按对端 IP 独立计数，IPv4 映射地址自动归一。NAT、上游代理和负载均衡器可能把多个客户端合并成同一个来源。Unix socket 不适用。
 - 原全局 `proxy_max_clients` 先检查。在注册锁内对每个来源判断 `max_online`（并发连接数）和 `new_per_second`（建连速率）。两者至少设置一项。突发额度 `burst` 默认等于每秒速率。关闭连接只归还在线名额。启用前已有的连接计入在线数，调低额度不会断开已有连接。
 - 每种模式按优先级选择第一条匹配规则。执行模式超限时立即返回 `ERR proxy connection limit exceeded` 并断开，观察模式只记录 `would_reject`。每种模式最多记录 16384 个未恢复速率额度的规则与 IP 组合。满载时新来源按超限处理，计入 `saturated`。过期记录按建连请求回收。在线 IP 表的大小受实际在线连接数约束。
-- 本规则在 AUTH 前生效，不限制 Dashboard 的管理连接。先用单节点观察验证 NAT 影响，再启用执行模式。见 [连接策略](../pkg/proxy/connection_policy.go) 与 [注册表](../pkg/proxy/client_list.go)。
+- 本规则在 AUTH 前生效，不限制 Core 的管理连接。先用单节点观察验证 NAT 影响，再启用执行模式。见 [连接策略](../pkg/proxy/connection_policy.go) 与 [注册表](../pkg/proxy/client_list.go)。
 
 ## IP 访问控制与地址组
 

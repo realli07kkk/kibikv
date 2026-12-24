@@ -15,7 +15,12 @@ class PackageLicenses(unittest.TestCase):
         self.package = Path(temp.name)
         for binary in build.GO_BINARIES:
             (self.package / binary).touch()
-            (self.package / binary.replace("kibikv-", "codis-")).symlink_to(binary)
+            aliases = {
+                "kibikv-core": ["kibikv-dashboard", "codis-dashboard"],
+                "kibikv-console": ["kibikv-fe", "codis-fe"],
+            }.get(binary, [binary.replace("kibikv-", "codis-")])
+            for alias in aliases:
+                (self.package / alias).symlink_to(binary)
         for notice in build.LICENSE_FILES + (build.CHART_SCRIPT,):
             path = self.package / notice
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -24,6 +29,14 @@ class PackageLicenses(unittest.TestCase):
 
     def problems(self):
         return build.check_package(self.package, server=False)
+
+    def test_renamed_components_require_both_generations(self):
+        for old in ("codis-dashboard", "codis-fe", "kibikv-dashboard", "kibikv-fe"):
+            link = self.package / old
+            target = link.readlink()
+            link.unlink()
+            self.assertTrue(any(old in problem for problem in self.problems()))
+            link.symlink_to(target)
 
     def test_proxy_requires_allocator_notice(self):
         notice = "licenses/third_party/jemalloc-5.2.1/COPYING"

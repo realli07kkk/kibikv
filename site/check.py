@@ -169,9 +169,9 @@ def check_guides(out, results, bundle):
     """检查部署后的真实路径和全文，防止只在源码中看得到。"""
     root = SITE.parent
     catalog = json.loads((root / "pkg/alert/guides.json").read_text(encoding="utf-8"))
-    helper = (root / "cmd/fe/assets/guides.js").read_text(encoding="utf-8")
+    helper = (root / "cmd/console/assets/guides.js").read_text(encoding="utf-8")
     routes = set(re.findall(r"\['[^']+', '([a-z0-9/-]+/)',", helper))
-    shell = (root / "cmd/fe/assets/shell.js").read_text(encoding="utf-8")
+    shell = (root / "cmd/console/assets/shell.js").read_text(encoding="utf-8")
     pages = set(re.findall(r'ng-switch-when="([a-z-]+)"', shell))
     routes.update(re.findall(r"\$ctrl\.doc\('([a-z0-9/-]+/)'\)", shell))
     topics = set(re.findall(r"^        ([a-z]+): \[", helper, re.M))
@@ -191,7 +191,7 @@ def check_guides(out, results, bundle):
 
 def check_walkthroughs(out, results):
     root = SITE.parent
-    mock = (root / "cmd/fe/assets/mock-api.js").read_text(encoding="utf-8")
+    mock = (root / "cmd/console/assets/mock-api.js").read_text(encoding="utf-8")
     block = mock.split("this.scenes = [", 1)[1].split("].map(", 1)[0]
     scenes = set(re.findall(r"\['([a-z-]+)','[^']+','([a-z/-]+)',", block))
     guide = (out / "docs/quick-start/console/index.md").read_text(encoding="utf-8")

@@ -51,7 +51,7 @@ func TestOTelSentinelElectionAndRoutes(t *testing.T) {
 
 func TestOTelSentinelAutomaticSwitch(t *testing.T) {
 	recv, s, p, nodes, members := otelSentinelCluster(t)
-	// 等到三台 Sentinel 已互相发现，且 Dashboard 已确认主从身份。
+	// 等到三台 Sentinel 已互相发现，且 Core 已确认主从身份。
 	waitPlan(t, s, failoverRequest{Group: 1, Action: "check"})
 	for _, member := range members {
 		member.do("SENTINEL", "SET", s.sentinelName(1), "down-after-milliseconds", 2000)

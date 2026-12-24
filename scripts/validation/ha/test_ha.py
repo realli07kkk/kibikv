@@ -11,7 +11,7 @@ from run_ha import vlib
 
 class HATest(unittest.TestCase):
     def test_existing_ha_is_not_ours_to_stop(self):
-        cluster = {"dashboard": {"addr": "127.0.0.1:71"}, "proxies": [{}], "status": "ready"}
+        cluster = {"core": {"addr": "127.0.0.1:71"}, "proxies": [{}], "status": "ready"}
         stats = {"group": {"models": [{"id": 1, "servers": [{"server": "A"}, {"server": "B"}]}]}}
         evidence = vlib.Evidence("test", "test", "test")
         ctx = {"cluster": cluster, "bin_dir": ".", "repo": ".", "ha": {}}
@@ -30,7 +30,7 @@ class HATest(unittest.TestCase):
     def test_only_promote_requires_precheck(self):
         with tempfile.TemporaryDirectory() as d:
             doc, result = Path(d) / "cluster.json", Path(d) / "result.json"
-            vlib.save_cluster({"status": "starting", "dashboard": {"addr": "localhost:71"}}, doc)
+            vlib.save_cluster({"status": "starting", "core": {"addr": "localhost:71"}}, doc)
             argv = ["--cluster", str(doc), "--output", str(result), "--only", "ha-promotes-replica"]
             with (patch.object(ha, "start_ha") as start, patch.object(ha, "ha_pids", return_value=[]),
                   patch.object(vlib, "topom_stats", return_value={})):
@@ -41,16 +41,16 @@ class HATest(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     ha.main(argv + ["--only", "typo"])
 
-    def test_matches_exact_dashboard(self):
-        rows = [(1, "kibikv-ha --dashboard=host:710"), (2, "codis-ha --dashboard=host:71"),
-                (3, "/bin/kibikv-ha --dashboard host:71"), (4, "another --dashboard=host:71")]
+    def test_matches_exact_core(self):
+        rows = [(1, "kibikv-ha --core=host:710"), (2, "codis-ha --core=host:71"),
+                (3, "/bin/kibikv-ha --core host:71"), (4, "another --core=host:71")]
         with patch.object(ha, "process_table", return_value=rows):
             self.assertEqual(ha.ha_pids("host:71"), [2, 3])
 
     def test_exit_cleanup_failure_fails_evidence(self):
         proc = Mock()
         proc.stop.return_value = {"status": "kill_failed"}
-        ctx = {"ha": {"proc": proc}, "cluster": {"dashboard": {"addr": "host:71"}}}
+        ctx = {"ha": {"proc": proc}, "cluster": {"core": {"addr": "host:71"}}}
         evidence = vlib.Evidence("test", "test", "test")
         with evidence.case("ok", "ok"):
             pass

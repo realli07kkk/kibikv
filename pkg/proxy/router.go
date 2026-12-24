@@ -54,11 +54,11 @@ type Router struct {
 	slotVersions [MaxSlotNum]atomic2.Int64
 	hotKeyCache  *HotKeyCache
 
-	// proxyMaxEpoch is the highest Dashboard dispatch epoch (the /topom lock
-	// CreateRevision of a Dashboard tenure) that has taken effect on any slot.
+	// proxyMaxEpoch is the highest Core dispatch epoch (the /topom lock
+	// CreateRevision of a Core tenure) that has taken effect on any slot.
 	// Once it is non-zero, a FillSlots carrying a lower epoch is rejected in
 	// full as stale_epoch, and an unversioned FillSlots is rejected too. It is
-	// only advanced by the versioned Dashboard path; the sentinel-driven
+	// only advanced by the versioned Core path; the sentinel-driven
 	// SwitchMasters path never changes it. Guarded by mu.
 	proxyMaxEpoch int64
 
@@ -334,11 +334,11 @@ var (
 // Recovery, as defined by the design doc §5 D4:
 //
 //  1. Protocol-level recovery (etcd snapshot restore / revision rollback).
-//     (a) Fully isolate the old sender (stop/detach the old Dashboard);
+//     (a) Fully isolate the old sender (stop/detach the old Core);
 //     (b) establish a tenure STRICTLY higher than every epoch the old sender
 //     ever issued, by restoring the snapshot with --bump-revision so the new
 //     /topom lock CreateRevision is above the old tenure ceiling;
-//     (c) let the new-tenure Dashboard run a full FillSlots sync. This is a
+//     (c) let the new-tenure Core run a full FillSlots sync. This is a
 //     protocol-level guarantee: any late request from the old tenure is
 //     rejected with stale_epoch even after recovery.
 //
@@ -541,7 +541,7 @@ func (s *Router) FillSlot(m *models.Slot) error {
 	return s.FillSlots([]*models.Slot{m})
 }
 
-// FillSlots applies one Dashboard dispatch batch under a single write lock so
+// FillSlots applies one Core dispatch batch under a single write lock so
 // the dispatch-version checks and the routing mutations cannot interleave with
 // another batch.
 //
@@ -583,7 +583,7 @@ func (s *Router) fillSlots(slots []*models.Slot, owner *Proxy) error {
 	if err := s.checkDispatchEpochBatch(slots); err != nil {
 		return err
 	}
-	aliases, err := s.dashboardAliases(slots, owner)
+	aliases, err := s.coreAliases(slots, owner)
 	if err != nil {
 		return err
 	}
@@ -623,7 +623,7 @@ func (s *Router) fillSlots(slots []*models.Slot, owner *Proxy) error {
 			// a sentinel failover since) and do not touch the watermarks.
 			continue
 		}
-		if err := s.applyDashboardSlot(m, method, updated, aliases); err != nil {
+		if err := s.applyCoreSlot(m, method, updated, aliases); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -637,10 +637,10 @@ func (s *Router) fillSlots(slots []*models.Slot, owner *Proxy) error {
 // checkDispatchEpochBatch is level 1 of the D4 validation, applied to the whole
 // batch before any slot is applied. A request with both version fields zero is
 // the compatibility entry point: it is accepted only while no watermark exists
-// (local startup --fillslots, rolling upgrade from a pre-D4 Dashboard). Once a
+// (local startup --fillslots, rolling upgrade from a pre-D4 Core). Once a
 // versioned dispatch has taken effect, unversioned HTTP FillSlots (including
 // online kibikv-admin --fillslots) is rejected, as is any dispatch from an older
-// Dashboard tenure.
+// Core tenure.
 //
 // The effective tenure of a push is the current watermark OR any newer tenure
 // present in the batch itself, so a batch that mixes tenures -- or mixes a

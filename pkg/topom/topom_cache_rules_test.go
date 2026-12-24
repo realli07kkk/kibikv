@@ -149,7 +149,7 @@ func TestCacheBatchRepairAndRenew(t *testing.T) {
 	s.cacheTicketKey = [32]byte{}
 	u.Operation, u.Target = "expand", "all"
 	if _, e := s.CacheRules(&u); e == nil {
-		t.Fatal("lost dashboard process secret must require input")
+		t.Fatal("lost core process secret must require input")
 	}
 	u.Key = []byte("mismatch")
 	if _, e := s.CacheRules(&u); e == nil {
@@ -164,7 +164,7 @@ func TestCacheBatchRepairAndRenew(t *testing.T) {
 		t.Fatal(v)
 	}
 
-	// 模拟旧 Dashboard 留下的不同 ID。必须按本次挑战核对同一 DB + 键才能批量撤销。
+	// 模拟旧 Core 留下的不同 ID。必须按本次挑战核对同一 DB + 键才能批量撤销。
 	for i, c := range clients[:2] {
 		v, e := c.CacheRules(nil)
 		if e != nil {

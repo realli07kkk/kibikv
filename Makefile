@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := build-all
 
-# 仅发布入口实际引用的依赖及其许可信息。kibikv-fe 启动时会缓存整个 assets 目录。
-FE_RUNTIME_ASSETS := index.html favicon.ico brand/icon.svg brand/wordmark.svg brand/logo-light.svg css/main.css *.js \
+# 仅发布入口实际引用的依赖及其许可信息。kibikv-console 启动时会缓存整个 assets 目录。
+CONSOLE_RUNTIME_ASSETS := index.html favicon.ico brand/icon.svg brand/wordmark.svg brand/logo-light.svg css/main.css *.js \
 	node_modules/angular/angular.min.js node_modules/angular/LICENSE.md \
 	node_modules/echarts/dist/echarts.common.min.js node_modules/echarts/LICENSE node_modules/echarts/NOTICE \
 	node_modules/echarts/licenses/LICENSE-d3 node_modules/zrender/LICENSE \
@@ -10,26 +10,34 @@ FE_RUNTIME_ASSETS := index.html favicon.ico brand/icon.svg brand/wordmark.svg br
 	node_modules/convert-hex/convert-hex.js node_modules/convert-hex/README.md node_modules/convert-hex/package.json \
 	node_modules/sha256/lib/sha256.js node_modules/sha256/README.md node_modules/sha256/package.json
 
-define copy-fe-assets
+define copy-console-assets
 	@set -e; dest="$(abspath $(1))/assets"; \
 	rm -rf "$$dest"; \
-	cd cmd/fe/assets; \
-	for file in $(FE_RUNTIME_ASSETS); do \
+	cd cmd/console/assets; \
+	for file in $(CONSOLE_RUNTIME_ASSETS); do \
 		mkdir -p "$$dest/$$(dirname "$$file")"; \
 		cp "$$file" "$$dest/$$file"; \
 	done
 endef
 
 # 旧目标和命令只指向同一份新产物。相对链接允许移动整个目录。
-COMPONENTS := dashboard proxy admin ha fe shake bench server
-LEGACY_TARGETS := $(addprefix codis-,$(COMPONENTS) deps)
+COMPONENTS := core proxy admin ha console shake bench server
+LEGACY_TARGETS := $(addprefix codis-,$(filter-out core console,$(COMPONENTS)) deps)
+.PHONY: kibikv-dashboard codis-dashboard kibikv-fe codis-fe
+kibikv-dashboard codis-dashboard: kibikv-core
+kibikv-fe codis-fe: kibikv-console
 .PHONY: $(LEGACY_TARGETS)
 $(LEGACY_TARGETS): codis-%: kibikv-%
 
 define legacy-links
 	@set -e; cd "$(1)"; for component in $(2); do \
 		test -x "kibikv-$$component"; \
-		ln -sfn "kibikv-$$component" "codis-$$component"; \
+		case "$$component" in \
+			core) aliases="kibikv-dashboard codis-dashboard" ;; \
+			console) aliases="kibikv-fe codis-fe" ;; \
+			*) aliases="codis-$$component" ;; \
+		esac; \
+		for alias in $$aliases; do ln -sfn "kibikv-$$component" "$$alias"; done; \
 	done
 endef
 
@@ -82,11 +90,11 @@ PGO_FLAG = $(if $(strip $(PGO_PROFILE)),-pgo=$(strip $(PGO_PROFILE)))
 # it cannot find an interpreter, which would silently build against a stale commands.def.
 VALKEY_BUILD_ENV = $(if $(TARGET_CC),CC="$(TARGET_CC)") $(if $(TARGET_CXX),CXX="$(TARGET_CXX)") PYTHON=python3 $(TARGET_VALKEY_MAKE_ARGS)
 
-.PHONY: build-all host-build-all build-host kibikv-deps jemalloc-config jemalloc-source-restore validate-target-platform check-target-platforms check-target-platform default-configs build-platforms release-platforms build-platform build-platform-artifact build-no-redis-platform kibikv-dashboard kibikv-proxy kibikv-admin kibikv-ha kibikv-fe kibikv-shake kibikv-server kibikv-bench server-configs check-server-toolchain check-pgo pgo-info clean-gotest clean distclean gotest gobench lint demo
+.PHONY: build-all host-build-all build-host kibikv-deps jemalloc-config jemalloc-source-restore validate-target-platform check-target-platforms check-target-platform default-configs build-platforms release-platforms build-platform build-platform-artifact build-no-redis-platform kibikv-core kibikv-proxy kibikv-admin kibikv-ha kibikv-console kibikv-shake kibikv-server kibikv-bench server-configs check-server-toolchain check-pgo pgo-info clean-gotest clean distclean gotest gobench lint demo
 
 build-all: host-build-all
 
-host-build-all: kibikv-server kibikv-dashboard kibikv-proxy kibikv-admin kibikv-ha kibikv-fe kibikv-shake kibikv-bench clean-gotest
+host-build-all: kibikv-server kibikv-core kibikv-proxy kibikv-admin kibikv-ha kibikv-console kibikv-shake kibikv-bench clean-gotest
 	@rm -rf bin/licenses
 	@python3 scripts/package_licenses.py bin
 
@@ -175,8 +183,8 @@ endif
 
 default-configs: kibikv-deps
 	@mkdir -p $(HOST_CONFIG_BIN) config
-	$(HOST_CONFIG_ENV) go build $(VERSION_LDFLAGS) -o $(HOST_CONFIG_BIN)/kibikv-dashboard ./cmd/dashboard
-	@$(HOST_CONFIG_BIN)/kibikv-dashboard --default-config > config/dashboard.toml
+	$(HOST_CONFIG_ENV) go build $(VERSION_LDFLAGS) -o $(HOST_CONFIG_BIN)/kibikv-core ./cmd/core
+	@$(HOST_CONFIG_BIN)/kibikv-core --default-config > config/core.toml
 	$(HOST_CONFIG_ENV) go build $(VERSION_LDFLAGS) -o $(HOST_CONFIG_BIN)/kibikv-proxy ./cmd/proxy
 	@$(HOST_CONFIG_BIN)/kibikv-proxy --default-config > config/proxy.toml
 	@$(MAKE) --no-print-directory server-configs
@@ -190,14 +198,14 @@ build-platform-artifact: kibikv-deps check-server-toolchain check-pgo
 	@echo "building $(TARGET_LABEL) into $(TARGET_DIR)"
 	@rm -rf $(TARGET_DIR)
 	@mkdir -p $(TARGET_DIR)
-	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(TARGET_DIR)/kibikv-dashboard ./cmd/dashboard
+	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(TARGET_DIR)/kibikv-core ./cmd/core
 	$(GO_BUILD_ENV) go build $(PGO_FLAG) -tags "cgo_jemalloc" $(VERSION_LDFLAGS) -o $(TARGET_DIR)/kibikv-proxy ./cmd/proxy
 	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(TARGET_DIR)/kibikv-admin ./cmd/admin
 	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(TARGET_DIR)/kibikv-ha ./cmd/ha
-	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(TARGET_DIR)/kibikv-fe ./cmd/fe
+	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(TARGET_DIR)/kibikv-console ./cmd/console
 	$(GO_BUILD_ENV) go build $(PGO_FLAG) $(VERSION_LDFLAGS) -o $(TARGET_DIR)/kibikv-shake ./cmd/shake
 	$(MAKE) --no-print-directory -C tools/kibikv-bench build GOOS=$(TARGET_OS) GOARCH=$(TARGET_ARCH) OUT_DIR="$(abspath $(TARGET_DIR))"
-	$(call copy-fe-assets,$(TARGET_DIR))
+	$(call copy-console-assets,$(TARGET_DIR))
 	@$(MAKE) --no-print-directory --quiet -C $(VALKEY9_DIR) TARGET_OS= TARGET_ARCH= clean
 	$(VALKEY_BUILD_ENV) $(MAKE) -j4 -C $(VALKEY9_DIR)/ TARGET_OS= TARGET_ARCH=
 	@cp -f $(VALKEY9_DIR)/src/valkey-server $(TARGET_DIR)/kibikv-server
@@ -206,14 +214,15 @@ build-platform-artifact: kibikv-deps check-server-toolchain check-pgo
 	@cp -f $(VALKEY9_DIR)/src/valkey-sentinel $(TARGET_DIR)/
 	@cp -f $(VALKEY9_DIR)/src/valkey-check-aof $(TARGET_DIR)/
 	@cp -f $(VALKEY9_DIR)/src/valkey-check-rdb $(TARGET_DIR)/
-	@cp -f config/dashboard.toml config/proxy.toml config/valkey.conf config/sentinel.conf $(TARGET_DIR)/
+	@cp -f config/core.toml config/proxy.toml config/valkey.conf config/sentinel.conf $(TARGET_DIR)/
+	@ln -sfn core.toml $(TARGET_DIR)/dashboard.toml
 	$(call legacy-links,$(TARGET_DIR),$(COMPONENTS))
 	@python3 scripts/package_licenses.py $(TARGET_DIR)
-	@test -x $(TARGET_DIR)/kibikv-dashboard
+	@test -x $(TARGET_DIR)/kibikv-core
 	@test -x $(TARGET_DIR)/kibikv-proxy
 	@test -x $(TARGET_DIR)/kibikv-admin
 	@test -x $(TARGET_DIR)/kibikv-ha
-	@test -x $(TARGET_DIR)/kibikv-fe
+	@test -x $(TARGET_DIR)/kibikv-console
 	@test -x $(TARGET_DIR)/kibikv-shake
 	@test -x $(TARGET_DIR)/kibikv-server
 	@set -e; \
@@ -246,22 +255,23 @@ endif
 	@echo "building no-redis $(TARGET_LABEL) into $(NO_REDIS_DIR)"
 	@rm -rf $(NO_REDIS_DIR)
 	@mkdir -p $(NO_REDIS_DIR)
-	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/kibikv-dashboard ./cmd/dashboard
+	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/kibikv-core ./cmd/core
 	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/kibikv-admin ./cmd/admin
 	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/kibikv-ha ./cmd/ha
-	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/kibikv-fe ./cmd/fe
+	$(GO_BUILD_ENV) go build $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/kibikv-console ./cmd/console
 	$(GO_BUILD_ENV) go build $(PGO_FLAG) $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/kibikv-shake ./cmd/shake
 	$(MAKE) --no-print-directory -C tools/kibikv-bench build GOOS=$(TARGET_OS) GOARCH=$(TARGET_ARCH) OUT_DIR="$(abspath $(NO_REDIS_DIR))"
 	$(GO_BUILD_ENV) go build $(PGO_FLAG) $(if $(filter 1-1,$(PROXY_JEMALLOC)-$(TARGET_CGO_ENABLED)),-tags "cgo_jemalloc") $(VERSION_LDFLAGS) -o $(NO_REDIS_DIR)/kibikv-proxy ./cmd/proxy
-	$(call copy-fe-assets,$(NO_REDIS_DIR))
-	@cp -f config/dashboard.toml config/proxy.toml config/valkey.conf config/sentinel.conf $(NO_REDIS_DIR)/
+	$(call copy-console-assets,$(NO_REDIS_DIR))
+	@cp -f config/core.toml config/proxy.toml config/valkey.conf config/sentinel.conf $(NO_REDIS_DIR)/
+	@ln -sfn core.toml $(NO_REDIS_DIR)/dashboard.toml
 	$(call legacy-links,$(NO_REDIS_DIR),$(filter-out server,$(COMPONENTS)))
 	@python3 scripts/package_licenses.py $(NO_REDIS_DIR)
 
-kibikv-dashboard: kibikv-deps
-	go build $(VERSION_LDFLAGS) -o bin/kibikv-dashboard ./cmd/dashboard
-	@./bin/kibikv-dashboard --default-config > config/dashboard.toml
-	$(call legacy-links,bin,dashboard)
+kibikv-core: kibikv-deps
+	go build $(VERSION_LDFLAGS) -o bin/kibikv-core ./cmd/core
+	@./bin/kibikv-core --default-config > config/core.toml
+	$(call legacy-links,bin,core)
 
 kibikv-proxy: kibikv-deps check-pgo $(JEMALLOC_CONFIG_DEP)
 	go build $(PGO_FLAG) -tags "cgo_jemalloc" $(VERSION_LDFLAGS) -o bin/kibikv-proxy ./cmd/proxy
@@ -276,13 +286,13 @@ kibikv-ha: kibikv-deps
 	go build $(VERSION_LDFLAGS) -o bin/kibikv-ha ./cmd/ha
 	$(call legacy-links,bin,ha)
 
-kibikv-fe: kibikv-deps
-	go build $(VERSION_LDFLAGS) -o bin/kibikv-fe ./cmd/fe
-	$(call copy-fe-assets,bin)
-	$(call legacy-links,bin,fe)
+kibikv-console: kibikv-deps
+	go build $(VERSION_LDFLAGS) -o bin/kibikv-console ./cmd/console
+	$(call copy-console-assets,bin)
+	$(call legacy-links,bin,console)
 
 # kibikv-shake embeds the RedisShake v4.8.0 kernel (pkg/shake) and runs one data
-# migration task per process on behalf of kibikv-dashboard.
+# migration task per process on behalf of kibikv-core.
 kibikv-shake: kibikv-deps check-pgo
 	go build $(PGO_FLAG) $(VERSION_LDFLAGS) -o bin/kibikv-shake ./cmd/shake
 	$(call legacy-links,bin,shake)

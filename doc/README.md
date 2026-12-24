@@ -30,9 +30,9 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 
 ## 入门与使用
 
-- [kibikv_rename_migration_zh.md](kibikv_rename_migration_zh.md) Codis 与 KibiKV 的关系、组件和变量对照、兼容契约、同代升级检查和回滚流程。
+- [kibikv_rename_migration_zh.md](kibikv_rename_migration_zh.md) Codis 与 KibiKV 的关系、Core 和 Console 改名、命令与环境变量对照、兼容契约、同代升级检查和回滚流程。
 - [中文教程](tutorial_zh.md) / [English tutorial](tutorial_en.md) 从构建、etcd 连接与双组建群到锁恢复、在线注册和 HA。中文附 Codis 2.x 历史升级说明。
-- [FAQ_zh.md](FAQ_zh.md) / [FAQ_en.md](FAQ_en.md)：常见问题（英文为中文的子集，缺"直接迁移""与 Redis Cluster 区别""扩缩容""队列""MSET/事务/Lua""故障与扩缩容影响""Dashboard Ops 为 0""崩溃后 CLUSTER NODES 消失时间""编译或版本异常""性能"等条目）
+- [FAQ_zh.md](FAQ_zh.md) / [FAQ_en.md](FAQ_en.md)：常见问题（英文为中文的子集，缺"直接迁移""与 Redis Cluster 区别""扩缩容""队列""MSET/事务/Lua""故障与扩缩容影响""Core Ops 为 0""崩溃后 CLUSTER NODES 消失时间""编译或版本异常""性能"等条目）
 - [unsupported_cmds.md](unsupported_cmds.md)：Proxy 不支持与半支持的命令清单
 
 ## 架构与能力边界
@@ -46,7 +46,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 
 - [KibiKV Server](valkey_kibikv_server_zh.md) 说明内嵌 Valkey 9.2.2（`extern/valkey-9.2.1/`）的配置、slot 与标签、迁移命令、ACL、RDB 导出、线程约束和[内核升级核对](valkey_kibikv_server_zh.md#内核升级核对)。
 - [valkey9_release_notes_zh.md](valkey9_release_notes_zh.md) 说明内嵌 Redis 8 停用后的构建、部署、数据边界与验证入口。
-- [rdb_analysis_zh.md](rdb_analysis_zh.md)：Dashboard RDB 分析（本地/远程拉取、跨组报告与历史对比、RDB 解析器 fork）
+- [rdb_analysis_zh.md](rdb_analysis_zh.md)：Core RDB 分析（本地/远程拉取、跨组报告与历史对比、RDB 解析器 fork）
 
 ## Proxy 能力
 
@@ -70,7 +70,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 - [capacity_zh.md](capacity_zh.md) Group 容量排行、连续窗口增长预测、缩容模拟与热点 slot。
 - [tasks_zh.md](tasks_zh.md) 运维队列、定时调度、结果通知、状态汇总与重启核对。
 - [parameters_zh.md](parameters_zh.md) 参数目录、跨节点对比、动态参数组、模板、Valkey 函数库发布与补齐、版本差异与回滚。
-- [tls_zh.md](tls_zh.md) Proxy、Dashboard、FE 入口、Valkey 后端、Sentinel、镜像 TLS、双向认证及证书轮换。
+- [tls_zh.md](tls_zh.md) Proxy、Core、Console 入口、Valkey 后端、Sentinel、镜像 TLS、双向认证及证书轮换。
 - [console_roles_zh.md](console_roles_zh.md) 控制台登录、产品角色、管理路由权限核对、内部服务签名及账号审计。
 - [audit_zh.md](audit_zh.md) 管理变更和业务请求审计、临时过滤、文件轮转、缺口与检索导出。
 - [alerts_zh.md](alerts_zh.md) 告警规则、抑制与恢复、通知渠道配置、本地存储和处理历史。
@@ -110,7 +110,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 - 协调器切换的 [etcd 实施契约](etcd_3_7_coordinator_contract_zh.md)与[实施记录](etcd_3_7_implementation_record_zh.md)保留依赖调研、锁和发现设计。旧线另见 [ZooKeeper SDK 迁移](zookeeper_sdk_migration_zh.md)。
 - [Go 现代化计划](go_modernization_zh.md)、[镜像一期设计](proxy_mirror_design_zh.md)和[性能优化设计](performance_10x_optimization_design_zh.md)记录改名前的方案和回归矩阵。
 - [2015–2016 基准测试](benchmark.md)的图表源文件在 [bench1/](bench1/) 和 [bench2/](bench2/)。
-- 旧 Codis 控制台的[添加 Group](pictures/history/addgroup.jpg)和[slot 均衡](pictures/history/rebalance_slots.jpg)截图仅作归档。当前界面见[控制台实拍](../cmd/fe/assets/README.md#控制台截图)。
+- 旧 Codis 控制台的[添加 Group](pictures/history/addgroup.jpg)和[slot 均衡](pictures/history/rebalance_slots.jpg)截图仅作归档。当前界面见[控制台实拍](../cmd/console/assets/README.md#控制台截图)。
 
 ## 项目来源与许可
 
@@ -126,6 +126,6 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 - [../pkg/shake/README.md](../pkg/shake/README.md)：内嵌 RedisShake 内核的来源版本、与上游的差异、为什么每个迁移任务一个进程、升级上游的流程
 - [../third_party/jemalloc-5.2.1/INSTALL.md](../third_party/jemalloc-5.2.1/INSTALL.md) Proxy 使用的上游 C 分配器编译选项。项目入口见[构建指南](build_and_release_zh.md)。
 - [../third_party/rdb/README.md](../third_party/rdb/README.md) 说明 RDB 解析器对 Valkey v81 与 Redis v13 文件的支持。
-- [../cmd/fe/assets/README.md](../cmd/fe/assets/README.md) KibiKV Console 前端结构、部署、内置 Mock、监控、图表依赖和截图生成。
+- [../cmd/console/assets/README.md](../cmd/console/assets/README.md) KibiKV Console 前端结构、部署、内置 Mock、监控、图表依赖和截图生成。
 - [验证脚本开发索引](../scripts/validation/README.md)列出脚本接口、用例和证据字段，Linux 执行按[统一 SOP](validation/linux_validation_sop_zh.md)。
 - [压测工具说明](../tools/kibikv-bench/README.md)介绍实时 slot 归属、多 Proxy 统计、独立认证、TLS 及交替对比。

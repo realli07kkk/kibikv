@@ -85,7 +85,7 @@ func (b *reportBuilder) fresh(resource string, at int64) bool {
 	if at > 0 {
 		evidence = fmt.Sprintf("样本距今 %d 秒，新鲜度上限 %d 秒", b.At-at, b.Coverage.FreshSeconds)
 	}
-	b.add("unknown", "采集", "missing_sample", resource, evidence, "检查 Dashboard 周期采集和主机时钟，重新采集后核对。")
+	b.add("unknown", "采集", "missing_sample", resource, evidence, "检查 Core 周期采集和主机时钟，重新采集后核对。")
 	return false
 }
 

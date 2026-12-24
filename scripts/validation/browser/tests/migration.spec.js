@@ -4,11 +4,11 @@
 //
 // A throwaway kibikv-server (standalone, started from cluster.json bin_dir) is
 // seeded with a handful of keys, a `scan` job migrates them into the KibiKV
-// side through the dashboard API, and the FE page has to show that job name
+// side through the core API, and the Console page has to show that job name
 // together with its terminal state. Only a one-shot cluster may run this:
 // the job writes real keys into the KibiKV product.
 //
-// Selectors used (from cmd/fe/assets/data-migration.js):
+// Selectors used (from cmd/console/assets/data-migration.js):
 //   .migration-page                     page container (route #/<product>/migration)
 //   kibikv-data-table tbody tr           job list rows (helpers.dataRow)
 // The state cell is a plain <status-tag status="...">, so its text is the raw
@@ -25,7 +25,7 @@ const {
   api,
   dataRow,
   loadContext,
-  openFE,
+  openConsole,
   pollJob,
   redisCli,
   sleep,
@@ -34,8 +34,8 @@ const {
 
 test.describe.configure({ mode: 'serial' });
 
-// One scan job over five keys plus a FE round-trip stays well below a minute;
-// leave room for a slow dashboard on a busy laptop.
+// One scan job over five keys plus a Console round-trip stays well below a minute;
+// leave room for a slow core on a busy laptop.
 test.setTimeout(180 * 1000);
 
 const TERMINAL_MIGRATION_STATES = ['succeeded', 'failed', 'stopped'];
@@ -242,7 +242,7 @@ test('data migration: scan job from a standalone Redis is listed with its termin
 
   const stamp = Date.now();
   const name = `browser-migration-${stamp}`;
-  keyPrefix = `mig-fe:${stamp}:`;
+  keyPrefix = `mig-console:${stamp}:`;
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kibikv-migration-spec-'));
 
   try {
@@ -280,7 +280,7 @@ test('data migration: scan job from a standalone Redis is listed with its termin
       ).toBe('1');
     }
 
-    await openFE(page, '/migration');
+    await openConsole(page, '/migration');
     const container = page.locator('.migration-page');
     await expect(container).toBeVisible();
     await expect(container).toContainText('数据迁移');

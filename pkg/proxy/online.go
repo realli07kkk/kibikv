@@ -30,7 +30,7 @@ type OnlineRegistry interface {
 
 // OnlineRegistryFactory builds the registration implementation once the
 // product, the proxy token and the client-facing address are known. The
-// token only becomes known after the dashboard issues the proxy model, so
+// token only becomes known after the core issues the proxy model, so
 // the factory keeps the coordinator connection lazy: it is called with the
 // proxy lock held, must not perform I/O or block, and the returned registry
 // connects on its own when Register runs.

@@ -14,7 +14,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 )
 
-type dashboardMetrics struct {
+type coreMetrics struct {
 	rpc                                                                                        telemetry.Coordinator
 	capture                                                                                    telemetry.Durations
 	captureFailures, proxyProbeFailures, lockAcquireFailures, lockCheckFailures, lockConfirmed atomic.Int64
@@ -43,7 +43,7 @@ func (s *Topom) telemetryEvent(kind string) {
 	case "acl", "auth_unlock", "smart_balance", "cache", "diagnostics", "parameters", "tls_reload",
 		"migration_check", "disconnect", "functions", "task_result", "task_failed", "failover_lock",
 		"failover_dispatch", "failover_finish", "slots", "migration_pace", "migration_reconnect", "policy", "backup", "backup_failed":
-		s.otel.Event(stdcontext.Background(), "dashboard.event", strings.HasSuffix(kind, "_failed"), attribute.String("event", kind))
+		s.otel.Event(stdcontext.Background(), "core.event", strings.HasSuffix(kind, "_failed"), attribute.String("event", kind))
 	}
 }
 

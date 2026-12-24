@@ -23,6 +23,14 @@ func NamedEnv(name, legacy string) (key, value string) {
 	return legacy, os.Getenv(legacy)
 }
 
+// CoreEnv 按当前名称、上代 KibiKV 名称、Codis 名称选择首个非空值。
+func CoreEnv(suffix string) string {
+	if v := os.Getenv("KIBIKV_CORE_" + suffix); v != "" {
+		return v
+	}
+	return Env("KIBIKV_DASHBOARD_"+suffix, "CODIS_DASHBOARD_"+suffix)
+}
+
 // Binary 仅当指定文件缺失时，才尝试同目录的另一名称。不搜索 PATH，
 // 不绕过已有文件的权限检查或失效链接，也不覆盖自定义文件名。
 func Binary(path, component string) string {

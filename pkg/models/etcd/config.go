@@ -21,7 +21,7 @@ import (
 
 const (
 	// DefaultEndpoint is used when neither the command line, the connection
-	// file nor the dashboard configuration names an endpoint.
+	// file nor the core configuration names an endpoint.
 	DefaultEndpoint = "http://127.0.0.1:2379"
 
 	DefaultDialTimeout    = time.Second * 5
@@ -177,7 +177,7 @@ func ParseEndpoints(s string) ([]string, error) {
 }
 
 // ResolveEndpoints applies the address precedence: explicit --etcd value,
-// then the connection file endpoints, then the dashboard coordinator_addr,
+// then the connection file endpoints, then the core coordinator_addr,
 // then http://127.0.0.1:2379. An empty explicit value means "not given"; use
 // ResolveEndpointsFlag when a flag may be explicitly set to an empty value.
 func ResolveEndpoints(cli string, file []string, fallback string) ([]string, error) {
@@ -205,7 +205,7 @@ func ResolveEndpointsFlag(cliValue string, cliSet bool, file []string, fallback 
 // checkEndpoints validates and normalizes endpoints. Endpoints must be
 // http(s) URLs of one cluster: one scheme only, no embedded credentials, no
 // path, no query. When requireNonEmpty is false an empty list is accepted (the
-// connection file may leave endpoints to the dashboard fallback).
+// connection file may leave endpoints to the core fallback).
 func checkEndpoints(list []string, requireNonEmpty bool) ([]string, error) {
 	if len(list) == 0 {
 		if requireNonEmpty {
@@ -258,7 +258,7 @@ func validateEndpoint(raw string) (string, string, error) {
 }
 
 // Validate checks the configuration. Empty endpoints are tolerated (the
-// dashboard fallback may fill them in); New requires at least one endpoint.
+// core fallback may fill them in); New requires at least one endpoint.
 func (c *Config) Validate() error {
 	eps, err := checkEndpoints(c.Endpoints, false)
 	if err != nil {

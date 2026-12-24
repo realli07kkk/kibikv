@@ -20,7 +20,7 @@ type restoreProgress struct {
 func restorePath(product string) string { return models.ProductDir(product) + "/restore" }
 
 // RestoreTopology 的首批写与空前缀检查原子提交。后续每批比较进度的
-// ModRevision，并在同一个事务推进进度，最后一批才允许 Dashboard 重新上线。
+// ModRevision，并在同一个事务推进进度，最后一批才允许 Core 重新上线。
 func (c *Client) RestoreTopology(product string, kvs map[string][]byte) error {
 	if err := c.checkOpen(); err != nil {
 		return err

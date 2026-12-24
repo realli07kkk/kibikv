@@ -15,8 +15,8 @@
   include_tasks: "{{ playbook_dir }}/roles/common/tasks/aliases.yml"
   vars:
     kibikv_entries:
-      - bin/kibikv-server
-      - admin/kibikv-server-admin.sh
+      bin/codis-server: kibikv-server
+      admin/codis-server-admin.sh: kibikv-server-admin.sh
 
 - name: Restart kibikv-server service
   command: "{{ kibikv_install_dir }}/admin/kibikv-server-admin.sh restart"

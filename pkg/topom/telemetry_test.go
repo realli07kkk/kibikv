@@ -42,7 +42,7 @@ func TestOTelReplicationActions(t *testing.T) {
 	}
 }
 
-func TestOTelDashboardIndependent(t *testing.T) {
+func TestOTelCoreIndependent(t *testing.T) {
 	recv := oteltest.Start(t)
 	t.Setenv("OTEL_METRIC_EXPORT_INTERVAL", "1000")
 	s := openTopom(t)
@@ -64,15 +64,15 @@ func TestOTelDashboardIndependent(t *testing.T) {
 	}
 	s.Close()
 	recv.Close()
-	if recv.Metrics["kibikv_monitor_slots_unassigned"] == nil || recv.Metrics["kibikv_monitor_groups"] == nil || recv.Logs["dashboard.event"] == nil || !recv.Contains("backup_failed") {
-		t.Fatal("missing dashboard signals")
+	if recv.Metrics["kibikv_monitor_slots_unassigned"] == nil || recv.Metrics["kibikv_monitor_groups"] == nil || recv.Logs["core.event"] == nil || !recv.Contains("backup_failed") {
+		t.Fatal("missing core signals")
 	}
 	if recv.Contains("private-") || recv.Contains(config.ProductAuth) || recv.Contains(c.xauth) {
 		t.Fatal("sensitive attributes")
 	}
 }
 
-func TestOTelDashboardShared(t *testing.T) {
+func TestOTelCoreShared(t *testing.T) {
 	recv := oteltest.Start(t)
 	cfg := *config
 	cfg.HistoryEnabled = true

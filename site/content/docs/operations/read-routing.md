@@ -35,7 +35,7 @@ description: 让报表优先读副本，保护写后读取，排查持续回主�
 
 先按实际命中的 Proxy 逐台核对启动配置，尤其是下列两项。
 
-1. `backend_primary_only = true` 会让该 Proxy 跳过副本组。即使已在 Dashboard 开启 Replica Group，`prefer_replica` 也会回主，`replica_only` 会因没有候选而拒绝。确需读副本时，先在已摘流的入口调整并重启，再检查路由与读计数。
+1. `backend_primary_only = true` 会让该 Proxy 跳过副本组。即使已在 Core 开启 Replica Group，`prefer_replica` 也会回主，`replica_only` 会因没有候选而拒绝。确需读副本时，先在已摘流的入口调整并重启，再检查路由与读计数。
 2. `local_dc_first` 需要 `proxy_datacenter` 非空，且与副本登记的机房一致。仅设置 Server 机房无法命中本地优先。没有同机房候选时仍会尝试其他合格副本。
 
 主库连接按会话固定顺序，副本挑选仍按请求执行。同一客户端按顺序提交也可能读到复制前的数据。发生切主时先按[接管核对](../recovery/)检查是否有入口等待主库确认，再定位副本候选。

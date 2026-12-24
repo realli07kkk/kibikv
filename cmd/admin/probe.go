@@ -19,7 +19,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/utils/tlsconfig"
 )
 
-// 只探测清单内的 Proxy 业务端口，不依赖 Dashboard、etcd 或 OTel。键名不可由响应指定。
+// 只探测清单内的 Proxy 业务端口，不依赖 Core、etcd 或 OTel。键名不可由响应指定。
 type canary struct {
 	Group    int    `json:"group"`
 	Slot     int    `json:"slot"`

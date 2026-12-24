@@ -15,7 +15,7 @@ KibiKV Proxy 支持对显式配置的 string 热 key 做进程内短 TTL 读缓�
 - DB 必填。前缀为非空文本，最多 128 字节，同 DB 的有效范围不能重叠。最多 8 条规则，总准入上限 128 键。执行时设置 `mode=enforce` 和 `accept_stale=true`。可用 `targets` 指定读缓存的灰度节点。只处理 1 到 512 字节的键。
 - 每台 Proxy 独立统计成功的 GET 和 MGET 字符串读取，按键计数。每条规则 16 个分片，每个窗口每分片最多 128 个键，存放进程内加盐摘要和计数。候选表满时跳过新键并累计溢出。观察模式的预计准入按窗口累计，不做缓存填充。执行时按读取次数从高到低选择新候选，下一次正常读取才能填充。未存储候选原始键名。
 - 窗口 5 至 60 秒，最低读取次数至少 2，写入上限最多为该阈值的四分之一。值 TTL 10 至 5000 毫秒，单值上限不超过 64 KiB，仍受进程的单值、条目数与总字节预算限制。读取不足门槛的一半、写入超限、命中率过低、值不合格时在评估时退出。slot 变更会立即使原资格不可用，迁移和锁定时跳过。自动值沿用手动规则的 ACL 复核与回填校验。
-- 自动规则版本分发到所有已注册 Proxy。灰度范围之外的节点也按执行规则前缀发送可枚举键的写后失效。所有节点都要开启 `hot_key_cache_broadcast_enabled` 并绑定 Dashboard。每 3 秒核对进程、版本和摘要、回调地址、在线状态及采样新鲜度。出现不一致时主动暂停，联系不上时授权最迟 12 秒到期。采样新鲜度上限取采集超时的 3 倍与 10 秒的较小值。时钟需同步。广播队列丢弃或回调失败使来源节点暂停 15 秒，Dashboard 采集到该状态后暂停其他节点。
+- 自动规则版本分发到所有已注册 Proxy。灰度范围之外的节点也按执行规则前缀发送可枚举键的写后失效。所有节点都要开启 `hot_key_cache_broadcast_enabled` 并绑定 Core。每 3 秒核对进程、版本和摘要、回调地址、在线状态及采样新鲜度。出现不一致时主动暂停，联系不上时授权最迟 12 秒到期。采样新鲜度上限取采集超时的 3 倍与 10 秒的较小值。时钟需同步。广播队列丢弃或回调失败使来源节点暂停 15 秒，Core 采集到该状态后暂停其他节点。
 - EVAL、EVALSHA 和 FCALL 仍清空本机当前 DB 的缓存。显式声明的键参与自动缓存写入计数，成功回复后按规则广播这些键。失效通知仍为尽力而为，脚本对未声明键的写入、绕过代理直写、通知延迟和采样间隙都可能产生 TTL 内旧读。自动规则会增加命中前缀的解析、哈希和广播负载。请观察 `automatic.state`、`eligible`、`keys`、`exit_reasons`、广播失败和预算拒绝。停用或回滚会清除对应自动值与候选状态。手工清理值则保留策略，后续访问可再填充。
 - 策略执行见 [auto_cache.go](../pkg/proxy/auto_cache.go)，授权条件见 [topom_auto_cache.go](../pkg/topom/topom_auto_cache.go)。本地回环用例 `TestAutoCacheClusterLease` 覆盖灰度外写入、通知后回读、节点失联和回滚。
 
@@ -43,7 +43,7 @@ KibiKV Proxy 支持对显式配置的 string 热 key 做进程内短 TTL 读缓�
 3. 核对每台 Proxy 的实际状态。跨节点更新可能部分成功。网络超时后先刷新核对。执行「撤销此节点」可独立停止某节点的规则。到期和撤销会清除对应缓存，并拒绝旧令牌回填。每台节点保留最近 64 项结束记录，仅含规则元数据和统计。
 4. 规则按 DB 与原始键精确匹配，适用于该代理上有权限的全部业务账号。每台 Proxy 最多 128 条，且受 `hot_key_cache_max_entries` 上限约束。动态与静态条目共享容量。动态规则的单值上限取配置值与 64 KiB 的较小值。动态规则按开始读取时刻计算 TTL，空字符串保持为空字符串，nil 不缓存。静态规则在 RESP2 下沿用原有空值编码，RESP3 下 GET 和 MGET 均返回空字符串。
 
-运行期规则可在静态开关关闭时单独启用，不改 TOML 或 etcd。原始键仅下发到指定 Proxy，API 视图不返回原始键或值。Dashboard 重新启动后可以通过回读查看仍在运行的规则，Proxy 重启后该节点的临时规则消失。新加入节点不会自动接收旧规则。
+运行期规则可在静态开关关闭时单独启用，不改 TOML 或 etcd。原始键仅下发到指定 Proxy，API 视图不返回原始键或值。Core 重新启动后可以通过回读查看仍在运行的规则，Proxy 重启后该节点的临时规则消失。新加入节点不会自动接收旧规则。
 
 **一致性边界**　直接写主库、失效广播关闭或失败、其他代理没有同样的缓存配置，均可能使读取返回 TTL 内的旧值。灰度时未配置该键的节点不会主动广播该键的失效。缓存不能解决副本落后，也无法保证读己之写。ACL 启用时仍对命令执行 `ACL DRYRUN`，一次命中可能仍有授权往返。静态、临时和自动规则均按实际键判断。可能命中、回填或参与自动观察的 GET 保留参数树，无关的普通单键读仍可按原始帧资格直通。写入保留失效检查。GET 在回填时直接生成精确长度的[驻留帧](../pkg/proxy/redis/frame.go)，与 MGET 使用的值分开计费。
 
@@ -51,7 +51,7 @@ KibiKV Proxy 支持对显式配置的 string 热 key 做进程内短 TTL 读缓�
 
 在「规则批次」按 ID 查看覆盖数。扩展保留原截止时间，已有相同 ID 的节点跳过下发。节点失联、重启或注册后刷新并补发即可，前提是至少一个节点仍有该规则。调整 TTL 会清除该批次的旧值和在途回填资格，保留累计计数。部分续期成功后先统一到期时间，再扩展。整批撤销对所有已注册代理执行，需核对未确认节点，离线代理的原规则最晚到原截止时间失效。
 
-Dashboard 使用进程期随机密钥封装键，密文只跟随 Proxy 活动规则，不进入历史、统计、etcd 或控制台响应。管理端通过每轮随机挑战比较同 DB 的键。Dashboard 重启后可继续续期和撤销，扩展时若提示需要键名，请在上方输入原键并按批次操作。旧版 Proxy 无法核验的规则需先升级或逐节点撤销。对于历史遗留的同键多 ID，页面提示冲突，整批撤销包含已核实的关联 ID。同一 ID 指向不同键时只允许逐节点排查处理。
+Core 使用进程期随机密钥封装键，密文只跟随 Proxy 活动规则，不进入历史、统计、etcd 或控制台响应。管理端通过每轮随机挑战比较同 DB 的键。Core 重启后可继续续期和撤销，扩展时若提示需要键名，请在上方输入原键并按批次操作。旧版 Proxy 无法核验的规则需先升级或逐节点撤销。对于历史遗留的同键多 ID，页面提示冲突，整批撤销包含已核实的关联 ID。同一 ID 指向不同键时只允许逐节点排查处理。
 
 ### 管理 API
 
@@ -75,9 +75,9 @@ Dashboard 使用进程期随机密钥封装键，密文只跟随 Proxy 活动规
 | `renew` | 目标 all，显式允许旧读，另传 `ttl_ms` 和从现在起算的 `seconds`。仅调整原本持有该 ID 的节点 |
 | `revoke_batch` | 目标 all，`accept_stale=false`，撤销整个批次，包括已验证同键的历史 ID。原 revoke 仍仅按指定 ID 撤销 |
 
-Dashboard 通过 `/api/proxy/cache-rules/{xauth}` 与各目标 Proxy 独立校验修订号。广播状态为已连接仅说明回调地址与本地参数齐备，仍需关注实际广播失败和丢弃计数。命中字节为值的载荷，命中次数按已通过本地授权的键计，MGET 一次可包含多次命中。跳过数包含超出单值大小和过期等回填失败，不能用它推算全部回源量。
+Core 通过 `/api/proxy/cache-rules/{xauth}` 与各目标 Proxy 独立校验修订号。广播状态为已连接仅说明回调地址与本地参数齐备，仍需关注实际广播失败和丢弃计数。命中字节为值的载荷，命中次数按已通过本地授权的键计，MGET 一次可包含多次命中。跳过数包含超出单值大小和过期等回填失败，不能用它推算全部回源量。
 
-代码见 [Proxy 规则](../pkg/proxy/cache_rules.go)、[Dashboard 下发](../pkg/topom/topom_cache_rules.go)、[控制台](../cmd/fe/assets/cache-rules.js)。本地浏览器验证见 [限时规则用例](../scripts/validation/browser/tests/cache-rules.spec.js)，Linux 旧版静态缓存的结果不覆盖新增路径。
+代码见 [Proxy 规则](../pkg/proxy/cache_rules.go)、[Core 下发](../pkg/topom/topom_cache_rules.go)、[控制台](../cmd/console/assets/cache-rules.js)。本地浏览器验证见 [限时规则用例](../scripts/validation/browser/tests/cache-rules.spec.js)，Linux 旧版静态缓存的结果不覆盖新增路径。
 
 ## 静态配置
 
@@ -102,8 +102,8 @@ hot_key_cache_broadcast_queue_size = 1024
 - `hot_key_cache_max_value_size`：单个 string value 的最大缓存大小，超过后直通返回但不缓存。
 - `hot_key_cache_keys`：允许缓存的 exact key 列表，不支持通配符、prefix 或正则。
 - `hot_key_cache_broadcast_enabled`：是否启用跨 proxy 写后失效广播，默认 `false`。
-- `hot_key_cache_broadcast_timeout` 控制来源 Proxy 上报的超时。Dashboard 将请求预算限制在 10 毫秒至 1 秒之间，使用其中 80% 向下游发送。按目标和 DB 在 1 毫秒内合并去重，单批最多 1024 个 key、64 KiB 原始键名，最多 256 批待处理或在途，最多 16 个并发 HTTP 请求。过载记录失败并依靠 TTL 收敛。
-- 手动纳管、自动上线和重新初始化都会设置回调地址。广播开启时 Proxy 统计字段 `broadcast_dashboard` 显示当前地址，空值表示尚未设置。Dashboard 在周期采样发现地址不一致时补发。
+- `hot_key_cache_broadcast_timeout` 控制来源 Proxy 上报的超时。Core 将请求预算限制在 10 毫秒至 1 秒之间，使用其中 80% 向下游发送。按目标和 DB 在 1 毫秒内合并去重，单批最多 1024 个 key、64 KiB 原始键名，最多 256 批待处理或在途，最多 16 个并发 HTTP 请求。过载记录失败并依靠 TTL 收敛。
+- 手动纳管、自动上线和重新初始化都会设置回调地址。广播开启时 Proxy 统计字段 `broadcast_dashboard` 显示当前地址，空值表示尚未设置。Core 在周期采样发现地址不一致时补发。
 - `hot_key_cache_broadcast_queue_size`：source proxy 内部异步广播队列大小；队列满时丢弃本次广播事件，写命令响应不受影响。
 
 ## 行为边界
@@ -126,11 +126,11 @@ Legacy 会话在处理完前序写回复之前，同一条 Pipeline 中后续的
 
 [可选同标签写入和恢复](proxy_protocol_extensions_zh.md#同标签写入和单键恢复)也会失效缓存。RENAME 和 RENAMENX 处理源键和目的键，MSETNX 处理每个键，BITOP 只处理目的键，RESTORE 处理被恢复的键。条件写返回 0 时也会保守失效。
 
-如果开启 `hot_key_cache_broadcast_enabled`，写命令经过某个 proxy 并成功返回后，该 source proxy 会把可精确枚举的 DB+key 失效事件放入本地有界队列；短窗口内相同 DB+key 会合并，然后异步上报给 dashboard/topom 管理面。dashboard/topom 再调用其余 online proxy 的 admin HTTP API，让目标 proxy 检查本地 allowlist 并删除对应缓存条目。这里的“刷新”是删除旧 entry 后等待下一次读请求从后端 Redis 重新加载，不会把新 value 主动写入所有 proxy。广播 API 使用 `keys_base64` 承载 Redis key 原始字节，避免非 UTF-8 key 被 JSON string 改写。
+如果开启 `hot_key_cache_broadcast_enabled`，写命令经过某个 proxy 并成功返回后，该 source proxy 会把可精确枚举的 DB+key 失效事件放入本地有界队列；短窗口内相同 DB+key 会合并，然后异步上报给 core/topom 管理面。core/topom 再调用其余 online proxy 的 admin HTTP API，让目标 proxy 检查本地 allowlist 并删除对应缓存条目。这里的“刷新”是删除旧 entry 后等待下一次读请求从后端 Redis 重新加载，不会把新 value 主动写入所有 proxy。广播 API 使用 `keys_base64` 承载 Redis key 原始字节，避免非 UTF-8 key 被 JSON string 改写。
 
-广播链路是 best-effort：广播队列满、dashboard/topom 不可达、目标 proxy admin API 超时、部分 proxy 下线或返回错误，都不会改变客户端写命令的响应；未收到通知的 proxy 仍靠 `hot_key_cache_ttl` 收敛。客户端直连后端 Redis Server 的写入也不会触发广播。因此该能力适合能接受短时间旧值的热点读场景，不适合要求跨 proxy 强一致的 key。
+广播链路是 best-effort：广播队列满、core/topom 不可达、目标 proxy admin API 超时、部分 proxy 下线或返回错误，都不会改变客户端写命令的响应；未收到通知的 proxy 仍靠 `hot_key_cache_ttl` 收敛。客户端直连后端 Redis Server 的写入也不会触发广播。因此该能力适合能接受短时间旧值的热点读场景，不适合要求跨 proxy 强一致的 key。
 
-如果 proxy 通过 `--fillslots` 离线方式运行，没有 dashboard/topom 管理面地址，广播会自动退化为本 proxy 本地失效 + TTL 收敛。本文中的 admin 指 dashboard/topom 管理面和 proxy admin HTTP API，不指 `kibikv-admin` 命令行工具。
+如果 proxy 通过 `--fillslots` 离线方式运行，没有 core/topom 管理面地址，广播会自动退化为本 proxy 本地失效 + TTL 收敛。本文中的 admin 指 core/topom 管理面和 proxy admin HTTP API，不指 `kibikv-admin` 命令行工具。
 
 slot 处于迁移或锁定状态时，proxy 不从热 key 缓存返回结果；slot 映射更新后，该 slot 的本地缓存条目会被清理。
 

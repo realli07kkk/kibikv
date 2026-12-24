@@ -10,7 +10,7 @@ import time
 from urllib.parse import urlsplit
 
 import vlib
-from env.setup_cluster import wait_dashboard_ready
+from env.setup_cluster import wait_core_ready
 from operations.lab import command, connect, equal, info, private_json, require, wait
 
 PATH = "rdb-analysis/backups"
@@ -85,7 +85,7 @@ def maintenance_window(start, end):
 def prepare(lab):
     lab.archives = lab.root / "archives"
     lab.window = maintenance_window(-30, 30)
-    lab.setup(dashboard=dict(backup_enabled=True, backup_directory=str(lab.archives),
+    lab.setup(core=dict(backup_enabled=True, backup_directory=str(lab.archives),
                              backup_snapshot_enabled=True, backup_rewrite_enabled=True,
                              backup_coordinated_enabled=True, backup_retention_days=2,
                              backup_s3_config_file=object_store(lab), backup_maintenance_window=lab.window))
@@ -154,8 +154,8 @@ def persistence(lab, case):
 def restore_target(lab):
     if not hasattr(lab, "target"):
         target = lab.nested()
-        target.setup(flags=("--no-online", "--proxies=0", "--replicas=0", "--no-fe"),
-                     dashboard=dict(backup_enabled=True, backup_snapshot_enabled=True, backup_restore_enabled=True,
+        target.setup(flags=("--no-online", "--proxies=0", "--replicas=0", "--no-console"),
+                     core=dict(backup_enabled=True, backup_snapshot_enabled=True, backup_restore_enabled=True,
                                     backup_restore_source_product=lab.product,
                                     backup_restore_source_directory=str(lab.archives),
                                     backup_restore_require_coordinated=True,
@@ -239,9 +239,9 @@ def retention(lab, first, latest):
         for f in row["files"]:
             data = f"{row['id']}-group-{f['group']}.rdb"
             shutil.copyfile(source / data, isolated / data)
-    lab.replace("dashboard", dict(backup_directory=str(isolated.parent),
+    lab.replace("core", dict(backup_directory=str(isolated.parent),
                                   backup_maintenance_window=maintenance_window(30, 60)))
-    wait_dashboard_ready(lab.repo, lab.dashboard["port"])
+    wait_core_ready(lab.repo, lab.core["port"])
     view = lab.api(PATH)
     require(view["enabled"] and not view["in_window"], "closed maintenance window")
     lab.api(PATH, dict(action="snapshot", topology_digest=view["topology_digest"], confirm="SNAPSHOT"),

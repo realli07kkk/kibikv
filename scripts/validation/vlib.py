@@ -302,13 +302,23 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
+def component_names(component):
+    previous = {"core": "dashboard", "console": "fe"}.get(component, component)
+    names = ["kibikv-" + component]
+    if previous != component:
+        names.append("kibikv-" + previous)
+    names.append("codis-" + previous)
+    return names
+
+
 def component_path(path):
     """新命令缺失时兼容旧构建，不用旧产物掩盖失效链接或权限问题。"""
     path = Path(path)
-    if path.name.startswith("kibikv-") and not path.exists() and not path.is_symlink():
-        old = path.with_name("codis-" + path.name[len("kibikv-"):])
-        if old.is_file():
-            return old
+    if path.name.startswith("kibikv-"):
+        for name in component_names(path.name[len("kibikv-"):]):
+            candidate = path.with_name(name)
+            if candidate.exists() or candidate.is_symlink():
+                return candidate
     return path
 
 
@@ -362,7 +372,7 @@ def connect_addr(addr):
     """Return a client address for ``addr``; wildcard binds become loopback.
 
     ``0.0.0.0:port`` / ``::`` are listener addresses, not usable as connect
-    targets on every platform, so callers that talk to a dashboard or proxy
+    targets on every platform, so callers that talk to a core or proxy
     admin listener pass the recorded address through this helper first.
     """
     host, port = split_addr(addr)
@@ -636,7 +646,7 @@ def http_raw(method, url, headers=None, timeout=15):
 
 
 def xauth_for(product):
-    """Return the dashboard xauth token for a product name."""
+    """Return the core xauth token for a product name."""
     return hashlib.sha256("Codis-XAuth-[{}]".format(product).encode("utf-8")).hexdigest()[:32]
 
 
@@ -651,6 +661,11 @@ def load_cluster(path):
         raise ValidationError("cluster file {} is not valid JSON: {}".format(target, err))
     if not isinstance(data, dict):
         raise ValidationError("cluster file {} must contain a JSON object".format(target))
+    for previous, current in (("dashboard", "core"), ("fe", "console")):
+        if previous in data:
+            if current in data and data[current] != data[previous]:
+                raise ValidationError("conflicting {} and {} in cluster file".format(previous, current))
+            data[current] = data.pop(previous)
     return data
 
 
@@ -688,7 +703,7 @@ def owns_workdir(cluster, workdir):
 
 
 class ManagedProcess(object):
-    """A long-running child (kibikv-server/dashboard/proxy/fe) with a log file.
+    """A long-running child (kibikv-server/core/proxy/console) with a log file.
 
     stdout/stderr are merged into ``log_path`` (never a pipe, so the child can
     never block on a full pipe buffer).
@@ -830,7 +845,7 @@ def _wait_pid_gone(pid, timeout):
 
 def component_guards(component, *arguments):
     """当前与旧版二进制的启动参数前缀。参数末尾留空格，避免误认同名前缀。"""
-    names = ["kibikv-" + component, "codis-" + component]
+    names = component_names(component)
     if component == "server":
         names.append("valkey-server")
     return [f"{name} {value} " for name in names for value in arguments if value]
@@ -1383,13 +1398,13 @@ def etcd_endpoint_status(etcd_binary, endpoints, user=None):
 
 
 # ---------------------------------------------------------------------------
-# dashboard / proxy helpers shared by the scenario scripts
+# core / proxy helpers shared by the scenario scripts
 # ---------------------------------------------------------------------------
 
 
 def admin_cmd(repo, admin_port, *args, timeout=60, check=True, truncate=True, etcd_config=None):
-    """Run ``kibikv-admin --dashboard=127.0.0.1:<port> ...``."""
-    command = [str(component_path(Path(repo) / "bin" / "kibikv-admin")), "--dashboard=127.0.0.1:{}".format(int(admin_port))]
+    """Run ``kibikv-admin --core=127.0.0.1:<port> ...``."""
+    command = [str(component_path(Path(repo) / "bin" / "kibikv-admin")), "--core=127.0.0.1:{}".format(int(admin_port))]
     command.extend(str(a) for a in args)
     if etcd_config:
         command.extend(["--etcd-config", str(etcd_config)])
@@ -1397,13 +1412,13 @@ def admin_cmd(repo, admin_port, *args, timeout=60, check=True, truncate=True, et
 
 
 def topom_url(cluster, path):
-    """Build a dashboard topom URL; ``{xauth}`` placeholders are replaced.
+    """Build a core topom URL; ``{xauth}`` placeholders are replaced.
 
     ``/api/topom/model`` is registered without an xauth segment
     (pkg/topom/topom_api.go); every other route carries ``/{xauth}``.
     """
-    dashboard = cluster.get("dashboard") or {}
-    addr = connect_addr(dashboard["addr"])
+    core = cluster.get("core") or {}
+    addr = connect_addr(core["addr"])
     url = "http://{}/{}".format(addr, path.lstrip("/")).format(xauth=cluster["xauth"])
     return url
 
@@ -1414,7 +1429,7 @@ def topom_json(cluster, method, path, body=None, timeout=15):
 
 
 def cause_text(data):
-    """Extract the dashboard error text (``{"Cause": ...}`` or plain text)."""
+    """Extract the core error text (``{"Cause": ...}`` or plain text)."""
     if isinstance(data, dict):
         return str(data.get("Cause") or data.get("error") or json.dumps(data, sort_keys=True))
     return str(data)
@@ -1437,7 +1452,7 @@ def topom_stats(cluster, timeout=15):
     ``INFO`` excerpts such as ``role`` / ``master_link_status``) and
     ``proxy.models`` / ``proxy.stats[token]`` (``models.Proxy`` with ``state``
     and the proxy ``/proxy/stats`` payload). ``/api/topom/model`` only returns
-    the dashboard descriptor, not the cluster.
+    the core descriptor, not the cluster.
     """
     status, data = topom_json(cluster, "GET", "/api/topom/stats/{xauth}", timeout=timeout)
     if status != 200 or not isinstance(data, dict):
@@ -1490,7 +1505,7 @@ def group_problems(stats):
     server_stats = stats.get("group", {}).get("stats") or {}
     models = stats.get("group", {}).get("models") or []
     if not models:
-        return ["no groups in dashboard stats"]
+        return ["no groups in core stats"]
     for group in models:
         if group.get("out_of_sync"):
             problems.append("group-{} out_of_sync".format(group.get("id")))
@@ -1596,7 +1611,7 @@ def wait_proxy_registry(cluster, timeout=20):
             records = {p["token"]: p["proxy_addr"] for p in models}
             if (sorted((p["proxy_addr"], p["admin_addr"]) for p in models) != expected
                     or len(records) != len(proxies)):
-                raise ValidationError("dashboard proxy membership mismatch")
+                raise ValidationError("core proxy membership mismatch")
             leases = None
             if cluster["coordinator"]["mode"] == "local":
                 leases = local_online_records(cluster, records)
@@ -1629,7 +1644,7 @@ def proxy_start_command(cluster, index, repo=None):
     """Return the argv that starts proxy ``index`` as setup_cluster.py did."""
     proxy = cluster["proxies"][index]
     bin_dir = Path(cluster.get("bin_dir") or (Path(repo) / "bin"))
-    dashboard = connect_addr(cluster["dashboard"]["addr"])
+    core = connect_addr(cluster["core"]["addr"])
     command = [str(component_path(bin_dir / "kibikv-proxy")), "-c", proxy["conf"],
                "--host-admin=" + proxy["admin_addr"], "--host-proxy=" + proxy["addr"]]
     coordinator = cluster.get("coordinator") or {}
@@ -1637,7 +1652,7 @@ def proxy_start_command(cluster, index, repo=None):
     if not connection_args and coordinator.get("config_file"):
         connection_args = ["--etcd-config", coordinator["config_file"]]
     if not any(arg.startswith("--etcd=") for arg in connection_args):
-        command.append("--dashboard=" + dashboard)
+        command.append("--core=" + core)
     command.extend(connection_args)
     return command
 
@@ -1829,7 +1844,7 @@ def render_redis_conf(
     return _write_conf(path, lines)
 
 
-def render_dashboard_conf(
+def render_core_conf(
     path,
     *,
     admin_port,
@@ -1845,12 +1860,12 @@ def render_dashboard_conf(
     data_migration_shake_bin="bin/kibikv-shake",
     extra=None,
 ):
-    """Render a kibikv-dashboard TOML config for the etcd 3.7 line.
+    """Render a kibikv-core TOML config for the etcd 3.7 line.
 
     ``coordinator_addr`` is the comma separated etcd client URL list; it is only
     the address fallback because credentials and TLS material belong to the
     ``--etcd-config`` connection file (see doc/tutorial_zh.md §2.1).
-    ``listen`` sets the dashboard ``admin_addr`` bind address (``0.0.0.0``
+    ``listen`` sets the core ``admin_addr`` bind address (``0.0.0.0``
     exposes it beyond loopback for real-client validation).
     """
     workdir = Path(workdir)

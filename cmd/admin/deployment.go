@@ -32,7 +32,7 @@ func validateDeploymentArgs(c *adminConfig, args *cli.Args) error {
 	default:
 		return fmt.Errorf("--deployment-preflight requires development, staging or production")
 	}
-	if _, err := args.ExactlyOne("dashboard-config", "proxy-config"); err != nil {
+	if _, err := args.ExactlyOne("core-config", "proxy-config"); err != nil {
 		return err
 	}
 	if c.AdminCIDR.Provided {
@@ -79,10 +79,13 @@ func runDeploymentPreflight(c *adminConfig, w io.Writer) int {
 			r.proxy(c, cfg)
 		}
 	} else {
-		r.Component = "dashboard"
+		r.Component = "core"
+		if c.legacyCoreConfig {
+			r.Component = "dashboard"
+		}
 		cfg := topom.NewDefaultConfig()
-		if r.load(c.DashboardConfig.Value, cfg) {
-			r.dashboard(c, cfg)
+		if r.load(c.CoreConfig.Value, cfg) {
+			r.core(c, cfg)
 		}
 	}
 	enc := json.NewEncoder(w)
@@ -157,10 +160,10 @@ func (r *deploymentReport) proxy(c *adminConfig, p *proxy.Config) {
 	// codis_acl_enabled 只允许安装 ACL。还没收到启用的快照时，认证取决于 session_auth。
 	r.require(staging, deploymentSecret(p.SessionAuth) || p.SessionAuth == "" && p.ClientCAFile != "", "client_identity", "请设置非示例 session_auth，留空时需业务双向 TLS")
 	r.require(staging, p.SessionAuth == "" || p.SessionAuth != p.ProductAuth && p.SessionAuth != p.BackendAuthIdentity().Password, "session_auth", "业务口令不能与管理或后端口令相同")
-	r.key("dashboard_key", compat.Env("KIBIKV_DASHBOARD_KEY_FILE", "CODIS_DASHBOARD_KEY_FILE"))
-	tls, err := tlsconfig.DashboardClient()
-	r.require(development, err == nil, "dashboard_tls.files", "请检查 KIBIKV_DASHBOARD_TLS_* 文件")
-	r.require(staging, tls != nil, "dashboard_tls", "请配置 Dashboard 的 TLS 信任根")
+	r.key("core_key", compat.CoreEnv("KEY_FILE"))
+	tls, err := tlsconfig.CoreClient()
+	r.require(development, err == nil, "core_tls.files", "请检查 KIBIKV_CORE_TLS_* 文件")
+	r.require(staging, tls != nil, "core_tls", "请配置 Core 的 TLS 信任根")
 	if p.MirrorEnabled {
 		m := tlsconfig.NewPeer(p.MirrorTLSCAFile, p.MirrorTLSCertFile, p.MirrorTLSKeyFile)
 		_, err := m.Ready()
@@ -183,7 +186,7 @@ func (r *deploymentReport) proxy(c *adminConfig, p *proxy.Config) {
 	}
 }
 
-func (r *deploymentReport) dashboard(c *adminConfig, d *topom.Config) {
+func (r *deploymentReport) core(c *adminConfig, d *topom.Config) {
 	r.common(c, d.AdminAddr, d.ProductName, d.ProductAuth, d.BackendAuthIdentity().Password, d.Outbound)
 	r.listener("tls", d.Files)
 	r.key("console_gateway_key_file", d.ConsoleGatewayKeyFile)

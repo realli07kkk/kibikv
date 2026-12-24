@@ -158,7 +158,7 @@ func (s *apiServer) PitrRemove(w http.ResponseWriter, req *http.Request) {
 
 // --- ApiClient methods (used by kibikv-admin, which never connects directly) ---
 
-// CreatePitr starts a PITR job via the dashboard and returns the job id.
+// CreatePitr starts a PITR job via the core and returns the job id.
 func (c *ApiClient) CreatePitr(serverAddr string, truncateTs int64) (string, error) {
 	url := c.encodeURL("/api/topom/pitr/create/%s", c.xauth)
 	var resp PitrCreateResponse

@@ -24,12 +24,14 @@ class TestDeploymentRender(unittest.TestCase):
         shutil.copytree(DEPLOY / "templates", self.work / "templates")
         self.root = self.work / "root" / "opt" / "kibikv" / "etc"
 
-    def render(self, product="alpha", changes=None, ok=True):
+    def render(self, product="alpha", changes=None, ok=True, legacy=False):
         fixture = self.work / "products" / product
         fixture.mkdir(parents=True, exist_ok=True)
         source = DEPLOY / "products" / product
         config = json.loads((source / "config.json").read_text())
         config.update(changes or {})
+        if legacy:
+            config["dashboard"] = config.pop("core")
         (fixture / "config.json").write_text(json.dumps(config))
         for script in ["gen.py", "render.py"]:
             shutil.copy2(source / script, fixture)
@@ -41,7 +43,7 @@ class TestDeploymentRender(unittest.TestCase):
     def test_development(self):
         for product in ("alpha", "beta"):
             self.render(product)
-        for role in ("dashboard", "proxy"):
+        for role in ("core", "proxy"):
             files = [p for p in self.root.glob(f"*/{role}.toml") if not p.parent.is_symlink()]
             self.assertGreaterEqual(len(files), 2)
             for config in files:
@@ -51,6 +53,13 @@ class TestDeploymentRender(unittest.TestCase):
                 self.assertIn(f"/{role}.toml ", unit.read_text())
         self.assertTrue((self.root / "demo-alpha").is_symlink())
         self.assertTrue((self.root / "demo-beta").is_symlink())
+
+    def test_legacy_product(self):
+        self.render(changes={"dashboard": {"admin_addr": "127.0.0.1:12"}}, ok=False)
+        self.render(legacy=True)
+        unit = self.root / "demo-alpha/kibikv_core_18080.service"
+        self.assertIn("Alias=kibikv_dashboard_18080.service codis_dashboard_18080.service", unit.read_text())
+        self.assertIn("--core=", (unit.parent / "core_admin").read_text())
 
     def test_same_inputs_for_check_and_start(self):
         for profile, online in [("staging", False), ("production", True)]:
@@ -88,7 +97,7 @@ class TestDeploymentRender(unittest.TestCase):
         child = self.work / "proxy.key"
         child.write_text(secrets.token_hex(32))
         child.chmod(0o600)
-        env = dict(KIBIKV_DASHBOARD_KEY_FILE=str(child), KIBIKV_DASHBOARD_TLS_CA_FILE=str(cert))
+        env = dict(KIBIKV_CORE_KEY_FILE=str(child), KIBIKV_CORE_TLS_CA_FILE=str(cert))
         for manifest in (False, True):
             self.render(changes=dict(deployment_profile="production", proxy={"etcd_register_online": manifest}))
             unit, = self.root.glob("*/kibikv_proxy_19000.service")

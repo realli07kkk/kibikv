@@ -11,7 +11,7 @@ product_name = "kibikv-demo"
 product_auth = ""
 
 # Set auth for client session
-#   1. product_auth is used for auth validation among kibikv-dashboard,
+#   1. product_auth is used for auth validation among kibikv-core,
 #      kibikv-proxy and kibikv-server.
 #   2. session_auth is different from product_auth, it requires clients
 #      to issue AUTH <PASSWORD> before processing any other commands.

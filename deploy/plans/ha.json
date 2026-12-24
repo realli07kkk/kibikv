@@ -8,8 +8,8 @@
       "failure_domain": "zone-11",
       "etcd_client": 2379,
       "etcd_peer": 2380,
-      "dashboard": 18080,
-      "fe": 9090,
+      "core": 18080,
+      "console": 9090,
       "sentinel": 26379
     },
     {

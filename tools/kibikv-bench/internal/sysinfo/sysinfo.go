@@ -316,9 +316,15 @@ func FingerprintFile(path string) BinaryDigest {
 func BinaryPath(binDir, component string) string {
 	current := filepath.Join(binDir, "kibikv-"+component)
 	if _, err := os.Lstat(current); os.IsNotExist(err) {
-		old := filepath.Join(binDir, "codis-"+component)
-		if _, err := os.Lstat(old); err == nil {
-			return old
+		old := []string{"codis-" + component}
+		if component == "core" {
+			old = []string{"kibikv-dashboard", "codis-dashboard"}
+		}
+		for _, name := range old {
+			path := filepath.Join(binDir, name)
+			if _, err := os.Lstat(path); !os.IsNotExist(err) {
+				return path
+			}
 		}
 	}
 	return current
@@ -329,9 +335,14 @@ func BinaryPath(binDir, component string) string {
 func FingerprintBinDir(binDir string) map[string]BinaryDigest {
 	out := make(map[string]BinaryDigest, 8)
 	if binDir != "" {
-		for _, name := range []string{"proxy", "server", "dashboard"} {
+		for _, name := range []string{"proxy", "server", "core"} {
 			digest := FingerprintFile(BinaryPath(binDir, name))
-			out["kibikv-"+name], out["codis-"+name] = digest, digest
+			out["kibikv-"+name] = digest
+			if name == "core" {
+				out["kibikv-dashboard"], out["codis-dashboard"] = digest, digest
+			} else {
+				out["codis-"+name] = digest
+			}
 		}
 	}
 	if exe, err := os.Executable(); err == nil {

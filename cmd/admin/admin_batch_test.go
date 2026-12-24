@@ -2,7 +2,7 @@
 // Licensed under the MIT (MIT-LICENSE.txt) license.
 
 // admin_batch_test.go covers O3: --config-dump / --config-restore /
-// --dashboard-list go through the batch primitives, keep the CLI output format,
+// --core-list go through the batch primitives, keep the CLI output format,
 // and still round-trip byte for byte against the previous per-key read/write
 // implementation.
 package main
@@ -533,9 +533,9 @@ func TestConfigDumpErrorsKeepTheirText(t *testing.T) {
 	}
 }
 
-// TestDashboardListUsesBatchRead pins one ReadBatch for all products and the
+// TestCoreListUsesBatchRead pins one ReadBatch for all products and the
 // unchanged output shape.
-func TestDashboardListUsesBatchRead(t *testing.T) {
+func TestCoreListUsesBatchRead(t *testing.T) {
 	state := modelstest.NewState()
 	seed := func(product, addr string) {
 		t.Helper()
@@ -556,9 +556,9 @@ func TestDashboardListUsesBatchRead(t *testing.T) {
 	seed("beta", "")
 
 	client := state.NewClient()
-	entries, err := listDashboards(client)
+	entries, err := listCores(client)
 	if err != nil {
-		t.Fatalf("listDashboards: %v", err)
+		t.Fatalf("listCores: %v", err)
 	}
 	if n := client.ReadBatchCallCount(); n != 1 {
 		t.Fatalf("ReadBatch calls = %d, want 1", n)
@@ -566,33 +566,33 @@ func TestDashboardListUsesBatchRead(t *testing.T) {
 	if len(entries) != 3 {
 		t.Fatalf("entries = %d, want 3", len(entries))
 	}
-	want := []struct{ name, dashboard string }{
+	want := []struct{ name, core string }{
 		{"alpha", "a:18080"},
 		{"beta", ""},
 		{"zeta", "z:18080"},
 	}
 	for i, w := range want {
-		if entries[i].Name != w.name || entries[i].Dashboard != w.dashboard {
+		if entries[i].Name != w.name || entries[i].Core != w.core {
 			t.Fatalf("entry %d = %+v, want %+v", i, entries[i], w)
 		}
 	}
 
 	// The output is the historical indented JSON array with name before
-	// dashboard.
+	// core.
 	out := captureStdout(t, func() {
 		fmt.Println(string(indentedJSON(t, entries)))
 	})
-	if !strings.Contains(out, "\"name\": \"alpha\"") || !strings.Contains(out, "\"dashboard\": \"a:18080\"") {
+	if !strings.Contains(out, "\"name\": \"alpha\"") || !strings.Contains(out, "\"core\": \"a:18080\"") {
 		t.Fatalf("unexpected output:\n%s", out)
 	}
-	if strings.Index(out, "\"name\": \"alpha\"") > strings.Index(out, "\"dashboard\": \"a:18080\"") {
+	if strings.Index(out, "\"name\": \"alpha\"") > strings.Index(out, "\"core\": \"a:18080\"") {
 		t.Fatalf("field order changed:\n%s", out)
 	}
 
 	// The per-product fallback (no BatchReader) yields the same entries.
-	legacyEntries, err := listDashboards(plainClient{state.NewClient()})
+	legacyEntries, err := listCores(plainClient{state.NewClient()})
 	if err != nil {
-		t.Fatalf("fallback listDashboards: %v", err)
+		t.Fatalf("fallback listCores: %v", err)
 	}
 	if len(legacyEntries) != len(entries) {
 		t.Fatalf("fallback entries = %d, want %d", len(legacyEntries), len(entries))
@@ -604,9 +604,9 @@ func TestDashboardListUsesBatchRead(t *testing.T) {
 	}
 }
 
-// TestDashboardListFallsBackOnBatchError keeps the historical per-product error
+// TestCoreListFallsBackOnBatchError keeps the historical per-product error
 // text when the batch read fails.
-func TestDashboardListFallsBackOnBatchError(t *testing.T) {
+func TestCoreListFallsBackOnBatchError(t *testing.T) {
 	state := modelstest.NewState()
 	store := models.NewStore(state.NewClient(), "alpha")
 	if err := store.UpdateGroup(&models.Group{Id: 1}); err != nil {
@@ -615,12 +615,12 @@ func TestDashboardListFallsBackOnBatchError(t *testing.T) {
 	client := state.NewClient()
 	client.SetReadBatchError(errors.New("injected batch read failure"))
 
-	entries, err := listDashboards(client)
+	entries, err := listCores(client)
 	if err != nil {
-		t.Fatalf("listDashboards with a failing batch read: %v", err)
+		t.Fatalf("listCores with a failing batch read: %v", err)
 	}
-	if len(entries) != 1 || entries[0].Name != "alpha" || entries[0].Dashboard != "" {
-		t.Fatalf("entries = %+v, want the single alpha product without a dashboard", entries)
+	if len(entries) != 1 || entries[0].Name != "alpha" || entries[0].Core != "" {
+		t.Fatalf("entries = %+v, want the single alpha product without a core", entries)
 	}
 }
 

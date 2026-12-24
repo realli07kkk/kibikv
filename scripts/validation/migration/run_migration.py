@@ -3,7 +3,7 @@
 
 Starts disposable source/target Redis instances next to the validation
 cluster (a standalone kibikv-server and a single-node cluster-mode
-kibikv-server), drives the dashboard ``/api/topom/data-migration/*`` API for
+kibikv-server), drives the core ``/api/topom/data-migration/*`` API for
 the supported source × target × mode combinations and checks the data on the
 other side (through the proxy for KibiKV targets, directly for standalone
 targets). Only jobs belonging to this run are removed in ``finally``.
@@ -27,10 +27,10 @@ import vlib
 SCRIPT = "scripts/validation/migration/run_migration.py"
 FEATURE = "data-migration"
 SCOPE = (
-    "dashboard data-migration API and kibikv-shake workers: standalone / "
+    "core data-migration API and kibikv-shake workers: standalone / "
     "cluster-mode Redis / KibiKV sources and targets x scan / rdb / sync, job "
     "lifecycle (stop, remove, log, concurrency limit) and data verification; "
-    "the FE page is covered by browser/tests/migration.spec.js"
+    "the Console page is covered by browser/tests/migration.spec.js"
 )
 TERMINAL = ("succeeded", "failed", "stopped")
 

@@ -8,12 +8,12 @@ description: 准备升级清单与部署程序，逐台摘流、排空、安装�
 
 ## 首次接入
 
-- 每台 Proxy 启用 `proxy_rollout_enabled`。Dashboard 启用[任务中心](../tasks/)和[管理分权](/docs/security/)，设置独立的 `product_auth`，用 `proxy_rollout_file` 指定受保护的本地清单绝对路径。
+- 每台 Proxy 启用 `proxy_rollout_enabled`。Core 启用[任务中心](../tasks/)和[管理分权](/docs/security/)，设置独立的 `product_auth`，用 `proxy_rollout_file` 指定受保护的本地清单绝对路径。
 - 清单与部署程序都使用规范的绝对路径和普通文件，禁止符号链接。文件和直接父目录都不能允许组或其他用户写入。部署程序需要可执行权限。
 
 ### 两台 Proxy 的清单示例
 
-在 Dashboard 主机将下列 JSON 保存到 `proxy_rollout_file` 指向的文件。把 `hook` 替换为部署程序的绝对路径，`sha256` 填写获准发布的 **Proxy 可执行文件本身** 的小写 SHA-256。清单最多 16 KiB，部署程序最多 16 MiB。清单按严格 JSON 解析，不要加注释或额外字段。
+在 Core 主机将下列 JSON 保存到 `proxy_rollout_file` 指向的文件。把 `hook` 替换为部署程序的绝对路径，`sha256` 填写获准发布的 **Proxy 可执行文件本身** 的小写 SHA-256。清单最多 16 KiB，部署程序最多 16 MiB。清单按严格 JSON 解析，不要加注释或额外字段。
 
 ```json
 {
@@ -42,7 +42,7 @@ description: 准备升级清单与部署程序，逐台摘流、排空、安装�
 
 遇到 `rollout requires stable slots, groups and 2..128 proxies` 时，除节点数和 slot 状态外，检查所有组内节点的复制动作。升级要求动作状态为空，已经完成的 `synced` 记录也会阻止预检。
 
-用 `kibikv-admin --dashboard=管理地址 --group-status` 定位实例。按[复制同步](../groups/)确认上游、链路、加载状态、偏移和数据都符合预期。仅对已核实完成的 `synced` 项，用 `kibikv-admin --dashboard=管理地址 --sync-action --remove --addr=实例地址` 收尾。回读动作已清空后重新预检。遇到仍在执行、失败或结果未知的项，先排障，勿为通过检查直接移除。
+用 `kibikv-admin --core=管理地址 --group-status` 定位实例。按[复制同步](../groups/)确认上游、链路、加载状态、偏移和数据都符合预期。仅对已核实完成的 `synced` 项，用 `kibikv-admin --core=管理地址 --sync-action --remove --addr=实例地址` 收尾。回读动作已清空后重新预检。遇到仍在执行、失败或结果未知的项，先排障，勿为通过检查直接移除。
 
 ## 中断后如何处理
 

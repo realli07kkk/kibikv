@@ -112,7 +112,7 @@ func (d *Router) collectMasterIdentity(m *telemetry.Snapshot) {
 	m.Counter("kibikv_ha_identity_recovered_total", recovered)
 }
 
-// 复用计数器，保持原有统计刷新和重置语义。对应 Dashboard 的速率为不同指标。
+// 复用计数器，保持原有统计刷新和重置语义。对应 Core 的速率为不同指标。
 func (s *Proxy) collectTelemetry(m *telemetry.Snapshot) {
 	x := s.Stats(StatsCmds | StatsRuntime)
 	s.router.collectMasterIdentity(m)

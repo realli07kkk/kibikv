@@ -34,7 +34,7 @@ func Warnf(format string, args ...interface{}) {
 
 // Panicf logs the message with a stack trace and exits the process. Upstream
 // RedisShake relies on this as its fatal-error path; kibikv-shake runs one
-// migration per process and reports the exit code to kibikv-dashboard, so the
+// migration per process and reports the exit code to kibikv-core, so the
 // behaviour is kept unchanged. The stack frame prefixes are adjusted to the
 // vendored import path and the kibikv-shake entry point.
 func Panicf(format string, args ...interface{}) {

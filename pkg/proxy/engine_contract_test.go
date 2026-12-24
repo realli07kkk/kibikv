@@ -329,7 +329,7 @@ func TestEngineContractMigratingKeys(t *testing.T) {
 		if got != "+OK\r\n+OK\r\n"+landed || attempts.Load() != 2 || from.dump()[moving] != "s:old" {
 			t.Fatalf("围栏或源端执行错误 %q %v", got, source.Commands())
 		}
-		// 模拟内核确认整批搬迁，Dashboard 仍未清除源地址。
+		// 模拟内核确认整批搬迁，Core 仍未清除源地址。
 		from.handle([]string{"DEL", moving})
 		to.handle(write)
 		moved.Store(true)

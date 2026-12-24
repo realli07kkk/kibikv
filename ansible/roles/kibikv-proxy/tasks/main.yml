@@ -4,7 +4,7 @@
     that:
       - kibikv_proxy_profile in ['development', 'staging', 'production']
       - kibikv_proxy_profile == 'development' or kibikv_proxy_config_src | length > 0
-      - kibikv_proxy_environment.keys() | difference(['KIBIKV_DASHBOARD_KEY_FILE', 'KIBIKV_DASHBOARD_TLS_CA_FILE', 'KIBIKV_DASHBOARD_TLS_CERT_FILE', 'KIBIKV_DASHBOARD_TLS_KEY_FILE']) | length == 0
+      - kibikv_proxy_environment.keys() | difference(['KIBIKV_CORE_KEY_FILE', 'KIBIKV_CORE_TLS_CA_FILE', 'KIBIKV_CORE_TLS_CERT_FILE', 'KIBIKV_CORE_TLS_KEY_FILE', 'KIBIKV_DASHBOARD_KEY_FILE', 'KIBIKV_DASHBOARD_TLS_CA_FILE', 'KIBIKV_DASHBOARD_TLS_CERT_FILE', 'KIBIKV_DASHBOARD_TLS_KEY_FILE']) | length == 0
     fail_msg: Check proxy profile, protected configuration source and identity file variables.
 
 - name: Copy the offline deployment checker
@@ -38,8 +38,8 @@
   include_tasks: "{{ playbook_dir }}/roles/common/tasks/aliases.yml"
   vars:
     kibikv_entries:
-      - bin/kibikv-proxy
-      - admin/kibikv-proxy-admin.sh
+      bin/codis-proxy: kibikv-proxy
+      admin/codis-proxy-admin.sh: kibikv-proxy-admin.sh
 
 - name: Restart kibikv-proxy service
   command: "{{ kibikv_install_dir }}/admin/kibikv-proxy-admin.sh restart"

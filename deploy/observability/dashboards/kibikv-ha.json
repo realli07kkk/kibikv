@@ -1,7 +1,7 @@
 {
   "uid": "kibikv-ha",
   "title": "KibiKV 10 · 高可用与切换",
-  "description": "产品筛选作用于 Dashboard 和 Proxy。HA 巡检进程由 HA 实例单独选择。多台 Sentinel 可报告同一故障。",
+  "description": "产品筛选作用于 Core 和 Proxy。HA 巡检进程由 HA 实例单独选择。多台 Sentinel 可报告同一故障。",
   "schemaVersion": 39,
   "editable": true,
   "tags": [
@@ -105,9 +105,9 @@
         }
       },
       {
-        "name": "dashboard_id",
+        "name": "core_id",
         "type": "query",
-        "label": "Dashboard 实例",
+        "label": "Core 实例",
         "datasource": {
           "type": "prometheus",
           "uid": "$ds"
@@ -123,9 +123,9 @@
           "value": "$__all"
         },
         "options": [],
-        "definition": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\"}[$__range]), \"choice\", \"$1\", \"service.instance.id\", \"(.+)\")))",
+        "definition": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\"}[$__range]), \"choice\", \"$1\", \"service.instance.id\", \"(.+)\")))",
         "query": {
-          "query": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\"}[$__range]), \"choice\", \"$1\", \"service.instance.id\", \"(.+)\")))",
+          "query": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\"}[$__range]), \"choice\", \"$1\", \"service.instance.id\", \"(.+)\")))",
           "refId": "StandardVariableQuery"
         }
       },
@@ -407,7 +407,7 @@
     },
     {
       "title": "选举订阅失败",
-      "description": "Dashboard 独立监听 Sentinel 选举事件失败的次数。上升时检查订阅权限和网络，原有切主通知通道独立。\n\nkibikv_ha_subscription_failures_total · Sum · 1",
+      "description": "Core 独立监听 Sentinel 选举事件失败的次数。上升时检查订阅权限和网络，原有切主通知通道独立。\n\nkibikv_ha_subscription_failures_total · Sum · 1",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -452,7 +452,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_ha_subscription_failures_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+          "expr": "kibikv_ha_subscription_failures_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
           "legendFormat": "{{kibikv.product}} · {{source}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1116,7 +1116,7 @@
       }
     },
     {
-      "title": "Dashboard · 故障确认耗时",
+      "title": "Core · 故障确认耗时",
       "description": "HA 从首次疑似到定向复探确认，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。\n\nkibikv_ha_failure_detection_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
       "type": "timeseries",
       "datasource": {
@@ -1178,7 +1178,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, rate(kibikv_ha_failure_detection_duration_seconds_bucket{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval]))",
+          "expr": "histogram_quantile(0.95, rate(kibikv_ha_failure_detection_duration_seconds_bucket{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval]))",
           "legendFormat": "P95 · {{kibikv.product}} · {{service.name}} · {{source}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1191,7 +1191,7 @@
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.99, rate(kibikv_ha_failure_detection_duration_seconds_bucket{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval]))",
+          "expr": "histogram_quantile(0.99, rate(kibikv_ha_failure_detection_duration_seconds_bucket{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval]))",
           "legendFormat": "P99 · {{kibikv.product}} · {{service.name}} · {{source}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1204,7 +1204,7 @@
         },
         {
           "refId": "C",
-          "expr": "kibikv_ha_failure_detection_duration_seconds_sum{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"} / (kibikv_ha_failure_detection_duration_seconds_count{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"} > 0)",
+          "expr": "kibikv_ha_failure_detection_duration_seconds_sum{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"} / (kibikv_ha_failure_detection_duration_seconds_count{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"} > 0)",
           "legendFormat": "累计均值 · {{kibikv.product}} · {{service.name}} · {{source}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1225,7 +1225,7 @@
       }
     },
     {
-      "title": "Dashboard · 故障确认耗时 · 样本数",
+      "title": "Core · 故障确认耗时 · 样本数",
       "description": "HA 从首次疑似到定向复探确认，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。\n\nkibikv_ha_failure_detection_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。多台 Sentinel 可分别确认同一次故障。",
       "type": "timeseries",
       "datasource": {
@@ -1287,7 +1287,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_ha_failure_detection_duration_seconds_count{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+          "expr": "kibikv_ha_failure_detection_duration_seconds_count{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
           "legendFormat": "{{kibikv.product}} · {{service.name}} · {{source}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1500,7 +1500,7 @@
       }
     },
     {
-      "title": "Dashboard · 候选选择与选举耗时",
+      "title": "Core · 候选选择与选举耗时",
       "description": "HA 记录本地选择副本所用时间，Sentinel 记录发起选举到当选或未当选。按来源和成功标记分开分析。\n\nkibikv_ha_election_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
       "type": "timeseries",
       "datasource": {
@@ -1562,7 +1562,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, rate(kibikv_ha_election_duration_seconds_bucket{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval]))",
+          "expr": "histogram_quantile(0.95, rate(kibikv_ha_election_duration_seconds_bucket{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval]))",
           "legendFormat": "P95 · {{kibikv.product}} · {{service.name}} · {{source}} · {{success}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1575,7 +1575,7 @@
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.99, rate(kibikv_ha_election_duration_seconds_bucket{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval]))",
+          "expr": "histogram_quantile(0.99, rate(kibikv_ha_election_duration_seconds_bucket{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval]))",
           "legendFormat": "P99 · {{kibikv.product}} · {{service.name}} · {{source}} · {{success}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1588,7 +1588,7 @@
         },
         {
           "refId": "C",
-          "expr": "kibikv_ha_election_duration_seconds_sum{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"} / (kibikv_ha_election_duration_seconds_count{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"} > 0)",
+          "expr": "kibikv_ha_election_duration_seconds_sum{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"} / (kibikv_ha_election_duration_seconds_count{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"} > 0)",
           "legendFormat": "累计均值 · {{kibikv.product}} · {{service.name}} · {{source}} · {{success}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1609,7 +1609,7 @@
       }
     },
     {
-      "title": "Dashboard · 候选选择与选举耗时 · 样本数",
+      "title": "Core · 候选选择与选举耗时 · 样本数",
       "description": "HA 记录本地选择副本所用时间，Sentinel 记录发起选举到当选或未当选。按来源和成功标记分开分析。\n\nkibikv_ha_election_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
       "type": "timeseries",
       "datasource": {
@@ -1671,7 +1671,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_ha_election_duration_seconds_count{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+          "expr": "kibikv_ha_election_duration_seconds_count{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
           "legendFormat": "{{kibikv.product}} · {{service.name}} · {{source}} · {{success}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1693,7 +1693,7 @@
     },
     {
       "title": "路由下发耗时",
-      "description": "Dashboard 最终下发变更路由至收到回执或报错的单次耗时，区分普通提升、带停服入口的 HA 提升、计划切主与 Sentinel。ha_deferred 成功表示其余入口已确认，停服入口待补发。ha_retained 计原路由重新下发，无角色变化。没有受影响的 slot 或代理时不计。\n\nkibikv_ha_route_convergence_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+      "description": "Core 最终下发变更路由至收到回执或报错的单次耗时，区分普通提升、带停服入口的 HA 提升、计划切主与 Sentinel。ha_deferred 成功表示其余入口已确认，停服入口待补发。ha_retained 计原路由重新下发，无角色变化。没有受影响的 slot 或代理时不计。\n\nkibikv_ha_route_convergence_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1754,7 +1754,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, rate(kibikv_ha_route_convergence_duration_seconds_bucket{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval]))",
+          "expr": "histogram_quantile(0.95, rate(kibikv_ha_route_convergence_duration_seconds_bucket{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval]))",
           "legendFormat": "P95 · {{kibikv.product}} · {{source}} · {{success}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1767,7 +1767,7 @@
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.99, rate(kibikv_ha_route_convergence_duration_seconds_bucket{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval]))",
+          "expr": "histogram_quantile(0.99, rate(kibikv_ha_route_convergence_duration_seconds_bucket{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval]))",
           "legendFormat": "P99 · {{kibikv.product}} · {{source}} · {{success}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1780,7 +1780,7 @@
         },
         {
           "refId": "C",
-          "expr": "kibikv_ha_route_convergence_duration_seconds_sum{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"} / (kibikv_ha_route_convergence_duration_seconds_count{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"} > 0)",
+          "expr": "kibikv_ha_route_convergence_duration_seconds_sum{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"} / (kibikv_ha_route_convergence_duration_seconds_count{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"} > 0)",
           "legendFormat": "累计均值 · {{kibikv.product}} · {{source}} · {{success}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1802,7 +1802,7 @@
     },
     {
       "title": "路由下发耗时 · 样本数",
-      "description": "Dashboard 最终下发变更路由至收到回执或报错的单次耗时，区分普通提升、带停服入口的 HA 提升、计划切主与 Sentinel。ha_deferred 成功表示其余入口已确认，停服入口待补发。ha_retained 计原路由重新下发，无角色变化。没有受影响的 slot 或代理时不计。\n\nkibikv_ha_route_convergence_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
+      "description": "Core 最终下发变更路由至收到回执或报错的单次耗时，区分普通提升、带停服入口的 HA 提升、计划切主与 Sentinel。ha_deferred 成功表示其余入口已确认，停服入口待补发。ha_retained 计原路由重新下发，无角色变化。没有受影响的 slot 或代理时不计。\n\nkibikv_ha_route_convergence_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1863,7 +1863,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_ha_route_convergence_duration_seconds_count{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+          "expr": "kibikv_ha_route_convergence_duration_seconds_count{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
           "legendFormat": "{{kibikv.product}} · {{source}} · {{success}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1885,7 +1885,7 @@
     },
     {
       "title": "选举订阅失败",
-      "description": "Dashboard 独立监听 Sentinel 选举事件失败的次数。上升时检查订阅权限和网络，原有切主通知通道独立。\n\nkibikv_ha_subscription_failures_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+      "description": "Core 独立监听 Sentinel 选举事件失败的次数。上升时检查订阅权限和网络，原有切主通知通道独立。\n\nkibikv_ha_subscription_failures_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1973,7 +1973,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_ha_subscription_failures_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+          "expr": "kibikv_ha_subscription_failures_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
           "legendFormat": "累计 · {{kibikv.product}} · {{source}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1986,7 +1986,7 @@
         },
         {
           "refId": "B",
-          "expr": "rate(kibikv_ha_subscription_failures_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval])",
+          "expr": "rate(kibikv_ha_subscription_failures_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
           "legendFormat": "每秒 · {{kibikv.product}} · {{source}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -2012,7 +2012,7 @@
       "collapsed": true,
       "panels": [
         {
-          "title": "Dashboard · 地址核对耗时",
+          "title": "Core · 地址核对耗时",
           "description": "每轮主库别名探测耗时，含 Proxy 同代重报和下发复核。包括排队、连接、认证和 INFO，截止或取消也计入。无需探测时无新样本，不含获取拓扑锁和路由提交。\n\nkibikv_ha_identity_probe_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
           "type": "timeseries",
           "datasource": {
@@ -2074,7 +2074,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "histogram_quantile(0.95, rate(kibikv_ha_identity_probe_duration_seconds_bucket{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval]))",
+              "expr": "histogram_quantile(0.95, rate(kibikv_ha_identity_probe_duration_seconds_bucket{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval]))",
               "legendFormat": "P95 · {{kibikv.product}} · {{service.name}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2087,7 +2087,7 @@
             },
             {
               "refId": "B",
-              "expr": "histogram_quantile(0.99, rate(kibikv_ha_identity_probe_duration_seconds_bucket{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval]))",
+              "expr": "histogram_quantile(0.99, rate(kibikv_ha_identity_probe_duration_seconds_bucket{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval]))",
               "legendFormat": "P99 · {{kibikv.product}} · {{service.name}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2100,7 +2100,7 @@
             },
             {
               "refId": "C",
-              "expr": "kibikv_ha_identity_probe_duration_seconds_sum{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"} / (kibikv_ha_identity_probe_duration_seconds_count{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"} > 0)",
+              "expr": "kibikv_ha_identity_probe_duration_seconds_sum{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"} / (kibikv_ha_identity_probe_duration_seconds_count{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"} > 0)",
               "legendFormat": "累计均值 · {{kibikv.product}} · {{service.name}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2121,7 +2121,7 @@
           }
         },
         {
-          "title": "Dashboard · 地址核对耗时 · 样本数",
+          "title": "Core · 地址核对耗时 · 样本数",
           "description": "每轮主库别名探测耗时，含 Proxy 同代重报和下发复核。包括排队、连接、认证和 INFO，截止或取消也计入。无需探测时无新样本，不含获取拓扑锁和路由提交。\n\nkibikv_ha_identity_probe_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
           "type": "timeseries",
           "datasource": {
@@ -2183,7 +2183,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_ha_identity_probe_duration_seconds_count{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+              "expr": "kibikv_ha_identity_probe_duration_seconds_count{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
               "legendFormat": "{{kibikv.product}} · {{service.name}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2396,7 +2396,7 @@
           }
         },
         {
-          "title": "Dashboard · 核对地址数",
+          "title": "Core · 核对地址数",
           "description": "每轮按地址去重。ok 取得非空 run_id，failed 表示请求失败或缺少标识，timeout 表示探测超时，canceled 表示执行中取消，skipped 表示截止或取消前未开始。取得标识不代表两个地址相同。\n\nkibikv_ha_identity_addresses_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
@@ -2485,7 +2485,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_ha_identity_addresses_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+              "expr": "kibikv_ha_identity_addresses_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
               "legendFormat": "累计 · {{kibikv.product}} · {{service.name}} · {{result}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2498,7 +2498,7 @@
             },
             {
               "refId": "B",
-              "expr": "rate(kibikv_ha_identity_addresses_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval])",
+              "expr": "rate(kibikv_ha_identity_addresses_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
               "legendFormat": "每秒 · {{kibikv.product}} · {{service.name}} · {{result}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2642,7 +2642,7 @@
           }
         },
         {
-          "title": "Dashboard · 过期核对批次",
+          "title": "Core · 过期核对批次",
           "description": "监控实例失效、下发任期过期或相关组状态变化，导致至少一组结果作废的探测批次。每轮最多一次，进程关闭不计。持续增加时核对拓扑变更与订阅重建记录。\n\nkibikv_ha_identity_stale_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
@@ -2731,7 +2731,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_ha_identity_stale_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+              "expr": "kibikv_ha_identity_stale_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
               "legendFormat": "累计 · {{kibikv.product}} · {{service.name}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2744,7 +2744,7 @@
             },
             {
               "refId": "B",
-              "expr": "rate(kibikv_ha_identity_stale_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval])",
+              "expr": "rate(kibikv_ha_identity_stale_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
               "legendFormat": "每秒 · {{kibikv.product}} · {{service.name}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2889,7 +2889,7 @@
         },
         {
           "title": "待复核组数",
-          "description": "采用选举地址后仍未核实旧地址身份的组数，包含已用尽重试次数的组。确认同址或异主、Dashboard 接受当前地址、选举更新或组退出时移除。与等待下发确认的 slot 数不同。\n\nkibikv_ha_identity_pending_groups · Gauge · 1",
+          "description": "采用选举地址后仍未核实旧地址身份的组数，包含已用尽重试次数的组。确认同址或异主、Core 接受当前地址、选举更新或组退出时移除。与等待下发确认的 slot 数不同。\n\nkibikv_ha_identity_pending_groups · Gauge · 1",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2972,7 +2972,7 @@
         },
         {
           "title": "别名收敛次数",
-          "description": "同代际重报或 Dashboard 下发经核对确认同一进程并实际校正主地址的累计组次，每组每次变更只计一次。首次直接识别、异主、失效结果和同址下发不计。\n\nkibikv_ha_identity_recovered_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "description": "同代际重报或 Core 下发经核对确认同一进程并实际校正主地址的累计组次，每组每次变更只计一次。首次直接识别、异主、失效结果和同址下发不计。\n\nkibikv_ha_identity_recovered_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",

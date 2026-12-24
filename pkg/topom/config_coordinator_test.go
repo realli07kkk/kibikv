@@ -12,11 +12,11 @@ import (
 
 const deprecatedCoordinatorCommit = "c635ade0424a1448fb251f32b88d64ca7cf9a555"
 
-func writeDashboardConfig(t *testing.T, body string) string {
+func writeCoreConfig(t *testing.T, body string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "dashboard.toml")
+	path := filepath.Join(t.TempDir(), "core.toml")
 	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
-		t.Fatalf("write dashboard config: %v", err)
+		t.Fatalf("write core config: %v", err)
 	}
 	return path
 }
@@ -80,7 +80,7 @@ func TestConfigRejectsCoordinatorAuth(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			path := writeDashboardConfig(t, tt.body)
+			path := writeCoreConfig(t, tt.body)
 			c := NewDefaultConfig()
 			err := c.LoadFromFile(path)
 			if err == nil {
@@ -104,7 +104,7 @@ func TestConfigRejectsCoordinatorAuth(t *testing.T) {
 }
 
 // TestConfigValidatesCoordinatorAddr covers the endpoint rules applied to the
-// dashboard coordinator_addr.
+// core coordinator_addr.
 func TestConfigValidatesCoordinatorAddr(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -153,13 +153,13 @@ func TestConfigValidatesCoordinatorAddr(t *testing.T) {
 }
 
 // TestLoadFromFileRejectsOldCoordinators pins that an old backend selection or
-// an old filesystem path is rejected while loading the dashboard config.
+// an old filesystem path is rejected while loading the core config.
 func TestLoadFromFileRejectsOldCoordinators(t *testing.T) {
 	oldName := strings.Replace(DefaultConfig, `coordinator_name = "etcd"`, `coordinator_name = "zookeeper"`, 1)
 	oldAddr := strings.Replace(DefaultConfig, `coordinator_addr = "http://127.0.0.1:2379"`, `coordinator_addr = "/tmp/codis"`, 1)
 	for name, body := range map[string]string{"old name": oldName, "old address": oldAddr} {
 		t.Run(name, func(t *testing.T) {
-			path := writeDashboardConfig(t, body)
+			path := writeCoreConfig(t, body)
 			c := NewDefaultConfig()
 			if err := c.LoadFromFile(path); err == nil {
 				t.Fatal("LoadFromFile() accepted an old coordinator configuration")
@@ -172,7 +172,7 @@ func TestLoadFromFileAcceptsMultipleEndpoints(t *testing.T) {
 	body := strings.Replace(DefaultConfig,
 		`coordinator_addr = "http://127.0.0.1:2379"`,
 		`coordinator_addr = "http://a:2379,http://b:2379"`, 1)
-	path := writeDashboardConfig(t, body)
+	path := writeCoreConfig(t, body)
 	c := NewDefaultConfig()
 	if err := c.LoadFromFile(path); err != nil {
 		t.Fatalf("LoadFromFile() failed: %v", err)
@@ -191,7 +191,7 @@ func TestLoadFromFileErrors(t *testing.T) {
 	})
 
 	t.Run("malformed toml does not echo the line", func(t *testing.T) {
-		path := writeDashboardConfig(t, DefaultConfig+"product_auth = \"leaked-secret-without-quote\n")
+		path := writeCoreConfig(t, DefaultConfig+"product_auth = \"leaked-secret-without-quote\n")
 		c := NewDefaultConfig()
 		err := c.LoadFromFile(path)
 		if err == nil {

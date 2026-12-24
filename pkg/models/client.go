@@ -84,7 +84,12 @@ type LockClient interface {
 	DeleteByCreateRevision(path string, createRevision int64) (succeeded bool, err error)
 }
 
-// DashboardWriter 将当前持锁期绑定到此 Dashboard 专用的连接。
+// CoreWriter 将当前持锁期绑定到此 Core 专用的连接。
+type CoreWriter interface {
+	BindCore(product string, revision int64)
+}
+
+// DashboardWriter 兼容实现旧绑定接口的存储客户端。
 type DashboardWriter interface {
 	BindDashboard(product string, revision int64)
 }

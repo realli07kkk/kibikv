@@ -12,8 +12,8 @@ description: 核对节点的启动值、目标值和实际运行值，按实例�
 | 对象 | 支持项 | 何时生效 |
 | --- | --- | --- |
 | Proxy | `proxy_max_clients`、`session_max_pipeline`、`session_recv_timeout`、`session_send_timeout`、`proxy_raw_passthrough` | 新连接。超时按毫秒填写，调低连接数不会断开存量连接 |
-| Dashboard | `migration_parallel_slots` | 下一轮选择 slot 迁移任务 |
-| Dashboard | `migration_async_maxbulks`、`migration_async_maxbytes`、`migration_async_numkeys` | 下一次构造半异步 slot 迁移操作 |
+| Core | `migration_parallel_slots` | 下一轮选择 slot 迁移任务 |
+| Core | `migration_async_maxbulks`、`migration_async_maxbytes`、`migration_async_numkeys` | 下一次构造半异步 slot 迁移操作 |
 | Valkey | 「运行参数」的 INFO 样本及「Valkey 在线参数」的实时查询与管理 | 运行时立即生效，是否写入文件单独确认 |
 
 其他启动参数按部署流程更新文件并重启。`proxy_qps_limit` 走独立的[Proxy 限流](../proxy-qps/)入口。
@@ -25,7 +25,7 @@ description: 核对节点的启动值、目标值和实际运行值，按实例�
 3. 「仅保存为模板」可以保留方案，不改变运行值。使用模板时重新核对范围。同一节点的同一参数不能重复覆盖。
 4. 「预览配置差异」后确认发布。用新连接验证，核对目标与运行值、节点版本和回执。对已确认落后的节点使用「重新下发」。
 
-## 撤销 Proxy 和 Dashboard 参数组
+## 撤销 Proxy 和 Core 参数组
 
 在配置历史中选择两个版本比较。移除某个覆盖项会恢复各节点自己的启动值。版本回滚作用于整套参数组和模板，不会改动启动文件、ACL、独立治理策略或中止已经开始的迁移。
 
@@ -40,10 +40,10 @@ description: 核对节点的启动值、目标值和实际运行值，按实例�
 
 ## 管理 Valkey 函数库
 
-在受保护的管理网使用。先为 Dashboard 开启分权和加密，限制协调器读写。让后端管理身份能执行 INFO、FUNCTION LIST、FUNCTION LOAD 和受控删除。配置 `function_management_enabled = true` 并重启 Dashboard。管理员可以发布，运维与 DBA 可查看。业务端是否允许 FCALL 或 FCALL_RO 由 Proxy 独立控制。
+在受保护的管理网使用。先为 Core 开启分权和加密，限制协调器读写。让后端管理身份能执行 INFO、FUNCTION LIST、FUNCTION LOAD 和受控删除。配置 `function_management_enabled = true` 并重启 Core。管理员可以发布，运维与 DBA 可查看。业务端是否允许 FCALL 或 FCALL_RO 由 Proxy 独立控制。
 
 1. 进入「参数管理 → 函数库」，点「核对函数库」。选择库名，展开节点摘要核对完整 SHA-256。同名和相同函数数无法保证源码一致。缺失、无权限和偏离目标分别处理。
 2. 先在测试环境验证 Lua，首行使用 `#!lua name=shop` 这类格式。库名由 1–128 个英文字母、数字或下划线组成，源码不超过 48 KiB。不要包含凭证。加载会执行初始化代码，源码保存在协调器，控制台不会回显历史源码。单版所有库的目标和源码合计不超过 64 KiB。
 3. 填写库名和源码，先选一个组点「发布函数库」。检查回执、主副本实际摘要和业务调用。批量选择只改变所选组。「全量发布」要求涵盖现有全部主库，并设置新组的默认目标。每次最多 256 组、512 个节点。遇到同名未托管库，先核对其原始文件，使用完全一致的源码登记。
 4. 失败时重新检查摘要和复制链路。目标已保存而内核拒绝时，修正代码再发布，或展开「函数库版本历史」，选同名历史版本回滚到所选组。保留当前及最近 8 个历史版本。补发会替换已托管的漂移代码，不新增版本。移除只适用于受管且内容匹配的库，先停用调用方。各组独立生效，不会自动撤销已执行的业务写入。
-5. 按需配置 `function_backfill_enabled = true`，重启 Dashboard。新组首个主库登记前只补缺失库，冲突会停止准入。副本走正常复制。扩容、切主和重启后重新检查所有节点。做空集群恢复前先关闭补齐。关闭管理功能不会清理节点或已有版本。
+5. 按需配置 `function_backfill_enabled = true`，重启 Core。新组首个主库登记前只补缺失库，冲突会停止准入。副本走正常复制。扩容、切主和重启后重新检查所有节点。做空集群恢复前先关闭补齐。关闭管理功能不会清理节点或已有版本。

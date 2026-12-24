@@ -23,8 +23,8 @@ import vlib
 
 MAIN_BINARIES = [
     "kibikv-admin",
-    "kibikv-dashboard",
-    "kibikv-fe",
+    "kibikv-core",
+    "kibikv-console",
     "kibikv-proxy",
     "kibikv-server",
     "valkey-check-aof",
@@ -243,7 +243,7 @@ def collect_backend_binary(repo, bin_dir):
 
 def collect_runtime_config(repo, bin_dir, cluster_path):
     versions = {}
-    for name in ("kibikv-dashboard", "kibikv-proxy"):
+    for name in ("kibikv-core", "kibikv-proxy"):
         binary = vlib.component_path(bin_dir / name)
         if not binary.is_file():
             versions[name] = {"error": "missing binary"}
@@ -263,9 +263,9 @@ def collect_runtime_config(repo, bin_dir, cluster_path):
         return info
     cluster = vlib.load_cluster(cluster_path)
     conf_files = []
-    dashboard = cluster.get("dashboard") or {}
-    if dashboard.get("conf"):
-        conf_files.append({"role": "dashboard", "path": dashboard["conf"]})
+    core = cluster.get("core") or {}
+    if core.get("conf"):
+        conf_files.append({"role": "core", "path": core["conf"]})
     for proxy in cluster.get("proxies") or []:
         if proxy.get("conf"):
             conf_files.append({"role": "kibikv-proxy-{}".format(proxy.get("index")), "path": proxy["conf"]})
@@ -288,9 +288,9 @@ def collect_runtime_config(repo, bin_dir, cluster_path):
         "workdir": cluster.get("workdir"),
         "features": {k: v for k, v in (cluster.get("features") or {}).items() if k != "rdb_export_auth"},
         "listen": cluster.get("listen"),
-        "dashboard_addr": dashboard.get("addr"),
+        "core_addr": core.get("addr"),
         "proxy_addrs": [proxy.get("addr") for proxy in cluster.get("proxies") or []],
-        "fe_url": (cluster.get("fe") or {}).get("url"),
+        "console_url": (cluster.get("console") or {}).get("url"),
     }
     info["conf_files"] = conf_files
     info["coordinator"] = collect_coordinator(repo, cluster)
@@ -361,12 +361,12 @@ def collect_test_resources(cluster_path):
         return info
     cluster = vlib.load_cluster(cluster_path)
     ports = []
-    dashboard = cluster.get("dashboard") or {}
-    if dashboard.get("port"):
-        ports.append({"role": "dashboard-admin", "port": dashboard["port"]})
-    fe = cluster.get("fe") or {}
-    if fe.get("addr"):
-        ports.append({"role": "kibikv-fe", "port": int(fe["addr"].rsplit(":", 1)[1])})
+    core = cluster.get("core") or {}
+    if core.get("port"):
+        ports.append({"role": "core-admin", "port": core["port"]})
+    console = cluster.get("console") or {}
+    if console.get("addr"):
+        ports.append({"role": "kibikv-console", "port": int(console["addr"].rsplit(":", 1)[1])})
     for proxy in cluster.get("proxies") or []:
         ports.append({"role": "proxy-{}-admin".format(proxy.get("index")), "port": proxy.get("admin_port")})
         ports.append({"role": "proxy-{}".format(proxy.get("index")), "port": proxy.get("port")})

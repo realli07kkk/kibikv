@@ -56,7 +56,7 @@ func TestTopologyEndpointMatchesStatsAndIsLightweight(t *testing.T) {
 	}
 
 	statsBytes, topologyBytes := recStats.Body.Len(), recTopology.Body.Len()
-	t.Logf("dashboard payload: /api/topom/stats = %d bytes, /api/topom/topology = %d bytes (%.1fx smaller)",
+	t.Logf("core payload: /api/topom/stats = %d bytes, /api/topom/topology = %d bytes (%.1fx smaller)",
 		statsBytes, topologyBytes, float64(statsBytes)/float64(topologyBytes))
 	if topologyBytes >= statsBytes {
 		t.Fatalf("topology payload %d is not smaller than stats %d", topologyBytes, statsBytes)

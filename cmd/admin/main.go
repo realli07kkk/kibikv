@@ -22,8 +22,8 @@ import (
 var adminUsage = `
 Usage:
 	kibikv-admin --version
-	kibikv-admin --cluster-plan=FILE [--dashboard=ADDR | --probe=keys|sample|metrics]
-	kibikv-admin --deployment-preflight=PROFILE (--dashboard-config=FILE|--proxy-config=FILE) [--product=NAME] [--admin-cidr=CIDR] [--etcd-config=FILE] [--etcd=URL[,URL...]]
+	kibikv-admin --cluster-plan=FILE [--core=ADDR | --probe=keys|sample|metrics]
+	kibikv-admin --deployment-preflight=PROFILE (--core-config=FILE|--proxy-config=FILE) [--product=NAME] [--admin-cidr=CIDR] [--etcd-config=FILE] [--etcd=URL[,URL...]]
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH] [config|model|stats|slots]
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH]  --start
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH]  --shutdown
@@ -31,66 +31,68 @@ Usage:
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH]  --fillslots=FILE [--locked]
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH]  --reset-stats
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH]  --forcegc
-	kibikv-admin [-v] --dashboard=ADDR           [config|model|stats|slots|group|proxy|recovery]
-	kibikv-admin [-v] --dashboard=ADDR            --recovery-ack=ID --record-epoch=N --record-version=N --confirm
-	kibikv-admin [-v] --dashboard=ADDR            --shutdown
-	kibikv-admin [-v] --dashboard=ADDR            --reload
-	kibikv-admin [-v] --dashboard=ADDR            --log-level=LEVEL
-	kibikv-admin [-v] --dashboard=ADDR            --slots-assign   --beg=ID --end=ID (--gid=ID|--offline) [--confirm]
-	kibikv-admin [-v] --dashboard=ADDR            --slots-status
-	kibikv-admin [-v] --dashboard=ADDR            --list-proxy
-	kibikv-admin [-v] --dashboard=ADDR            --create-proxy   --addr=ADDR
-	kibikv-admin [-v] --dashboard=ADDR            --online-proxy   --addr=ADDR
-	kibikv-admin [-v] --dashboard=ADDR            --remove-proxy  (--addr=ADDR|--token=TOKEN|--pid=ID)       [--force]
-	kibikv-admin [-v] --dashboard=ADDR            --reinit-proxy  (--addr=ADDR|--token=TOKEN|--pid=ID|--all) [--force]
-	kibikv-admin [-v] --dashboard=ADDR            --proxy-status
-	kibikv-admin [-v] --dashboard=ADDR            --list-group
-	kibikv-admin [-v] --dashboard=ADDR            --create-group   --gid=ID
-	kibikv-admin [-v] --dashboard=ADDR            --remove-group   --gid=ID
-	kibikv-admin [-v] --dashboard=ADDR            --resync-group  [--gid=ID | --all]
-	kibikv-admin [-v] --dashboard=ADDR            --group-add      --gid=ID --addr=ADDR [--datacenter=DATACENTER]
-	kibikv-admin [-v] --dashboard=ADDR            --group-del      --gid=ID --addr=ADDR
-	kibikv-admin [-v] --dashboard=ADDR            --group-status
-	kibikv-admin [-v] --dashboard=ADDR            --replica-groups --gid=ID --addr=ADDR (--enable|--disable)
-	kibikv-admin [-v] --dashboard=ADDR            --promote-server --gid=ID --addr=ADDR
-	kibikv-admin [-v] --dashboard=ADDR            --sync-action    --create --addr=ADDR
-	kibikv-admin [-v] --dashboard=ADDR            --sync-action    --remove --addr=ADDR
-	kibikv-admin [-v] --dashboard=ADDR            --slot-action    --create --sid=ID --gid=ID
-	kibikv-admin [-v] --dashboard=ADDR            --slot-action    --remove --sid=ID
-	kibikv-admin [-v] --dashboard=ADDR            --slot-action    --create-some  --gid-from=ID --gid-to=ID --num-slots=N
-	kibikv-admin [-v] --dashboard=ADDR            --slot-action    --create-range --beg=ID --end=ID --gid=ID
-	kibikv-admin [-v] --dashboard=ADDR            --slot-action    --interval=VALUE
-	kibikv-admin [-v] --dashboard=ADDR            --slot-action    --disabled=VALUE
-	kibikv-admin [-v] --dashboard=ADDR            --rebalance     [--confirm]
-	kibikv-admin [-v] --dashboard=ADDR            --acl
-	kibikv-admin [-v] --dashboard=ADDR            --acl-set=FILE  [--confirm]
-	kibikv-admin [-v] --dashboard=ADDR            --acl-sync
-	kibikv-admin [-v] --dashboard=ADDR            --rdb-analysis-remote-fetch --server=ADDR [--topn=N] [--prefix-sep=SEP] [--max-depth=N] [--regex=REGEX] [--include-expired]
-	kibikv-admin [-v] --dashboard=ADDR            --pitr-create   --server=ADDR --truncate-ts=TS
-	kibikv-admin [-v] --dashboard=ADDR            --pitr-list
-	kibikv-admin [-v] --dashboard=ADDR            --pitr-get      --job=ID
-	kibikv-admin [-v] --dashboard=ADDR            --pitr-cancel   --job=ID
-	kibikv-admin [-v] --dashboard=ADDR            --pitr-remove   --job=ID
-	kibikv-admin [-v] --dashboard=ADDR            --sentinel-add   --addr=ADDR
-	kibikv-admin [-v] --dashboard=ADDR            --sentinel-del   --addr=ADDR [--force]
-	kibikv-admin [-v] --dashboard=ADDR            --sentinel-resync
+	kibikv-admin [-v] --core=ADDR                [config|model|stats|slots|group|proxy|recovery]
+	kibikv-admin [-v] --core=ADDR                 --recovery-ack=ID --record-epoch=N --record-version=N --confirm
+	kibikv-admin [-v] --core=ADDR                 --shutdown
+	kibikv-admin [-v] --core=ADDR                 --reload
+	kibikv-admin [-v] --core=ADDR                 --log-level=LEVEL
+	kibikv-admin [-v] --core=ADDR                 --slots-assign   --beg=ID --end=ID (--gid=ID|--offline) [--confirm]
+	kibikv-admin [-v] --core=ADDR                 --slots-status
+	kibikv-admin [-v] --core=ADDR                 --list-proxy
+	kibikv-admin [-v] --core=ADDR                 --create-proxy   --addr=ADDR
+	kibikv-admin [-v] --core=ADDR                 --online-proxy   --addr=ADDR
+	kibikv-admin [-v] --core=ADDR                 --remove-proxy  (--addr=ADDR|--token=TOKEN|--pid=ID)       [--force]
+	kibikv-admin [-v] --core=ADDR                 --reinit-proxy  (--addr=ADDR|--token=TOKEN|--pid=ID|--all) [--force]
+	kibikv-admin [-v] --core=ADDR                 --proxy-status
+	kibikv-admin [-v] --core=ADDR                 --list-group
+	kibikv-admin [-v] --core=ADDR                 --create-group   --gid=ID
+	kibikv-admin [-v] --core=ADDR                 --remove-group   --gid=ID
+	kibikv-admin [-v] --core=ADDR                 --resync-group  [--gid=ID | --all]
+	kibikv-admin [-v] --core=ADDR                 --group-add      --gid=ID --addr=ADDR [--datacenter=DATACENTER]
+	kibikv-admin [-v] --core=ADDR                 --group-del      --gid=ID --addr=ADDR
+	kibikv-admin [-v] --core=ADDR                 --group-status
+	kibikv-admin [-v] --core=ADDR                 --replica-groups --gid=ID --addr=ADDR (--enable|--disable)
+	kibikv-admin [-v] --core=ADDR                 --promote-server --gid=ID --addr=ADDR
+	kibikv-admin [-v] --core=ADDR                 --sync-action    --create --addr=ADDR
+	kibikv-admin [-v] --core=ADDR                 --sync-action    --remove --addr=ADDR
+	kibikv-admin [-v] --core=ADDR                 --slot-action    --create --sid=ID --gid=ID
+	kibikv-admin [-v] --core=ADDR                 --slot-action    --remove --sid=ID
+	kibikv-admin [-v] --core=ADDR                 --slot-action    --create-some  --gid-from=ID --gid-to=ID --num-slots=N
+	kibikv-admin [-v] --core=ADDR                 --slot-action    --create-range --beg=ID --end=ID --gid=ID
+	kibikv-admin [-v] --core=ADDR                 --slot-action    --interval=VALUE
+	kibikv-admin [-v] --core=ADDR                 --slot-action    --disabled=VALUE
+	kibikv-admin [-v] --core=ADDR                 --rebalance     [--confirm]
+	kibikv-admin [-v] --core=ADDR                 --acl
+	kibikv-admin [-v] --core=ADDR                 --acl-set=FILE  [--confirm]
+	kibikv-admin [-v] --core=ADDR                 --acl-sync
+	kibikv-admin [-v] --core=ADDR                 --rdb-analysis-remote-fetch --server=ADDR [--topn=N] [--prefix-sep=SEP] [--max-depth=N] [--regex=REGEX] [--include-expired]
+	kibikv-admin [-v] --core=ADDR                 --pitr-create   --server=ADDR --truncate-ts=TS
+	kibikv-admin [-v] --core=ADDR                 --pitr-list
+	kibikv-admin [-v] --core=ADDR                 --pitr-get      --job=ID
+	kibikv-admin [-v] --core=ADDR                 --pitr-cancel   --job=ID
+	kibikv-admin [-v] --core=ADDR                 --pitr-remove   --job=ID
+	kibikv-admin [-v] --core=ADDR                 --sentinel-add   --addr=ADDR
+	kibikv-admin [-v] --core=ADDR                 --sentinel-del   --addr=ADDR [--force]
+	kibikv-admin [-v] --core=ADDR                 --sentinel-resync
 	kibikv-admin [-v] --etcd-preflight           [--product=NAME] (--etcd=URL[,URL...]|--etcd-config=FILE)
     kibikv-admin [-v] --show-lock                --product=NAME (--etcd=URL[,URL...]|--etcd-config=FILE)
 	kibikv-admin [-v] --remove-lock              --product=NAME --expected-revision=REV --confirm (--etcd=URL[,URL...]|--etcd-config=FILE)
 	kibikv-admin [-v] --config-dump              --product=NAME (--etcd=URL[,URL...]|--etcd-config=FILE)
 	kibikv-admin [-v] --config-convert=FILE
 	kibikv-admin [-v] --config-restore=FILE      --product=NAME (--etcd=URL[,URL...]|--etcd-config=FILE) [--confirm]
-	kibikv-admin [-v] --dashboard-list                           (--etcd=URL[,URL...]|--etcd-config=FILE)
+	kibikv-admin [-v] --core-list                                (--etcd=URL[,URL...]|--etcd-config=FILE)
 
 Examples:
 	kibikv-admin --etcd-config=etcd.toml --product=demo --show-lock
 	kibikv-admin --etcd-config=etcd.toml --product=demo --remove-lock --expected-revision=417 --confirm
 
 Options:
+	--core=ADDR                     connect to the Core management API
+	--core-list                     print product names and Core addresses for Console
 	--deployment-preflight=PROFILE  offline checks for development, staging or production
 	--probe=MODE                    list canaries offline (keys) or explicitly read via Proxy (sample, metrics)
-	--cluster-plan=FILE             offline topology checks, add --dashboard for read-only online comparison
-	--dashboard-config=FILE         check the Dashboard TOML without connecting
+	--cluster-plan=FILE             offline topology checks, add --core for read-only online comparison
+	--core-config=FILE              check the Core TOML without connecting
 	--proxy-config=FILE             check the Proxy TOML without connecting
 	--admin-cidr=CIDR               narrow the management listener to this subnet
 	-a AUTH, --auth=AUTH
@@ -112,7 +114,7 @@ Options:
 	--job=ID
 
 The commands that read the metadata directly (--show-lock, --remove-lock,
---config-dump, --config-restore, --dashboard-list) need at least one of
+--config-dump, --config-restore, --core-list) need at least one of
 --etcd and --etcd-config. zookeeper, filesystem and consul are no longer
 supported.
 `
@@ -156,8 +158,8 @@ func main() {
 	operation := "admin.coordinator"
 	if cfg.Proxy.Provided {
 		operation = "admin.proxy"
-	} else if cfg.Dashboard.Provided {
-		operation = "admin.dashboard"
+	} else if cfg.Core.Provided {
+		operation = "admin.core"
 	}
 	ok := false
 	if otel != nil {
@@ -180,11 +182,11 @@ func main() {
 			log.PanicError(err, "configure proxy admin TLS")
 		}
 		new(cmdProxy).Main(cfg)
-	case cfg.Dashboard.Provided:
-		if err := rpc.ConfigureDashboardClient(consoleauth.CLI); err != nil {
-			log.PanicError(err, "configure dashboard identity")
+	case cfg.Core.Provided:
+		if err := rpc.ConfigureCoreClient(consoleauth.CLI); err != nil {
+			log.PanicError(err, "configure core identity")
 		}
-		new(cmdDashboard).Main(cfg)
+		new(cmdCore).Main(cfg)
 	default:
 		new(cmdAdmin).Main(cfg)
 	}

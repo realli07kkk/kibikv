@@ -5,9 +5,9 @@ const {
   acceptConfirm,
   api,
   dataRow,
-  feApi,
+  consoleApi,
   loadContext,
-  openFE,
+  openConsole,
   waitForDrawer,
 } = require('./helpers');
 
@@ -37,7 +37,7 @@ function userPayload(user) {
 }
 
 async function readAcl(request) {
-  const result = await feApi(request, `/api/topom/acl/${ctx.xauth}`);
+  const result = await consoleApi(request, `/api/topom/acl/${ctx.xauth}`);
   expect(result.status, JSON.stringify(result.data)).toBe(200);
   return result.data;
 }
@@ -73,8 +73,8 @@ test.afterAll(async ({ request }) => {
   await removeTestUser(request);
 });
 
-test('ACL: creates browser-test user from the FE and verifies it through the dashboard API', async ({ page, request }) => {
-  await openFE(page, '/security');
+test('ACL: creates browser-test user from the Console and verifies it through the core API', async ({ page, request }) => {
+  await openConsole(page, '/security');
   await page.locator('#security-tab-acl').click();
   const aclPanel = page.locator('#security-panel-acl');
   await expect(aclPanel).toBeVisible();
@@ -119,7 +119,7 @@ test('ACL: creates browser-test user from the FE and verifies it through the das
 });
 
 test('ACL: deletes browser-test user and restores the original user list', async ({ page, request }) => {
-  await openFE(page, '/security');
+  await openConsole(page, '/security');
   await page.locator('#security-tab-acl').click();
   await expect(page.locator('#security-panel-acl')).toContainText('ACL 用户');
 

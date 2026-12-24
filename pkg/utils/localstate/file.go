@@ -1,4 +1,4 @@
-// Package localstate 管理 Dashboard 单写者本地文件。调用方负责串行写入。
+// Package localstate 管理 Core 单写者本地文件。调用方负责串行写入。
 package localstate
 
 import (

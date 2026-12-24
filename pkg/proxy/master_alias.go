@@ -9,7 +9,7 @@ import (
 )
 
 // 每组至多保留当前选举的一对地址。当前地址和完整证据保存在 masters，
-// 只记待核对的旧地址，不跨轮复用 run_id。次数用尽后仍允许新的 Dashboard 下发复核。
+// 只记待核对的旧地址，不跨轮复用 run_id。次数用尽后仍允许新的 Core 下发复核。
 const maxAliasRetries = 2
 
 type aliasCheck struct {
@@ -41,7 +41,7 @@ func (v *masterView) retryAlias(addr string, epoch int64, observed bool) bool {
 		addr == v.addr && addr == v.route.Addr && v.route.Evidence == v.route.Evidence.Election(epoch)
 }
 
-// 只校正地址，保留选举证据和首次偏离时间。恢复副本读仍由 Dashboard 逐 slot 确认。
+// 只校正地址，保留选举证据和首次偏离时间。恢复副本读仍由 Core 逐 slot 确认。
 func (d *Router) confirmAlias(gid int, addr string) {
 	state := d.masters[gid]
 	state.Addr = addr
@@ -80,9 +80,9 @@ func (d *Router) aliasCandidates(slots []*models.Slot) map[int]string {
 	return candidates
 }
 
-// 同一选举的 Dashboard 登记地址也可能与本地选举地址不同。
+// 同一选举的 Core 登记地址也可能与本地选举地址不同。
 // 每个批次只做一轮探测。结果仅适用于本批次、同组同证据的指定地址。
-func (d *Router) dashboardAliases(slots []*models.Slot, owner *Proxy) (map[int]slotMaster, error) {
+func (d *Router) coreAliases(slots []*models.Slot, owner *Proxy) (map[int]slotMaster, error) {
 	candidates := d.aliasCandidates(slots)
 	if len(candidates) == 0 {
 		return nil, nil

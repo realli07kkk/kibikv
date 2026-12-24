@@ -74,7 +74,7 @@ func CloseDefaultClient() error {
 	if c := proxyAdminClient.Load(); c != nil {
 		c.CloseIdleConnections()
 	}
-	if s := dashboardSigner.Load(); s != nil {
+	if s := coreSigner.Load(); s != nil {
 		s.transport.CloseIdleConnections()
 	}
 	return nil
@@ -206,7 +206,7 @@ func apiRequestJsonContext(ctx context.Context, c *http.Client, method string, u
 
 	var start = time.Now()
 
-	c, err = dashboardRequest(c, req)
+	c, err = coreRequest(c, req)
 	if err != nil {
 		return errors.Trace(err)
 	}

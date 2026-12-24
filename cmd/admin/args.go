@@ -38,11 +38,12 @@ func (v *int64Option) Set(s string) error {
 // Command holds the selected command (a positional overview selector or a
 // command flag); the remaining fields hold the option values.
 type adminConfig struct {
-	Verbose cli.Bool
-	Version cli.Bool
+	legacyCoreList, legacyCoreConfig bool
+	Verbose                          cli.Bool
+	Version                          cli.Bool
 
 	Proxy      cli.String
-	Dashboard  cli.String
+	Core       cli.String
 	Auth       cli.String
 	Addr       cli.String
 	Token      cli.String
@@ -72,7 +73,7 @@ type adminConfig struct {
 	DeploymentPreflight cli.String
 	ClusterPlan         cli.String
 	Probe               cli.String
-	DashboardConfig     cli.String
+	CoreConfig          cli.String
 	ProxyConfig         cli.String
 	AdminCIDR           cli.String
 	ConfigConvert       cli.String
@@ -88,7 +89,7 @@ type adminConfig struct {
 	ShowLock      cli.Bool
 	RemoveLock    cli.Bool
 	ConfigDump    cli.Bool
-	DashboardList cli.Bool
+	CoreList      cli.Bool
 
 	// ExpectedRevision is the create_revision --remove-lock must delete.
 	ExpectedRevision           int64Option
@@ -153,11 +154,14 @@ type adminConfig struct {
 }
 
 var adminFlagAliases = map[string]string{
-	"a": "auth",
-	"x": "addr",
-	"t": "token",
-	"g": "gid",
-	"v": "v",
+	"dashboard":        "core",
+	"dashboard-config": "core-config",
+	"dashboard-list":   "core-list",
+	"a":                "auth",
+	"x":                "addr",
+	"t":                "token",
+	"g":                "gid",
+	"v":                "v",
 }
 
 func newAdminFlagSet(cfg *adminConfig) *flag.FlagSet {
@@ -165,7 +169,7 @@ func newAdminFlagSet(cfg *adminConfig) *flag.FlagSet {
 	fs.Var(&cfg.Verbose, "v", "debug logging")
 	fs.Var(&cfg.Version, "version", "print version")
 	fs.Var(&cfg.Proxy, "proxy", "proxy address")
-	fs.Var(&cfg.Dashboard, "dashboard", "dashboard address")
+	fs.Var(&cfg.Core, "core", "core address")
 	fs.Var(&cfg.Auth, "auth", "proxy auth")
 	fs.Var(&cfg.Addr, "addr", "server address")
 	fs.Var(&cfg.Token, "token", "proxy token")
@@ -192,7 +196,7 @@ func newAdminFlagSet(cfg *adminConfig) *flag.FlagSet {
 	fs.Var(&cfg.TruncateTS, "truncate-ts", "truncate timestamp")
 	fs.Var(&cfg.Job, "job", "pitr job id")
 	fs.Var(&cfg.DeploymentPreflight, "deployment-preflight", "check deployment profile offline")
-	fs.Var(&cfg.DashboardConfig, "dashboard-config", "dashboard configuration file")
+	fs.Var(&cfg.CoreConfig, "core-config", "core configuration file")
 	fs.Var(&cfg.ProxyConfig, "proxy-config", "proxy configuration file")
 	fs.Var(&cfg.AdminCIDR, "admin-cidr", "allowed management subnet")
 	fs.Var(&cfg.ConfigConvert, "config-convert", "convert config file")
@@ -200,7 +204,7 @@ func newAdminFlagSet(cfg *adminConfig) *flag.FlagSet {
 
 	fs.Var(&cfg.Start, "start", "start proxy")
 	fs.Var(&cfg.Shutdown, "shutdown", "shutdown service")
-	fs.Var(&cfg.Reload, "reload", "reload dashboard")
+	fs.Var(&cfg.Reload, "reload", "reload core")
 	fs.Var(&cfg.Locked, "locked", "lock filled slots")
 	fs.Var(&cfg.ResetStats, "reset-stats", "reset proxy stats")
 	fs.Var(&cfg.ForceGC, "forcegc", "force GC")
@@ -212,7 +216,7 @@ func newAdminFlagSet(cfg *adminConfig) *flag.FlagSet {
 	fs.Var(&cfg.RemoveLock, "remove-lock", "remove the product lock with the expected revision")
 	fs.Var(&cfg.ExpectedRevision, "expected-revision", "create_revision the lock to remove must have")
 	fs.Var(&cfg.ConfigDump, "config-dump", "dump product config")
-	fs.Var(&cfg.DashboardList, "dashboard-list", "list dashboards")
+	fs.Var(&cfg.CoreList, "core-list", "list cores")
 
 	fs.Var(&cfg.SlotsAssign, "slots-assign", "assign slots")
 	fs.Var(&cfg.SlotsStatus, "slots-status", "show slots status")
@@ -267,7 +271,7 @@ func newAdminFlagSet(cfg *adminConfig) *flag.FlagSet {
 
 	cfg.Coordinator.Bind(fs)
 	fs.Var(&cfg.Probe, "probe", "explicit canary probe mode")
-	fs.Var(&cfg.ClusterPlan, "cluster-plan", "validate topology inventory, optionally compare with Dashboard")
+	fs.Var(&cfg.ClusterPlan, "cluster-plan", "validate topology inventory, optionally compare with Core")
 	return fs
 }
 
@@ -277,6 +281,8 @@ func parseAdminArgs(args []string) (*adminConfig, bool, error) {
 	if help || err != nil {
 		return nil, help, err
 	}
+	cfg.legacyCoreList = parsed.Legacy["core-list"]
+	cfg.legacyCoreConfig = parsed.Legacy["core-config"]
 	if parsed.IsSet("version") {
 		if err := parsed.Only("version"); err != nil {
 			return nil, false, err
@@ -300,21 +306,21 @@ func parseAdminArgs(args []string) (*adminConfig, bool, error) {
 	}
 	switch {
 	case parsed.IsSet("cluster-plan"):
-		if cfg.Probe.Provided && (cfg.Dashboard.Provided || cfg.Probe.Value != "keys" && cfg.Probe.Value != "sample" && cfg.Probe.Value != "metrics") {
-			return nil, false, fmt.Errorf("use --probe=keys|sample|metrics without --dashboard")
+		if cfg.Probe.Provided && (cfg.Core.Provided || cfg.Probe.Value != "keys" && cfg.Probe.Value != "sample" && cfg.Probe.Value != "metrics") {
+			return nil, false, fmt.Errorf("use --probe=keys|sample|metrics without --core")
 		}
-		if len(parsed.Positionals) > 0 || cfg.ClusterPlan.Value == "" || cfg.Dashboard.Provided && cfg.Dashboard.Value == "" {
-			return nil, false, fmt.Errorf("expected --cluster-plan=FILE [--dashboard=ADDR]")
+		if len(parsed.Positionals) > 0 || cfg.ClusterPlan.Value == "" || cfg.Core.Provided && cfg.Core.Value == "" {
+			return nil, false, fmt.Errorf("expected --cluster-plan=FILE [--core=ADDR]")
 		}
 		cfg.Command = "cluster-plan"
-		err = parsed.Only("cluster-plan", "dashboard", "probe")
+		err = parsed.Only("cluster-plan", "core", "probe")
 	case parsed.IsSet("proxy"):
-		if parsed.IsSet("dashboard") {
-			return nil, false, fmt.Errorf("options --proxy and --dashboard are mutually exclusive")
+		if parsed.IsSet("core") {
+			return nil, false, fmt.Errorf("options --proxy and --core are mutually exclusive")
 		}
 		err = parseAdminProxyMode(cfg, parsed, positional)
-	case parsed.IsSet("dashboard"):
-		err = parseAdminDashboardMode(cfg, parsed, positional)
+	case parsed.IsSet("core"):
+		err = parseAdminCoreMode(cfg, parsed, positional)
 	default:
 		if positional != "" {
 			return nil, false, fmt.Errorf("unexpected argument %q", positional)
@@ -337,9 +343,9 @@ func parseAdminProxyMode(cfg *adminConfig, parsed *cli.Args, positional string) 
 	// is a parse error. A watermark cannot be safely lowered or force-bypassed
 	// from the command line (an already-issued higher version could still
 	// overwrite it), so every online routing change must come from the
-	// currently lock-holding Dashboard. --force stays available only for the
-	// dashboard-side operational commands registered in
-	// parseAdminDashboardMode.
+	// currently lock-holding Core. --force stays available only for the
+	// core-side operational commands registered in
+	// parseAdminCoreMode.
 	allowed := []string{"v", "proxy", "auth"}
 	allowed = append(allowed, adminProxyCommands...)
 	allowed = append(allowed, "locked")
@@ -371,7 +377,7 @@ func parseAdminProxyMode(cfg *adminConfig, parsed *cli.Args, positional string) 
 	return nil
 }
 
-var adminDashboardCommands = []string{
+var adminCoreCommands = []string{
 	"recovery-ack",
 	"shutdown", "reload", "log-level",
 	"slots-assign", "slots-status",
@@ -385,14 +391,14 @@ var adminDashboardCommands = []string{
 	"pitr-create", "pitr-list", "pitr-get", "pitr-cancel", "pitr-remove",
 }
 
-func parseAdminDashboardMode(cfg *adminConfig, parsed *cli.Args, positional string) error {
+func parseAdminCoreMode(cfg *adminConfig, parsed *cli.Args, positional string) error {
 	switch positional {
 	case "", "config", "model", "stats", "slots", "group", "proxy", "recovery":
 		cfg.Command = positional
 	default:
-		return fmt.Errorf("unknown command %q for --dashboard", positional)
+		return fmt.Errorf("unknown command %q for --core", positional)
 	}
-	if cfg.Command != "" && parsed.CountSet(adminDashboardCommands...) != 0 {
+	if cfg.Command != "" && parsed.CountSet(adminCoreCommands...) != 0 {
 		return fmt.Errorf("command %q cannot be combined with a command option", positional)
 	}
 	if parsed.CountSet("list-group", "list-proxy") > 0 && cfg.Command != "" {
@@ -401,12 +407,12 @@ func parseAdminDashboardMode(cfg *adminConfig, parsed *cli.Args, positional stri
 	if err := parsed.AtMostOne("list-group", "list-proxy"); err != nil {
 		return err
 	}
-	if parsed.CountSet(adminDashboardCommands...) > 1 {
-		_, err := parsed.ExactlyOne(adminDashboardCommands...)
+	if parsed.CountSet(adminCoreCommands...) > 1 {
+		_, err := parsed.ExactlyOne(adminCoreCommands...)
 		return err
 	}
 
-	if parsed.CountSet("list-group", "list-proxy") > 0 && parsed.CountSet(adminDashboardCommands...) > 0 {
+	if parsed.CountSet("list-group", "list-proxy") > 0 && parsed.CountSet(adminCoreCommands...) > 0 {
 		return fmt.Errorf("--list-group and --list-proxy cannot be combined with a command option")
 	}
 
@@ -416,8 +422,8 @@ func parseAdminDashboardMode(cfg *adminConfig, parsed *cli.Args, positional stri
 			cfg.Command = "list-group"
 		case parsed.IsSet("list-proxy"):
 			cfg.Command = "list-proxy"
-		case parsed.CountSet(adminDashboardCommands...) == 1:
-			cmd, err := parsed.ExactlyOne(adminDashboardCommands...)
+		case parsed.CountSet(adminCoreCommands...) == 1:
+			cmd, err := parsed.ExactlyOne(adminCoreCommands...)
 			if err != nil {
 				return err
 			}
@@ -425,7 +431,7 @@ func parseAdminDashboardMode(cfg *adminConfig, parsed *cli.Args, positional stri
 		}
 	}
 
-	allowed := []string{"v", "dashboard"}
+	allowed := []string{"v", "core"}
 	switch cfg.Command {
 	case "list-group":
 		allowed = append(allowed, "list-group")
@@ -602,10 +608,10 @@ func parseAdminDashboardMode(cfg *adminConfig, parsed *cli.Args, positional stri
 }
 
 func parseAdminTailMode(cfg *adminConfig, parsed *cli.Args) error {
-	commands := []string{"deployment-preflight", "etcd-preflight", "show-lock", "remove-lock", "config-dump", "config-convert", "config-restore", "dashboard-list"}
+	commands := []string{"deployment-preflight", "etcd-preflight", "show-lock", "remove-lock", "config-dump", "config-convert", "config-restore", "core-list"}
 	cmd, err := parsed.ExactlyOne(commands...)
 	if err != nil {
-		return fmt.Errorf("exactly one of --show-lock, --remove-lock, --config-dump, --config-convert, --config-restore, --dashboard-list, --etcd-preflight, --deployment-preflight is required")
+		return fmt.Errorf("exactly one of --show-lock, --remove-lock, --config-dump, --config-convert, --config-restore, --core-list, --etcd-preflight, --deployment-preflight is required")
 	}
 	cfg.Command = cmd
 
@@ -615,7 +621,7 @@ func parseAdminTailMode(cfg *adminConfig, parsed *cli.Args) error {
 		if err := validateDeploymentArgs(cfg, parsed); err != nil {
 			return err
 		}
-		allowed = append(allowed, cmd, "dashboard-config", "proxy-config", "admin-cidr", "product")
+		allowed = append(allowed, cmd, "core-config", "proxy-config", "admin-cidr", "product")
 	case "etcd-preflight":
 		allowed = append(allowed, "etcd-preflight", "product")
 	case "show-lock":
@@ -640,8 +646,8 @@ func parseAdminTailMode(cfg *adminConfig, parsed *cli.Args) error {
 		if err := requireOptions(parsed, "product"); err != nil {
 			return err
 		}
-	case "dashboard-list":
-		allowed = append(allowed, "dashboard-list")
+	case "core-list":
+		allowed = append(allowed, "core-list")
 	}
 
 	if cmd == "config-convert" {

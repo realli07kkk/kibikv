@@ -15,7 +15,7 @@ import (
 const lockProduct = "lock_test"
 
 // newLockStore opens a store over a fresh client of state, which is how tests
-// emulate one Dashboard process.
+// emulate one Core process.
 func newLockStore(t *testing.T, state *modelstest.State, product string) *models.Store {
 	t.Helper()
 	client := state.NewClient()

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 646" role="img" aria-labelledby="title details">
   <title id="title">KibiKV architecture</title>
-  <desc id="details">The proxy routes GET cart:{42} to slot 136 in the first Valkey group. Dashboard publishes the slot map. External etcd stores topology and the product lock.</desc>
+  <desc id="details">The proxy routes GET cart:{42} to slot 136 in the first Valkey group. Core publishes the slot map. External etcd stores topology and the product lock.</desc>
   <defs>
     <style>
       text { font: 18px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif; fill: #455d70 }
@@ -56,7 +56,7 @@
   <text x="67" y="205">Management clients</text>
   <path class="control" d="M342 181H425"/>
   <rect class="card" x="428" y="126" width="344" height="110" rx="13"/>
-  <text class="name" x="454" y="171">Dashboard</text>
+  <text class="name" x="454" y="171">Core</text>
   <text x="454" y="205">Slot moves, policies, failover</text>
   <path class="control" marker-start="url(#blue)" d="M776 181H856"/>
   <rect class="card" x="860" y="126" width="296" height="110" rx="13"/>

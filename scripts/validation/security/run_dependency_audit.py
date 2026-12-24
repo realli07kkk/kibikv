@@ -184,9 +184,9 @@ def case_go_test(evidence, repo, log_dir, skip):
 
 
 def case_npm_audit(evidence, repo, log_dir, skip):
-    title = "npm audit --json --registry={} (cmd/fe/assets)".format(NPM_REGISTRY)
+    title = "npm audit --json --registry={} (cmd/console/assets)".format(NPM_REGISTRY)
     with evidence.case("npm-audit", title) as case:
-        assets = repo / "cmd" / "fe" / "assets"
+        assets = repo / "cmd" / "console" / "assets"
         log_path = log_dir / "npm-audit.log"
         command = "npm audit --json --registry={}".format(NPM_REGISTRY)
         case.set(command=command, cwd=str(assets), log=str(log_path), registry=NPM_REGISTRY)
@@ -306,7 +306,7 @@ def case_npm_audit(evidence, repo, log_dir, skip):
                 return
             evidence.note(
                 "npm audit reports {} high severity finding(s) accepted as known residual risk "
-                "(AngularJS 1.8.3 is a pinned FE dependency and is not upgradeable in place): {}".format(
+                "(AngularJS 1.8.3 is a pinned Console dependency and is not upgradeable in place): {}".format(
                     counts["high"], ", ".join(item["package"] for item in advisories)
                 )
             )

@@ -116,7 +116,7 @@ func openSlowTopom(t *testing.T, client *slowTopologyClient) *Topom {
 // TestReadAPIsDoNotBlockBehindSlowTopologyWrite is the D4 read/write split
 // acceptance test: while a topology write is stuck inside a slow coordinator
 // call, every read-only API must answer with a consistent snapshot, and the
-// API endpoint kibikv-ha and kibikv-fe poll must stay fast.
+// API endpoint kibikv-ha and kibikv-console poll must stay fast.
 func TestReadAPIsDoNotBlockBehindSlowTopologyWrite(t *testing.T) {
 	client := newSlowTopologyClient()
 	s := openSlowTopom(t, client)
@@ -183,7 +183,7 @@ func TestReadAPIsDoNotBlockBehindSlowTopologyWrite(t *testing.T) {
 		t.Fatalf("hot key cache targets = %+v, want [dst]", targets)
 	}
 
-	// The dashboard endpoint kibikv-fe and kibikv-ha poll stays fast as well.
+	// The core endpoint kibikv-console and kibikv-ha poll stays fast as well.
 	start = time.Now()
 	rsp, err := http.Get("http://" + s.model.AdminAddr + "/topom/stats")
 	assert.MustNoError(t, err)

@@ -64,7 +64,7 @@ func TestRecoveryInspectionReadsActualRoutes(t *testing.T) {
 		t.Fatal("leaked detail")
 	}
 	before := tm.dispatchSeq
-	// 让实际路由偏离 Dashboard。检查不能顺便下发、清理或改变这份证据。
+	// 让实际路由偏离 Core。检查不能顺便下发、清理或改变这份证据。
 	current, err := c.Slots()
 	assert.MustNoError(t, err)
 	current[3].Locked = true

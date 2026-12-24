@@ -278,7 +278,7 @@ func TestDataMigrationRealWorker(t *testing.T) {
 		if d.do("DBSIZE").(int64) >= 4000 || j.Stats.Consistent {
 			t.Fatal("incomplete scan reported as complete")
 		}
-		// 通过 Dashboard 主动取消使用 stopped，仍然不应被判作完整快照。
+		// 通过 Core 主动取消使用 stopped，仍然不应被判作完整快照。
 		other := startMigrationRedis(t, valkey)
 		req.Target = standaloneEndpoint(other.addr)
 		id = create(t, m, req)

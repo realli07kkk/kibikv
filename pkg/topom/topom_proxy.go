@@ -222,7 +222,7 @@ func (s *Topom) newProxyClient(p *models.Proxy) *proxy.ApiClient {
 // new FillSlots dispatch intent. Callers must hold s.mu.
 //
 // DispatchEpoch is the CreateRevision of the persistent /topom lock this
-// Dashboard holds, so two Dashboard tenures can never share an epoch. It is
+// Core holds, so two Core tenures can never share an epoch. It is
 // only meaningful while online; a Topom with no lock emits an unversioned
 // (0, 0) intent, which proxies accept only before they have a watermark.
 func (s *Topom) nextDispatchVersion() (epoch, seq int64) {
@@ -326,7 +326,7 @@ func (s *Topom) reinitProxy(p *models.Proxy, c *proxy.ApiClient) error {
 		if err := budget(); err != nil {
 			return err
 		}
-		if err := c.StartWithDashboard(s.model.AdminAddr); err != nil {
+		if err := c.StartWithCore(s.model.AdminAddr); err != nil {
 			return errors.Errorf("proxy-[%s] start failed", p.Token)
 		}
 		return s.confirmOwnershipContext(ctx)
@@ -379,8 +379,8 @@ func (s *Topom) reconcileProxyConfig(p *models.Proxy, st *proxy.Stats) {
 	}
 	repairPolicies(c, p.Token, snap.policies, st)
 	if addr := st.BroadcastDashboard; addr != nil && *addr != s.model.AdminAddr {
-		if err := c.StartWithDashboard(s.model.AdminAddr); err != nil {
-			log.WarnErrorf(err, "repair broadcast dashboard on %s", p.Token)
+		if err := c.StartWithCore(s.model.AdminAddr); err != nil {
+			log.WarnErrorf(err, "repair broadcast core on %s", p.Token)
 		}
 	}
 }

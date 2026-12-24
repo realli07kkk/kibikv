@@ -31,7 +31,7 @@ func TestWriterParallelValidation(t *testing.T) {
 }
 
 // TestWriterParallelJSONRoundTrip keeps the field out of the wire format when
-// it is not set, so existing dashboards and stored specs stay byte-compatible.
+// it is not set, so existing cores and stored specs stay byte-compatible.
 func TestWriterParallelJSONRoundTrip(t *testing.T) {
 	spec := validSpec()
 	b, err := json.Marshal(spec)

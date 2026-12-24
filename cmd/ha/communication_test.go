@@ -51,13 +51,13 @@ func TestCommunicationProxyFirstSample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("before first sample: proxy online=%t dashboard status=%s overview ProductAuth empty=%t", p.IsOnline(), h.Proxies[0].Status, ov.Config.ProductAuth == "")
+	t.Logf("before first sample: proxy online=%t core status=%s overview ProductAuth empty=%t", p.IsOnline(), h.Proxies[0].Status, ov.Config.ProductAuth == "")
 	newHealthyChecker(client).Maintains(client, 50)
 	h, err = client.Health(nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("after one HA pass: proxy closed=%t dashboard proxies=%d", p.IsClosed(), len(h.Proxies))
+	t.Logf("after one HA pass: proxy closed=%t core proxies=%d", p.IsClosed(), len(h.Proxies))
 	if p.IsClosed() || len(h.Proxies) != 1 || ov.Config.ProductAuth != "" {
 		t.Fatal("unsafe HA change")
 	}
@@ -74,7 +74,7 @@ func TestCommunicationCandidate(t *testing.T) {
 			stats := &topom.Stats{}
 			stats.Group.Models = []*models.Group{haGroup(1, master, replica)}
 			stats.Group.Stats = map[string]*topom.RedisStats{master: haTimeoutStats, replica: tc.st}
-			d := newFakeDashboard(t, stats)
+			d := newFakeCore(t, stats)
 			c := d.client(t)
 			newHealthyChecker(c).Maintains(c, 50)
 			_, _, promoted, _ := d.summary()
@@ -93,7 +93,7 @@ func TestCommunicationOtherReplicas(t *testing.T) {
 	stats := &topom.Stats{}
 	stats.Group.Models = []*models.Group{haGroup(1, primary, other, old, fresh)}
 	stats.Group.Stats = map[string]*topom.RedisStats{primary: haMasterStats(), other: haSlaveStats(old, "down", "2"), old: haTimeoutStats}
-	d := newFakeDashboard(t, stats)
+	d := newFakeCore(t, stats)
 	c := d.client(t)
 	newHealthyChecker(c).Maintains(c, 50)
 	_, deleted, _, _ := d.summary()

@@ -25,7 +25,7 @@ type Spec struct {
 	BinDir      string           `json:"bin_dir"`
 	Repo        string           `json:"repo,omitempty"`
 	Coordinator *CoordinatorSpec `json:"coordinator,omitempty"`
-	Dashboard   *DashboardSpec   `json:"dashboard,omitempty"`
+	Core        *CoreSpec        `json:"core,omitempty"`
 	Slots       []slotRow        `json:"slots,omitempty"`
 	Groups      []GroupSpec      `json:"groups"`
 	Proxies     []ProxySpec      `json:"proxies"`
@@ -43,7 +43,7 @@ type CoordinatorSpec struct {
 	ConnectionArgs []string `json:"connection_args,omitempty"`
 }
 
-type DashboardSpec struct {
+type CoreSpec struct {
 	Addr string `json:"addr"`
 	Host string `json:"host"`
 	Port int    `json:"port"`
@@ -52,7 +52,7 @@ type DashboardSpec struct {
 	PID  int    `json:"pid"`
 }
 
-func (d *DashboardSpec) ConnectAddr() string {
+func (d *CoreSpec) ConnectAddr() string {
 	if d.Addr == "" && d.Port > 0 {
 		return ConnectAddr(net.JoinHostPort(d.Host, strconv.Itoa(d.Port)))
 	}
@@ -60,7 +60,7 @@ func (d *DashboardSpec) ConnectAddr() string {
 }
 
 // 与 vlib.proxy_start_command 保持一致。连接文件可能只含认证或 TLS 配置，
-// 此时必须保留显式 --etcd，且不能再传互斥的 --dashboard。
+// 此时必须保留显式 --etcd，且不能再传互斥的 --core。
 func (s *Spec) proxyOnlineArgs() ([]string, error) {
 	var args []string
 	if c := s.Coordinator; c != nil {
@@ -77,14 +77,14 @@ func (s *Spec) proxyOnlineArgs() ([]string, error) {
 			return args, nil
 		}
 	}
-	if s.Dashboard == nil {
-		return nil, fmt.Errorf("proxy restart requires a dashboard")
+	if s.Core == nil {
+		return nil, fmt.Errorf("proxy restart requires a core")
 	}
-	addr := s.Dashboard.ConnectAddr()
+	addr := s.Core.ConnectAddr()
 	if err := checkAddr(addr); err != nil {
 		return nil, err
 	}
-	return append([]string{"--dashboard=" + addr}, args...), nil
+	return append([]string{"--core=" + addr}, args...), nil
 }
 
 type GroupSpec struct {
@@ -166,7 +166,7 @@ func (p ProxySpec) Local() bool {
 	return true
 }
 
-// XAuthFor computes the dashboard xauth token matching vlib.xauth_for(product).
+// XAuthFor computes the core xauth token matching vlib.xauth_for(product).
 func XAuthFor(product string) string {
 	sum := sha256.Sum256([]byte(fmt.Sprintf("Codis-XAuth-[%s]", product)))
 	return hex.EncodeToString(sum[:])[:32]
@@ -195,8 +195,19 @@ func Load(path string) (*Spec, error) {
 		return nil, fmt.Errorf("read cluster file %s: %w", path, err)
 	}
 	var spec Spec
-	if err := json.Unmarshal(rawBytes, &spec); err != nil {
+	// 读旧清单时沿用其中的进程信息，更新 PID 时仍按 Raw 原格式写回。
+	input := struct {
+		*Spec
+		Dashboard *CoreSpec `json:"dashboard"`
+	}{Spec: &spec}
+	if err := json.Unmarshal(rawBytes, &input); err != nil {
 		return nil, fmt.Errorf("parse cluster file %s: %w", path, err)
+	}
+	if input.Dashboard != nil {
+		if spec.Core != nil && *spec.Core != *input.Dashboard {
+			return nil, fmt.Errorf("conflicting core and dashboard in cluster file")
+		}
+		spec.Core = input.Dashboard
 	}
 	var raw map[string]any
 	dec := json.NewDecoder(bytes.NewReader(rawBytes))

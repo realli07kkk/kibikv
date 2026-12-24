@@ -12,9 +12,9 @@
 
 验证进程只启动 Valkey 9.2.2。请先执行 `make kibikv-server`，复用构建目录时会校验服务端版本。Python 的 `redis` 依赖仅用作协议客户端。
 
-- 覆盖：环境采集与集群生命周期、构建与 CLI 契约、Valkey 9.2.2 功能 gate、依赖与供应链安全扫描、独立运维验证、集群基础功能（拓扑 / 路由 / slot 迁移 / rebalance / 在线注册）、Proxy 能力（CLUSTER NODES / CLIENT LIST / Stream / 热 key 缓存 / AUTH 防暴破 / SDK 发现 / 全局查询 / 有状态会话）、KibiKV ACL、Proxy QPS 限流、PITR 数据闪回、RDB Analysis、数据迁移控制台、kibikv-ha、性能基线（`valkey-benchmark` 基础 4 case，`--extended` 追加多分片直连 / 单·多 Proxy 容量 / pprof / 100-key MGET·MSET / QPS·ACL·HotKeyCache·Mirror 场景矩阵，只记录不判阈值）、FE 浏览器用例，以及把它们串起来的一键套件。
+- 覆盖：环境采集与集群生命周期、构建与 CLI 契约、Valkey 9.2.2 功能 gate、依赖与供应链安全扫描、独立运维验证、集群基础功能（拓扑 / 路由 / slot 迁移 / rebalance / 在线注册）、Proxy 能力（CLUSTER NODES / CLIENT LIST / Stream / 热 key 缓存 / AUTH 防暴破 / SDK 发现 / 全局查询 / 有状态会话）、KibiKV ACL、Proxy QPS 限流、PITR 数据闪回、RDB Analysis、数据迁移控制台、kibikv-ha、性能基线（`valkey-benchmark` 基础 4 case，`--extended` 追加多分片直连 / 单·多 Proxy 容量 / pprof / 100-key MGET·MSET / QPS·ACL·HotKeyCache·Mirror 场景矩阵，只记录不判阈值）、Console 浏览器用例，以及把它们串起来的一键套件。
 - 不覆盖：多机部署、coordinator 故障注入、性能阈值判定、Linux 专属行为（fork/RDB、复制）、多平台交叉构建与发布目录结构。完整清单见[限制](#限制)。
-- 脚本只做单机布局：dashboard、fe、proxy、kibikv-server、etcd（本地模式时）全部同机，coordinator 统一为 etcd 3.7（也可以用 `--etcd-endpoints` / `--etcd-config` 接外部 etcd）。ENV-01 那种双机布局没有脚本化。
+- 脚本只做单机布局：core、console、proxy、kibikv-server、etcd（本地模式时）全部同机，coordinator 统一为 etcd 3.7（也可以用 `--etcd-endpoints` / `--etcd-config` 接外部 etcd）。ENV-01 那种双机布局没有脚本化。
 - 证据是本地 JSON 文件，默认落在 `.runtime/`（已 gitignore）；入库的只有文档，以及文档里引用的证据路径。
 
 ## 目录结构
@@ -67,11 +67,11 @@ scripts/validation/
     ├── package.json             # @playwright/test 固定 1.65.1
     ├── playwright.config.js     # 串行 chromium，list + json reporter
     └── tests/
-        ├── helpers.js           # 上下文/环境变量解析、FE 导航、dashboard API、页面错误采集
+        ├── helpers.js           # 上下文/环境变量解析、Console 导航、core API、页面错误采集
         ├── console.spec.js      # 离线 Mock、静态资源和交互
         ├── diagnostics.spec.js  # 在线诊断与热点采样
         ├── cache-rules.spec.js  # 热点候选、灰度缓存与撤销
-        ├── fe-smoke.spec.js     # 总览、安全、RDB、PITR 和迁移页面加载
+        ├── console-smoke.spec.js     # 总览、安全、RDB、PITR 和迁移页面加载
         ├── acl.spec.js          # 新增 + 删除 ACL 用户
         ├── qps-limit.spec.js    # 限流 0 -> 3 -> 0
         ├── pitr.spec.js         # 非法 ts、成功任务 9 步、不存在 server、删除
@@ -162,7 +162,7 @@ python3 scripts/validation/security/run_dependency_audit.py # govulncheck / go b
 | `perf/run_benchmark.py` | `run_benchmark-<run-id>.json`（工作目录 `run_benchmark-<run-id>/` 存每条 benchmark 日志；`--extended` 另存 `proxy-<i>-cpu.pprof` / `proxy-<i>-allocs.pprof`） |
 | `suite/run_suite.py` | `suite-<run-id>.json` + `suite-<run-id>.md`（子证据为 `<step>-<suite-run-id>.json`） |
 
-`cluster.json` 的关键字段：`product`、`workdir`、`xauth`、`bin_dir`、`coordinator`、`dashboard`、`fe`、`proxies[]`、`groups[].servers[]`、`features{aof, rdb_export, pitr}`。清单含访问凭据，按当前用户私有权限写入，不要上传。清理报告记录每个进程的停止结果、端口是否释放、workdir 是否删除，用于回填 ENV 的"已销毁"状态。场景脚本按 `features` 做整体前置检查：`--no-aof` 会让 PITR 脚本整体 blocked，`--no-rdb-export` 会让 RDB 脚本整体 blocked。
+`cluster.json` 的关键字段：`product`、`workdir`、`xauth`、`bin_dir`、`coordinator`、`core`、`console`、`proxies[]`、`groups[].servers[]`、`features{aof, rdb_export, pitr}`。清单含访问凭据，按当前用户私有权限写入，不要上传。清理报告记录每个进程的停止结果、端口是否释放、workdir 是否删除，用于回填 ENV 的"已销毁"状态。场景脚本按 `features` 做整体前置检查：`--no-aof` 会让 PITR 脚本整体 blocked，`--no-rdb-export` 会让 RDB 脚本整体 blocked。
 
 ## 能力 ↔ 文档 ↔ 脚本总表
 
@@ -185,7 +185,7 @@ python3 scripts/validation/security/run_dependency_audit.py # govulncheck / go b
 | 数据迁移控制台 | [data_migration_zh.md](../../doc/data_migration_zh.md) | `migration/run_migration.py` | [tests/migration.spec.js](browser/tests/migration.spec.js) | 8 项，含本轮任务清理、逐键校验与差异反例、参数拒绝、standalone → codis（scan/rdb/sync）、codis → standalone、cluster-mode → codis、任务生命周期与并发上限 |
 | kibikv-ha | [tutorial_zh.md](../../doc/tutorial_zh.md)（HA）、[architecture_zh.md](../../doc/architecture_zh.md) | `ha/run_ha.py` | — | 4 项，预检通过才注入主库故障，验证升主和旧主重新挂载。已有 HA 进程会阻止运行，务必放在最后 |
 | 性能基线 | [benchmark.md](../../doc/benchmark.md)、[performance_10x_zh.md](../../doc/validation/performance_10x_zh.md) | `perf/run_benchmark.py` | — | 4 个基础 case（`perf-precheck` / `perf-direct` / `perf-proxy` / `perf-summary`）默认即跑，只记录吞吐与 p99 不判阈值；`--extended` 追加 11 个 opt-in case：`perf-direct-shards`（逐 group master + 聚合）、`perf-proxy-single` / `perf-proxy-multi`（`capacity_mode` 区分 Proxy 自身极限与集群端到端）、`perf-pprof`（proxy admin 的 `cpu.pprof` / `allocs.pprof` + `go tool pprof -top`）、`perf-multikey-100`（redis-py 的 100-key MGET/MSET，含预热成本）、`perf-scenario-qps` / `perf-scenario-acl`（topom API 动态开关并复位）、`perf-scenario-hotkey` / `perf-scenario-mirror`（静态配置 + 重启 proxy 0，`finally` 还原）、`perf-memtier`、`perf-extended-summary` |
-| FE 浏览器回归 | [浏览器说明](browser/README.md) | 环境由 `env/setup_cluster.py --fe` 提供 | [9 个 spec](browser/tests/) | 84 个离线用例，17 个集群用例。远端模式跳过 7 个 `@serverOnly`，已用 [ego-browser 专项复验](../../doc/validation/env05_linux_regression_zh.md#控制台七项补验)。 |
+| Console 浏览器回归 | [浏览器说明](browser/README.md) | 环境由 `env/setup_cluster.py --console` 提供 | [9 个 spec](browser/tests/) | 84 个离线用例，17 个集群用例。远端模式跳过 7 个 `@serverOnly`，已用 [ego-browser 专项复验](../../doc/validation/env05_linux_regression_zh.md#控制台七项补验)。 |
 | 一键套件 | [Linux 真机功能验证 SOP](../../doc/validation/linux_validation_sop_zh.md) | `suite/run_suite.py` | 首选 Ego Lite 单列结果，备用 Playwright 传 `--with-browser` | 编排步骤和汇总证据 |
 
 ## 环境字段与证据
@@ -208,7 +208,7 @@ python3 scripts/validation/security/run_dependency_audit.py # govulncheck / go b
 | 6 | PITR | 文档未写 create 的返回码 | 非 master / 不存在的 server 不是 create 阶段 800：create 返回 200 + job_id，随后在 `validate` 步失败、`state=failed`。同步拒绝只有 `truncate_ts<=0`、锁冲突、并发上限、`valkey-check-aof` 缺失 | `pitr/run_pitr.py` 的 `pitr-reject-non-master`、`pitr-reject-unknown-server` |
 | 7 | PITR | 文档只要求 `truncate_ts` 落在最后一个 segment 的 `#TS:` 范围内 | `#TS:` 注解只在该秒有写入时才产生，`truncate_ts=int(time.time())` 在空闲 ≥ 1s 后会落在区间之外；脚本用 before → marker → ts → after → marker 构造合法点，或取扫描区间的 max | `pitr/run_pitr.py` 的 `pitr-happy-path` |
 | 8 | RDB | 文档未说明非法 regex 的报错阶段 | 不是 create 阶段 800，而是 job `status=error`、`error="illegal regex expression: ..."`；导出端在首次 `SAVE` 之前返回 404 | `rdb/run_rdb_analysis.py` 的 `rdb-rejects`、`rdb-export-direct` |
-| 9 | 性能 / pprof | 文档只说明 proxy / dashboard 用 `_ "net/http/pprof"` 注册了 pprof | 路由由 `r.Any("/debug/{rest...}", utils.ServeDebugHTTP)` 提供，但 `ServeDebugHTTP` 只放行 loopback：非 loopback 客户端统一 HTTP 403 + `debug endpoints are only available from loopback`。`cluster.listen=0.0.0.0` 时从远端直连取不到 profile，必须在集群机上跑 `perf/run_benchmark.py --extended`；`perf-pprof` 会先探测 `/debug/pprof/`，非 200 时记 `blocked` 并写出确切状态码与响应体 | `perf/run_benchmark.py` 的 `perf-pprof` |
+| 9 | 性能 / pprof | 文档只说明 proxy / core 用 `_ "net/http/pprof"` 注册了 pprof | 路由由 `r.Any("/debug/{rest...}", utils.ServeDebugHTTP)` 提供，但 `ServeDebugHTTP` 只放行 loopback：非 loopback 客户端统一 HTTP 403 + `debug endpoints are only available from loopback`。`cluster.listen=0.0.0.0` 时从远端直连取不到 profile，必须在集群机上跑 `perf/run_benchmark.py --extended`；`perf-pprof` 会先探测 `/debug/pprof/`，非 200 时记 `blocked` 并写出确切状态码与响应体 | `perf/run_benchmark.py` 的 `perf-pprof` |
 
 ## 限制
 

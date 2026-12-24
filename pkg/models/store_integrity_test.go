@@ -15,7 +15,7 @@ func TestStoreRejectsNullSettingsAndLock(t *testing.T) {
 		}
 	}
 	if _, err := s.LoadTopom(false); err == nil {
-		t.Error("接受了 null Dashboard")
+		t.Error("接受了 null Core")
 	}
 	if _, err := s.ShowLock(); err == nil {
 		t.Error("接受了 null 锁")

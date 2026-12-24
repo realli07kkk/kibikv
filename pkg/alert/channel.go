@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-// 仅接受 Dashboard 本地配置的目的地。规则、响应和历史都只引用名称。
+// 仅接受 Core 本地配置的目的地。规则、响应和历史都只引用名称。
 type Channel struct {
 	Name        string   `toml:"name" json:"-"`
 	Type        string   `toml:"type" json:"-"`

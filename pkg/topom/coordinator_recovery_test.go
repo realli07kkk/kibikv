@@ -62,7 +62,7 @@ func (c *interruptedStore) Update(path string, data []byte) error {
 	return nil
 }
 
-func TestDashboardReacquiresWithFreshTopology(t *testing.T) {
+func TestCoreReacquiresWithFreshTopology(t *testing.T) {
 	state := modelstest.NewState()
 	b := models.NewStore(state.NewClient(), config.ProductName)
 	c := &interruptedStore{Client: state.NewClient(), readFailure: b.GroupDir()}
@@ -88,7 +88,7 @@ func TestDashboardReacquiresWithFreshTopology(t *testing.T) {
 	}
 }
 
-func TestDashboardReloadFailure(t *testing.T) {
+func TestCoreReloadFailure(t *testing.T) {
 	c := &interruptedStore{Client: newDiskClient(t)}
 	s := openTopomOn(t, c)
 	_, err := s.Stats()
@@ -101,7 +101,7 @@ func TestDashboardReloadFailure(t *testing.T) {
 	assert.MustNoError(t, s.Reload())
 }
 
-func TestDashboardRejectsCorruptStartupAndReleasesLock(t *testing.T) {
+func TestCoreRejectsCorruptStartupAndReleasesLock(t *testing.T) {
 	c := newDiskClient(t)
 	store := models.NewStore(newForkClient(t, c), config.ProductName)
 	defer store.Close()
@@ -122,7 +122,7 @@ func TestDashboardRejectsCorruptStartupAndReleasesLock(t *testing.T) {
 	}
 }
 
-func TestDashboardReloadRejectsMisplacedRecords(t *testing.T) {
+func TestCoreReloadRejectsMisplacedRecords(t *testing.T) {
 	c := newDiskClient(t)
 	s := openTopomOn(t, c)
 	seedGroup(t, s.store, 1, "old:6379")
@@ -141,7 +141,7 @@ func TestDashboardReloadRejectsMisplacedRecords(t *testing.T) {
 	}
 }
 
-func TestDashboardUnknownTargetCommit(t *testing.T) {
+func TestCoreUnknownTargetCommit(t *testing.T) {
 	c := &interruptedStore{Client: newDiskClient(t)}
 	s := openTopomOn(t, c)
 	c.lostReply = s.store.ACLPath()
@@ -166,7 +166,7 @@ func TestDashboardUnknownTargetCommit(t *testing.T) {
 	}
 }
 
-func TestDashboardUnknownACLReadBack(t *testing.T) {
+func TestCoreUnknownACLReadBack(t *testing.T) {
 	c := &interruptedStore{Client: newDiskClient(t)}
 	s := openTopomOn(t, c)
 	_, err := s.GetACL()
@@ -276,7 +276,7 @@ func TestPromoteRequiresRoleConfirmation(t *testing.T) {
 	}
 }
 
-func TestPendingAssignmentSurvivesDashboardRestart(t *testing.T) {
+func TestPendingAssignmentSurvivesCoreRestart(t *testing.T) {
 	state := modelstest.NewState()
 	s := openTopomOn(t, state.NewClient())
 	p1, a1 := openProxy(t)

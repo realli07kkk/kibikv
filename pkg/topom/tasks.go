@@ -51,7 +51,7 @@ func checkTaskSpec(snap *topoSnapshot, x ops.Spec) error {
 }
 
 func (s *Topom) runTask(ctx stdcontext.Context, x ops.Spec, report ops.Report) (result ops.Result) {
-	operation := "dashboard.task"
+	operation := "core.task"
 	switch x.Kind {
 	case ops.Health, ops.Balance, ops.Probe, ops.Publish, ops.Rollout:
 		operation += "." + x.Kind
@@ -125,7 +125,7 @@ func (s *Topom) runTaskTarget(ctx stdcontext.Context, x ops.Spec, token string) 
 		return ops.Result{State: ops.Succeeded, Message: "探测正常"}
 	}
 	if s.confirmOwnershipContext(ctx) != nil {
-		return ops.Result{State: ops.Review, Message: "无法确认 Dashboard 任期，停止下发"}
+		return ops.Result{State: ops.Review, Message: "无法确认 Core 任期，停止下发"}
 	}
 	if err := s.recordTaskStep(ctx, x.Kind, token, "publish", x.Digest, false); err != nil || ctx.Err() != nil {
 		return ops.Result{State: ops.Review, Message: "下发前未能记录意图，停止后续操作"}

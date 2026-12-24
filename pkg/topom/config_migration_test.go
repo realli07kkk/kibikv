@@ -34,13 +34,13 @@ func TestMigrationAsyncBatchDefaults(t *testing.T) {
 func TestMigrationAsyncBatchOverrides(t *testing.T) {
 	write := func(t *testing.T, body string) *Config {
 		t.Helper()
-		path := filepath.Join(t.TempDir(), "dashboard.toml")
+		path := filepath.Join(t.TempDir(), "core.toml")
 		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
-			t.Fatalf("write dashboard config: %v", err)
+			t.Fatalf("write core config: %v", err)
 		}
 		c := NewDefaultConfig()
 		if err := c.LoadFromFile(path); err != nil {
-			t.Fatalf("load dashboard config: %v", err)
+			t.Fatalf("load core config: %v", err)
 		}
 		return c
 	}
@@ -79,12 +79,12 @@ func TestMigrationAsyncBatchOverrides(t *testing.T) {
 	})
 }
 
-// TestShippedDashboardConfigLoads keeps the generated config file loadable and
+// TestShippedCoreConfigLoads keeps the generated config file loadable and
 // in sync with the tuned defaults.
-func TestShippedDashboardConfigLoads(t *testing.T) {
+func TestShippedCoreConfigLoads(t *testing.T) {
 	c := NewDefaultConfig()
-	if err := c.LoadFromFile(filepath.Join("..", "..", "config", "dashboard.toml")); err != nil {
-		t.Fatalf("load shipped dashboard.toml: %v", err)
+	if err := c.LoadFromFile(filepath.Join("..", "..", "config", "core.toml")); err != nil {
+		t.Fatalf("load shipped core.toml: %v", err)
 	}
 	if c.MigrationAsyncMaxBulks != 500 {
 		t.Fatalf("shipped migration_async_maxbulks = %d, want 500", c.MigrationAsyncMaxBulks)

@@ -14,7 +14,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/proxy"
 )
 
-// 规则为临时变更，Dashboard 只转发键字节，不在 coordinator 中保存或在重启时重放。
+// 规则为临时变更，Core 只转发键字节，不在 coordinator 中保存或在重启时重放。
 type CacheRuleUpdate struct {
 	ConfirmClear     bool   `json:"confirm_clear,omitempty"`
 	EntryID          string `json:"entry_id,omitempty"`

@@ -19,7 +19,7 @@ func testSpec() *Spec {
 	}}
 }
 
-func testDashboardStats() map[string]any {
+func testCoreStats() map[string]any {
 	slots := make([]map[string]any, keyspace.MaxSlotNum)
 	for i := range slots {
 		gid := 7
@@ -38,29 +38,29 @@ func testDashboardStats() map[string]any {
 	}
 }
 
-func TestDashboardPromotionAndStandby(t *testing.T) {
+func TestCorePromotionAndStandby(t *testing.T) {
 	s := testSpec()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" || r.URL.Path != "/api/topom/stats/test-token" {
 			t.Errorf("unexpected request %v", r.URL.Path)
 		}
-		json.NewEncoder(w).Encode(testDashboardStats())
+		json.NewEncoder(w).Encode(testCoreStats())
 	}))
 	defer server.Close()
-	s.Dashboard = &DashboardSpec{Addr: strings.TrimPrefix(server.URL, "http://")}
+	s.Core = &CoreSpec{Addr: strings.TrimPrefix(server.URL, "http://")}
 	s.XAuth = "test-token"
 	ctrl := NewControl(s, "", "")
 	top, err := ctrl.FetchTopology()
-	sm, live := top.Map, err == nil && top.Source == "dashboard"
+	sm, live := top.Map, err == nil && top.Source == "core"
 	if !live || len(sm.Shards) != 2 || sm.Shards[0].Target != "node3:6380" || sm.SlotsPer[0] != 768 || sm.SlotToShard[1] != 1 {
 		t.Fatalf("active shards=%v slots=%v live=%v", sm.Shards, sm.SlotsPer, live)
 	}
 }
 
-func TestDashboardRejectsUnsafeMap(t *testing.T) {
+func TestCoreRejectsUnsafeMap(t *testing.T) {
 	for _, tc := range []string{"missing", "duplicate", "invalid", "foreign-owner", "migrating", "pending", "promoting", "pitr", "unlisted-master", "stale", "locked", "sentinel", "unavailable"} {
 		t.Run(tc, func(t *testing.T) {
-			data := testDashboardStats()
+			data := testCoreStats()
 			slots := data["slots"].([]map[string]any)
 			group := data["group"].(map[string]any)["models"].([]map[string]any)[0]
 			switch tc {
@@ -98,7 +98,7 @@ func TestDashboardRejectsUnsafeMap(t *testing.T) {
 			}))
 			defer server.Close()
 			s := testSpec()
-			s.Dashboard = &DashboardSpec{Addr: strings.TrimPrefix(server.URL, "http://")}
+			s.Core = &CoreSpec{Addr: strings.TrimPrefix(server.URL, "http://")}
 			ctrl := NewControl(s, "", "")
 			top, err := ctrl.FetchTopology()
 			if err == nil {
@@ -114,7 +114,7 @@ func TestStaticThreeGroupsMatchSetupCluster(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sm, live := top.Map, top.Source == "dashboard"
+	sm, live := top.Map, top.Source == "core"
 	if live || fmt.Sprint(sm.SlotsPer) != "[341 341 342]" {
 		t.Fatalf("slots=%v live=%v", sm.SlotsPer, live)
 	}

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-// 在临时目录运行构建好的 FE。登录和 Mock 分别启动，两个实例均不连接任何 Dashboard。
+// 在临时目录运行构建好的 Console。登录和 Mock 分别启动，两个实例均不连接任何 Core。
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -13,7 +13,7 @@ const { createRequire } = require('node:module');
 const fromBrowser = createRequire(path.resolve(__dirname, '../validation/browser/package.json'));
 const { chromium, expect } = fromBrowser('@playwright/test');
 const root = path.resolve(__dirname, '../..');
-const binary = path.resolve(process.argv[2] || path.join(root, 'bin/kibikv-fe'));
+const binary = path.resolve(process.argv[2] || path.join(root, 'bin/kibikv-console'));
 const output = path.resolve(process.argv[3] || path.join(root, 'doc/pictures'));
 const desktop = {width: 1440, height: 980};
 const mobile = {width: 390, height: 844};
@@ -26,7 +26,7 @@ async function withConsole(browser, cwd, tls, run) {
     socket.close();
     await once(socket, 'close');
     const url = (tls ? 'https://' : 'http://') + addr;
-    const args = ['--listen=' + addr, '--dashboard-list=clusters.json'];
+    const args = ['--listen=' + addr, '--core-list=clusters.json'];
     if (tls) args.push('--console-auth-dir=auth', '--tls-cert-file=cert.pem', '--tls-key-file=key.pem');
     const child = spawn(binary, args, {cwd, env:{PATH: process.env.PATH}, stdio: 'inherit'});
     const exit = once(child, 'exit');
@@ -35,7 +35,7 @@ async function withConsole(browser, cwd, tls, run) {
     try {
         context = await browser.newContext({viewport: desktop, locale: 'zh-CN'});
         await expect.poll(async () => {
-            if (child.exitCode !== null) throw Error('FE 启动失败');
+            if (child.exitCode !== null) throw Error('Console 启动失败');
             return context.request.get(url, {timeout: 500, ignoreHTTPSErrors: tls}).then(res => res.status(), () => 0);
         }).toBe(200);
         const page = await context.newPage();

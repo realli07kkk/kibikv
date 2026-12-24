@@ -1,7 +1,7 @@
 ---
 title: 快速体验控制台
 weight: 10
-description: 使用内置 Mock 数据浏览拓扑和趋势，不连接真实 Dashboard。
+description: 使用内置 Mock 数据浏览拓扑和趋势，不连接真实 Core。
 ---
 
 ## 启动演示
@@ -9,7 +9,7 @@ description: 使用内置 Mock 数据浏览拓扑和趋势，不连接真实 Das
 在 [KibiKV 源码](https://github.com/realli07kkk/kibikv)根目录执行。只需 Python 3 和本地空闲端口 `8765`。
 
 ```sh
-python3 -m http.server 8765 --bind 127.0.0.1 --directory cmd/fe/assets
+python3 -m http.server 8765 --bind 127.0.0.1 --directory cmd/console/assets
 ```
 
 打开[本地演示](http://127.0.0.1:8765/?mock=1#/kibikv-demo/overview)。保留地址中的 `?mock=1`，确认当前产品为 `kibikv-demo`。这个静态服务只用于本地预览。

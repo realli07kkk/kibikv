@@ -9,24 +9,24 @@ linkTitle: 管理命令速查
 
 ## 只读排查从哪里开始
 
-需要独立监控业务入口时，将 `--cluster-plan` 与 [`--probe=keys|sample|metrics`](/docs/monitoring/availability/) 配合使用。它与 Dashboard 在线核对互斥。
+需要独立监控业务入口时，将 `--cluster-plan` 与 [`--probe=keys|sample|metrics`](/docs/monitoring/availability/) 配合使用。它与 Core 在线核对互斥。
 
-用 [`--cluster-plan`](/docs/deployment/plans/) 检查整套布局。显式追加 `--dashboard` 可核对实际路由和副本。
+用 [`--cluster-plan`](/docs/deployment/plans/) 检查整套布局。显式追加 `--core` 可核对实际路由和副本。
 
 服务尚未启动时，用 [`--deployment-preflight` 检查本机配置](/docs/deployment/preflight/)。需要核对实际 etcd 集群与产品命名空间时，另用 [`--etcd-preflight`](../metadata/)。
 
 ```sh
-./bin/kibikv-admin --dashboard=127.0.0.1:18080 model
-./bin/kibikv-admin --dashboard=127.0.0.1:18080 recovery
-./bin/kibikv-admin --dashboard=127.0.0.1:18080 --group-status
-./bin/kibikv-admin --dashboard=127.0.0.1:18080 --proxy-status
-./bin/kibikv-admin --dashboard=127.0.0.1:18080 --slots-status
+./bin/kibikv-admin --core=127.0.0.1:18080 model
+./bin/kibikv-admin --core=127.0.0.1:18080 recovery
+./bin/kibikv-admin --core=127.0.0.1:18080 --group-status
+./bin/kibikv-admin --core=127.0.0.1:18080 --proxy-status
+./bin/kibikv-admin --core=127.0.0.1:18080 --slots-status
 ./bin/kibikv-admin --proxy=127.0.0.1:11080 stats
 ```
 
-`--dashboard=ADDR` 和 `--proxy=ADDR` 都指定管理地址。二者都能查 `config`、`model`、`stats`、`slots`。Dashboard 还能查 `group`、`proxy` 和 [`recovery`](../recovery/)。开启分权时用[Admin 子密钥](/docs/security/)签名。直连 Proxy 时核对产品认证，保护 `--auth`、配置输出及调试日志。
+`--core=ADDR` 和 `--proxy=ADDR` 都指定管理地址。二者都能查 `config`、`model`、`stats`、`slots`。Core 还能查 `group`、`proxy` 和 [`recovery`](../recovery/)。开启分权时用[Admin 子密钥](/docs/security/)签名。直连 Proxy 时核对产品认证，保护 `--auth`、配置输出及调试日志。
 
-## 通过 Dashboard 执行
+## 通过 Core 执行
 
 | 操作对象 | 命令入口 |
 | --- | --- |
@@ -41,10 +41,10 @@ linkTitle: 管理命令速查
 
 ## 进程操作有什么影响
 
-- 两类管理地址都支持 `--log-level=LEVEL` 与 `--shutdown`。临时调高日志级别时记录原值，采集后调回。关闭前摘流、协调进程管理器，Dashboard 还需确认后台任务和拓扑锁。若关闭返回 EOF，先看实际进程和日志。
-- Dashboard 的 `--reload` 刷新拓扑缓存并处理待同步路由，不会重新读取启动 TOML。先核对正在进行的动作，配置修改按[参数管理](../parameters/)的生效方式操作。
+- 两类管理地址都支持 `--log-level=LEVEL` 与 `--shutdown`。临时调高日志级别时记录原值，采集后调回。关闭前摘流、协调进程管理器，Core 还需确认后台任务和拓扑锁。若关闭返回 EOF，先看实际进程和日志。
+- Core 的 `--reload` 刷新拓扑缓存并处理待同步路由，不会重新读取启动 TOML。先核对正在进行的动作，配置修改按[参数管理](../parameters/)的生效方式操作。
 - 直连 Proxy 的 `--reset-stats` 影响计数基线，`--forcegc` 可能增加请求延迟。先保存现场，避免例行触发。`--fillslots=FILE` 可配合 `--locked` 直接装载路由，`--start` 启动代理服务。仅在已隔离且明确由人工维护路由时使用。
 
 ## 直接连接 etcd
 
-`--etcd-preflight`、`--dashboard-list`、`--show-lock` 用于核对端点、产品和持有者。`--config-dump` 导出拓扑，`--config-convert` 只转换本地文件。`--config-restore` 与 `--remove-lock` 的前置条件见[元数据恢复](../metadata/)。不要给所有命令统一追加 `--force` 或 `--confirm`。
+`--etcd-preflight`、`--core-list`、`--show-lock` 用于核对端点、产品和持有者。`--config-dump` 导出拓扑，`--config-convert` 只转换本地文件。`--config-restore` 与 `--remove-lock` 的前置条件见[元数据恢复](../metadata/)。不要给所有命令统一追加 `--force` 或 `--confirm`。

@@ -17,22 +17,22 @@ description: 分别保护控制台、管理接口、业务客户端和后端连�
 
 | 身份 | 管理位置 | 验收动作 |
 | --- | --- | --- |
-| 运维人员 | FE 本地账号与产品角色 | 只读用户能查看授权产品，不能改拓扑 |
+| 运维人员 | Console 本地账号与产品角色 | 只读用户能查看授权产品，不能改拓扑 |
 | 应用 | Proxy 单密码或统一 ACL | 允许的键读写成功，越权请求被拒绝，实际 DB 正确 |
-| 内部服务 | Dashboard 网关密钥、服务子密钥、后端和 etcd 凭据 | Proxy 能上线，Dashboard 能采样，未授权访问被拒绝 |
+| 内部服务 | Core 网关密钥、服务子密钥、后端和 etcd 凭据 | Proxy 能上线，Core 能采样，未授权访问被拒绝 |
 
-先限制网络可达范围。控制台登录不会替代业务认证，入口 TLS 也不会自动保护后端、etcd 或镜像链路。完成文件分发后，在 Dashboard 和每台 Proxy 上分别做[部署前离线检查](/docs/deployment/preflight/)。
+先限制网络可达范围。控制台登录不会替代业务认证，入口 TLS 也不会自动保护后端、etcd 或镜像链路。完成文件分发后，在 Core 和每台 Proxy 上分别做[部署前离线检查](/docs/deployment/preflight/)。
 
 ## 为新环境启用控制台登录
 
-1. 用同一版本的 FE、Dashboard、Proxy、Admin 和 HA。在 FE 主机准备私有父目录。目标账号目录必须尚不存在。通过受保护文件提供一行 12 至 256 字节的初始口令。
+1. 用同一版本的 Console、Core、Proxy、Admin 和 HA。在 Console 主机准备私有父目录。目标账号目录必须尚不存在。通过受保护文件提供一行 12 至 256 字节的初始口令。
 
    ```sh
-   ./bin/kibikv-fe --init-console=/etc/kibikv/console < /protected/initial-password
+   ./bin/kibikv-console --init-console=/etc/kibikv/console < /protected/initial-password
    ```
 
-2. 将 `gateway.key` 安全分发给受管 Dashboard，并配置 `console_gateway_key_file`。仅向 Admin、HA、Proxy 各自分发 `codis-admin.key`、`codis-ha.key`、`codis-proxy.key`，分别用进程环境变量 `KIBIKV_DASHBOARD_KEY_FILE` 指向自己的子密钥。
-3. 为浏览器入口配置 HTTPS。保留原监听和发现参数，FE 追加 `--console-auth-dir=/etc/kibikv/console`。协调重启各组件，确认未登录访问 FE 的 `/list` 返回 401，未签名直访 Dashboard 的 `/topom` 返回 403。
+2. 将 `gateway.key` 安全分发给受管 Core，并配置 `console_gateway_key_file`。仅向 Admin、HA、Proxy 各自分发 `codis-admin.key`、`codis-ha.key`、`codis-proxy.key`，分别用进程环境变量 `KIBIKV_CORE_KEY_FILE` 指向自己的子密钥。
+3. 为浏览器入口配置 HTTPS。保留原监听和发现参数，Console 追加 `--console-auth-dir=/etc/kibikv/console`。协调重启各组件，确认未登录访问 Console 的 `/list` 返回 401，未签名直访 Core 的 `/topom` 返回 403。
 4. 用初始 `admin` 登录，在「管理账号与授权」按产品分配角色。日常查看使用 `reader`，诊断处置使用 `operator`，拓扑与数据操作使用 `dba`，审计查询使用 `auditor`。限制全局管理员数量并保留可用的恢复账号。
 
 ## 按产品分配角色
@@ -47,7 +47,7 @@ description: 分别保护控制台、管理接口、业务客户端和后端连�
 | `auditor` | 查询审计及基础状态，无变更权限 |
 | `admin` | 管理产品 ACL、参数发布、任务操作及审计配置 |
 
-编辑账号时密码留空表示保留，冲突时刷新后重新合并。保留至少一名有效的全局管理员。用新会话核对产品列表，在演练环境分别检查允许和拒绝的操作。账号目录只由一个 FE 实例读写，备份时保护整个目录。轮换管理密钥需协调同一信任域中的 FE、Dashboard 和各服务子密钥。
+编辑账号时密码留空表示保留，冲突时刷新后重新合并。保留至少一名有效的全局管理员。用新会话核对产品列表，在演练环境分别检查允许和拒绝的操作。账号目录只由一个 Console 实例读写，备份时保护整个目录。轮换管理密钥需协调同一信任域中的 Console、Core 和各服务子密钥。
 
 ## 验证业务连接
 

@@ -14,10 +14,10 @@ performance benchmarks and 30-minute soak tests):
   * valkey-a3-async-migration-fence   (A3) SLOTSMGRT*-ASYNC family, -DUMP, key-aware fence, ACK abort
   * valkey-a3-async-retry             (A3) partial ACK, lost reply, retry after delete/expiry
   * valkey-a4-slotsrestore-types-ttl  (A4) 7 object types (incl. HFE/btree/Path Hash), corrupt payload, AOF TTL
-  * valkey-a5-mixed-rdb-export-parse  (A5) VALKEY081 export, rate-limit, mixed v81 RDB dashboard analysis
+  * valkey-a5-mixed-rdb-export-parse  (A5) VALKEY081 export, rate-limit, mixed v81 RDB core analysis
   * valkey-a6-iothreads-coexistence   (A6) io-threads 4 active + RDB export + RESP + async migration + pubsub
   * valkey-a7-proxy-valkey-commands   (A7) 14 Valkey commands via proxy, MSETEX reject, slot migration
-  * valkey-a8-node-admission          (A8) bare Valkey rejected by dashboard admission + valkey_version stats
+  * valkey-a8-node-admission          (A8) bare Valkey rejected by core admission + valkey_version stats
 
 Usage:
     python3 scripts/validation/valkey/run_valkey_engine.py --cluster <cluster.json>
@@ -1299,10 +1299,10 @@ def case_a4_slotsrestore_types_ttl(evidence, ctx):
 
 
 def case_a5_mixed_rdb_export_parse(evidence, ctx):
-    """A5: VALKEY081 export, rate-limit, valkey-check-rdb, and dashboard mixed v81 RDB analysis."""
+    """A5: VALKEY081 export, rate-limit, valkey-check-rdb, and core mixed v81 RDB analysis."""
     with evidence.case(
         "valkey-a5-mixed-rdb-export-parse",
-        "A5: VALKEY081 export + rate-limit + mixed v81 RDB (HFE/btree/Path Hash/stream) dashboard analysis",
+        "A5: VALKEY081 export + rate-limit + mixed v81 RDB (HFE/btree/Path Hash/stream) core analysis",
     ) as case:
         workdir = ctx["workdir"] / "a5"
         inst = ValkeyInstance(ctx["bin_dir"], workdir, "a5-export", rdb_export_auth=EXPORT_SECRET)
@@ -1361,8 +1361,8 @@ def case_a5_mixed_rdb_export_parse(evidence, ctx):
             )
             cli.close()
 
-            # If a live cluster with dashboard is provided, upload this mixed v81 RDB and verify parser counts!
-            dashboard_summary = None
+            # If a live cluster with core is provided, upload this mixed v81 RDB and verify parser counts!
+            core_summary = None
             cluster = ctx.get("cluster")
             if cluster:
                 boundary = "----ValkeyMixedRDB{}".format(vlib.new_run_id())
@@ -1406,11 +1406,11 @@ def case_a5_mixed_rdb_export_parse(evidence, ctx):
                 objects_read = int(job.get("objects_read") or 0)
                 require(
                     objects_read == expected_keys,
-                    "dashboard RDB parser objects_read={}, expected {} (INFO keyspace)".format(
+                    "core RDB parser objects_read={}, expected {} (INFO keyspace)".format(
                         objects_read, expected_keys
                     ),
                 )
-                dashboard_summary = {
+                core_summary = {
                     "job_id": created_job_id,
                     "objects_read": objects_read,
                     "file_size": job.get("file_size"),
@@ -1423,7 +1423,7 @@ def case_a5_mixed_rdb_export_parse(evidence, ctx):
                 unlimited_sec=unlimited_sec,
                 rate_limit_bps=rate_bps,
                 limited_sec=limited_sec,
-                dashboard_analysis=dashboard_summary,
+                core_analysis=core_summary,
             )
         finally:
             if created_job_id and ctx.get("cluster"):
@@ -1678,7 +1678,7 @@ def case_a7_proxy_valkey_commands(evidence, ctx):
             migrated_to = None
             if other_gids:
                 target_gid = other_gids[0]
-                admin_port = cluster["dashboard"]["port"]
+                admin_port = cluster["core"]["port"]
                 vlib.admin_cmd(
                     ctx["repo"], admin_port, "--slot-action", "--create", "--sid={}".format(slot_id), "--gid={}".format(target_gid)
                 )
@@ -1742,10 +1742,10 @@ def case_a7_proxy_valkey_commands(evidence, ctx):
 
 
 def case_a8_node_admission(evidence, ctx):
-    """A8: dashboard rejects bare Valkey (codis-enabled no) on group-add; stats show valkey_version."""
+    """A8: core rejects bare Valkey (codis-enabled no) on group-add; stats show valkey_version."""
     with evidence.case(
         "valkey-a8-node-admission",
-        "A8: bare Valkey (codis-enabled no) rejected by dashboard admission; stats expose valkey_version",
+        "A8: bare Valkey (codis-enabled no) rejected by core admission; stats expose valkey_version",
     ) as case:
         cluster = ctx.get("cluster")
         if not cluster:
@@ -1756,7 +1756,7 @@ def case_a8_node_admission(evidence, ctx):
         bare = ValkeyInstance(ctx["bin_dir"], workdir, "bare-valkey", codis_enabled=False)
         try:
             bare.start()
-            admin_port = cluster["dashboard"]["port"]
+            admin_port = cluster["core"]["port"]
             gid = cluster["groups"][0]["gid"]
             res = vlib.admin_cmd(
                 ctx["repo"],
@@ -1767,7 +1767,7 @@ def case_a8_node_admission(evidence, ctx):
                 check=False,
             )
             combined = (res["stdout"] or "") + "\n" + (res["stderr"] or "")
-            require(res["returncode"] != 0, "dashboard accepted bare Valkey {!r}!".format(bare.addr))
+            require(res["returncode"] != 0, "core accepted bare Valkey {!r}!".format(bare.addr))
             require(
                 "slotsinfo" in combined.lower() or "codis mode is disabled" in combined.lower(),
                 "unexpected rejection message for bare Valkey: {}".format(combined[:600]),
@@ -1832,12 +1832,12 @@ def build_parser():
     parser.add_argument("--repo", help="repository root (default: auto-detected)")
     parser.add_argument(
         "--cluster",
-        help="path to cluster.json (needed for A5 dashboard analysis, A7 proxy commands, A8 admission)",
+        help="path to cluster.json (needed for A5 core analysis, A7 proxy commands, A8 admission)",
     )
     parser.add_argument(
         "--standalone-only",
         action="store_true",
-        help="run only engine-level cases (A0-A6 without dashboard); skips A7 and A8",
+        help="run only engine-level cases (A0-A6 without core); skips A7 and A8",
     )
     parser.add_argument(
         "--output",

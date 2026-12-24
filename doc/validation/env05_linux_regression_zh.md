@@ -190,7 +190,7 @@
 
 使用 Ego Lite（`ego-browser`）直连 ECS FE。本轮未使用 Playwright。后续工具选择按[浏览器执行指引](linux_validation_sop_zh.md#本地-runner-执行)。沿用仓库的页面步骤和断言，ECS 侧限定测试端口和命令，提供在线数据、迁移源及 RDB 样本。最后一次整组运行七项全部通过。包括缓存灰度和撤销、在线延迟、热点诊断、PITR 成功路径、上传 RDB、从节点拉取 RDB、数据迁移。标准远端脚本的 `@serverOnly` 过滤规则未改变，未把这七项合入原远端套件。
 
-缓存页三次错键均在浏览器收到中间节点的 `Connection Closed` HTML 503，同一拒绝在 ECS 回环的 Dashboard 和 FE 返回 800 和 `key does not match this capture`。新版控制台显式协商后 FE 保留 JSON 并返回 422，旧请求仍为 800。[协议回归](../../cmd/fe/http_contract_test.go)和页面均复验通过。夹具排查还保留了响应抓取、点击位置和加载失败记录。静态脚本 GET 也曾单独出现 503，后续完整加载成功。该现象与历史公网中断未确定为同一原因。
+缓存页三次错键均在浏览器收到中间节点的 `Connection Closed` HTML 503，同一拒绝在 ECS 回环的 Dashboard 和 FE 返回 800 和 `key does not match this capture`。新版控制台显式协商后 FE 保留 JSON 并返回 422，旧请求仍为 800。[协议回归](../../cmd/console/http_contract_test.go)和页面均复验通过。夹具排查还保留了响应抓取、点击位置和加载失败记录。静态脚本 GET 也曾单独出现 503，后续完整加载成功。该现象与历史公网中断未确定为同一原因。
 
 ### 加密传输与三成员换证
 

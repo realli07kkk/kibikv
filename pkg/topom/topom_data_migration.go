@@ -52,7 +52,7 @@ const (
 	dataMigrationDefaultLogBytes = 64 * 1024
 	dataMigrationMaxLogBytes     = 1024 * 1024
 	dataMigrationConsoleTailSize = 4096
-	dataMigrationInterrupted     = "interrupted by dashboard shutdown or restart; RedisShake cannot resume, create a new task"
+	dataMigrationInterrupted     = "interrupted by core shutdown or restart; RedisShake cannot resume, create a new task"
 )
 
 func dataMigrationStateIsTerminal(state string) bool {
@@ -85,7 +85,7 @@ type DataMigrationStats struct {
 	ConsistentShards  int     `json:"consistent_shards"`
 }
 
-// DataMigrationJob is the dashboard-side record of one migration task. The
+// DataMigrationJob is the core-side record of one migration task. The
 // definition lives in the task directory (spec.json) and the registry is
 // persisted (redacted) in jobs.json under the workspace.
 type DataMigrationJob struct {
@@ -171,7 +171,7 @@ func (t *dataMigrationTask) snapshotLocked() *DataMigrationJob {
 // and supervises the kibikv-shake worker processes. It mirrors the lifecycle
 // of PitrManager / RDBAnalysisManager but additionally persists a redacted
 // snapshot of the registry in the workspace so the task history survives a
-// dashboard restart (running tasks are marked failed: RedisShake 4.x has no
+// core restart (running tasks are marked failed: RedisShake 4.x has no
 // resume).
 type DataMigrationManager struct {
 	inspection *migrationInspection
@@ -293,7 +293,7 @@ type DataMigrationEndpointRequest struct {
 	PreferReplica bool `json:"prefer_replica"`
 
 	// CodisScope selects how a KibiKV endpoint is resolved: "current" (default)
-	// exports the topology of this dashboard's product, "manual" uses Shards.
+	// exports the topology of this core's product, "manual" uses Shards.
 	CodisScope string                      `json:"codis_scope"`
 	Shards     []DataMigrationShardRequest `json:"shards"`
 }
@@ -1006,7 +1006,7 @@ func (m *DataMigrationManager) supervise(t *dataMigrationTask) {
 					// 旧租用者停止本机 worker。新持锁者不接管 PID，也不重放已写入的数据。
 					lost = true
 					t.mu.Lock()
-					t.topologyError = "Dashboard ownership unconfirmed"
+					t.topologyError = "Core ownership unconfirmed"
 					t.mu.Unlock()
 					go m.stopTask(t, m.stopGrace)
 				} else if time.Since(written) >= 15*time.Second {
@@ -1402,7 +1402,7 @@ func (m *DataMigrationManager) finalize(t *dataMigrationTask, waitErr error) {
 	switch {
 	case t.shutdown:
 		reason = "shutdown"
-	case t.topologyError == "Dashboard ownership unconfirmed":
+	case t.topologyError == "Core ownership unconfirmed":
 		reason = "owner_unconfirmed"
 		job.Error = t.topologyError
 	case changed || t.topologyError != "":
@@ -1501,8 +1501,8 @@ func (m *DataMigrationManager) enforceRetentionLocked() {
 }
 
 // load restores the persisted registry. Jobs that were running when the
-// dashboard stopped are marked failed: workers were terminated with the
-// dashboard and RedisShake cannot resume.
+// core stopped are marked failed: workers were terminated with the
+// core and RedisShake cannot resume.
 func (m *DataMigrationManager) load() {
 	b, err := os.ReadFile(m.storePath())
 	if err != nil {

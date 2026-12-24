@@ -84,7 +84,7 @@ func TestBarrierBypassesFilterAndLua(t *testing.T) {
 }
 
 // statusTotals reads the global status counters through the real HTTP handler,
-// so the test observes exactly what the dashboard would.
+// so the test observes exactly what the core would.
 func statusTotals(t *testing.T) (read, write uint64) {
 	t.Helper()
 	rec := httptest.NewRecorder()
@@ -232,14 +232,14 @@ func TestTargetRedisMaxQPSPresence(t *testing.T) {
 	}
 
 	// A zero value set in Go code still means "keep the default": only the
-	// dashboard's explicit JSON zero disables the limiter.
+	// core's explicit JSON zero disables the limiter.
 	if got := (&Spec{}).ShakeOptions().Advanced.TargetRedisMaxQPS; got != 300000 {
 		t.Fatalf("zero-value spec qps = %d, want the 300000 default", got)
 	}
 	if got := (&Spec{Advanced: Advanced{TargetRedisMaxQPS: 500}}).ShakeOptions().Advanced.TargetRedisMaxQPS; got != 500 {
 		t.Fatalf("programmatic qps = %d, want 500", got)
 	}
-	// A Go caller (kibikv-dashboard) can request unlimited explicitly through the
+	// A Go caller (kibikv-core) can request unlimited explicitly through the
 	// exported flag, since a bare zero still means "keep the default".
 	if got := (&Spec{Advanced: Advanced{TargetRedisMaxQPSUnlimited: true}}).ShakeOptions().Advanced.TargetRedisMaxQPS; got != 0 {
 		t.Fatalf("programmatic unlimited qps = %d, want 0", got)
@@ -382,7 +382,7 @@ func TestStreamRDBJSONRoundTrip(t *testing.T) {
 		t.Fatal("stream_rdb did not round-trip through spec.json")
 	}
 
-	// Absent stays omitted, so existing dashboards and stored specs are
+	// Absent stays omitted, so existing cores and stored specs are
 	// byte-compatible.
 	plain := validSpec()
 	b, err = json.Marshal(plain)

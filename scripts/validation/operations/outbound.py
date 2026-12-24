@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 
 import vlib
-from env.setup_cluster import wait_dashboard_ready
+from env.setup_cluster import wait_core_ready
 from migration.run_migration import check_report, create, jobs, wait_job
 from operations.certificates import Authority, fingerprint
 from operations.lab import command, equal, require, wait
@@ -29,7 +29,7 @@ def prepare(lab):
     lab.binary = vlib.require_valkey_server(Path(lab.tls_server))
     ca = lab.backend_ca = Authority(lab.root)
     lab.external = Authority(lab.root, "external")
-    lab.setup(dashboard=dict(data_migration_external_tls_ca_file=lab.external.ca))
+    lab.setup(core=dict(data_migration_external_tls_ca_file=lab.external.ca))
     context = lab.backend_context = ca.context(ca.issue("test-client"))
     # 保留原来的四个地址、复制关系、目录和 PID 清单。所有配置只写本轮临时目录。
     secured = []
@@ -61,8 +61,8 @@ def prepare(lab):
         return {**ca.files(backend, "backend_tls", outbound=True),
                 **ca.files(ca.issue(name + "-sentinel"), "sentinel_tls", outbound=True)}
 
-    lab.replace("dashboard", config("dashboard"))
-    wait_dashboard_ready(lab.repo, lab.dashboard["port"])
+    lab.replace("core", config("core"))
+    wait_core_ready(lab.repo, lab.core["port"])
     for i, node in enumerate(lab.proxies):
         settings = config(f"proxy-{i}")
         settings.update(ca.files(ca.issue(f"proxy-{i}-mirror"), "mirror_tls", outbound=True),
@@ -80,7 +80,7 @@ def backend(lab, case):
     for server in [*lab.groups[0]["servers"], lab.mirror]:
         wait("replica and mirror", lambda: command(server, "GET", key) == "secret-value")
     equal(command(lab.master(), "SAVE"), "OK", "save")
-    api = RdbApi(lab.dashboard["addr"], lab.cluster["xauth"])
+    api = RdbApi(lab.core["addr"], lab.cluster["xauth"])
     status, job = api.remote_fetch(lab.master()["addr"], {})
     equal(status, 200, "RDB over HTTPS")
     analysis = wait_analysis(api, job["id"], 40)
@@ -123,7 +123,7 @@ def validate_probes(lab, scope, query, addresses):
 
 
 def rotation(lab, case):
-    """Dashboard 和 Proxy 拒绝错误信任与旧凭据，热加载新外连身份并再次握手。"""
+    """Core 和 Proxy 拒绝错误信任与旧凭据，热加载新外连身份并再次握手。"""
     models = vlib.topom_stats(lab.cluster)["proxy"]["models"]
     token = next(p["token"] for p in models if p["proxy_addr"] == lab.proxies[0]["addr"])
     masters = {g["servers"][0]["addr"] for g in lab.groups}
@@ -132,7 +132,7 @@ def rotation(lab, case):
     trust_path = Path(lab.backend_ca.ca)
     original = trust_path.read_bytes()
     next_bundle = original + b"\n" + Path(Authority(lab.root, "rollover").ca).read_bytes()
-    for name, query, endpoints in (("dashboard", {}, servers), ("proxy-0", dict(proxy=token), masters)):
+    for name, query, endpoints in (("core", {}, servers), ("proxy-0", dict(proxy=token), masters)):
         current = profile(lab, "backend", query)
         previous = current["generation"]
         equal(current["client"]["sha256"], fingerprint(lab.peers[name]), "loaded client")
@@ -156,7 +156,7 @@ def rotation(lab, case):
                 "generation or trust unchanged")
         apply = dict(request, action="reload", checked_at=checked["checked_at"], confirm="RELOAD",
                      proof=checked["proof"])
-        # Dashboard 对下游 Proxy 的错误只返回统一提示，两种拒绝都要核对进程的实际代际。
+        # Core 对下游 Proxy 的错误只返回统一提示，两种拒绝都要核对进程的实际代际。
         proxy_error = "proxy TLS operation unconfirmed" if query else None
         lab.api("parameters/tls", dict(apply, proof="0" * 64), query=query,
                 expected_error=proxy_error or "TLS files or endpoints changed")

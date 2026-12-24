@@ -145,7 +145,7 @@ STEPS = (
     },
     {
         "id": "browser",
-        "title": "FE 浏览器备用用例（Playwright，首选 Ego Lite 单独执行）",
+        "title": "Console 浏览器备用用例（Playwright，首选 Ego Lite 单独执行）",
         "script": "browser/playwright",
         "needs_cluster": True,
     },
@@ -243,7 +243,7 @@ def build_parser():
         "--replicas", type=int, default=1, help="replicas per group (default 1)"
     )
     parser.add_argument("--proxies", type=int, default=2, help="number of kibikv-proxy (default 2)")
-    parser.add_argument("--no-fe", dest="fe", action="store_false", help="do not start kibikv-fe")
+    parser.add_argument("--no-console", "--no-fe", dest="console", action="store_false", help="do not start kibikv-console")
     parser.add_argument("--etcd-bin", help="local etcd binary for setup, gate, operations and tls")
     parser.add_argument(
         "--etcd-endpoints",
@@ -301,7 +301,7 @@ def build_parser():
         action="store_true",
         help="mark every remaining step skipped after the first failed step",
     )
-    parser.set_defaults(fe=True)
+    parser.set_defaults(console=True)
     return parser
 
 
@@ -860,7 +860,7 @@ class Suite(object):
             "--output",
             str(evidence),
         ]
-        argv.append("--fe" if self.args.fe else "--no-fe")
+        argv.append("--console" if self.args.console else "--no-console")
         if self.args.etcd_bin:
             argv.extend(["--etcd-bin", str(self.args.etcd_bin)])
         if self.args.etcd_endpoints:
@@ -912,7 +912,7 @@ class Suite(object):
         self.mark(step, "passed")
 
     def settle_before_ha(self):
-        """Hand slot mappings back to the dashboard before ``ha`` runs.
+        """Hand slot mappings back to the core before ``ha`` runs.
 
         ``cluster`` uses ``--slot-action``/``--rebalance``,
         which marks the receiving groups ``out_of_sync``; only an explicit
@@ -921,8 +921,8 @@ class Suite(object):
         group synced, so the suite restores the state ``setup_cluster.py``
         establishes -- and only when the flag is actually set.
         """
-        dashboard = (self.cluster_doc or {}).get("dashboard") or {}
-        if not dashboard.get("port"):
+        core = (self.cluster_doc or {}).get("core") or {}
+        if not core.get("port"):
             return
         cluster = self.cluster_doc
         problems = vlib.group_problems(vlib.topom_stats(cluster))
@@ -930,7 +930,7 @@ class Suite(object):
             return
         vlib.log("pre-ha settle: groups {}, resync-group --all".format(problems))
         result = vlib.admin_cmd(
-            self.repo, dashboard["port"], "--resync-group", "--all", timeout=60, check=False
+            self.repo, core["port"], "--resync-group", "--all", timeout=60, check=False
         )
         after = []
         try:
@@ -953,8 +953,8 @@ class Suite(object):
 
     def run_browser(self, spec):
         step = self.new_step(spec)
-        if not ((self.cluster_doc or {}).get("fe") or {}).get("url"):
-            return self.mark(step, "blocked", "FE not available")
+        if not ((self.cluster_doc or {}).get("console") or {}).get("url"):
+            return self.mark(step, "blocked", "Console not available")
         browser_dir = self.repo / "scripts" / "validation" / "browser"
         if not (browser_dir / "node_modules/.bin/playwright").is_file():
             return self.mark(step, "blocked", "Playwright fallback missing. Prefer Ego Lite (ego-browser) "
@@ -968,9 +968,9 @@ class Suite(object):
         started = time.monotonic()
         # 测试辅助函数优先读环境变量。套件只操作本轮清单，避免沿用终端中的其他集群。
         env = {prefix + name: "" for prefix in ("KIBIKV_", "CODIS_")
-               for name in ("FE_URL", "PRODUCT", "DASHBOARD_ADDR", "XAUTH", "PITR_MASTER")}
+               for name in ("CONSOLE_URL", "FE_URL", "PRODUCT", "CORE_ADDR", "DASHBOARD_ADDR", "XAUTH", "PITR_MASTER")}
         env.update(KIBIKV_CLUSTER=str(self.cluster_path), CODIS_CLUSTER=str(self.cluster_path),
-                   KIBIKV_FE_URL=self.cluster_doc["fe"]["url"],
+                   KIBIKV_CONSOLE_URL=self.cluster_doc["console"]["url"],
                    PLAYWRIGHT_JSON_OUTPUT_NAME=str(evidence), PLAYWRIGHT_JSON_OUTPUT_FILE=str(evidence))
         evidence.parent.mkdir(parents=True, exist_ok=True)
         # 让 JSON reporter 直接写本轮独立文件，防止复用上次报告或从日志误读统计。

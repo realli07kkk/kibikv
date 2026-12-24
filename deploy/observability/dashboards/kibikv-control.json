@@ -1,7 +1,7 @@
 {
   "uid": "kibikv-control",
   "title": "KibiKV 09 · 控制面与 etcd",
-  "description": "区分 Dashboard 一元 RPC、锁所有权和 Proxy 在线注册，缺少续租样本时先看注册开关。",
+  "description": "区分 Core 一元 RPC、锁所有权和 Proxy 在线注册，缺少续租样本时先看注册开关。",
   "schemaVersion": 39,
   "editable": true,
   "tags": [
@@ -114,9 +114,9 @@
         }
       },
       {
-        "name": "dashboard_id",
+        "name": "core_id",
         "type": "query",
-        "label": "Dashboard 实例",
+        "label": "Core 实例",
         "datasource": {
           "type": "prometheus",
           "uid": "$ds"
@@ -132,9 +132,9 @@
           "value": "$__all"
         },
         "options": [],
-        "definition": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\"}[$__range]), \"choice\", \"$1\", \"service.instance.id\", \"(.+)\")))",
+        "definition": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\"}[$__range]), \"choice\", \"$1\", \"service.instance.id\", \"(.+)\")))",
         "query": {
-          "query": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\"}[$__range]), \"choice\", \"$1\", \"service.instance.id\", \"(.+)\")))",
+          "query": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\"}[$__range]), \"choice\", \"$1\", \"service.instance.id\", \"(.+)\")))",
           "refId": "StandardVariableQuery"
         }
       },
@@ -235,7 +235,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_fresh{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+          "expr": "kibikv_monitor_fresh{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -302,7 +302,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_age_seconds{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+          "expr": "kibikv_monitor_age_seconds{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -369,7 +369,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_dashboard_pending_slots{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+          "expr": "kibikv_dashboard_pending_slots{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -391,7 +391,7 @@
     },
     {
       "title": "控制权确认",
-      "description": "最近获取或核对 Dashboard 所有权成功为 1，未取得、校验失败或释放为 0。未额外轮询锁。\n\nkibikv_coordinator_lock_held · Gauge · 1",
+      "description": "最近获取或核对 Core 所有权成功为 1，未取得、校验失败或释放为 0。未额外轮询锁。\n\nkibikv_coordinator_lock_held · Gauge · 1",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -458,7 +458,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_coordinator_lock_held{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+          "expr": "kibikv_coordinator_lock_held{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -636,7 +636,7 @@
     },
     {
       "type": "row",
-      "title": "Dashboard 采集与路由",
+      "title": "Core 采集与路由",
       "collapsed": false,
       "panels": [],
       "id": 7,
@@ -733,7 +733,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_fresh{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+          "expr": "kibikv_monitor_fresh{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -816,7 +816,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_age_seconds{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+          "expr": "kibikv_monitor_age_seconds{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -899,7 +899,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_dropped{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+          "expr": "kibikv_monitor_dropped{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -921,7 +921,7 @@
     },
     {
       "title": "集群采集耗时",
-      "description": "Dashboard 执行一次采集的总时间，含等待、读拓扑、请求 Proxy、整理帧和已启用的本地处理。\n\nkibikv_monitor_collect_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+      "description": "Core 执行一次采集的总时间，含等待、读拓扑、请求 Proxy、整理帧和已启用的本地处理。\n\nkibikv_monitor_collect_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -982,7 +982,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, rate(kibikv_monitor_collect_duration_seconds_bucket{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval]))",
+          "expr": "histogram_quantile(0.95, rate(kibikv_monitor_collect_duration_seconds_bucket{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval]))",
           "legendFormat": "P95 · {{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -995,7 +995,7 @@
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.99, rate(kibikv_monitor_collect_duration_seconds_bucket{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval]))",
+          "expr": "histogram_quantile(0.99, rate(kibikv_monitor_collect_duration_seconds_bucket{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval]))",
           "legendFormat": "P99 · {{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1008,7 +1008,7 @@
         },
         {
           "refId": "C",
-          "expr": "kibikv_monitor_collect_duration_seconds_sum{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"} / (kibikv_monitor_collect_duration_seconds_count{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"} > 0)",
+          "expr": "kibikv_monitor_collect_duration_seconds_sum{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"} / (kibikv_monitor_collect_duration_seconds_count{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"} > 0)",
           "legendFormat": "累计均值 · {{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1030,7 +1030,7 @@
     },
     {
       "title": "集群采集耗时 · 样本数",
-      "description": "Dashboard 执行一次采集的总时间，含等待、读拓扑、请求 Proxy、整理帧和已启用的本地处理。\n\nkibikv_monitor_collect_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
+      "description": "Core 执行一次采集的总时间，含等待、读拓扑、请求 Proxy、整理帧和已启用的本地处理。\n\nkibikv_monitor_collect_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1091,7 +1091,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_collect_duration_seconds_count{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+          "expr": "kibikv_monitor_collect_duration_seconds_count{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1113,7 +1113,7 @@
     },
     {
       "title": "集群采集失败",
-      "description": "未发布新监控帧且 Dashboard 仍在运行的采集轮数。部分代理缺测单独统计。\n\nkibikv_monitor_collect_failures_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+      "description": "未发布新监控帧且 Core 仍在运行的采集轮数。部分代理缺测单独统计。\n\nkibikv_monitor_collect_failures_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1201,7 +1201,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_collect_failures_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+          "expr": "kibikv_monitor_collect_failures_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
           "legendFormat": "累计 · {{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1214,7 +1214,7 @@
         },
         {
           "refId": "B",
-          "expr": "rate(kibikv_monitor_collect_failures_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval])",
+          "expr": "rate(kibikv_monitor_collect_failures_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
           "legendFormat": "每秒 · {{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1324,7 +1324,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_proxy_probe_failures_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+          "expr": "kibikv_monitor_proxy_probe_failures_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
           "legendFormat": "累计 · {{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1337,7 +1337,7 @@
         },
         {
           "refId": "B",
-          "expr": "rate(kibikv_monitor_proxy_probe_failures_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval])",
+          "expr": "rate(kibikv_monitor_proxy_probe_failures_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
           "legendFormat": "每秒 · {{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1420,7 +1420,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_dashboard_pending_slots{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+          "expr": "kibikv_dashboard_pending_slots{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1503,7 +1503,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_dashboard_replication_actions{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+          "expr": "kibikv_dashboard_replication_actions{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
           "legendFormat": "{{kibikv.product}} · {{state}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1613,7 +1613,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_dashboard_deferred_probes_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+          "expr": "kibikv_dashboard_deferred_probes_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
           "legendFormat": "累计 · {{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1626,7 +1626,7 @@
         },
         {
           "refId": "B",
-          "expr": "rate(kibikv_dashboard_deferred_probes_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval])",
+          "expr": "rate(kibikv_dashboard_deferred_probes_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
           "legendFormat": "每秒 · {{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1736,7 +1736,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_dashboard_skipped_probes_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+          "expr": "kibikv_dashboard_skipped_probes_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
           "legendFormat": "累计 · {{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1749,7 +1749,7 @@
         },
         {
           "refId": "B",
-          "expr": "rate(kibikv_dashboard_skipped_probes_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval])",
+          "expr": "rate(kibikv_dashboard_skipped_probes_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
           "legendFormat": "每秒 · {{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1837,7 +1837,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_alert_queue_depth{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+              "expr": "kibikv_alert_queue_depth{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
               "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -1947,7 +1947,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_alert_delivery_failures_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+              "expr": "kibikv_alert_delivery_failures_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
               "legendFormat": "累计 · {{kibikv.product}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -1960,7 +1960,7 @@
             },
             {
               "refId": "B",
-              "expr": "rate(kibikv_alert_delivery_failures_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval])",
+              "expr": "rate(kibikv_alert_delivery_failures_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
               "legendFormat": "每秒 · {{kibikv.product}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2070,7 +2070,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_alert_queue_dropped_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+              "expr": "kibikv_alert_queue_dropped_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
               "legendFormat": "累计 · {{kibikv.product}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2083,7 +2083,7 @@
             },
             {
               "refId": "B",
-              "expr": "rate(kibikv_alert_queue_dropped_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval])",
+              "expr": "rate(kibikv_alert_queue_dropped_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
               "legendFormat": "每秒 · {{kibikv.product}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2119,7 +2119,7 @@
       "panels": [
         {
           "title": "协调器请求",
-          "description": "Dashboard 驱动完成的一元 RPC 总次数，含启动早期请求。一次调用内的 SDK 重试合在一起。\n\nkibikv_coordinator_rpc_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "description": "Core 驱动完成的一元 RPC 总次数，含启动早期请求。一次调用内的 SDK 重试合在一起。\n\nkibikv_coordinator_rpc_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2207,7 +2207,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_coordinator_rpc_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+              "expr": "kibikv_coordinator_rpc_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
               "legendFormat": "累计 · {{kibikv.product}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2220,7 +2220,7 @@
             },
             {
               "refId": "B",
-              "expr": "rate(kibikv_coordinator_rpc_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval])",
+              "expr": "rate(kibikv_coordinator_rpc_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
               "legendFormat": "每秒 · {{kibikv.product}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2242,7 +2242,7 @@
         },
         {
           "title": "RPC累计耗时",
-          "description": "Dashboard 驱动所有一元 RPC 的耗时之和。与同段请求增量相除可估计平均微秒数。\n\nkibikv_coordinator_duration_microseconds_total · Sum · us\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "description": "Core 驱动所有一元 RPC 的耗时之和。与同段请求增量相除可估计平均微秒数。\n\nkibikv_coordinator_duration_microseconds_total · Sum · us\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2330,7 +2330,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_coordinator_duration_microseconds_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+              "expr": "kibikv_coordinator_duration_microseconds_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
               "legendFormat": "累计 · {{kibikv.product}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2343,7 +2343,7 @@
             },
             {
               "refId": "B",
-              "expr": "rate(kibikv_coordinator_duration_microseconds_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval])",
+              "expr": "rate(kibikv_coordinator_duration_microseconds_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
               "legendFormat": "每秒 · {{kibikv.product}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2364,8 +2364,8 @@
           }
         },
         {
-          "title": "Dashboard · RPC耗时分布",
-          "description": "挂接观察器后的一元 RPC 时延。按组件区分 Dashboard 和 Proxy 注册客户端，启动前置检查可能只进原始总数。\n\nkibikv_coordinator_rpc_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+          "title": "Core · RPC耗时分布",
+          "description": "挂接观察器后的一元 RPC 时延。按组件区分 Core 和 Proxy 注册客户端，启动前置检查可能只进原始总数。\n\nkibikv_coordinator_rpc_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2426,7 +2426,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "histogram_quantile(0.95, rate(kibikv_coordinator_rpc_duration_seconds_bucket{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval]))",
+              "expr": "histogram_quantile(0.95, rate(kibikv_coordinator_rpc_duration_seconds_bucket{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval]))",
               "legendFormat": "P95 · {{kibikv.product}} · {{service.name}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2439,7 +2439,7 @@
             },
             {
               "refId": "B",
-              "expr": "histogram_quantile(0.99, rate(kibikv_coordinator_rpc_duration_seconds_bucket{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval]))",
+              "expr": "histogram_quantile(0.99, rate(kibikv_coordinator_rpc_duration_seconds_bucket{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval]))",
               "legendFormat": "P99 · {{kibikv.product}} · {{service.name}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2452,7 +2452,7 @@
             },
             {
               "refId": "C",
-              "expr": "kibikv_coordinator_rpc_duration_seconds_sum{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"} / (kibikv_coordinator_rpc_duration_seconds_count{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"} > 0)",
+              "expr": "kibikv_coordinator_rpc_duration_seconds_sum{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"} / (kibikv_coordinator_rpc_duration_seconds_count{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"} > 0)",
               "legendFormat": "累计均值 · {{kibikv.product}} · {{service.name}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2473,8 +2473,8 @@
           }
         },
         {
-          "title": "Dashboard · RPC耗时分布 · 样本数",
-          "description": "挂接观察器后的一元 RPC 时延。按组件区分 Dashboard 和 Proxy 注册客户端，启动前置检查可能只进原始总数。\n\nkibikv_coordinator_rpc_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
+          "title": "Core · RPC耗时分布 · 样本数",
+          "description": "挂接观察器后的一元 RPC 时延。按组件区分 Core 和 Proxy 注册客户端，启动前置检查可能只进原始总数。\n\nkibikv_coordinator_rpc_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2535,7 +2535,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_coordinator_rpc_duration_seconds_count{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+              "expr": "kibikv_coordinator_rpc_duration_seconds_count{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
               "legendFormat": "{{kibikv.product}} · {{service.name}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2557,7 +2557,7 @@
         },
         {
           "title": "Proxy · RPC耗时分布",
-          "description": "挂接观察器后的一元 RPC 时延。按组件区分 Dashboard 和 Proxy 注册客户端，启动前置检查可能只进原始总数。\n\nkibikv_coordinator_rpc_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+          "description": "挂接观察器后的一元 RPC 时延。按组件区分 Core 和 Proxy 注册客户端，启动前置检查可能只进原始总数。\n\nkibikv_coordinator_rpc_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2666,7 +2666,7 @@
         },
         {
           "title": "Proxy · RPC耗时分布 · 样本数",
-          "description": "挂接观察器后的一元 RPC 时延。按组件区分 Dashboard 和 Proxy 注册客户端，启动前置检查可能只进原始总数。\n\nkibikv_coordinator_rpc_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
+          "description": "挂接观察器后的一元 RPC 时延。按组件区分 Core 和 Proxy 注册客户端，启动前置检查可能只进原始总数。\n\nkibikv_coordinator_rpc_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2748,8 +2748,8 @@
           }
         },
         {
-          "title": "Dashboard · RPC失败",
-          "description": "挂接观察器后按 gRPC 状态码累计失败次数。超时等分类与 Dashboard 专项计数可能重叠。\n\nkibikv_coordinator_rpc_failures_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "title": "Core · RPC失败",
+          "description": "挂接观察器后按 gRPC 状态码累计失败次数。超时等分类与 Core 专项计数可能重叠。\n\nkibikv_coordinator_rpc_failures_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2837,7 +2837,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_coordinator_rpc_failures_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+              "expr": "kibikv_coordinator_rpc_failures_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
               "legendFormat": "累计 · {{kibikv.product}} · {{service.name}} · {{code}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2850,7 +2850,7 @@
             },
             {
               "refId": "B",
-              "expr": "rate(kibikv_coordinator_rpc_failures_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval])",
+              "expr": "rate(kibikv_coordinator_rpc_failures_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
               "legendFormat": "每秒 · {{kibikv.product}} · {{service.name}} · {{code}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2872,7 +2872,7 @@
         },
         {
           "title": "Proxy · RPC失败",
-          "description": "挂接观察器后按 gRPC 状态码累计失败次数。超时等分类与 Dashboard 专项计数可能重叠。\n\nkibikv_coordinator_rpc_failures_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "description": "挂接观察器后按 gRPC 状态码累计失败次数。超时等分类与 Core 专项计数可能重叠。\n\nkibikv_coordinator_rpc_failures_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2995,7 +2995,7 @@
         },
         {
           "title": "协调器超时",
-          "description": "Dashboard 一元调用返回 DeadlineExceeded 或上下文截止的次数。\n\nkibikv_coordinator_timeouts_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "description": "Core 一元调用返回 DeadlineExceeded 或上下文截止的次数。\n\nkibikv_coordinator_timeouts_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -3083,7 +3083,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_coordinator_timeouts_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+              "expr": "kibikv_coordinator_timeouts_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
               "legendFormat": "累计 · {{kibikv.product}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -3096,7 +3096,7 @@
             },
             {
               "refId": "B",
-              "expr": "rate(kibikv_coordinator_timeouts_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval])",
+              "expr": "rate(kibikv_coordinator_timeouts_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
               "legendFormat": "每秒 · {{kibikv.product}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -3118,7 +3118,7 @@
         },
         {
           "title": "协调器拒绝",
-          "description": "Dashboard 驱动将错误归为明确拒绝的次数，优先查权限、参数与协调器返回状态。\n\nkibikv_coordinator_rejected_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "description": "Core 驱动将错误归为明确拒绝的次数，优先查权限、参数与协调器返回状态。\n\nkibikv_coordinator_rejected_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -3206,7 +3206,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_coordinator_rejected_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+              "expr": "kibikv_coordinator_rejected_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
               "legendFormat": "累计 · {{kibikv.product}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -3219,7 +3219,7 @@
             },
             {
               "refId": "B",
-              "expr": "rate(kibikv_coordinator_rejected_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval])",
+              "expr": "rate(kibikv_coordinator_rejected_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
               "legendFormat": "每秒 · {{kibikv.product}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -3241,7 +3241,7 @@
         },
         {
           "title": "结果未知的写入",
-          "description": "Dashboard 的写、删除或含写入的事务因通信等异常无法判断是否执行的次数。先回读状态再决定是否重试。\n\nkibikv_coordinator_unknown_writes_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "description": "Core 的写、删除或含写入的事务因通信等异常无法判断是否执行的次数。先回读状态再决定是否重试。\n\nkibikv_coordinator_unknown_writes_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -3329,7 +3329,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_coordinator_unknown_writes_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+              "expr": "kibikv_coordinator_unknown_writes_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
               "legendFormat": "累计 · {{kibikv.product}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -3342,7 +3342,7 @@
             },
             {
               "refId": "B",
-              "expr": "rate(kibikv_coordinator_unknown_writes_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval])",
+              "expr": "rate(kibikv_coordinator_unknown_writes_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
               "legendFormat": "每秒 · {{kibikv.product}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -3364,7 +3364,7 @@
         },
         {
           "title": "回读确认写入",
-          "description": "Dashboard 对不确定写入通过后续核验确认已落地的次数。它只反映可核验路径。\n\nkibikv_coordinator_confirmed_writes_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "description": "Core 对不确定写入通过后续核验确认已落地的次数。它只反映可核验路径。\n\nkibikv_coordinator_confirmed_writes_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -3452,7 +3452,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_coordinator_confirmed_writes_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+              "expr": "kibikv_coordinator_confirmed_writes_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
               "legendFormat": "累计 · {{kibikv.product}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -3465,7 +3465,7 @@
             },
             {
               "refId": "B",
-              "expr": "rate(kibikv_coordinator_confirmed_writes_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval])",
+              "expr": "rate(kibikv_coordinator_confirmed_writes_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
               "legendFormat": "每秒 · {{kibikv.product}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -3487,7 +3487,7 @@
         },
         {
           "title": "控制权确认",
-          "description": "最近获取或核对 Dashboard 所有权成功为 1，未取得、校验失败或释放为 0。未额外轮询锁。\n\nkibikv_coordinator_lock_held · Gauge · 1",
+          "description": "最近获取或核对 Core 所有权成功为 1，未取得、校验失败或释放为 0。未额外轮询锁。\n\nkibikv_coordinator_lock_held · Gauge · 1",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -3571,7 +3571,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_coordinator_lock_held{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+              "expr": "kibikv_coordinator_lock_held{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
               "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -3593,7 +3593,7 @@
         },
         {
           "title": "获取锁失败",
-          "description": "Dashboard 获取协调器排他锁失败的次数，检查现有持有者和连接状态。\n\nkibikv_coordinator_lock_acquire_failures_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "description": "Core 获取协调器排他锁失败的次数，检查现有持有者和连接状态。\n\nkibikv_coordinator_lock_acquire_failures_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -3681,7 +3681,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_coordinator_lock_acquire_failures_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+              "expr": "kibikv_coordinator_lock_acquire_failures_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
               "legendFormat": "累计 · {{kibikv.product}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -3694,7 +3694,7 @@
             },
             {
               "refId": "B",
-              "expr": "rate(kibikv_coordinator_lock_acquire_failures_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval])",
+              "expr": "rate(kibikv_coordinator_lock_acquire_failures_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
               "legendFormat": "每秒 · {{kibikv.product}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -3716,7 +3716,7 @@
         },
         {
           "title": "所有权核验失败",
-          "description": "Dashboard 核对同一代际锁时读取失败、记录缺失或持有者不符的次数。\n\nkibikv_coordinator_lock_check_failures_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "description": "Core 核对同一代际锁时读取失败、记录缺失或持有者不符的次数。\n\nkibikv_coordinator_lock_check_failures_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -3804,7 +3804,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_coordinator_lock_check_failures_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}",
+              "expr": "kibikv_coordinator_lock_check_failures_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
               "legendFormat": "累计 · {{kibikv.product}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -3817,7 +3817,7 @@
             },
             {
               "refId": "B",
-              "expr": "rate(kibikv_coordinator_lock_check_failures_total{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\"}[$__rate_interval])",
+              "expr": "rate(kibikv_coordinator_lock_check_failures_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
               "legendFormat": "每秒 · {{kibikv.product}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",

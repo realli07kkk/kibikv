@@ -4,7 +4,7 @@ const { test, expect } = require('@playwright/test');
 const {
   api,
   loadContext,
-  openFE,
+  openConsole,
   waitForDrawer,
 } = require('./helpers');
 
@@ -39,7 +39,7 @@ test.afterAll(async ({ request }) => {
 });
 
 test('QPS limit: 0 -> 3 enables the limit and 3 -> 0 disables it', async ({ page, request }) => {
-  await openFE(page, '/security');
+  await openConsole(page, '/security');
   await page.locator('#security-tab-qps').click();
 
   const panel = page.locator('#security-panel-qps');
@@ -58,7 +58,7 @@ test('QPS limit: 0 -> 3 enables the limit and 3 -> 0 disables it', async ({ page
 
   await expect.poll(async () => readLimit(request), {
     timeout: 30 * 1000,
-    message: 'dashboard should report limit=3, enabled=true, sync_status=ready',
+    message: 'core should report limit=3, enabled=true, sync_status=ready',
   }).toMatchObject({ limit: 3, enabled: true, sync_status: 'ready' });
 
   await expect(panel.locator('.metric-card').filter({ hasText: '当前 limit' }))
@@ -81,7 +81,7 @@ test('QPS limit: 0 -> 3 enables the limit and 3 -> 0 disables it', async ({ page
 
   await expect.poll(async () => readLimit(request), {
     timeout: 30 * 1000,
-    message: 'dashboard should report limit=0, enabled=false',
+    message: 'core should report limit=0, enabled=false',
   }).toMatchObject({ limit: 0, enabled: false });
 
   await expect(panel.locator('.metric-card').filter({ hasText: '当前 limit' }))

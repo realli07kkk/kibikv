@@ -364,7 +364,7 @@ func (c *Client) InfoKeySpace() (map[int]string, error) {
 		return nil, errors.Trace(err)
 	}
 	info := make(map[int]string)
-	// Dashboard 用这份列表决定 slot 迁移是否结束。只有明确的空 Keyspace 才能
+	// Core 用这份列表决定 slot 迁移是否结束。只有明确的空 Keyspace 才能
 	// 表示没有后续 DB；keys=0 仍可能包含待确认的异步 slot 迁移记录。
 	header := false
 	for line := range strings.SplitSeq(text, "\n") {

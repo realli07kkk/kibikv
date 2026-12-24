@@ -8,7 +8,7 @@
 | --- | --- |
 | 产品介绍 | [KibiKV 是什么](content/docs/introduction/_index.md) · [与 Redis、Redis Cluster 和 Codis 的区别](content/docs/introduction/compare.md) |
 | 快速开始 | [选择体验方式](content/docs/quick-start/_index.md) · [预览控制台](content/docs/quick-start/console.md) · [本地搭建双组集群](content/docs/quick-start/cluster.md) |
-| 安装部署 | [安装部署](content/docs/deployment/_index.md) · [选择参考拓扑与集群核对](content/docs/deployment/plans.md) · [部署前离线检查](content/docs/deployment/preflight.md) · [FE 产品发现与管理入口](content/docs/deployment/discovery.md) · [同代升级与回退](content/docs/deployment/upgrade.md) |
+| 安装部署 | [安装部署](content/docs/deployment/_index.md) · [选择参考拓扑与集群核对](content/docs/deployment/plans.md) · [部署前离线检查](content/docs/deployment/preflight.md) · [Console 产品发现与管理入口](content/docs/deployment/discovery.md) · [同代升级与回退](content/docs/deployment/upgrade.md) |
 | 应用开发 | [连接 Proxy、读写与多键操作](content/docs/development/_index.md) |
 | 控制台 | [定位业务地址与 slot 归属](content/docs/console/_index.md) · [操作计划与结果核对单](content/docs/console/records.md) · [运维助手排查](content/docs/reference/agent.md) |
 | 集群运维 | [集群运维](content/docs/operations/_index.md) · [ACL 用户与 DB 绑定](content/docs/operations/acl.md) · [Proxy QPS 限流](content/docs/operations/proxy-qps.md) · [多维限流与带宽控制](content/docs/operations/rate-limit.md) · [治理策略与回滚](content/docs/operations/policies.md) |
@@ -78,7 +78,7 @@ hugo --environment production --minify --panicOnWarning --printPathWarnings \
 - **首页**。[content/_index.md](content/_index.md) 提供摘要和 Markdown 入口，[data/home.yaml](data/home.yaml) 提供 OINK 首页区块与按钮。调整推荐路径时一起检查。
 - **共享表格**。只把经过审阅、可单独阅读的片段放在 [doc/shared](../doc/shared/)。在工程文档与索引中链接原文件，在 [hugo.yaml](hugo.yaml) 把单个文件挂到 `assets/shared/`，用户页用 `{{< include file="shared/proxy_commands_zh.md" >}}`。共享片段避免依赖仓库相对链接、脚注或图片，相关链接放在各自的外层文档。
 - **指标字典**。功能变更时按[指标检查清单](../doc/opentelemetry_zh.md#变更时的指标检查)核对已有解释和新增指标需求。[共享字典](../doc/shared/otel_metrics_zh.md)同时供用户页和 Grafana 模板使用。修改后在根目录运行 `python3 -B deploy/observability/dashboards.py`，核对受影响的专题入口、图解和排障说明。
-- **配置**。以对应组件生成的 `config/proxy.toml`、`config/dashboard.toml` 为输入。通过 [defaults.html](layouts/_shortcodes/defaults.html) 单独列举可公开的布尔、整数和带完整格式校验的时长、字节数与模式值，用 `{{% defaults "proxy" %}}` 展开。构建前确认输入是仓库示例，不使用生产配置。不要直接发布 TOML 或在正文重复维护默认值表。
+- **配置**。以对应组件生成的 `config/proxy.toml`、`config/core.toml` 为输入。通过 [defaults.html](layouts/_shortcodes/defaults.html) 单独列举可公开的布尔、整数和带完整格式校验的时长、字节数与模式值，用 `{{% defaults "proxy" %}}` 展开。构建前确认输入是仓库示例，不使用生产配置。不要直接发布 TOML 或在正文重复维护默认值表。
 - **链接与图片**。正文链接到站内页面，如 `[快速开始](/docs/quick-start/)`。只将指定截图挂载到 `assets/images/`，用 `![示例]({{% image-url "console-overview.png" %}})`，让网页和 Markdown 都能随部署前缀解析。图标由[品牌生成脚本](../assets/brand/README.md)同步。新页面不要引用工作区绝对路径或工程相对路径。
 - **Grafana 截图**。每个 [`kibikv-*.json` 模板](../deploy/observability/dashboards/)在[看板图解](content/docs/monitoring/grafana.md)中配一张 `grafana-*.png` 主图。使用演示数据，按照[截图维护说明](../doc/opentelemetry_zh.md#指标字典与-grafana)更新。站点检查会核对 HTML 和 Markdown 是否都包含各模板的主图。
 - **发布范围**。只接收面向用户的正文。保留设计、历史、内部路径、日志与真机证据在工程库中。不要将整个工程目录挂载为 `content` 或 `static`，也不要用 `search_exclude` 代替发布控制。更新主题时只改站点模块的版本与校验文件，复查上表所有输出。
@@ -87,6 +87,6 @@ hugo --environment production --minify --panicOnWarning --printPathWarnings \
 
 `params.version` 默认 `next`。每个版本使用该次源码自带的用户文档、配置和共享文件，在不同的站点根地址独立构建。用 `HUGO_PARAMS_VERSION` 设置手册标识，如 `next` 或对应修订。用 Hugo 的 `--baseURL` 区分根路径。不要把当前开发文档标成旧版本。预留 `latest` 给已核对的稳定版。
 
-有实际存在的归档后，可在额外的 Hugo 配置中设置 `params.versions`，用 `name`、`version` 和 `url` 列出可选手册。站点使用 OINK 的版本菜单，默认回到对应版本首页，避免旧版没有同名页面。Dashboard 的 `docs_base_url` 填版本站点根地址。`pkg/alert/guides.json` 单文件挂载，用户侧仅渲染范围、事件、处置主题和首项检查。控制台帮助中的文档路径由 `site/check.py` 校验。其 `check_editions` 在临时目录下用同一域名的两个版本路径构建手册，核对菜单中的当前版本与切换地址，测试配置不会进入用户站点。
+有实际存在的归档后，可在额外的 Hugo 配置中设置 `params.versions`，用 `name`、`version` 和 `url` 列出可选手册。站点使用 OINK 的版本菜单，默认回到对应版本首页，避免旧版没有同名页面。Core 的 `docs_base_url` 填版本站点根地址。`pkg/alert/guides.json` 单文件挂载，用户侧仅渲染范围、事件、处置主题和首项检查。控制台帮助中的文档路径由 `site/check.py` 校验。其 `check_editions` 在临时目录下用同一域名的两个版本路径构建手册，核对菜单中的当前版本与切换地址，测试配置不会进入用户站点。
 
 六份参考拓扑从 `deploy/plans/` 逐文件挂载，由 [plan.html](layouts/_shortcodes/plan.html) 只展示选定清单。更新清单同时运行 Admin 模板测试。八个常用功能页开头维护适合场景、前提、代价、验证和停止五项。控制台演练从 Mock 场景表与[快速体验](content/docs/quick-start/console.md)交叉核对。

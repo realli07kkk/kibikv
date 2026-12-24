@@ -23,45 +23,45 @@ import (
 )
 
 // Control provides HTTP / process control operations against a KibiKV cluster
-// (Dashboard topom API, Proxy admin API, proxy restart, disposable mirror target).
+// (Core topom API, Proxy admin API, proxy restart, disposable mirror target).
 type Control struct {
-	Spec            *Spec
-	ClusterPath     string
-	RepoDir         string
-	HTTP            *http.Client
-	ProxyHTTP       *http.Client
-	dashboardScheme string
-	proxyScheme     string
+	Spec        *Spec
+	ClusterPath string
+	RepoDir     string
+	HTTP        *http.Client
+	ProxyHTTP   *http.Client
+	coreScheme  string
+	proxyScheme string
 }
 
 // NewControl creates a cluster controller.
 func NewControl(spec *Spec, clusterPath, repoDir string) *Control {
 	return &Control{
-		Spec:            spec,
-		ClusterPath:     clusterPath,
-		RepoDir:         repoDir,
-		HTTP:            managementClient(nil),
-		ProxyHTTP:       managementClient(nil),
-		dashboardScheme: "http",
-		proxyScheme:     "http",
+		Spec:        spec,
+		ClusterPath: clusterPath,
+		RepoDir:     repoDir,
+		HTTP:        managementClient(nil),
+		ProxyHTTP:   managementClient(nil),
+		coreScheme:  "http",
+		proxyScheme: "http",
 	}
 }
 
 func (c *Control) topomURL(path string) (string, error) {
-	if c.Spec == nil || c.Spec.Dashboard == nil {
-		return "", fmt.Errorf("cluster has no dashboard configured")
+	if c.Spec == nil || c.Spec.Core == nil {
+		return "", fmt.Errorf("cluster has no core configured")
 	}
-	addr := c.Spec.Dashboard.ConnectAddr()
+	addr := c.Spec.Core.ConnectAddr()
 	if err := checkAddr(addr); err != nil {
 		return "", err
 	}
 	p := strings.TrimLeft(path, "/")
 	p = strings.ReplaceAll(p, "{xauth}", c.Spec.XAuth)
-	return fmt.Sprintf("%s://%s/%s", c.dashboardScheme, addr, p), nil
+	return fmt.Sprintf("%s://%s/%s", c.coreScheme, addr, p), nil
 }
 
 // PUT 失败可能发生在写入之后。调用方须重新读取当前版本再决定是否还原。
-func (c *Control) putDashboard(path string, body, view any) error {
+func (c *Control) putCore(path string, body, view any) error {
 	u, err := c.topomURL(path)
 	if err != nil {
 		return err
@@ -81,7 +81,7 @@ func (c *Control) putDashboard(path string, body, view any) error {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("dashboard PUT HTTP %d", res.StatusCode)
+		return fmt.Errorf("core PUT HTTP %d", res.StatusCode)
 	}
 	return json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(view)
 }
@@ -134,13 +134,13 @@ type QPSView struct {
 
 func (c *Control) GetQPSLimit() (QPSView, error) {
 	var v QPSView
-	err := c.dashboardView(qpsEndpoint, &v)
+	err := c.coreView(qpsEndpoint, &v)
 	return v, err
 }
 
 func (c *Control) PutQPSLimit(limit int) (QPSView, error) {
 	var v QPSView
-	err := c.putDashboard(qpsEndpoint, map[string]int{"limit": limit}, &v)
+	err := c.putCore(qpsEndpoint, map[string]int{"limit": limit}, &v)
 	return v, err
 }
 
@@ -208,13 +208,13 @@ type ACLView struct {
 
 func (c *Control) GetACL() (ACLView, error) {
 	var v ACLView
-	err := c.dashboardView(aclEndpoint, &v)
+	err := c.coreView(aclEndpoint, &v)
 	return v, err
 }
 
 func (c *Control) PutACL(body map[string]any) (ACLView, error) {
 	var v ACLView
-	err := c.putDashboard(aclEndpoint, body, &v)
+	err := c.putCore(aclEndpoint, body, &v)
 	return v, err
 }
 
@@ -273,8 +273,8 @@ func (c *Control) CheckLocalProxy(index int) error {
 		return fmt.Errorf("proxy index %d out of range", index)
 	}
 	p := c.Spec.Proxies[index]
-	if !p.Local() || p.PID <= 0 || p.Conf == "" || c.Spec.Dashboard == nil {
-		return fmt.Errorf("proxy restart requires a local validation cluster, PID, config and dashboard")
+	if !p.Local() || p.PID <= 0 || p.Conf == "" || c.Spec.Core == nil {
+		return fmt.Errorf("proxy restart requires a local validation cluster, PID, config and core")
 	}
 	if _, err := c.Spec.proxyOnlineArgs(); err != nil {
 		return err

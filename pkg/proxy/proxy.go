@@ -42,7 +42,7 @@ type Proxy struct {
 	xauth     string
 	model     *models.Proxy
 	stopProof string
-	dashboard string
+	core      string
 
 	exit struct {
 		C chan struct{}
@@ -379,7 +379,7 @@ func (s *Proxy) registry() OnlineRegistry {
 
 // onlineRecordAddr returns the address clients use to reach this proxy, which
 // is what the online record publishes (contract §4). The model the coordinator
-// issued wins: the dashboard onboards a proxy by reading that model from its
+// issued wins: the core onboards a proxy by reading that model from its
 // admin API, so it already carries the client-facing address — the bound
 // proxy_addr with the unspecified IP resolved, or the --host-proxy override
 // when one was given. The options and the configured listen address are only
@@ -458,8 +458,8 @@ func (s *Proxy) Close() error {
 		return nil
 	}
 	s.closed = true
-	dashboard := s.dashboard
-	reportStop := s.online && dashboard != "" && s.stopProof != ""
+	core := s.core
+	reportStop := s.online && core != "" && s.stopProof != ""
 	// Wake concurrent and future Close callers even if a downstream Close
 	// hook panics and the panic is recovered by an HTTP or serving boundary.
 	defer close(s.closeDone)
@@ -503,9 +503,9 @@ func (s *Proxy) Close() error {
 	s.mu.Unlock()
 
 	s.bg.Wait()
-	// 仅在监听、在途请求和路由全部关闭后交出凭证。丢失回执时 Dashboard 仍须等全体确认。
+	// 仅在监听、在途请求和路由全部关闭后交出凭证。丢失回执时 Core 仍须等全体确认。
 	if reportStop {
-		s.reportStopped(dashboard)
+		s.reportStopped(core)
 	}
 	s.otel.Close()
 	if s.router != nil {
@@ -595,7 +595,7 @@ func (s *Proxy) Config() *Config {
 func (s *Proxy) SetTopomAdminAddr(addr string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.dashboard = addr
+	s.core = addr
 	if s.router != nil && s.router.hotKeyCacheBroadcast != nil {
 		s.router.hotKeyCacheBroadcast.SetTopomAdminAddr(addr)
 	}

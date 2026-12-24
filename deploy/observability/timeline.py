@@ -8,7 +8,7 @@ from pathlib import Path
 
 from rules import inventory, unique
 
-FAULTS = ("primary", "replica", "proxy", "dashboard", "etcd", "sentinel", "partition", "storage")
+FAULTS = ("primary", "replica", "proxy", "core", "dashboard", "etcd", "sentinel", "partition", "storage")
 OUTCOMES = ("ok", "timeout", "error", "missing", "mismatch", "unknown")
 EVENTS = ("detected_ms", "primary_ms", "routes_ms", "business_ms")
 EVIDENCE = set(EVENTS) | {"verified_through_ms", "unknown_writes", "lost_acknowledged"}

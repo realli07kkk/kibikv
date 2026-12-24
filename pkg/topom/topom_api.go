@@ -1367,7 +1367,7 @@ func (c *ApiClient) Topology() (*Topology, error) {
 }
 
 // Health fetches the compact liveness view. With probe set it asks the
-// dashboard to re-check the given groups right now; an empty gids slice probes
+// core to re-check the given groups right now; an empty gids slice probes
 // every group.
 func (c *ApiClient) Health(gids []int, probe bool) (*Health, error) {
 	url := c.encodeURL("/api/topom/health/%s", c.xauth)

@@ -2,7 +2,7 @@
 // Licensed under the MIT (MIT-LICENSE.txt) license.
 
 // batch_test.go covers the in-memory BatchReader/BatchWriter, including the
-// mid-batch failure injection the Dashboard cache contract is tested against.
+// mid-batch failure injection the Core cache contract is tested against.
 package modelstest
 
 import (

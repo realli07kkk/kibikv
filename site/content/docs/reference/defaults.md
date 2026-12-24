@@ -14,8 +14,8 @@ description: 查阅当前版本的协议、连接、ACL、限流、监控、任�
 
 在控制台发布的[限流目标](/docs/operations/proxy-qps/)和[参数组](/docs/operations/parameters/)会影响运行值。判断是否生效，请查看目标节点的回执和实际读数。
 
-## Dashboard 监控、任务与数据保护
+## Core 监控、任务与数据保护
 
-{{% defaults "dashboard" %}}
+{{% defaults "core" %}}
 
 历史采集、迁移任务和终态记录各有独立配置。并发上限针对非终态任务。降低保留数量前先导出需要的报告，旧任务被淘汰时可能清理对应目录。详见[监控与诊断](/docs/monitoring/)和[数据迁移](/docs/migration/)。

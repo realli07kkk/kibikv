@@ -36,7 +36,7 @@ class SuiteTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.repo = Path(tmp.name).resolve()
         self.cluster_path = self.repo / "cluster.json"
-        vlib.save_cluster({"status": "ready", "fe": {"url": "http://localhost"}}, self.cluster_path)
+        vlib.save_cluster({"status": "ready", "console": {"url": "http://localhost"}}, self.cluster_path)
 
     def new(self, *args):
         with patch.object(vlib, "git_head", return_value={}):
@@ -151,14 +151,14 @@ except KeyboardInterrupt:
         with patch.object(vlib, "run", return_value={"returncode": 0}) as call:
             self.assertEqual(runner.run_browser(suite.spec_for("browser"))["status"], "failed")
             env = call.call_args.kwargs["env"]
-            self.assertEqual(env["KIBIKV_FE_URL"], "http://localhost")
+            self.assertEqual(env["KIBIKV_CONSOLE_URL"], "http://localhost")
             self.assertEqual(env["CODIS_DASHBOARD_ADDR"], "")
             self.assertEqual(env["KIBIKV_PRODUCT"], "")
             self.assertEqual(env["PLAYWRIGHT_JSON_OUTPUT_NAME"], str(runner.evidence_path("browser")))
 
     def test_requested_browser_without_dependencies_is_blocked(self):
         runner = self.new("--with-browser")
-        runner.cluster_doc = {"fe": {"url": "http://localhost"}}
+        runner.cluster_doc = {"console": {"url": "http://localhost"}}
         runner.run_browser(suite.spec_for("browser"))
         self.assertEqual(runner.exit_code(), 2)
 

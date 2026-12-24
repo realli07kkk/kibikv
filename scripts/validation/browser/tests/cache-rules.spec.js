@@ -1,7 +1,7 @@
 'use strict';
 
 const { test, expect } = require('@playwright/test');
-const { api, loadContext, openFE, redisCli, SERVER_ONLY_SKIP } = require('./helpers');
+const { api, loadContext, openConsole, redisCli, SERVER_ONLY_SKIP } = require('./helpers');
 
 test('从热点候选验证键并灰度启用和撤销缓存 @serverOnly', async ({ page, request }) => {
   const ctx = loadContext();
@@ -18,7 +18,7 @@ test('从热点候选验证键并灰度启用和撤销缓存 @serverOnly', async
     expect(exec(proxy, 'SET', key, 'alpha')).toBe('OK');
     await api(request, 'PUT', traffic, {sample_every: 1, seconds: 240});
     for (let i = 0; i < 5; i++) { expect(exec(proxy, 'GET', key)).toBe('alpha'); }
-    await openFE(page, '/diagnostics');
+    await openConsole(page, '/diagnostics');
     await page.getByRole('button', {name: '热点与流量'}).click();
     await page.getByRole('button', {name: '可评估短缓存'}).click();
     const panel = page.locator('cache-rules-panel');

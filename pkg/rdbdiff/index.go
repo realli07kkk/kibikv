@@ -30,7 +30,7 @@ const (
 var ErrLimit = errors.New("RDB comparison index budget exceeded")
 var ErrIndex = errors.New("RDB comparison index unavailable or invalid")
 
-// Budget 在一个 Dashboard 的所有分析任务间共享，只按实际索引字节预留。
+// Budget 在一个 Core 的所有分析任务间共享，只按实际索引字节预留。
 type Budget struct {
 	Limit int64
 	used  atomic.Int64

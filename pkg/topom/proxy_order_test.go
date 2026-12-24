@@ -43,7 +43,7 @@ func TestParallelPrimaryPipelineValkey(t *testing.T) {
 	}
 }
 
-// 直接投递 Sentinel 已选定的主库，模拟 Dashboard 尚未观察到通知的窗口。
+// 直接投递 Sentinel 已选定的主库，模拟 Core 尚未观察到通知的窗口。
 // 两个独立 Valkey 实例用不同标记标识读请求的实际去向。
 func TestResyncAfterMasterSwitchValkey(t *testing.T) {
 	tm := openRouteTestTopom(t)
@@ -83,18 +83,18 @@ func TestResyncAfterMasterSwitchValkey(t *testing.T) {
 	if e := tm.ResyncGroup(1); e != nil {
 		t.Fatal(e)
 	}
-	get("resync before dashboard sees B", "B")
+	get("resync before core sees B", "B")
 	if !p.HasSwitched() {
 		t.Fatal("过早解除保护")
 	}
 	if e := tm.SwitchMasters(map[int]string{1: b.addr}); e != nil {
 		t.Fatal(e)
 	}
-	get("dashboard sees B", "B")
+	get("core sees B", "B")
 	if e := tm.ResyncGroup(1); e != nil {
 		t.Fatal(e)
 	}
-	get("resync after dashboard sees B", "B")
+	get("resync after core sees B", "B")
 	if p.HasSwitched() {
 		t.Fatal("未确认最新主库")
 	}

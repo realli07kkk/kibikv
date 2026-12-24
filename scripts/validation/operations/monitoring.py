@@ -33,10 +33,10 @@ def prepare(lab):
             self.wfile.write(b"{}")
 
     url = lab.receiver(Receiver)
-    lab.setup(dashboard=dict(history_enabled=True, history_period="5s", history_directory=str(lab.root / "history"),
+    lab.setup(core=dict(history_enabled=True, history_period="5s", history_directory=str(lab.root / "history"),
                              tasks_enabled=True, tasks_directory=str(lab.root / "tasks"),
                              alerts_enabled=True, alert_directory=str(lab.root / "alerts")),
-              dashboard_lines=["[[alert_channels]]", 'name = "local"', 'type = "webhook"', f'url = "{url}/alert"'],
+              core_lines=["[[alert_channels]]", 'name = "local"', 'type = "webhook"', f'url = "{url}/alert"'],
               proxy=dict(metrics_report_server=url + "/metrics"))
 
 

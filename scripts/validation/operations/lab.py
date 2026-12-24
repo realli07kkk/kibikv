@@ -88,15 +88,15 @@ class Lab(contextlib.ExitStack):
         else:
             vlib.log(f"cleanup incomplete, retained private directory {self.root}")
 
-    def setup(self, *, dashboard=None, proxy=None, flags=(), dashboard_lines=()):
+    def setup(self, *, core=None, proxy=None, flags=(), core_lines=()):
         args = ["--workdir", self.path.parent, "--product", self.product, *flags]
         if self.etcd_bin:
             args.extend(["--etcd-bin", self.etcd_bin])
-        for component, values in (("dashboard", dashboard), ("proxy", proxy)):
+        for component, values in (("core", core), ("proxy", proxy)):
             for key, value in (values or {}).items():
                 args.extend([f"--{component}-extra", f"{key} = {json.dumps(value)}"])
-        for line in dashboard_lines:
-            args.extend(["--dashboard-extra", line])
+        for line in core_lines:
+            args.extend(["--core-extra", line])
         self.callback(self._teardown)
         self._env_script("setup_cluster", args)
         self.cluster = vlib.load_cluster(self.path)
@@ -104,8 +104,8 @@ class Lab(contextlib.ExitStack):
         equal(self.cluster["coordinator"]["mode"], "local", "etcd mode")
         self.groups = self.cluster["groups"]
         self.proxies = self.cluster["proxies"]
-        self.dashboard = self.cluster["dashboard"]
-        vlib.log(f"isolated product {self.product}, dashboard {self.dashboard['addr']}")
+        self.core = self.cluster["core"]
+        vlib.log(f"isolated product {self.product}, core {self.core['addr']}")
         return self
 
     def _env_script(self, name, args):
@@ -153,9 +153,9 @@ class Lab(contextlib.ExitStack):
 
     def replace(self, component, values, *, index=0, env=None, binary=None):
         """仅重启本轮持有的进程。就绪检查由调用方按新端口的认证方式执行。"""
-        if component == "dashboard":
-            entry = self.dashboard
-            args = [self.bin / "kibikv-dashboard", "-c", entry["conf"],
+        if component == "core":
+            entry = self.core
+            args = [self.bin / "kibikv-core", "-c", entry["conf"],
                     *self.cluster["coordinator"]["connection_args"]]
         elif component == "proxy":
             entry = self.proxies[index]
@@ -223,7 +223,7 @@ class Lab(contextlib.ExitStack):
         return data
 
     def admin(self, *args):
-        return vlib.admin_cmd(self.repo, self.dashboard["port"], *args)
+        return vlib.admin_cmd(self.repo, self.core["port"], *args)
 
     def master(self, gid=1):
         return self.groups[gid - 1]["servers"][0]

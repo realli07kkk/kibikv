@@ -26,7 +26,7 @@ module.exports = defineConfig({
     ['json', { outputFile: 'test-results/results.json' }],
   ],
   use: {
-    baseURL: brandEnv('FE_URL') || 'http://127.0.0.1:8080',
+    baseURL: brandEnv('CONSOLE_URL') || 'http://127.0.0.1:8080',
     // 远端验收要求浏览器直连。Chromium 可能忽略终端的 NO_PROXY 并采用系统代理。
     launchOptions: brandEnv('REMOTE') === '1' ? { args: ['--no-proxy-server'] } : {},
     headless: true,

@@ -58,7 +58,7 @@ KibiKV Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查�
 与后端 server 的关系与数据来源：
 
 - 不向后端 Redis 发送 `CLIENT LIST`，也不暴露 proxy 到后端的连接池连接；要看后端连接应在对应 Redis 上执行命令。
-- 不聚合 dashboard/topom 中所有 proxy 的连接；查看其他 proxy 的连接必须连到那个 proxy。
+- 不聚合 core/topom 中所有 proxy 的连接；查看其他 proxy 的连接必须连到那个 proxy。
 - 数据来自 `clientSessionRegistry`：`Session.Start` 调 `register` 并同时执行 `proxy_max_clients` 上限判断，writer 退出时 `unregister`；`snapshot` 在短锁内复制 session 指针，释放锁后再格式化。
 - 该 registry 同时是 `SessionsAlive()` 的权威来源，只在单 proxy 进程内存在，不写入 coordinator、不跨 proxy 同步。
 
@@ -146,7 +146,7 @@ SCAN 0 MATCH order:* COUNT 200 TYPE string
 
 与真实 Redis Cluster 的差异，也是本能力的边界：
 
-- `0-16383` 是面向 SDK 的逻辑 slot 标签。KibiKV 真实路由由 `pkg/models/slots.go` 的 `MaxSlotNum = 1024` 和 dashboard 下发的 slot mapping 决定。用 `SLOTSMAPPING` 查询 proxy 路由，用 `SLOTSINFO <backend-addr>` 查询指定后端的 slot key 计数。
+- `0-16383` 是面向 SDK 的逻辑 slot 标签。KibiKV 真实路由由 `pkg/models/slots.go` 的 `MaxSlotNum = 1024` 和 core 下发的 slot mapping 决定。用 `SLOTSMAPPING` 查询 proxy 路由，用 `SLOTSINFO <backend-addr>` 查询指定后端的 slot key 计数。
 - 不存在 16384 slot 的数据所有权、slot 迁移或 rebalance；迁移仍由 KibiKV slot action 完成。
 - 不实现 `MOVED` / `ASK`、cluster bus、gossip、failover 和 Redis Cluster 配置文件。
 - 不做 proxy 之间的 RPC、探活或广播；`all` 模式只读取 etcd 在线前缀里已注册的 proxy，并按 token、addr 去重（当前 proxy 优先保留）。
@@ -164,7 +164,7 @@ sentinel_discovery_enabled = false
 ```
 
 - `cluster_discovery_enabled` 依赖 `self` 或 `all`。拓扑更新时一次发布 NODES、SLOTS、SHARDS 和 INFO，共用同一节点 ID 及逻辑 slot 区间。SLOTS 为每段返回一个入口的主机、端口和 ID。SHARDS 以一段一节点的形式公布端点，TLS 入口使用 tls-port。master 表示可写入口，偏移为 0。不会列出后端地址和副本。
-- INFO 的 `cluster_state:ok` 只说明发现视图覆盖完整，`online` 来自在线列表或自身回退，无法证明存储健康。epoch 和 bus 消息数均为 0。后端健康请用 Dashboard 诊断。在线记录没有区分 TLS 模式，禁止在同一 all 列表混用明文和 TLS 入口。
+- INFO 的 `cluster_state:ok` 只说明发现视图覆盖完整，`online` 来自在线列表或自身回退，无法证明存储健康。epoch 和 bus 消息数均为 0。后端健康请用 Core 诊断。在线记录没有区分 TLS 模式，禁止在同一 all 列表混用明文和 TLS 入口。
 - `CLUSTER KEYSLOT key` 使用 CRC16 低 14 位。仅在第一对花括号内有内容时使用标签，空标签使用完整键。真实路由仍使用 CRC32 及 1024 个 slot，真实迁移单元按原有 tag 规则判断，SDK 逻辑上的同一 slot 不能代替该判断。
 - `READONLY`、`READWRITE` 完成连接握手并返回 OK。逻辑拓扑没有副本，握手不切换后端会话状态，业务读路径仍由 Proxy 的路由策略决定。其余 CLUSTER 管理操作继续拒绝。
 - `sentinel_discovery_enabled` 可单独开启。响应 `SENTINEL get-master-addr-by-name <product_name>` 及 `get-primary-addr-by-name` 别名，二者共用子命令管控规则，精确匹配返回当前 Proxy 主机和端口，未知产品返回空数组（null）。没有 Sentinel 订阅、选主或故障转移。统一 ACL 下该命令与 SLOTSMAPPING 一样校验 CLUSTER SLOTS 权限，其他发现命令逐条检查原命令。
@@ -201,7 +201,7 @@ sentinel_discovery_enabled = false
 
 ## 脚本缓存
 
-客户端需要预加载脚本时，在 Proxy 上设置 `script_load_enabled = true`。仅需检查覆盖情况时使用 `script_exists_enabled = true`。两个开关默认关闭，重启 Proxy 生效。Dashboard 不下发脚本，Proxy 不保存脚本正文、不自动加载、不转发到镜像端。
+客户端需要预加载脚本时，在 Proxy 上设置 `script_load_enabled = true`。仅需检查覆盖情况时使用 `script_exists_enabled = true`。两个开关默认关闭，重启 Proxy 生效。Core 不下发脚本，Proxy 不保存脚本正文、不自动加载、不转发到镜像端。
 
 - `SCRIPT EXISTS <sha1> [sha1 ...]` 保留输入顺序和重复项。仅当当前所有持有 slot 的主库都返回 1 才返回 1。任意主库返回 0 则该项为 0。网络、权限、拓扑和格式错误会让整次查询失败。每次最多 256 个摘要，每个最多 64 字节。
 - 开启 `script_load_enabled` 后同时允许 `SCRIPT LOAD <script>` 和 EXISTS。LOAD 只向当前持有 slot 的去重主库各发一次，脚本最多 1 MiB，正文大小乘主库数最多 32 MiB。启用统一 ACL 时，先在每台主库预检当前用户对原命令的权限，再使用业务身份执行。所有主库回复与本地计算的 SHA1 一致且拓扑未变才返回摘要。命令管控可用 `SCRIPT|LOAD`、`SCRIPT|EXISTS` 或 `@script`，写审计将 LOAD 视为写操作。
@@ -210,7 +210,7 @@ sentinel_discovery_enabled = false
 
 ## 已安装函数
 
-默认关闭。设置 `function_read_enabled = true` 允许 FCALL_RO 与 FUNCTION LIST / STATS。设置 `function_call_enabled = true` 还允许可写 FCALL，并包含只读能力。重启 Proxy 生效。仅调用运维方已在后端部署的函数。Proxy 不安装、清理或同步函数库。可在 Dashboard 单独开启[函数库版本管理](parameters_zh.md#valkey-函数库)，按源码摘要比较并在新组接入时按配置补齐。
+默认关闭。设置 `function_read_enabled = true` 允许 FCALL_RO 与 FUNCTION LIST / STATS。设置 `function_call_enabled = true` 还允许可写 FCALL，并包含只读能力。重启 Proxy 生效。仅调用运维方已在后端部署的函数。Proxy 不安装、清理或同步函数库。可在 Core 单独开启[函数库版本管理](parameters_zh.md#valkey-函数库)，按源码摘要比较并在新组接入时按配置补齐。
 
 ```text
 FUNCTION LIST LIBRARYNAME inventory*
@@ -283,7 +283,7 @@ python3 scripts/validation/proxy/check_commands.py --strict commandstats.txt
 
 默认遇到 `unknown` 或 `denied` 退出 1。受限子命令、拆分、同标签、脚本及会话命令需要人工核对，严格模式也退出 1。格式无效或空输入退出 2。统计只能证明出现过哪些命令，不能证明参数、权限或数据兼容。
 
-`make gotest` 包含 `TestValkeyCommandContract`，用内核顶层命令和子命令的 arity、flags、key_specs、arguments、get_keys_function、ACL 分类和提示检查 [路由清单](../pkg/proxy/testdata/valkey_commands.tsv)。升级时先检查变更，再显式运行 `KIBIKV_UPDATE_COMMAND_MATRIX=1 go test ./pkg/proxy -run '^TestValkeyCommandContract$' -count=1` 并评审 diff。[Dashboard 严格准入](valkey_kibikv_server_zh.md#版本差异与严格准入)也读取该清单核对数据节点的命令名和 arity。Proxy 运行时不会自动放开新命令。
+`make gotest` 包含 `TestValkeyCommandContract`，用内核顶层命令和子命令的 arity、flags、key_specs、arguments、get_keys_function、ACL 分类和提示检查 [路由清单](../pkg/proxy/testdata/valkey_commands.tsv)。升级时先检查变更，再显式运行 `KIBIKV_UPDATE_COMMAND_MATRIX=1 go test ./pkg/proxy -run '^TestValkeyCommandContract$' -count=1` 并评审 diff。[Core 严格准入](valkey_kibikv_server_zh.md#版本差异与严格准入)也读取该清单核对数据节点的命令名和 arity。Proxy 运行时不会自动放开新命令。
 
 ## 真机验证脚本
 

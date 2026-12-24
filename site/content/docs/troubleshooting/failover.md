@@ -8,7 +8,7 @@ description: 检查 Sentinel、物理主库、主库别名、路由回执与客�
 
 ## 先做只读检查
 
-1. 记录组号、选举方式和操作 ID。比较每台 Sentinel 的主地址和 `config-epoch`，另查 Dashboard 的下发序号。
+1. 记录组号、选举方式和操作 ID。比较每台 Sentinel 的主地址和 `config-epoch`，另查 Core 的下发序号。
 2. 从实际节点核对角色与复制历史。地址不同时核对同一轮的非空 `run_id`，避免把 DNS 别名当成新的选举。
 3. 从[接管视图](/docs/operations/recovery/)逐台检查实际路由、冲突组和启动身份。故障确认、选举和回执耗时分开看。
 

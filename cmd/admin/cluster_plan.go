@@ -32,10 +32,12 @@ type clusterPlan struct {
 	} `json:"slots"`
 }
 type planHost struct {
+	Dashboard int    `json:"dashboard,omitempty"`
+	FE        int    `json:"fe,omitempty"`
 	IP        string `json:"ip"`
 	Domain    string `json:"failure_domain"`
-	Dashboard int    `json:"dashboard"`
-	FE        int    `json:"fe"`
+	Core      int    `json:"core"`
+	Console   int    `json:"console"`
 	Etcd      int    `json:"etcd_client"`
 	Peer      int    `json:"etcd_peer"`
 	Sentinel  int    `json:"sentinel"`
@@ -51,7 +53,7 @@ type planHost struct {
 }
 
 type planLayout struct {
-	dashboard string
+	core      string
 	proxies   map[string]string
 	groups    map[int]map[string]string
 	sentinels []string
@@ -107,6 +109,21 @@ func readClusterPlan(path string) (clusterPlan, bool) {
 	if err != nil || len(b) > limit || httpx.DecodeStrictJSON(b, &p) != nil {
 		return clusterPlan{}, false
 	}
+	for i := range p.Hosts {
+		h := &p.Hosts[i]
+		if h.Dashboard != 0 {
+			if h.Core != 0 && h.Core != h.Dashboard {
+				return clusterPlan{}, false
+			}
+			h.Core, h.Dashboard = h.Dashboard, 0
+		}
+		if h.FE != 0 {
+			if h.Console != 0 && h.Console != h.FE {
+				return clusterPlan{}, false
+			}
+			h.Console, h.FE = h.FE, 0
+		}
+	}
 	return p, true
 }
 
@@ -124,7 +141,7 @@ func (p clusterPlan) validate(r *planReport) planLayout {
 	hosts := map[netip.Addr]bool{}
 	domains := map[string]string{}
 	etcdDomains, proxyDomains, sentinelDomains := map[string]bool{}, map[string]bool{}, map[string]bool{}
-	var etcd, fe, localPrimaries int
+	var etcd, console, localPrimaries int
 	for i, h := range p.Hosts {
 		key := "hosts[" + strconv.Itoa(i) + "]"
 		ip, err := netip.ParseAddr(h.IP)
@@ -143,13 +160,13 @@ func (p clusterPlan) validate(r *planReport) planLayout {
 			domains[a] = domain
 			return a
 		}
-		if h.Dashboard != 0 {
-			r.check(l.dashboard == "", key+".dashboard", "同一产品只能有一个活动 Dashboard")
-			l.dashboard = addr(h.Dashboard)
+		if h.Core != 0 {
+			r.check(l.core == "", key+".core", "同一产品只能有一个活动 Core")
+			l.core = addr(h.Core)
 		}
-		if h.FE != 0 {
-			fe++
-			addr(h.FE)
+		if h.Console != 0 {
+			console++
+			addr(h.Console)
 		}
 		if h.Etcd != 0 || h.Peer != 0 {
 			addr(h.Etcd)
@@ -177,7 +194,7 @@ func (p clusterPlan) validate(r *planReport) planLayout {
 				l.groups[gid] = map[string]string{}
 			}
 			l.groups[gid][a] = node.Role
-			if h.Dashboard != 0 && node.Role == "primary" {
+			if h.Core != 0 && node.Role == "primary" {
 				localPrimaries++
 			}
 		}
@@ -185,7 +202,7 @@ func (p clusterPlan) validate(r *planReport) planLayout {
 	}
 	r.Groups = len(l.groups)
 	r.Proxies = len(l.proxies)
-	r.check(l.dashboard != "" && fe > 0, "management", "需要一个 Dashboard 和至少一个 FE")
+	r.check(l.core != "" && console > 0, "management", "需要一个 Core 和至少一个 Console")
 	r.check(etcd > 0, "etcd", "至少声明一个 etcd 成员的客户端与 peer 端口")
 	if strict {
 		r.check(etcd >= 3 && etcd%2 == 1 && len(etcdDomains) == etcd, "etcd.quorum", "此参考方案要求至少三个奇数成员，故障域各不相同")
@@ -250,7 +267,7 @@ func (p clusterPlan) validate(r *planReport) planLayout {
 		}
 	}
 	if localPrimaries != len(l.groups) || len(l.sentinels) > 0 {
-		r.note("warning", "pitr.scope", "原地闪回要求 Dashboard 与目标主库同机同 PID 空间，且没有 Sentinel")
+		r.note("warning", "pitr.scope", "原地闪回要求 Core 与目标主库同机同 PID 空间，且没有 Sentinel")
 	}
 	return l
 }
@@ -266,13 +283,13 @@ func sortedGroupIDs(groups map[int]map[string]string) []int {
 
 func (l *planLayout) compare(p clusterPlan, v *topom.RecoveryView, r *planReport) {
 	if v == nil || v.Placement == nil {
-		r.note("error", "live.placement", "缺少同轮拓扑信息，请核对 Dashboard 版本和权限")
+		r.note("error", "live.placement", "缺少同轮拓扑信息，请核对 Core 版本和权限")
 		return
 	}
 	c := v.Placement
 	r.Observed = v.Sampled
-	r.check(v.Sampled > 0 && v.Owner && !v.Changed, "live.owner", "未确认 Dashboard 持锁、采样期间发生变化或样本缺失，请稍后重新核对")
-	r.check(p.Product == c.Product && c.Dashboard == l.dashboard, "live.identity", "产品名或 Dashboard 公告地址与清单不符")
+	r.check(v.Sampled > 0 && v.Owner && !v.Changed, "live.owner", "未确认 Core 持锁、采样期间发生变化或样本缺失，请稍后重新核对")
+	r.check(p.Product == c.Product && c.Dashboard == l.core, "live.identity", "产品名或 Core 公告地址与清单不符")
 	r.check(!v.Uncertain && !v.OperationsUncertain && len(v.Review) == 0 && v.Journal.PendingCount() == 0, "live.journal", "存在未确认的操作或路由下发，请查看恢复核对页")
 	r.check(v.PendingSlots == 0 && len(v.Slots) == 0, "live.pending", "仍有 slot 操作或待确认的分配")
 	if len(c.Owners) != len(l.owners) {
@@ -296,9 +313,9 @@ func (l *planLayout) compare(p clusterPlan, v *topom.RecoveryView, r *planReport
 	r.check(!c.SentinelPending && slices.Equal(c.Sentinels, l.sentinels), "live.sentinel", "Sentinel 成员不符或尚未同步")
 	switch p.Purpose {
 	case "secure":
-		r.check(c.Secure, "live.protection", "未同时开启 Dashboard 管理 TLS、控制台签名和审计")
+		r.check(c.Secure, "live.protection", "未同时开启 Core 管理 TLS、控制台签名和审计")
 	case "observed":
-		r.check(c.Metrics, "live.metrics", "Dashboard 未启用指标导出")
+		r.check(c.Metrics, "live.metrics", "Core 未启用指标导出")
 	case "restore":
 		r.check(c.Restore, "live.restore", "目标未启用备份与隔离恢复")
 	}
@@ -348,7 +365,7 @@ func (l *planLayout) compare(p clusterPlan, v *topom.RecoveryView, r *planReport
 
 func runClusterPlan(cfg *adminConfig, w io.Writer) int {
 	r := &planReport{Phase: "offline", Passed: true, Findings: []deploymentFinding{}, Manual: []string{
-		"核对真实故障域、资源余量、监听权限、etcd 成员与备份、FE 登录和管理边界",
+		"核对真实故障域、资源余量、监听权限、etcd 成员与备份、Console 登录和管理边界",
 		"按目标环境验证持久化、备份回读、恢复隔离和业务验收",
 	}}
 	p, ok := readClusterPlan(cfg.ClusterPlan.Value)
@@ -368,10 +385,10 @@ func runClusterPlan(cfg *adminConfig, w io.Writer) int {
 		if p.Purpose == "restore" {
 			r.Manual = append(r.Manual, "独立产品、独立 etcd、空库、目标写入隔离和精确确认仍需恢复预检")
 		}
-		if cfg.Dashboard.Provided && r.Passed {
+		if cfg.Core.Provided && r.Passed {
 			r.Phase = "online"
-			if cfg.Dashboard.Value != l.dashboard {
-				r.note("error", "live.endpoint", "显式指定的 Dashboard 必须与清单地址完全一致")
+			if cfg.Core.Value != l.core {
+				r.note("error", "live.endpoint", "显式指定的 Core 必须与清单地址完全一致")
 			} else {
 				inspectCluster(p, &l, r)
 			}
@@ -384,8 +401,8 @@ func runClusterPlan(cfg *adminConfig, w io.Writer) int {
 }
 
 func inspectCluster(p clusterPlan, l *planLayout, r *planReport) {
-	if err := rpc.ConfigureDashboardClient(consoleauth.CLI); err != nil {
-		r.note("error", "live.client", "检查 Dashboard 身份和管理 TLS 配置")
+	if err := rpc.ConfigureCoreClient(consoleauth.CLI); err != nil {
+		r.note("error", "live.client", "检查 Core 身份和管理 TLS 配置")
 		return
 	}
 	otel, err := telemetry.Open("admin", "", nil)
@@ -394,10 +411,10 @@ func inspectCluster(p clusterPlan, l *planLayout, r *planReport) {
 		return
 	}
 	if otel != nil {
-		done := otel.Begin(context.Background(), "admin.dashboard")
+		done := otel.Begin(context.Background(), "admin.core")
 		defer func() { done(r.Passed); otel.Close() }()
 	}
-	c := topom.NewApiClient(l.dashboard)
+	c := topom.NewApiClient(l.core)
 	c.SetXAuth(p.Product)
 	v, err := c.InspectPlacement()
 	if err != nil {

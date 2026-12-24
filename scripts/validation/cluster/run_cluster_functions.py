@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Whole-cluster functional checks on a validation cluster (etcd 3.7 line).
 
-The script drives the dashboard/proxy/admin surfaces a release relies on after
+The script drives the core/proxy/admin surfaces a release relies on after
 a feature iteration: the topology view, key routing (hash tag, multi-db, key
 placement on the owning master and its replica), slot migration — including a
 range migration under continuous client load — rebalance, and the proxy online
@@ -267,7 +267,7 @@ def _owner(slots, slot_id):
 
 
 def case_precheck(evidence, ctx):
-    with evidence.case("cluster-precheck", "dashboard answers, groups synced, 1024 slots assigned, proxies online") as case:
+    with evidence.case("cluster-precheck", "core answers, groups synced, 1024 slots assigned, proxies online") as case:
         cluster = ctx["cluster"]
         if cluster.get("status") != "ready":
             raise vlib.ValidationError("cluster status is {!r}".format(cluster.get("status")))
@@ -278,7 +278,7 @@ def case_precheck(evidence, ctx):
         problems = vlib.group_problems(stats)
         if problems:
             raise vlib.ValidationError("group problems: {}".format("; ".join(problems)))
-        slots = vlib.slots_status(ctx["repo"], cluster["dashboard"]["port"])
+        slots = vlib.slots_status(ctx["repo"], cluster["core"]["port"])
         unassigned = [s for s in slots if not s.get("backend_addr_group_id") or s.get("locked")
                       or s.get("migrate_from") or (s.get("action") or {}).get("state")]
         if len(slots) != SLOT_COUNT or {s["id"] for s in slots} != set(range(SLOT_COUNT)) or unassigned:
@@ -288,13 +288,13 @@ def case_precheck(evidence, ctx):
             vlib.wait_proxy_online(proxy["admin_addr"], timeout=60)
             online.append(proxy["addr"])
         # A proxy that stays registered after its process died blocks every
-        # slot action (the dashboard keeps resyncing it), so treat it as a
+        # slot action (the core keeps resyncing it), so treat it as a
         # broken cluster state rather than a migration failure.
         dead = dead_registered_proxies(cluster)
         if dead:
             raise vlib.ValidationError(
                 "registered but unreachable proxies {}: remove them with "
-                "`kibikv-admin --dashboard=<addr> --remove-proxy --addr=<admin> --force`".format(dead)
+                "`kibikv-admin --core=<addr> --remove-proxy --addr=<admin> --force`".format(dead)
             )
         case.set(
             groups=[group["id"] for group in stats["group"]["models"]],
@@ -377,7 +377,7 @@ def case_migrate_single(evidence, ctx):
     with evidence.case("cluster-slot-migrate-single", "one slot moves to another group; key follows, source emptied") as case:
         cluster = ctx["cluster"]
         repo = ctx["repo"]
-        admin_port = cluster["dashboard"]["port"]
+        admin_port = cluster["core"]["port"]
         if len(cluster["groups"]) < 2:
             case.skip("needs at least 2 groups")
             return
@@ -414,7 +414,7 @@ def case_migrate_range_under_load(evidence, ctx):
     ) as case:
         cluster = ctx["cluster"]
         repo = ctx["repo"]
-        admin_port = cluster["dashboard"]["port"]
+        admin_port = cluster["core"]["port"]
         if len(cluster["groups"]) < 2:
             case.skip("needs at least 2 groups")
             return
@@ -491,7 +491,7 @@ def case_rebalance(evidence, ctx):
     with evidence.case("cluster-rebalance", "rebalance spreads the 1024 slots evenly again") as case:
         cluster = ctx["cluster"]
         repo = ctx["repo"]
-        admin_port = cluster["dashboard"]["port"]
+        admin_port = cluster["core"]["port"]
         if len(cluster["groups"]) < 2:
             case.skip("needs at least 2 groups")
             return
@@ -509,7 +509,7 @@ def case_rebalance(evidence, ctx):
         final_slots = settle(repo, admin_port, cluster, balanced, 300)
         after = _counts(final_slots)
         # Slot actions mark the receiving groups out_of_sync; hand the slot
-        # mappings back to the dashboard so the cluster view is clean again
+        # mappings back to the core so the cluster view is clean again
         # for the steps that follow (kibikv-ha refuses an out_of_sync cluster).
         vlib.admin_cmd(repo, admin_port, "--resync-group", "--all", timeout=60)
         vlib.wait_groups_synced(cluster, timeout=90)
@@ -530,20 +530,20 @@ def case_proxy_registry(evidence, ctx):
             return
         registry = vlib.wait_proxy_registry(cluster)
         if registry["leases"] is None:
-            case.step("external etcd: only Dashboard and CLUSTER NODES checked")
+            case.step("external etcd: only Core and CLUSTER NODES checked")
         case.set(registry_keys=sorted(registry["leases"] or {}), proxies=sorted(registry["views"]), **registry)
 
 
 def case_proxy_remove_readd(evidence, ctx):
     with evidence.case(
-        "cluster-proxy-remove-readd", "a removed proxy exits; restarting it with --dashboard re-onlines it"
+        "cluster-proxy-remove-readd", "a removed proxy exits; restarting it with --core re-onlines it"
     ) as case:
         cluster = ctx["cluster"]
         if not cluster["features"].get("proxy_online"):
             case.skip("cluster was started with --no-online")
             return
         repo = ctx["repo"]
-        admin_port = cluster["dashboard"]["port"]
+        admin_port = cluster["core"]["port"]
         if len(cluster["proxies"]) < 2:
             case.skip("needs at least 2 proxies")
             return
@@ -555,7 +555,7 @@ def case_proxy_remove_readd(evidence, ctx):
         try:
             if not vlib.wait_port_closed(proxy["admin_port"], timeout=20):
                 raise vlib.ValidationError("removed proxy still listening on {}".format(proxy["admin_addr"]))
-            # 等待所有剩余节点的地址与逻辑 slot、Dashboard 成员及本地租约同时收敛。
+            # 等待所有剩余节点的地址与逻辑 slot、Core 成员及本地租约同时收敛。
             peers = [peer for peer in cluster["proxies"] if peer is not proxy]
             registry = vlib.wait_proxy_registry(dict(cluster, proxies=peers), timeout=30)
             case.step("proxy removed and exited", remaining_nodes=len(registry["views"]))

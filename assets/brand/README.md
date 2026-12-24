@@ -27,8 +27,8 @@
 node scripts/brand/render.cjs
 ```
 
-[生成脚本](../../scripts/brand/render.cjs)在本地组合字标、导出各尺寸图像并检查四块分片、中心菱形和透明留白。控制台、用户站的 [favicon.svg](../../site/static/favicon.svg) 和架构图使用内嵌 128 px 图标的精简版。脚本同时同步 `cmd/fe/assets/favicon.ico`。如更改文件名，同时更新根 Makefile 的 `FE_RUNTIME_ASSETS`。
+[生成脚本](../../scripts/brand/render.cjs)在本地组合字标、导出各尺寸图像并检查四块分片、中心菱形和透明留白。控制台、用户站的 [favicon.svg](../../site/static/favicon.svg) 和架构图使用内嵌 128 px 图标的精简版。脚本同时同步 `cmd/console/assets/favicon.ico`。如更改文件名，同时更新根 Makefile 的 `CONSOLE_RUNTIME_ASSETS`。
 
-替换 favicon 时同步更新 [控制台入口](../../cmd/fe/assets/index.html) 和 [登录页](../../cmd/fe/console_login.go) 的图标版本参数。运行 `make kibikv-fe` 重建内嵌登录标志并刷新静态资源。提交前检查 `git diff`，在明暗背景上分别查看预览与最小图标。
+替换 favicon 时同步更新 [控制台入口](../../cmd/console/assets/index.html) 和 [登录页](../../cmd/console/console_login.go) 的图标版本参数。运行 `make kibikv-console` 重建内嵌登录标志并刷新静态资源。提交前检查 `git diff`，在明暗背景上分别查看预览与最小图标。
 
-[系统架构图](../../doc/pictures/architecture.svg)中的架构说明可以直接编辑。脚本会同步两个 `brand` 标记之间的标志并导出 [PNG](../../doc/pictures/architecture.png)。控制台截图的生成步骤见[前端说明](../../cmd/fe/assets/README.md#控制台截图)。
+[系统架构图](../../doc/pictures/architecture.svg)中的架构说明可以直接编辑。脚本会同步两个 `brand` 标记之间的标志并导出 [PNG](../../doc/pictures/architecture.png)。控制台截图的生成步骤见[前端说明](../../cmd/console/assets/README.md#控制台截图)。

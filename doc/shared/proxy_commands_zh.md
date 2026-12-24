@@ -17,7 +17,7 @@
 | 排序与地理写入 | SORT STORE、GEORADIUS 和 GEORADIUSBYMEMBER 的 STORE、STOREDIST 校验并失效目标键 | 目标须与源键同一迁移单元。SORT_RO 只读。拒绝多个写入目标 |
 | 迁移批量恢复 | SLOTSRESTORE 校验每组键、TTL 与载荷的三元组结构，按稳定主库执行 | 所有键须在同一物理 slot，不受 RESTORE 开关控制。限可信工具使用 |
 | 同标签写入及恢复 | `same_tag_writes_enabled` 支持 RENAME、RENAMENX、MSETNX、MSETEX、BITOP，同一迁移单元由主库整条执行。`restore_enabled` 允许单键 RESTORE，REPLACE 还需 `restore_replace_enabled` | 仅稳定 slot。拒绝同 slot 不同 tag，不跨分片拆写，不镜像恢复载荷，不自动重放 |
-| 已安装函数 | `function_read_enabled` 允许 FCALL_RO 与 FUNCTION LIST / STATS。`function_call_enabled` 同时允许这些操作和可写的 FCALL | 只访问稳定主库。Proxy 不安装、修复、镜像或重放。Dashboard 可另行发布和核对源码摘要，切主或扩容后应复查 |
+| 已安装函数 | `function_read_enabled` 允许 FCALL_RO 与 FUNCTION LIST / STATS。`function_call_enabled` 同时允许这些操作和可写的 FCALL | 只访问稳定主库。Proxy 不安装、修复、镜像或重放。Core 可另行发布和核对源码摘要，切主或扩容后应复查 |
 | 脚本缓存 | `script_exists_enabled` 允许 SCRIPT EXISTS。`script_load_enabled` 同时允许 EXISTS 与 SCRIPT LOAD，向全部持有 slot 的主库加载并核对 SHA1 | 部分加载失败时，等路由稳定后再用 EXISTS 逐项核对，只有所有持有 slot 的主库均命中才返回 1。副本、镜像和切换后的新主库不保证覆盖 |
 | `OBJECT`、`TIME`、`MEMORY`、`RANDOMKEY` | `object_enabled` 允许对象属性查询，`proxy_time_enabled` 返回当前 Proxy 主机的时间，`memory_extensions_enabled` 开启内存扩展查询，`global_randomkey_enabled` 开启当前 DB 加权抽样 | 内存汇总含所有 DB，DOCTOR 需指定主库，不开放 PURGE。抽样需稳定拓扑和 SLOTSINFO，返回前核验键归属及权限 |
 | `INFO AGGREGATE` | 可选 `global_info_enabled`，汇总主库连接、内存、运行计数与当前 DB 物理键空间 | 指标按白名单输出，不提供跨节点快照。旧的无参及按地址查询保持原样 |

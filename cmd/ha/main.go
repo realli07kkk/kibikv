@@ -30,10 +30,11 @@ import (
 // the parser tests.
 const haUsage = `
 Usage:
-	kibikv-ha [--log=FILE] [--log-level=LEVEL] [--interval=SECONDS] --dashboard=ADDR [--no-maintains]
+	kibikv-ha [--log=FILE] [--log-level=LEVEL] [--interval=SECONDS] --core=ADDR [--no-maintains]
 	kibikv-ha  --version
 
 Options:
+	--core=ADDR                 connect to the Core management API.
 	-l FILE, --log=FILE         set path/name of daliy rotated log file.
 	--log-level=LEVEL           set the log-level, should be INFO,WARN,DEBUG or ERROR, default is INFO.
 	--interval=SECONDS          set the health check interval: bare seconds (5) or a
@@ -82,8 +83,8 @@ func main() {
 		interval = d
 	}
 
-	dashboard := cfg.Dashboard.Value
-	log.Warnf("set dashboard = %s", dashboard)
+	core := cfg.Core.Value
+	log.Warnf("set core = %s", core)
 	log.Warnf("set interval = %s", interval)
 
 	var maintains = true
@@ -91,10 +92,10 @@ func main() {
 		maintains = false
 	}
 
-	if err := rpc.ConfigureDashboardClient(consoleauth.HA); err != nil {
-		log.PanicError(err, "configure dashboard identity")
+	if err := rpc.ConfigureCoreClient(consoleauth.HA); err != nil {
+		log.PanicError(err, "configure core identity")
 	}
-	client := topom.NewApiClient(dashboard)
+	client := topom.NewApiClient(core)
 	var latest atomic.Pointer[healthSample]
 	var timing haTiming
 	otel, err := telemetry.Open("ha", "", func(m *telemetry.Snapshot) { latest.Load().collect(m); timing.collect(m) })
@@ -286,7 +287,7 @@ func newHealthyCheckerFromHealth(h *topom.Health) *HealthyChecker {
 	return hc
 }
 
-// proxyHealthCode maps the dashboard's proxy liveness class to the HA code.
+// proxyHealthCode maps the core's proxy liveness class to the HA code.
 // Anything unexpected is treated as missing, i.e. not healthy.
 func proxyHealthCode(status string) int {
 	switch status {
@@ -470,7 +471,7 @@ func (hc *HealthyChecker) masterFaulty(g *topom.GroupHealth) bool {
 	}
 }
 
-// 健康检查不能证明一个实例已经隔离，故障节点仍由 Dashboard 纳管。
+// 健康检查不能证明一个实例已经隔离，故障节点仍由 Core 纳管。
 // 只在同一轮复探明确确认主库故障及副本身份后执行自动升主。
 func (hc *HealthyChecker) Maintains(client *topom.ApiClient, maxdown int) {
 	if hc.timing != nil {

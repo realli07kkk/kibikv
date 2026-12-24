@@ -73,13 +73,13 @@ func TestBinaryPathAndFingerprintCompatibility(t *testing.T) {
 			t.Fatalf("fingerprints: %+v", digest)
 		}
 	}
-	if err := os.Symlink("absent", filepath.Join(dir, "kibikv-dashboard")); err != nil {
+	if err := os.Symlink("absent", filepath.Join(dir, "kibikv-core")); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "codis-dashboard"), nil, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got := BinaryPath(dir, "dashboard"); got != filepath.Join(dir, "kibikv-dashboard") {
+	if got := BinaryPath(dir, "core"); got != filepath.Join(dir, "kibikv-core") {
 		t.Fatalf("invalid primary silently shadowed by fallback: %q", got)
 	}
 }

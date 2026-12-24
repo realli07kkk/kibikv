@@ -48,7 +48,7 @@ func TestAutoCacheClusterLease(t *testing.T) {
 		if e := p.FillSlots(&models.Slot{Id: int(proxy.Hash([]byte(key)) % models.MaxSlotNum), BackendAddr: server.Addr(), BackendAddrGroupId: 1, ForwardMethod: models.ForwardSync}); e != nil {
 			t.Fatal(e)
 		}
-		if e := p.StartWithDashboard(s.model.AdminAddr); e != nil {
+		if e := p.StartWithCore(s.model.AdminAddr); e != nil {
 			t.Fatal(e)
 		}
 	}

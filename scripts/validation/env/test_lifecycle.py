@@ -23,6 +23,16 @@ class LifecycleTest(unittest.TestCase):
         self.cluster = self.root / "setup.json"
         self.report = self.root / "cleanup.json"
 
+    def test_previous_component_names(self):
+        vlib.save_cluster({"dashboard": {"pid": 3}, "fe": {"pid": 4}}, self.cluster)
+        doc = vlib.load_cluster(self.cluster)
+        for component, old, pid in [("core", "dashboard", 3), ("console", "fe", 4)]:
+            self.assertEqual(doc[component]["pid"], pid)
+            guards = vlib.component_guards(component, "-c abc")
+            for name in ("kibikv-" + component, "kibikv-" + old, "codis-" + old):
+                self.assertTrue(vlib.matches_start(name + " -c abc", guards))
+                self.assertFalse(vlib.matches_start(name + " -c abc2", guards))
+
     def test_failed_setup_never_removes_an_existing_directory(self):
         sentinel = self.work / "unrelated"
         sentinel.write_text("keep")
@@ -86,20 +96,20 @@ class LifecycleTest(unittest.TestCase):
                 kill.assert_not_called()
                 self.assertEqual(result["status"], "skipped_unexpected_command")
         for binary in ("kibikv-proxy", "codis-proxy"):
-            self.assertTrue(vlib.matches_start("/bin/{} -c {} --dashboard=host:71".format(binary, conf), guards))
+            self.assertTrue(vlib.matches_start("/bin/{} -c {} --core=host:71".format(binary, conf), guards))
 
     def test_proxy_restart_keeps_advertised_addresses_and_etcd_source(self):
         proxy = dict(conf="conf.toml", addr="127.0.0.1:2", admin_addr="127.0.0.1:3")
-        cluster = dict(proxies=[proxy], bin_dir="bin", dashboard={"addr": "127.0.0.1:1"},
+        cluster = dict(proxies=[proxy], bin_dir="bin", core={"addr": "127.0.0.1:1"},
                        coordinator={"connection_args": ["--etcd-config", "auth.toml", "--etcd=http://localhost:4"]})
         command = vlib.proxy_start_command(cluster, 0)
         self.assertIn("--host-admin=" + proxy["admin_addr"], command)
         self.assertIn("--host-proxy=" + proxy["addr"], command)
         self.assertEqual(command[-3:], cluster["coordinator"]["connection_args"])
-        self.assertFalse(any(arg.startswith("--dashboard=") for arg in command))
+        self.assertFalse(any(arg.startswith("--core=") for arg in command))
         cluster["coordinator"] = {"config_file": "old.toml"}
         command = vlib.proxy_start_command(cluster, 0)
-        self.assertIn("--dashboard=127.0.0.1:1", command)
+        self.assertIn("--core=127.0.0.1:1", command)
         self.assertIn("old.toml", command)
 
 

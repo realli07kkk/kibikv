@@ -2,14 +2,14 @@
 
 const brandEnv = require('../env');
 
-// 全部请求由浏览器拦截，不连接真实 Dashboard，也不需要 cluster.json。
+// 全部请求由浏览器拦截，不连接真实 Core，也不需要 cluster.json。
 const path = require('path');
 const { test, expect } = require('@playwright/test');
-const assets = brandEnv('FE_ASSETS') || path.resolve(__dirname, '../../../../cmd/fe/assets');
+const assets = brandEnv('CONSOLE_ASSETS') || path.resolve(__dirname, '../../../../cmd/console/assets');
 const origin = 'http://console.test';
 const mock = origin + '/?mock=1#/kibikv-demo/';
 const real = origin + '/#/demo/';
-const snapshots = brandEnv('FE_SNAPSHOTS');
+const snapshots = brandEnv('CONSOLE_SNAPSHOTS');
 const errors = new WeakMap();
 
 test.setTimeout(25000);
@@ -458,7 +458,7 @@ test('ACL 下发失败可以重推当前版本，QPS 回读失败时不沿用绿
     }
     writes.push(route.request().postDataJSON().expected_revision);
     acl = { ...acl, revision: 3, enabled: true, sync_status: 'proxy_sync_failed:p1' };
-    return route.fulfill({ status: 500, json: { Cause: 'dashboard reported failure' } });
+    return route.fulfill({ status: 500, json: { Cause: 'core reported failure' } });
   });
   await page.route('**/api/topom/proxy/qps-limit/**', route => {
     if (route.request().method() === 'PUT') qpsReadable = false;
@@ -1218,7 +1218,7 @@ test('任务中心定时批量探测、取消与待核对归档',async({page})=>
   await expect(jobs).toContainText('已取消');
   await p.getByLabel('任务状态').selectOption({label:'待核对'});
   await p.getByText('日志',{exact:true}).click();
-  await expect(p).toContainText('Dashboard 已重启');
+  await expect(p).toContainText('Core 已重启');
   await p.getByText('已核对并归档').click();
   await expect(dialog).toContainText('归档不会重试');
   await dialog.getByText('确认操作').click();

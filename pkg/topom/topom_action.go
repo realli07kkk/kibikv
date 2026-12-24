@@ -310,7 +310,7 @@ func (m *slotActionMigration) cancelled() bool {
 		return false
 	}
 	if cur == nil || prev == nil || cur.slots[m.sid] != prev.slots[m.sid] || cur.forwardMethod != prev.forwardMethod ||
-		!maps.Equal(cur.dashboardParameters, prev.dashboardParameters) || !reflect.DeepEqual(cur.sentinel, prev.sentinel) {
+		!maps.Equal(cur.coreParameters, prev.coreParameters) || !reflect.DeepEqual(cur.sentinel, prev.sentinel) {
 		return true
 	}
 	for _, gid := range m.groups {

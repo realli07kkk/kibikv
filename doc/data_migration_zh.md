@@ -1,6 +1,6 @@
 # 数据集成控制台 / 数据迁移
 
-KibiKV Dashboard 提供“数据集成控制台”：在 kibikv-fe 的 `数据集成 / 数据迁移` 页面创建、查看、停止、删除数据迁移任务，在单机版 Redis（standalone，含主从）、集群版 Redis（Redis Cluster）和 KibiKV 集群之间迁移数据。每个任务由 dashboard 拉起一个 `kibikv-shake` 子进程执行，内核是内嵌的 RedisShake v4.8.0（见 [pkg/shake/README.md](../pkg/shake/README.md)）；KibiKV 不作为 Redis Cluster 参与自动发现，而是由 dashboard 在**创建任务时**从 topom 快照导出 Group Master + 1024 slot 归属的静态分片拓扑。
+KibiKV Core 提供“数据集成控制台”：在 kibikv-console 的 `数据集成 / 数据迁移` 页面创建、查看、停止、删除数据迁移任务，在单机版 Redis（standalone，含主从）、集群版 Redis（Redis Cluster）和 KibiKV 集群之间迁移数据。每个任务由 core 拉起一个 `kibikv-shake` 子进程执行，内核是内嵌的 RedisShake v4.8.0（见 [pkg/shake/README.md](../pkg/shake/README.md)）；KibiKV 不作为 Redis Cluster 参与自动发现，而是由 core 在**创建任务时**从 topom 快照导出 Group Master + 1024 slot 归属的静态分片拓扑。
 
 ## 概述
 
@@ -8,20 +8,20 @@ KibiKV Dashboard 提供“数据集成控制台”：在 kibikv-fe 的 `数据�
 
 | 项 | 内容 |
 | --- | --- |
-| 入口 | kibikv-fe 的 `数据集成 / 数据迁移` 页面；HTTP API `/api/topom/data-migration/*`。本功能没有 `kibikv-admin` 子命令 |
+| 入口 | kibikv-console 的 `数据集成 / 数据迁移` 页面；HTTP API `/api/topom/data-migration/*`。本功能没有 `kibikv-admin` 子命令 |
 | 源 / 目标 | `standalone`（单机或主从）、`cluster`（Redis Cluster，`CLUSTER NODES` 自动发现）、`codis`（当前集群自动拓扑，或手动填写分片） |
 | 模式 | `sync` 全量 RDB + 增量 AOF，持续运行到手动停止；`scan` SCAN + DUMP/RESTORE 一次性；`rdb` 仅 RDB 一次性 |
-| 执行器 | 每个任务一个 `kibikv-shake` 子进程，dashboard 只做任务管理、进程监管、状态采集和日志读取 |
-| 状态存储 | Dashboard 本机按产品隔离 `jobs/<id>/` 与脱敏的 `jobs.json`。etcd 保存有限的[接管记录](runtime_and_recovery_zh.md#运维记录) |
-| 不提供 | 跨进程断点续传、任务编排/依赖、跨 dashboard 分布式调度、自动修复差异、自动切换编排 |
+| 执行器 | 每个任务一个 `kibikv-shake` 子进程，core 只做任务管理、进程监管、状态采集和日志读取 |
+| 状态存储 | Core 本机按产品隔离 `jobs/<id>/` 与脱敏的 `jobs.json`。etcd 保存有限的[接管记录](runtime_and_recovery_zh.md#运维记录) |
+| 不提供 | 跨进程断点续传、任务编排/依赖、跨 core 分布式调度、自动修复差异、自动切换编排 |
 
 - 支持 KibiKV 与 Redis 之间的迁入、迁出，以及 KibiKV ↔ KibiKV（另一个 KibiKV 集群以手动填写分片的方式接入）。
 - 表单默认屏蔽源端 `FLUSHALL` 和 `FLUSHDB`。通过 API 创建的任务同样受 worker 的危险命令检查约束。默认 `rewrite` 会覆盖同名 key。
-- 迁移期间保持拓扑稳定。Dashboard 会检查当前 product 的 slot 表和主节点，发现变化时终止任务。手工拓扑和外部 Cluster 需要单独监控。
+- 迁移期间保持拓扑稳定。Core 会检查当前 product 的 slot 表和主节点，发现变化时终止任务。手工拓扑和外部 Cluster 需要单独监控。
 
 ### 升级和开跑前检查
 
-1. 同步更新 Dashboard、FE 和 `kibikv-shake`。旧版 RDB worker 缺少完成标记，新版 Dashboard 无法据此判定成功。升级前先结束任务，保留旧目录。重建任务会重新全量读取。
+1. 同步更新 Core、Console 和 `kibikv-shake`。旧版 RDB worker 缺少完成标记，新版 Core 无法据此判定成功。升级前先结束任务，保留旧目录。重建任务会重新全量读取。
 2. 优先用隔离的空目标。源、目标都要允许 `PING` 和 `INFO`。按模式开放复制或扫描命令，涉及多 DB 时还需 `SELECT`。worker 在连接后检查实例身份、引擎、源端已有的非零 DB 和目标切库能力，连接预检失败会留下失败任务。
 3. 未选择清库的 `sync` 在启动时扫描目标，按 DB 和前缀对源端批量执行 `EXISTS`。需要目标 `SCAN`、源端 `EXISTS` 权限，大目标会延长 `starting`。发现额外 key 时保留原数据并记录 `extra_keys`，任务不会显示已追平。该检查仅在启动时执行一次，写入或过期与扫描并发时结果可能变化。
 4. 选中 `empty_db_before_sync` 会先在本地暂存各源分片的全量结果，校验后对所有目标分片执行 **FLUSHALL**，包括过滤范围之外的 DB 和 key。Redis 7+ 和 Valkey 还需要目标账号的 `ACL DRYRUN` 权限，用于检查清库和暂存写入。旧引擎不支持时记录告警。预留全量暂存、RDB 及增量积压的磁盘空间。清库后如发生断网、权限变更或写入失败，需从备份恢复。
@@ -30,7 +30,7 @@ KibiKV Dashboard 提供“数据集成控制台”：在 kibikv-fe 的 `数据�
 
 ```mermaid
 flowchart LR
-  FE[kibikv-fe 数据迁移页] -->|xauth + JSON| API[dashboard /api/topom/data-migration/*]
+  Console[kibikv-console 数据迁移页] -->|xauth + JSON| API[core /api/topom/data-migration/*]
   API --> M[DataMigrationManager]
   M -->|写 spec.json / 起进程| W[kibikv-shake worker]
   W -->|PSYNC / SCAN| S[源 Redis / KibiKV Server]
@@ -39,33 +39,33 @@ flowchart LR
   M -->|读取任务日志| L[jobs/ID/shake.log]
 ```
 
-- Dashboard 的 `DataMigrationManager` 管理并发、进程、状态和日志。每个任务的路径以所属 product 的目录为根。关闭 Dashboard 会停止所有 worker。
-- worker 侧：`kibikv-shake --spec <job>/spec.json`，工作目录为任务目录；spec 里携带 `status_port` 和 dashboard 的 `parent_pid`。worker 通过 loopback `status_port` 暴露 RedisShake 原生状态 JSON，dashboard 直接 `GET http://127.0.0.1:<status_port>/`（没有 `/api` 前缀，接口无鉴权，仅本机可访问）。
-- 创建流程：校验功能开关、worker、并发上限和请求，解析拓扑并选择状态端口，再在任务目录写入 `spec.json`、打开 `console.log` 并启动 worker。写 spec、打开日志或启动进程出错时返回错误，并尝试清理任务目录。worker 启动后任务进入 `starting`，dashboard 尝试保存 `jobs.json`，随后每秒轮询状态端口，首次成功后进入 `running`。
+- Core 的 `DataMigrationManager` 管理并发、进程、状态和日志。每个任务的路径以所属 product 的目录为根。关闭 Core 会停止所有 worker。
+- worker 侧：`kibikv-shake --spec <job>/spec.json`，工作目录为任务目录；spec 里携带 `status_port` 和 core 的 `parent_pid`。worker 通过 loopback `status_port` 暴露 RedisShake 原生状态 JSON，core 直接 `GET http://127.0.0.1:<status_port>/`（没有 `/api` 前缀，接口无鉴权，仅本机可访问）。
+- 创建流程：校验功能开关、worker、并发上限和请求，解析拓扑并选择状态端口，再在任务目录写入 `spec.json`、打开 `console.log` 并启动 worker。写 spec、打开日志或启动进程出错时返回错误，并尝试清理任务目录。worker 启动后任务进入 `starting`，core 尝试保存 `jobs.json`，随后每秒轮询状态端口，首次成功后进入 `running`。
 - 停止语义：
-  - API `stop` 发 SIGTERM。`sync` 先记录各源分片的复制历史标识与 `cutover_offset`，使用 `prefer_replica` 时从原主节点采样。最多用 12 秒等待目标确认这些位置，再结束读取并排空 writer。全量未确认、复制历史变化或超时均返回非零。`scan` / `rdb` 中途取消也返回非零。Dashboard 等 15 秒后可发 SIGKILL，再等最多 5 秒，仍未收到退出通知时接口返回错误。对终态任务调用 `stop` 没有副作用。
-  - dashboard 关闭（`Topom.Close` → `DataMigrationManager.Close`）：对非终态任务打 shutdown 标记后**并行**向所有 worker 发 SIGTERM，宽限只有 5 秒，超时 SIGKILL 后再等最多 5 秒；所有 worker 同时停止，因此总耗时最多约 10 秒，与任务数无关（不是“任务数 × 5 秒”），终态记为 `failed`（见“终态判定”）。
+  - API `stop` 发 SIGTERM。`sync` 先记录各源分片的复制历史标识与 `cutover_offset`，使用 `prefer_replica` 时从原主节点采样。最多用 12 秒等待目标确认这些位置，再结束读取并排空 writer。全量未确认、复制历史变化或超时均返回非零。`scan` / `rdb` 中途取消也返回非零。Core 等 15 秒后可发 SIGKILL，再等最多 5 秒，仍未收到退出通知时接口返回错误。对终态任务调用 `stop` 没有副作用。
+  - core 关闭（`Topom.Close` → `DataMigrationManager.Close`）：对非终态任务打 shutdown 标记后**并行**向所有 worker 发 SIGTERM，宽限只有 5 秒，超时 SIGKILL 后再等最多 5 秒；所有 worker 同时停止，因此总耗时最多约 10 秒，与任务数无关（不是“任务数 × 5 秒”），终态记为 `failed`（见“终态判定”）。
   - API stop 路径下，超过宽限期被 SIGKILL 的任务仍记为 `stopped`，`error` 写明 `worker stopped with exit code -1`。
-- 孤儿保护：worker 每 5 秒检查一次 `parent_pid`。检测到 dashboard 退出后，worker 发起取消并按优雅停止流程排空已入队写入。
-- 为什么不在 dashboard 进程内直接调用 RedisShake：RedisShake 是“一个进程一个任务”的模型，全局 `config.Opt` / status 状态、任何致命错误 `log.Panicf → os.Exit(1)`、`ChdirAndAcquireFileLock` 切换工作目录并用 `pid.lockfile` 加锁、scan_reader 持有每分片有界的 dump 队列（默认 65536 key），都不适合共享 dashboard 进程。
+- 孤儿保护：worker 每 5 秒检查一次 `parent_pid`。检测到 core 退出后，worker 发起取消并按优雅停止流程排空已入队写入。
+- 为什么不在 core 进程内直接调用 RedisShake：RedisShake 是“一个进程一个任务”的模型，全局 `config.Opt` / status 状态、任何致命错误 `log.Panicf → os.Exit(1)`、`ChdirAndAcquireFileLock` 切换工作目录并用 `pid.lockfile` 加锁、scan_reader 持有每分片有界的 dump 队列（默认 65536 key），都不适合共享 core 进程。
 
 任务目录以 `<data_migration_workspace>/products/p-<产品名 UTF-8 字节的小写十六进制>/` 为根。例如 `demo` 使用 `products/p-64656d6f/`。下表为相对路径。
 
-旧版根目录下的历史不含可靠的 product 归属，升级时不自动读取或删除。恢复旧历史前停掉 Dashboard，备份并确认每条记录归属，将对应的 `jobs/<id>/` 与筛选后的 `jobs.json` 一起复制到相应产品目录。已有历史时按 id 合并，保留现有记录。重启后 Dashboard 会基于产品目录重算路径。
+旧版根目录下的历史不含可靠的 product 归属，升级时不自动读取或删除。恢复旧历史前停掉 Core，备份并确认每条记录归属，将对应的 `jobs/<id>/` 与筛选后的 `jobs.json` 一起复制到相应产品目录。已有历史时按 id 合并，保留现有记录。重启后 Core 会基于产品目录重算路径。
 
 | 路径 | 内容 | 权限 |
 | --- | --- | --- |
-| `jobs/<id>/` | 任务目录（`jobs/` 与 workspace 根目录同样由 dashboard 创建） | 0700 |
+| `jobs/<id>/` | 任务目录（`jobs/` 与 workspace 根目录同样由 core 创建） | 0700 |
 | `jobs/<id>/spec.json` | 本次迁移的完整 spec，含明文用户名/密码 | 0600 |
 | `jobs/<id>/console.log` | worker 进程 stdout/stderr（含 `log.Panicf` 的栈） | 0600 |
 | `jobs/<id>/shake.log` | 每 64 MiB 轮转，最多保留 3 份历史文件，最长保留 7 天。`console.log` 单独保存 | 0600 |
 | `jobs/<id>/pid.lockfile` | worker 的单实例文件锁 | 0600 |
 | `jobs/<id>/status.json` | worker 正常收尾时原子写入的最终状态。一次性任务需有完整结束记录 | 0600 |
-| `jobs.json` | 脱敏任务快照（源/目标只保留 `has_password` 标记，不含明文密码），供 dashboard 重启后恢复历史 | 0600 |
+| `jobs.json` | 脱敏任务快照（源/目标只保留 `has_password` 标记，不含明文密码），供 core 重启后恢复历史 | 0600 |
 
-新建目录使用 0700，已存在的目录不自动改权限。Dashboard 在 worker 退出后清理本次任务的 `reader_*` 临时目录。进程崩溃或文件系统错误可能留下数据，需要检查。磁盘可用空间低于 1 GiB 时 Dashboard 发出告警。
+新建目录使用 0700，已存在的目录不自动改权限。Core 在 worker 退出后清理本次任务的 `reader_*` 临时目录。进程崩溃或文件系统错误可能留下数据，需要检查。磁盘可用空间低于 1 GiB 时 Core 发出告警。
 
-`spec.json` 是 `pkg/migration.Spec` 的 JSON：`id`、`name`、`mode`、`source` / `target`（内部 `kind` 为 `standalone` / `cluster` / `static`，含地址、凭据、`shards` 与 slot 区间）、`filter`、`advanced` 和 `parent_pid`；API 层的 `kind = codis` 在 spec 里落成 `static`（显式分片列表）。`advanced` 含 `restore_behavior`、`target_redis_max_qps`、`pipeline_count_limit`、`empty_db_before_sync`、`status_port`、`log_level = info`，以及读取/写入调优字段 `scan_count`、`scan_dump_parallel`、`scan_queue_size`、`writer_parallel`、`stream_rdb`、`redis_client_buffer_size`（其中 `redis_client_buffer_size` 不在 dashboard 创建请求里，dashboard 生成的 spec 不会设置它；见下文“配置项”与“读写端调优与保序”）。
+`spec.json` 是 `pkg/migration.Spec` 的 JSON：`id`、`name`、`mode`、`source` / `target`（内部 `kind` 为 `standalone` / `cluster` / `static`，含地址、凭据、`shards` 与 slot 区间）、`filter`、`advanced` 和 `parent_pid`；API 层的 `kind = codis` 在 spec 里落成 `static`（显式分片列表）。`advanced` 含 `restore_behavior`、`target_redis_max_qps`、`pipeline_count_limit`、`empty_db_before_sync`、`status_port`、`log_level = info`，以及读取/写入调优字段 `scan_count`、`scan_dump_parallel`、`scan_queue_size`、`writer_parallel`、`stream_rdb`、`redis_client_buffer_size`（其中 `redis_client_buffer_size` 不在 core 创建请求里，core 生成的 spec 不会设置它；见下文“配置项”与“读写端调优与保序”）。
 
 ## 支持矩阵
 
@@ -89,7 +89,7 @@ flowchart LR
 - 配置 DB 过滤时，增量 `MOVE` 和带 `DB` 选项的 `COPY` 会同时核对源库与目的库。两端都在范围外时跳过，一端在范围外时终止任务，事务同样检查。
 - 每条写连接必须收到 `SELECT` 的 `OK` 才能写新 DB。目标 DB 数不足、拒绝切库或不支持非零 DB 时任务失败。只需 DB0 可配置 `allow_db = [0]`。
 - `cluster` 源端的拓扑由 `CLUSTER NODES` 自动发现；`cluster` 目标由 RedisShake 的 cluster writer 写入（按 16384 个 Redis Cluster slot 路由）。
-- FE 在确认当前集群的端点时，将拓扑预览的 `groups` 原样放入该端点的 `expected_groups`。创建时若分组、Master 或 slot 范围已变化，Dashboard 拒绝本次请求。此字段可选，旧客户端可继续省略。
+- Console 在确认当前集群的端点时，将拓扑预览的 `groups` 原样放入该端点的 `expected_groups`。创建时若分组、Master 或 slot 范围已变化，Core 拒绝本次请求。此字段可选，旧客户端可继续省略。
 - `codis` 目标要求完整的 1024 个 slot 映射表。`current` 端不允许正在执行的 slot action。源分片有 slot 表时会逐 key 检查归属。
 - `prefer_replica` 支持 standalone 和 Cluster 源，按在线副本的数值 offset 选择并固定读节点。仅 Cluster 副本使用 `READONLY`。KibiKV 端使用所选 Master。使用副本切流前须先确认该副本已追上原主。
 - `rdb` 在实现上复用 sync reader，只是把 AOF 同步关掉，因此仍然需要源端支持 PSYNC。
@@ -103,7 +103,7 @@ flowchart LR
 
 ## 读写端调优与保序
 
-以下字段属于 `spec.advanced`，由 dashboard 创建请求透传（`redis_client_buffer_size` 例外，见下）。`0` 或缺省保持 reader / writer 默认值，负值在 `Spec.Validate` 被拒绝。
+以下字段属于 `spec.advanced`，由 core 创建请求透传（`redis_client_buffer_size` 例外，见下）。`0` 或缺省保持 reader / writer 默认值，负值在 `Spec.Validate` 被拒绝。
 
 | 字段 | 默认 | 语义 |
 | --- | --- | --- |
@@ -112,7 +112,7 @@ flowchart LR
 | `scan_dump_parallel` | `4` | 并行读取 DUMP 和过期时间的连接数，上限 16（`pkg/shake/reader/scan_standalone_reader.go:34-38,65-67`） |
 | `writer_parallel` | `4` | 每目标分片的有序写连接数，取值 1..16；0 保持默认（`pkg/shake/writer/redis_standalone_writer.go` 的 `normalizeWriterParallel`；`pkg/migration/spec.go` 的 `validateParallelLimit`） |
 | `stream_rdb` | 按模式 | K6 流式 RDB：`rdb` 模式默认开，`sync` 模式默认关；显式 true/false 覆盖（`pkg/migration/spec.go:124-129`；`pkg/shake/reader/sync_standalone_stream.go:285-299`） |
-| `redis_client_buffer_size` | `256 KiB` | 每条 Redis 连接双向 bufio 大小；上限 1 MiB，非正值回退 256 KiB。dashboard 创建请求不暴露该字段，只有 spec.json 的 `advanced` 能设置（`pkg/shake/config/config.go:78-83`；`pkg/shake/client/redis.go:24-28,50-78`；`pkg/topom/topom_data_migration.go:274-296` 无该字段） |
+| `redis_client_buffer_size` | `256 KiB` | 每条 Redis 连接双向 bufio 大小；上限 1 MiB，非正值回退 256 KiB。core 创建请求不暴露该字段，只有 spec.json 的 `advanced` 能设置（`pkg/shake/config/config.go:78-83`；`pkg/shake/client/redis.go:24-28,50-78`；`pkg/topom/topom_data_migration.go:274-296` 无该字段） |
 
 `scan` 模式的读取路径：
 
@@ -142,7 +142,7 @@ flowchart LR
 
 - 每个目标分片只有一个 `shardRateLimiter`，由该分片的全部 `writer_parallel` 条车道共享；配置的 `target_redis_max_qps` 是**整个分片**的上限，不会乘以车道数（`pkg/shake/writer/redis_standalone_writer.go` 的 `NewRedisStandaloneWriter`；`pkg/shake/writer/shard_rate_limiter.go` 的 `shardRateLimiter`）。
 - 车道按小批量从共享虚拟时间线借用 slot，批量大小随 QPS 自适应（低频时为 1，高频时最多 16），避免低 QPS 下单条车道长时间占住预算（`pkg/shake/writer/shard_rate_limiter.go` 的 `limiterBatchSize` 和 `laneRate.waitBatch`）。
-- 显式 0（手写 spec.json 的 `target_redis_max_qps: 0` 或字符串 `"unlimited"`）表示**不限速**，限速器为 nil、wait 直接返回；缺省则保留 300000。注意 dashboard 创建请求里该字段是普通 int、无法表达“显式 0”，因此通过 console 传 `0` 仍然表示保留默认 300000（`pkg/shake/writer/shard_rate_limiter.go:61-67`；`pkg/migration/spec.go:91-108,149-175,232-238`；`pkg/topom/topom_data_migration.go:281-283`）。
+- 显式 0（手写 spec.json 的 `target_redis_max_qps: 0` 或字符串 `"unlimited"`）表示**不限速**，限速器为 nil、wait 直接返回；缺省则保留 300000。注意 core 创建请求里该字段是普通 int、无法表达“显式 0”，因此通过 console 传 `0` 仍然表示保留默认 300000（`pkg/shake/writer/shard_rate_limiter.go:61-67`；`pkg/migration/spec.go:91-108,149-175,232-238`；`pkg/topom/topom_data_migration.go:281-283`）。
 
 K3 的 slot 计算：
 
@@ -152,7 +152,7 @@ K3 的 slot 计算：
 
 ## 配置项
 
-dashboard 配置（`pkg/topom/config.go` 的 `DefaultConfig`，`make` / `make kibikv-dashboard` 会刷新到 tracked 的 `config/dashboard.toml`）：
+core 配置（`pkg/topom/config.go` 的 `DefaultConfig`，`make` / `make kibikv-core` 会刷新到 tracked 的 `config/core.toml`）：
 
 ```toml
 data_migration_enabled = true
@@ -167,21 +167,21 @@ data_migration_external_tls_ca_file = ""
 | --- | --- | --- |
 | `data_migration_enabled` | `true` | 功能总开关。为 `false` 时所有 `/api/topom/data-migration/*` 返回 800 `data migration is disabled`，不拉起 worker |
 | `data_migration_workspace` | `/tmp/codis-data-migration` | 任务根目录，按 `products/p-<hex>/` 隔离。空值回退为 `$TMPDIR/codis-data-migration`，启动时转成绝对路径 |
-| `data_migration_shake_bin` | `bin/kibikv-shake` | 设置 Dashboard 主机上的 worker 路径。旧配置中的 `bin/codis-shake` 仍可使用。仅当标准文件名不存在时尝试同目录的另一名称，随后解析成绝对路径。创建任务时检查执行权限 |
+| `data_migration_shake_bin` | `bin/kibikv-shake` | 设置 Core 主机上的 worker 路径。旧配置中的 `bin/codis-shake` 仍可使用。仅当标准文件名不存在时尝试同目录的另一名称，随后解析成绝对路径。创建任务时检查执行权限 |
 | `data_migration_max_concurrent_jobs` | `2` | 非终态任务上限，超出时 create 返回 `too many running data migration jobs (limit N)`；`<= 0` 按 1 处理 |
 | `data_migration_external_tls_ca_file` | 空 | 手填端点勾选 TLS 后使用的 PEM 信任库路径或 `system`。启动时检查文件，新建任务按实际地址验证证书。留空沿用旧式布尔 TLS |
 | `data_migration_max_jobs_retained` | `50` | 终态任务保留条数上限；任务结束时若超限，按结束时间从旧到新删除多余任务并移除其任务目录；`<= 0` 按 50 处理 |
 
 部署要求：
 
-- `kibikv-shake` 必须能从 dashboard 主机直连源端和目标端 Redis / KibiKV Server 的地址；不经过 KibiKV Proxy。
-- `spec.json` 含明文用户名和密码（权限 0600），随任务目录保留。Remove 或保留策略淘汰时，dashboard 尝试删除目录。若文件系统清理失败，文件会残留。`jobs/<id>/` 与 workspace 目录按 0700 创建，保护其中可能含 key 名的日志。
-- 状态端口由 dashboard 在 `127.0.0.1` 上挑选空闲端口，worker 只绑定 loopback，不对外暴露。
-- 修改 `data_migration_*` 配置后需要重启 dashboard 生效（manager 在 `topom.New` 时读取配置）。
+- `kibikv-shake` 必须能从 core 主机直连源端和目标端 Redis / KibiKV Server 的地址；不经过 KibiKV Proxy。
+- `spec.json` 含明文用户名和密码（权限 0600），随任务目录保留。Remove 或保留策略淘汰时，core 尝试删除目录。若文件系统清理失败，文件会残留。`jobs/<id>/` 与 workspace 目录按 0700 创建，保护其中可能含 key 名的日志。
+- 状态端口由 core 在 `127.0.0.1` 上挑选空闲端口，worker 只绑定 loopback，不对外暴露。
+- 修改 `data_migration_*` 配置后需要重启 core 生效（manager 在 `topom.New` 时读取配置）。
 
 ## HTTP API
 
-所有接口均需 `xauth`；错误沿用 dashboard 的 HTTP 状态码 800 + JSON 错误体（`{"Cause": "...", "Stack": ...}`）。功能关闭时全部返回 800 `data migration is disabled`。
+所有接口均需 `xauth`；错误沿用 core 的 HTTP 状态码 800 + JSON 错误体（`{"Cause": "...", "Stack": ...}`）。功能关闭时全部返回 800 `data migration is disabled`。
 
 [迁移 HTTP API 对照表](shared/migration_api_zh.md)列出请求方法、完整路径、返回值与副作用。这张表与用户指南共用，新增或修改路由时在表内更新。
 
@@ -219,11 +219,11 @@ data_migration_external_tls_ca_file = ""
 | `mode` | `sync` / `scan` / `rdb`；缺省或空串按 `sync` |
 | `source` / `target` | `kind` 缺省 `standalone`，可选 `standalone` / `cluster` / `codis` |
 | `source` / `target`（standalone、cluster） | `address`（必填，`host:port`）、`username`、`password`、`tls`、`prefer_replica`（仅源端生效，三种模式均支持） |
-| `source.codis_scope` / `target.codis_scope` | 缺省 `current`：使用当前 KibiKV 集群的自动拓扑和 dashboard backend auth（忽略请求里的 `username`/`password`）；`manual`：使用 `shards` 描述另一个集群，凭据取自请求 |
+| `source.codis_scope` / `target.codis_scope` | 缺省 `current`：使用当前 KibiKV 集群的自动拓扑和 core backend auth（忽略请求里的 `username`/`password`）；`manual`：使用 `shards` 描述另一个集群，凭据取自请求 |
 | `shards` | 仅 `codis` 使用。目标必须无重叠覆盖 0..1023。手工源可只给地址，提供的 `slot_start` / `slot_end` 要合法且互斥，两者都为 0 按未提供处理 |
 | `filter` | `allow_key_prefix`、`block_key_prefix`、`allow_db`、`block_db`、`allow_command`、`block_command`。命令名去除首尾空白并转为大写 |
 | `restore_behavior` | `rewrite`（默认）、`skip`、`panic`，只对全量生成的 RESTORE 生效。增量 BUSYKEY 会终止任务 |
-| `target_redis_max_qps` | 每个目标分片所有写车道共享的 QPS 上限；`0` 或缺省表示不覆盖默认值 300000。dashboard 请求是普通 int，无法表达“显式 0 = 不限速”，该语义只对 spec.json 生效（见“读写端调优与保序”） |
+| `target_redis_max_qps` | 每个目标分片所有写车道共享的 QPS 上限；`0` 或缺省表示不覆盖默认值 300000。core 请求是普通 int，无法表达“显式 0 = 不限速”，该语义只对 spec.json 生效（见“读写端调优与保序”） |
 | `pipeline_count_limit` | writer pipeline 上限；`0` 或缺省表示不覆盖默认值 1024 |
 | `empty_db_before_sync` | 默认关闭。全量暂存和预检通过后清空所有目标 DB，再回放暂存内容 |
 | `scan_count` | `scan` 模式的 SCAN COUNT；`0`/缺省 = 2000 |
@@ -233,7 +233,7 @@ data_migration_external_tls_ca_file = ""
 | `source_reconnect_attempts` | 每源分片整个任务最多重连 0–5 次，0 关闭。仅固定主节点的 `sync` |
 | `stream_rdb` | K6 流式 RDB；缺省按模式（`rdb` 开、`sync` 关），`true`/`false` 显式覆盖 |
 
-Dashboard 在创建前做以下请求校验，失败时不创建任务。涉及真实实例的检查由 worker 在启动后执行。
+Core 在创建前做以下请求校验，失败时不创建任务。涉及真实实例的检查由 worker 在启动后执行。
 
 - `name` 为空 → `missing name`。
 - `mode` 不在 `sync|scan|rdb` → `invalid mode "x"`。
@@ -275,7 +275,7 @@ Dashboard 在创建前做以下请求校验，失败时不创建任务。涉及�
 ```
 
 - 列表与详情返回源/目标摘要（`kind`、`address`、`username`、`has_password`、`tls`、`tls_verify`、`shards`），不回显明文密码。
-- `remove` 只接受终态任务，运行中的任务需先停止。它先从内存移除任务，再尝试更新 `jobs.json` 和删除目录。落盘或目录清理失败时可在 dashboard 日志中排查，接口仍可能返回 `"OK"`。
+- `remove` 只接受终态任务，运行中的任务需先停止。它先从内存移除任务，再尝试更新 `jobs.json` 和删除目录。落盘或目录清理失败时可在 core 日志中排查，接口仍可能返回 `"OK"`。
 
 ## 任务状态、终态与阶段
 
@@ -291,12 +291,12 @@ pending → starting → running → succeeded | failed | stopped
 | `starting` | worker 已启动，尚未从状态端口读到第一份状态 |
 | `running` | 至少成功轮询到一次状态；`stats` / `phase` 从这时开始更新 |
 | `succeeded` | 一次性任务自然结束，退出码为 0 且最终状态证明已完成 |
-| `failed` | worker 非 0 退出（且未收到 stop 请求）、dashboard 关闭/重启打断了运行中的任务，或重启后加载到的非终态任务 |
+| `failed` | worker 非 0 退出（且未收到 stop 请求）、core 关闭/重启打断了运行中的任务，或重启后加载到的非终态任务 |
 | `stopped` | 收到过 stop 请求（含宽限超时被 SIGKILL），或 `sync` 任务自行以退出码 0 结束 |
 
 终态判定顺序（`finalize`）：
 
-1. dashboard 关闭标记 → `failed`，`error = interrupted by dashboard shutdown or restart; RedisShake cannot resume, create a new task`。
+1. core 关闭标记 → `failed`，`error = interrupted by core shutdown or restart; RedisShake cannot resume, create a new task`。
 2. `current` 拓扑变化或无法确认时记为 `failed`。其余收到 stop 请求的任务记为 `stopped`，退出码非 0 时记录 `error`。
 3. 一次性任务退出码为 0 且最终状态中 `completed` 和 `consistent` 均为真时记为 `succeeded`。`scan` 还需每个 reader 的 `scan_finished` 和 `dump_finished` 为真。旧版 scan 兼容检查单独使用其扫描结束标记。缺少完成依据时记为 `failed`。
 4. 退出码 0 且是 `sync` → `stopped`，`error = worker exited on its own; create a new task to resume replication`（例如父进程看门狗取消、或 RedisShake 自行结束）。
@@ -307,7 +307,7 @@ pending → starting → running → succeeded | failed | stopped
 补充说明：
 
 - 一次性任务也可以手动 `stop`，此时终态是 `stopped` 而不是 `succeeded`。
-- dashboard 被强杀（SIGKILL）后，worker 在周期检查发现父进程退出时发起取消，实际退出时间取决于剩余写入。dashboard 重启后从 `jobs.json` 恢复，已持久化的非终态任务改为 `failed`、`exit_code = -1`。
+- core 被强杀（SIGKILL）后，worker 在周期检查发现父进程退出时发起取消，实际退出时间取决于剩余写入。core 重启后从 `jobs.json` 恢复，已持久化的非终态任务改为 `failed`、`exit_code = -1`。
 
 阶段 `phase` 由 RedisShake 的 reader 状态归一化得到（`status` 字段优先，其次 `scan_finished` / `name`）：
 
@@ -359,7 +359,7 @@ pending → starting → running → succeeded | failed | stopped
 | `dir` / `log_file` / `console_file` | 任务目录与两个日志文件的绝对路径 |
 | `console_tail` | 只有 `GET get` 填充：`console.log` 最后 4KB |
 
-任务记录存在 dashboard 内存中，脱敏快照尽力写到本地 workspace。重启只恢复已落盘的记录，已落盘的非终态任务会标记为 `failed`。写入快照失败会记日志，创建接口仍可能成功。被打断的任务需要重新创建。
+任务记录存在 core 内存中，脱敏快照尽力写到本地 workspace。重启只恢复已落盘的记录，已落盘的非终态任务会标记为 `failed`。写入快照失败会记日志，创建接口仍可能成功。被打断的任务需要重新创建。
 
 ## KibiKV 拓扑规则
 
@@ -368,7 +368,7 @@ pending → starting → running → succeeded | failed | stopped
 - 目标端 KibiKV：要求 1024 个 slot 全部分配到 Group。
 - 两端使用 `current` 时都会检查进行中的 slot action、已分配 slot 的 Group 是否有 master，以及当前 product 是否有 Group 拥有 slot。`manual` 使用请求提供的分片。
 - 创建前可用 `GET /api/topom/data-migration/topology/codis/{xauth}` 预览 `unassigned_slots`、`slot_actions`、`complete`；`complete = true` 等价于“可作为目标端”。
-- 凭据：`codis_scope = current` 时自动使用 dashboard 的 backend auth（`backend_auth_username` / `backend_auth_password`，未配置时回退 `product_auth`）；`manual` 时使用请求里的 `username` / `password`。
+- 凭据：`codis_scope = current` 时自动使用 core 的 backend auth（`backend_auth_username` / `backend_auth_password`，未配置时回退 `product_auth`）；`manual` 时使用请求里的 `username` / `password`。
 - KibiKV 端读写直连 kibikv-server。Proxy 拒绝 `PSYNC`，即使开启可选的 `RESTORE`、`SCAN` 或发现命令，发现视图也不提供真实后端拓扑。参见[命令兼容性与限制](shared/proxy_commands_zh.md)。
 - 静态目标按 `crc32(hashTagOrKey) % 1024` 路由，与 `pkg/proxy.Hash` 一致。内部 PING、确认屏障和明确指定的清库操作会广播。跨分片多 key 命令和事务在写出前拒绝。
 - `current` 任务在轮询和收尾时重新比对快照，发现 slot action、主节点或归属变化时失败。轮询存在时间间隔，迁移期间仍应冻结拓扑。手工分片和外部 Cluster 不自动跟随变化。
@@ -386,7 +386,7 @@ pending → starting → running → succeeded | failed | stopped
 
 ## 前端页面
 
-- 入口：kibikv-fe 左侧 `数据集成 / 数据迁移`。页面是 `data-migration.js` 里的 `migrationPage` 组件；`shell.js` 注册菜单与 `migration` 页面切换，`dashboard-fe.js` 打开 `migration` 页面开关，`index.html` 引入脚本，`mock-api.js` 提供 Mock 路由与任务状态。
+- 入口：kibikv-console 左侧 `数据集成 / 数据迁移`。页面是 `data-migration.js` 里的 `migrationPage` 组件；`shell.js` 注册菜单与 `migration` 页面切换，`console.js` 打开 `migration` 页面开关，`index.html` 引入脚本，`mock-api.js` 提供 Mock 路由与任务状态。
 - 任务列表按新 → 旧展示；非终态任务轮询刷新，非终态可停止、终态可删除；详情展示 `phase`、统计（`read_count` / `write_count` / `read_ops` / `write_ops` / `rdb_received_bytes` / `rdb_total_bytes` / `aof_lag_bytes` / `consistent_shards` / `shards` / `consistent`）、`console_tail` 和增量日志（每页 64KB）。
 - 创建表单按 kind 切换字段：standalone / cluster 填写地址、用户名、密码、TLS、`prefer_replica`；KibiKV 选择 `current` 自动拓扑或 `manual` 手动分片。手动分片可设置共用的用户名、密码和 TLS。切回 `current` 清空手填身份与 TLS 选项。
 - 表单默认值：源端 `standalone`、目标端 `codis`、`mode = sync`、`codis_scope = current`、`block_command = FLUSHALL,FLUSHDB`、`restore_behavior = rewrite`、`target_redis_max_qps = 300000`、`pipeline_count_limit = 1024`、`empty_db_before_sync = false`。
@@ -402,7 +402,7 @@ pending → starting → running → succeeded | failed | stopped
 
 ### 逐键核对
 
-从任务详情点击「开始只读校验」。可用请求 `{"action":"start","keys_per_second":500,"ttl_tolerance_ms":1000}`，停止使用 `{"action":"cancel"}`。管理员或 DBA 可以查看结果和导出 JSON。每个产品同时只能运行一次校验或预检。检验进程独立于迁移写入进程，可以检查历史任务，需要保留原任务目录内有效的 spec。启动前核对端点和过滤范围。升级时同步部署 Dashboard、FE、worker，旧 worker 不支持检查模式。
+从任务详情点击「开始只读校验」。可用请求 `{"action":"start","keys_per_second":500,"ttl_tolerance_ms":1000}`，停止使用 `{"action":"cancel"}`。管理员或 DBA 可以查看结果和导出 JSON。每个产品同时只能运行一次校验或预检。检验进程独立于迁移写入进程，可以检查历史任务，需要保留原任务目录内有效的 spec。启动前核对端点和过滤范围。升级时同步部署 Core、Console、worker，旧 worker 不支持检查模式。
 
 1. 使用任务的 DB、键前缀白名单与黑名单分别扫描两端。开始校验、连接每个分片和结束复核时，均通过 INFO server 和 INFO replication 确认两端实例身份和主节点角色。无法确认时不会判定一致。保留命令过滤提醒，不能从当前值推断增量命令被过滤的历史。要求两端可执行 INFO、PING、SCAN、DUMP、PEXPIRETIME，按需使用 SELECT 或 CLUSTER NODES。旧端点不识别 PEXPIRETIME 时按 PTTL 与请求往返中点估算绝对过期时间。TLS 按原任务的私有配置校验，后续配置调整不会把历史任务自动切换到新的信任库路径。
 2. 默认每秒读取 500 个范围内的键，可设置 1–20,000。TTL 容差 0–60,000 毫秒，默认 1,000，永久键与有过期时间的键始终有差异。Hash 字段也按此容差逐一比较绝对过期时间，永久字段与有期限的字段始终有差异。同一个键的多个 TTL 差异只计一次。键与内容摘要写入任务目录内匿名临时索引，两个端点共享 4 GiB 磁盘上限。单个 DUMP 超过 8 MiB 时排空响应并标为未确认。检查有 24 小时上限，超时、权限失败、磁盘预算不足或实例变化时不会得出一致结论。
@@ -422,14 +422,14 @@ pending → starting → running → succeeded | failed | stopped
 
 ## 安全默认值与边界
 
-[接管记录](runtime_and_recovery_zh.md)保存已登记任务的目标指纹、任期、worker PID、阶段、进度检查点和停止原因。worker 的运行资格依赖持有者复核，检查点允许滞后，PID 只在原机器和对应进程生命周期内有意义。切换 Dashboard 前还需隔离旧 worker。不能从检查点自动续写或据此判定数据一致。
+[接管记录](runtime_and_recovery_zh.md)保存已登记任务的目标指纹、任期、worker PID、阶段、进度检查点和停止原因。worker 的运行资格依赖持有者复核，检查点允许滞后，PID 只在原机器和对应进程生命周期内有意义。切换 Core 前还需隔离旧 worker。不能从检查点自动续写或据此判定数据一致。
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
 | `block_command` | 表单默认 `FLUSHALL,FLUSHDB` | 显式过滤的命令跳过。其余 `FLUSHALL`、`FLUSHDB`、`SWAPDB` 只有在两端均为 standalone、没有 DB 或前缀限制且 `allow_command` 明确列出时才可执行，否则终止任务 |
-| `restore_behavior` | `rewrite` | 用 `RESTORE ... REPLACE` 覆盖同名 key；RedisShake 上游默认是 `panic`，dashboard 在创建时填入 `rewrite` |
+| `restore_behavior` | `rewrite` | 用 `RESTORE ... REPLACE` 覆盖同名 key；RedisShake 上游默认是 `panic`，core 在创建时填入 `rewrite` |
 | `empty_db_before_sync` | 关闭 | 全量暂存、权限检查后对所有目标分片清库，操作不可撤销 |
-| 状态端口 | `127.0.0.1` 上的空闲端口 | 只允许同机 dashboard 轮询，不暴露给网络，接口本身无鉴权 |
+| 状态端口 | `127.0.0.1` 上的空闲端口 | 只允许同机 core 轮询，不暴露给网络，接口本身无鉴权 |
 | `spec.json` | 0600、明文凭据 | worker 需要凭据直连 Redis。Remove 或淘汰后，凭据随任务目录清理；文件系统错误可能留下目录。 |
 | `jobs.json` | 0600、脱敏快照 | 只保留 `has_password` 标记，不含密码；包含任务目录/日志的绝对路径 |
 | 单实例 | 一个任务 = 一个 worker 进程 | worker 在任务目录持有 `pid.lockfile`，重复启动会 `log.Panicf` |
@@ -437,18 +437,18 @@ pending → starting → running → succeeded | failed | stopped
 
 边界 / 不做什么：
 
-- Dashboard 在任务结束时先尝试原子替换 `jobs.json`，随后才让查询读到终态。正常重启会从该文件还原保留期内的历史。写入或替换失败会记警告，此时内存中的终态可能未保存。该文件不提供断电持久性保证。
-- 运行中的 worker 不支持跨进程恢复。`stop`、worker 崩溃、Dashboard 关闭或重启后都只能新建任务，`sync` 任务会重新走一次全量 RDB + AOF。
+- Core 在任务结束时先尝试原子替换 `jobs.json`，随后才让查询读到终态。正常重启会从该文件还原保留期内的历史。写入或替换失败会记警告，此时内存中的终态可能未保存。该文件不提供断电持久性保证。
+- 运行中的 worker 不支持跨进程恢复。`stop`、worker 崩溃、Core 关闭或重启后都只能新建任务，`sync` 任务会重新走一次全量 RDB + AOF。
 - 切流由运维控制。启动时的重建检查不比较同名 key 内容，也无法排除检查后发生的变动。显式过滤、跳过同名 key 和源端停写时机都会影响结果。
 - 当前 product 出现拓扑变化时停止任务。不会自动重路由或追随 failover。
-- worker 直连源和目标的数据节点，不通过 Proxy 搬运数据。Dashboard 在[启动前](../pkg/topom/topom_data_migration.go)复核持锁身份并向 etcd 登记任务意图，之后写入[有限的进度与终态](../pkg/topom/operation_workers.go)。产品内 slot 迁移和均衡由独立的 slot 动作负责。
+- worker 直连源和目标的数据节点，不通过 Proxy 搬运数据。Core 在[启动前](../pkg/topom/topom_data_migration.go)复核持锁身份并向 etcd 登记任务意图，之后写入[有限的进度与终态](../pkg/topom/operation_workers.go)。产品内 slot 迁移和均衡由独立的 slot 动作负责。
 - CROSSSLOT 是 fatal：多 key 命令（`MSET` / `MGET` / `DEL` 多个 key、Lua 脚本的 `KEYS`、`MULTI` 事务）的 key 落在不同分片时 `log.Panicf`，worker 退出 1。不带 hash tag 的 key 会按 key 自身 hash 分散到各分片，因此来自非 KibiKV 源的这类命令很容易触发。
 - 混合范围的 `DEL`、`UNLINK`、`MSET` 仅保留命中 key。其他无法保持原语义的混合命令和部分命中的事务会终止任务。显式屏蔽 FLUSH 会保留目标旧数据。
-- 当前产品配置[后端 TLS](tls_zh.md#后端连接)后，Dashboard 将它的 CA 和客户端证书绝对路径写入仅工作进程读取的 `spec.json`，`tls` 改用 `{ca_file,cert_file,key_file}` 对象。旧工作进程无法解析，须同步升级。产品客户端身份只向 `current` 托管地址传递，无浏览器指定路径的入口。
+- 当前产品配置[后端 TLS](tls_zh.md#后端连接)后，Core 将它的 CA 和客户端证书绝对路径写入仅工作进程读取的 `spec.json`，`tls` 改用 `{ca_file,cert_file,key_file}` 对象。旧工作进程无法解析，须同步升级。产品客户端身份只向 `current` 托管地址传递，无浏览器指定路径的入口。
 - 外部单机、Cluster 和 `manual` 分片需同时设置 `data_migration_external_tls_ca_file` 与端点 `tls=true`。所有外部地址共享这组 CA，不提供客户端证书。新任务的预检、数据传输、逐键校验和续传均核对实际拨号地址，失败即停止。`tls_verify=true` 表示任务已配置校验，握手结果以预检及任务状态为准。未配 CA 的旧式布尔 TLS 首次握手仍沿用上游 `InsecureSkipVerify`，续传单独校验，预检报告 `tls` 警告。建议在切流前升级工作进程并重建任务。
 - `scan_queue_size` 默认每分片 65536 个 key。载荷达到 4 KiB 的命令按源分片平分 256 MiB 队列预算，单条超限值可独占额度。清库回放另设 256 MiB 预算。连接缓冲、解析中对象、小命令、流式 RDB 管道及单个超大值另占内存。
 - 清库不提供备份或回滚。写入失败时应先排查目标状态，必要时使用干净目标重建。
-- 不提供 `kibikv-admin` 子命令，也没有独立 CLI；任务管理通过 kibikv-fe 页面或 dashboard HTTP API 操作。
+- 不提供 `kibikv-admin` 子命令，也没有独立 CLI；任务管理通过 kibikv-console 页面或 core HTTP API 操作。
 
 ## 真机验证脚本
 
@@ -458,14 +458,14 @@ pending → starting → running → succeeded | failed | stopped
 
 [联调用例](validation/script_coverage_zh.md)包括 `ops-migration-tuning`、`tls-migration`。
 
-[`../scripts/validation/migration/run_migration.py`](../scripts/validation/migration/run_migration.py) 在验证集群里跑数据迁移控制台的端到端链路：dashboard 的 `data_migration_*` 配置可用、HTTP API 能建任务并驱动 `kibikv-shake`、任务终态与生命周期正确。共 8 项，包括 `migration-precheck`（功能开启、记录已有任务数、目标拓扑预览 `complete`）、`migration-rejects`（非法建任务请求被拒且不落任务）、standalone → codis 的 `scan` / `rdb` / `sync`（`sync` 含追平后的增量写入与 stop → `stopped`）、codis → standalone 的 `scan`、单节点 cluster-mode Redis → codis 的 `scan`、`migration-lifecycle`（终态 stop no-op、remove 拒绝非终态、log 接口分页、并发上限 2）。浏览器用例 [`../scripts/validation/browser/tests/migration.spec.js`](../scripts/validation/browser/tests/migration.spec.js) 另在一个一次性 kibikv-server 上种数据、建 `scan` 任务，然后验证 FE 列表反映任务及终态、再 remove。此脚本不覆盖 FE 表单交互、大数据量与增量同步失败恢复。
+[`../scripts/validation/migration/run_migration.py`](../scripts/validation/migration/run_migration.py) 在验证集群里跑数据迁移控制台的端到端链路：core 的 `data_migration_*` 配置可用、HTTP API 能建任务并驱动 `kibikv-shake`、任务终态与生命周期正确。共 8 项，包括 `migration-precheck`（功能开启、记录已有任务数、目标拓扑预览 `complete`）、`migration-rejects`（非法建任务请求被拒且不落任务）、standalone → codis 的 `scan` / `rdb` / `sync`（`sync` 含追平后的增量写入与 stop → `stopped`）、codis → standalone 的 `scan`、单节点 cluster-mode Redis → codis 的 `scan`、`migration-lifecycle`（终态 stop no-op、remove 拒绝非终态、log 接口分页、并发上限 2）。浏览器用例 [`../scripts/validation/browser/tests/migration.spec.js`](../scripts/validation/browser/tests/migration.spec.js) 另在一个一次性 kibikv-server 上种数据、建 `scan` 任务，然后验证 Console 列表反映任务及终态、再 remove。此脚本不覆盖 Console 表单交互、大数据量与增量同步失败恢复。
 
 迁入 KibiKV 后，脚本对 scan、rdb 和 sync 执行逐键校验，核对双向键集合、分片归属、类型、值、绝对过期时间以及停止退出码和错误，再读取完成报告。scan 额外改动一个 Hash 字段，要求差异数为 1 且 `checks.verification=false`，恢复字段后重新校验。清理只匹配本轮带随机串的任务名前缀。失败或中断遗留的其他轮次任务需核对后单独处理。
 
 实测约束：
 
 - cluster-mode 源必须 `codis-enabled no` 且显式 `cluster-port`；`ADDSLOTS` 之后 `cluster_state:ok` 需要轮询。
-- dashboard 的 `data_migration_enabled` / `data_migration_workspace` / `data_migration_shake_bin` / `data_migration_max_concurrent_jobs` 由 `scripts/validation/env/setup_cluster.py` 生成：workspace 在集群 workdir 下，`bin/kibikv-shake` 缺失时该功能关闭，相关 case 记 blocked。
+- core 的 `data_migration_enabled` / `data_migration_workspace` / `data_migration_shake_bin` / `data_migration_max_concurrent_jobs` 由 `scripts/validation/env/setup_cluster.py` 生成：workspace 在集群 workdir 下，`bin/kibikv-shake` 缺失时该功能关闭，相关 case 记 blocked。
 
 [脚本约定](../scripts/validation/README.md#运行约定) · [执行 SOP](validation/linux_validation_sop_zh.md#单机验证) · [历史记录](validation/README.md#真机环境记录)
 
@@ -502,21 +502,21 @@ pending → starting → running → succeeded | failed | stopped
 
 | 现象 | 可能原因 | 处置 |
 | --- | --- | --- |
-| create 返回 `codis-shake binary not found or not executable: <path>` | 未构建或路径不对 | `make kibikv-shake`，修正 `data_migration_shake_bin` 后重启 dashboard |
+| create 返回 `codis-shake binary not found or not executable: <path>` | 未构建或路径不对 | `make kibikv-shake`，修正 `data_migration_shake_bin` 后重启 core |
 | create 返回 `too many running data migration jobs (limit N)` | 非终态任务达到并发上限 | 等待或停止其他任务；必要时调大 `data_migration_max_concurrent_jobs` |
 | create 返回 `N slots are not assigned to any group; ...` | KibiKV 目标有未分配 slot | 调用拓扑预览；先补齐 slot 分配 |
 | create 返回 `N slot migration action(s) in progress; ...` | KibiKV 端有进行中的 slot 迁移/重平衡 | 等 action 完成后再创建 |
 | create 返回 `no group owns any slot in the current product` / `group [ids] has no server` | 当前 product 未分配 slot，或 Group 缺 server | 先修复 KibiKV 拓扑 |
 | create 返回 `slot N is not covered by any shard` / `slot N is owned by both A and B` | 手动分片范围有缺口或重叠 | 修正 `slot_start` / `slot_end` |
 | create 返回 `source and target are the same address x` | 两端填了同一个 standalone/cluster 地址 | 改成不同实例（自迁移没有意义） |
-| `dial failed` / `i/o timeout` / `WRONGPASS` | 地址、认证、网络或防火墙问题 | 在 dashboard 主机用 `bin/valkey-cli` 验证连通性、认证和 TLS 配置 |
+| `dial failed` / `i/o timeout` / `WRONGPASS` | 地址、认证、网络或防火墙问题 | 在 core 主机用 `bin/valkey-cli` 验证连通性、认证和 TLS 配置 |
 | `BUSYKEY` 后任务 `failed` | 同名 key 冲突，可能发生在增量 RESTORE | 先核对冲突数据。全量可按需选择 `rewrite` 或 `skip`，增量冲突需处理数据后重建 |
 | `CROSSSLOT Keys in request don't hash to the same Codis shard` 后任务 `failed` | 多 key 命令的 key 被路由到不同静态分片 | 该命令无法按当前拓扑迁移；拆分 key 的 hash tag / 清理数据 / 在过滤器中排除 |
 | `invalid cluster nodes slots` / `invalid cluster nodes line` 后任务 `failed` | 源端 Redis Cluster 的 `CLUSTER NODES` 输出不完整或不合法 | 检查源集群健康与 `CLUSTER INFO` / `CLUSTER NODES` |
 | `failed to lock file, maybe another instance is running` 后任务 `failed` | 同一个任务目录被两个 worker 打开 | 确认没有手工重跑同一份 `spec.json`；新建任务而不是复用旧目录 |
 | `no online replica found` | 源端设置了 `prefer_replica` 但没有可用副本 | 关闭 `prefer_replica` 或补齐副本 |
 
-增量日志接口见[HTTP API](#http-api)。启动前失败时先查 `console_tail`、`console.log` 和 Dashboard 日志。停止超出宽限可能收到 SIGKILL，需检查退出码和目标写入。跨进程中断先查[接管记录](../site/content/docs/operations/recovery.md)，隔离旧 worker 并核对已写数据后再决定是否重建。
+增量日志接口见[HTTP API](#http-api)。启动前失败时先查 `console_tail`、`console.log` 和 Core 日志。停止超出宽限可能收到 SIGKILL，需检查退出码和目标写入。跨进程中断先查[接管记录](../site/content/docs/operations/recovery.md)，隔离旧 worker 并核对已写数据后再决定是否重建。
 
 ## 与上游 RedisShake 的差异
 
@@ -533,7 +533,7 @@ RedisShake 源码取自上游仓库 `v4` 分支、tag `v4.8.0` 之后的第 2 �
 | `client/proto/license.txt` | 未拷贝（上游只有一行来源说明） | 纯注释，不影响构建（`ls pkg/shake/client/proto/` 只有 reader.go / strconv.go / writer.go） |
 | `config/config.go` | 去掉 viper/TOML 的 `LoadConfig` / `envWithFallback`，改为 `Default()`（内部只调 `defaults.SetDefaults`） | `kibikv-shake` 通过 JSON spec 接收配置，避免引入 viper（`pkg/shake/config/config.go:128-135`） |
 | `log/func.go` | `Panicf` 的栈帧前缀调整为 `github.com/realli07kkk/kibikv/cmd/shake/main.go`（显示为 `kibikv/cmd/...`） | 栈日志指向真正入口；`os.Exit(1)` 语义不变（`pkg/shake/log/func.go:45,54`） |
-| `status/handler.go` | 状态端口只绑定 `127.0.0.1:<status_port>` | 状态由同机 dashboard 轮询，不对网络暴露（`pkg/shake/status/handler.go:31-36`） |
+| `status/handler.go` | 状态端口只绑定 `127.0.0.1:<status_port>` | 状态由同机 core 轮询，不对网络暴露（`pkg/shake/status/handler.go:31-36`） |
 | `utils/UniqueQueue.go` | **已删除**：K2 用有界强类型 `chan dbKey` 队列替代后再无调用方 | 清理 M2 遗留死代码（`pkg/shake/README.md:38`；替代实现见 `pkg/shake/reader/scan_standalone_reader.go:105-160`） |
 | 格式化 | **已变化**：M2 之前不对上游文件执行 `gofmt`（保持可 diff）；M2 起按 `AGENTS.md` 要求，**对本次改动过的文件执行了 `gofmt`**，因此 `gofmt -l pkg/shake` 现为空。代价是这些文件与上游不再逐字节可 diff | 升级上游时：未改动的文件仍保持上游原样（不要顺手 gofmt），已改动文件按表人工合并（`pkg/shake/README.md:39`） |
 
@@ -555,8 +555,8 @@ KibiKV 侧新增的胶水层（不属于上游）：
 
 | 方面 | 上游 redis-shake | KibiKV 数据迁移 |
 | --- | --- | --- |
-| 配置 | TOML（viper，文件内支持 `${ENV}` 替换） | dashboard 生成 `spec.json`，worker 用 `Default()` + spec 覆盖（`pkg/shake/config/config.go:128-135`；`pkg/migration/spec.go:218`） |
+| 配置 | TOML（viper，文件内支持 `${ENV}` 替换） | core 生成 `spec.json`，worker 用 `Default()` + spec 覆盖（`pkg/shake/config/config.go:128-135`；`pkg/migration/spec.go:218`） |
 | 拓扑 | Redis Cluster 用 `CLUSTER NODES` 自动发现 | 在预检中发现并复用 Cluster 路由，KibiKV 使用静态分片 |
-| 生命周期 | 单进程单任务 | Dashboard 监管，联合退出码、停止请求和最终完成记录判定终态 |
-| 状态端口 | 由配置决定，绑定全部网卡 | 只绑定 `127.0.0.1`，由 dashboard 选空闲端口（`pkg/shake/status/handler.go:31`；`pkg/topom/topom_data_migration.go:623-628`） |
+| 生命周期 | 单进程单任务 | Core 监管，联合退出码、停止请求和最终完成记录判定终态 |
+| 状态端口 | 由配置决定，绑定全部网卡 | 只绑定 `127.0.0.1`，由 core 选空闲端口（`pkg/shake/status/handler.go:31`；`pkg/topom/topom_data_migration.go:623-628`） |
 | 任务记录 | 无 | 本机按产品保存 `jobs.json` 和任务目录，etcd 保存有限的操作记录 |

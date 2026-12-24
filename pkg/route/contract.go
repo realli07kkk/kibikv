@@ -1,4 +1,4 @@
-// Package route 定义 Dashboard 与 Proxy 之间的路由回执和生效内容摘要。
+// Package route 定义 Core 与 Proxy 之间的路由回执和生效内容摘要。
 // 只依赖拓扑模型，复核工具无需启动或导入代理引擎。
 package route
 

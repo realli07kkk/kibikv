@@ -114,9 +114,9 @@ func TestAdminRemovedBackendsNameTheCommit(t *testing.T) {
 	tests := [][]string{
 		{"--show-lock", "--product=p", "--zookeeper=zk-host:2181"},
 		{"--config-dump", "--product=p", "--filesystem=/tmp/codis"},
-		{"--dashboard-list", "--consul=consul-host:8500"},
+		{"--core-list", "--consul=consul-host:8500"},
 		{"--show-lock", "--product=p", "--zookeeper=zk-host:2181", "--zookeeper-auth=user:zk-secret"},
-		{"--dashboard-list", "--consul=consul-host:8500", "--consul-auth=consul-secret"},
+		{"--core-list", "--consul=consul-host:8500", "--consul-auth=consul-secret"},
 	}
 	for _, argv := range tests {
 		err := parseAdminUsageError(t, argv...)

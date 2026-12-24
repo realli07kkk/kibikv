@@ -197,7 +197,7 @@ func TestBuildUsesConfigFile(t *testing.T) {
 endpoints = ["http://file-a:2379", "http://file-b:2379"]
 dial_timeout = "3s"
 request_timeout = "7s"
-username = "dashboard"
+username = "core"
 password = "file-secret"
 `)
 	args := Args{ConfigFile: path, HasConfigFile: true}
@@ -212,7 +212,7 @@ password = "file-secret"
 	if cfg.DialTimeout.String() != "3s" || cfg.RequestTimeout.String() != "7s" {
 		t.Fatalf("timeouts = %s/%s, want 3s/7s", cfg.DialTimeout, cfg.RequestTimeout)
 	}
-	if cfg.Username != "dashboard" || cfg.Password.Value() != "file-secret" {
+	if cfg.Username != "core" || cfg.Password.Value() != "file-secret" {
 		t.Fatalf("credentials were not taken from the connection file")
 	}
 }
@@ -223,7 +223,7 @@ func TestBuildEtcdFlagOverridesConfigFile(t *testing.T) {
 	path := writeEtcdConfig(t, `
 endpoints = ["http://file-a:2379"]
 request_timeout = "7s"
-username = "dashboard"
+username = "core"
 password = "file-secret"
 `)
 	args := Args{
@@ -240,7 +240,7 @@ password = "file-secret"
 	if got, want := strings.Join(cfg.Endpoints, ","), "http://cli:2379"; got != want {
 		t.Fatalf("endpoints = %s, want %s", got, want)
 	}
-	if cfg.RequestTimeout.String() != "7s" || cfg.Username != "dashboard" {
+	if cfg.RequestTimeout.String() != "7s" || cfg.Username != "core" {
 		t.Fatalf("connection fields did not come from the file: %s", cfg)
 	}
 }

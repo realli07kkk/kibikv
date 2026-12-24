@@ -17,7 +17,7 @@ python3 deploy/observability/stack.py verify
 - 在 [Grafana](http://127.0.0.1:3000) 用 `admin` 登录，初始密码存放在本目录的 `.runtime/grafana-admin-password`，仅当前用户可读。选择 Explore 后切换数据源。若已在 Grafana 内更改密码，可通过环境变量 `KIBIKV_GRAFANA_PASSWORD` 为 `verify` 提供新密码，脚本不会写回该值。
 - 结束开发后执行 `python3 deploy/observability/stack.py stop`。脚本核对命令行与进程启动时间后发送 SIGTERM。停止保留数据和密码，可再次运行 `start`。不需要在终端保持前台任务。
 
-启动环境只运行接收和查询服务。要验证 [KibiKV 原生 SDK](../../doc/opentelemetry_zh.md)，请在新的终端中确认没有逐信号地址或凭据覆盖本机设置，再执行以下功能测试。它们在回环地址启动临时 Proxy、Dashboard 和测试后端，使用内存协调器，无需业务集群。
+启动环境只运行接收和查询服务。要验证 [KibiKV 原生 SDK](../../doc/opentelemetry_zh.md)，请在新的终端中确认没有逐信号地址或凭据覆盖本机设置，再执行以下功能测试。它们在回环地址启动临时 Proxy、Core 和测试后端，使用内存协调器，无需业务集群。
 
 ```sh
 env KIBIKV_OTEL_ENABLED=true KIBIKV_OTEL_SAMPLE_EVERY=1 \

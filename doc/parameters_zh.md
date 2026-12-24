@@ -16,14 +16,14 @@
 | 组件 | 可在线发布项 | 生效时间 |
 | --- | --- | --- |
 | Proxy | `proxy_max_clients`、`session_max_pipeline`、`session_recv_timeout`、`session_send_timeout`、`proxy_raw_passthrough` | 新连接。超时按毫秒输入，0 表示禁用。直通开关使用 0 或 1。调低连接上限不会踢出已有连接 |
-| Dashboard | `migration_parallel_slots` | 下一轮 slot 迁移任务选择，源组和目标组互斥仍有效 |
-| Dashboard | `migration_async_maxbulks`、`migration_async_maxbytes`、`migration_async_numkeys` | 下一次构造半异步 slot 迁移操作。同步模式不使用这三项 |
+| Core | `migration_parallel_slots` | 下一轮 slot 迁移任务选择，源组和目标组互斥仍有效 |
+| Core | `migration_async_maxbulks`、`migration_async_maxbytes`、`migration_async_numkeys` | 下一次构造半异步 slot 迁移操作。同步模式不使用这三项 |
 
 在「配置历史」选择任意两个保留版本比较参数和节点范围。回滚时再次对比当前版本与目标版本的整套配置，包含模板。回滚不会中止已开始的迁移。对移除的覆盖项，节点重新使用自身启动值。
 
 ## API 和持久化
 
-`GET /api/topom/parameters/{xauth}` 返回目录、目标参数组、版本历史、逐节点对比和版本状态。同一路径 PUT 需要 `expected_revision`，以读到的修订号为准。以下是初始发布的完整请求示例。
+`GET /api/topom/parameters/{xauth}` 返回目录、目标参数组、版本历史、逐节点对比和版本状态。同一路径 PUT 需要 `expected_revision`，以读到的修订号为准。Core 在参数 API 和已保存的规则中沿用 `component="dashboard"`，Console 显示为 Core。以下是初始发布的完整请求示例。
 
 ```json
 {
@@ -38,8 +38,8 @@
 
 - 提交完整的 `rules`。Proxy 参数组不填 `targets` 或填空数组表示所有当前及后续新增节点。只有 Proxy 的生效组可以指定目标，最多 256 个。单位和允许的整数范围见 `definitions`。
 - `{"expected_revision":1,"retry":true}` 补发当前版本，`{"expected_revision":1,"rollback":0}` 按初始版本发布新的修订。提交、回滚和重试三选一。
-- 目标与最近 8 个历史版本保存在协调器的 `policies/parameters`。Dashboard 在发布拓扑时同时更新 slot 迁移参数。Proxy 在同一版本内原子切换新连接配置。部分下发失败时保留目标，查看节点版本后补发。正常周期采集也会修复版本落后的节点。
-- 服务端入口见 [parameters.go](../pkg/topom/parameters.go)，校验和新连接参数见 [Proxy 参数实现](../pkg/proxy/parameters.go)。每台 Proxy 通过内部策略接口接收版本。Dashboard 通用策略路由拒绝用该名称读写，管理权限由独立的参数入口校验。
+- 目标与最近 8 个历史版本保存在协调器的 `policies/parameters`。Core 在发布拓扑时同时更新 slot 迁移参数。Proxy 在同一版本内原子切换新连接配置。部分下发失败时保留目标，查看节点版本后补发。正常周期采集也会修复版本落后的节点。
+- 服务端入口见 [parameters.go](../pkg/topom/parameters.go)，校验和新连接参数见 [Proxy 参数实现](../pkg/proxy/parameters.go)。每台 Proxy 通过内部策略接口接收版本。Core 通用策略路由拒绝用该名称读写，管理权限由独立的参数入口校验。
 
 ## Valkey 在线参数
 
@@ -57,7 +57,7 @@
 
 ## Valkey 函数库
 
-[引擎交互](../pkg/topom/function_libraries.go)与[版本规则](../pkg/topom/function_plan.go)独立于 Proxy 策略广播。Dashboard 默认 `function_management_enabled=false`、`function_backfill_enabled=false`。后一项需先启用管理功能。仅在隔离的管理网开放，建议强制控制台分权、TLS 和协调器访问限制。参数入口沿用管理员写、运维与 DBA 可读的权限。受信 CLI 身份也可写，旧式 xauth 模式由网络保证隔离。
+[引擎交互](../pkg/topom/function_libraries.go)与[版本规则](../pkg/topom/function_plan.go)独立于 Proxy 策略广播。Core 默认 `function_management_enabled=false`、`function_backfill_enabled=false`。后一项需先启用管理功能。仅在隔离的管理网开放，建议强制控制台分权、TLS 和协调器访问限制。参数入口沿用管理员写、运维与 DBA 可读的权限。受信 CLI 身份也可写，旧式 xauth 模式由网络保证隔离。
 
 - GET `/api/topom/parameters/functions/{xauth}`，按 `next` 传 `offset`，每页 64 个节点。验证 INFO 角色和 run_id，读取 FUNCTION LIST WITHCODE 后仅返回每库 SHA-256、引擎、字节数和函数数。超过 256 库或 INFO 统计的函数内存大于 8 MiB 不执行列表查询。目标中 `default` 为后续组默认摘要，`groups` 可按组覆盖，`-` 表示移除，未设置的库不管理。
 - PUT 相同入口，一次选择同一库的 1–256 个组、最多 512 个节点。携带 `expected_revision`、`topology`、`name`、`action`、大写动作 `confirm` 和 `nodes`。每项含 `group`、主库 `run_id` 及 `before` 原始代码摘要，缺失时用空串。`all=true` 必须包含所有现有主库，发布、回滚或删除时更新新组默认目标。`publish` 加 `source`，首行严格使用 `#!lua name=库名`。仅接受 1–128 个英文字母、数字或下划线，源码 UTF-8 且不超过 48 KiB。`rollback` 加 `rollback` 选同名库的历史版本号，将其代码发布为新修订。`repair` 按当前目标补发，不增加修订。`remove` 仅移除已托管且匹配的库，不使用 FLUSH。

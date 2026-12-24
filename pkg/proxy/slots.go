@@ -66,7 +66,7 @@ type Slot struct {
 	// is released, so a waiter always has a channel to block on.
 	unlockC atomic.Pointer[chan struct{}]
 
-	// lastEpoch/lastSeq are the accepted Dashboard dispatch version (D4),
+	// lastEpoch/lastSeq are the accepted Core dispatch version (D4),
 	// guarded by Router.mu. lastDispatch is a copy of the accepted payload,
 	// used to tell a same-version idempotent replay from a conflicting one.
 	// The sentinel-driven SwitchMasters path never touches these fields.

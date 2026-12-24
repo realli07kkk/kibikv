@@ -12,7 +12,7 @@
 
 ## 2. 配置
 
-全部在 `proxy.toml`（`make kibikv-proxy` 会用 `DefaultConfig` 重新生成 `config/proxy.toml`，不要手改生成文件）。改动需**重启 proxy** 生效；一期没有 dashboard 动态开关。
+全部在 `proxy.toml`（`make kibikv-proxy` 会用 `DefaultConfig` 重新生成 `config/proxy.toml`，不要手改生成文件）。改动需**重启 proxy** 生效；一期没有 core 动态开关。
 
 ```toml
 mirror_enabled = false              # 默认关闭

@@ -12,7 +12,7 @@ type MasterCandidate struct {
 
 // MasterEvidence 只描述组主库。Epoch 来自 Sentinel 的 config-epoch，允许为 0。
 // Generation 仅在明确移除监控且物理升主已核实后推进，保留旧选举的下界。
-// 两者均与 Dashboard 的下发任期和序号无关。零值兼容不传证据的旧版本。
+// 两者均与 Core 的下发任期和序号无关。零值兼容不传证据的旧版本。
 type MasterEvidence struct {
 	Source     string `json:"source"`
 	Epoch      int64  `json:"epoch"`

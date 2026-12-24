@@ -45,7 +45,7 @@ func (b *Context) checkEndpoints(ids ...string) (*cluster.Snapshot, error) {
 		if err != nil {
 			return nil, err
 		}
-		if b.Cluster.Dashboard != nil {
+		if b.Cluster.Core != nil {
 			for _, p := range view.Proxies {
 				if !p.Stats.ACL {
 					continue
@@ -115,7 +115,7 @@ func checkACLDatabase(view *cluster.Snapshot, acl cluster.ACLView, user string, 
 			return nil
 		}
 	}
-	return fmt.Errorf("ACL user %q not present in dashboard view", user)
+	return fmt.Errorf("ACL user %q not present in core view", user)
 }
 
 // RunPreflight 只执行读探测。即使带有 --calibrate、--all 或持久化选项也不变更集群。

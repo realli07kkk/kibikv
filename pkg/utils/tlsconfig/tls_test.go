@@ -25,16 +25,18 @@ func TestTLSFiles(t *testing.T) {
 		}
 	}
 	p.Configure(t, true)
-	if cfg, e := DashboardClient(); e != nil || cfg.InsecureSkipVerify || cfg.RootCAs == nil || len(cfg.Certificates) != 1 {
+	if cfg, e := CoreClient(); e != nil || cfg.InsecureSkipVerify || cfg.RootCAs == nil || len(cfg.Certificates) != 1 {
 		t.Fatal("client config", e)
 	}
 	t.Setenv("CODIS_DASHBOARD_TLS_CERT_FILE", "")
-	if _, e := DashboardClient(); e == nil {
-		t.Fatal("partial dashboard identity")
+	if _, e := CoreClient(); e == nil {
+		t.Fatal("partial core identity")
 	}
 	t.Setenv(DashboardKeyEnv, "")
+	t.Setenv(DashboardTLSKeyEnv, "")
+	t.Setenv(CoreTLSKeyEnv, "")
 	t.Setenv("CODIS_DASHBOARD_TLS_CA_FILE", "system")
-	if cfg, e := DashboardClient(); e != nil || cfg == nil || cfg.InsecureSkipVerify || cfg.RootCAs != nil {
+	if cfg, e := CoreClient(); e != nil || cfg == nil || cfg.InsecureSkipVerify || cfg.RootCAs != nil {
 		t.Fatal("system roots")
 	}
 	if e := os.Chmod(p.Key, 0644); e != nil {
@@ -45,13 +47,13 @@ func TestTLSFiles(t *testing.T) {
 	}
 }
 
-func TestDashboardClientUsesNewNames(t *testing.T) {
+func TestCoreClientUsesNewNames(t *testing.T) {
 	p := testtls.New(t)
 	for name, v := range map[string]string{"CA": p.CA, "CERT": p.Cert, "KEY": p.Key} {
-		t.Setenv("KIBIKV_DASHBOARD_TLS_"+name+"_FILE", v)
+		t.Setenv("KIBIKV_CORE_TLS_"+name+"_FILE", v)
 		t.Setenv("CODIS_DASHBOARD_TLS_"+name+"_FILE", "/absent")
 	}
-	if cfg, e := DashboardClient(); e != nil || cfg == nil || cfg.RootCAs == nil || len(cfg.Certificates) != 1 || cfg.InsecureSkipVerify {
+	if cfg, e := CoreClient(); e != nil || cfg == nil || cfg.RootCAs == nil || len(cfg.Certificates) != 1 || cfg.InsecureSkipVerify {
 		t.Fatal("client identity", e)
 	}
 }

@@ -37,12 +37,12 @@ const LogFileName = "shake.log"
 const SpecFileName = "spec.json"
 
 // StatusFileName is the last status document the worker captures right before
-// it exits. A one-shot task can drain before kibikv-dashboard polls the status
+// it exits. A one-shot task can drain before kibikv-core polls the status
 // port the first time, so the manager falls back to this file to report the
 // final counters instead of an empty stats block.
 const StatusFileName = "status.json"
 
-// LoadSpec reads a spec written by kibikv-dashboard.
+// LoadSpec reads a spec written by kibikv-core.
 func LoadSpec(path string) (*Spec, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -299,7 +299,7 @@ func (p *commandPipeline) write(theEntry *entry.Entry) {
 // KibiKV topology. A successful return requires a complete one-shot task or
 // a sync stop acknowledged through the sampled replication offsets.
 // Runtime failures inside RedisShake still go through
-// its log.Panicf -> os.Exit(1) path; the dashboard reports the exit code.
+// its log.Panicf -> os.Exit(1) path; the core reports the exit code.
 func Run(ctx context.Context, spec *Spec) error {
 	if err := spec.Validate(); err != nil {
 		return fmt.Errorf("invalid spec: %w", err)
@@ -586,7 +586,7 @@ func shardAddresses(e Endpoint) []string {
 	return addresses
 }
 
-// watchParent stops the worker when the dashboard that started it is gone.
+// watchParent stops the worker when the core that started it is gone.
 func watchParent(ctx context.Context, cancel context.CancelFunc, pid int) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()

@@ -17,13 +17,13 @@
 
 ## 2. 新线内容
 
-- **etcd 连接**：dashboard / fe / admin / proxy 共用 `--etcd=URL[,URL...]` 与 `--etcd-config=FILE`（顶层 `endpoints`、`dial_timeout`、`request_timeout`、`username`、`password`、`ca_file`、`cert_file`、`key_file`，相对路径按文件目录解析）。地址优先级为显式 `--etcd` → 文件 `endpoints` → Dashboard 的 `coordinator_addr` → `http://127.0.0.1:2379`。
+- **etcd 连接**：core / console / admin / proxy 共用 `--etcd=URL[,URL...]` 与 `--etcd-config=FILE`（顶层 `endpoints`、`dial_timeout`、`request_timeout`、`username`、`password`、`ca_file`、`cert_file`、`key_file`，相对路径按文件目录解析）。地址优先级为显式 `--etcd` → 文件 `endpoints` → Core 的 `coordinator_addr` → `http://127.0.0.1:2379`。
 - **连接预检**：跨 endpoint 统一截止时间、任一可用即通过；TLS 握手/证书/鉴权失败直接返回原因（脱敏）；启动依赖 etcd 的入口用首次实际操作验证角色权限。
 - **持久拓扑锁**：`/codis3/{product}/topom` 不附 lease，值含每进程随机 `owner_id`；启动争锁冲突退避重试、拒绝立即退出、结果未知回读。
-- **锁的运维入口**：Admin `--show-lock`、`--remove-lock --expected-revision=N --confirm`；Dashboard 不再提供 `--remove-lock`。
-- **Proxy 在线注册**：TOML 新增 `etcd_register_online`（默认 false），键 `/codis3/{product}/online-proxies/{token}`，独立 lease TTL 固定 30 秒（服务端授予值实测 `GrantedTTL=30`），后台惰性建连；`cluster_nodes_compat` 的 `all` 改为读在线列表，不再读旧注册协议。开启 `etcd_register_online` 时记录地址取 Dashboard 纳管后 model 的代理地址（`--host-proxy` 可覆盖），无需额外参数。
-- **FE 动态发现**：`--listen` 必填，静态 `--dashboard-list=FILE` 与动态 `--etcd`/`--etcd-config` 恰居其一；动态来源扫描 `/codis3` 读各 product 的 `topom`。
-- **默认配置**：`config/dashboard.toml`、`config/proxy.toml` 由 `--default-config` 再生（`./bin/codis-dashboard --default-config`、`./bin/codis-proxy --default-config`）。
+- **锁的运维入口**：Admin `--show-lock`、`--remove-lock --expected-revision=N --confirm`；Core 不再提供 `--remove-lock`。
+- **Proxy 在线注册**：TOML 新增 `etcd_register_online`（默认 false），键 `/codis3/{product}/online-proxies/{token}`，独立 lease TTL 固定 30 秒（服务端授予值实测 `GrantedTTL=30`），后台惰性建连；`cluster_nodes_compat` 的 `all` 改为读在线列表，不再读旧注册协议。开启 `etcd_register_online` 时记录地址取 Core 纳管后 model 的代理地址（`--host-proxy` 可覆盖），无需额外参数。
+- **Console 动态发现**：`--listen` 必填，静态 `--core-list=FILE` 与动态 `--etcd`/`--etcd-config` 恰居其一；动态来源扫描 `/codis3` 读各 product 的 `topom`。
+- **默认配置**：`config/core.toml`、`config/proxy.toml` 由 `--default-config` 再生（`./bin/codis-dashboard --default-config`、`./bin/codis-proxy --default-config`）。
 
 ## 3. 不兼容变更
 
@@ -33,10 +33,10 @@
 | 旧 TOML 字段被拒 | `coordinator_name` 取 `zookeeper`/`filesystem`/`consul`、`coordinator_auth`（即使为空）、proxy 的 `jodis_*` | 启动即失败并给出原因与旧线 SHA；TOML 里字段存在（即使值为空）就能被检出 |
 | Jodis 注册机制移除 | 客户端依赖 `/jodis/{product}/proxy-{token}` 发现 proxy | 新线不再写入该路径、不接受 Jodis 配置；改由 etcd 在线注册 + `cluster_nodes_compat = "all"` |
 | Proxy 模型字段移除 | `models.Proxy` 的 `jodis_path` | 存储模型与对外 JSON 中不再出现该字段 |
-| Dashboard `--remove-lock` 移除 | 运维脚本直接调用该参数 | 改用 Admin `--show-lock` / `--remove-lock --expected-revision=N --confirm` |
+| Core `--remove-lock` 移除 | 运维脚本直接调用该参数 | 改用 Admin `--show-lock` / `--remove-lock --expected-revision=N --confirm` |
 | `config-dump -1` 移除 | 读取 Codis 1.x/ZooKeeper 配置树的导出命令 | `--config-dump` 只输出 Codis 3.x 格式；`--config-convert` 仍为纯文件转换 |
-| `--fillslots`/`--dashboard`/`--etcd` 语义收窄 | proxy 自动上线入口 | 三者至多一个；`--etcd-config` 只提供连接选项，可与 `--dashboard` 同用 |
-| `coordinator_name` 只接受 `etcd` | Dashboard 配置 | 默认值已改为 `etcd`，`coordinator_addr` 只作为地址回退 |
+| `--fillslots`/`--core`/`--etcd` 语义收窄 | proxy 自动上线入口 | 三者至多一个；`--etcd-config` 只提供连接选项，可与 `--core` 同用 |
+| `coordinator_name` 只接受 `etcd` | Core 配置 | 默认值已改为 `etcd`，`coordinator_addr` 只作为地址回退 |
 
 ## 4. 升级须知
 

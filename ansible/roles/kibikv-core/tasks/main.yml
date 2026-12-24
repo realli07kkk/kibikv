@@ -1,0 +1,52 @@
+---
+- name: Check core deployment settings
+  assert:
+    that:
+      - kibikv_core_profile in ['development', 'staging', 'production']
+      - kibikv_core_profile == 'development' or kibikv_core_config_src | length > 0
+      - kibikv_core_environment.keys() | difference(['KIBIKV_PROXY_ADMIN_TLS_CA_FILE', 'KIBIKV_PROXY_ADMIN_TLS_CERT_FILE', 'KIBIKV_PROXY_ADMIN_TLS_KEY_FILE']) | length == 0
+    fail_msg: Check core profile, protected configuration source and identity file variables.
+
+- name: Copy kibikv-admin binary
+  copy: src={{ kibikv_dir }}/bin/kibikv-admin dest={{ kibikv_install_dir }}/bin/kibikv-admin mode=0755
+
+- name: Copy kibikv-core binary
+  copy: src={{ kibikv_dir }}/bin/kibikv-core dest={{ kibikv_install_dir }}/bin/kibikv-core mode=0755
+
+- name: Copy kibikv-shake binary
+  copy: src={{ kibikv_dir }}/bin/kibikv-shake dest={{ kibikv_install_dir }}/bin/kibikv-shake mode=0755
+
+- name: Copy kibikv-core admin script
+  template: src=kibikv-core-admin.sh dest={{ kibikv_install_dir }}/admin/kibikv-core-admin.sh mode=0755
+
+- name: Render kibikv-core development configuration
+  template:
+    src: core.toml
+    dest: "{{ kibikv_install_dir }}/config/core.toml"
+    mode: "0600"
+  diff: false
+  when: kibikv_core_profile == 'development'
+
+- name: Check protected kibikv-core configuration before replacing the active file
+  copy:
+    src: "{{ kibikv_core_config_src }}"
+    dest: "{{ kibikv_install_dir }}/config/core.toml"
+    mode: "0600"
+    validate: "{{ (kibikv_install_dir ~ '/admin/kibikv-core-admin.sh') | quote }} preflight %s"
+  diff: false
+  when: kibikv_core_profile != 'development'
+
+- name: Install compatibility links
+  include_tasks: "{{ playbook_dir }}/roles/common/tasks/aliases.yml"
+  vars:
+    kibikv_entries:
+      config/dashboard.toml: core.toml
+      bin/kibikv-dashboard: kibikv-core
+      bin/codis-dashboard: kibikv-core
+      admin/kibikv-dashboard-admin.sh: kibikv-core-admin.sh
+      admin/codis-dashboard-admin.sh: kibikv-core-admin.sh
+      bin/codis-admin: kibikv-admin
+      bin/codis-shake: kibikv-shake
+
+- name: Restart kibikv-core service
+  command: "{{ kibikv_install_dir }}/admin/kibikv-core-admin.sh restart"

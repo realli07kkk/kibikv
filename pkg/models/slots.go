@@ -32,10 +32,10 @@ type Slot struct {
 	ReplicaGroups [][]string `json:"replica_groups,omitempty"`
 
 	// DispatchEpoch and DispatchSeq are the D4 dispatch version of this
-	// routing payload, stamped by the Dashboard that emitted it:
+	// routing payload, stamped by the Core that emitted it:
 	//
 	//   DispatchEpoch = the /topom lock LockOwnership.CreateRevision of the
-	//                   Dashboard tenure that issued the FillSlots. Different
+	//                   Core tenure that issued the FillSlots. Different
 	//                   tenures therefore get strictly different epochs.
 	//   DispatchSeq   = a per-process monotonic counter incremented for every
 	//                   new FillSlots dispatch intent (Prepared, the timeout
@@ -43,7 +43,7 @@ type Slot struct {
 	//                   group-only GroupPromote resync included).
 	//
 	// They are optional on the wire so a local startup --fillslots file and an
-	// old (pre-D4) Dashboard keep working until a proxy establishes a
+	// old (pre-D4) Core keep working until a proxy establishes a
 	// watermark. The proxy treats a payload with both fields zero as
 	// unversioned. See pkg/proxy/router.go for the two-level validation.
 	DispatchEpoch int64 `json:"dispatch_epoch,omitempty"`

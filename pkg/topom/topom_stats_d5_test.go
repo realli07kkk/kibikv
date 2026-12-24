@@ -56,7 +56,7 @@ func statsTestHandler(args []string) *redistest.Resp {
 	return redistest.OK()
 }
 
-// newStatsTestConfig returns a fresh dashboard config with its own listener so
+// newStatsTestConfig returns a fresh core config with its own listener so
 // the stats tests do not collide on the default admin port.
 func newStatsTestConfig() *Config {
 	cfg := NewDefaultConfig()

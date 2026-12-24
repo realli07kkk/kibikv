@@ -14,7 +14,7 @@
 
 - 使用 `make codis-server` 或 `make build-all`。旧工作区可先运行 `make clean` 清理构建产物。服务端和 Sentinel 使用 `config/valkey.conf`、`config/sentinel.conf`。发布脚本应显式选取这两份配置，避免将旧工作区中未跟踪的配置打包。
 - 可执行文件为 `bin/codis-server` 和 `bin/valkey-*`。`bin/codis-server --version` 应显示 `Valkey server v=9.2.2`。`COMMAND DOCS SLOTSRESTORE-ASYNC-AUTH2` 的 `since` 按 Valkey 分支标为 `9.2.1`，命令参数和回复保持原样。
-- 同一集群只使用带 Codis 补丁的 Valkey。已有 Redis 数据请先备份，在独立集群中验证[数据迁移](data_migration_zh.md)与数据一致性。两种引擎不能混用 slot 迁移、复制和持久化文件。Dashboard 仍可离线分析 Redis RDB v13 文件。
+- 同一集群只使用带 Codis 补丁的 Valkey。已有 Redis 数据请先备份，在独立集群中验证[数据迁移](data_migration_zh.md)与数据一致性。两种引擎不能混用 slot 迁移、复制和持久化文件。Core 仍可离线分析 Redis RDB v13 文件。
 
 ## 验证入口
 

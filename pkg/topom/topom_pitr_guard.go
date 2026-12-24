@@ -15,7 +15,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/utils/redis"
 )
 
-// 维护标记与组成员一起持久化，Dashboard 重启也不能恢复自动升主。
+// 维护标记与组成员一起持久化，Core 重启也不能恢复自动升主。
 func (d *topomPitrDeps) checkMaintenance(parent stdcontext.Context, job *PitrJob, reserve bool) error {
 	if !localPitrAddress(parent, job.ServerAddr) {
 		return errors.New("cannot verify PITR process on a remote host")

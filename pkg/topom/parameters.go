@@ -18,7 +18,7 @@ import (
 
 type migrationTuning struct{ parallel, bulks, bytes, keys int }
 
-func dashboardOverrides(book policyBook) map[string]int64 {
+func coreOverrides(book policyBook) map[string]int64 {
 	h := book[proxy.ParameterPolicy]
 	if h == nil || h.Revision == 0 {
 		return nil
@@ -33,7 +33,7 @@ func (s *Topom) migrationParameters() migrationTuning {
 	c := s.config
 	v := migrationTuning{c.MigrationParallelSlots, c.MigrationAsyncMaxBulks, c.MigrationAsyncMaxBytes.AsInt(), c.MigrationAsyncNumKeys}
 	if snap := s.topo.Load(); snap != nil {
-		p := snap.dashboardParameters
+		p := snap.coreParameters
 		if n, ok := p["migration_parallel_slots"]; ok {
 			v.parallel = int(n)
 		}
@@ -77,7 +77,7 @@ type ParametersView struct {
 }
 
 // 显式列举可展示的启动参数，不经反射导出路径、密钥和业务前缀。
-func dashboardStartup(c *Config) map[string]string {
+func coreStartup(c *Config) map[string]string {
 	values := map[string]any{
 		"migration_parallel_slots": c.MigrationParallelSlots, "migration_async_maxbulks": c.MigrationAsyncMaxBulks,
 		"migration_async_maxbytes": c.MigrationAsyncMaxBytes.Int64(), "migration_async_numkeys": c.MigrationAsyncNumKeys,
@@ -140,7 +140,7 @@ var parameterNotes = map[string][3]string{
 func parameterDefinitions() []ParameterDefinition {
 	limits := proxy.ParameterLimits()
 	var defs []ParameterDefinition
-	for component, base := range map[string]map[string]string{"proxy": proxy.ParameterStartup(proxy.NewDefaultConfig()), "dashboard": dashboardStartup(NewDefaultConfig())} {
+	for component, base := range map[string]map[string]string{"proxy": proxy.ParameterStartup(proxy.NewDefaultConfig()), "dashboard": coreStartup(NewDefaultConfig())} {
 		for name, v := range base {
 			note := parameterNotes[name]
 			d := ParameterDefinition{Name: name, Default: v, Activation: "restart", Category: note[0],
@@ -214,9 +214,9 @@ func (s *Topom) parameterView(u *PolicyUpdate) (*ParametersView, error) {
 	}
 	defs := parameterDefinitions()
 	v := &ParametersView{PolicyHistory: view.PolicyHistory, Definitions: defs, Inconsistent: []string{}}
-	base := dashboardStartup(s.config)
+	base := coreStartup(s.config)
 	dash := ParameterNode{Address: s.model.AdminAddr, Component: "dashboard", Status: "ready", Startup: base, Current: maps.Clone(base), Target: maps.Clone(base), Revision: view.Revision}
-	for k, n := range snap.dashboardParameters {
+	for k, n := range snap.coreParameters {
 		dash.Current[k] = strconv.FormatInt(n, 10)
 	}
 	for k, n := range proxy.ParameterTarget(sets, "dashboard", "") {

@@ -525,7 +525,7 @@ type GroupHealth struct {
 
 	Id      int      `json:"id"`
 	Servers []string `json:"servers"`
-	// Promoting mirrors models.Group.Promoting.State so a group the dashboard
+	// Promoting mirrors models.Group.Promoting.State so a group the core
 	// is already promoting is left alone.
 	Promoting string `json:"promoting,omitempty"`
 }

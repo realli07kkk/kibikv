@@ -105,9 +105,9 @@
         }
       },
       {
-        "name": "dashboard_id",
+        "name": "core_id",
         "type": "query",
-        "label": "Dashboard 实例",
+        "label": "Core 实例",
         "datasource": {
           "type": "prometheus",
           "uid": "$ds"
@@ -123,9 +123,9 @@
           "value": "$__all"
         },
         "options": [],
-        "definition": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\"}[$__range]), \"choice\", \"$1\", \"service.instance.id\", \"(.+)\")))",
+        "definition": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\"}[$__range]), \"choice\", \"$1\", \"service.instance.id\", \"(.+)\")))",
         "query": {
-          "query": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\"}[$__range]), \"choice\", \"$1\", \"service.instance.id\", \"(.+)\")))",
+          "query": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\"}[$__range]), \"choice\", \"$1\", \"service.instance.id\", \"(.+)\")))",
           "refId": "StandardVariableQuery"
         }
       },
@@ -148,9 +148,9 @@
           "value": "$__all"
         },
         "options": [],
-        "definition": "query_result(count by (choice) (label_replace(last_over_time(kibikv_monitor_online{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\"}[$__range]), \"choice\", \"$1\", \"resource\", \"(.+)\")))",
+        "definition": "query_result(count by (choice) (label_replace(last_over_time(kibikv_monitor_online{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\"}[$__range]), \"choice\", \"$1\", \"resource\", \"(.+)\")))",
         "query": {
-          "query": "query_result(count by (choice) (label_replace(last_over_time(kibikv_monitor_online{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\"}[$__range]), \"choice\", \"$1\", \"resource\", \"(.+)\")))",
+          "query": "query_result(count by (choice) (label_replace(last_over_time(kibikv_monitor_online{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\"}[$__range]), \"choice\", \"$1\", \"resource\", \"(.+)\")))",
           "refId": "StandardVariableQuery"
         }
       },
@@ -173,9 +173,9 @@
           "value": "$__all"
         },
         "options": [],
-        "definition": "query_result(count by (choice) (label_replace(last_over_time(kibikv_monitor_key_qps{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"slot\"}[$__range]), \"choice\", \"$1\", \"resource\", \"(.+)\")))",
+        "definition": "query_result(count by (choice) (label_replace(last_over_time(kibikv_monitor_key_qps{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"slot\"}[$__range]), \"choice\", \"$1\", \"resource\", \"(.+)\")))",
         "query": {
-          "query": "query_result(count by (choice) (label_replace(last_over_time(kibikv_monitor_key_qps{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"slot\"}[$__range]), \"choice\", \"$1\", \"resource\", \"(.+)\")))",
+          "query": "query_result(count by (choice) (label_replace(last_over_time(kibikv_monitor_key_qps{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"slot\"}[$__range]), \"choice\", \"$1\", \"resource\", \"(.+)\")))",
           "refId": "StandardVariableQuery"
         }
       }
@@ -257,7 +257,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_slot_data_stable{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
+          "expr": "kibikv_monitor_slot_data_stable{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -330,7 +330,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_slots_pending{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
+          "expr": "kibikv_monitor_slots_pending{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -403,7 +403,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_slots_migrating{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
+          "expr": "kibikv_monitor_slots_migrating{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -476,7 +476,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_migration_parallel{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"cluster\"}",
+          "expr": "kibikv_monitor_migration_parallel{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"cluster\"}",
           "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -601,7 +601,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_online{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\",resource=~\"$group\"}",
+          "expr": "kibikv_monitor_online{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\",resource=~\"$group\"}",
           "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -684,7 +684,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_recovery_seconds{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\",resource=~\"$group\"}",
+          "expr": "kibikv_monitor_recovery_seconds{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\",resource=~\"$group\"}",
           "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -767,7 +767,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_replicas{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\",resource=~\"$group\"}",
+          "expr": "kibikv_monitor_replicas{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\",resource=~\"$group\"}",
           "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -850,7 +850,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_replicas_online{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\",resource=~\"$group\"}",
+          "expr": "kibikv_monitor_replicas_online{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\",resource=~\"$group\"}",
           "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -936,7 +936,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_promoting{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\",resource=~\"$group\"}",
+          "expr": "kibikv_monitor_promoting{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\",resource=~\"$group\"}",
           "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -958,7 +958,7 @@
     },
     {
       "title": "主库认知不一致",
-      "description": "已观察到的 Sentinel 主地址不同于 Dashboard 逻辑主库时为 1，一致为 0。没有可比较的地址时缺测。\n\nkibikv_monitor_sentinel_mismatch · Gauge · 1 · scope=group",
+      "description": "已观察到的 Sentinel 主地址不同于 Core 逻辑主库时为 1，一致为 0。没有可比较的地址时缺测。\n\nkibikv_monitor_sentinel_mismatch · Gauge · 1 · scope=group",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1042,7 +1042,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kibikv_monitor_sentinel_mismatch{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\",resource=~\"$group\"}",
+          "expr": "kibikv_monitor_sentinel_mismatch{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\",resource=~\"$group\"}",
           "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
           "datasource": {
             "type": "prometheus",
@@ -1136,7 +1136,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_monitor_qps{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\",resource=~\"$group\"}",
+              "expr": "kibikv_monitor_qps{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\",resource=~\"$group\"}",
               "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -1233,7 +1233,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_monitor_cpu_cores{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\",resource=~\"$group\"}",
+              "expr": "kibikv_monitor_cpu_cores{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\",resource=~\"$group\"}",
               "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -1316,7 +1316,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_monitor_used_bytes{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\",resource=~\"$group\"}",
+              "expr": "kibikv_monitor_used_bytes{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\",resource=~\"$group\"}",
               "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -1399,7 +1399,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_monitor_capacity_bytes{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\",resource=~\"$group\"}",
+              "expr": "kibikv_monitor_capacity_bytes{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\",resource=~\"$group\"}",
               "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -1482,7 +1482,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_monitor_memory_percent{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\",resource=~\"$group\"}",
+              "expr": "kibikv_monitor_memory_percent{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\",resource=~\"$group\"}",
               "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -1579,7 +1579,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_monitor_slots{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\",resource=~\"$group\"}",
+              "expr": "kibikv_monitor_slots{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\",resource=~\"$group\"}",
               "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -1662,7 +1662,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_monitor_key_qps{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\",resource=~\"$group\"}",
+              "expr": "kibikv_monitor_key_qps{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\",resource=~\"$group\"}",
               "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -1745,7 +1745,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_monitor_key_bytes_per_second{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\",resource=~\"$group\"}",
+              "expr": "kibikv_monitor_key_bytes_per_second{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\",resource=~\"$group\"}",
               "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -1828,7 +1828,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_monitor_key_writes_per_second{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\",resource=~\"$group\"}",
+              "expr": "kibikv_monitor_key_writes_per_second{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\",resource=~\"$group\"}",
               "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -1911,7 +1911,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_monitor_key_p99_max_us{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\",resource=~\"$group\"}",
+              "expr": "kibikv_monitor_key_p99_max_us{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\",resource=~\"$group\"}",
               "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2008,7 +2008,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_monitor_key_qps{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"slot\",resource=~\"$slot\"}",
+              "expr": "kibikv_monitor_key_qps{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"slot\",resource=~\"$slot\"}",
               "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2091,7 +2091,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_monitor_key_bytes_per_second{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"slot\",resource=~\"$slot\"}",
+              "expr": "kibikv_monitor_key_bytes_per_second{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"slot\",resource=~\"$slot\"}",
               "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2174,7 +2174,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_monitor_key_writes_per_second{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"slot\",resource=~\"$slot\"}",
+              "expr": "kibikv_monitor_key_writes_per_second{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"slot\",resource=~\"$slot\"}",
               "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2257,7 +2257,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_monitor_key_p99_max_us{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"slot\",resource=~\"$slot\"}",
+              "expr": "kibikv_monitor_key_p99_max_us{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"slot\",resource=~\"$slot\"}",
               "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2354,7 +2354,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_monitor_hit_percent{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\",resource=~\"$group\"}",
+              "expr": "kibikv_monitor_hit_percent{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\",resource=~\"$group\"}",
               "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2437,7 +2437,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_monitor_expirations_per_second{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\",resource=~\"$group\"}",
+              "expr": "kibikv_monitor_expirations_per_second{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\",resource=~\"$group\"}",
               "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2520,7 +2520,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_monitor_evictions_per_second{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\",resource=~\"$group\"}",
+              "expr": "kibikv_monitor_evictions_per_second{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\",resource=~\"$group\"}",
               "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2617,7 +2617,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_monitor_replication_offset{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\",resource=~\"$group\"}",
+              "expr": "kibikv_monitor_replication_offset{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\",resource=~\"$group\"}",
               "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2700,7 +2700,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_monitor_last_io_seconds{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\",resource=~\"$group\"}",
+              "expr": "kibikv_monitor_last_io_seconds{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\",resource=~\"$group\"}",
               "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",
@@ -2789,7 +2789,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "kibikv_monitor_lag_bytes{\"service.name\"=\"kibikv-dashboard\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$dashboard_id\",scope=\"group\",resource=~\"$group\"}",
+              "expr": "kibikv_monitor_lag_bytes{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\",scope=\"group\",resource=~\"$group\"}",
               "legendFormat": "{{kibikv.product}} · {{resource}} · {{service.instance.id}}",
               "datasource": {
                 "type": "prometheus",

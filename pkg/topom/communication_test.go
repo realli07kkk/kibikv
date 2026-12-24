@@ -166,7 +166,7 @@ func TestCommunicationPitrAmbiguousStop(t *testing.T) {
 	})
 	d := &topomPitrDeps{topom: tm}
 	e := d.Shutdown(stdcontext.Background(), a.Addr())
-	t.Logf("SHUTDOWN rejected=%t PING attempts=%d dashboard shutdown result=%v", refused.Load(), a.CountCommand("PING"), e)
+	t.Logf("SHUTDOWN rejected=%t PING attempts=%d core shutdown result=%v", refused.Load(), a.CountCommand("PING"), e)
 	if e == nil || !refused.Load() {
 		t.Fatal("unexpected communication state")
 	}
@@ -213,7 +213,7 @@ func TestCommunicationLostProxy(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	t.Logf("admin outage + force removal: proxy online=%t still on group=%d dashboard slot group=%d proxy count=%d", st.Online, slots[12].BackendAddrGroupId, tm.topo.Load().slots[12].GroupId, len(view.Proxies))
+	t.Logf("admin outage + force removal: proxy online=%t still on group=%d core slot group=%d proxy count=%d", st.Online, slots[12].BackendAddrGroupId, tm.topo.Load().slots[12].GroupId, len(view.Proxies))
 	if !st.Online || slots[12].BackendAddrGroupId != 1 || tm.topo.Load().slots[12].GroupId != 1 || len(view.Proxies) != 1 {
 		t.Fatal("unexpected communication state")
 	}
@@ -442,7 +442,7 @@ func TestCommunicationLateReparent(t *testing.T) {
 	}
 	after := role()
 	g := getGroup(t, tm, 1)
-	t.Logf("B after promotion: %s, after previous sync action: %s, dashboard primary remains B=%t", before, after, g.Servers[0].Addr == b.Addr)
+	t.Logf("B after promotion: %s, after previous sync action: %s, core primary remains B=%t", before, after, g.Servers[0].Addr == b.Addr)
 	if before != "MASTER" || after != "MASTER" || g.Servers[0].Addr != b.Addr {
 		t.Error("unexpected communication state")
 	}
@@ -492,7 +492,7 @@ func TestCommunicationManualBroadcast(t *testing.T) {
 	reviewDo(t, c, "SET", "demo", "second")
 	time.Sleep(100 * time.Millisecond)
 	after := p.Stats(0).HotKeyCache.BroadcastAttempts
-	t.Logf("configured hot key source, attempts after manual onboarding=%d; after automatic path sets dashboard address=%d", before, after)
+	t.Logf("configured hot key source, attempts after manual onboarding=%d; after automatic path sets core address=%d", before, after)
 	if before != 1 || after != 2 {
 		t.Fatal("unexpected communication state")
 	}

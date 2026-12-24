@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end kibikv-ha checks on a validation cluster (etcd 3.7 line).
 
-kibikv-ha checks the dashboard's health view and requests a guarded promotion
+kibikv-ha checks the core's health view and requests a guarded promotion
 after probing a suspected failure. This script starts ``bin/kibikv-ha``, kills
 the master of group 1 and probes client traffic through the proxy. The promoted
 replica must serve traffic while the failed master stays registered and excluded
@@ -33,16 +33,16 @@ import vlib
 SCRIPT = "scripts/validation/ha/run_ha.py"
 FEATURE = "codis-ha"
 SCOPE = (
-    "kibikv-ha whole-process behaviour on one validation cluster: dashboard "
+    "kibikv-ha whole-process behaviour on one validation cluster: core "
     "discovery, master promotion after a SIGKILLed master, client recovery "
     "through the proxy, retention of the dead master in the topology and the "
     "operator-side restore of that server as a replica; coordinator fault "
-    "injection, kibikv-ha unit behaviour and the dashboard proxy/server repair "
+    "injection, kibikv-ha unit behaviour and the core proxy/server repair "
     "paths are covered elsewhere"
 )
 TARGET_GID = 1
 INTERVAL = 1
-HA_MARKERS = ("topom =", "set dashboard")
+HA_MARKERS = ("topom =", "set core")
 HA_START_TIMEOUT = 30
 PROMOTE_TIMEOUT = 180
 RESTORE_TIMEOUT = 90
@@ -57,7 +57,7 @@ PROBE_KEYS = 64
 
 
 def stats_for(stats, addr):
-    """Return the Redis INFO excerpt the dashboard cached for ``addr``."""
+    """Return the Redis INFO excerpt the core cached for ``addr``."""
     info = ((stats.get("group") or {}).get("stats") or {}).get(addr) or {}
     return info.get("stats") or {}
 
@@ -158,8 +158,8 @@ def process_table():
     return rows
 
 
-def ha_pids(dashboard_addr):
-    """kibikv-ha processes that point at *this* cluster's dashboard."""
+def ha_pids(core_addr):
+    """kibikv-ha processes that point at *this* cluster's core."""
     matches = []
     for pid, command in process_table():
         args = command.split()
@@ -167,11 +167,11 @@ def ha_pids(dashboard_addr):
             continue
         for index, arg in enumerate(args[1:], start=1):
             name, sep, value = arg.partition("=")
-            if name not in ("--dashboard", "-dashboard"):
+            if name not in ("--core", "-core", "--dashboard", "-dashboard"):
                 continue
             if not sep and index + 1 < len(args):
                 value = args[index + 1]
-            if value == dashboard_addr:
+            if value == core_addr:
                 matches.append(pid)
                 break
     return matches
@@ -323,12 +323,12 @@ def point_at_master(conf_path, master_addr):
 
 
 def start_ha(ctx):
-    """Start ``bin/kibikv-ha`` towards this cluster's dashboard."""
+    """Start ``bin/kibikv-ha`` towards this cluster's core."""
     cluster = ctx["cluster"]
     log_path = Path(cluster["workdir"]) / "logs" / "kibikv-ha.log"
     command = [
         vlib.component_path(Path(ctx["bin_dir"]) / "kibikv-ha"),
-        "--dashboard={}".format(cluster["dashboard"]["addr"]),
+        "--core={}".format(cluster["core"]["addr"]),
         "--interval={}".format(INTERVAL),
     ]
     # The log is appended to across runs: remember where this run starts so
@@ -345,7 +345,7 @@ def ha_running(ctx):
 
 
 def stop_ha(ctx):
-    """只停止本次启动的进程，禁止按 Dashboard 地址批量清理。"""
+    """只停止本次启动的进程，禁止按 Core 地址批量清理。"""
     proc = ctx["ha"].get("proc")
     result = proc.stop(timeout=10) if proc is not None else {"name": "kibikv-ha", "status": "not_started"}
     result["ok"] = result.get("status") in ("stopped", "not_running", "not_started")
@@ -425,7 +425,7 @@ def restore_group(ctx, report=None):
     cluster = ctx["cluster"]
     cluster_path = Path(ctx["cluster_path"])
     repo = Path(ctx["repo"])
-    admin_port = cluster["dashboard"]["port"]
+    admin_port = cluster["core"]["port"]
     gid = ctx["ha"]["gid"]
     promoted = ctx["ha"].get("replica")
     dead = ctx["ha"]["master"]
@@ -467,7 +467,7 @@ def restore_group(ctx, report=None):
         link=fields.get("master_link_status"),
     )
 
-    # 旧主一直留在组内。人工确认复制关系后再让 Dashboard 执行同步。
+    # 旧主一直留在组内。人工确认复制关系后再让 Core 执行同步。
     vlib.admin_cmd(repo, admin_port, "--sync-action", "--create", "--addr={}".format(dead))
     vlib.admin_cmd(repo, admin_port, "--resync-group", "--all", timeout=60, check=False)
     stats = vlib.wait_groups_synced(cluster, timeout=RESTORE_TIMEOUT)
@@ -522,7 +522,7 @@ def topology_restored(cluster, gid):
 def case_precheck(evidence, ctx):
     with evidence.case(
         "ha-precheck",
-        "bin/kibikv-ha runs, every group has a replica, groups are synced and the dashboard answers",
+        "bin/kibikv-ha runs, every group has a replica, groups are synced and the core answers",
     ) as case:
         cluster = ctx["cluster"]
         if cluster.get("status") != "ready":
@@ -543,7 +543,7 @@ def case_precheck(evidence, ctx):
         groups = stats["group"]["models"]
         ids = [group["id"] for group in groups]
         if not ids:
-            case.blocked("the dashboard lists no group")
+            case.blocked("the core lists no group")
             return
         single = [group["id"] for group in groups if len(group["servers"]) < 2]
         if single:
@@ -562,16 +562,16 @@ def case_precheck(evidence, ctx):
             servers={group["id"]: [server["server"] for server in group["servers"]] for group in groups},
         )
 
-        stray = ha_pids(cluster["dashboard"]["addr"])
+        stray = ha_pids(cluster["core"]["addr"])
         if stray:
-            case.blocked("dashboard already has HA processes {}".format(stray))
+            case.blocked("core already has HA processes {}".format(stray))
             return
-        case.set(groups=ids, dashboard=cluster["dashboard"]["addr"], proxies=len(cluster["proxies"]))
+        case.set(groups=ids, core=cluster["core"]["addr"], proxies=len(cluster["proxies"]))
 
 
 def case_process_starts(evidence, ctx):
     with evidence.case(
-        "ha-process-starts", "kibikv-ha discovers the dashboard, logs it and keeps running"
+        "ha-process-starts", "kibikv-ha discovers the core, logs it and keeps running"
     ) as case:
         cluster = ctx["cluster"]
         if ha_running(ctx):
@@ -582,7 +582,7 @@ def case_process_starts(evidence, ctx):
         marker = wait_ha_log(ctx, HA_MARKERS, timeout=HA_START_TIMEOUT)
         if not ha_running(ctx):
             raise vlib.ValidationError("kibikv-ha is not running after logging {!r}".format(marker))
-        case.step("dashboard discovered in the kibikv-ha log", marker=marker, pid=ctx["ha"].get("pid"))
+        case.step("core discovered in the kibikv-ha log", marker=marker, pid=ctx["ha"].get("pid"))
         case.set(
             pid=ctx["ha"].get("pid"),
             log=str(ctx["ha"]["log"]),
@@ -605,7 +605,7 @@ def case_promotes_replica(evidence, ctx):
         stats = vlib.topom_stats(cluster)
         model = group_model(stats, gid)
         if model is None:
-            raise vlib.ValidationError("group {} is missing from the dashboard".format(gid))
+            raise vlib.ValidationError("group {} is missing from the core".format(gid))
         servers = [server["server"] for server in model["servers"]]
         if len(servers) < 2:
             case.blocked("group {} has a single server {}: no replica to promote".format(gid, servers))
@@ -636,7 +636,7 @@ def case_promotes_replica(evidence, ctx):
         case.step("verified probe value on all replicas", replicas=replicas)
 
         server = cluster_server(cluster, master)
-        if not ha_running(ctx) or ha_pids(cluster["dashboard"]["addr"]) != [ctx["ha"]["pid"]]:
+        if not ha_running(ctx) or ha_pids(cluster["core"]["addr"]) != [ctx["ha"]["pid"]]:
             raise vlib.ValidationError("expected only this run's HA process before failover")
         pid = live_pid(server)
         if pid is None:
@@ -753,7 +753,7 @@ def case_restores_topology(evidence, ctx):
         problems = vlib.group_problems(stats)
         if problems:
             raise vlib.ValidationError("group problems after restore: {}".format("; ".join(problems)))
-        if ha_pids(cluster["dashboard"]["addr"]):
+        if ha_pids(cluster["core"]["addr"]):
             raise vlib.ValidationError("a kibikv-ha process is still running")
         case.set(**report)
         case.set(codis_ha_stop=stopped, group_problems=[])
@@ -797,9 +797,9 @@ def finalize(evidence, ctx):
                 raise vlib.ValidationError("could not stop this run's HA process")
         if not state.get("killed") or topology_restored(ctx["cluster"], state["gid"]):
             return
-        if ha_pids(ctx["cluster"]["dashboard"]["addr"]):
+        if ha_pids(ctx["cluster"]["core"]["addr"]):
             raise vlib.ValidationError("another HA process is running, refusing manual restore")
-        # 中断可能发生在升主完成与用例记录结果之间。只认可 Dashboard 确认的实际结果。
+        # 中断可能发生在升主完成与用例记录结果之间。只认可 Core 确认的实际结果。
         if not state.get("replica"):
             stats = vlib.topom_stats(ctx["cluster"])
             servers = group_servers(stats, state["gid"])
