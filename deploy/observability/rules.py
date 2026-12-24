@@ -98,9 +98,14 @@ def rules(layout, *, otel=False, node=False, etcd=False, disk_percent=None):
                                  ("failover_sample_stale", "FailoverStale", "内置 HA 缺少新鲜巡检，请核对集群恢复与复探。"),
                                  ("failover_drain_pending", "FailoverDrain", "切换排空未确认，请核对全部入口与在途请求。"),
                                  ("failover_fenced_pending", "FailoverFenced", "请核对旧主持续隔离、当前角色及未决升主。"),
+                                 ("tasks_review", "TaskReview", "共享任务结果未知，请在原节点核对执行窗口。"),
+                                 ("task_deliveries_pending", "DeliveryPending", "通知持续未确认，请核对接收端，避免重复发送。"),
                                  ("recovery_blocked", "RecoveryBlocked", "恢复核对受阻，请核对身份、复制、路由和准入回执。")):
             add("Core" + name, f"max by (cluster_id) (last_over_time(kibikv_core_{key}{dash}[90s])) > 0",
                 title, hold="2m", page="control", board="control")
+        capacity = dash[:-1] + ',result="capacity"}'
+        add("CoreTaskCapacity", f"sum by (cluster_id) (increase(kibikv_core_task_transitions_total{capacity}[5m])) > 0",
+            "共享任务容量受限，请先核对未决记录。", hold="0s", page="control", board="control")
         add("CoreLegacyHA", f"sum by (cluster_id) (increase(kibikv_core_failover_legacy_rejected_total{dash}[5m])) > 0",
             "检测到旧 HA 服务请求，请核对自动拉起和密钥回收。", hold="0s", page="control", board="control")
         fresh = "kibikv_monitor_fresh" + dash

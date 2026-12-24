@@ -19,6 +19,9 @@ import (
 // RecoveryView 是一次只读核对。它不解锁、不触发重试，也不将缺失的样本解释为成功。
 // 只返回核对所需的字段，不转发原始 INFO、凭据、本地路径或任意后端错误正文。
 type RecoveryView struct {
+	EvidenceOnly        bool              `json:"evidence_only,omitempty"`
+	Shared              *ops.SharedReport `json:"shared_tasks,omitempty"`
+	Restrictions        []ops.Restriction `json:"restrictions,omitempty"`
 	Placement           *ClusterPlacement `json:"placement,omitempty"`
 	Operations          *ops.Ledger       `json:"operations"`
 	OperationsUncertain bool              `json:"operations_uncertain"`
@@ -74,15 +77,16 @@ type RecoveryProxy struct {
 }
 
 type RecoveryGroup struct {
-	ID          int                     `json:"id"`
-	Master      models.MasterEvidence   `json:"evidence,omitzero"`
-	Election    *models.MasterCandidate `json:"pending_election,omitempty"`
-	OutOfSync   bool                    `json:"out_of_sync"`
-	Promotion   string                  `json:"promotion,omitempty"`
-	Plan        string                  `json:"plan,omitempty"`
-	Submitted   bool                    `json:"submitted,omitempty"`
-	Maintenance string                  `json:"pitr_job_id,omitempty"`
-	Servers     []RecoveryServer        `json:"servers"`
+	ID               int                     `json:"id"`
+	Master           models.MasterEvidence   `json:"evidence,omitzero"`
+	Election         *models.MasterCandidate `json:"pending_election,omitempty"`
+	OutOfSync        bool                    `json:"out_of_sync"`
+	Promotion        string                  `json:"promotion,omitempty"`
+	Plan             string                  `json:"plan,omitempty"`
+	Submitted        bool                    `json:"submitted,omitempty"`
+	Maintenance      string                  `json:"pitr_job_id,omitempty"`
+	MaintenanceSlots []int                   `json:"maintenance_slots,omitempty"`
+	Servers          []RecoveryServer        `json:"servers"`
 }
 
 type RecoveryServer struct {
@@ -371,4 +375,60 @@ func (a *apiServer) AckRecovery(w http.ResponseWriter, r *http.Request) {
 
 func (c *ApiClient) AckRecovery(ack RecoveryAck) error {
 	return rpc.ApiPutJsonWithTimeout(c.encodeURL("/api/topom/recovery/ack/%s", c.xauth), ack, nil, 5*time.Second)
+}
+
+// LoadLeaseInventory 从同一份已验权快照读取核对范围。受限接管时可能尚未完成资源归属核验，
+// 不对记录中的地址发请求，也不把存量记录当作在线角色或路由确认。
+func (v *RecoveryView) LoadLeaseInventory(snap LeaseSnapshot, name string) error {
+	s := &Topom{store: models.NewStore(snap, name), config: &Config{ProductName: name}}
+	if err := s.loadPendingSlots(); err != nil {
+		return err
+	}
+	if err := s.loadRouteJournal(); err != nil {
+		return err
+	}
+	v.EvidenceOnly = true
+	v.PendingSlots = s.pendingSlotCount.Load()
+	v.Journal = s.routeJournal.Load()
+	groups, err := s.store.ListGroup()
+	if err != nil {
+		return err
+	}
+	proxies, err := s.store.ListProxy()
+	if err != nil {
+		return err
+	}
+	slots, err := s.store.SlotMappings()
+	if err != nil {
+		return err
+	}
+	maintenance := map[int][]int{}
+	for _, m := range slots {
+		if m == nil {
+			continue
+		}
+		if a := m.Action; a.State != models.ActionNothing || a.Blocked != "" || a.TargetId != 0 {
+			v.Slots = append(v.Slots, RecoverySlot{ID: m.Id, Index: a.Index, State: a.State, From: m.GroupId, To: a.TargetId, Blocked: a.Blocked != ""})
+		}
+		if g := groups[m.GroupId]; g != nil && g.PitrJobID != "" {
+			maintenance[m.GroupId] = append(maintenance[m.GroupId], m.Id)
+		}
+	}
+	for _, p := range models.SortProxy(proxies) {
+		v.Proxies = append(v.Proxies, RecoveryProxy{Token: p.Token, ExpectedStart: p.StartTime, State: route.Unknown, ReinitRequired: p.ReinitRequired})
+	}
+	for _, g := range models.SortGroup(groups) {
+		r := RecoveryGroup{ID: g.Id, Master: g.Master, Election: g.Election, OutOfSync: g.OutOfSync || g.MasterPending, Promotion: g.Promoting.State, Maintenance: g.PitrJobID, MaintenanceSlots: maintenance[g.Id]}
+		if p := g.Promoting.Planned; p != nil {
+			r.Plan, r.Submitted = p.ID, p.Submitted
+		}
+		for _, member := range g.Servers {
+			if member == nil {
+				return fmt.Errorf("invalid group member")
+			}
+			r.Servers = append(r.Servers, RecoveryServer{Address: member.Addr, Action: member.Action.State, State: route.Unknown})
+		}
+		v.Groups = append(v.Groups, r)
+	}
+	return nil
 }

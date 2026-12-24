@@ -1,13 +1,13 @@
 ---
 title: 用一套 Core 管理多个集群
 linkTitle: 共享 Core
-description: 登记集群与资源，配置多节点选主、原生多地址接入和接管演练，核对权限与回退步骤。
+description: 登记集群与资源，配置多节点选主、原生多地址接入、共享任务与归档，核对权限与回退步骤。
 weight: 271
 ---
 
 一套 Core 可以同时管理订单和支付等独立数据集群。每个集群可以有自己的 Group 1、slot 0 和同名 ACL 用户。管理入口使用相同的地址，调用时必须指定集群路径。
 
-**前五节介绍持久模式**，进程退出后需要人工接管。需要多节点自动接管管理入口时，先完成登记，再看[多节点演练](#6-多节点-core-演练)。需要 Sentinel、HA 自动切主、备份、PITR、RDB 分析、外部迁移任务或 Proxy 滚动发布的集群，先保留单机模式。现有部署不加 `--clusters` 时沿用原配置。
+**前五节介绍持久模式**，进程退出后需要人工接管。需要多节点自动接管管理入口时，先完成登记，再看[多节点演练](#6-多节点-core-演练)。需要 Sentinel、HA 自动切主、主动备份、PITR、RDB 分析、外部迁移任务或 Proxy 滚动发布的集群，先保留单机模式。现有部署不加 `--clusters` 时沿用原配置。
 
 ## 1. 准备两个集群
 
@@ -200,7 +200,7 @@ KIBIKV_CORE_KEY_FILE=/etc/kibikv/orders-keys/codis-proxy.key ./bin/kibikv-proxy 
 
 跨主机部署请配置[管理 TLS](/docs/security/tls/)，确保证书覆盖候选地址。启用 HTTPS 时每台 Core 同时作为节点间客户端，需要设置 `KIBIKV_CORE_TLS_CA_FILE`，双向认证还要提供客户端证书和密钥。Console、Admin 和 Proxy 也需配置信任链。没有前置代理。
 
-对每个集群重新执行 status。将下列 `expected_revision` 换成最新**目录版本**，仅在核实旧执行者已隔离后使用 `isolation_confirmed`。保存为 `op.json`，用目标清单执行一次。每个集群都切换完成后再分别启动各节点。
+如需[共享任务和归档](#共享任务和归档)，先完成该节的队列核对和配置，再执行切换。对每个集群重新执行 status。将下列 `expected_revision` 换成最新**目录版本**，仅在核实旧执行者已隔离后使用 `isolation_confirmed`。保存为 `op.json`，用目标清单执行一次。每个集群都切换完成后再分别启动各节点。
 
 ```json
 {"action":"enable-lease","name":"orders","cluster_id":"4d6303e4-6ab5-48bc-9dea-487d3da62571","generation":1,"expected_revision":123,"isolation_confirmed":true}
@@ -263,9 +263,59 @@ Admin 仍使用订单集群的 `codis-admin.key`。在 Console 主机上以同�
 
 第二条命令使用原调用身份和响应中的操作号。写结果未知时只查询原号，禁止直接换号重发。返回 404、409 或 503 时核对身份、冲突及存储可用性，查不到记录不能证明从未执行。
 
+### 共享任务和归档
+
+每个集群单独决定是否启用。使用第 3 节签发的本集群 Admin 密钥，按上面的 `CORES` 地址列表连接。管理员和 Admin 命令行可写任务，运维与 DBA 可查看任务，审计员可读审计索引。此流程不需要打开 `metadata_writes` 或生产自动升主。
+
+**启用前**，停止旧调度器、隔离可能拉起它的服务，备份工作目录并清点各节点任务。已在租约模式的集群须按[开写和回退](#开写和回退)先回到持久模式。给各候选的订单集群 TOML 设置 `tasks_enabled = true`，用 `tasks_parallel` 控制本集群并发数，范围为 1 到 8。将 `"shared_tasks": true` 合入所有候选上此集群的 `core_ha`。不启用时租约节点不调度本地队列。
+
+1. 如有旧队列，选定唯一原节点，用目标清单、最新目录版本和下方 `op.json` 运行前面的 `--cluster-op=op.json` 命令。`preview-tasks` 仅读取摘要和数量。先在原节点核实实际定义、所有执行结果和目标身份。
+2. 检查 `source_node`、`count`、`excluded` 和 `digest`。确认后把 `source_node` 与 `queue_digest` 两个字段加入前面 `enable-lease` 的 JSON，后者填写完整 `digest`。从同一节点启用。所有候选都无旧队列时可直接执行原启用命令。不得通过换节点、删除文件或跳过核对来处理异常。
+3. 仅能导入同一集群、同一部署代次且未执行过的排队只读任务。已到期的任务在启用后可立即运行。运行中、需核对、尝试过的排队项和未结束的观测会阻止导入。旧版本缺少归属证明时，保留原目录，先在原环境核清，再使用空的私有目录手工重建确认安全的定义。持久模式加载无归属队列、告警目录或共享归档目录校验失败时也要核清原件，不能复制其他部署的证明。
+4. 启动后核对 `--leadership` 的 `shared_tasks`、管理主任期及 `--tasks` 的 `imported`。成功启用后，回退仍封存原队列。重新启用沿用共享状态，无需再次提交来源信息。
+
+```json
+{"action":"preview-tasks","name":"orders","cluster_id":"4d6303e4-6ab5-48bc-9dea-487d3da62571","generation":1,"expected_revision":123}
+```
+
+**创建任务**，把以下内容保存为 `task.json`。此例在管理主就绪后执行一次健康检查。任务 ID 使用 8 至 64 位字母、数字、下划线或短横线。
+
+```json
+{"action":"create","id":"health-01","spec":{"kind":"health"}}
+```
+
+```sh
+./bin/kibikv-admin --core="$CORES" --cluster=orders --task-change=task.json
+./bin/kibikv-admin --core="$CORES" --cluster=orders --tasks
+./bin/kibikv-admin --core="$CORES" --cluster=orders --task-audit
+./bin/kibikv-admin --core="$CORES" --cluster=orders recovery
+```
+
+- `definitions` 给出定义和下一次时间。`windows` 给出计划秒、版本、原节点、任期和结果。写入只返回操作回执，`committed` 表示定义已提交。用 `--tasks` 再核对窗口的 `state` 与 `outcome`。健康检查执行成功时仍需查看 `result` 中的健康等级。
+- `spec.kind` 还支持 `rebalance-preview`、`proxy-probe` 和 `backup-collect`。探测需要 `spec.targets`，填写本集群已注册的 Proxy token 数组。窗口里的 `targets` 保留当时的顺序，`confirmed_targets` 只统计从头连续确认的目标，其余需检查。禁止配置自动重试、策略补发、滚动升级、清库或任意命令。
+- 指定 `spec.at` 为未来 30 天内的 Unix 秒。周期任务另在最外层设置 `"interval_seconds": 3600, "missed": "skip"`，可选 `until` 为截止秒。普通任务间隔 60 秒至 30 天，归档至少 300 秒。错过完整周期后 `skip` 跳过，`once` 只补最近一个窗口。换届后只有明确未发送的工作可继续。
+- 用 `replace` 和当前任务 `version` 修改尚未到期的排队定义，提供完整新定义和未来生效时间。停止后续窗口用 `{"action":"cancel","id":"health-01","version":1}`，以最新版本替换示例值。排队计划和**旧任期**仍为 `claimed / not_sent` 的窗口允许按任务版本取消。撤销后核对 `canceled / not_sent`，再尝试排空。已提交或结果未知的窗口不得强制取消。
+- 可选通知需要在各节点配置相同的已启用 Webhook，设置 `alerts_enabled = true` 并将 `core_ha.task_channel` 指向该渠道名。创建时另加 `"notify":true`。发送状态单独看 `notification.state`，投递结果看 `notification.outcome`。超时、非成功响应或失权后可能为 `unknown`，请向接收端核对，不会自动重发。
+
+**归档已有 RDB** 时，各节点 TOML 另设 `backup_enabled = true` 和绝对路径 `backup_source_directory`，准备 `<源目录>/<cluster_id>/<generation>/<组号>/dump.rdb`。只允许收集已有文件。需要主动快照、协调暂停、AOF 重写、S3 或恢复时沿用单机流程。`backup_interval` 非零会登记 `scheduled-backup`，首次启用后可立即归档。重新启用已取消或人工归档的计划时，从下一个周期开始，不重放旧窗口。各节点独立预留配额和私有目录，收集前确认文件新鲜度和对应组。此操作不保证跨组同一时间点。
+
+归档成功后从 `windows[].artifact` 取归档号，执行 `./bin/kibikv-admin --core="$CORES" --cluster=orders --task-check="$ARCHIVE_ID"`。`verified` 表示本次清单和所有文件校验通过，`verified_at_completion` 只表示完成时已核对。`verification_required` 和 `unverified` 需要核对原机、文件及摘要。`origin_only` 表示只在原节点保有文件，新管理主不会代读或自动恢复。请及时另存清单和证据，共享窗口不是长期文件目录。
+
+**失权后核对** 时，先看 `recovery` 的 `restrictions`、`operations` 和 `groups`。`evidence_only` 表示只读取协调器记录，`maintenance_slots` 列出该维护组持有的 slot，入口和成员的 `unknown` 不能当作在线确认。核对原节点、启动身份和目标回执。Shake 需核对真实进程与目标写入，发布需逐个核对版本，PITR 维护未解除时禁止归档。旧记录按[接管核对](../recovery/)操作。归档不杀进程、不解除维护、不重放命令。
+
+对共享窗口或通知，确认原执行者已隔离、外部结果和影响范围均已人工核清后，才可使用下列 `--task-change` 文件。用实际 `scheduled_at` 和窗口 `version` 替换示例。归档后仍保留原未知结果。任务本身待核对时归档会关闭后续计划。
+
+```json
+{"action":"ack","id":"health-01","scheduled_at":1800000000,"version":3,"isolation_confirmed":true}
+```
+
+`--task-audit` 只保留最近 256 条事件，`truncated` 表示早期事件已移出。按任期和原节点补查本地审计、监控与告警。回执接近容量上限时，系统优先给取消、人工核对和让位保留空间。遇到 `task_capacity_exhausted`，检查未决、通知、排队定义和记录容量，禁止删协调器键。已确认窗口在一小时后可能被清理。请求回执至少保留七天，清理后旧操作号仍拒绝执行。缺少回执、过期、请求冲突和存储不可用都要先核对原任务。
+
 ### 开写和回退
 
-只读演练通过后，如需空组维护，可按下述流程先回到持久模式，再将所有候选清单中该集群的 `metadata_writes` 改为 `true` 并重新执行 `enable-lease`。当前只支持 `--create-group` 和 `--remove-group`，要求组为空且无 slot 引用。普通控制器、后端角色变更、slot 迁移和旧任务都不会自动恢复。需要这些操作时请退回对应的持久管理流程。
+启用共享任务后，先取消所有排队计划，等待执行与通知结束，逐项处理未知窗口。仍有占用时 `drain-lease` 会被拒绝。回到持久模式应关闭共享归档配置，保留封存的旧队列。
+
+只读演练通过后，如需空组维护，可按下述流程先回到持久模式，再将所有候选清单中该集群的 `metadata_writes` 改为 `true` 并重新执行 `enable-lease`。该开关只支持 `--create-group` 和 `--remove-group`，要求组为空且无 slot 引用。普通控制器、后端角色变更、slot 迁移和旧任务都不会自动恢复。需要这些操作时请退回对应的持久管理流程。
 
 1. 停止变更并核对所有未决操作和旧执行者。保留原租约清单，使用 `--cluster-op` 和最新目录版本执行 `drain-lease`。沿用迁入示例的身份与确认字段，另加本次生成的唯一 `drain_id`，取规范 UUID。确认 status 进入 Draining，等待 `lock_revision=0`。
 2. 按同一 `drain_id` 和新的目录版本，选择 `abort-drain` 恢复租约模式，或 `disable-lease` 回到持久模式。两者只能成功一个。执行中断先查 status，不创建第二个排空号。现有候选在目录变化后会停止竞争，按目标配置重新启动。调整整套候选或清单需求时，须对受影响的集群统一安排窗口。

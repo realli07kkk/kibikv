@@ -1,5 +1,7 @@
 # 统一运维任务中心
 
+单机和持久管理的队列仍按本地文件运行。租约模式的调度、通知和核对另见[共享 Core 运维接管](managed_core_zh.md#第四阶段运维接管)。
+
 Core 配置 `tasks_enabled = true`、`tasks_directory = "data/tasks"`、`tasks_parallel = 2` 后重启生效。默认关闭。任务中心由当前持锁的 Core 运行。开启控制台分权时，管理员创建、取消、重试和确认核对，DBA 与运维角色可查看。
 
 ## 任务来源

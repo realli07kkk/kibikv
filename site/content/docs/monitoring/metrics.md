@@ -5,6 +5,8 @@ weight: 65
 description: 查询原生 OpenTelemetry 指标的中文含义、单位、类型、标签和缺测条件，按名称找到对应的 Grafana 看板。
 ---
 
+共享任务按 `cluster_id` 查询。执行中与待核对分别看 `kibikv_core_tasks_running` 和 `kibikv_core_tasks_review`，未确认通知另看 `kibikv_core_task_deliveries_pending`。仅活动任期报告这些采样，缺测先查管理主。
+
 共享部署可搜索 `kibikv_core_cluster_online`，结合 [Core 与 etcd 看板](../grafana/#09-控制面与-etcd) 判断单个集群是否停止。租约模式还需按集群跨节点核对 `kibikv_core_leader_ready`，单台备机返回 0 属于正常情况。
 
 [内置观察](../../operations/managed-core/#内置观察) 启用后，按 Core 实例和集群 ID 核对 `kibikv_core_failover_sample_stale` 及 `kibikv_ha_health_available`。备机没有活动巡检样本。旧服务身份被拒绝时核对自动拉起和密钥回收。

@@ -37,6 +37,9 @@ class EvidenceTest(unittest.TestCase):
         self.assertIn("kibikv_core_failover_sample_stale", expr["KibiKVCoreFailoverStale"])
         self.assertIn("kibikv_core_failover_drain_pending", expr["KibiKVCoreFailoverDrain"])
         self.assertIn("kibikv_core_failover_fenced_pending", expr["KibiKVCoreFailoverFenced"])
+        self.assertIn("kibikv_core_tasks_review", expr["KibiKVCoreTaskReview"])
+        self.assertIn("kibikv_core_task_deliveries_pending", expr["KibiKVCoreDeliveryPending"])
+        self.assertIn('result="capacity"', expr["KibiKVCoreTaskCapacity"])
         self.assertIn("kibikv_core_failover_legacy_rejected_total", expr["KibiKVCoreLegacyHA"])
         self.assertEqual(len(rules.rules(self.layout)["groups"][0]["rules"]), 10)
         for row in generated:

@@ -1,11 +1,11 @@
 ## KibiKV 原生 OpenTelemetry 指标字典
 
-这份字典覆盖 358 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。146 个由 Go 组件直接上报，212 个由 Core 从集群监控帧转换。不同资源可以使用同一个名称，共有 285 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
+这份字典覆盖 363 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。151 个由 Go 组件直接上报，212 个由 Core 从集群监控帧转换。不同资源可以使用同一个名称，共有 285 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
 
 ## 读数约定
 
-- **Gauge**（255 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
-- **Sum**（87 个）是单调累加的累计值。按实例和标签分开计算增量或速率，再按需要聚合。实例重启或手动清零可能重置基线。只有一个样本的短任务请查原值。
+- **Gauge**（259 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
+- **Sum**（88 个）是单调累加的累计值。按实例和标签分开计算增量或速率，再按需要聚合。实例重启或手动清零可能重置基线。只有一个样本的短任务请查原值。
 - **Histogram**（16 个）是以秒计的累计耗时分布。在配套 VictoriaMetrics 中，`_count` 为样本数，`_sum` 为耗时之和，`_bucket` 按 `le` 标记不超过桶边界的样本数。区间均值用同段耗时增量除以样本增量，分位数从桶计算。没有新样本时不应解释为零延迟。
 - **单位**沿用 OTLP 元数据。`1` 表示数量、状态、标识或无量纲比值，`1/s` 表示每秒次数，`{cpu}` 表示核数，`%` 表示百分数。`By` 表示字节，`By/s` 和 `KiBy/s` 分别表示字节每秒和 KiB 每秒。`s`、`us` 表示秒和微秒，`ms/s` 与 `us/s` 表示每秒累计的毫秒和微秒。
 - **资源**用 `service.name` 区分 `kibikv-proxy`、`kibikv-core`、`kibikv-ha`、`kibikv-console`、`kibikv-admin` 和 `kibikv-shake`，另有 `service.instance.id`、`service.version` 和 `kibikv.component`。单机每次初始化生成新实例标识。共享 Core 同一进程共用实例标识，进程指标只上报一次。每个运行集群带 `kibikv.product`、`kibikv.cluster.id` 和 `kibikv.cluster.generation`。节点上报的集群在线状态用数据点属性 `kibikv.product` 和 `cluster_id` 区分集群。表中「通用」指全部六种组件，短任务可能只在退出时上报一次。
@@ -81,6 +81,11 @@
 | `kibikv_core_failover_fenced_pending` | 旧主隔离待核对 | Gauge | `1` | Core | `cluster_id` | 隔离结果未知、已隔离尚未确认升主或持续隔离证明失效时为 1。 |
 | `kibikv_core_failover_decisions_total` | 内置巡检与提升 | Sum | `1` | Core | `cluster_id`、`result` | 本机累计分组评估 observe、阻塞判定 blocked、执行端提交尝试 submitted、完成提交 completed。阻塞可跨轮重复，提交尝试不代表实际送达。 |
 | `kibikv_core_failover_legacy_rejected_total` | 旧 HA 身份拒绝 | Sum | `1` | Core | `cluster_id` | 租约模式拒绝已验签的旧 HA 服务请求次数。无效签名不计。 |
+| `kibikv_core_tasks_queued` | 共享任务待调度 | Gauge | `1` | Core | `cluster_id` | 开启共享任务后当前任期最近一次采样的排队定义数，包括尚未到期的计划。待机不报。 |
+| `kibikv_core_tasks_running` | 共享任务执行中 | Gauge | `1` | Core | `cluster_id` | 已领取或已提交但还没有终态的任务数，不含通知。 |
+| `kibikv_core_tasks_review` | 共享窗口待核对 | Gauge | `1` | Core | `cluster_id` | 可能已经执行、结果待核对的窗口数。请查原节点与执行证据。 |
+| `kibikv_core_task_deliveries_pending` | 任务通知待确认 | Gauge | `1` | Core | `cluster_id` | 排队、发送中及结果未知的通知数。结果未知时不自动重发。 |
+| `kibikv_core_task_transitions_total` | 共享任务状态变更 | Sum | `1` | Core | `cluster_id`、`result` | 本节点累计领取或接续 claimed、提交 submitted、回写结果 finished、容量拒绝 capacity。提交和回写含通知，容量拒绝可能重复计数，不能据此统计业务成功数。 |
 | `kibikv_core_recovery_blocked` | 接管受阻 | Gauge | `1` | Core | `cluster_id` | 本地任期存在未通过的恢复核对时为 1。原因见授权状态接口。 |
 | `kibikv_core_capacity_exhausted` | 接管容量不足 | Gauge | `1` | Core | `cluster_id` | 本轮因活动集群、资源或并发恢复预算不足而等待时为 1。 |
 | `kibikv_core_lease_ack_age_seconds` | 续租确认年龄 | Gauge | `s` | Core | `cluster_id` | 从最后一次成功续租的请求发出到采样的秒数。未确认或无本地任期时缺测。 |

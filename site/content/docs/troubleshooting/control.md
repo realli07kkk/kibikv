@@ -4,6 +4,8 @@ weight: 70
 description: 确认 etcd、活动 Core 和旧任期操作，处理任务失败。
 ---
 
+共享任务出现 `task_capacity_exhausted`、`review` 或 `unknown` 时，先查看[原执行窗口与通知状态](../../operations/managed-core/#共享任务和归档)。核对原节点、时间和外部回执，禁止清理协调器键或直接换号重发。
+
 内置 HA 报告 `sentinel_authority` 或 `migration_review_required` 时，先查原选举或迁移，保留锁与操作记录。按[切换排障](../failover/)确认真实角色，禁止强行让位或手工删锁。
 
 管理面异常时已有路由可能仍在服务。暂停新的拓扑修改，分开核对业务入口与管理能力。

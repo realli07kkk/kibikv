@@ -108,6 +108,12 @@ consoleApp.component('tasksPage',{
             const id=++epoch;
             c.busy=true;c.error='';
             return Api.request(body?'PUT':'GET',c.product,path,body).then(v=>{
+                if(body && (v?.state==='committed'||v==='OK') && id===epoch){
+                    c.draft=null;
+                    return Api.request('GET',c.product,path);
+                }
+                return v;
+            }).then(v=>{
                 if(id!==epoch)return;
                 c.view=v;
                 c.availableKinds={...c.kinds};

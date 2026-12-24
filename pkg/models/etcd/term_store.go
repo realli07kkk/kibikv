@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/ops"
 	v3 "go.etcd.io/etcd/client/v3"
 )
 
@@ -82,7 +83,7 @@ func (e *Election) Snapshot(ctx context.Context, t models.Term, minRevision int6
 	// 反向归属索引、所有拓扑、恢复记录均按同一版本读取。超出限制时不接受部分数据。
 	r, err := e.c.client.Txn(ctx).If(e.fence(t)...).Then(
 		v3.OpGet(models.ProductDir(e.plan.Name)+"/", v3.WithPrefix(), v3.WithLimit(16384)),
-		v3.OpGet(resourceRefs(e.plan.ID)+"/", v3.WithPrefix(), v3.WithLimit(8192))).Commit()
+		v3.OpGet(resourceRefs(e.plan.ID)+"/", v3.WithPrefix(), v3.WithLimit(8192)), v3.OpGet(workKey(t.ClusterIdentity))).Commit()
 	if err != nil {
 		return nil, err
 	}
@@ -95,6 +96,9 @@ func (e *Election) Snapshot(ctx context.Context, t models.Term, minRevision int6
 	if r.Header.Revision < minRevision {
 		return nil, ErrStaleRead
 	}
+	if e.plan.Work.Enabled && len(r.Responses[2].GetResponseRange().Kvs) != 1 {
+		return nil, ErrUnsafe
+	}
 	s := &Snapshot{term: t, revision: r.Header.Revision, data: map[string][]byte{}, versions: map[string]int64{}, Bindings: map[string]ResourceOwner{}}
 	var verify []v3.Cmp
 	for i, resp := range r.Responses {
@@ -104,7 +108,10 @@ func (e *Election) Snapshot(ctx context.Context, t models.Term, minRevision int6
 		}
 		for _, kv := range scan.Kvs {
 			key := string(kv.Key)
-			if i == 0 {
+			if i != 1 {
+				if i == 2 && kv.Lease != 0 {
+					return nil, ErrUnsafe
+				}
 				s.data[key] = storedBytes(kv.Value)
 				s.versions[key] = kv.ModRevision
 				continue
@@ -197,9 +204,22 @@ func (e *Election) Receipt(ctx context.Context, id, actor, role string) (models.
 
 const maxReceipts = 65536
 
+// 留给取消、人工核对和退位。始终拒绝突破总上限。
+const receiptReserve = 1024
+
 func (e *Election) Submit(ctx context.Context, t models.Term, s *Snapshot, op models.OperationReceipt, gid int, valid func() bool) (models.OperationReceipt, error) {
+	return e.submit(ctx, t, s, op, gid, valid, nil)
+}
+
+type workMutation func(*ops.Shared) (v3.Op, error)
+
+func (e *Election) submit(ctx context.Context, t models.Term, s *Snapshot, op models.OperationReceipt, gid int, valid func() bool, mutate workMutation) (models.OperationReceipt, error) {
 	var empty models.OperationReceipt
-	if t.ClusterIdentity != e.plan.ClusterIdentity || t.Phase != models.Ready || s == nil || valid == nil || t != s.term || op.ClusterIdentity != t.ClusterIdentity || op.Actor == "" || op.Role == "" || op.Digest == "" {
+	recoveryAction := mutate != nil && (op.Action == "recovery/ack" || op.Action == "tasks/ack" || op.Action == "tasks/cancel")
+	if t.Phase != models.Ready && !(t.Phase == models.RecoveryOnly && recoveryAction) {
+		return empty, ErrUnsafe
+	}
+	if t.ClusterIdentity != e.plan.ClusterIdentity || s == nil || valid == nil || t != s.term || op.ClusterIdentity != t.ClusterIdentity || op.Actor == "" || op.Role == "" || op.Digest == "" {
 		return empty, ErrUnsafe
 	}
 	if old, err := e.Receipt(ctx, op.ID, op.Actor, op.Role); err == nil {
@@ -220,14 +240,60 @@ func (e *Election) Submit(ctx context.Context, t models.Term, s *Snapshot, op mo
 	if len(count.Kvs) > 0 {
 		n, err = strconv.ParseInt(string(count.Kvs[0].Value), 10, 64)
 		rev = count.Kvs[0].ModRevision
-		if err != nil || n < 0 || n >= maxReceipts {
+		if err != nil || n < 0 || n > maxReceipts {
 			return empty, ErrUnsafe
 		}
 	}
 	cond := append(e.fence(t), absent(models.FailoverPath(t.Name)), absent(key), sameRevision(countKey, rev))
 	cond = append(cond, v3.Compare(v3.ModRevision(models.ProductDir(t.Name)+"/"), "<", s.revision+1).WithPrefix())
 	var change v3.Op
+	var extra []v3.Op
+	var work *ops.Shared
+	if mutate != nil || e.plan.Work.Enabled {
+		work, err = s.Work()
+		if err != nil {
+			return empty, err
+		}
+		if mutate != nil {
+			side, err := mutate(work)
+			if err != nil {
+				return empty, err
+			}
+			if side.IsPut() {
+				k := models.OperationsPath(t.Name)
+				cond = append(cond, sameRevision(k, s.versions[k]))
+				ledger, err := s.Operations()
+				if err != nil {
+					return empty, err
+				}
+				if entry := ledger.Entries[op.Object]; entry.Kind == ops.PITR {
+					k = models.GroupPath(t.Name, entry.Group)
+					cond = append(cond, sameRevision(k, s.versions[k]))
+				}
+				extra = append(extra, side)
+			}
+		} else {
+			work.Record(t, time.Now().Unix(), op.Actor, op.Action, strconv.Itoa(gid), op.ID)
+		}
+		key := workKey(t.ClusterIdentity)
+		cond = append(cond, sameRevision(key, s.versions[key]))
+		b, err := work.Encode(t.ClusterIdentity)
+		if err != nil {
+			return empty, err
+		}
+		if (op.Action == "tasks/create" || op.Action == "tasks/replace") && len(b) > ops.AdmissionBytes {
+			return empty, ops.ErrWorkFull
+		}
+		change = v3.OpPut(key, string(b))
+		if mutate == nil {
+			extra = append(extra, change)
+		}
+	}
 	switch op.Action {
+	case "tasks/create", "tasks/replace", "tasks/cancel", "tasks/ack", "recovery/ack":
+		if mutate == nil {
+			return empty, ErrUnsafe
+		}
 	case "step-down":
 		change = v3.OpDelete(models.LockPath(t.Name))
 	case "group/create", "group/remove":
@@ -261,6 +327,23 @@ func (e *Election) Submit(ctx context.Context, t models.Term, s *Snapshot, op mo
 	default:
 		return empty, ErrUnsafe
 	}
+	if n >= maxReceipts-receiptReserve || n >= 3*maxReceipts/4 && n%32 == 0 {
+		expired, err := e.expiredReceipts(ctx, work, time.Now())
+		if err != nil {
+			return empty, err
+		}
+		for k, revision := range expired {
+			cond = append(cond, sameRevision(k, revision))
+			extra = append(extra, v3.OpDelete(k))
+			n--
+		}
+		if n >= maxReceipts || n < 0 {
+			return empty, ErrUnsafe
+		}
+		if n >= maxReceipts-receiptReserve && len(expired) == 0 && !recoveryAction && op.Action != "step-down" {
+			return empty, ErrUnsafe
+		}
+	}
 	op.Epoch, op.State, op.Revision = t.Epoch, "committed", 0
 	b, err := json.Marshal(op)
 	if err != nil {
@@ -272,12 +355,16 @@ func (e *Election) Submit(ctx context.Context, t models.Term, s *Snapshot, op mo
 	if !valid() {
 		return empty, ErrNotLeader
 	}
-	resp, err := e.c.client.Txn(ctx).If(cond...).Then(change, v3.OpPut(key, string(b)), v3.OpPut(countKey, strconv.FormatInt(n+1, 10))).Commit()
+	updates := append(extra, change, v3.OpPut(key, string(b)), v3.OpPut(countKey, strconv.FormatInt(n+1, 10)))
+	resp, err := e.c.client.Txn(ctx).If(cond...).Then(updates...).Commit()
 	if err != nil {
 		return empty, fmt.Errorf("%w: %s", models.ErrResultUnknown, op.ID)
 	}
 	if !resp.Succeeded {
 		return empty, ErrConflict
+	}
+	if e.checkHistory(s.revision, resp.Header.Revision, resp.Header.ClusterId) != nil {
+		return empty, models.ErrResultUnknown
 	}
 	op.Revision = resp.Header.Revision
 	return op, nil
@@ -325,4 +412,70 @@ func (e *Election) ConfirmAdmission(ctx context.Context, term models.Term, s *Sn
 		return ErrConflict
 	}
 	return nil
+}
+
+// 按 UUIDv7 的签发时间回收终态摘要。删除和计数与本次受理同事务，
+// 即使请求原件已清理，validOperationID 也不允许旧号重新发起。
+func (e *Election) expiredReceipts(ctx context.Context, w *ops.Shared, now time.Time) (map[string]int64, error) {
+	out := map[string]int64{}
+	root := e.receiptRoot()
+	// 游标只用于公平扫描，不作为删除依据。满额拒绝时也能在下次检查继续。
+	start := root
+	if p := e.receiptCursor.Load(); p != nil {
+		start = *p
+	}
+	var revision int64
+	for range 4 {
+		opts := []v3.OpOption{v3.WithRange(v3.GetPrefixRangeEnd(root)), v3.WithLimit(512)}
+		if revision > 0 {
+			opts = append(opts, v3.WithRev(revision))
+		}
+		page, err := e.c.client.Get(ctx, start, opts...)
+		if err != nil {
+			return nil, err
+		}
+		if page.Header.ClusterId != e.plan.EtcdID {
+			return nil, ErrControlChanged
+		}
+		if revision == 0 {
+			revision = page.Header.Revision
+		}
+		for _, kv := range page.Kvs {
+			key := string(kv.Key)
+			if key == root+"count" {
+				continue
+			}
+			id := strings.TrimPrefix(key, root)
+			u, err := uuid.Parse(id)
+			if err != nil || u.Version() != 7 || u.String() != id || kv.Lease != 0 {
+				return nil, ErrUnsafe
+			}
+			sec, nsec := u.Time().UnixTime()
+			if now.Sub(time.Unix(sec, nsec)) < 7*24*time.Hour+5*time.Minute {
+				e.receiptCursor.Store(nil)
+				return out, nil
+			}
+			var x models.OperationReceipt
+			if json.Unmarshal(kv.Value, &x) != nil || x.ClusterIdentity != e.plan.ClusterIdentity || x.ID != id {
+				return nil, ErrUnsafe
+			}
+			if x.State != "committed" || strings.HasPrefix(x.Action, "tasks/") && (w == nil || w.Pending(x.Object)) {
+				continue
+			}
+			out[key] = kv.ModRevision
+			if len(out) == 32 {
+				next := key + "\x00"
+				e.receiptCursor.Store(&next)
+				return out, nil
+			}
+		}
+		if !page.More || len(page.Kvs) == 0 {
+			e.receiptCursor.Store(nil)
+			return out, nil
+		}
+		start = string(page.Kvs[len(page.Kvs)-1].Key) + "\x00"
+		next := start
+		e.receiptCursor.Store(&next)
+	}
+	return out, nil
 }

@@ -360,7 +360,7 @@ func TestLeaseLateProgressCannotRevive(t *testing.T) {
 }
 
 func TestLeaseProbesAndTelemetry(t *testing.T) {
-	f := newHA(t, 2, func(_ *haFixture, s *clusterSpec) { s.HA.Mode = models.FailoverObserve })
+	f := newHA(t, 2, func(_ *haFixture, s *clusterSpec) { s.HA.Mode = models.FailoverObserve; s.HA.SharedTasks = true })
 	recv := oteltest.Start(t)
 	n, err := newCoreNode(f.manifest, f.a)
 	mustNode(t, err)
@@ -418,7 +418,7 @@ func TestLeaseProbesAndTelemetry(t *testing.T) {
 		}
 	}
 	n.otel.Close()
-	for k, want := range map[string]float64{"leader_ready": 2, "metadata_write_ready": 1, "recovery_blocked": 0, "capacity_exhausted": 0, "failover_sample_stale": 0, "failover_fenced_pending": 0, "failover_drain_pending": 0} {
+	for k, want := range map[string]float64{"leader_ready": 2, "metadata_write_ready": 1, "recovery_blocked": 0, "capacity_exhausted": 0, "failover_sample_stale": 0, "failover_fenced_pending": 0, "failover_drain_pending": 0, "tasks_queued": 0, "tasks_running": 0, "tasks_review": 0, "task_deliveries_pending": 0} {
 		points := recv.Metrics["kibikv_core_"+k].GetGauge().GetDataPoints()
 		var got float64
 		for _, pt := range points {
@@ -427,6 +427,9 @@ func TestLeaseProbesAndTelemetry(t *testing.T) {
 		if len(points) != 2 || got != want {
 			t.Fatal(k, len(points), got)
 		}
+	}
+	if pts := recv.Metrics["kibikv_core_task_transitions_total"].GetSum().GetDataPoints(); len(pts) != 8 {
+		t.Fatal("work metric dimensions", len(pts))
 	}
 	points := recv.Metrics["kibikv_core_failover_legacy_rejected_total"].GetSum().GetDataPoints()
 	if len(points) != 2 || points[0].GetAsInt() != 1 || points[1].GetAsInt() != 1 {

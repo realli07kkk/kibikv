@@ -15,11 +15,13 @@ import (
 
 type leaseSettings struct {
 	models.FailoverPolicy
-	Writes   bool  `json:"metadata_writes,omitempty"`
-	TTL      int64 `json:"lease_ttl_seconds,omitempty"`
-	Deadline int64 `json:"renew_deadline_seconds,omitempty"`
-	Retry    int64 `json:"retry_period_seconds,omitempty"`
-	Drain    int64 `json:"drain_timeout_seconds,omitempty"`
+	SharedTasks bool   `json:"shared_tasks,omitempty"`
+	TaskChannel string `json:"task_channel,omitempty"`
+	Writes      bool   `json:"metadata_writes,omitempty"`
+	TTL         int64  `json:"lease_ttl_seconds,omitempty"`
+	Deadline    int64  `json:"renew_deadline_seconds,omitempty"`
+	Retry       int64  `json:"retry_period_seconds,omitempty"`
+	Drain       int64  `json:"drain_timeout_seconds,omitempty"`
 }
 
 type capacity struct {
@@ -83,6 +85,34 @@ func (m nodeManifest) plan(spec clusterSpec, c *topom.Config, id uint64) (models
 	p = models.ControlPlan{Failover: h.FailoverPolicy, ClusterIdentity: spec.ClusterIdentity, Protocol: models.LeaseProtocol, EtcdID: id, Nodes: m.Nodes,
 		Fingerprint:    key.Attest("control-plan-v1", string(data), c.ProductAuth, c.BackendAuthUsername, c.BackendAuthPassword),
 		MetadataWrites: h.Writes, TTL: h.TTL, Deadline: h.Deadline, Retry: h.Retry, DrainTimeout: h.Drain}
+	if h.SharedTasks {
+		if !c.TasksEnabled {
+			return p, root, "", fmt.Errorf("shared_tasks requires tasks_enabled")
+		}
+		p.Work = models.WorkPolicy{Enabled: true, Parallel: c.TasksParallel, Archive: c.BackupEnabled, Interval: int64(c.BackupInterval.Duration().Seconds()), Notifications: h.TaskChannel != ""}
+		if !c.BackupEnabled {
+			p.Work.Interval = 0
+		}
+		policy, _ := json.Marshal(p.Work)
+		p.Fingerprint = key.Attest("shared-work-v1", p.Fingerprint, string(policy))
+		if h.TaskChannel != "" {
+			matched := false
+			for _, ch := range c.AlertChannels {
+				if ch.Name == h.TaskChannel && ch.Type == "webhook" && c.AlertsEnabled {
+					p.Fingerprint = key.Attest("task-channel-v1", p.Fingerprint, ch.Name, ch.URL)
+					matched = true
+				}
+			}
+			if !matched {
+				return p, root, "", fmt.Errorf("expected an enabled webhook for task_channel")
+			}
+		}
+		if p.Work.Archive {
+			p.Fingerprint = key.Attest("archive-policy-v1", p.Fingerprint, fmt.Sprint(c.BackupMaxFileBytes.Int64()), fmt.Sprint(c.BackupMaxBytes.Int64()), fmt.Sprint(c.BackupRetentionDays))
+		}
+	} else if h.TaskChannel != "" || c.BackupEnabled {
+		return p, root, "", fmt.Errorf("shared_tasks required")
+	}
 	if p.Failover.EffectiveMode() == models.FailoverAuto {
 		if m.platform == nil {
 			return p, root, "", fmt.Errorf("auto requires an independently admitted external fencing platform")

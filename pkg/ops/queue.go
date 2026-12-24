@@ -84,10 +84,12 @@ type Report func(int, string)
 type Runner func(context.Context, Spec, Report) Result
 type Notify func(kind, id, state string)
 type state struct {
+	Binding  *queueBinding `json:"binding,omitempty"`
 	Tasks    map[string]Task
 	Observed map[string]Observation
 }
 type Queue struct {
+	owner           *OwnerKey
 	mu              sync.Mutex
 	wg              sync.WaitGroup
 	file            localstate.File
@@ -146,6 +148,9 @@ func (t *Task) note(now int64, msg string) {
 func active(s string) bool { return s == Queued || s == Running || s == Canceling || s == Review }
 
 func Open(dir, product string, limit int, runner Runner, notify Notify) (*Queue, error) {
+	return openQueue(dir, product, limit, runner, notify, nil)
+}
+func openQueue(dir, product string, limit int, runner Runner, notify Notify, owner *OwnerKey) (*Queue, error) {
 	if limit < 1 || limit > 8 || runner == nil {
 		return nil, fmt.Errorf("invalid queue settings")
 	}
@@ -153,10 +158,14 @@ func Open(dir, product string, limit int, runner Runner, notify Notify) (*Queue,
 	if e != nil {
 		return nil, e
 	}
-	q := &Queue{file: f, limit: limit, cancels: map[string]context.CancelFunc{}, runner: runner, notify: notify,
-		data: state{map[string]Task{}, map[string]Observation{}}}
-	if _, e = f.Read(&q.data); e != nil {
+	q := &Queue{owner: owner, file: f, limit: limit, cancels: map[string]context.CancelFunc{}, runner: runner, notify: notify,
+		data: state{Tasks: map[string]Task{}, Observed: map[string]Observation{}}}
+	exists, e := f.Read(&q.data)
+	if e != nil {
 		return nil, e
+	}
+	if exists && !q.data.belongs(owner) {
+		return nil, fmt.Errorf("unverified queue owner")
 	}
 	if q.data.Tasks == nil || q.data.Observed == nil || len(q.data.Tasks) > maxJobs || len(q.data.Observed) > maxJobs {
 		return nil, fmt.Errorf("invalid task store")
@@ -179,13 +188,13 @@ func Open(dir, product string, limit int, runner Runner, notify Notify) (*Queue,
 			q.data.Observed[k] = o
 		}
 	}
-	if e = f.Write(q.data); e != nil {
+	if e = q.write(q.data); e != nil {
 		return nil, e
 	}
 	return q, nil
 }
 func (q *Queue) save(next state) error {
-	if q.broken || q.file.Write(next) != nil {
+	if q.broken || q.write(next) != nil {
 		q.broken = true
 		return fmt.Errorf("task storage unavailable")
 	}

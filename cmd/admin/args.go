@@ -49,6 +49,10 @@ type adminConfig struct {
 	Core       cli.String
 	Cluster    cli.String
 	Leadership cli.Bool
+	Tasks      cli.Bool
+	TaskChange cli.String
+	TaskCheck  cli.String
+	TaskAudit  cli.Bool
 	StepDown   cli.Bool
 	Operation  cli.String
 	Auth       cli.String
@@ -179,6 +183,10 @@ func newAdminFlagSet(cfg *adminConfig) *flag.FlagSet {
 	fs.Var(&cfg.Core, "core", "Core addresses")
 	fs.Var(&cfg.Cluster, "cluster", "explicit managed cluster")
 	fs.Var(&cfg.StepDown, "step-down", "release the expected leadership epoch")
+	fs.Var(&cfg.Tasks, "tasks", "read shared task definitions and execution windows")
+	fs.Var(&cfg.TaskAudit, "task-audit", "read shared task audit index")
+	fs.Var(&cfg.TaskCheck, "task-check", "verify local files against the shared archive manifest")
+	fs.Var(&cfg.TaskChange, "task-change", "submit a shared task change from a JSON file")
 	fs.Var(&cfg.Leadership, "leadership", "local election and leader status")
 	fs.Var(&cfg.Operation, "operation", "query a managed request by ID")
 	fs.Var(&cfg.Auth, "auth", "proxy auth")
@@ -414,15 +422,21 @@ func parseAdminCoreMode(cfg *adminConfig, parsed *cli.Args, positional string) e
 	} else if strings.Contains(cfg.Core.Value, ",") {
 		return fmt.Errorf("--cluster required with multiple addresses")
 	}
-	if parsed.CountSet("leadership", "step-down", "operation") > 0 {
+	if parsed.CountSet("leadership", "step-down", "operation", "tasks", "task-change", "task-audit", "task-check") > 0 {
 		if !cfg.Cluster.Provided || positional != "" {
 			return fmt.Errorf("expected --core and --cluster")
 		}
-		cmd, err := parsed.ExactlyOne("leadership", "step-down", "operation")
+		cmd, err := parsed.ExactlyOne("leadership", "step-down", "operation", "tasks", "task-change", "task-audit", "task-check")
 		if err != nil {
 			return err
 		}
 		cfg.Command = cmd
+		if cmd == "task-check" && cfg.TaskCheck.Value == "" {
+			return fmt.Errorf("expected --task-check=ID")
+		}
+		if cmd == "task-change" && cfg.TaskChange.Value == "" {
+			return fmt.Errorf("expected --task-change=FILE")
+		}
 		if cmd == "step-down" {
 			if !cfg.Confirm.Value || cfg.RecordEpoch.Value <= 0 {
 				return fmt.Errorf("requires --record-epoch and --confirm")

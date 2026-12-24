@@ -2,6 +2,7 @@ package alert
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/tls"
@@ -217,4 +218,31 @@ func (e *Engine) complete(x delivery, failed []string) {
 		e.degraded = e.file.Write(&e.state) != nil
 		return
 	}
+}
+
+// SendTask 只向管理员预先配置的 Webhook 投递固定字段。控制器已在独立通知记录中
+// 保存发送意图，任何不明确的响应都不由 HTTP 客户端重试或改投其他地址。
+func (c Channel) SendTask(ctx context.Context, cluster string, generation uint64, id, kind, state string, window int64) bool {
+	if c.Type != "webhook" {
+		return false
+	}
+	payload := map[string]any{"cluster_id": cluster, "generation": generation, "task_id": id, "kind": kind, "state": state, "scheduled_at": window}
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return false
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL, bytes.NewReader(b))
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.GetBody = nil
+	cl := *httpClient
+	cl.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := cl.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode >= 200 && resp.StatusCode < 300
 }

@@ -49,6 +49,9 @@ func (s *Topom) updateOperation(id, kind string, change func(*ops.Operation) err
 	now := time.Now().Unix()
 	if !ok {
 		r = ops.Operation{ID: id, Kind: kind, Created: now, Epoch: epoch, Outcome: ops.NotSent}
+		if s.model != nil {
+			r.OriginNode, r.OriginBoot = s.model.AdminAddr, s.model.OwnerID
+		}
 	} else if r.Kind != kind {
 		return ops.ErrIntentMismatch
 	}

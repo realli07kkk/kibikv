@@ -170,6 +170,14 @@ func (e *Election) AdvanceFailover(ctx context.Context, t models.Term, s *Snapsh
 	key := models.FailoverPath(t.Name)
 	cond := append(e.fence(t), sameRevision(group, s.versions[group]), sameRevision(key, s.versions[key]))
 	cond = append(cond, v3.Compare(v3.ModRevision(models.ProductDir(t.Name)+"/"), "<", s.revision+1).WithPrefix())
+	if e.plan.Work.Enabled {
+		w, err := s.Work()
+		if err != nil || w.ActiveArchive() {
+			return 0, ErrUnsafe
+		}
+		k := workKey(t.ClusterIdentity)
+		cond = append(cond, sameRevision(k, s.versions[k]))
+	}
 	entries := 0
 	for k, b := range s.data {
 		if strings.HasPrefix(k, models.ProxyDir(t.Name)+"/") {

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -11,12 +13,15 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/consoleauth"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/models/etcd"
+	"github.com/realli07kkk/kibikv/pkg/ops"
 	"github.com/realli07kkk/kibikv/pkg/topom"
 )
 
 // 危险操作单独执行，不随节点启动重放。身份、预期版本及隔离确认全部显式给出。
 type clusterOperation struct {
 	models.ClusterIdentity
+	SourceNode     string `json:"source_node,omitempty"`
+	QueueDigest    string `json:"queue_digest,omitempty"`
 	LegacyInterval string `json:"legacy_interval,omitempty"`
 	NoMaintains    bool   `json:"no_maintains,omitempty"`
 	Action         string `json:"action"`
@@ -89,6 +94,32 @@ func runClusterOperation(m nodeManifest, cfg *coreConfig) error {
 			}
 			return json.NewEncoder(os.Stdout).Encode(status)
 		}
+		if op.Action == "preview-tasks" {
+			if spec.Mode != models.ManagedLease || spec.HA == nil || !spec.HA.SharedTasks {
+				return fmt.Errorf("expected the target shared_tasks manifest")
+			}
+			cfg := topom.NewDefaultConfig()
+			cfg.ProductName = spec.Name
+			if err := cfg.LoadStrict(spec.Config); err != nil {
+				return err
+			}
+			if cfg.ProductName != spec.Name {
+				return fmt.Errorf("cluster name mismatch")
+			}
+			id, _ := client.InitialEndpointVersions()
+			_, root, authority, err := m.plan(spec, cfg, id)
+			if err != nil {
+				return err
+			}
+			if err = client.CheckWorkSource(spec.ClusterIdentity, authority, op.Expected); err != nil {
+				return err
+			}
+			src, err := previewQueue(m, spec, root)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(os.Stdout).Encode(src)
+		}
 		if !op.Isolated || op.Expected <= 0 {
 			return fmt.Errorf("isolation confirmation and expected revision required")
 		}
@@ -102,12 +133,33 @@ func runClusterOperation(m nodeManifest, cfg *coreConfig) error {
 				return err
 			}
 			etcdID, _ := client.InitialEndpointVersions()
-			plan, _, authority, err := m.plan(spec, config, etcdID)
+			plan, root, authority, err := m.plan(spec, config, etcdID)
 			if err != nil {
 				return err
 			}
 			if _, err := newBudget(m, m.Nodes[m.NodeID]); err != nil {
 				return err
+			}
+			if op.Action == "enable-lease" && plan.Work.Enabled {
+				sealed, err := client.WorkSealed(spec.ClusterIdentity)
+				if err != nil {
+					return err
+				}
+				if !sealed {
+					src, err := previewQueue(m, spec, root)
+					if err != nil && !os.IsNotExist(err) {
+						return err
+					}
+					if src != nil {
+						if op.SourceNode != m.NodeID || op.QueueDigest != src.Digest {
+							return fmt.Errorf("preview and confirm this node's task queue first")
+						}
+						return client.EnableWithTasks(plan, authority, op.Expected, src)
+					}
+				}
+				if op.QueueDigest != "" || op.SourceNode != "" {
+					return fmt.Errorf("task source missing or already sealed")
+				}
 			}
 			return client.ChangeLeaseMode(op.Action, plan, authority, op.Expected, op.DrainID)
 		case "handoff-legacy":
@@ -147,4 +199,44 @@ func importHA(interval string, noMaintains bool) (models.FailoverPolicy, error) 
 	}
 	_, err = p.Timings()
 	return p, err
+}
+
+// 来源只允许当前清单指定的私有目录。目录与文件均拒绝链接和宽权限。
+func previewQueue(m nodeManifest, s clusterSpec, root consoleauth.Key) (*ops.TaskImport, error) {
+	if m.Nodes[m.NodeID] == "" || !filepath.IsAbs(m.StateDir) {
+		return nil, fmt.Errorf("unknown task source")
+	}
+	dir := m.StateDir
+	for _, part := range []string{"", s.ID, strconv.FormatUint(s.Generation, 10), "tasks", fmt.Sprintf("%x", sha256.Sum256([]byte(s.Name)))} {
+		dir = filepath.Join(dir, part)
+		st, err := os.Lstat(dir)
+		if err != nil {
+			return nil, err
+		}
+		if !st.IsDir() || st.Mode().Perm()&0077 != 0 {
+			return nil, fmt.Errorf("expected private task directory")
+		}
+	}
+	path := filepath.Join(dir, "tasks.json")
+	st, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 {
+		return nil, fmt.Errorf("expected private task queue")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	actual, err := f.Stat()
+	if err != nil || !os.SameFile(st, actual) {
+		return nil, fmt.Errorf("task source changed")
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, (12<<20)+1))
+	if err != nil {
+		return nil, err
+	}
+	return ops.PreviewImport(ops.OwnerKey{ID: s.ClusterIdentity, Key: root.ForCluster(s.ID, s.Generation)}, m.NodeID, raw)
 }

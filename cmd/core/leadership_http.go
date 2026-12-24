@@ -15,6 +15,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/consoleauth"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/models/etcd"
+	"github.com/realli07kkk/kibikv/pkg/ops"
 	"github.com/realli07kkk/kibikv/pkg/proxy"
 	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
@@ -152,6 +153,9 @@ func (c *clusterElection) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		problem(w, 503, "leadership_uncertain")
 		return
 	}
+	if c.plan.Work.Enabled && t.serveWork(w, r, id, leader, path, auth) {
+		return
+	}
 	if !t.ready() {
 		problem(w, 503, "recovering")
 		return
@@ -255,6 +259,7 @@ func safeRead(path, auth string) bool {
 }
 func (c *clusterElection) leadershipStatus(w http.ResponseWriter, v etcd.LeadershipView, err error) {
 	status := map[string]any{"cluster_id": c.plan.ID, "generation": c.plan.Generation, "node_id": c.n.manifest.NodeID, "role": c.status.Load(), "sample_time": time.Now().UTC(), "source": "local", "stale": err != nil, "last_loss": c.loss.Load(), "confirmed": err == nil, "metadata_writes": c.plan.MetadataWrites, "write_ready": false, "leader_ready": false, "candidates": c.plan.Nodes}
+	status["shared_tasks"] = c.plan.Work.Enabled
 	status["failover_mode"] = c.plan.Failover.EffectiveMode()
 	if err == nil {
 		status["leader"] = v.Term
@@ -385,6 +390,12 @@ func (t *tenure) write(ctx context.Context, w http.ResponseWriter, r *http.Reque
 
 func operationError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, ops.ErrWorkFull):
+		problem(w, 409, "task_capacity_exhausted")
+	case errors.Is(err, ops.ErrWorkConflict):
+		problem(w, 409, "task_conflict")
+	case errors.Is(err, ops.ErrInvalidWork):
+		problem(w, 400, "invalid_task")
 	case errors.Is(err, etcd.ErrNoReceipt):
 		problem(w, 404, "not_found")
 	case errors.Is(err, etcd.ErrExpired):

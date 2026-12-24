@@ -21,6 +21,8 @@ import (
 )
 
 type clusterElection struct {
+	workStats         workMetrics
+	taskChannel       string
 	n                 *CoreNode
 	plan              models.ControlPlan
 	config            *topom.Config
@@ -46,12 +48,14 @@ type clusterElection struct {
 }
 
 type tenure struct {
-	ha         *topom.FailoverController
-	controller *clusterElection
-	ctx        context.Context
-	cancel     context.CancelCauseFunc
-	born       time.Time
-	view       atomic.Pointer[etcd.LeadershipView]
+	work            atomic.Pointer[workSample]
+	checkingArchive atomic.Bool
+	ha              *topom.FailoverController
+	controller      *clusterElection
+	ctx             context.Context
+	cancel          context.CancelCauseFunc
+	born            time.Time
+	view            atomic.Pointer[etcd.LeadershipView]
 	// gate 串行化所有管理变更和恢复。监督器、续租和线性权属核对从不获取 gate。
 	gate                            chan struct{}
 	top                             *topom.LeaseView
@@ -93,7 +97,7 @@ func (n *CoreNode) startElection(client *etcd.Client, connection *etcd.Config, s
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	c := &clusterElection{n: n, plan: p, config: config, opts: opts, root: root, control: ctrl, data: data,
+	c := &clusterElection{n: n, taskChannel: spec.HA.TaskChannel, plan: p, config: config, opts: opts, root: root, control: ctrl, data: data,
 		verifier:  &consoleauth.Verifier{Root: root.ForCluster(spec.ID, spec.Generation), Product: spec.ID},
 		transport: tr, charge: demand(spec), clients: []*etcd.Client{client, business}, ctx: ctx, cancel: cancel, done: make(chan struct{})}
 	c.status.Store("follower")
@@ -294,6 +298,9 @@ func (t *tenure) supervise() {
 			}
 		})
 	}
+	if c.plan.Work.Enabled {
+		workers.Go(t.runWork)
+	}
 	inspectInterval := period
 	if c.plan.Failover.EffectiveMode() != models.FailoverOff {
 		timings, _ := c.plan.Failover.Timings()
@@ -418,6 +425,25 @@ func (t *tenure) inspect() {
 		}
 		return
 	}
+	if c.plan.Work.Enabled && v.Term.Phase != models.Ready {
+		changed, recoverErr := c.data.RecoverWork(ctx, v.Term, snap, t.valid)
+		if changed {
+			snap, recoverErr = c.data.Snapshot(ctx, v.Term, 0)
+		}
+		if recoverErr != nil {
+			if errors.Is(recoverErr, etcd.ErrUnsafe) {
+				t.blocker.Store("task_record_invalid")
+				if v.Term.Phase != models.RecoveryOnly && !t.publish(v, models.RecoveryOnly) {
+					return
+				}
+				c.status.Store(models.RecoveryOnly)
+				t.progress()
+				t.recovered()
+			}
+			t.progressOK.Store(false)
+			return
+		}
+	}
 	if t.top == nil {
 		t.top, err = topom.NewLeaseView(c.config, c.opts, v.Model, snap)
 	}
@@ -426,6 +452,11 @@ func (t *tenure) inspect() {
 		blocker = "invalid_runtime"
 	} else if err = t.top.Refresh(snap, v.Term); err != nil {
 		blocker = err.Error()
+	}
+	if c.plan.Work.Enabled {
+		if err := t.sampleWork(snap); err != nil {
+			blocker = "task_record_invalid"
+		}
 	}
 	if blocker == "" {
 		f, err := snap.Failover()
@@ -527,6 +558,9 @@ func (c *clusterElection) collect(s *telemetry.Snapshot) {
 		c.failovers.Collect(s, ha, attrs)
 	}
 	s.Counter("kibikv_core_failover_legacy_rejected_total", c.rejectedHA.Load(), attrs...)
+	if c.plan.Work.Enabled {
+		c.collectWork(s, attrs)
+	}
 	s.Gauge("kibikv_core_capacity_exhausted", exhausted, attrs...)
 	s.Gauge("kibikv_core_metadata_write_ready", writable, attrs...)
 	s.Gauge("kibikv_core_leader_ready", ready, attrs...)

@@ -4,6 +4,8 @@ weight: 63
 description: 在 Core 之外检查入口、各组验证键、主机和 etcd，识别信号中断和实际读取失败。
 ---
 
+启用 `--otel` 规则后，`CoreTaskReview`、`CoreDeliveryPending` 和 `CoreTaskCapacity` 分别提示窗口待核对、通知持续积压和容量拒绝。按集群查询[共享任务](../../operations/managed-core/#共享任务和归档)，先保留未知结果与原节点证据。
+
 如果只使用控制台，可以继续使用[内置告警](../alerts/)。需要监控 Core 自身停机或入口从应用网不可达时，在独立观察点执行以下步骤。探测不依赖 Core 在线，不负责自动修复。
 
 ## 1. 选择实际业务路径

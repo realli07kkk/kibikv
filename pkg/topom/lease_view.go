@@ -10,7 +10,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/realli07kkk/kibikv/pkg/backup"
 	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/ops"
 	"github.com/realli07kkk/kibikv/pkg/proxy"
 	"github.com/realli07kkk/kibikv/pkg/utils/redis"
 )
@@ -289,4 +291,51 @@ func (v *LeaseView) Observe() {
 	if s.otel.MetricsEnabled() {
 		s.startPeriodic("leased metrics", s.monitorPeriod(), func() { s.captureHistory(time.Now()) })
 	}
+}
+
+// 仅转接已有的无副作用执行器。逐台探测前重新检查任期，旧策略发布与部署脚本
+// 不走此入口。归档读取固定的本机来源，写入独占目录，最后核对拓扑与每份文件。
+func (v *LeaseView) RunShared(ctx stdcontext.Context, x ops.Ticket, permit func() bool) ops.Completion {
+	s := v.topom
+	failed := ops.Completion{State: ops.Failed}
+	unknown := ops.Completion{State: ops.Review}
+	if ctx.Err() != nil || !permit() {
+		return unknown
+	}
+	switch x.Kind {
+	case ops.Health, ops.Balance:
+		result := s.runTask(ctx, x.Spec, func(int, string) {})
+		if result.State == ops.Succeeded {
+			return ops.Completion{State: ops.Succeeded, Detail: result.Message}
+		}
+	case ops.Probe:
+		for i, token := range x.Spec.Targets {
+			if !permit() || ctx.Err() != nil {
+				unknown.ConfirmedTargets = i
+				return unknown
+			}
+			if s.runTaskTarget(ctx, x.Spec, token).State != ops.Succeeded {
+				failed.ConfirmedTargets = i
+				failed.Detail = fmt.Sprintf("已确认 %d / %d 台，后续停止", i, len(x.Spec.Targets))
+				return failed
+			}
+		}
+		return ops.Completion{State: ops.Succeeded, ConfirmedTargets: len(x.Spec.Targets), Detail: fmt.Sprintf("探测正常 %d 台", len(x.Spec.Targets))}
+	case ops.Archive:
+		if !s.config.BackupEnabled {
+			return failed
+		}
+		h := backup.Hooks{Topology: func() (backup.Topology, error) {
+			if ctx.Err() != nil || !permit() {
+				return backup.Topology{}, ErrNotOnline
+			}
+			return s.backupTopology()
+		}, Slot: func(k string) int { return int(proxy.Hash([]byte(k)) % models.MaxSlotNum) }}
+		result, digest, err := backup.CollectManaged(ctx, s.config.Options, s.config.ProductName, x.ArchiveID, h)
+		if err != nil {
+			return unknown
+		}
+		return ops.Completion{State: ops.Succeeded, Artifact: &ops.Artifact{ID: result.ID, Digest: digest, Bytes: result.Bytes, Groups: result.Groups}}
+	}
+	return failed
 }

@@ -82,7 +82,7 @@ func TestAdminRemoveLockRequiresRevisionConfirmAndProduct(t *testing.T) {
 
 func TestAdminNativeCoreArgs(t *testing.T) {
 	core := "--core=a:18080,b:18080"
-	for _, argv := range [][]string{{"--leadership"}, {"--step-down", "--confirm", "--record-epoch=10"}, {"--operation=aaaaaaaa-1234-7890-abcd-000000000001"}, {"--list-group"}, {"--create-group", "--gid=2"}} {
+	for _, argv := range [][]string{{"--tasks"}, {"--task-change=tasks.json"}, {"--task-audit"}, {"--task-check=aaaaaaaa-1234-7890-abcd-000000000001"}, {"--leadership"}, {"--step-down", "--confirm", "--record-epoch=10"}, {"--operation=aaaaaaaa-1234-7890-abcd-000000000001"}, {"--list-group"}, {"--create-group", "--gid=2"}} {
 		cfg := parseAdminUsage(t, append([]string{core, "--cluster=orders"}, argv...)...)
 		if cfg.Core.Value != "a:18080,b:18080/clusters/orders" {
 			t.Fatal(cfg.Core.Value)

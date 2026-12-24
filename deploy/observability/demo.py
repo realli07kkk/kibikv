@@ -41,6 +41,8 @@ def labels(m):
         fields.update({key: ATTRS[key] for key in m.labels})
         if service == "ha":
             fields.pop("cluster_id", None)
+        if m.key == "core_task_transitions_total":
+            fields["result"] = "claimed"
         if m.key == "core_failover_decisions_total":
             fields["result"] = "observe"
         if "source" in fields and service == "ha":
@@ -95,6 +97,10 @@ def values(m, series, last):
             yield int(76 <= n < 84)
         elif k == "ha_identity_recovered_total":
             yield int(n >= 84)
+        elif k in ("core_tasks_review", "core_task_deliveries_pending"):
+            yield int(65 <= n < 71)
+        elif k in ("core_tasks_running", "core_tasks_queued"):
+            yield n % 3
         elif k in ("core_failover_sample_stale", "core_failover_drain_pending", "core_failover_fenced_pending"):
             yield int(65 <= n < 68)
         elif k in ("core_recovery_blocked", "core_capacity_exhausted"):

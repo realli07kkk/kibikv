@@ -32,6 +32,7 @@ Usage:
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH]  --reset-stats
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH]  --forcegc
 	kibikv-admin [-v] --core=ADDR[,ADDR...] --cluster=NAME (--leadership|--operation=ID|--step-down --record-epoch=N --confirm)
+	kibikv-admin [-v] --core=ADDR[,ADDR...] --cluster=NAME (--tasks|--task-change=FILE|--task-audit|--task-check=ID)
  kibikv-admin [-v] --core=ADDR                [config|model|stats|slots|group|proxy|recovery]
 	kibikv-admin [-v] --core=ADDR                 --recovery-ack=ID --record-epoch=N --record-version=N --confirm
 	kibikv-admin [-v] --core=ADDR                 --shutdown

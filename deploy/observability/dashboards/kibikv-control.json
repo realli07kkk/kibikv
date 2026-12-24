@@ -1982,7 +1982,7 @@
           "gridPos": {
             "x": 0,
             "y": 42,
-            "w": 12,
+            "w": 8,
             "h": 9
           }
         },
@@ -2086,9 +2086,9 @@
           ],
           "id": 22,
           "gridPos": {
-            "x": 12,
+            "x": 8,
             "y": 42,
-            "w": 12,
+            "w": 8,
             "h": 9
           }
         },
@@ -2169,9 +2169,9 @@
           ],
           "id": 23,
           "gridPos": {
-            "x": 0,
-            "y": 51,
-            "w": 12,
+            "x": 16,
+            "y": 42,
+            "w": 8,
             "h": 9
           }
         },
@@ -2275,9 +2275,9 @@
           ],
           "id": 24,
           "gridPos": {
-            "x": 12,
+            "x": 0,
             "y": 51,
-            "w": 12,
+            "w": 8,
             "h": 9
           }
         },
@@ -2381,9 +2381,9 @@
           ],
           "id": 25,
           "gridPos": {
-            "x": 0,
-            "y": 60,
-            "w": 12,
+            "x": 8,
+            "y": 51,
+            "w": 8,
             "h": 9
           }
         },
@@ -2487,9 +2487,9 @@
           ],
           "id": 26,
           "gridPos": {
-            "x": 12,
-            "y": 60,
-            "w": 12,
+            "x": 16,
+            "y": 51,
+            "w": 8,
             "h": 9
           }
         },
@@ -2611,8 +2611,8 @@
           "id": 27,
           "gridPos": {
             "x": 0,
-            "y": 69,
-            "w": 12,
+            "y": 60,
+            "w": 8,
             "h": 9
           }
         },
@@ -2733,9 +2733,464 @@
           ],
           "id": 28,
           "gridPos": {
-            "x": 12,
+            "x": 8,
+            "y": 60,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "共享任务待调度",
+          "description": "开启共享任务后当前任期最近一次采样的排队定义数，包括尚未到期的计划。待机不报。\n\nkibikv_core_tasks_queued · Gauge · 1",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_tasks_queued{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 29,
+          "gridPos": {
+            "x": 16,
+            "y": 60,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "共享任务执行中",
+          "description": "已领取或已提交但还没有终态的任务数，不含通知。\n\nkibikv_core_tasks_running · Gauge · 1",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_tasks_running{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 30,
+          "gridPos": {
+            "x": 0,
             "y": 69,
-            "w": 12,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "共享窗口待核对",
+          "description": "可能已经执行、结果待核对的窗口数。请查原节点与执行证据。\n\nkibikv_core_tasks_review · Gauge · 1",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_tasks_review{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 31,
+          "gridPos": {
+            "x": 8,
+            "y": 69,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "任务通知待确认",
+          "description": "排队、发送中及结果未知的通知数。结果未知时不自动重发。\n\nkibikv_core_task_deliveries_pending · Gauge · 1",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_task_deliveries_pending{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 32,
+          "gridPos": {
+            "x": 16,
+            "y": 69,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "共享任务状态变更",
+          "description": "本节点累计领取或接续 claimed、提交 submitted、回写结果 finished、容量拒绝 capacity。提交和回写含通知，容量拒绝可能重复计数，不能据此统计业务成功数。\n\nkibikv_core_task_transitions_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_task_transitions_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "累计 · {{kibikv.product}} · {{cluster_id}} · {{result}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "rate(kibikv_core_task_transitions_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
+              "legendFormat": "每秒 · {{kibikv.product}} · {{cluster_id}} · {{result}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 33,
+          "gridPos": {
+            "x": 0,
+            "y": 78,
+            "w": 8,
             "h": 9
           }
         },
@@ -2837,11 +3292,11 @@
               "instant": false
             }
           ],
-          "id": 29,
+          "id": 34,
           "gridPos": {
-            "x": 0,
+            "x": 8,
             "y": 78,
-            "w": 12,
+            "w": 8,
             "h": 9
           }
         },
@@ -2943,11 +3398,11 @@
               "instant": false
             }
           ],
-          "id": 30,
+          "id": 35,
           "gridPos": {
-            "x": 12,
+            "x": 16,
             "y": 78,
-            "w": 12,
+            "w": 8,
             "h": 9
           }
         },
@@ -3026,11 +3481,11 @@
               "instant": false
             }
           ],
-          "id": 31,
+          "id": 36,
           "gridPos": {
             "x": 0,
             "y": 87,
-            "w": 12,
+            "w": 8,
             "h": 9
           }
         },
@@ -3109,11 +3564,11 @@
               "instant": false
             }
           ],
-          "id": 32,
+          "id": 37,
           "gridPos": {
-            "x": 12,
+            "x": 8,
             "y": 87,
-            "w": 12,
+            "w": 8,
             "h": 9
           }
         },
@@ -3192,11 +3647,11 @@
               "instant": false
             }
           ],
-          "id": 33,
+          "id": 38,
           "gridPos": {
-            "x": 0,
-            "y": 96,
-            "w": 12,
+            "x": 16,
+            "y": 87,
+            "w": 8,
             "h": 9
           }
         },
@@ -3315,11 +3770,11 @@
               "instant": false
             }
           ],
-          "id": 34,
+          "id": 39,
           "gridPos": {
-            "x": 12,
+            "x": 0,
             "y": 96,
-            "w": 12,
+            "w": 8,
             "h": 9
           }
         },
@@ -3438,11 +3893,11 @@
               "instant": false
             }
           ],
-          "id": 35,
+          "id": 40,
           "gridPos": {
-            "x": 0,
-            "y": 105,
-            "w": 12,
+            "x": 8,
+            "y": 96,
+            "w": 8,
             "h": 9
           }
         },
@@ -3561,11 +4016,11 @@
               "instant": false
             }
           ],
-          "id": 36,
+          "id": 41,
           "gridPos": {
-            "x": 12,
-            "y": 105,
-            "w": 12,
+            "x": 16,
+            "y": 96,
+            "w": 8,
             "h": 9
           }
         },
@@ -3684,11 +4139,11 @@
               "instant": false
             }
           ],
-          "id": 37,
+          "id": 42,
           "gridPos": {
             "x": 0,
-            "y": 114,
-            "w": 12,
+            "y": 105,
+            "w": 8,
             "h": 9
           }
         },
@@ -3793,11 +4248,11 @@
               "instant": false
             }
           ],
-          "id": 38,
+          "id": 43,
           "gridPos": {
-            "x": 12,
-            "y": 114,
-            "w": 12,
+            "x": 8,
+            "y": 105,
+            "w": 8,
             "h": 9
           }
         },
@@ -3876,11 +4331,11 @@
               "instant": false
             }
           ],
-          "id": 39,
+          "id": 44,
           "gridPos": {
-            "x": 0,
-            "y": 123,
-            "w": 24,
+            "x": 16,
+            "y": 105,
+            "w": 8,
             "h": 9
           }
         }
@@ -3973,7 +4428,7 @@
               "instant": false
             }
           ],
-          "id": 41,
+          "id": 46,
           "gridPos": {
             "x": 0,
             "y": 43,
@@ -4096,7 +4551,7 @@
               "instant": false
             }
           ],
-          "id": 42,
+          "id": 47,
           "gridPos": {
             "x": 8,
             "y": 43,
@@ -4219,7 +4674,7 @@
               "instant": false
             }
           ],
-          "id": 43,
+          "id": 48,
           "gridPos": {
             "x": 16,
             "y": 43,
@@ -4228,7 +4683,7 @@
           }
         }
       ],
-      "id": 40,
+      "id": 45,
       "gridPos": {
         "x": 0,
         "y": 42,
@@ -4356,7 +4811,7 @@
               "instant": false
             }
           ],
-          "id": 45,
+          "id": 50,
           "gridPos": {
             "x": 0,
             "y": 44,
@@ -4479,7 +4934,7 @@
               "instant": false
             }
           ],
-          "id": 46,
+          "id": 51,
           "gridPos": {
             "x": 8,
             "y": 44,
@@ -4588,7 +5043,7 @@
               "instant": false
             }
           ],
-          "id": 47,
+          "id": 52,
           "gridPos": {
             "x": 16,
             "y": 44,
@@ -4671,7 +5126,7 @@
               "instant": false
             }
           ],
-          "id": 48,
+          "id": 53,
           "gridPos": {
             "x": 0,
             "y": 53,
@@ -4780,7 +5235,7 @@
               "instant": false
             }
           ],
-          "id": 49,
+          "id": 54,
           "gridPos": {
             "x": 8,
             "y": 53,
@@ -4863,7 +5318,7 @@
               "instant": false
             }
           ],
-          "id": 50,
+          "id": 55,
           "gridPos": {
             "x": 16,
             "y": 53,
@@ -4986,7 +5441,7 @@
               "instant": false
             }
           ],
-          "id": 51,
+          "id": 56,
           "gridPos": {
             "x": 0,
             "y": 62,
@@ -5109,7 +5564,7 @@
               "instant": false
             }
           ],
-          "id": 52,
+          "id": 57,
           "gridPos": {
             "x": 8,
             "y": 62,
@@ -5232,7 +5687,7 @@
               "instant": false
             }
           ],
-          "id": 53,
+          "id": 58,
           "gridPos": {
             "x": 16,
             "y": 62,
@@ -5355,7 +5810,7 @@
               "instant": false
             }
           ],
-          "id": 54,
+          "id": 59,
           "gridPos": {
             "x": 0,
             "y": 71,
@@ -5478,7 +5933,7 @@
               "instant": false
             }
           ],
-          "id": 55,
+          "id": 60,
           "gridPos": {
             "x": 8,
             "y": 71,
@@ -5601,7 +6056,7 @@
               "instant": false
             }
           ],
-          "id": 56,
+          "id": 61,
           "gridPos": {
             "x": 16,
             "y": 71,
@@ -5707,7 +6162,7 @@
               "instant": false
             }
           ],
-          "id": 57,
+          "id": 62,
           "gridPos": {
             "x": 0,
             "y": 80,
@@ -5830,7 +6285,7 @@
               "instant": false
             }
           ],
-          "id": 58,
+          "id": 63,
           "gridPos": {
             "x": 8,
             "y": 80,
@@ -5953,7 +6408,7 @@
               "instant": false
             }
           ],
-          "id": 59,
+          "id": 64,
           "gridPos": {
             "x": 16,
             "y": 80,
@@ -5962,7 +6417,7 @@
           }
         }
       ],
-      "id": 44,
+      "id": 49,
       "gridPos": {
         "x": 0,
         "y": 43,
@@ -6073,7 +6528,7 @@
               "instant": false
             }
           ],
-          "id": 61,
+          "id": 66,
           "gridPos": {
             "x": 0,
             "y": 45,
@@ -6156,7 +6611,7 @@
               "instant": false
             }
           ],
-          "id": 62,
+          "id": 67,
           "gridPos": {
             "x": 12,
             "y": 45,
@@ -6239,7 +6694,7 @@
               "instant": false
             }
           ],
-          "id": 63,
+          "id": 68,
           "gridPos": {
             "x": 0,
             "y": 54,
@@ -6362,7 +6817,7 @@
               "instant": false
             }
           ],
-          "id": 64,
+          "id": 69,
           "gridPos": {
             "x": 12,
             "y": 54,
@@ -6485,7 +6940,7 @@
               "instant": false
             }
           ],
-          "id": 65,
+          "id": 70,
           "gridPos": {
             "x": 0,
             "y": 63,
@@ -6608,7 +7063,7 @@
               "instant": false
             }
           ],
-          "id": 66,
+          "id": 71,
           "gridPos": {
             "x": 12,
             "y": 63,
@@ -6731,7 +7186,7 @@
               "instant": false
             }
           ],
-          "id": 67,
+          "id": 72,
           "gridPos": {
             "x": 0,
             "y": 72,
@@ -6740,7 +7195,7 @@
           }
         }
       ],
-      "id": 60,
+      "id": 65,
       "gridPos": {
         "x": 0,
         "y": 44,

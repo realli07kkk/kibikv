@@ -7,10 +7,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/realli07kkk/kibikv/pkg/models"
@@ -28,11 +30,32 @@ func (t *cmdCore) Main(cfg *adminConfig) {
 	t.addr = argumentMust(cfg.Core, "--core")
 
 	switch cfg.Command {
-	case "leadership", "operation", "step-down":
+	case "leadership", "operation", "step-down", "tasks", "task-audit", "task-change", "task-check":
 		var result json.RawMessage
 		var err error
 		auth := rpc.NewXAuth(cfg.Cluster.Value)
 		switch cfg.Command {
+		case "tasks":
+			err = rpc.ApiGetJson(rpc.EncodeURL(t.addr, "/api/topom/tasks/%s", auth), &result)
+		case "task-audit":
+			err = rpc.ApiGetJson(rpc.EncodeURL(t.addr, "/api/topom/audit/operations/%s", auth), &result)
+		case "task-check":
+			u, e := uuid.Parse(cfg.TaskCheck.Value)
+			if e != nil || u.Version() != 7 || u.String() != cfg.TaskCheck.Value {
+				log.Panicf("invalid archive id")
+			}
+			err = rpc.ApiGetJsonWithTimeout(rpc.EncodeURL(t.addr, "/api/topom/tasks/archive/%s/%s", auth, u.String()), &result, 30*time.Second)
+		case "task-change":
+			file, e := os.Open(cfg.TaskChange.Value)
+			if e != nil {
+				log.PanicError(e, "cannot open task file")
+			}
+			b, e := io.ReadAll(io.LimitReader(file, (32<<10)+1))
+			file.Close()
+			if e != nil || len(b) > 32<<10 || !json.Valid(b) {
+				log.Panicf("invalid task file")
+			}
+			err = rpc.ApiPutJson(rpc.EncodeURL(t.addr, "/api/topom/tasks/%s", auth), json.RawMessage(b), &result)
 		case "operation":
 			if uuid.Validate(cfg.Operation.Value) != nil {
 				log.Panicf("invalid operation id")
@@ -48,7 +71,7 @@ func (t *cmdCore) Main(cfg *adminConfig) {
 		}
 		fmt.Println(string(result))
 	case "recovery":
-		v, err := t.newTopomClient().Recovery()
+		v, err := t.recoveryClient(cfg).Recovery()
 		if err != nil {
 			log.PanicErrorf(err, "recovery inspection failed")
 		}
@@ -59,7 +82,7 @@ func (t *cmdCore) Main(cfg *adminConfig) {
 		fmt.Println(string(b))
 	case "recovery-ack":
 		req := topom.RecoveryAck{ID: cfg.RecoveryAck.Value, Epoch: cfg.RecordEpoch.Value, Version: cfg.RecordVersion.Value}
-		if err := t.newTopomClient().AckRecovery(req); err != nil {
+		if err := t.recoveryClient(cfg).AckRecovery(req); err != nil {
 			log.PanicErrorf(err, "acknowledge recovery record failed")
 		}
 		fmt.Println("OK")
@@ -93,6 +116,17 @@ func (t *cmdCore) Main(cfg *adminConfig) {
 	default:
 		t.handleOverview(cfg)
 	}
+}
+
+// 受限接管阶段不会开放普通模型查询。显式选择集群的客户端已用该集群的
+// 服务密钥签名，可以直接构造核对请求，单机仍从模型取得名称。
+func (t *cmdCore) recoveryClient(cfg *adminConfig) *topom.ApiClient {
+	if !cfg.Cluster.Provided {
+		return t.newTopomClient()
+	}
+	c := topom.NewApiClient(t.addr)
+	c.SetXAuth(cfg.Cluster.Value)
+	return c
 }
 
 func (t *cmdCore) newTopomClient() *topom.ApiClient {

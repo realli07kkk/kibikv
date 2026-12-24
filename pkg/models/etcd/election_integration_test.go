@@ -13,8 +13,12 @@ import (
 
 func leaseFixture(t *testing.T, c *Client) (*Election, models.ControlPlan) {
 	t.Helper()
+	return leaseWithWork(t, c, models.WorkPolicy{})
+}
+func leaseWithWork(t *testing.T, c *Client, work models.WorkPolicy) (*Election, models.ControlPlan) {
+	t.Helper()
 	id := newIdentity("ha")
-	p := models.ControlPlan{ClusterIdentity: id, EtcdID: c.clusterID, Protocol: models.LeaseProtocol, Nodes: map[string]string{"a": "a:1", "b": "b:2"}, Fingerprint: "test", TTL: 5, Deadline: 3, Retry: 1, DrainTimeout: 4, MetadataWrites: true}
+	p := models.ControlPlan{Work: work, ClusterIdentity: id, EtcdID: c.clusterID, Protocol: models.LeaseProtocol, Nodes: map[string]string{"a": "a:1", "b": "b:2"}, Fingerprint: "test", TTL: 5, Deadline: 3, Retry: 1, DrainTimeout: 4, MetadataWrites: true}
 	checked(t, c.PrepareCluster(id, "owner", nil, nil))
 	status, err := c.ClusterStatus(id)
 	checked(t, err)

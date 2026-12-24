@@ -90,7 +90,7 @@ history_period = "15s"
 history_retention_days = 30
 history_max_bytes = "256mb"
 
-# 仅在持有集群管理锁的 Core 上运行，任务历史按产品保存在本机。
+# 仅由持有管理锁的 Core 调度。单机和持久模式使用本地队列，租约模式还需 core_ha.shared_tasks。
 tasks_enabled = false
 tasks_directory = "data/tasks"
 tasks_parallel = 2
@@ -132,7 +132,7 @@ rdb_analysis_remote_fetch_auth = ""
 rdb_analysis_remote_fetch_timeout = "30m"
 rdb_analysis_remote_fetch_max_concurrent = 1
 
-# 默认归档已有 RDB。源目录留空时复用已开启的远端 RDB 导出，目录模式按 <组号>/dump.rdb 读取。
+# 单机按 <组号>/dump.rdb 读已有文件或使用远端 RDB 导出。共享任务只读绝对源目录下 <集群ID>/<代次>/<组号>/dump.rdb。
 backup_enabled = false
 backup_directory = "data/backups"
 backup_source_directory = ""

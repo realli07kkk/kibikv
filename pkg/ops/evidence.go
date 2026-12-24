@@ -16,6 +16,8 @@ var (
 // Operation 是接管时使用的最小证据，不包含任务正文、用户输入的日志、文件路径或凭据。
 // Targets 按执行顺序排列。Confirmed 只涵盖明确收到最终确认的前缀，未确认的外部动作不得自动重放。
 type Operation struct {
+	OriginNode    string   `json:"origin_node,omitempty"`
+	OriginBoot    string   `json:"origin_boot,omitempty"`
 	ReviewedEpoch int64    `json:"reviewed_epoch,omitempty"`
 	ID            string   `json:"id"`
 	Kind          string   `json:"kind"`

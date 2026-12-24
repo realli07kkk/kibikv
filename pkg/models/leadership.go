@@ -18,6 +18,7 @@ const (
 
 // ControlPlan 只包含可公开的集群策略。指纹由集群密钥对安装清单和关键配置计算。
 type ControlPlan struct {
+	Work     WorkPolicy     `json:"work,omitzero"`
 	Failover FailoverPolicy `json:"failover,omitzero"`
 	ClusterIdentity
 	Protocol       int               `json:"protocol"`
@@ -32,7 +33,20 @@ type ControlPlan struct {
 	DrainID        string            `json:"drain_id,omitempty"`
 }
 
+// 仅记录调度上限和能力。凭据、路径及投递目标不进入协调器。
+type WorkPolicy struct {
+	Enabled       bool  `json:"enabled"`
+	Parallel      int   `json:"parallel"`
+	Archive       bool  `json:"archive,omitempty"`
+	Interval      int64 `json:"backup_interval_seconds,omitempty"`
+	Notifications bool  `json:"notifications,omitempty"`
+}
+
 func (p ControlPlan) ValidatePlan() error {
+	w := p.Work
+	if w != (WorkPolicy{}) && (!w.Enabled || w.Parallel < 1 || w.Parallel > 8 || w.Interval != 0 && (!w.Archive || w.Interval < 300 || w.Interval > 30*86400)) {
+		return fmt.Errorf("invalid shared task policy")
+	}
 	timing, err := p.Failover.Timings()
 	if err != nil {
 		return err
@@ -89,7 +103,8 @@ type TermReader interface {
 }
 
 type OperationReceipt struct {
-	ID string `json:"id"`
+	Object string `json:"object,omitempty"`
+	ID     string `json:"id"`
 	ClusterIdentity
 	Actor    string `json:"actor"`
 	Role     string `json:"role"`

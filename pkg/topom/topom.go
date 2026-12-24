@@ -553,7 +553,14 @@ func (s *Topom) Start(routines bool) error {
 		}
 	}
 	if s.config.TasksEnabled {
-		q, e := ops.Open(s.config.TasksDirectory, s.config.ProductName, s.config.TasksParallel, s.runTask, s.taskNotification)
+		var q *ops.Queue
+		var e error
+		if s.managed != nil {
+			owner := ops.OwnerKey{ID: s.managed.ClusterIdentity, Key: s.verifier.Root}
+			q, e = ops.OpenOwned(s.config.TasksDirectory, s.config.TasksParallel, s.runTask, s.taskNotification, owner)
+		} else {
+			q, e = ops.Open(s.config.TasksDirectory, s.config.ProductName, s.config.TasksParallel, s.runTask, s.taskNotification)
+		}
 		if e != nil {
 			log.Warnf("task store unavailable, check local storage and configuration")
 		} else {

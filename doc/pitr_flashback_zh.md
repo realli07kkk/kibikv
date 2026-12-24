@@ -1,5 +1,7 @@
 # PITR 数据闪回
 
+本页的执行流程适用于单机。租约管理只展示旧任期证据，组的维护标记仍存在时禁止归档。详见[共享 Core 运维接管](managed_core_zh.md#第四阶段运维接管)。
+
 Core 支持编排单台 KibiKV Server（Valkey 9.2.2）的 AOF 时间点截断恢复（PITR / 数据闪回）：把 keyspace 恢复到指定 unix 秒时间点，用于误删、误改、误 `FLUSH` 后的快速回滚。该能力默认关闭，复用 Valkey 原生的 `aof-timestamp-enabled` 和 `valkey-check-aof --truncate-to-timestamp`，不修改 Valkey C 源码。
 
 涉及实际修改的步骤会写入[接管记录](runtime_and_recovery_zh.md)。原任务详情、PID 校验、快照及执行仍在本机。重启后先比对组内 `pitr_job_id` 和原目录，禁止凭进度直接重放截断。维护尚未解除时，旧任期的接管记录不能单独确认关闭。

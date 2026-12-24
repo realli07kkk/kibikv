@@ -187,9 +187,10 @@ def check_guides(out, results, bundle):
     managed = "docs/operations/managed-core/"
     for source in (bundle, results[BASE + managed + "index.md"],
                    (out / managed / "index.html").read_text(encoding="utf-8")):
-        for name in ("failover_mode", "failover_max_replica_down", "import-ha", "primary_still_linked"):
+        for name in ("failover_mode", "failover_max_replica_down", "import-ha", "primary_still_linked",
+                     "shared_tasks", "preview-tasks", "task-change", "task-audit", "task-check", "origin_only"):
             if name not in source:
-                raise SystemExit(f"缺少共享 Core 巡检说明 {name}")
+                raise SystemExit(f"缺少共享 Core 运维说明 {name}")
     for route in routes:
         if BASE + "docs/" + route + "index.md" not in results:
             raise SystemExit(f"缺少帮助页面 {route}")

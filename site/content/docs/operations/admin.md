@@ -5,6 +5,8 @@ description: 从命令行查询拓扑、调整日志、维护 Proxy、分组与 
 linkTitle: 管理命令速查
 ---
 
+管理租约集群的任务时使用 `--core=地址列表 --cluster=集群名`，配合 `--tasks`、`--task-change`、`--task-audit` 或 `--task-check`。示例和核对步骤见[共享任务和归档](../managed-core/#共享任务和归档)。
+
 使用与集群版本配套的 `kibikv-admin`。在管理网运行，先用 `--version` 和 `--help` 核对版本与完整参数。一个命令只选一个操作。下面列出操作名，实际地址、组号和 token 按现场填写。
 
 使用[共享 Core 的持久模式](../managed-core/) 时，把 `--core` 改为 `主机:端口/clusters/集群名` 并使用该集群的签名子密钥。`--shutdown` 只停止目标集群。进程日志级别、Sentinel 及跨端点操作受限。

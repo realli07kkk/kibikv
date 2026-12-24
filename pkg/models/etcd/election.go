@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/ops"
 	v3 "go.etcd.io/etcd/client/v3"
 )
 
@@ -26,6 +27,10 @@ func controlKey(name string) string { return models.ProductDir(name) + "/core-ha
 // ChangeLeaseMode 是唯一改变锁协议的入口。排空先使所有正常任期不可用，
 // 已有锁由旧持有者撤销或自然过期。完成和中止都须检查同一排空号和版本。
 func (c *Client) ChangeLeaseMode(action string, p models.ControlPlan, authority string, expected int64, drain string) error {
+	return c.changeLeaseMode(action, p, authority, expected, drain, nil)
+}
+
+func (c *Client) changeLeaseMode(action string, p models.ControlPlan, authority string, expected int64, drain string, source *ops.TaskImport) error {
 	m, err := c.lookupCluster(p.ClusterIdentity)
 	if err != nil {
 		return err
@@ -36,6 +41,7 @@ func (c *Client) ChangeLeaseMode(action string, p models.ControlPlan, authority 
 	key := controlKey(m.Name)
 	cond := append(m.stopped(), absent(models.FailoverPath(m.Name)))
 	var configOp v3.Op
+	var extra []v3.Op
 	next := m.clusterRecord
 	if action == "enable-lease" {
 		if m.Mode != models.ManagedPersistent || m.State != "Active" {
@@ -86,6 +92,37 @@ func (c *Client) ChangeLeaseMode(action string, p models.ControlPlan, authority 
 			return ErrControlChanged
 		}
 	}
+	if action != "abort-drain" {
+		wkey := workKey(p.ClusterIdentity)
+		raw, _, rev, lease, err := c.ReadWithRevision(wkey)
+		if err != nil {
+			return err
+		}
+		if lease != 0 || rev == 0 && p.Work.Enabled && action != "enable-lease" {
+			return ErrUnsafe
+		}
+		cond = append(cond, sameRevision(wkey, rev))
+		w := ops.NewShared(p.ClusterIdentity)
+		if rev != 0 {
+			w, err = decodeWork(p.ClusterIdentity, raw)
+			if err != nil || w.Busy() {
+				return ErrUnsafe
+			}
+		}
+		if action == "enable-lease" && p.Work.Enabled {
+			if err := w.Initialize(p, source, time.Now().Unix()); err != nil {
+				return err
+			}
+			data, err := w.Encode(p.ClusterIdentity)
+			if err != nil {
+				return err
+			}
+			if len(data) > ops.AdmissionBytes {
+				return ops.ErrWorkFull
+			}
+			extra = append(extra, v3.OpPut(wkey, string(data)))
+		}
+	}
 	if next.Mode == models.ManagedPersistent {
 		configOp = v3.OpDelete(key)
 	} else {
@@ -99,7 +136,7 @@ func (c *Client) ChangeLeaseMode(action string, p models.ControlPlan, authority 
 	if err != nil {
 		return err
 	}
-	return c.writeTxn(cond, configOp, v3.OpPut(directoryKey(m.ID), string(data)), v3.OpPut(managementKey(m.Name), string(data)))
+	return c.writeTxn(cond, append(extra, configOp, v3.OpPut(directoryKey(m.ID), string(data)), v3.OpPut(managementKey(m.Name), string(data)))...)
 }
 
 func validUUID(s string) bool {
@@ -108,15 +145,16 @@ func validUUID(s string) bool {
 }
 func samePlan(a, b models.ControlPlan) bool {
 	return a.ClusterIdentity == b.ClusterIdentity && a.Protocol == b.Protocol && a.EtcdID == b.EtcdID &&
-		a.Failover == b.Failover && a.Fingerprint == b.Fingerprint && a.MetadataWrites == b.MetadataWrites && a.TTL == b.TTL && a.Deadline == b.Deadline &&
+		a.Work == b.Work && a.Failover == b.Failover && a.Fingerprint == b.Fingerprint && a.MetadataWrites == b.MetadataWrites && a.TTL == b.TTL && a.Deadline == b.Deadline &&
 		a.Retry == b.Retry && a.DrainTimeout == b.DrainTimeout && maps.Equal(a.Nodes, b.Nodes)
 }
 
 type Election struct {
-	c    *Client
-	plan models.ControlPlan
-	m    *management
-	high atomic.Int64
+	c             *Client
+	plan          models.ControlPlan
+	m             *management
+	high          atomic.Int64
+	receiptCursor atomic.Pointer[string]
 }
 
 func (c *Client) Election(p models.ControlPlan, authority string) (*Election, error) {

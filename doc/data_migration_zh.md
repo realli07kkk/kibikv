@@ -1,5 +1,7 @@
 # 数据集成控制台 / 数据迁移
 
+本页的 worker 编排限单机。共享管理保留原节点、启动与写入证据，不跨主机重启、终止或重复清库。详见[共享 Core 运维接管](managed_core_zh.md#第四阶段运维接管)。
+
 KibiKV Core 提供“数据集成控制台”：在 kibikv-console 的 `数据集成 / 数据迁移` 页面创建、查看、停止、删除数据迁移任务，在单机版 Redis（standalone，含主从）、集群版 Redis（Redis Cluster）和 KibiKV 集群之间迁移数据。每个任务由 core 拉起一个 `kibikv-shake` 子进程执行，内核是内嵌的 RedisShake v4.8.0（见 [pkg/shake/README.md](../pkg/shake/README.md)）；KibiKV 不作为 Redis Cluster 参与自动发现，而是由 core 在**创建任务时**从 topom 快照导出 Group Master + 1024 slot 归属的静态分片拓扑。
 
 ## 概述

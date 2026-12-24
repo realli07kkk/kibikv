@@ -102,8 +102,14 @@ func (s clusterSpec) config(root, addr string) (*topom.Config, error) {
 	if c.ProductName != s.Name || c.ConsoleGatewayKeyFile == "" || c.Files.Enabled() {
 		return nil, fmt.Errorf("expected matching product_name, console_gateway_key_file and node-level listener TLS")
 	}
-	if c.PitrEnabled || c.BackupEnabled || c.ProxyRolloutFile != "" {
-		return nil, fmt.Errorf("PITR, backups and proxy rollout unavailable on managed Core")
+	if c.PitrEnabled || c.ProxyRolloutFile != "" {
+		return nil, fmt.Errorf("PITR and proxy rollout unavailable on managed Core")
+	}
+	if c.BackupEnabled {
+		if s.HA == nil || !s.HA.SharedTasks || !filepath.IsAbs(c.BackupSourceDirectory) || c.BackupSnapshotEnabled || c.BackupCoordinatedEnabled || c.BackupRewriteEnabled || c.BackupRestoreEnabled || c.BackupS3ConfigFile != "" || c.BackupAllowLegacyDownload {
+			return nil, fmt.Errorf("shared backups require an isolated local RDB source and collect-only mode")
+		}
+		c.BackupSourceDirectory = filepath.Join(c.BackupSourceDirectory, s.ID, strconv.FormatUint(s.Generation, 10))
 	}
 	c.AdminAddr = addr
 	c.DataMigrationEnabled = false
@@ -255,6 +261,25 @@ func (n *CoreNode) start(rt *ClusterRuntime, spec clusterSpec) error {
 	}
 	opts := topom.ManagedOptions{ClusterIdentity: spec.ClusterIdentity, Resources: spec.Resources, AdminAddr: n.addr, TLS: n.tls, NodeTelemetry: n.otel, ProxyTLS: proxyTLS}
 	if spec.Mode == models.ManagedLease {
+		if c.BackupEnabled {
+			if models.ValidateProduct(n.manifest.NodeID) != nil {
+				client.Close()
+				return fmt.Errorf("invalid backup node identity")
+			}
+			c.BackupDirectory = filepath.Join(c.BackupDirectory, n.manifest.NodeID)
+			if err := privateDir(c.BackupDirectory); err != nil {
+				client.Close()
+				return err
+			}
+			key, err := consoleauth.LoadKey(c.ConsoleGatewayKeyFile)
+			if err == nil {
+				err = bindLocalCatalog(c.BackupDirectory, "backup", n.manifest.NodeID, spec.ClusterIdentity, key)
+			}
+			if err != nil {
+				client.Close()
+				return err
+			}
+		}
 		ctrl, err := n.startElection(client, connection, spec, c, opts)
 		if err != nil {
 			client.Close()
@@ -265,6 +290,26 @@ func (n *CoreNode) start(rt *ClusterRuntime, spec clusterSpec) error {
 		rt.err = nil
 		rt.mu.Unlock()
 		return nil
+	}
+	if c.AlertsEnabled {
+		key, err := consoleauth.LoadKey(c.ConsoleGatewayKeyFile)
+		if err == nil {
+			err = bindLocalCatalog(c.AlertDirectory, "alerts", "", spec.ClusterIdentity, key)
+		}
+		if err != nil {
+			client.Close()
+			return err
+		}
+	}
+	if c.TasksEnabled {
+		sealed, err := client.WorkSealed(spec.ClusterIdentity)
+		if err != nil {
+			client.Close()
+			return err
+		}
+		if sealed {
+			c.TasksEnabled = false
+		}
 	}
 	t, h, err := topom.NewManaged(client, c, opts)
 	if err != nil {

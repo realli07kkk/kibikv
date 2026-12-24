@@ -1,5 +1,7 @@
 # 路由顺序、资源预算与接管核对
 
+租约模式的只读核对、旧任期证据归档和独立任务窗口见[共享 Core 运维接管](managed_core_zh.md#第四阶段运维接管)。
+
 入口见[架构](architecture_zh.md)。现场步骤见[接管核对](../site/content/docs/operations/recovery.md)和[连接与 Pipeline](../site/content/docs/operations/proxy-tuning.md)。本页记录实现约束与故障注入方法。涉及 Linux 的发布结论以[真机索引](validation/README.md)为准。
 
 [受管升主](managed_core_zh.md#切换隔离与复入)先核对隔离代次、原操作阶段、真实角色和全入口回执。可能提交之后禁止补发。即使路由已恢复，也要完成隔离复入后再退管。跨任期迁移无完整三方证明时保留冻结。
