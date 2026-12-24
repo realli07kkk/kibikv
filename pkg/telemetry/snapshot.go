@@ -56,6 +56,7 @@ func (s *Snapshot) Counter(name string, value int64, attrs ...attribute.KeyValue
 }
 
 type producer struct {
+	cluster  bool
 	start    time.Time
 	collect  func(*Snapshot)
 	mu       sync.Mutex
@@ -82,8 +83,10 @@ func (p *producer) Produce(ctx context.Context) ([]metricdata.ScopeMetrics, erro
 		return nil, err
 	}
 	s := &Snapshot{start: p.start, now: time.Now(), gauges: make(map[string][]metricdata.DataPoint[float64]), counters: make(map[string][]metricdata.DataPoint[int64])}
-	s.Gauge("kibikv_process_uptime_seconds", s.now.Sub(p.start).Seconds())
-	s.Gauge("kibikv_go_goroutines", float64(runtime.NumGoroutine()))
+	if !p.cluster {
+		s.Gauge("kibikv_process_uptime_seconds", s.now.Sub(p.start).Seconds())
+		s.Gauge("kibikv_go_goroutines", float64(runtime.NumGoroutine()))
+	}
 
 	if p.collect != nil {
 		p.collect(s)

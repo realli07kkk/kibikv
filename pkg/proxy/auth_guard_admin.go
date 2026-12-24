@@ -13,7 +13,6 @@ import (
 
 	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
 	"github.com/realli07kkk/kibikv/pkg/utils/log"
-	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 type AuthGuardRow struct {
@@ -175,11 +174,11 @@ func (c *ApiClient) AuthGuard(q AuthGuardQuery) (*AuthGuardPage, error) {
 	path := c.encodeURL("/api/proxy/auth-guard/%s", c.xauth)
 	v := new(AuthGuardPage)
 	query := url.Values{"ip": {q.IP}, "locked": {strconv.FormatBool(q.Locked)}, "page": {strconv.Itoa(q.Page)}}
-	return v, rpc.ApiGetJsonWithTimeout(path+"?"+query.Encode(), v, c.timeout)
+	return v, c.ApiGetJsonWithTimeout(path+"?"+query.Encode(), v, c.timeout)
 }
 func (c *ApiClient) UnlockAuth(x AuthUnlock) error {
 	var result string
-	if err := rpc.ApiPutJsonWithTimeout(c.encodeURL("/api/proxy/auth-guard/%s", c.xauth), x, &result, c.timeout); err != nil {
+	if err := c.ApiPutJsonWithTimeout(c.encodeURL("/api/proxy/auth-guard/%s", c.xauth), x, &result, c.timeout); err != nil {
 		return err
 	}
 	if result != "unlocked" {

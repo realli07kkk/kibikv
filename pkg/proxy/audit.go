@@ -12,7 +12,6 @@ import (
 
 	"github.com/realli07kkk/kibikv/pkg/audit"
 	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
-	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 type AuditControl struct {
@@ -247,7 +246,7 @@ func (c *ApiClient) Audit(q audit.Query, change *AuditControl) (*audit.Result, e
 	path := c.encodeURL("/api/proxy/audit/%s", c.xauth) + "?" + q.Params()
 	v := new(audit.Result)
 	if change != nil {
-		return v, rpc.ApiPutJsonWithTimeout(path, change, v, c.timeout)
+		return v, c.ApiPutJsonWithTimeout(path, change, v, c.timeout)
 	}
-	return v, rpc.ApiGetJsonWithTimeout(path, v, c.timeout)
+	return v, c.ApiGetJsonWithTimeout(path, v, c.timeout)
 }

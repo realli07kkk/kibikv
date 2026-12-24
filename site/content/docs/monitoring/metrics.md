@@ -5,6 +5,8 @@ weight: 65
 description: 查询原生 OpenTelemetry 指标的中文含义、单位、类型、标签和缺测条件，按名称找到对应的 Grafana 看板。
 ---
 
+共享部署可搜索 `kibikv_core_cluster_online`，结合 [Core 与 etcd 看板](../grafana/#09-控制面与-etcd) 判断单个集群是否停止。
+
 ## 打开看板
 
 需要启动本机环境、导入 JSON 或查看截图时，先读 [Grafana 看板图解](../grafana/)。在面板标题旁的信息图标中找到 `kibikv_` 开头的原始名称，用浏览器页内查找定位下表。看同名指标时，要同时核对组件、范围和属性。

@@ -108,6 +108,35 @@ func TestOTelHTTP(t *testing.T) {
 	}
 }
 
+func TestManagedClusterTelemetry(t *testing.T) {
+	recv := oteltest.Start(t)
+	node, err := Open("core", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer node.Close()
+	a, err := node.OpenCluster("orders", "cluster-A", 1, func(s *Snapshot) { s.Gauge("kibikv_test_a", 1) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := node.OpenCluster("payments", "cluster-B", 2, func(s *Snapshot) { s.Gauge("kibikv_test_b", 2) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.instance != node.instance || b.instance != node.instance {
+		t.Fatal("inconsistent process identity")
+	}
+	a.Close()
+	b.Close()
+	if recv.Contains("kibikv_process_uptime_seconds") || recv.Contains("kibikv_go_goroutines") || recv.Contains("kibikv_process_cpu") || !recv.Contains("cluster-A") || !recv.Contains("cluster-B") || !recv.Contains("kibikv.cluster.generation") {
+		t.Fatal("process sampling or cluster identity leaked")
+	}
+	node.Close()
+	if recv.Metrics["kibikv_process_uptime_seconds"] == nil || recv.Metrics["kibikv_test_a"] == nil || recv.Metrics["kibikv_test_b"] == nil {
+		t.Fatal("lost node or cluster samples")
+	}
+}
+
 func TestOTelSnapshotBudget(t *testing.T) {
 	p := producer{start: time.Now(), collect: func(m *Snapshot) {
 		m.points = maxPoints - 1

@@ -13,7 +13,7 @@ SERVICES = ("proxy", "core", "console", "ha", "admin", "shake")
 RESOURCES = {"cluster": "total", "server": "db-a:6379", "proxy": "proxy-a:19000", "group": "1",
              "slot": "512", "migration": "import-01", "rule": "read-routing:reports", "command": "GET",
              "error": "BUSY"}
-ATTRS = {"pool": "shared", "phase": "io", "command": "GET", "stage": "total", "signal": "traces",
+ATTRS = {"cluster_id": "d836e626-b0a4-4b68-9e26-3829f5eedd30", "pool": "shared", "phase": "io", "command": "GET", "stage": "total", "signal": "traces",
          "source": "sentinel", "result": "ok", "success": "true", "operation": "ha.health", "reactor": "0",
          "queue": "backend", "code": "Unavailable", "state": "pending", "http.route": "/api/model",
          "http.request.method": "GET", "http.response.status_code": "200"}
@@ -91,6 +91,8 @@ def values(m, series, last):
             yield int(76 <= n < 84)
         elif k == "ha_identity_recovered_total":
             yield int(n >= 84)
+        elif k == "core_cluster_online":
+            yield int(not 64 <= n < 70)
         elif m.name == "kibikv_dashboard_replication_actions":
             yield int((series["state"] == "pending" and n == 80) or
                       (series["state"] == "syncing" and 81 <= n < 84))

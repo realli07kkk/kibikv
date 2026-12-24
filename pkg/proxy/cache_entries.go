@@ -10,8 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"time"
-
-	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 type CacheEntry struct {
@@ -159,7 +157,7 @@ func (s *apiServer) CacheEntries(w http.ResponseWriter, r *http.Request) {
 func (c *ApiClient) CacheEntries(q CachePageQuery) (*CachePage, error) {
 	path := c.encodeURL("/api/proxy/cache-entries/%s", c.xauth)
 	v := new(CachePage)
-	return v, rpc.ApiGetJsonWithTimeout(path+"?"+q.encode(), v, c.timeout)
+	return v, c.ApiGetJsonWithTimeout(path+"?"+q.encode(), v, c.timeout)
 }
 
 type CacheClearResult struct {

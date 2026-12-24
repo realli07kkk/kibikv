@@ -4,6 +4,7 @@ package consoleauth
 import (
 	"net/http"
 	"path"
+	"regexp"
 	"strings"
 )
 
@@ -29,6 +30,16 @@ func IsRole(role string) bool {
 }
 func IsService(role string) bool { return role == CLI || role == HA || role == Proxy }
 
+var clusterPath = regexp.MustCompile(`^/clusters/([a-zA-Z0-9_][a-zA-Z0-9_.-]*)/`)
+
+// SplitClusterPath 只解析显式前缀。签名仍绑定完整的原始 RequestURI。
+func SplitClusterPath(p string) (string, string) {
+	if m := clusterPath.FindStringSubmatch(p); m != nil {
+		return m[1], p[len(m[0])-1:]
+	}
+	return "", p
+}
+
 // 新增路由时在此显式划分权限。拒绝前后端可能以不同方式解释的路径。
 func Allowed(role string, r *http.Request) bool {
 	u := r.URL
@@ -36,6 +47,7 @@ func Allowed(role string, r *http.Request) bool {
 	if p == "" || path.Clean(p) != p || strings.Contains(u.Path, "//") || strings.ContainsAny(u.Path, "\\\r\n\x00") || strings.Contains(strings.ToLower(u.EscapedPath()), "%2f") {
 		return false
 	}
+	_, p = SplitClusterPath(p)
 	read := r.Method == http.MethodGet || r.Method == http.MethodHead
 	put := r.Method == http.MethodPut
 	if !read && !put && r.Method != http.MethodPost {

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
-	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 func (s *apiServer) Trace(w http.ResponseWriter, req *http.Request) {
@@ -35,7 +34,7 @@ func (c *ApiClient) Trace(p *TraceCapture) (*TraceSnapshot, error) {
 	path := c.encodeURL("/api/proxy/trace/%s", c.xauth)
 	v := new(TraceSnapshot)
 	if p != nil {
-		return v, rpc.ApiPutJsonWithTimeout(path, p, v, c.timeout)
+		return v, c.ApiPutJsonWithTimeout(path, p, v, c.timeout)
 	}
-	return v, rpc.ApiGetJsonWithTimeout(path, v, c.timeout)
+	return v, c.ApiGetJsonWithTimeout(path, v, c.timeout)
 }

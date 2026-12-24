@@ -310,5 +310,9 @@ func EncodeURL(host string, format string, args ...any) string {
 	u.Scheme = "http"
 	u.Host = host
 	u.Path = fmt.Sprintf(format, args...)
+	if h, name, ok := strings.Cut(host, "/clusters/"); ok && !strings.ContainsAny(name, "/?#") && name != "" && (strings.HasPrefix(u.Path, "/api/topom/") || u.Path == "/topom" || strings.HasPrefix(u.Path, "/topom/")) {
+		u.Host = h
+		u.Path = "/clusters/" + name + u.Path
+	}
 	return u.String()
 }

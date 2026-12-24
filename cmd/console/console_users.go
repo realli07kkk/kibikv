@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/realli07kkk/kibikv/pkg/audit"
 	"github.com/realli07kkk/kibikv/pkg/consoleauth"
 	"github.com/realli07kkk/kibikv/pkg/models"
@@ -45,6 +46,33 @@ func (a consoleAccount) role(product string) string {
 }
 func (a consoleAccount) global() bool { return a.role("*") == consoleauth.Admin }
 
+func validGrant(s string) bool {
+	if id, ok := strings.CutPrefix(s, "cluster:"); ok {
+		u, e := uuid.Parse(id)
+		return e == nil && u != uuid.Nil && u.String() == id
+	}
+	return s == "*" || models.ValidateProduct(s) == nil
+}
+
+func (s *routeSnapshot) role(a consoleAccount, name string) string {
+	if c, ok := s.scopes[name]; ok {
+		if a.Disabled {
+			return ""
+		}
+		return a.Grants["cluster:"+c.ID]
+	}
+	return a.role(name)
+}
+
+// 只为本次界面展示投影名称。授权始终从同一份不可变路由快照重新求值。
+func (s *routeSnapshot) display(a consoleAccount) consoleAccount {
+	a.Grants = maps.Clone(a.Grants)
+	for name := range s.scopes {
+		a.Grants[name] = s.role(a, name)
+	}
+	return a
+}
+
 type credential struct {
 	consoleAccount
 	Salt []byte `json:"salt"`
@@ -67,7 +95,7 @@ func (s accountFile) validate() error {
 		}
 		for product, role := range a.Grants {
 			grants++
-			if grants > 4096 || len(product) > 96 || product != "*" && models.ValidateProduct(product) != nil || !consoleauth.IsRole(role) {
+			if grants > 4096 || len(product) > 96 || !validGrant(product) || !consoleauth.IsRole(role) {
 				return fmt.Errorf("invalid product or role")
 			}
 		}
@@ -88,8 +116,9 @@ type accountUpdate struct {
 	Password string         `json:"password,omitempty"`
 }
 type userList struct {
-	Revision int64            `json:"revision"`
-	Accounts []consoleAccount `json:"accounts"`
+	Managed  map[string]string `json:"managed,omitempty"`
+	Revision int64             `json:"revision"`
+	Accounts []consoleAccount  `json:"accounts"`
 }
 type consoleSession struct {
 	name string

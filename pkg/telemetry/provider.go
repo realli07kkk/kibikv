@@ -29,6 +29,8 @@ const scope = "github.com/realli07kkk/kibikv"
 const timeout = 2 * time.Second
 
 type Provider struct {
+	cluster    bool
+	instance   string
 	cfg        *settings
 	signals    map[string]*exportHealth
 	logger     log.Logger
@@ -42,21 +44,36 @@ type Provider struct {
 
 // Open 默认返回 nil。构造导出器不探测远端，Collector 故障不改变服务就绪条件。
 func Open(component, product string, collect func(*Snapshot)) (*Provider, error) {
+	return open(component, product, "", 0, uuid.NewString(), collect)
+}
+
+// OpenCluster 只采集本集群的控制面与导出器指标。进程级采样由 CoreNode 独占。
+func (p *Provider) OpenCluster(product, id string, generation uint64, collect func(*Snapshot)) (*Provider, error) {
+	if p == nil {
+		return nil, nil
+	}
+	return open("core", product, id, generation, p.instance, collect)
+}
+
+func open(component, product, id string, generation uint64, instance string, collect func(*Snapshot)) (*Provider, error) {
 	cfg, err := load(component)
 	if cfg == nil || err != nil {
 		return nil, err
 	}
 	attrs := []attribute.KeyValue{
 		attribute.String("service.name", "kibikv-"+component),
-		attribute.String("service.instance.id", uuid.NewString()),
+		attribute.String("service.instance.id", instance),
 		attribute.String("service.version", utils.Version),
 		attribute.String("kibikv.component", component),
 	}
 	if product != "" {
 		attrs = append(attrs, attribute.String("kibikv.product", product))
 	}
+	if id != "" {
+		attrs = append(attrs, attribute.String("kibikv.cluster.id", id), attribute.String("kibikv.cluster.generation", fmt.Sprint(generation)))
+	}
 	res := resource.NewSchemaless(attrs...)
-	p := &Provider{cfg: cfg, meter: noop.NewMeterProvider().Meter(scope)}
+	p := &Provider{instance: instance, cluster: id != "", cfg: cfg, meter: noop.NewMeterProvider().Meter(scope)}
 	metrics := new(exportHealth)
 	logs := &exportHealth{capacity: logCapacity}
 	traces := &exportHealth{capacity: traceCapacity}
@@ -72,7 +89,9 @@ func Open(component, product string, collect func(*Snapshot)) (*Provider, error)
 	}
 	var process processSample
 	sample := func(m *Snapshot) {
-		process.collect(m)
+		if !p.cluster {
+			process.collect(m)
+		}
 		metrics.collect(m, "metrics")
 		if cfg.logs.endpoint != "" {
 			logs.collect(m, "logs")
@@ -95,7 +114,7 @@ func Open(component, product string, collect func(*Snapshot)) (*Provider, error)
 		if err != nil {
 			return nil, fmt.Errorf("cannot initialize OTLP metrics exporter")
 		}
-		reader := sdkmetric.NewPeriodicReader(metricExporter{ex, metrics}, sdkmetric.WithInterval(cfg.interval), sdkmetric.WithTimeout(timeout), sdkmetric.WithProducer(&producer{start: time.Now(), collect: sample}))
+		reader := sdkmetric.NewPeriodicReader(metricExporter{ex, metrics}, sdkmetric.WithInterval(cfg.interval), sdkmetric.WithTimeout(timeout), sdkmetric.WithProducer(&producer{cluster: p.cluster, start: time.Now(), collect: sample}))
 		mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader), sdkmetric.WithResource(res), sdkmetric.WithCardinalityLimit(2048))
 		p.meter = mp.Meter(scope)
 		p.shutdown = append(p.shutdown, mp.Shutdown)
@@ -134,7 +153,9 @@ func Open(component, product string, collect func(*Snapshot)) (*Provider, error)
 	}
 	p.operations = p.Duration("kibikv_operation_duration_seconds")
 	p.requests = p.Duration("kibikv_http_request_duration_seconds")
-	p.Event(ctx, "process.started", false)
+	if !p.cluster {
+		p.Event(ctx, "process.started", false)
+	}
 	return p, nil
 }
 
@@ -155,7 +176,9 @@ func (p *Provider) Close() {
 	p.closeOnce.Do(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
-		p.Event(ctx, "process.stopped", false)
+		if !p.cluster {
+			p.Event(ctx, "process.stopped", false)
+		}
 		var wg sync.WaitGroup
 		for _, shutdown := range p.shutdown {
 			wg.Go(func() { _ = shutdown(ctx) })

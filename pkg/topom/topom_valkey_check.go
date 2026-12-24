@@ -62,6 +62,20 @@ func (s *Topom) admitValkeySlotServer(pool *redis.Pool, addr string, force bool)
 }
 
 func (s *Topom) admittedSlotServerRunID(pool *redis.Pool, addr string, force bool) (string, error) {
+	if s.managed != nil {
+		r := s.managed.resources[addr]
+		if r.Kind != "server" {
+			return "", errors.New("server outside cluster inventory")
+		}
+		runID, err := s.verifyValkeySlotServer(pool, addr)
+		if err != nil {
+			return "", err
+		}
+		if runID != r.BootID {
+			return "", errors.New("server boot identity changed")
+		}
+		return runID, nil
+	}
 	required := 0
 	if s.config.ValkeyStrictAdmissionEnabled {
 		required = s.config.ValkeyAdmissionDatabases

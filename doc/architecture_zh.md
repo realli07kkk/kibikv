@@ -4,6 +4,8 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。客户端连接 KibiKV 
 
 ![KibiKV 请求路由和控制面](pictures/architecture.png)
 
+单机入口管理一个集群。[共享 Core](managed_core_zh.md) 通过节点级监听管理多个独立集群，每个集群保有独立的 Topom、Store、授权、资源和持久锁。共享节点暂不自动接管。
+
 ## 术语
 
 | 术语 | 含义 | 位置 |

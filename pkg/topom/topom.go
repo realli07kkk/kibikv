@@ -61,16 +61,18 @@ import (
 // hotKeyCacheFanoutTargets, shardTopologySnapshot) take no mutex at all: they
 // load the immutable snapshot published in topo/statsView with one atomic load.
 type Topom struct {
-	peerTLSMu    sync.Mutex
-	verifier     *consoleauth.Verifier
-	audit        *audit.Log
-	alerts       atomic.Pointer[alert.Engine]
-	history      historyCollector
-	otel         *telemetry.Provider
-	observations coreMetrics
-	tasks        atomic.Pointer[ops.Queue]
-	backups      atomic.Pointer[backup.Manager]
-	taskSlots    slotObservation
+	managed        *managedRuntime
+	proxyTransport rpc.ProxyTransport
+	peerTLSMu      sync.Mutex
+	verifier       *consoleauth.Verifier
+	audit          *audit.Log
+	alerts         atomic.Pointer[alert.Engine]
+	history        historyCollector
+	otel           *telemetry.Provider
+	observations   coreMetrics
+	tasks          atomic.Pointer[ops.Queue]
+	backups        atomic.Pointer[backup.Manager]
+	taskSlots      slotObservation
 	// topoWriteMu serializes topology writes; see the lock ordering above.
 	topoWriteMu sync.Mutex
 	// 复制调度器一次只处理一个动作。补写结果与执行新动作互斥，
@@ -246,6 +248,10 @@ type Topom struct {
 var ErrClosedTopom = errors.New("use of closed topom")
 
 func New(client models.Client, config *Config) (*Topom, error) {
+	return newTopom(client, config, nil)
+}
+
+func newTopom(client models.Client, config *Config, managed *managedRuntime) (*Topom, error) {
 	if err := config.Validate(); err != nil {
 		return nil, errors.Trace(err)
 	}
@@ -259,13 +265,18 @@ func New(client models.Client, config *Config) (*Topom, error) {
 		}
 		config = &copy
 	}
-	s := &Topom{}
+	s := &Topom{managed: managed}
 	if config.ConsoleGatewayKeyFile != "" {
 		key, e := consoleauth.LoadKey(config.ConsoleGatewayKeyFile)
 		if e != nil {
 			return nil, e
 		}
 		s.verifier = &consoleauth.Verifier{Root: key, Product: config.ProductName}
+		if managed != nil {
+			s.verifier.Root = key.ForCluster(managed.ID, managed.Generation)
+			s.verifier.Product = managed.ID
+			s.proxyTransport = rpc.NewProxyTransport(managed.ProxyTLS)
+		}
 	}
 	s.config = config
 	s.exit.C = make(chan struct{})
@@ -308,13 +319,26 @@ func New(client models.Client, config *Config) (*Topom, error) {
 	s.pitr.topom = s
 	s.dataMigration = newDataMigrationManager(config, s)
 
-	if err := s.setup(config); err != nil {
+	if managed != nil {
+		s.model.ClusterID = managed.ID
+		s.model.Generation = managed.Generation
+		s.model.AdminAddr = managed.AdminAddr + "/clusters/" + managed.Name
+		s.model.TLS = managed.TLS
+		s.model.Token = rpc.NewToken(managed.Name, managed.AdminAddr)
+		s.xauth = rpc.NewXAuth(managed.Name)
+	} else if err := s.setup(config); err != nil {
 		s.Close()
 		return nil, err
 	}
 
 	s.audit = audit.Open(config.Settings, config.ProductName, "dashboard/"+s.model.AdminAddr)
-	provider, err := telemetry.Open("core", config.ProductName, s.collectTelemetry)
+	var provider *telemetry.Provider
+	var err error
+	if managed == nil {
+		provider, err = telemetry.Open("core", config.ProductName, s.collectTelemetry)
+	} else {
+		provider, err = managed.NodeTelemetry.OpenCluster(managed.Name, managed.ID, managed.Generation, s.collectTelemetry)
+	}
 	if err != nil {
 		s.Close()
 		return nil, err
@@ -325,7 +349,9 @@ func New(client models.Client, config *Config) (*Topom, error) {
 	}
 	log.Warnf("create new topom:\n%s", s.model.Encode())
 
-	go s.serveAdmin()
+	if managed == nil {
+		go s.serveAdmin()
+	}
 
 	return s, nil
 }
@@ -373,6 +399,7 @@ func (s *Topom) Close() error {
 	s.closedFlag.Store(true)
 	defer close(s.closeDone)
 	defer s.otel.Close()
+	defer s.proxyTransport.CloseIdleConnections()
 	close(s.exit.C)
 
 	if s.ladmin != nil {

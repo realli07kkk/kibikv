@@ -32,7 +32,9 @@ admin_tls_key_file = "/etc/kibikv/admin/proxy.key"
 admin_tls_client_ca_file = "/etc/kibikv/admin/clients.pem"
 ```
 
-在 Core 和直连 Proxy 的 `kibikv-admin` 进程同时设置 `KIBIKV_PROXY_ADMIN_TLS_CA_FILE`、`KIBIKV_PROXY_ADMIN_TLS_CERT_FILE`、`KIBIKV_PROXY_ADMIN_TLS_KEY_FILE`。分别指向服务端 CA、管理客户端证书链和私钥。CA 也可设为 `system`。进程内所有 Proxy 管理请求共用同一套信任配置，地址仍为 host:port。启用前核对证书 SAN，维护窗口内同步切换所有受管节点和调用方。连接失败不会降级到 HTTP。直接用浏览器访问 Proxy 管理链接时也要安装管理客户端证书。
+[共享 Core](managed_core_zh.md) 在节点清单中配置唯一监听证书，在各集群条目下分别指定 Proxy 管理信任和客户端证书，独立建池。以下环境变量用于单机和直连工具。
+
+在单机 Core 和直连 Proxy 的 `kibikv-admin` 进程同时设置 `KIBIKV_PROXY_ADMIN_TLS_CA_FILE`、`KIBIKV_PROXY_ADMIN_TLS_CERT_FILE`、`KIBIKV_PROXY_ADMIN_TLS_KEY_FILE`。分别指向服务端 CA、管理客户端证书链和私钥。CA 也可设为 `system`。进程内所有 Proxy 管理请求共用同一套信任配置，地址仍为 host:port。启用前核对证书 SAN，维护窗口内同步切换所有受管节点和调用方。连接失败不会降级到 HTTP。直接用浏览器访问 Proxy 管理链接时也要安装管理客户端证书。
 
 ## Core 调用方
 

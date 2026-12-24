@@ -17,6 +17,8 @@ type coreConfig struct {
 
 	NCPU        cli.String
 	Config      cli.String
+	Clusters    cli.String
+	ClusterOp   cli.String
 	Log         cli.String
 	LogLevel    cli.String
 	HostAdmin   cli.String
@@ -38,6 +40,8 @@ func newCoreFlagSet(cfg *coreConfig) *flag.FlagSet {
 	fs.Var(&cfg.DefaultConfig, "default-config", "print the default configuration")
 	fs.Var(&cfg.Version, "version", "print version")
 	fs.Var(&cfg.NCPU, "ncpu", "set runtime.GOMAXPROCS to N or use auto")
+	fs.Var(&cfg.Clusters, "clusters", "run a shared Core with a cluster manifest")
+	fs.Var(&cfg.ClusterOp, "cluster-op", "offline managed-cluster operation file")
 	fs.Var(&cfg.Config, "config", "run with the specific configuration")
 	fs.Var(&cfg.Log, "log", "set path/name of daily rotated log file")
 	fs.Var(&cfg.LogLevel, "log-level", "set the log-level")
@@ -72,6 +76,12 @@ func parseCoreArgs(args []string) (*coreConfig, bool, error) {
 	coordinator, _, err := cfg.Coordinator.Parse()
 	if err != nil {
 		return nil, false, err
+	}
+	if cfg.ClusterOp.Provided && !cfg.Clusters.Provided {
+		return nil, false, fmt.Errorf("--cluster-op requires --clusters")
+	}
+	if cfg.Clusters.Provided && (cfg.ProductName.Provided || cfg.ProductAuth.Provided || cfg.Config.Provided || cfg.HostAdmin.Provided) {
+		return nil, false, fmt.Errorf("--clusters conflicts with single-cluster options")
 	}
 	cfg.CoordinatorArg = coordinator
 	return cfg, false, nil

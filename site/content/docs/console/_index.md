@@ -6,6 +6,8 @@ description: 从产品名出发，核对客户端入口、存储组和 slot 的�
 
 使用[内置演示](/docs/quick-start/console/)熟悉页面，或打开本地集群的 `http://127.0.0.1:9090/`。操作前在产品选择器核对名称与环境。带 `mock=1` 的地址只修改模拟数据。
 
+接入[共享 Core](/docs/operations/managed-core/) 时，管理员需要按集群 ID 分配权限。旧名称和通配权限不能直接访问共享集群。
+
 ## 在当前页面打开帮助
 
 点击顶栏问号，查看当前页面或子页的操作要点和 Core 构建信息。管理员在 Core 设置 `docs_base_url` 后会出现对应文档、[故障排查](/docs/troubleshooting/)和[版本说明](/docs/reference/versions/)入口。部署地址可包含内网站点子路径。未设置时保留本地提示。

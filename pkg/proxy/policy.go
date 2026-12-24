@@ -11,7 +11,6 @@ import (
 	"github.com/realli07kkk/kibikv/internal/identifier"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
-	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 const RateLimitPolicy = "rate-limit"
@@ -235,7 +234,7 @@ func (c *ApiClient) Policy(kind string, p *models.Policy) (*PolicyStatus, error)
 	url := c.encodeURL("/api/proxy/policies/%s/%s", c.xauth, kind)
 	v := new(PolicyStatus)
 	if p != nil {
-		return v, rpc.ApiPutJsonWithTimeout(url, p, v, c.timeout)
+		return v, c.ApiPutJsonWithTimeout(url, p, v, c.timeout)
 	}
-	return v, rpc.ApiGetJsonWithTimeout(url, v, c.timeout)
+	return v, c.ApiGetJsonWithTimeout(url, v, c.timeout)
 }

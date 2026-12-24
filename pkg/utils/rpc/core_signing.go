@@ -79,12 +79,19 @@ func coreRequest(c *http.Client, r *http.Request) (*http.Client, error) {
 	}
 	p := r.URL.Path
 	if p == "/proxy" || strings.HasPrefix(p, "/proxy/") || strings.HasPrefix(p, "/api/proxy/") {
+		if c != client {
+			if tr, ok := c.Transport.(*http.Transport); ok && tr.TLSClientConfig != nil {
+				r.URL.Scheme = "https"
+			}
+			return c, nil
+		}
 		if secure := proxyAdminClient.Load(); secure != nil {
 			r.URL.Scheme = "https"
 			return secure, nil
 		}
 		return c, nil
 	}
+	_, p = consoleauth.SplitClusterPath(p)
 	s := coreSigner.Load()
 	if s == nil || p != "/topom" && !strings.HasPrefix(p, "/api/topom/") && !strings.HasPrefix(p, "/topom/") {
 		return c, nil

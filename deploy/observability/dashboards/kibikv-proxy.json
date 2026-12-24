@@ -116,9 +116,9 @@
           "value": "$__all"
         },
         "options": [],
-        "definition": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"kibikv.product\"!=\"\"}[$__range]), \"choice\", \"$1\", \"kibikv.product\", \"(.+)\")))",
+        "definition": "query_result(count by (choice) (label_replace(last_over_time({__name__=~\"kibikv_process_uptime_seconds|kibikv_core_cluster_online\",\"kibikv.product\"!=\"\"}[$__range]), \"choice\", \"$1\", \"kibikv.product\", \"(.+)\")))",
         "query": {
-          "query": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"kibikv.product\"!=\"\"}[$__range]), \"choice\", \"$1\", \"kibikv.product\", \"(.+)\")))",
+          "query": "query_result(count by (choice) (label_replace(last_over_time({__name__=~\"kibikv_process_uptime_seconds|kibikv_core_cluster_online\",\"kibikv.product\"!=\"\"}[$__range]), \"choice\", \"$1\", \"kibikv.product\", \"(.+)\")))",
           "refId": "StandardVariableQuery"
         }
       },

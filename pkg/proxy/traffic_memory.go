@@ -11,7 +11,6 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
 	client "github.com/realli07kkk/kibikv/pkg/utils/redis"
-	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 type MemoryCandidate struct {
@@ -221,5 +220,5 @@ func (s *apiServer) CheckMemory(w http.ResponseWriter, r *http.Request) {
 }
 func (c *ApiClient) CheckMemory(u MemoryRequest) (*MemoryResult, error) {
 	v := new(MemoryResult)
-	return v, rpc.ApiPutJsonWithTimeout(c.encodeURL("/api/proxy/traffic/memory/%s", c.xauth), u, v, c.timeout)
+	return v, c.ApiPutJsonWithTimeout(c.encodeURL("/api/proxy/traffic/memory/%s", c.xauth), u, v, c.timeout)
 }

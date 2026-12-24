@@ -1,0 +1,398 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	coordarg "github.com/realli07kkk/kibikv/cmd/internal/coordinator"
+	"github.com/realli07kkk/kibikv/pkg/consoleauth"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/models/etcd"
+	"github.com/realli07kkk/kibikv/pkg/telemetry"
+	"github.com/realli07kkk/kibikv/pkg/topom"
+	"github.com/realli07kkk/kibikv/pkg/utils"
+	"github.com/realli07kkk/kibikv/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/pkg/utils/tlsconfig"
+	"go.opentelemetry.io/otel/attribute"
+)
+
+type nodeManifest struct {
+	AdminAddr string        `json:"admin_addr"`
+	HostAdmin string        `json:"host_admin,omitempty"`
+	StateDir  string        `json:"state_dir"`
+	TLSCert   string        `json:"tls_cert_file,omitempty"`
+	TLSKey    string        `json:"tls_key_file,omitempty"`
+	TLSCA     string        `json:"tls_client_ca_file,omitempty"`
+	Clusters  []clusterSpec `json:"clusters"`
+}
+type clusterSpec struct {
+	models.ClusterIdentity
+	Config     string            `json:"config"`
+	EtcdConfig string            `json:"etcd_config,omitempty"`
+	Mode       string            `json:"mode"`
+	Resources  []models.Resource `json:"resources"`
+	ProxyCA    string            `json:"proxy_tls_ca_file,omitempty"`
+	ProxyCert  string            `json:"proxy_tls_cert_file,omitempty"`
+	ProxyKey   string            `json:"proxy_tls_key_file,omitempty"`
+}
+
+func readJSON(path string, v any) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	d := json.NewDecoder(f)
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		return err
+	}
+	if d.Decode(new(any)) != io.EOF {
+		return fmt.Errorf("unexpected trailing input")
+	}
+	return nil
+}
+
+func (m *nodeManifest) validate() error {
+	if m.AdminAddr == "" || !filepath.IsAbs(m.StateDir) || len(m.Clusters) == 0 {
+		return fmt.Errorf("admin_addr, absolute state_dir and clusters required")
+	}
+	names, ids := map[string]bool{}, map[string]bool{}
+	for _, s := range m.Clusters {
+		if names[s.Name] || ids[s.ID] {
+			return fmt.Errorf("ambiguous cluster name or ID")
+		}
+		names[s.Name], ids[s.ID] = true, true
+	}
+	return nil
+}
+
+func (s clusterSpec) config(root, addr string) (*topom.Config, error) {
+	if s.Validate() != nil || s.Mode != models.ManagedPersistent {
+		return nil, fmt.Errorf("invalid identity or unsupported management mode")
+	}
+	c := topom.NewDefaultConfig()
+	c.ProductName = s.Name
+	if err := c.LoadStrict(s.Config); err != nil {
+		return nil, err
+	}
+	if c.ProductName != s.Name || c.ConsoleGatewayKeyFile == "" || c.Files.Enabled() {
+		return nil, fmt.Errorf("expected matching product_name, console_gateway_key_file and node-level listener TLS")
+	}
+	if c.PitrEnabled || c.BackupEnabled || c.ProxyRolloutFile != "" {
+		return nil, fmt.Errorf("PITR, backups and proxy rollout unavailable on managed Core")
+	}
+	c.AdminAddr = addr
+	c.DataMigrationEnabled = false
+	// 根目录由节点管理员指定。ID 与代次均无法包含路径分隔符，拒绝预置的目录链接。
+	dir := root
+	for _, part := range []string{"", s.ID, strconv.FormatUint(s.Generation, 10)} {
+		dir = filepath.Join(dir, part)
+		if err := privateDir(dir); err != nil {
+			return nil, err
+		}
+	}
+	for name, dst := range map[string]*string{"tasks": &c.TasksDirectory, "history": &c.HistoryDirectory, "audit": &c.AuditDirectory, "alerts": &c.AlertDirectory, "backup": &c.BackupDirectory, "rdb": &c.RDBAnalysisWorkspace, "migration": &c.DataMigrationWorkspace} {
+		*dst = filepath.Join(dir, name)
+		if err := privateDir(*dst); err != nil {
+			return nil, err
+		}
+	}
+	return c, c.Validate()
+}
+
+func privateDir(dir string) error {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+		return fmt.Errorf("expected private directory %s", dir)
+	}
+	return nil
+}
+
+type ClusterRuntime struct {
+	spec    clusterSpec
+	mu      sync.RWMutex
+	topom   *topom.Topom
+	handler http.Handler
+	err     error
+}
+
+type CoreNode struct {
+	manifest    nodeManifest
+	coordinator coordarg.Args
+	endpoints   string
+	etcdID      uint64
+	addr        string
+	tls         *tlsconfig.Status
+	listener    net.Listener
+	clusters    map[string]*ClusterRuntime
+	otel        *telemetry.Provider
+}
+
+func newCoreNode(m nodeManifest, a coordarg.Args) (*CoreNode, error) {
+	if err := m.validate(); err != nil {
+		return nil, err
+	}
+	if !a.HasEndpoints && !a.HasConfigFile {
+		return nil, fmt.Errorf("explicit etcd configuration required")
+	}
+	baseCfg, _, err := a.BuildForPreflight()
+	if err != nil {
+		return nil, err
+	}
+	base, err := etcd.New(baseCfg)
+	if err != nil {
+		return nil, err
+	}
+	id, _ := base.InitialEndpointVersions()
+	base.Close()
+	secure, status, err := (tlsconfig.Files{CertFile: m.TLSCert, KeyFile: m.TLSKey, ClientCAFile: m.TLSCA}).Server()
+	if err != nil {
+		return nil, err
+	}
+	l, err := net.Listen("tcp", m.AdminAddr)
+	if err != nil {
+		return nil, err
+	}
+	addr, err := utils.ReplaceUnspecifiedIP("tcp", l.Addr().String(), m.HostAdmin)
+	if err != nil {
+		l.Close()
+		return nil, err
+	}
+	n := &CoreNode{manifest: m, coordinator: a, endpoints: strings.Join(baseCfg.Endpoints, ","), etcdID: id, addr: addr, tls: status, listener: tlsconfig.Listener(l, secure), clusters: map[string]*ClusterRuntime{}}
+	for _, s := range m.Clusters {
+		n.clusters[s.Name] = &ClusterRuntime{spec: s}
+	}
+	n.otel, err = telemetry.Open("core", "", n.collect)
+	if err != nil {
+		l.Close()
+		return nil, err
+	}
+	return n, nil
+}
+
+func (n *CoreNode) collect(s *telemetry.Snapshot) {
+	for _, rt := range n.clusters {
+		rt.mu.RLock()
+		var online float64
+		if rt.topom != nil && rt.topom.IsOnline() {
+			online = 1
+		}
+		rt.mu.RUnlock()
+		if rt.spec.Validate() == nil {
+			s.Gauge("kibikv_core_cluster_online", online, attribute.String("cluster_id", rt.spec.ID), attribute.String("kibikv.product", rt.spec.Name))
+		}
+	}
+}
+
+func (n *CoreNode) start(rt *ClusterRuntime, spec clusterSpec) error {
+	c, err := spec.config(n.manifest.StateDir, n.addr)
+	if err != nil {
+		return err
+	}
+	proxyTLS, err := tlsconfig.ProxyClient(spec.ProxyCA, spec.ProxyCert, spec.ProxyKey)
+	if err != nil {
+		return err
+	}
+	a := n.coordinator
+	if spec.EtcdConfig != "" {
+		a.ConfigFile = spec.EtcdConfig
+		a.HasConfigFile = true
+	}
+	connection, err := a.Build(n.endpoints)
+	if err != nil {
+		return err
+	}
+	// 总览与实际连接使用同一份解析结果，凭据只留在 etcd 连接配置中。
+	c.CoordinatorAddr = strings.Join(connection.Endpoints, ",")
+	client, err := etcd.New(connection)
+	if err != nil {
+		return err
+	}
+	if id, _ := client.InitialEndpointVersions(); id != n.etcdID {
+		client.Close()
+		return fmt.Errorf("cluster etcd identity mismatch")
+	}
+	t, h, err := topom.NewManaged(client, c, topom.ManagedOptions{ClusterIdentity: spec.ClusterIdentity, Resources: spec.Resources, AdminAddr: n.addr, TLS: n.tls, NodeTelemetry: n.otel, ProxyTLS: proxyTLS})
+	if err != nil {
+		client.Close()
+		return err
+	}
+	if err := t.Start(true); err != nil {
+		t.Close()
+		return err
+	}
+	rt.mu.Lock()
+	rt.topom, rt.handler, rt.err = t, h, nil
+	rt.mu.Unlock()
+	return nil
+}
+
+// 各集群独立启动。失败仅影响自身路由，不在 HTTP 就绪路径中等待其他集群。
+func (n *CoreNode) startAll() error {
+	var wg sync.WaitGroup
+	for _, rt := range n.clusters {
+		wg.Go(func() {
+			if err := n.start(rt, rt.spec); err != nil {
+				rt.mu.Lock()
+				rt.err = err
+				rt.mu.Unlock()
+				log.WarnErrorf(err, "cluster %q unavailable", rt.spec.Name)
+			}
+		})
+	}
+	wg.Wait()
+	for _, rt := range n.clusters {
+		if rt.topom != nil {
+			return nil
+		}
+	}
+	return fmt.Errorf("no cluster could start")
+}
+
+// 只按运维信号重试停止或失败的实例。监听、集群集合和身份变更需要重启节点。
+func (n *CoreNode) retryStopped(path string) error {
+	var next nodeManifest
+	if err := readJSON(path, &next); err != nil {
+		return err
+	}
+	if err := next.validate(); err != nil {
+		return err
+	}
+	if next.AdminAddr != n.manifest.AdminAddr || next.HostAdmin != n.manifest.HostAdmin || next.StateDir != n.manifest.StateDir || next.TLSCert != n.manifest.TLSCert || next.TLSKey != n.manifest.TLSKey || next.TLSCA != n.manifest.TLSCA || len(next.Clusters) != len(n.clusters) {
+		return fmt.Errorf("node configuration changed, restart required")
+	}
+	for _, s := range next.Clusters {
+		rt := n.clusters[s.Name]
+		if rt == nil || s.ClusterIdentity != rt.spec.ClusterIdentity {
+			return fmt.Errorf("cluster identity changed")
+		}
+	}
+	for _, s := range next.Clusters {
+		rt := n.clusters[s.Name]
+		if old := rt.topom; old != nil {
+			if !old.IsClosed() {
+				continue
+			}
+			// Close 会等上一次清理完成，禁止文件、连接池与持久锁重叠。
+			if err := old.Close(); err != nil {
+				return err
+			}
+		}
+		if err := n.start(rt, s); err != nil {
+			log.WarnErrorf(err, "cluster %s remains stopped", s.Name)
+		}
+	}
+	return nil
+}
+
+func (n *CoreNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	name, _ := consoleauth.SplitClusterPath(r.URL.Path)
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || name == "" || !strings.HasPrefix(r.URL.EscapedPath(), "/clusters/"+name+"/") ||
+		q.Has("forward") || q.Has("cluster") || q.Has("cluster_id") || q.Has("product") || len(r.Header.Values(consoleauth.Header)) != 1 {
+		http.Error(w, "one explicit signed cluster path required", http.StatusBadRequest)
+		return
+	}
+	rt := n.clusters[name]
+	if rt == nil {
+		http.NotFound(w, r)
+		return
+	}
+	rt.mu.RLock()
+	h, t := rt.handler, rt.topom
+	rt.mu.RUnlock()
+	if t == nil || !t.IsOnline() {
+		http.Error(w, "cluster unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	h.ServeHTTP(w, r)
+}
+
+func (n *CoreNode) close() {
+	n.listener.Close()
+	var wg sync.WaitGroup
+	for _, rt := range n.clusters {
+		if rt.topom != nil {
+			wg.Go(func() {
+				if err := rt.topom.Close(); err != nil {
+					log.WarnErrorf(err, "close cluster %s", rt.spec.Name)
+				}
+			})
+		}
+	}
+	wg.Wait()
+	n.otel.Close()
+}
+
+func runCoreNode(cfg *coreConfig) error {
+	var m nodeManifest
+	if err := readJSON(cfg.Clusters.Value, &m); err != nil {
+		return err
+	}
+	if err := m.validate(); err != nil {
+		return err
+	}
+	if cfg.ClusterOp.Provided {
+		return runClusterOperation(m, cfg)
+	}
+	n, err := newCoreNode(m, cfg.CoordinatorArg)
+	if err != nil {
+		return err
+	}
+	defer n.close()
+	if cfg.Pidfile.Provided {
+		if err := os.WriteFile(cfg.Pidfile.Value, []byte(strconv.Itoa(os.Getpid())), 0644); err != nil {
+			return err
+		}
+		defer os.Remove(cfg.Pidfile.Value)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	reload := make(chan os.Signal, 1)
+	signal.Notify(reload, syscall.SIGHUP)
+	defer signal.Stop(reload)
+	srv := utils.NewAdminHTTPServer(n)
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(n.listener) }()
+	defer srv.Close()
+	if err := n.startAll(); err != nil {
+		return err
+	}
+	log.Warnf("managed Core listening on %s", n.addr)
+	for {
+		select {
+		case <-reload:
+			if err := n.retryStopped(cfg.Clusters.Value); err != nil {
+				log.WarnErrorf(err, "cannot retry stopped clusters")
+			}
+		case <-ctx.Done():
+			shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			return srv.Shutdown(shutdown)
+		case err := <-done:
+			if errors.Is(err, http.ErrServerClosed) {
+				return nil
+			}
+			return err
+		}
+	}
+
+}

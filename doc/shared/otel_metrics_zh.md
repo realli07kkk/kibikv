@@ -1,14 +1,14 @@
 ## KibiKV 原生 OpenTelemetry 指标字典
 
-这份字典覆盖 339 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。127 个由 Go 组件直接上报，212 个由 Core 从集群监控帧转换。不同资源可以使用同一个名称，共有 285 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
+这份字典覆盖 340 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。128 个由 Go 组件直接上报，212 个由 Core 从集群监控帧转换。不同资源可以使用同一个名称，共有 285 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
 
 ## 读数约定
 
-- **Gauge**（243 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
+- **Gauge**（244 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
 - **Sum**（81 个）是单调累加的累计值。按实例和标签分开计算增量或速率，再按需要聚合。实例重启或手动清零可能重置基线。只有一个样本的短任务请查原值。
 - **Histogram**（15 个）是以秒计的累计耗时分布。在配套 VictoriaMetrics 中，`_count` 为样本数，`_sum` 为耗时之和，`_bucket` 按 `le` 标记不超过桶边界的样本数。区间均值用同段耗时增量除以样本增量，分位数从桶计算。没有新样本时不应解释为零延迟。
 - **单位**沿用 OTLP 元数据。`1` 表示数量、状态、标识或无量纲比值，`1/s` 表示每秒次数，`{cpu}` 表示核数，`%` 表示百分数。`By` 表示字节，`By/s` 和 `KiBy/s` 分别表示字节每秒和 KiB 每秒。`s`、`us` 表示秒和微秒，`ms/s` 与 `us/s` 表示每秒累计的毫秒和微秒。
-- **资源**用 `service.name` 区分 `kibikv-proxy`、`kibikv-core`、`kibikv-ha`、`kibikv-console`、`kibikv-admin` 和 `kibikv-shake`，另有 `service.instance.id`、`service.version` 和 `kibikv.component`。每次初始化生成新实例标识。仅 Proxy 和 Core 带 `kibikv.product`。表中「通用」指全部六种组件，短任务可能只在退出时上报一次。
+- **资源**用 `service.name` 区分 `kibikv-proxy`、`kibikv-core`、`kibikv-ha`、`kibikv-console`、`kibikv-admin` 和 `kibikv-shake`，另有 `service.instance.id`、`service.version` 和 `kibikv.component`。单机每次初始化生成新实例标识。共享 Core 同一进程共用实例标识，进程指标只上报一次。每个运行集群带 `kibikv.product`、`kibikv.cluster.id` 和 `kibikv.cluster.generation`。节点上报的集群在线状态用数据点属性 `kibikv.product` 和 `cluster_id` 区分集群。表中「通用」指全部六种组件，短任务可能只在退出时上报一次。
 - **升级查询**　旧服务名为 `kibikv-dashboard`、`kibikv-fe`。查询跨版本区间时同时选择新旧服务。`kibikv_dashboard_*` 指标由 Core 上报，名称保持不变。
 - **时间窗口**由代理即时统计、Core 周期采集和 OTLP 导出分别决定。Core 对累计值求差需要同一进程的连续有效帧，首次采集、计数回退、重启或间隔超过两个采集周期时可能缺测。扩展探测失效时仍可能有部分基础数据。
 
@@ -67,6 +67,7 @@
 | `kibikv_dashboard_replication_actions` | 复制动作节点数 | Gauge | `1` | Core | `state` | 按已发布拓扑统计 pending、syncing、synced_failed 三种状态的节点数。无拓扑时缺测，已有拓扑时空状态报零。同步结果待补记时仍计入 syncing，不能据此推断后端命令仍在执行。 |
 | `kibikv_dashboard_deferred_probes_total` | 延后发布探测 | Sum | `1` | Core | — | 探测结果在同步等待预算内未合并，转由后台继续发布的次数。 |
 | `kibikv_dashboard_skipped_probes_total` | 跳过发布探测 | Sum | `1` | Core | — | 拓扑锁忙且后台发布名额已满时仅验证、不合并结果的次数。持续增长时检查控制面争用。 |
+| `kibikv_core_cluster_online` | 共享 Core 集群在线状态 | Gauge | `1` | Core | `cluster_id` | 按节点清单中的合法集群身份采样。运行中为 1，初始化未完成、启动失败或已停止为 0。进程退出后缺测。单机模式不产生此指标。 |
 
 ### 告警外发
 

@@ -72,6 +72,7 @@ type Client struct {
 	requestTimeout time.Duration
 	closed         atomic.Bool
 	owner          atomic.Pointer[coreOwner]
+	managed        *management
 	metrics        *rpcMetrics
 	clusterID      uint64
 	versions       []string
@@ -396,6 +397,9 @@ func (c *Client) Create(path string, data []byte) error {
 	if err := owner.checkKey(path); err != nil {
 		return err
 	}
+	if c.managed != nil && isMemberKey(c.managed.Name, path) {
+		return errors.New("managed membership requires a transaction")
+	}
 	succeeded, _, err := c.txnCreate(path, data, owner.fence()...)
 	if err != nil {
 		return err
@@ -409,6 +413,12 @@ func (c *Client) Create(path string, data []byte) error {
 func (c *Client) Update(path string, data []byte) error {
 	if err := c.checkOpen(); err != nil {
 		return err
+	}
+	if c.managed != nil && isMemberKey(c.managed.Name, path) {
+		if data == nil {
+			return errors.New("empty membership")
+		}
+		return c.writeMembers(path, data)
 	}
 	conditions, err := c.updateConditions(path, data)
 	if err != nil {
@@ -433,6 +443,9 @@ func (c *Client) Delete(path string) error {
 	owner := c.owner.Load()
 	if err := owner.checkKey(path); err != nil {
 		return err
+	}
+	if c.managed != nil && isMemberKey(c.managed.Name, path) {
+		return c.writeMembers(path, nil)
 	}
 	conditions := owner.fence()
 	if owner.isSlotMarker(path) {
@@ -698,6 +711,9 @@ func (c *Client) UpdateBatch(kvs map[string][]byte) error {
 	for key := range kvs {
 		if err := owner.checkKey(key); err != nil {
 			return err
+		}
+		if c.managed != nil && isMemberKey(c.managed.Name, key) {
+			return errors.New("managed membership cannot be batched")
 		}
 		if owner != nil && (key == models.ACLPath(owner.product) || key == models.ProxyQPSLimitPath(owner.product)) {
 			return &OpError{Op: "update-batch", Key: key, Kind: KindRejected, Err: errors.New("revisioned targets require individual updates")}

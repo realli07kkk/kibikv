@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/audit"
-	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 // 只有启用历史采集的管理端才读取扩展统计。不经管理 API 暴露命令参数或客户端地址。
@@ -151,5 +150,5 @@ func (s *apiServer) Monitor(w http.ResponseWriter, r *http.Request) {
 }
 func (c *ApiClient) Monitor() (*MonitorSnapshot, error) {
 	v := new(MonitorSnapshot)
-	return v, rpc.ApiGetJsonWithTimeout(c.encodeURL("/api/proxy/monitor/%s", c.xauth), v, c.timeout)
+	return v, c.ApiGetJsonWithTimeout(c.encodeURL("/api/proxy/monitor/%s", c.xauth), v, c.timeout)
 }

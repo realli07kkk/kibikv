@@ -1,0 +1,100 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/realli07kkk/kibikv/pkg/consoleauth"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/models/etcd"
+	"github.com/realli07kkk/kibikv/pkg/topom"
+)
+
+// 危险操作单独执行，不随节点启动重放。身份、预期版本及隔离确认全部显式给出。
+type clusterOperation struct {
+	models.ClusterIdentity
+	Action     string `json:"action"`
+	Expected   int64  `json:"expected_revision,omitempty"`
+	Isolated   bool   `json:"isolation_confirmed,omitempty"`
+	Kind       string `json:"kind,omitempty"`
+	ResourceID string `json:"resource_id,omitempty"`
+	Output     string `json:"output_dir,omitempty"`
+}
+
+func runClusterOperation(m nodeManifest, cfg *coreConfig) error {
+	var op clusterOperation
+	if err := readJSON(cfg.ClusterOp.Value, &op); err != nil {
+		return err
+	}
+	if err := op.Validate(); err != nil {
+		return err
+	}
+	for _, spec := range m.Clusters {
+		if spec.ClusterIdentity != op.ClusterIdentity || spec.Mode != models.ManagedPersistent {
+			continue
+		}
+		if op.Action == "issue-keys" {
+			c := topom.NewDefaultConfig()
+			c.ProductName = spec.Name
+			if err := c.LoadStrict(spec.Config); err != nil {
+				return err
+			}
+			if c.ProductName != spec.Name {
+				return fmt.Errorf("cluster name mismatch")
+			}
+			key, err := consoleauth.LoadKey(c.ConsoleGatewayKeyFile)
+			if err != nil {
+				return err
+			}
+			if err := os.Mkdir(op.Output, 0700); err != nil {
+				return err
+			}
+			for _, role := range []string{consoleauth.CLI, consoleauth.Proxy} {
+				if err := key.ForCluster(op.ID, op.Generation).Derive(role).Save(filepath.Join(op.Output, role+".key")); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		if !cfg.CoordinatorArg.HasEndpoints && !cfg.CoordinatorArg.HasConfigFile {
+			return fmt.Errorf("explicit etcd configuration required")
+		}
+		base, _, err := cfg.CoordinatorArg.BuildForPreflight()
+		if err != nil {
+			return err
+		}
+		client, err := etcd.New(base)
+		if err != nil {
+			return err
+		}
+		defer client.Close()
+		if op.Action == "status" {
+			status, err := client.ClusterStatus(op.ClusterIdentity)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(os.Stdout).Encode(status)
+		}
+		if !op.Isolated || op.Expected <= 0 {
+			return fmt.Errorf("isolation confirmation and expected revision required")
+		}
+		switch op.Action {
+		case "handoff-legacy":
+			return client.HandoffCluster(op.ClusterIdentity, op.Expected)
+		case "reenroll":
+			return client.ReenrollCluster(op.ClusterIdentity, op.Expected)
+		case "release", "refresh-boot":
+			for _, r := range spec.Resources {
+				if r.Kind == op.Kind && r.ID == op.ResourceID {
+					if op.Action == "refresh-boot" {
+						return client.RefreshBoot(op.ClusterIdentity, r, op.Expected)
+					}
+					return client.ReleaseResource(op.ClusterIdentity, r, op.Expected)
+				}
+			}
+		}
+	}
+	return fmt.Errorf("unknown operation, cluster or resource")
+}

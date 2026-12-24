@@ -9,7 +9,6 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
 	"github.com/realli07kkk/kibikv/pkg/utils/log"
-	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 type clientNames struct {
@@ -185,6 +184,6 @@ func (s *apiServer) Disconnect(w http.ResponseWriter, req *http.Request) {
 
 func (c *ApiClient) Disconnect(u SessionDisconnect) ([]DisconnectStatus, error) {
 	var v []DisconnectStatus
-	err := rpc.ApiPutJsonWithTimeout(c.encodeURL("/api/proxy/sessions/close/%s", c.xauth), u, &v, c.timeout)
+	err := c.ApiPutJsonWithTimeout(c.encodeURL("/api/proxy/sessions/close/%s", c.xauth), u, &v, c.timeout)
 	return v, err
 }

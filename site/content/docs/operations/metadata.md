@@ -15,6 +15,8 @@ PRODUCT=orders-test
 ./bin/kibikv-admin --etcd-config="$ETCD_CONFIG" --product="$PRODUCT" --show-lock
 ```
 
+[共享 Core](../managed-core/) 即使没有运行锁，也可能仍受管理目录保护。解除孤锁后仍须按原身份启动。退管需要显式交接，不能删除目录或名称记录。
+
 ## Core 提示已有持有者
 
 持久锁不会因进程失联自动过期。正常停止后查到 `null` 才表示当前没有锁。无 quorum、鉴权失败、读取超时都属于状态未知。

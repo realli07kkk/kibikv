@@ -117,6 +117,16 @@ func (m *managedConsole) login(w http.ResponseWriter, r *http.Request) {
 	writeConsole(w, true)
 }
 
+// 仅全局账号管理员可看到可授权的 ID。拥有目录视图不代表有集群管理权限。
+func (m *managedConsole) accountList() userList {
+	list := m.users.list()
+	list.Managed = make(map[string]string)
+	for name, c := range m.router.table.Load().scopes {
+		list.Managed[name] = "cluster:" + c.ID
+	}
+	return list
+}
+
 func (m *managedConsole) accounts(w http.ResponseWriter, r *http.Request, user consoleAccount) {
 	if !user.global() {
 		m.record(r, user.Name, "accounts", 403, "", "")
@@ -125,7 +135,7 @@ func (m *managedConsole) accounts(w http.ResponseWriter, r *http.Request, user c
 	}
 	switch r.Method {
 	case http.MethodGet:
-		writeConsole(w, m.users.list())
+		writeConsole(w, m.accountList())
 	case http.MethodPut:
 		var x accountUpdate
 		if !decodeConsole(w, r, &x) {
@@ -137,7 +147,7 @@ func (m *managedConsole) accounts(w http.ResponseWriter, r *http.Request, user c
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
-		after := m.users.list()
+		after := m.accountList()
 		summary := func(list userList) string {
 			for _, v := range list.Accounts {
 				if v.Name == x.Account.Name {
@@ -211,7 +221,7 @@ func (m *managedConsole) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		data, _ := json.Marshal(user)
+		data, _ := json.Marshal(m.router.table.Load().display(user))
 		tag := append([]byte(`<script type="application/json" id="console-user">`), data...)
 		tag = append(tag, []byte("</script>")...)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -232,7 +242,7 @@ func (m *managedConsole) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "method not allowed", 405)
 			return
 		}
-		writeConsole(w, user)
+		writeConsole(w, m.router.table.Load().display(user))
 		return
 	case "/console/tls":
 		if !read {
@@ -261,8 +271,9 @@ func (m *managedConsole) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "method not allowed", 405)
 			return
 		}
-		names := m.router.GetNames()
-		names = slices.DeleteFunc(names, func(name string) bool { return user.role(name) == "" })
+		snapshot := m.router.table.Load()
+		names := slices.Clone(snapshot.names)
+		names = slices.DeleteFunc(names, func(name string) bool { return snapshot.role(user, name) == "" })
 		if names == nil {
 			names = []string{}
 		}
@@ -279,13 +290,14 @@ func (m *managedConsole) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	product := params.Get("forward")
-	role := user.role(product)
+	snapshot := m.router.table.Load()
+	role := snapshot.role(user, product)
 	if product == "" || !consoleauth.Allowed(role, r) {
 		m.record(r, user.Name, "forbidden", 403, "", "")
 		http.Error(w, "access denied", 403)
 		return
 	}
-	proxy := m.router.GetProxy(product)
+	proxy := snapshot.routes[product]
 	if proxy == nil {
 		http.Error(w, "unknown product", 403)
 		return
@@ -300,7 +312,16 @@ func (m *managedConsole) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for _, h := range []string{"Cookie", "Authorization", "Proxy-Authorization", "X-Real-IP", "X-Forwarded-For", "Forwarded", "X-Forwarded-Host", "X-Forwarded-Proto", "Connection", "Upgrade"} {
 		out.Header.Del(h)
 	}
-	if err := m.users.root.Derive(role).Sign(out, consoleauth.Identity{User: user.Name, Role: role, Product: product}, time.Now()); err != nil {
+	root := m.users.root
+	if c, managed := snapshot.scopes[product]; managed {
+		params.Del("forward")
+		out.URL.RawQuery = params.Encode()
+		out.URL.Path = "/clusters/" + c.Name + out.URL.Path
+		out.URL.RawPath = ""
+		product = c.ID
+		root = root.ForCluster(c.ID, c.Generation)
+	}
+	if err := root.Derive(role).Sign(out, consoleauth.Identity{User: user.Name, Role: role, Product: product}, time.Now()); err != nil {
 		http.Error(w, "invalid console request", 400)
 		return
 	}

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
-	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 // 受管理链路保护，短租约只对同一版本、同一进程生效。0 表示暂停。
@@ -57,5 +56,5 @@ func (s *apiServer) AutoCacheLease(w http.ResponseWriter, req *http.Request) {
 }
 func (c *ApiClient) AutoCacheLease(u AutoCacheLease) error {
 	path := c.encodeURL("/api/proxy/auto-cache/lease/%s", c.xauth)
-	return rpc.ApiPutJsonWithTimeout(path, u, nil, c.timeout)
+	return c.ApiPutJsonWithTimeout(path, u, nil, c.timeout)
 }

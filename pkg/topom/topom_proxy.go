@@ -76,12 +76,19 @@ func (s *Topom) registerProxy(addr, expectedToken string, create bool) error {
 	var p *models.Proxy
 	var c *proxy.ApiClient
 	err := s.proxyIO(func() error {
+		if s.managed != nil && s.managed.resources[addr].Kind != "proxy" {
+			return errors.New("proxy outside cluster inventory")
+		}
 		api := proxy.NewApiClient(addr)
+		api.ProxyTransport = s.proxyTransport
 		api.SetTimeout(3 * time.Second)
 		var err error
 		p, err = api.Model()
 		if err != nil || p.Token == "" || p.AdminAddr == "" {
 			return errors.Errorf("proxy@%s fetch model failed", addr)
+		}
+		if s.managed != nil && !s.managed.resources[addr].MatchesProxy(p, s.managed.Name) {
+			return errors.New("proxy identity mismatch")
 		}
 		c = s.newProxyClient(p)
 		if err := c.XPing(); err != nil {
@@ -213,6 +220,7 @@ func (s *Topom) ReinitProxy(token string) error {
 
 func (s *Topom) newProxyClient(p *models.Proxy) *proxy.ApiClient {
 	c := proxy.NewApiClient(p.AdminAddr)
+	c.ProxyTransport = s.proxyTransport
 	c.SetTimeout(5 * time.Second)
 	c.SetXAuth(s.config.ProductName, s.config.ProductAuth, p.Token)
 	return c

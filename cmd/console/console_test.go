@@ -81,6 +81,80 @@ func TestConsoleInitializationAndLifetime(t *testing.T) {
 		t.Fatal(code)
 	}
 }
+func TestConsoleManagedClusterGrants(t *testing.T) {
+	_, users := testConsoleUsers(t)
+	const orders = "4d6303e4-6ab5-48bc-9dea-487d3da62571"
+	const payments = "41ea7171-21fd-433d-ba04-e36326535193"
+	rev := users.list().Revision
+	err := users.apply("admin", accountUpdate{Op: "save", Expected: &rev, Account: consoleAccount{Name: "alice", Grants: map[string]string{
+		"cluster:" + orders: consoleauth.Admin, "payments": consoleauth.Admin, "*": consoleauth.Reader}}, Password: "strong-example-2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := consoleauth.Verifier{Root: users.root.ForCluster(orders, 7), Product: orders}
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, ok := v.Verify(r, time.Now())
+		if !ok || id.Role != consoleauth.Admin || id.User != "alice" || r.URL.RequestURI() != "/clusters/orders/api/topom/model?x=1" {
+			t.Errorf("incorrect signed target: %s %v %v", r.URL.RequestURI(), id, ok)
+			http.Error(w, "bad signature", 403)
+		}
+	}))
+	defer target.Close()
+	addr := strings.TrimPrefix(target.URL, "http://")
+	path := filepath.Join(t.TempDir(), "routes.json")
+	raw := fmt.Sprintf(`[{"name":"orders","core":"%s/clusters/orders","cluster_id":"%s","generation":7},{"name":"payments","core":"%s/clusters/payments","cluster_id":"%s","generation":1}]`, addr, orders, addr, payments)
+	if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	routes, err := (&StaticLoader{path: path}).Reload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := &ReverseProxy{}
+	router.publish(routes)
+	if router.GetProxy("orders") != nil {
+		t.Fatal("unprotected Console gained a shared route")
+	}
+	handler := newManagedConsole(&assetCache{}, router, users)
+	token, code := users.login("alice", "strong-example-2", "127.0.0.1", time.Now())
+	if code != 200 {
+		t.Fatal(code)
+	}
+	request := func(path string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest("GET", path, nil)
+		r.AddCookie(&http.Cookie{Name: consoleCookie, Value: token})
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s got %d %s", path, w.Code, w.Body)
+		}
+		return strings.TrimSpace(w.Body.String())
+	}
+	adminToken, code := users.login("admin", "strong-example-1", "127.0.0.1", time.Now())
+	if code != 200 {
+		t.Fatal(code)
+	}
+	token, adminToken = adminToken, token
+	if list := request("/list", 200); list != "[]" {
+		t.Fatal("wildcard admin has managed access", list)
+	}
+	if list := request("/console/accounts", 200); !strings.Contains(list, "cluster:"+payments) {
+		t.Fatal("no ID to grant")
+	}
+	token = adminToken
+	request("/console/accounts", 403)
+	if list := request("/list", 200); list != `["orders"]` {
+		t.Fatal(list)
+	}
+	request("/api/topom/model?x=1&forward=orders", 200)
+	request("/api/topom/model?forward=payments", 403)
+	request("/api/topom/model?forward=orders&forward=payments", 400)
+	routes["orders"] = routes["payments"]
+	router.publish(routes)
+	request("/api/topom/model?forward=orders", 403)
+}
+
 func TestConsoleManagedConsoleWithCore(t *testing.T) {
 	dir, users := testConsoleUsers(t)
 	cfg := topom.NewDefaultConfig()

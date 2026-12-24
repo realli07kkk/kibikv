@@ -2,6 +2,10 @@
 
 默认不开启。管理账号属于 Console，和业务客户端 ACL 独立。开启后 Console 按登录身份筛选集群、校验路由，Core 复核调用者、产品、角色和签名。原有 xauth 继续生效。直接访问 etcd、Proxy 管理端和后端的凭据及网络权限应由部署方单独隔离。
 
+## 共享 Core 的授权
+
+[共享 Core](managed_core_zh.md) 强制启用签名。Console 在同一路由快照按 `cluster:<UUID>` 授权，原产品名称和通配权限均不继承。全局管理员仍负责账号管理。共享服务密钥按 ID、代次和角色派生。签名在构造完整集群路径后执行，Core 验证后才拆前缀。部署与回退见[使用指南](../site/content/docs/operations/managed-core.md)。下文共用服务子密钥、按产品名授权及关闭签名仅适用于单机模式。
+
 ## 部署和回退
 
 改名后保留旧子密钥文件名与签名身份。签名密钥路径按 `KIBIKV_CORE_KEY_FILE`、`KIBIKV_DASHBOARD_KEY_FILE`、`CODIS_DASHBOARD_KEY_FILE` 的顺序取首个非空值。已有账号目录保持原路径，以下步骤仅在初始化新部署时创建账号。

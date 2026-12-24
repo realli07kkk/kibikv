@@ -14,18 +14,19 @@ import (
 type coreOwner struct {
 	product  string
 	revision int64
+	managed  *management
 }
 
 // 每个 Core 拥有独立客户端。仅业务写入携带任期，重新抢锁和人工解锁各用自己的比较条件。
 func (c *Client) BindCore(product string, revision int64) {
-	c.owner.Store(&coreOwner{product, revision})
+	c.owner.Store(&coreOwner{product, revision, c.managed})
 }
 
 func (owner *coreOwner) checkKey(key string) error {
 	if owner == nil {
 		return nil
 	}
-	if owner.revision <= 0 || !strings.HasPrefix(key, models.ProductDir(owner.product)+"/") || key == models.LockPath(owner.product) || key == restorePath(owner.product) {
+	if key == managementKey(owner.product) || (owner.managed != nil && owner.managed.Name != owner.product) || owner.revision <= 0 || !strings.HasPrefix(key, models.ProductDir(owner.product)+"/") || key == models.LockPath(owner.product) || key == restorePath(owner.product) {
 		return &OpError{Op: "write", Key: key, Kind: KindRejected, Err: errors.New("invalid core metadata key or lock revision")}
 	}
 	return nil
@@ -35,7 +36,11 @@ func (owner *coreOwner) fence() []clientv3.Cmp {
 	if owner == nil {
 		return nil
 	}
-	return []clientv3.Cmp{clientv3.Compare(clientv3.CreateRevision(models.LockPath(owner.product)), "=", owner.revision)}
+	cond := []clientv3.Cmp{clientv3.Compare(clientv3.CreateRevision(models.LockPath(owner.product)), "=", owner.revision)}
+	if owner.managed != nil {
+		cond = append(cond, owner.managed.fence()...)
+	}
+	return cond
 }
 
 // 业务 revision 保证单调，MVCC revision 防止检查与提交之间的并发更改。

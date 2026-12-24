@@ -420,6 +420,7 @@ func (s *apiServer) HotKeyCacheInvalidate(w http.ResponseWriter, req *http.Reque
 }
 
 type ApiClient struct {
+	rpc.ProxyTransport
 	addr    string
 	xauth   string
 	timeout time.Duration
@@ -444,7 +445,7 @@ func (c *ApiClient) encodeURL(format string, args ...any) string {
 func (c *ApiClient) Overview() (*Overview, error) {
 	url := c.encodeURL("/proxy")
 	var o = &Overview{}
-	if err := rpc.ApiGetJson(url, o); err != nil {
+	if err := c.ApiGetJson(url, o); err != nil {
 		return nil, err
 	}
 	return o, nil
@@ -453,7 +454,7 @@ func (c *ApiClient) Overview() (*Overview, error) {
 func (c *ApiClient) Model() (*models.Proxy, error) {
 	url := c.encodeURL("/api/proxy/model")
 	model := &models.Proxy{}
-	if err := rpc.ApiGetJsonWithTimeout(url, model, c.timeout); err != nil {
+	if err := c.ApiGetJsonWithTimeout(url, model, c.timeout); err != nil {
 		return nil, err
 	}
 	return model, nil
@@ -461,13 +462,13 @@ func (c *ApiClient) Model() (*models.Proxy, error) {
 
 func (c *ApiClient) XPing() error {
 	url := c.encodeURL("/api/proxy/xping/%s", c.xauth)
-	return rpc.ApiGetJsonWithTimeout(url, nil, c.timeout)
+	return c.ApiGetJsonWithTimeout(url, nil, c.timeout)
 }
 
 func (c *ApiClient) StatsSimple() (*Stats, error) {
 	url := c.encodeURL("/api/proxy/stats/%s", c.xauth)
 	stats := &Stats{}
-	if err := rpc.ApiGetJsonWithTimeout(url, stats, c.timeout); err != nil {
+	if err := c.ApiGetJsonWithTimeout(url, stats, c.timeout); err != nil {
 		return nil, err
 	}
 	return stats, nil
@@ -476,7 +477,7 @@ func (c *ApiClient) StatsSimple() (*Stats, error) {
 func (c *ApiClient) Stats(flags StatsFlags) (*Stats, error) {
 	url := c.encodeURL("/api/proxy/stats/%s/%d", c.xauth, flags)
 	stats := &Stats{}
-	if err := rpc.ApiGetJsonWithTimeout(url, stats, c.timeout); err != nil {
+	if err := c.ApiGetJsonWithTimeout(url, stats, c.timeout); err != nil {
 		return nil, err
 	}
 	return stats, nil
@@ -485,7 +486,7 @@ func (c *ApiClient) Stats(flags StatsFlags) (*Stats, error) {
 func (c *ApiClient) Slots() ([]*models.Slot, error) {
 	url := c.encodeURL("/api/proxy/slots/%s", c.xauth)
 	slots := []*models.Slot{}
-	if err := rpc.ApiGetJsonWithTimeout(url, &slots, c.timeout); err != nil {
+	if err := c.ApiGetJsonWithTimeout(url, &slots, c.timeout); err != nil {
 		return nil, err
 	}
 	return slots, nil
@@ -493,12 +494,12 @@ func (c *ApiClient) Slots() ([]*models.Slot, error) {
 
 func (c *ApiClient) ResetStats() error {
 	url := c.encodeURL("/api/proxy/stats/reset/%s", c.xauth)
-	return rpc.ApiPutJson(url, nil, nil)
+	return c.ApiPutJson(url, nil, nil)
 }
 
 func (c *ApiClient) ForceGC() error {
 	url := c.encodeURL("/api/proxy/forcegc/%s", c.xauth)
-	return rpc.ApiPutJson(url, nil, nil)
+	return c.ApiPutJson(url, nil, nil)
 }
 
 func (c *ApiClient) Start() error {
@@ -510,29 +511,29 @@ func (c *ApiClient) StartWithCore(addr string) error {
 	if addr != "" {
 		u += "?dashboard=" + url.QueryEscape(addr)
 	}
-	return rpc.ApiPutJsonWithTimeout(u, nil, nil, c.timeout)
+	return c.ApiPutJsonWithTimeout(u, nil, nil, c.timeout)
 }
 
 func (c *ApiClient) LogLevel(level log.LogLevel) error {
 	url := c.encodeURL("/api/proxy/loglevel/%s/%s", c.xauth, level)
-	return rpc.ApiPutJson(url, nil, nil)
+	return c.ApiPutJson(url, nil, nil)
 }
 
 func (c *ApiClient) Shutdown() error {
 	url := c.encodeURL("/api/proxy/shutdown/%s", c.xauth)
-	return rpc.ApiPutJsonWithTimeout(url, nil, nil, c.timeout)
+	return c.ApiPutJsonWithTimeout(url, nil, nil, c.timeout)
 }
 
 func (c *ApiClient) FillSlots(slots ...*models.Slot) error {
 	url := c.encodeURL("/api/proxy/fillslots/%s", c.xauth)
-	return rpc.ApiPutJsonWithTimeout(url, slots, nil, c.timeout)
+	return c.ApiPutJsonWithTimeout(url, slots, nil, c.timeout)
 }
 
 // ApplySlots 请求带任期与实际路由摘要的回执。旧 Proxy 原有的 "OK" 可明确识别。
 func (c *ApiClient) ApplySlots(slots []*models.Slot) (*route.Receipt, error) {
 	u := c.encodeURL("/api/proxy/fillslots/%s", c.xauth) + "?receipt=1"
 	var receipt route.Receipt
-	if err := rpc.ApiPutJsonWithTimeout(u, slots, &receipt, c.timeout); err != nil {
+	if err := c.ApiPutJsonWithTimeout(u, slots, &receipt, c.timeout); err != nil {
 		return nil, err
 	}
 	return &receipt, receipt.Check(slots)
@@ -540,12 +541,12 @@ func (c *ApiClient) ApplySlots(slots []*models.Slot) (*route.Receipt, error) {
 
 func (c *ApiClient) SetSentinels(sentinel *models.Sentinel) error {
 	url := c.encodeURL("/api/proxy/sentinels/%s", c.xauth)
-	return rpc.ApiPutJsonWithTimeout(url, sentinel, nil, c.timeout)
+	return c.ApiPutJsonWithTimeout(url, sentinel, nil, c.timeout)
 }
 
 func (c *ApiClient) RewatchSentinels() error {
 	url := c.encodeURL("/api/proxy/sentinels/%s/rewatch", c.xauth)
-	return rpc.ApiPutJson(url, nil, nil)
+	return c.ApiPutJson(url, nil, nil)
 }
 
 func (c *ApiClient) SetACL(acl *models.ACL) error {
@@ -555,7 +556,7 @@ func (c *ApiClient) SetACL(acl *models.ACL) error {
 		acl = &cp
 	}
 	url := c.encodeURL("/api/proxy/acl/%s", c.xauth)
-	return rpc.ApiPutJsonWithTimeout(url, acl, nil, c.timeout)
+	return c.ApiPutJsonWithTimeout(url, acl, nil, c.timeout)
 }
 
 func (c *ApiClient) CacheRules(change *CacheRuleChange) (*CacheRulesView, error) {
@@ -569,38 +570,38 @@ func (c *ApiClient) CacheRulesWithChallenge(change *CacheRuleChange, challenge s
 	}
 	v := new(CacheRulesView)
 	if change != nil {
-		return v, rpc.ApiPutJsonWithTimeout(path, change, v, c.timeout)
+		return v, c.ApiPutJsonWithTimeout(path, change, v, c.timeout)
 	}
-	return v, rpc.ApiGetJsonWithTimeout(path, v, c.timeout)
+	return v, c.ApiGetJsonWithTimeout(path, v, c.timeout)
 }
 
 func (c *ApiClient) Traffic(policy *TrafficCapture, window int) (*TrafficSnapshot, error) {
 	path := c.encodeURL("/api/proxy/traffic/%s", c.xauth) + "?window=" + strconv.Itoa(window)
 	v := new(TrafficSnapshot)
 	if policy != nil {
-		return v, rpc.ApiPutJsonWithTimeout(path, policy, v, c.timeout)
+		return v, c.ApiPutJsonWithTimeout(path, policy, v, c.timeout)
 	}
-	return v, rpc.ApiGetJsonWithTimeout(path, v, c.timeout)
+	return v, c.ApiGetJsonWithTimeout(path, v, c.timeout)
 }
 
 func (c *ApiClient) Latency(policy *LatencyPolicy) (*LatencySnapshot, error) {
 	path := c.encodeURL("/api/proxy/latency/%s", c.xauth)
 	v := new(LatencySnapshot)
 	if policy != nil {
-		return v, rpc.ApiPutJsonWithTimeout(path, policy, v, c.timeout)
+		return v, c.ApiPutJsonWithTimeout(path, policy, v, c.timeout)
 	}
-	return v, rpc.ApiGetJsonWithTimeout(path, v, c.timeout)
+	return v, c.ApiGetJsonWithTimeout(path, v, c.timeout)
 }
 
 func (c *ApiClient) SetQPSLimit(revision, limit int64) error {
 	url := c.encodeURL("/api/proxy/qps-limit/%s", c.xauth)
-	return rpc.ApiPutJsonWithTimeout(url, &QPSLimitConfig{Revision: revision, Limit: limit}, nil, c.timeout)
+	return c.ApiPutJsonWithTimeout(url, &QPSLimitConfig{Revision: revision, Limit: limit}, nil, c.timeout)
 }
 
 func (c *ApiClient) InvalidateHotKeyCache(req *HotKeyCacheInvalidationRequest) (*HotKeyCacheInvalidationResult, error) {
 	url := c.encodeURL("/api/proxy/hot-key-cache/invalidate/%s", c.xauth)
 	result := &HotKeyCacheInvalidationResult{}
-	if err := rpc.ApiPutJsonWithTimeout(url, req, result, c.timeout); err != nil {
+	if err := c.ApiPutJsonWithTimeout(url, req, result, c.timeout); err != nil {
 		return nil, err
 	}
 	return result, nil

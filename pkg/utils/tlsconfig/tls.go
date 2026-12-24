@@ -127,6 +127,11 @@ func ProxyAdminClient() (*tls.Config, error) {
 	return clientConfig("Proxy admin", root, cert, key)
 }
 
+// ProxyClient 使用集群清单指定的信任域，不回退到进程环境。
+func ProxyClient(ca, cert, key string) (*tls.Config, error) {
+	return clientConfig("Proxy admin", ca, cert, key)
+}
+
 func clientConfig(name, root, cert, key string) (*tls.Config, error) {
 	return readClientConfig(name, root, cert, key, nil)
 }

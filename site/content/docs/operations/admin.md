@@ -7,6 +7,8 @@ linkTitle: 管理命令速查
 
 使用与集群版本配套的 `kibikv-admin`。在管理网运行，先用 `--version` 和 `--help` 核对版本与完整参数。一个命令只选一个操作。下面列出操作名，实际地址、组号和 token 按现场填写。
 
+使用[共享 Core](../managed-core/) 时，把 `--core` 改为 `主机:端口/clusters/集群名` 并使用该集群的签名子密钥。`--shutdown` 只停止目标集群。进程日志级别、Sentinel 及跨端点操作受限。
+
 ## 只读排查从哪里开始
 
 需要独立监控业务入口时，将 `--cluster-plan` 与 [`--probe=keys|sample|metrics`](/docs/monitoring/availability/) 配合使用。它与 Core 在线核对互斥。
@@ -41,7 +43,7 @@ linkTitle: 管理命令速查
 
 ## 进程操作有什么影响
 
-- 两类管理地址都支持 `--log-level=LEVEL` 与 `--shutdown`。临时调高日志级别时记录原值，采集后调回。关闭前摘流、协调进程管理器，Core 还需确认后台任务和拓扑锁。若关闭返回 EOF，先看实际进程和日志。
+- 单机 Core 和直连 Proxy 都支持 `--log-level=LEVEL` 与 `--shutdown`。临时调高日志级别时记录原值，采集后调回。关闭前摘流、协调进程管理器，Core 还需确认后台任务和拓扑锁。若关闭返回 EOF，先看实际进程和日志。
 - Core 的 `--reload` 刷新拓扑缓存并处理待同步路由，不会重新读取启动 TOML。先核对正在进行的动作，配置修改按[参数管理](../parameters/)的生效方式操作。
 - 直连 Proxy 的 `--reset-stats` 影响计数基线，`--forcegc` 可能增加请求延迟。先保存现场，避免例行触发。`--fillslots=FILE` 可配合 `--locked` 直接装载路由，`--start` 启动代理服务。仅在已隔离且明确由人工维护路由时使用。
 

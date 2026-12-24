@@ -73,7 +73,7 @@ EXTERNAL = {"infrastructure": external.infrastructure, "availability": external.
 STORAGE = {"内存碎片与异步回收", "后台子进程与写时复制", "RDB 快照", "AOF 持久化"}
 # 只有语义明确的状态提供颜色，不替使用者假定延迟或内存 SLO。
 GOOD = {"backup_candidate", "restore_last_success", "backup_readback", "probe", "reach", "leader", "observed",
-        "online", "link_up", "slot_data_stable", "monitor_fresh", "ha_health_available",
+        "core_cluster_online", "online", "link_up", "slot_data_stable", "monitor_fresh", "ha_health_available",
         "coordinator_registered", "coordinator_lock_held"}
 BAD = {"failed", "stale", "backup_unavailable", "acl_managed_drift", "audit_storage_error",
        "sentinel_mismatch", "rdb_save_failed", "aof_rewrite_failed", "aof_write_failed"}
@@ -116,7 +116,7 @@ class Metric:
             return {"cluster": "cluster", "proxy": "ingress", "group": "topology", "slot": "topology",
                     "command": "policy", "rule": "policy", "error": "policy", "migration": "migration"}[self.scope]
         return {"proxy": "proxy", "reactor": "reactor", "shake": "migration", "ha": "ha",
-                "alert": "control", "dashboard": "control", "monitor": "control", "coordinator": "control"}.get(
+                "core": "control", "alert": "control", "dashboard": "control", "monitor": "control", "coordinator": "control"}.get(
                     self.key.split("_")[0], "runtime")
 
     def services(self):
@@ -176,13 +176,16 @@ def variables(metrics):
                       current={"text": "VictoriaMetrics", "value": "kibikv-metrics"}, options=[])]
     uptime = "kibikv_process_uptime_seconds"
     if services & {"core", "proxy"}:
-        variables.append(variable("product", "产品", uptime + '{"kibikv.product"!=""}', "kibikv.product"))
+        # 共享 Core 的进程指标没有集群标签，使用节点发布的集群在线状态补齐列表。
+        discovery = '{__name__=~"kibikv_process_uptime_seconds|kibikv_core_cluster_online",'
+        variables.append(variable("product", "产品", discovery + '"kibikv.product"!=""}', "kibikv.product"))
     if "any" in services:
         variables.append(variable("service", "服务", uptime, "service.name"))
     for service in SOURCES:
         if service in services:
             selector = ",".join(matchers(service)[:-1])
-            variables.append(variable(service + "_id", SOURCES[service], uptime + "{" + selector + "}",
+            source = discovery if service == "core" else uptime + "{"
+            variables.append(variable(service + "_id", SOURCES[service], source + selector + "}",
                                       "service.instance.id"))
     for scope, title in SCOPES.items():
         if scope == "cluster" or not any(m.scope == scope for m in metrics):
@@ -304,7 +307,7 @@ def fields(m, mode, index):
                       "restore_last_success": ("需复查", "完成"), "probe": ("失败", "一致"),
                       "reach": ("不可达", "可达"), "leader": ("未见", "有主"), "observed": ("未确认", "有结果"),
                       "online": ("离线", "在线"), "link_up": ("断开", "连通"),
-                      "monitor_fresh": ("无有效帧", "有效"), "slot_data_stable": ("未就绪", "稳定"),
+                      "core_cluster_online": ("未运行", "运行中"), "monitor_fresh": ("无有效帧", "有效"), "slot_data_stable": ("未就绪", "稳定"),
                       "coordinator_lock_held": ("未确认", "持有"), "coordinator_registered": ("未登记", "已登记"),
                       "ha_health_available": ("缺测", "可用")}.get(m.key, ("正常", "异常"))
             defaults["mappings"] = [{"type": "value", "options": {

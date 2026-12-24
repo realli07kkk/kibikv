@@ -26,6 +26,15 @@ func (c *Client) CreateWithRevision(path string, data []byte) (bool, int64, erro
 	var conditions []clientv3.Cmp
 	marker := ""
 	if strings.HasPrefix(path, models.CodisDir+"/") && strings.HasSuffix(path, "/topom") {
+		name := strings.TrimSuffix(strings.TrimPrefix(path, models.CodisDir+"/"), "/topom")
+		if err := models.ValidateProduct(name); err != nil {
+			return false, 0, err
+		}
+		var err error
+		conditions, err = c.lockConditions(name)
+		if err != nil {
+			return false, 0, err
+		}
 		marker = strings.TrimSuffix(path, "/topom") + "/restore"
 		conditions = append(conditions, clientv3.Compare(clientv3.Version(marker), "=", 0))
 	}

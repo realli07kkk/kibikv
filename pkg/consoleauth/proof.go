@@ -72,6 +72,11 @@ func (k Key) sign(parts ...string) []byte {
 }
 func (k Key) Derive(role string) Key { return Key(k.sign("codis-console-v1", role)) }
 
+// 服务子密钥只在一个部署代次内有效，不复用旧的全局服务密钥。
+func (k Key) ForCluster(id string, generation uint64) Key {
+	return k.Derive(fmt.Sprintf("cluster-v1/%s/%d", id, generation))
+}
+
 type Identity struct {
 	User    string `json:"user"`
 	Role    string `json:"role"`
@@ -92,7 +97,8 @@ func bodyDigest(r *http.Request) (string, error) {
 		}
 		return "", nil
 	}
-	if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/topom/rdb-analysis/upload/") {
+	_, logicalPath := SplitClusterPath(r.URL.Path)
+	if r.Method == http.MethodPost && strings.HasPrefix(logicalPath, "/api/topom/rdb-analysis/upload/") {
 		return "stream", nil
 	}
 	const max = 8 << 20

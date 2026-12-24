@@ -177,8 +177,17 @@ func (s *Topom) GroupAddServer(gid int, dc, addr string) error {
 	// before it can join a group. Adding a server always checks it in real time
 	// (D12 first line of defense), and the check runs outside Topom.mu so the
 	// admission RPCs cannot block the Core.
-	if err := s.admitValkeySlotServer(s.stats.redisp, addr, true); err != nil {
+	if s.managed != nil && s.managed.resources[addr].Kind != "server" {
+		return errors.New("server outside cluster inventory")
+	}
+	runID, err := s.admittedSlotServerRunID(s.stats.redisp, addr, true)
+	if err != nil {
 		return err
+	}
+	if s.managed != nil {
+		if err := s.managed.client.ReserveServer(gid, addr, runID); err != nil {
+			return err
+		}
 	}
 	if first && s.config.FunctionBackfillEnabled {
 		if err := s.backfillFunctions(engineNode{Group: gid, Address: addr, Role: "primary"}); err != nil {

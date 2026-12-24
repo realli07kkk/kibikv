@@ -6,10 +6,12 @@ package models
 import "github.com/realli07kkk/kibikv/pkg/utils/tlsconfig"
 
 type Topom struct {
-	TLS       *tlsconfig.Status `json:"tls,omitempty"`
-	Token     string            `json:"token"`
-	StartTime string            `json:"start_time"`
-	AdminAddr string            `json:"admin_addr"`
+	ClusterID  string            `json:"cluster_id,omitempty"`
+	Generation uint64            `json:"generation,omitempty"`
+	TLS        *tlsconfig.Status `json:"tls,omitempty"`
+	Token      string            `json:"token"`
+	StartTime  string            `json:"start_time"`
+	AdminAddr  string            `json:"admin_addr"`
 
 	// OwnerID identifies the process that created the persistent topom lock.
 	// It is generated once per process start, so retries of the same process

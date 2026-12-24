@@ -6,7 +6,7 @@ consoleApp.component('consoleAccounts', {
     <div class="diag-stack">
         <section class="card">
             <header class="card-header"><div><h2 class="card-title">管理账号 · 版本 #{{$ctrl.view.revision || 0}}</h2>
-                <p>指定产品的角色优先于通配授权。所有产品的管理员可管理账号。账号变更后该账号需要重新登录。</p></div>
+                <p>全局管理员可分配权限。共享集群按 ID 授权，单机集群按名称授权。修改后该账号需要重新登录。</p></div>
                 <button class="button button-primary" ng-if="!$ctrl.draft" ng-click="$ctrl.edit()" ng-disabled="$ctrl.busy || !$ctrl.view">新增账号</button>
             </header>
             <p class="inline-alert inline-alert--error" ng-if="$ctrl.error" role="alert">{{$ctrl.error}}</p>
@@ -19,13 +19,14 @@ consoleApp.component('consoleAccounts', {
                     <label><input type="checkbox" ng-model="$ctrl.draft.disabled"> 停用账号</label>
                 </div>
                 <p class="form-hint">密码为 12 至 256 字节。编辑账号时留空可保留原密码。账号名以字母开头，允许数字、点、下划线和连字符。</p>
-                <datalist id="console-scope"><option value="*">所有产品</option><option ng-repeat="product in $ctrl.products" value="{{product}}"></option></datalist>
+                <datalist id="console-scope"><option value="*">所有单机集群</option><option ng-repeat="product in $ctrl.products" ng-if="!$ctrl.view.managed[product]" value="{{product}}"></option></datalist>
                 <div class="diag-controls" ng-repeat="g in $ctrl.grants track by $index">
-                    <label class="form-label">产品名称<input class="form-control" list="console-scope" required maxlength="96" ng-model="g.product" placeholder="* 表示所有产品"></label>
+                    <label class="form-label" ng-if="$ctrl.view.managed">共享集群<select class="form-control" aria-label="共享集群" ng-model="g.cluster" ng-options="id as name for (name,id) in $ctrl.view.managed" ng-change="g.product=g.cluster || ''"><option value="">手动填写</option></select></label>
+                    <label class="form-label">授权范围<input ng-change="g.cluster=null" class="form-control" list="console-scope" required maxlength="96" ng-model="g.product" placeholder="单机名称或 cluster:UUID"></label>
                     <label class="form-label">角色<select class="form-control" aria-label="角色" required ng-model="g.role" ng-options="key as val for (key,val) in $ctrl.roles"></select></label>
                     <button type="button" class="button button-secondary" ng-click="$ctrl.grants.splice($index,1)" ng-disabled="$ctrl.grants.length===1">移除此项</button>
                 </div>
-                <p class="form-hint">只读人员可查看拓扑、指标和诊断。运维人员可管理告警与治理策略。DBA 负责拓扑、迁移和恢复。审计人员可查询日志。管理员另有 ACL 与系统配置权限。</p>
+                <p class="form-hint">从共享集群列表选择名称会填入 cluster:UUID。名称和 * 仅适用于单机集群。只读人员可查看拓扑、指标和诊断。运维人员可管理告警与治理策略。DBA 负责拓扑、迁移和恢复。审计人员可查询日志。管理员另有 ACL 与系统配置权限。</p>
                 <div class="diag-controls">
                     <button class="button button-secondary" type="button" ng-click="$ctrl.grants.push({product:'',role:'reader'})" ng-disabled="$ctrl.grants.length>=128">增加授权</button>
                     <button class="button button-primary" ng-disabled="$ctrl.busy || edit.$invalid">保存授权</button>
@@ -33,7 +34,7 @@ consoleApp.component('consoleAccounts', {
                 </div>
             </form>
             <div class="diag-scroll" ng-if="!$ctrl.draft">
-                <table class="diag-table" aria-label="管理账号列表"><thead><tr><th>账号</th><th>产品 / 角色</th><th>状态</th><th>操作</th></tr></thead>
+                <table class="diag-table" aria-label="管理账号列表"><thead><tr><th>账号</th><th>授权范围 / 角色</th><th>状态</th><th>操作</th></tr></thead>
                     <tbody><tr ng-repeat="a in $ctrl.view.accounts track by a.name">
                         <td>{{a.name}}</td><td><div ng-repeat="(product,role) in a.grants">{{product}} · {{$ctrl.roles[role]}}</div></td>
                         <td>{{a.disabled?'停用':'正常'}}</td>
@@ -70,7 +71,7 @@ consoleApp.component('consoleAccounts', {
             c.existing=!!a;
             c.error=c.password='';
             c.draft={name:a?.name || '',disabled:!!a?.disabled};
-            c.grants=a ? Object.entries(a.grants).map(([product,role])=>({product,role})) : [{product:'',role:'reader'}];
+            c.grants=a ? Object.entries(a.grants).map(([product,role])=>({product,role,cluster:Object.values(c.view.managed || {}).includes(product)?product:null})) : [{product:'',role:'reader'}];
         };
         c.cancel=()=>{ c.draft=null; c.password=c.error=''; };
         c.$onDestroy=()=>{ alive=false; c.cancel(); };
@@ -78,7 +79,7 @@ consoleApp.component('consoleAccounts', {
             const remove=operation==='delete';
             c.busy=true;
             return Confirm.open({title:(remove?'删除账号 ':'更新账号 ')+account.name+'？',
-                message:'该账号已登录的会话将失效。请核对所有产品和角色。',details:account,danger:true,confirmText:'确认变更'
+                message:'该账号已登录的会话将失效。请核对所有集群和角色。',details:account,danger:true,confirmText:'确认变更'
             }).then(()=>{
                 if (!alive) return;
                 const body={account,operation,expected_revision:c.view.revision};
@@ -93,7 +94,7 @@ consoleApp.component('consoleAccounts', {
         c.remove=a=>change('delete',{name:a.name});
         c.save=()=>{
             const grants=Object.fromEntries(c.grants.map(v=>[v.product,v.role]));
-            if (Object.keys(grants).length!==c.grants.length) { c.error='同一产品只能配置一个角色。'; return; }
+            if (Object.keys(grants).length!==c.grants.length) { c.error='同一范围只能配置一个角色。'; return; }
             if (!c.existing && c.view.accounts.some(a=>a.name===c.draft.name)) { c.error='账号已存在。'; return; }
             if (c.password) {
                 const size=new TextEncoder().encode(c.password).length;

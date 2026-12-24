@@ -15,7 +15,6 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/route"
 	"github.com/realli07kkk/kibikv/pkg/utils"
 	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
-	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 var errProxyDraining = errors.New("proxy draining")
@@ -173,28 +172,28 @@ func (c *ApiClient) RolloutContext(ctx context.Context, d *Drain) (*RolloutStatu
 	url := c.encodeURL("/api/proxy/rollout/%s", c.xauth)
 	v := new(RolloutStatus)
 	if d != nil {
-		return v, rpc.ApiPutJsonWithContext(ctx, url, d, v)
+		return v, c.ApiPutJsonWithContext(ctx, url, d, v)
 	}
-	return v, rpc.ApiGetJsonWithContext(ctx, url, v)
+	return v, c.ApiGetJsonWithContext(ctx, url, v)
 }
 
 // ObserveRoutes 使用调用方的总时限。旧版不返回 slot 列表，单独回读时不能假定进程未换代。
 func (c *ApiClient) ObserveRoutes(ctx context.Context) (*RolloutStatus, bool, error) {
 	v := new(RolloutStatus)
 	url := c.encodeURL("/api/proxy/rollout/%s", c.xauth) + "?slots=1"
-	if err := rpc.ApiGetJsonWithContext(ctx, url, v); err != nil {
+	if err := c.ApiGetJsonWithContext(ctx, url, v); err != nil {
 		return nil, false, err
 	}
 	if v.Slots != nil {
 		return v, false, nil
 	}
-	if err := rpc.ApiGetJsonWithContext(ctx, c.encodeURL("/api/proxy/slots/%s", c.xauth), &v.Slots); err != nil {
+	if err := c.ApiGetJsonWithContext(ctx, c.encodeURL("/api/proxy/slots/%s", c.xauth), &v.Slots); err != nil {
 		return nil, true, err
 	}
 	// 旧版的两次 HTTP 读取可能落在同一 token 的不同进程，或者正好跨过一次下发。
 	// 使用同一截止时间再读标识和摘要，不把新 slot 表归到旧启动实例。
 	var after RolloutStatus
-	if err := rpc.ApiGetJsonWithContext(ctx, url, &after); err != nil {
+	if err := c.ApiGetJsonWithContext(ctx, url, &after); err != nil {
 		return nil, true, err
 	}
 	if after.Slots != nil || v.Token != after.Token || v.Boot != after.Boot || v.Start != after.Start ||

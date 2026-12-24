@@ -10,7 +10,6 @@ import (
 
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
-	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 type ReplicaSample struct {
@@ -129,5 +128,5 @@ func (a *apiServer) ReplicaSamples(w http.ResponseWriter, r *http.Request) {
 	a.writeJSON(w, "OK")
 }
 func (c *ApiClient) ReplicaSamples(u ReplicaSamples) error {
-	return rpc.ApiPutJsonWithTimeout(c.encodeURL("/api/proxy/read-routing/samples/%s", c.xauth), u, nil, c.timeout)
+	return c.ApiPutJsonWithTimeout(c.encodeURL("/api/proxy/read-routing/samples/%s", c.xauth), u, nil, c.timeout)
 }

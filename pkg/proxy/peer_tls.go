@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
-	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 	"github.com/realli07kkk/kibikv/pkg/utils/tlsconfig"
 )
 
@@ -77,7 +76,7 @@ func (c *ApiClient) PeerTLS(q *tlsconfig.Rotation) (*tlsconfig.RotationResult, e
 	url := c.encodeURL("/api/proxy/peer-tls/%s", c.xauth)
 	v := &tlsconfig.RotationResult{}
 	if q == nil {
-		return v, rpc.ApiGetJsonWithTimeout(url, v, c.timeout)
+		return v, c.ApiGetJsonWithTimeout(url, v, c.timeout)
 	}
-	return v, rpc.ApiPutJsonWithTimeout(url, q, v, c.timeout)
+	return v, c.ApiPutJsonWithTimeout(url, q, v, c.timeout)
 }

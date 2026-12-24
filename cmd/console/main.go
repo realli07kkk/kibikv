@@ -358,9 +358,11 @@ func (l *StaticLoader) Reload() (map[string]string, error) {
 		return nil, errors.Trace(err)
 	}
 	var list []struct {
-		Dashboard string `json:"dashboard"`
-		Name      string `json:"name"`
-		Core      string `json:"core"`
+		Dashboard  string `json:"dashboard"`
+		Name       string `json:"name"`
+		Core       string `json:"core"`
+		ClusterID  string `json:"cluster_id"`
+		Generation uint64 `json:"generation"`
 	}
 	if err := json.Unmarshal(b, &list); err != nil {
 		return nil, errors.Trace(err)
@@ -376,7 +378,14 @@ func (l *StaticLoader) Reload() (map[string]string, error) {
 		if e.Core == "" {
 			return nil, fmt.Errorf("empty core address for %q", e.Name)
 		}
-		m[e.Name] = e.Core
+		if _, duplicate := m[e.Name]; duplicate {
+			return nil, fmt.Errorf("duplicate Core route %q", e.Name)
+		}
+		addr, err := coreRoute(e.Name, e.Core, e.ClusterID, e.Generation)
+		if err != nil {
+			return nil, err
+		}
+		m[e.Name] = addr
 	}
 	return m, nil
 }
@@ -535,7 +544,10 @@ func (l *DynamicLoader) Reload() (routes map[string]string, retErr error) {
 			}
 			continue
 		}
-		m[product] = t.AdminAddr
+		m[product], err = coreRoute(product, t.AdminAddr, t.ClusterID, t.Generation)
+		if err != nil {
+			return nil, err
+		}
 	}
 	// 部分失败不能前移游标，否则刚出现、尚无旧地址的产品会被漏掉。
 	if complete {
@@ -597,7 +609,24 @@ var refreshInterval = 5 * time.Second
 // routeSnapshot is one immutable generation of the core routing table.
 // Every ReverseProxy reader only loads the pointer, so no reader ever takes a
 // lock and a slow coordinator can never stall request handling.
+// 在原有 Loader 字符串接口内携带目标身份，发布时拆分，片段不会发往网络。
+func coreRoute(name, addr, id string, generation uint64) (string, error) {
+	if id == "" && generation == 0 && !strings.ContainsAny(addr, "/#") {
+		return addr, nil
+	}
+	cluster := models.ClusterIdentity{ID: id, Name: name, Generation: generation}
+	host, part, ok := strings.Cut(addr, "/clusters/")
+	if cluster.Validate() != nil || !ok || part != name || strings.ContainsAny(host, "/#") {
+		return "", fmt.Errorf("invalid managed route for %q", name)
+	}
+	if _, _, err := net.SplitHostPort(host); err != nil {
+		return "", err
+	}
+	return host + "#" + id + "/" + strconv.FormatUint(generation, 10), nil
+}
+
 type routeSnapshot struct {
+	scopes map[string]models.ClusterIdentity
 	routes map[string]*httputil.ReverseProxy
 	names  []string // sorted product names that have a route
 }
@@ -694,11 +723,22 @@ func (r *ReverseProxy) transportStatus(w http.ResponseWriter) {
 }
 
 func (r *ReverseProxy) publish(m map[string]string) {
+	scopes := map[string]models.ClusterIdentity{}
 	routes := make(map[string]*httputil.ReverseProxy, len(m))
 	names := make([]string, 0, len(m))
 	for name, host := range m {
 		if name == "" || host == "" {
 			continue
+		}
+		if target, scope, ok := strings.Cut(host, "#"); ok {
+			id, g, _ := strings.Cut(scope, "/")
+			gen, _ := strconv.ParseUint(g, 10, 64)
+			c := models.ClusterIdentity{ID: id, Name: name, Generation: gen}
+			if c.Validate() != nil {
+				continue
+			}
+			scopes[name] = c
+			host = target
 		}
 		u := &url.URL{Scheme: "http", Host: host}
 		tr := roundTripper
@@ -713,7 +753,7 @@ func (r *ReverseProxy) publish(m map[string]string) {
 		names = append(names, name)
 	}
 	slices.Sort(names)
-	r.table.Store(&routeSnapshot{routes: routes, names: names})
+	r.table.Store(&routeSnapshot{routes: routes, names: names, scopes: scopes})
 }
 
 // 旧客户端依赖 RPC 的 800。仅在控制台显式协商时改用标准状态码，
@@ -729,7 +769,11 @@ func consoleHTTPError(resp *http.Response) error {
 // GetProxy returns the reverse proxy of name, or nil. It is lock-free: it only
 // loads the current snapshot pointer.
 func (r *ReverseProxy) GetProxy(name string) *httputil.ReverseProxy {
-	return r.table.Load().routes[name]
+	s := r.table.Load()
+	if _, managed := s.scopes[name]; managed {
+		return nil
+	}
+	return s.routes[name]
 }
 
 // GetNames returns the sorted product names of the current snapshot. The

@@ -107,9 +107,9 @@
           "value": "$__all"
         },
         "options": [],
-        "definition": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"kibikv.product\"!=\"\"}[$__range]), \"choice\", \"$1\", \"kibikv.product\", \"(.+)\")))",
+        "definition": "query_result(count by (choice) (label_replace(last_over_time({__name__=~\"kibikv_process_uptime_seconds|kibikv_core_cluster_online\",\"kibikv.product\"!=\"\"}[$__range]), \"choice\", \"$1\", \"kibikv.product\", \"(.+)\")))",
         "query": {
-          "query": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"kibikv.product\"!=\"\"}[$__range]), \"choice\", \"$1\", \"kibikv.product\", \"(.+)\")))",
+          "query": "query_result(count by (choice) (label_replace(last_over_time({__name__=~\"kibikv_process_uptime_seconds|kibikv_core_cluster_online\",\"kibikv.product\"!=\"\"}[$__range]), \"choice\", \"$1\", \"kibikv.product\", \"(.+)\")))",
           "refId": "StandardVariableQuery"
         }
       },
@@ -132,9 +132,9 @@
           "value": "$__all"
         },
         "options": [],
-        "definition": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\"}[$__range]), \"choice\", \"$1\", \"service.instance.id\", \"(.+)\")))",
+        "definition": "query_result(count by (choice) (label_replace(last_over_time({__name__=~\"kibikv_process_uptime_seconds|kibikv_core_cluster_online\",\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\"}[$__range]), \"choice\", \"$1\", \"service.instance.id\", \"(.+)\")))",
         "query": {
-          "query": "query_result(count by (choice) (label_replace(last_over_time(kibikv_process_uptime_seconds{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\"}[$__range]), \"choice\", \"$1\", \"service.instance.id\", \"(.+)\")))",
+          "query": "query_result(count by (choice) (label_replace(last_over_time({__name__=~\"kibikv_process_uptime_seconds|kibikv_core_cluster_online\",\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\"}[$__range]), \"choice\", \"$1\", \"service.instance.id\", \"(.+)\")))",
           "refId": "StandardVariableQuery"
         }
       },
@@ -749,7 +749,7 @@
       "gridPos": {
         "x": 0,
         "y": 5,
-        "w": 12,
+        "w": 8,
         "h": 9
       }
     },
@@ -830,9 +830,9 @@
       ],
       "id": 9,
       "gridPos": {
-        "x": 12,
+        "x": 8,
         "y": 5,
-        "w": 12,
+        "w": 8,
         "h": 9
       }
     },
@@ -913,9 +913,9 @@
       ],
       "id": 10,
       "gridPos": {
-        "x": 0,
-        "y": 14,
-        "w": 12,
+        "x": 16,
+        "y": 5,
+        "w": 8,
         "h": 9
       }
     },
@@ -1022,9 +1022,9 @@
       ],
       "id": 11,
       "gridPos": {
-        "x": 12,
+        "x": 0,
         "y": 14,
-        "w": 12,
+        "w": 8,
         "h": 9
       }
     },
@@ -1105,9 +1105,9 @@
       ],
       "id": 12,
       "gridPos": {
-        "x": 0,
-        "y": 23,
-        "w": 12,
+        "x": 8,
+        "y": 14,
+        "w": 8,
         "h": 9
       }
     },
@@ -1228,9 +1228,9 @@
       ],
       "id": 13,
       "gridPos": {
-        "x": 12,
-        "y": 23,
-        "w": 12,
+        "x": 16,
+        "y": 14,
+        "w": 8,
         "h": 9
       }
     },
@@ -1352,8 +1352,8 @@
       "id": 14,
       "gridPos": {
         "x": 0,
-        "y": 32,
-        "w": 12,
+        "y": 23,
+        "w": 8,
         "h": 9
       }
     },
@@ -1434,9 +1434,9 @@
       ],
       "id": 15,
       "gridPos": {
-        "x": 12,
-        "y": 32,
-        "w": 12,
+        "x": 8,
+        "y": 23,
+        "w": 8,
         "h": 9
       }
     },
@@ -1517,9 +1517,9 @@
       ],
       "id": 16,
       "gridPos": {
-        "x": 0,
-        "y": 41,
-        "w": 12,
+        "x": 16,
+        "y": 23,
+        "w": 8,
         "h": 9
       }
     },
@@ -1640,9 +1640,9 @@
       ],
       "id": 17,
       "gridPos": {
-        "x": 12,
-        "y": 41,
-        "w": 12,
+        "x": 0,
+        "y": 32,
+        "w": 8,
         "h": 9
       }
     },
@@ -1763,9 +1763,115 @@
       ],
       "id": 18,
       "gridPos": {
-        "x": 0,
-        "y": 50,
-        "w": 24,
+        "x": 8,
+        "y": 32,
+        "w": 8,
+        "h": 9
+      }
+    },
+    {
+      "title": "共享 Core 集群在线状态",
+      "description": "按节点清单中的合法集群身份采样。运行中为 1，初始化未完成、启动失败或已停止为 0。进程退出后缺测。单机模式不产生此指标。\n\nkibikv_core_cluster_online · Gauge · 1",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "无样本",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "color": "red",
+                  "text": "未运行",
+                  "index": 0
+                },
+                "1": {
+                  "color": "green",
+                  "text": "运行中",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "axisLabel": "",
+            "scaleDistribution": {
+              "type": "linear"
+            }
+          },
+          "min": 0,
+          "max": 1,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true,
+          "height": 70
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 480
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kibikv_core_cluster_online{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+          "legendFormat": "{{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "format": "time_series",
+          "editorMode": "code",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 19,
+      "gridPos": {
+        "x": 16,
+        "y": 32,
+        "w": 8,
         "h": 9
       }
     },
@@ -1849,10 +1955,10 @@
               "instant": false
             }
           ],
-          "id": 20,
+          "id": 21,
           "gridPos": {
             "x": 0,
-            "y": 60,
+            "y": 42,
             "w": 8,
             "h": 9
           }
@@ -1972,10 +2078,10 @@
               "instant": false
             }
           ],
-          "id": 21,
+          "id": 22,
           "gridPos": {
             "x": 8,
-            "y": 60,
+            "y": 42,
             "w": 8,
             "h": 9
           }
@@ -2095,19 +2201,19 @@
               "instant": false
             }
           ],
-          "id": 22,
+          "id": 23,
           "gridPos": {
             "x": 16,
-            "y": 60,
+            "y": 42,
             "w": 8,
             "h": 9
           }
         }
       ],
-      "id": 19,
+      "id": 20,
       "gridPos": {
         "x": 0,
-        "y": 59,
+        "y": 41,
         "w": 24,
         "h": 1
       }
@@ -2232,10 +2338,10 @@
               "instant": false
             }
           ],
-          "id": 24,
+          "id": 25,
           "gridPos": {
             "x": 0,
-            "y": 61,
+            "y": 43,
             "w": 8,
             "h": 9
           }
@@ -2355,10 +2461,10 @@
               "instant": false
             }
           ],
-          "id": 25,
+          "id": 26,
           "gridPos": {
             "x": 8,
-            "y": 61,
+            "y": 43,
             "w": 8,
             "h": 9
           }
@@ -2464,10 +2570,10 @@
               "instant": false
             }
           ],
-          "id": 26,
+          "id": 27,
           "gridPos": {
             "x": 16,
-            "y": 61,
+            "y": 43,
             "w": 8,
             "h": 9
           }
@@ -2547,10 +2653,10 @@
               "instant": false
             }
           ],
-          "id": 27,
+          "id": 28,
           "gridPos": {
             "x": 0,
-            "y": 70,
+            "y": 52,
             "w": 8,
             "h": 9
           }
@@ -2656,10 +2762,10 @@
               "instant": false
             }
           ],
-          "id": 28,
+          "id": 29,
           "gridPos": {
             "x": 8,
-            "y": 70,
+            "y": 52,
             "w": 8,
             "h": 9
           }
@@ -2739,10 +2845,10 @@
               "instant": false
             }
           ],
-          "id": 29,
+          "id": 30,
           "gridPos": {
             "x": 16,
-            "y": 70,
+            "y": 52,
             "w": 8,
             "h": 9
           }
@@ -2862,10 +2968,10 @@
               "instant": false
             }
           ],
-          "id": 30,
+          "id": 31,
           "gridPos": {
             "x": 0,
-            "y": 79,
+            "y": 61,
             "w": 8,
             "h": 9
           }
@@ -2985,10 +3091,10 @@
               "instant": false
             }
           ],
-          "id": 31,
+          "id": 32,
           "gridPos": {
             "x": 8,
-            "y": 79,
+            "y": 61,
             "w": 8,
             "h": 9
           }
@@ -3108,10 +3214,10 @@
               "instant": false
             }
           ],
-          "id": 32,
+          "id": 33,
           "gridPos": {
             "x": 16,
-            "y": 79,
+            "y": 61,
             "w": 8,
             "h": 9
           }
@@ -3231,10 +3337,10 @@
               "instant": false
             }
           ],
-          "id": 33,
+          "id": 34,
           "gridPos": {
             "x": 0,
-            "y": 88,
+            "y": 70,
             "w": 8,
             "h": 9
           }
@@ -3354,10 +3460,10 @@
               "instant": false
             }
           ],
-          "id": 34,
+          "id": 35,
           "gridPos": {
             "x": 8,
-            "y": 88,
+            "y": 70,
             "w": 8,
             "h": 9
           }
@@ -3477,10 +3583,10 @@
               "instant": false
             }
           ],
-          "id": 35,
+          "id": 36,
           "gridPos": {
             "x": 16,
-            "y": 88,
+            "y": 70,
             "w": 8,
             "h": 9
           }
@@ -3583,10 +3689,10 @@
               "instant": false
             }
           ],
-          "id": 36,
+          "id": 37,
           "gridPos": {
             "x": 0,
-            "y": 97,
+            "y": 79,
             "w": 8,
             "h": 9
           }
@@ -3706,10 +3812,10 @@
               "instant": false
             }
           ],
-          "id": 37,
+          "id": 38,
           "gridPos": {
             "x": 8,
-            "y": 97,
+            "y": 79,
             "w": 8,
             "h": 9
           }
@@ -3829,19 +3935,19 @@
               "instant": false
             }
           ],
-          "id": 38,
+          "id": 39,
           "gridPos": {
             "x": 16,
-            "y": 97,
+            "y": 79,
             "w": 8,
             "h": 9
           }
         }
       ],
-      "id": 23,
+      "id": 24,
       "gridPos": {
         "x": 0,
-        "y": 60,
+        "y": 42,
         "w": 24,
         "h": 1
       }
@@ -3949,10 +4055,10 @@
               "instant": false
             }
           ],
-          "id": 40,
+          "id": 41,
           "gridPos": {
             "x": 0,
-            "y": 62,
+            "y": 44,
             "w": 12,
             "h": 9
           }
@@ -4032,10 +4138,10 @@
               "instant": false
             }
           ],
-          "id": 41,
+          "id": 42,
           "gridPos": {
             "x": 12,
-            "y": 62,
+            "y": 44,
             "w": 12,
             "h": 9
           }
@@ -4115,10 +4221,10 @@
               "instant": false
             }
           ],
-          "id": 42,
+          "id": 43,
           "gridPos": {
             "x": 0,
-            "y": 71,
+            "y": 53,
             "w": 12,
             "h": 9
           }
@@ -4238,10 +4344,10 @@
               "instant": false
             }
           ],
-          "id": 43,
+          "id": 44,
           "gridPos": {
             "x": 12,
-            "y": 71,
+            "y": 53,
             "w": 12,
             "h": 9
           }
@@ -4361,10 +4467,10 @@
               "instant": false
             }
           ],
-          "id": 44,
+          "id": 45,
           "gridPos": {
             "x": 0,
-            "y": 80,
+            "y": 62,
             "w": 12,
             "h": 9
           }
@@ -4484,10 +4590,10 @@
               "instant": false
             }
           ],
-          "id": 45,
+          "id": 46,
           "gridPos": {
             "x": 12,
-            "y": 80,
+            "y": 62,
             "w": 12,
             "h": 9
           }
@@ -4607,19 +4713,19 @@
               "instant": false
             }
           ],
-          "id": 46,
+          "id": 47,
           "gridPos": {
             "x": 0,
-            "y": 89,
+            "y": 71,
             "w": 24,
             "h": 9
           }
         }
       ],
-      "id": 39,
+      "id": 40,
       "gridPos": {
         "x": 0,
-        "y": 61,
+        "y": 43,
         "w": 24,
         "h": 1
       }

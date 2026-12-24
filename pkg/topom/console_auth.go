@@ -28,6 +28,13 @@ func (t *Topom) consoleAuth(next http.Handler) http.Handler {
 			http.Error(w, "Core authorization required", http.StatusForbidden)
 			return
 		}
+		if t.managed != nil {
+			r, ok = t.managedRequest(r, id.Role)
+			if !ok {
+				http.Error(w, "operation unavailable on managed Core", http.StatusForbidden)
+				return
+			}
+		}
 		r.Header.Del(consoleauth.Header)
 		next.ServeHTTP(w, audit.WithActor(r, id.User))
 	})

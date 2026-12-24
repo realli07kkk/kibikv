@@ -12,8 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 // 启动标识与 Proxy token 分开。即使重用地址和 ID，旧页面也不能选中新进程的连接。
@@ -210,5 +208,5 @@ func (c *ApiClient) Sessions(q SessionQuery) (*SessionPage, error) {
 		params.Set("db", strconv.Itoa(q.DB))
 	}
 	v := new(SessionPage)
-	return v, rpc.ApiGetJsonWithTimeout(c.encodeURL("/api/proxy/sessions/%s", c.xauth)+"?"+params.Encode(), v, c.timeout)
+	return v, c.ApiGetJsonWithTimeout(c.encodeURL("/api/proxy/sessions/%s", c.xauth)+"?"+params.Encode(), v, c.timeout)
 }

@@ -28,10 +28,13 @@ import (
 const coreUsage = `
 Usage:
 	kibikv-core [--ncpu=N] [--config=CONF] [--log=FILE] [--log-level=LEVEL] [--host-admin=ADDR] [--pidfile=FILE] [--etcd=URL[,URL...]] [--etcd-config=FILE] [--product_name=NAME] [--product_auth=AUTH]
-	kibikv-core  --default-config
+	kibikv-core --clusters=FILE [--cluster-op=FILE] (--etcd=URL[,URL...] | --etcd-config=FILE)
+ kibikv-core  --default-config
 	kibikv-core  --version
 
 Options:
+ --clusters=FILE             shared persistent Core, strict JSON manifest.
+ --cluster-op=FILE           run one offline cluster operation and exit.
 	--ncpu=N                    set runtime.GOMAXPROCS to N, default is runtime.NumCPU().
                                 Use --ncpu=auto to keep the Go runtime CPU policy.
 	-c CONF, --config=CONF      run with the specific configuration.
@@ -95,6 +98,12 @@ func main() {
 	}
 	log.Warnf("set ncpu = %d", runtime.GOMAXPROCS(0))
 
+	if cfg.Clusters.Provided {
+		if err := runCoreNode(cfg); err != nil {
+			log.PanicError(err, "managed Core failed")
+		}
+		return
+	}
 	if err := rpc.ConfigureProxyAdminClient(); err != nil {
 		log.PanicError(err, "configure proxy admin TLS")
 	}

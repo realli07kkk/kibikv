@@ -563,8 +563,10 @@ func writeProxies(store *models.Store, proxies []*models.Proxy) error {
 // coreListEntry is one product of --core-list. The field order is
 // part of the operator-facing output.
 type coreListEntry struct {
-	Name string `json:"name"`
-	Core string `json:"core"`
+	ClusterID  string `json:"cluster_id,omitempty"`
+	Generation uint64 `json:"generation,omitempty"`
+	Name       string `json:"name"`
+	Core       string `json:"core"`
 }
 
 // 旧的 --dashboard-list 输出可直接交给尚未升级的 FE。
@@ -647,6 +649,7 @@ func listCores(client models.Client) ([]*coreListEntry, error) {
 		if err := json.Unmarshal(b, t); err != nil {
 			return nil, &stepError{format: "decode json failed", err: err}
 		}
+		entries[i].ClusterID, entries[i].Generation = t.ClusterID, t.Generation
 		entries[i].Core = t.AdminAddr
 	}
 	return entries, nil

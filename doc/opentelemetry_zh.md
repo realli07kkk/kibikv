@@ -56,6 +56,10 @@ Core 和 Console 更名后，`service.name` 为 `kibikv-core` 和 `kibikv-consol
 - Core 记录整帧采集耗时、未生成新帧的失败次数以及缺少有效 Proxy 样本的次数。各组件另有快照构造耗时、取消或超时次数和点数预算丢弃量。
 - [导出监测](../pkg/telemetry/export.go)按信号统计批次尝试、最终失败、在途和耗时。日志和链路在进入 SDK 批处理前预留名额，交给导出器时释放，排队量含已组批但尚未交付的记录。容量满时拒绝新记录并计数。指标按周期直接导出，无此队列。导出器内部重试不逐次计数，接收成功后的下游丢弃无法从这里判断。
 
+## 共享 Core 的采集边界
+
+[共享 Core](managed_core_zh.md) 由节点上报 `kibikv_core_cluster_online`，按清单中的集群 ID 和名称区分启动失败、停止与运行。进程时长、goroutine、CPU 和内存只在节点采集。每个集群的独立导出器沿用节点实例 ID，附带集群身份、代次和兼容名称。看板变量同时检索进程时长与该在线指标，使无 Proxy 样本的共享集群也能被选择。查看某个集群的工作状态时还需核对协调器持锁与采集质量。测试见 [provider_test.go](../pkg/telemetry/provider_test.go) 与 [node_integration_test.go](../cmd/core/node_integration_test.go)。
+
 ## 指标字典与 Grafana
 
 [共享字典](shared/otel_metrics_zh.md)按指标名维护简称、类型、单位、来源或范围、额外属性和读数含义。[用户指标字典](../site/content/docs/monitoring/metrics.md)通过 OINK 引入同一文件。

@@ -2,6 +2,8 @@
 
 入口见[架构](architecture_zh.md)。现场步骤见[接管核对](../site/content/docs/operations/recovery.md)和[连接与 Pipeline](../site/content/docs/operations/proxy-tuning.md)。本页记录实现约束与故障注入方法。涉及 Linux 的发布结论以[真机索引](validation/README.md)为准。
 
+[共享 Core](managed_core_zh.md) 还需核对目录与名称占位。停集群或解除孤锁不会交回单机管理权。受控退管需独立处置未决资源和任务。
+
 ## 主库与 slot
 
 | 状态的所有者 | 版本与作用域 | 何时失效 |

@@ -39,8 +39,8 @@ class DashboardTest(unittest.TestCase):
             if name != "kibikv_monitor_":
                 self.assertEqual(fixed[name], {"Gauge": "Gauge", "Counter": "Sum"}.get(call, "Histogram"), name)
         kinds = {m.name: m.kind for m in self.catalog.values()}
-        self.assertEqual(Counter(kinds.values()), {"Sum": 81, "Gauge": 243, "Histogram": 15})
-        self.assertEqual(len(fixed), 127)
+        self.assertEqual(Counter(kinds.values()), {"Sum": 81, "Gauge": 244, "Histogram": 15})
+        self.assertEqual(len(fixed), 128)
         summary = g.DICTIONARY.read_text(encoding="utf-8")
         self.assertIn(f"覆盖 {len(kinds)} 个 OTLP 指标名", summary)
         self.assertIn(f"{len(fixed)} 个由 Go 组件直接上报", summary)
