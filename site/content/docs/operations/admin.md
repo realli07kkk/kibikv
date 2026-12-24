@@ -7,7 +7,9 @@ linkTitle: 管理命令速查
 
 使用与集群版本配套的 `kibikv-admin`。在管理网运行，先用 `--version` 和 `--help` 核对版本与完整参数。一个命令只选一个操作。下面列出操作名，实际地址、组号和 token 按现场填写。
 
-使用[共享 Core](../managed-core/) 时，把 `--core` 改为 `主机:端口/clusters/集群名` 并使用该集群的签名子密钥。`--shutdown` 只停止目标集群。进程日志级别、Sentinel 及跨端点操作受限。
+使用[共享 Core 的持久模式](../managed-core/) 时，把 `--core` 改为 `主机:端口/clusters/集群名` 并使用该集群的签名子密钥。`--shutdown` 只停止目标集群。进程日志级别、Sentinel 及跨端点操作受限。
+
+[多节点模式](../managed-core/#6-多节点-core-演练)使用 `--core=主机A:端口,主机B:端口 --cluster=名称`。用 `--leadership` 检查任期，结果未知时用 `--operation=操作号` 查询。只读演练期间禁止普通管理写，不能直接执行本页的后端操作。
 
 ## 只读排查从哪里开始
 

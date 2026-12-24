@@ -4,7 +4,7 @@ KibiKV 通过 Proxy 将 Redis 协议请求分发到定制 Valkey 服务器。下
 
 ## 共享控制面
 
-[共享 Core](managed_core_zh.md) 通过 `--clusters` 显式启用。按集群持久锁隔离，一处监听、独立拓扑、授权和工作目录。当前仅支持同一 etcd 下的集中管理，不提供自动接管、跨集群任务、Sentinel 联动或自动切主。后续各节描述的单机能力以共享模式的限制为准。
+[共享 Core](managed_core_zh.md) 通过 `--clusters` 显式启用。同一 etcd 内集中管理，按集群隔离。持久模式人工接管。租约模式提供多地址直连、按集群选主和稳定拓扑的自动接管，默认管理只读，可显式开放空分组增删。两种共享模式均不提供跨集群任务、Sentinel 联动或 Server 自动切主。后续各节描述的单机能力以共享模式的限制为准。
 
 ## 分片与路由
 
@@ -13,9 +13,9 @@ KibiKV 通过 Proxy 将 Redis 协议请求分发到定制 Valkey 服务器。下
 | [主库顺序](runtime_and_recovery_zh.md) | 稳定地址、身份、DB 和协议下，同会话主库共享请求按队列执行。多连接仍可分摊不同会话 | 不承诺跨会话或跨主库顺序。缓存和副本读另有可见性边界，断线后不重放结果未知的写 |
 | [读写分离](read_routing_zh.md) | 按账号或命令选主库、优先副本、严格副本、主副本权重、同机房优先，支持有键只读脚本、写后读主窗口、副本失败降权及按新样本逐步恢复 | 不改变复制关系或权限，不承诺强一致，严格副本不可用时拒绝，未配策略保留原路由 |
 | 分片 | 固定 1024 slot，key 取第一个 `{...}` 作 hash tag 后按 CRC32 落到 slot | 不是 Redis Cluster：没有 cluster bus、gossip、`MOVED`/`ASK`、cluster failover；1024 与 16384 是两套独立 slot 空间 |
-| 拓扑变更 | 经 core/topom 增删 KibiKV Server、迁移 slot、重新均衡容量 | 直接访问 coordinator 的运维入口仅用于元数据导出、导入和锁恢复等场景，见 [架构总览](architecture_zh.md)；拓扑锁是持久锁，异常退出后需按 `--show-lock` 观察到的 revision 人工解锁 |
+| 拓扑变更 | 经 core/topom 增删 KibiKV Server、迁移 slot、重新均衡容量 | 直接访问 coordinator 的运维入口仅用于元数据导出、导入和锁恢复等场景，见 [架构总览](architecture_zh.md)；持久模式在异常退出后需按 `--show-lock` 观察到的 revision 人工解锁 |
 | 数据归属 | proxy 按 slot 转发，不在业务路径持久化数据；控制面元数据（拓扑、目标配置、拓扑锁、proxy 在线记录）存于外部 etcd 3.7.x，业务键存于 kibikv-server | 后端容量、持久化和资源隔离仍由 Redis 自身承担，KibiKV 不代为规划 |
-| Coordinator 能力域 | 只支持外部部署的 etcd 3.7.x（`--etcd` / `--etcd-config`，可带 username/password 与 mTLS）；保存 `/codis3/{product}` 元数据、持久拓扑锁与 `/codis3/{product}/online-proxies/{token}` 在线记录 | 不支持 ZooKeeper、Consul、filesystem 等旧后端（最后支持基线 `c635ade0424a1448fb251f32b88d64ca7cf9a555`）；不做双写或回退开关，不做旧后端到 etcd 的存量元数据迁移，不提供 Jodis 注册协议，不把 etcd 当作 service registry 或健康检查来源 |
+| Coordinator 能力域 | 只支持外部部署的 etcd 3.7.x（`--etcd` / `--etcd-config`，可带 username/password 与 mTLS）；保存 `/codis3/{product}` 元数据、持久或租约拓扑锁与 `/codis3/{product}/online-proxies/{token}` 在线记录 | 不支持 ZooKeeper、Consul、filesystem 等旧后端（最后支持基线 `c635ade0424a1448fb251f32b88d64ca7cf9a555`）；不做双写或回退开关，不做旧后端到 etcd 的存量元数据迁移，不提供 Jodis 注册协议，不把 etcd 当作 service registry 或健康检查来源 |
 
 ## 集群内 slot 迁移
 

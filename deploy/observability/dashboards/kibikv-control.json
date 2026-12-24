@@ -1771,7 +1771,7 @@
     },
     {
       "title": "共享 Core 集群在线状态",
-      "description": "按节点清单中的合法集群身份采样。运行中为 1，初始化未完成、启动失败或已停止为 0。进程退出后缺测。单机模式不产生此指标。\n\nkibikv_core_cluster_online · Gauge · 1",
+      "description": "按节点清单中的合法集群身份采样。持久模式运行中或租约模式本机管理主就绪为 1，备机、启动失败或停止为 0。进程退出后缺测。单机模式不产生此指标。\n\nkibikv_core_cluster_online · Gauge · 1",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1786,8 +1786,8 @@
               "type": "value",
               "options": {
                 "0": {
-                  "color": "red",
-                  "text": "未运行",
+                  "color": "blue",
+                  "text": "未接管或停止",
                   "index": 0
                 },
                 "1": {
@@ -1805,7 +1805,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red",
+                "color": "blue",
                 "value": null
               },
               {
@@ -1873,6 +1873,1377 @@
         "y": 32,
         "w": 8,
         "h": 9
+      }
+    },
+    {
+      "type": "row",
+      "title": "多节点 Core 选主与接管",
+      "collapsed": true,
+      "panels": [
+        {
+          "title": "管理主就绪",
+          "description": "本节点持有已确认的 Ready 任期时为 1。按集群跨节点求和，正常为 1。备机为 0，缺测另查进程。\n\nkibikv_core_leader_ready · Gauge · 1",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "0": {
+                      "color": "blue",
+                      "text": "本机未就绪",
+                      "index": 0
+                    },
+                    "1": {
+                      "color": "green",
+                      "text": "本机主管就绪",
+                      "index": 1
+                    }
+                  }
+                }
+              ],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  },
+                  {
+                    "color": "green",
+                    "value": 1
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "stepAfter",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              },
+              "min": 0,
+              "max": 1,
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_leader_ready{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 21,
+          "gridPos": {
+            "x": 0,
+            "y": 42,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "元数据写入就绪",
+          "description": "管理主就绪且显式开放空分组增删时为 1。不能据此放行后端操作。\n\nkibikv_core_metadata_write_ready · Gauge · 1",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "0": {
+                      "color": "blue",
+                      "text": "关闭",
+                      "index": 0
+                    },
+                    "1": {
+                      "color": "green",
+                      "text": "允许空组写入",
+                      "index": 1
+                    }
+                  }
+                }
+              ],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  },
+                  {
+                    "color": "green",
+                    "value": 1
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "stepAfter",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              },
+              "min": 0,
+              "max": 1,
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_metadata_write_ready{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 22,
+          "gridPos": {
+            "x": 12,
+            "y": 42,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "接管受阻",
+          "description": "本地任期存在未通过的恢复核对时为 1。原因见授权状态接口。\n\nkibikv_core_recovery_blocked · Gauge · 1",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "0": {
+                      "color": "green",
+                      "text": "无阻塞",
+                      "index": 0
+                    },
+                    "1": {
+                      "color": "red",
+                      "text": "接管受阻",
+                      "index": 1
+                    }
+                  }
+                }
+              ],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "red",
+                    "value": 1
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "stepAfter",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              },
+              "min": 0,
+              "max": 1,
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_recovery_blocked{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 23,
+          "gridPos": {
+            "x": 0,
+            "y": 51,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "接管容量不足",
+          "description": "本轮因活动集群、资源或并发恢复预算不足而等待时为 1。\n\nkibikv_core_capacity_exhausted · Gauge · 1",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "0": {
+                      "color": "green",
+                      "text": "有余量或未竞争",
+                      "index": 0
+                    },
+                    "1": {
+                      "color": "red",
+                      "text": "容量不足",
+                      "index": 1
+                    }
+                  }
+                }
+              ],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "red",
+                    "value": 1
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "stepAfter",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              },
+              "min": 0,
+              "max": 1,
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_capacity_exhausted{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 24,
+          "gridPos": {
+            "x": 12,
+            "y": 51,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "续租确认年龄",
+          "description": "从最后一次成功续租的请求发出到采样的秒数。未确认或无本地任期时缺测。\n\nkibikv_core_lease_ack_age_seconds · Gauge · s",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_lease_ack_age_seconds{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 25,
+          "gridPos": {
+            "x": 0,
+            "y": 60,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "权属核对年龄",
+          "description": "从最后一次成功线性核对的请求发出到采样的秒数。未确认或无本地任期时缺测。\n\nkibikv_core_ownership_age_seconds · Gauge · s",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_ownership_age_seconds{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 26,
+          "gridPos": {
+            "x": 12,
+            "y": 60,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "管理进展年龄",
+          "description": "自任期开始或最后一次完成串行自检、有效恢复步骤以来的秒数。备机缺测。\n\nkibikv_core_progress_age_seconds · Gauge · s",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_progress_age_seconds{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 27,
+          "gridPos": {
+            "x": 0,
+            "y": 69,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "竞选尝试",
+          "description": "本节点通过容量检查后发起的竞选次数，含失败和竞争落败。\n\nkibikv_core_election_attempts_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_election_attempts_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "累计 · {{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "rate(kibikv_core_election_attempts_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
+              "legendFormat": "每秒 · {{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 28,
+          "gridPos": {
+            "x": 12,
+            "y": 69,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "任期结束",
+          "description": "本地任期完成清理的次数，含主动让位和停机。\n\nkibikv_core_leadership_losses_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_leadership_losses_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "累计 · {{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "rate(kibikv_core_leadership_losses_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
+              "legendFormat": "每秒 · {{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 29,
+          "gridPos": {
+            "x": 0,
+            "y": 78,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "管理请求转发",
+          "description": "转给已核对管理主的尝试次数。仅首个接入节点记录。\n\nkibikv_core_forward_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_forward_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "累计 · {{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "rate(kibikv_core_forward_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
+              "legendFormat": "每秒 · {{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 30,
+          "gridPos": {
+            "x": 12,
+            "y": 78,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "写入结果未知",
+          "description": "本地提交或节点转发未取得明确结果的次数。按操作号查证，不能按失败重发。\n\nkibikv_core_write_outcome_unknown_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_write_outcome_unknown_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "累计 · {{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "rate(kibikv_core_write_outcome_unknown_total{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval])",
+              "legendFormat": "每秒 · {{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 31,
+          "gridPos": {
+            "x": 0,
+            "y": 87,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "本地接管耗时",
+          "description": "从本机开始竞选到该任期首次就绪的秒数。未就绪的任期不计，不包含旧租约到期等待。\n\nkibikv_core_takeover_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "histogram_quantile(0.95, rate(kibikv_core_takeover_duration_seconds_bucket{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval]))",
+              "legendFormat": "P95 · {{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "histogram_quantile(0.99, rate(kibikv_core_takeover_duration_seconds_bucket{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval]))",
+              "legendFormat": "P99 · {{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "C",
+              "expr": "kibikv_core_takeover_duration_seconds_sum{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"} / (kibikv_core_takeover_duration_seconds_count{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"} > 0)",
+              "legendFormat": "累计均值 · {{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 32,
+          "gridPos": {
+            "x": 12,
+            "y": 87,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "本地接管耗时 · 样本数",
+          "description": "从本机开始竞选到该任期首次就绪的秒数。未就绪的任期不计，不包含旧租约到期等待。\n\nkibikv_core_takeover_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_takeover_duration_seconds_count{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 33,
+          "gridPos": {
+            "x": 0,
+            "y": 96,
+            "w": 24,
+            "h": 9
+          }
+        }
+      ],
+      "id": 20,
+      "gridPos": {
+        "x": 0,
+        "y": 41,
+        "w": 24,
+        "h": 1
       }
     },
     {
@@ -1955,10 +3326,10 @@
               "instant": false
             }
           ],
-          "id": 21,
+          "id": 35,
           "gridPos": {
             "x": 0,
-            "y": 42,
+            "y": 43,
             "w": 8,
             "h": 9
           }
@@ -2078,10 +3449,10 @@
               "instant": false
             }
           ],
-          "id": 22,
+          "id": 36,
           "gridPos": {
             "x": 8,
-            "y": 42,
+            "y": 43,
             "w": 8,
             "h": 9
           }
@@ -2201,19 +3572,19 @@
               "instant": false
             }
           ],
-          "id": 23,
+          "id": 37,
           "gridPos": {
             "x": 16,
-            "y": 42,
+            "y": 43,
             "w": 8,
             "h": 9
           }
         }
       ],
-      "id": 20,
+      "id": 34,
       "gridPos": {
         "x": 0,
-        "y": 41,
+        "y": 42,
         "w": 24,
         "h": 1
       }
@@ -2338,10 +3709,10 @@
               "instant": false
             }
           ],
-          "id": 25,
+          "id": 39,
           "gridPos": {
             "x": 0,
-            "y": 43,
+            "y": 44,
             "w": 8,
             "h": 9
           }
@@ -2461,10 +3832,10 @@
               "instant": false
             }
           ],
-          "id": 26,
+          "id": 40,
           "gridPos": {
             "x": 8,
-            "y": 43,
+            "y": 44,
             "w": 8,
             "h": 9
           }
@@ -2570,10 +3941,10 @@
               "instant": false
             }
           ],
-          "id": 27,
+          "id": 41,
           "gridPos": {
             "x": 16,
-            "y": 43,
+            "y": 44,
             "w": 8,
             "h": 9
           }
@@ -2653,10 +4024,10 @@
               "instant": false
             }
           ],
-          "id": 28,
+          "id": 42,
           "gridPos": {
             "x": 0,
-            "y": 52,
+            "y": 53,
             "w": 8,
             "h": 9
           }
@@ -2762,10 +4133,10 @@
               "instant": false
             }
           ],
-          "id": 29,
+          "id": 43,
           "gridPos": {
             "x": 8,
-            "y": 52,
+            "y": 53,
             "w": 8,
             "h": 9
           }
@@ -2845,10 +4216,10 @@
               "instant": false
             }
           ],
-          "id": 30,
+          "id": 44,
           "gridPos": {
             "x": 16,
-            "y": 52,
+            "y": 53,
             "w": 8,
             "h": 9
           }
@@ -2968,10 +4339,10 @@
               "instant": false
             }
           ],
-          "id": 31,
+          "id": 45,
           "gridPos": {
             "x": 0,
-            "y": 61,
+            "y": 62,
             "w": 8,
             "h": 9
           }
@@ -3091,10 +4462,10 @@
               "instant": false
             }
           ],
-          "id": 32,
+          "id": 46,
           "gridPos": {
             "x": 8,
-            "y": 61,
+            "y": 62,
             "w": 8,
             "h": 9
           }
@@ -3214,10 +4585,10 @@
               "instant": false
             }
           ],
-          "id": 33,
+          "id": 47,
           "gridPos": {
             "x": 16,
-            "y": 61,
+            "y": 62,
             "w": 8,
             "h": 9
           }
@@ -3337,10 +4708,10 @@
               "instant": false
             }
           ],
-          "id": 34,
+          "id": 48,
           "gridPos": {
             "x": 0,
-            "y": 70,
+            "y": 71,
             "w": 8,
             "h": 9
           }
@@ -3460,10 +4831,10 @@
               "instant": false
             }
           ],
-          "id": 35,
+          "id": 49,
           "gridPos": {
             "x": 8,
-            "y": 70,
+            "y": 71,
             "w": 8,
             "h": 9
           }
@@ -3583,10 +4954,10 @@
               "instant": false
             }
           ],
-          "id": 36,
+          "id": 50,
           "gridPos": {
             "x": 16,
-            "y": 70,
+            "y": 71,
             "w": 8,
             "h": 9
           }
@@ -3689,10 +5060,10 @@
               "instant": false
             }
           ],
-          "id": 37,
+          "id": 51,
           "gridPos": {
             "x": 0,
-            "y": 79,
+            "y": 80,
             "w": 8,
             "h": 9
           }
@@ -3812,10 +5183,10 @@
               "instant": false
             }
           ],
-          "id": 38,
+          "id": 52,
           "gridPos": {
             "x": 8,
-            "y": 79,
+            "y": 80,
             "w": 8,
             "h": 9
           }
@@ -3935,19 +5306,19 @@
               "instant": false
             }
           ],
-          "id": 39,
+          "id": 53,
           "gridPos": {
             "x": 16,
-            "y": 79,
+            "y": 80,
             "w": 8,
             "h": 9
           }
         }
       ],
-      "id": 24,
+      "id": 38,
       "gridPos": {
         "x": 0,
-        "y": 42,
+        "y": 43,
         "w": 24,
         "h": 1
       }
@@ -4055,10 +5426,10 @@
               "instant": false
             }
           ],
-          "id": 41,
+          "id": 55,
           "gridPos": {
             "x": 0,
-            "y": 44,
+            "y": 45,
             "w": 12,
             "h": 9
           }
@@ -4138,10 +5509,10 @@
               "instant": false
             }
           ],
-          "id": 42,
+          "id": 56,
           "gridPos": {
             "x": 12,
-            "y": 44,
+            "y": 45,
             "w": 12,
             "h": 9
           }
@@ -4221,10 +5592,10 @@
               "instant": false
             }
           ],
-          "id": 43,
+          "id": 57,
           "gridPos": {
             "x": 0,
-            "y": 53,
+            "y": 54,
             "w": 12,
             "h": 9
           }
@@ -4344,10 +5715,10 @@
               "instant": false
             }
           ],
-          "id": 44,
+          "id": 58,
           "gridPos": {
             "x": 12,
-            "y": 53,
+            "y": 54,
             "w": 12,
             "h": 9
           }
@@ -4467,10 +5838,10 @@
               "instant": false
             }
           ],
-          "id": 45,
+          "id": 59,
           "gridPos": {
             "x": 0,
-            "y": 62,
+            "y": 63,
             "w": 12,
             "h": 9
           }
@@ -4590,10 +5961,10 @@
               "instant": false
             }
           ],
-          "id": 46,
+          "id": 60,
           "gridPos": {
             "x": 12,
-            "y": 62,
+            "y": 63,
             "w": 12,
             "h": 9
           }
@@ -4713,19 +6084,19 @@
               "instant": false
             }
           ],
-          "id": 47,
+          "id": 61,
           "gridPos": {
             "x": 0,
-            "y": 71,
+            "y": 72,
             "w": 24,
             "h": 9
           }
         }
       ],
-      "id": 40,
+      "id": 54,
       "gridPos": {
         "x": 0,
-        "y": 43,
+        "y": 44,
         "w": 24,
         "h": 1
       }

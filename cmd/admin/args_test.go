@@ -80,6 +80,21 @@ func TestAdminRemoveLockRequiresRevisionConfirmAndProduct(t *testing.T) {
 	}
 }
 
+func TestAdminNativeCoreArgs(t *testing.T) {
+	core := "--core=a:18080,b:18080"
+	for _, argv := range [][]string{{"--leadership"}, {"--step-down", "--confirm", "--record-epoch=10"}, {"--operation=aaaaaaaa-1234-7890-abcd-000000000001"}, {"--list-group"}, {"--create-group", "--gid=2"}} {
+		cfg := parseAdminUsage(t, append([]string{core, "--cluster=orders"}, argv...)...)
+		if cfg.Core.Value != "a:18080,b:18080/clusters/orders" {
+			t.Fatal(cfg.Core.Value)
+		}
+	}
+	for _, argv := range [][]string{{core, "--list-group"}, {core, "--cluster=orders", "--step-down", "--record-epoch=4"}, {core, "--cluster=orders", "--step-down", "--confirm"}, {core, "--cluster=orders", "--leadership", "--shutdown"}} {
+		if _, _, err := parseAdminArgs(argv); err == nil {
+			t.Fatal("accepted", argv)
+		}
+	}
+}
+
 // TestAdminConfigDumpV1IsGone pins that the removed zookeeper tree dump is no
 // longer accepted.
 func TestAdminConfigDumpV1IsGone(t *testing.T) {

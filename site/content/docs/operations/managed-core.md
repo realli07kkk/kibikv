@@ -1,13 +1,13 @@
 ---
-title: 用一个 Core 管理多个集群
+title: 用一套 Core 管理多个集群
 linkTitle: 共享 Core
-description: 配置共享监听、集群身份和资源清单，分发管理密钥，验证集群隔离并安全交回单机。
+description: 登记集群与资源，配置多节点选主、原生多地址接入和接管演练，核对权限与回退步骤。
 weight: 271
 ---
 
 一套 Core 可以同时管理订单和支付等独立数据集群。每个集群可以有自己的 Group 1、slot 0 和同名 ACL 用户。管理入口使用相同的地址，调用时必须指定集群路径。
 
-**当前阶段使用持久锁。** 整个进程退出时所有集群都失去这套管理入口。没有自动接管。需要 Sentinel、HA 自动切主、备份、PITR、RDB 分析、外部迁移任务或 Proxy 滚动发布的集群，先保留单机模式。现有部署不加 `--clusters` 时沿用原配置。
+**前五节介绍持久模式**，进程退出后需要人工接管。需要多节点自动接管管理入口时，先完成登记，再看[多节点演练](#6-多节点-core-演练)。需要 Sentinel、HA 自动切主、备份、PITR、RDB 分析、外部迁移任务或 Proxy 滚动发布的集群，先保留单机模式。现有部署不加 `--clusters` 时沿用原配置。
 
 ## 1. 准备两个集群
 
@@ -137,3 +137,109 @@ Proxy 可以使用同样的 `--core=主机:端口/clusters/名称` 或从 etcd �
 | `reenroll` | 目录 revision | 从 Transferred 或 Draining 返回 Pending。再次核验完整清单后才可恢复共享管理 |
 
 交回单机前先停止共享实例，避免任何自动拉起。交接完成后使用支持管理标记的新版单机 Core，恢复对应的单机凭据、地址和经核对的权限。复核旧本地任务是否安全，必要时指定空工作目录。已绑定资源保留共享排他记录，交回单机后禁止将其直接分配给其他集群。不要直接回滚到忽略管理标记的旧程序。
+
+## 6. 多节点 Core 演练
+
+使用同一份集群清单启动多个候选节点。每台都能接收请求，每个集群只允许一台主管。Core 故障时只接管失去管理主的集群。独立的 `kibikv-ha`、Sentinel 和自动提升均须停用。后端主库故障时保持阻塞，需人工核对。
+
+### 先从持久模式准备
+
+1. 完成前五节的登记、身份核验和备份。先在隔离环境建立稳定拓扑，完成复制和路由同步。已纳管 Proxy 的集群需要完整的 1024 个 slot 记录及有效分配。清理未决迁移、提升、维护与 ACL 下发，停止所有旧执行者、旧 Core 和自动拉起。核对 status 中 `mode=ManagedPersistent`、`state=Active`、`lock_revision=0`，所有绑定均为 Bound。
+2. 按第 3 节签发当前版本的密钥。每个 Proxy 只分发所在集群的 `codis-proxy.key` 和 `proxy-control.key`。前者用于回调，后者用于核验管理消息。etcd 核对使用独立只读凭据，需能读取本集群的目录、管理记录、控制配置、恢复标记及运行锁。启用在线注册时还需原有在线登记权限。Core 需要本集群和控制目录的事务、Watch、租约及回执权限。
+3. 对已有入口，先隔离旧进程与流量，用原 token、管理和业务地址以 `--core-ha` 启动新 Proxy。此时等待管理主准入。通过管理接口核对新的 `start_time` 和 `control_protocol`，执行第 5 节的 `refresh-boot` 更新原绑定。禁止通过 `--fillslots` 或旧管理接口旁路上线。停用 `hot_key_cache_broadcast_enabled`。空拓扑演练跳过这一步。
+
+以下示例是订单集群的 `/etc/kibikv/orders-proxy-ha.json`。替换为管理网的地址和真实 ID。示例命令分进程执行，密钥环境变量不要混用。
+
+```json
+{
+  "name": "orders",
+  "cluster_id": "4d6303e4-6ab5-48bc-9dea-487d3da62571",
+  "generation": 1,
+  "core_endpoints": ["core-a:18080", "core-b:18080", "core-c:18080"],
+  "control_key_file": "/etc/kibikv/orders-keys/proxy-control.key"
+}
+```
+
+```sh
+KIBIKV_CORE_KEY_FILE=/etc/kibikv/orders-keys/codis-proxy.key ./bin/kibikv-proxy --config=/etc/kibikv/orders-proxy.toml --core-ha=/etc/kibikv/orders-proxy-ha.json --etcd-config=/etc/kibikv/proxy-etcd.toml
+```
+
+### 每台 Core 配置相同集群
+
+保留原持久模式清单。复制为 `/etc/kibikv/ha-node.json`，在根对象补上以下字段。每台分别设置 `core_node_id`、本机监听、可达的通告地址和私有状态目录。其他节点使用同一候选地址表、容量、集群身份、资源清单与控制策略。下面是 A 节点的根字段示例，须保留原有 `clusters` 和 `state_dir`。
+
+```json
+{
+  "core_node_id": "a",
+  "admin_addr": "0.0.0.0:18080",
+  "host_admin": "core-a:18080",
+  "core_nodes": {"a":"core-a:18080","b":"core-b:18080","c":"core-c:18080"},
+  "capacity": {
+    "max_active_clusters": 4,
+    "max_servers": 24,
+    "max_proxies": 12,
+    "max_concurrent_recoveries": 2
+  }
+}
+```
+
+按剩余节点能承担全部集群的条件填写容量。节点名和通告地址须唯一。为每个目标集群保留原身份、`config` 和 `resources`，设置下面的字段。最初保持管理只读。以下时间参数为演练示例。续租截止必须小于租期，且至少为重试周期的三倍。
+
+```json
+{
+  "mode": "ManagedLease",
+  "core_ha": {
+    "metadata_writes": false,
+    "lease_ttl_seconds": 15,
+    "renew_deadline_seconds": 10,
+    "retry_period_seconds": 2,
+    "drain_timeout_seconds": 10
+  }
+}
+```
+
+跨主机部署请配置[管理 TLS](/docs/security/tls/)，确保证书覆盖候选地址。启用 HTTPS 时每台 Core 同时作为节点间客户端，需要设置 `KIBIKV_CORE_TLS_CA_FILE`，双向认证还要提供客户端证书和密钥。Console、Admin 和 Proxy 也需配置信任链。没有前置代理。
+
+对每个集群重新执行 status。将下列 `expected_revision` 换成最新**目录版本**，仅在核实旧执行者已隔离后使用 `isolation_confirmed`。保存为 `op.json`，用目标清单执行一次。每个集群都切换完成后再分别启动各节点。
+
+```json
+{"action":"enable-lease","name":"orders","cluster_id":"4d6303e4-6ab5-48bc-9dea-487d3da62571","generation":1,"expected_revision":123,"isolation_confirmed":true}
+```
+
+```sh
+./bin/kibikv-core --clusters=/etc/kibikv/ha-node.json --etcd-config=/etc/kibikv/etcd.toml --cluster-op=op.json
+./bin/kibikv-core --clusters=/etc/kibikv/ha-node.json --etcd-config=/etc/kibikv/etcd.toml
+```
+
+### 连接和核对
+
+```sh
+CORES=core-a:18080,core-b:18080,core-c:18080
+./bin/kibikv-admin --core="$CORES" --cluster=orders --leadership
+./bin/kibikv-admin --core="$CORES" --cluster=orders --list-group
+```
+
+Admin 仍使用订单集群的 `codis-admin.key`。在 Console 主机上以同一地址表启动登录模式，保持原登录目录单实例读写，并给账号显式授权。`--core-endpoints` 与 `--core-list`、etcd 发现互斥。
+
+```sh
+./bin/kibikv-console --listen=127.0.0.1:8080 --console-auth-dir=/etc/kibikv/console --core-endpoints="$CORES"
+```
+
+- 检查各节点 `GET /health/live` 和 `GET /health/ready`。备机也可返回 200。对同一个集群逐台访问 `GET /clusters/orders/health/leader`，稳定时应只有一台返回 200。始终无主管时检查容量、etcd、多节点配置和 `blocked`。查看[控制面指标](../../monitoring/grafana/#09-控制面与-etcd)。
+- 用单个地址分别执行 `--leadership`。核对 `confirmed`、`leader.node_id`、`leader.epoch` 和 `leader.phase`。`leader_ready` 和 `write_ready` 描述当前查询节点的本地资格。`recovery_only` 时先解决配置、复制、未决动作或入口不可达问题。旧停服回执不能代替当前核验。
+- 演练让位前记录目标 `epoch`，用实际值替换下面的 `EPOCH`。核对新任期递增、其他集群任期不变、Proxy 原连接仍可读。新进程上线还应检查 Proxy 管理模型的启动身份及实际业务探针。不要用 `--shutdown` 或人工解锁来让位。
+
+```sh
+./bin/kibikv-admin --core="$CORES" --cluster=orders --step-down --record-epoch="$EPOCH" --confirm
+./bin/kibikv-admin --core="$CORES" --cluster=orders --operation="$OPERATION_ID"
+```
+
+第二条命令使用原调用身份和响应中的操作号。写结果未知时只查询原号，禁止直接换号重发。返回 404、409 或 503 时核对身份、冲突及存储可用性，查不到记录不能证明从未执行。
+
+### 开写和回退
+
+只读演练通过后，如需空组维护，可按下述流程先回到持久模式，再将所有候选清单中该集群的 `metadata_writes` 改为 `true` 并重新执行 `enable-lease`。当前只支持 `--create-group` 和 `--remove-group`，要求组为空且无 slot 引用。普通控制器、后端角色变更、slot 迁移和旧任务都不会自动恢复。需要这些操作时请退回对应的持久管理流程。
+
+1. 停止变更并核对所有未决操作和旧执行者。保留原租约清单，使用 `--cluster-op` 和最新目录版本执行 `drain-lease`。沿用迁入示例的身份与确认字段，另加本次生成的唯一 `drain_id`，取规范 UUID。确认 status 进入 Draining，等待 `lock_revision=0`。
+2. 按同一 `drain_id` 和新的目录版本，选择 `abort-drain` 恢复租约模式，或 `disable-lease` 回到持久模式。两者只能成功一个。执行中断先查 status，不创建第二个排空号。现有候选在目录变化后会停止竞争，按目标配置重新启动。调整整套候选或清单需求时，须对受影响的集群统一安排窗口。
+3. 回到持久管理时先确认所有旧候选均已隔离。Proxy 如需恢复普通管理，使用原固定身份与原模式重新启动，核对启动时间，按第 5 节刷新绑定后再启动持久 Core 并重新初始化入口。核对路由、权限和实际读写后才恢复流量。禁止删除目录、抢删租约锁或混用两套管理进程。

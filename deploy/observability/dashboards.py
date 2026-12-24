@@ -73,9 +73,9 @@ EXTERNAL = {"infrastructure": external.infrastructure, "availability": external.
 STORAGE = {"内存碎片与异步回收", "后台子进程与写时复制", "RDB 快照", "AOF 持久化"}
 # 只有语义明确的状态提供颜色，不替使用者假定延迟或内存 SLO。
 GOOD = {"backup_candidate", "restore_last_success", "backup_readback", "probe", "reach", "leader", "observed",
-        "core_cluster_online", "online", "link_up", "slot_data_stable", "monitor_fresh", "ha_health_available",
+        "core_leader_ready", "core_metadata_write_ready", "core_cluster_online", "online", "link_up", "slot_data_stable", "monitor_fresh", "ha_health_available",
         "coordinator_registered", "coordinator_lock_held"}
-BAD = {"failed", "stale", "backup_unavailable", "acl_managed_drift", "audit_storage_error",
+BAD = {"core_recovery_blocked", "core_capacity_exhausted", "failed", "stale", "backup_unavailable", "acl_managed_drift", "audit_storage_error",
        "sentinel_mismatch", "rdb_save_failed", "aof_rewrite_failed", "aof_write_failed"}
 FLAGS = {"backup_coordinated", "backup_remote_manifest", "primary", "promoting", "migration_paused", "rdb_bgsave_in_progress", "io_threads_active",
          "aof_enabled", "aof_rewrite_in_progress", "aof_rewrite_scheduled"}
@@ -300,6 +300,9 @@ def fields(m, mode, index):
             defaults["custom"]["lineInterpolation"] = "stepAfter"
         if m.key in GOOD | BAD:
             colors = ["red", "green"] if m.key in GOOD else ["green", "red"]
+            # 健康备机、只读演练的 0 值是正常状态，需结合其他节点和配置判断。
+            if m.key in {"core_cluster_online", "core_leader_ready", "core_metadata_write_ready"}:
+                colors = ["blue", "green"]
             defaults["thresholds"]["steps"] = [{"color": colors[0], "value": None}, {"color": colors[1], "value": 1}]
             if fixed:
                 defaults["color"] = {"mode": "thresholds"}
@@ -307,7 +310,11 @@ def fields(m, mode, index):
                       "restore_last_success": ("需复查", "完成"), "probe": ("失败", "一致"),
                       "reach": ("不可达", "可达"), "leader": ("未见", "有主"), "observed": ("未确认", "有结果"),
                       "online": ("离线", "在线"), "link_up": ("断开", "连通"),
-                      "core_cluster_online": ("未运行", "运行中"), "monitor_fresh": ("无有效帧", "有效"), "slot_data_stable": ("未就绪", "稳定"),
+                      "core_leader_ready": ("本机未就绪", "本机主管就绪"),
+                      "core_metadata_write_ready": ("关闭", "允许空组写入"),
+                      "core_recovery_blocked": ("无阻塞", "接管受阻"),
+                      "core_capacity_exhausted": ("有余量或未竞争", "容量不足"),
+                      "core_cluster_online": ("未接管或停止", "运行中"), "monitor_fresh": ("无有效帧", "有效"), "slot_data_stable": ("未就绪", "稳定"),
                       "coordinator_lock_held": ("未确认", "持有"), "coordinator_registered": ("未登记", "已登记"),
                       "ha_health_available": ("缺测", "可用")}.get(m.key, ("正常", "异常"))
             defaults["mappings"] = [{"type": "value", "options": {

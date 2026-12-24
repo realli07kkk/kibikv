@@ -119,6 +119,22 @@ func proxyMustEtcd(t *testing.T, cfg *proxyConfig, endpoints, configFile string)
 	}
 }
 
+func TestLeaseProxyRequiresExplicitControl(t *testing.T) {
+	base := []string{"--core-ha=managed.json", "--etcd-config=etcd.toml"}
+	cfg := parseProxyUsage(t, base...)
+	if !cfg.ControlFile.Provided || cfg.onlineMode() != onlineManual {
+		t.Fatal("legacy online enabled")
+	}
+	if _, _, err := parseProxyArgs(base[:1]); err == nil {
+		t.Fatal("missing coordinator")
+	}
+	for _, other := range []string{"--core=host:18080", "--fillslots=old.json", "--etcd=http://127.0.0.1:2379"} {
+		if _, _, err := parseProxyArgs(append(base, other)); err == nil {
+			t.Fatal("alternate entry", other)
+		}
+	}
+}
+
 // TestProxyOneShotFlagsParseAsBools pins that --default-config/--version are
 // plain booleans that default to false and are recorded as explicitly provided
 // only when present.

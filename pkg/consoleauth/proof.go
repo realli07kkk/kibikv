@@ -119,6 +119,9 @@ func bodyDigest(r *http.Request) (string, error) {
 }
 
 func (k Key) proof(r *http.Request, encoded string) []byte {
+	if r.Header.Get(OperationHeader) != "" || r.Header.Get(RevisionHeader) != "" {
+		return k.sign("cluster-request-v1", encoded, r.Method, r.Host, r.URL.RequestURI(), r.Header.Get("Content-Type"), r.Header.Get(OperationHeader), r.Header.Get(RevisionHeader))
+	}
 	return k.sign("v1", encoded, r.Method, r.Host, r.URL.RequestURI(), r.Header.Get("Content-Type"))
 }
 

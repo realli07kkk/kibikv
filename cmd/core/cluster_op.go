@@ -20,6 +20,7 @@ type clusterOperation struct {
 	Isolated   bool   `json:"isolation_confirmed,omitempty"`
 	Kind       string `json:"kind,omitempty"`
 	ResourceID string `json:"resource_id,omitempty"`
+	DrainID    string `json:"drain_id,omitempty"`
 	Output     string `json:"output_dir,omitempty"`
 }
 
@@ -32,7 +33,7 @@ func runClusterOperation(m nodeManifest, cfg *coreConfig) error {
 		return err
 	}
 	for _, spec := range m.Clusters {
-		if spec.ClusterIdentity != op.ClusterIdentity || spec.Mode != models.ManagedPersistent {
+		if spec.ClusterIdentity != op.ClusterIdentity || (spec.Mode != models.ManagedPersistent && spec.Mode != models.ManagedLease) {
 			continue
 		}
 		if op.Action == "issue-keys" {
@@ -51,7 +52,7 @@ func runClusterOperation(m nodeManifest, cfg *coreConfig) error {
 			if err := os.Mkdir(op.Output, 0700); err != nil {
 				return err
 			}
-			for _, role := range []string{consoleauth.CLI, consoleauth.Proxy} {
+			for _, role := range []string{consoleauth.CLI, consoleauth.Proxy, "proxy-control"} {
 				if err := key.ForCluster(op.ID, op.Generation).Derive(role).Save(filepath.Join(op.Output, role+".key")); err != nil {
 					return err
 				}
@@ -81,6 +82,23 @@ func runClusterOperation(m nodeManifest, cfg *coreConfig) error {
 			return fmt.Errorf("isolation confirmation and expected revision required")
 		}
 		switch op.Action {
+		case "enable-lease", "drain-lease", "abort-drain", "disable-lease":
+			if spec.Mode != models.ManagedLease || spec.HA == nil {
+				return fmt.Errorf("use the target ManagedLease manifest")
+			}
+			config, err := spec.config(m.StateDir, m.AdminAddr)
+			if err != nil {
+				return err
+			}
+			etcdID, _ := client.InitialEndpointVersions()
+			plan, _, authority, err := m.plan(spec, config, etcdID)
+			if err != nil {
+				return err
+			}
+			if _, err := newBudget(m, m.Nodes[m.NodeID]); err != nil {
+				return err
+			}
+			return client.ChangeLeaseMode(op.Action, plan, authority, op.Expected, op.DrainID)
 		case "handoff-legacy":
 			return client.HandoffCluster(op.ClusterIdentity, op.Expected)
 		case "reenroll":

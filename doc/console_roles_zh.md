@@ -4,7 +4,7 @@
 
 ## 共享 Core 的授权
 
-[共享 Core](managed_core_zh.md) 强制启用签名。Console 在同一路由快照按 `cluster:<UUID>` 授权，原产品名称和通配权限均不继承。全局管理员仍负责账号管理。共享服务密钥按 ID、代次和角色派生。签名在构造完整集群路径后执行，Core 验证后才拆前缀。部署与回退见[使用指南](../site/content/docs/operations/managed-core.md)。下文共用服务子密钥、按产品名授权及关闭签名仅适用于单机模式。
+[共享 Core](managed_core_zh.md) 强制启用签名。Console 在同一路由快照按 `cluster:<UUID>` 授权，原产品名称和通配权限均不继承。全局管理员仍负责账号管理。共享服务密钥按 ID、代次和角色派生。签名在构造完整集群路径后执行，Core 验证后才拆前缀。原生多地址模式由 Console 服务端签名发现目录，浏览器传入的目录和节点转发头会被删除。每个目标单独签名，角色只授权集群允许的操作。让位限显式集群管理员或对应 Admin 服务。部署与回退见[使用指南](../site/content/docs/operations/managed-core.md)。下文共用服务子密钥、按产品名授权及关闭签名仅适用于单机模式。
 
 ## 部署和回退
 

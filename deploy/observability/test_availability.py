@@ -29,6 +29,11 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual(names["KibiKVProbeMissing"], 4)
         self.assertEqual(names["KibiKVGroupAllReadsFailed"], 2)
         self.assertEqual(names["KibiKVEtcdMajorityUnconfirmed"], 1)
+        expr = {row["alert"]: row["expr"] for row in generated}
+        self.assertIn("kibikv_core_cluster_online", expr["KibiKVCoreMetricsMissing"])
+        self.assertIn("sum by (cluster_id)", expr["KibiKVCoreLeaderCount"])
+        self.assertIn("kibikv_core_capacity_exhausted", expr["KibiKVCoreCapacityExhausted"])
+        self.assertIn("kibikv_core_recovery_blocked", expr["KibiKVCoreRecoveryBlocked"])
         self.assertEqual(len(rules.rules(self.layout)["groups"][0]["rules"]), 10)
         for row in generated:
             ref = row["annotations"]

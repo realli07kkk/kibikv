@@ -38,7 +38,7 @@ func TestManagedManifestAndServiceKeys(t *testing.T) {
 	}
 	alt.Mode = models.ManagedLease
 	if _, err := alt.config(m.StateDir, m.AdminAddr); err == nil {
-		t.Fatal("accepted lease")
+		t.Fatal("accepted lease mode without core_ha")
 	}
 	alt.Mode = models.ManagedPersistent
 	alt.Generation++

@@ -7,7 +7,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/realli07kkk/kibikv/pkg/coreclient"
+	"github.com/realli07kkk/kibikv/pkg/models"
 	"strconv"
+	"strings"
 
 	"github.com/realli07kkk/kibikv/cmd/internal/cli"
 	coordarg "github.com/realli07kkk/kibikv/cmd/internal/coordinator"
@@ -44,6 +47,10 @@ type adminConfig struct {
 
 	Proxy      cli.String
 	Core       cli.String
+	Cluster    cli.String
+	Leadership cli.Bool
+	StepDown   cli.Bool
+	Operation  cli.String
 	Auth       cli.String
 	Addr       cli.String
 	Token      cli.String
@@ -169,7 +176,11 @@ func newAdminFlagSet(cfg *adminConfig) *flag.FlagSet {
 	fs.Var(&cfg.Verbose, "v", "debug logging")
 	fs.Var(&cfg.Version, "version", "print version")
 	fs.Var(&cfg.Proxy, "proxy", "proxy address")
-	fs.Var(&cfg.Core, "core", "core address")
+	fs.Var(&cfg.Core, "core", "Core addresses")
+	fs.Var(&cfg.Cluster, "cluster", "explicit managed cluster")
+	fs.Var(&cfg.StepDown, "step-down", "release the expected leadership epoch")
+	fs.Var(&cfg.Leadership, "leadership", "local election and leader status")
+	fs.Var(&cfg.Operation, "operation", "query a managed request by ID")
 	fs.Var(&cfg.Auth, "auth", "proxy auth")
 	fs.Var(&cfg.Addr, "addr", "server address")
 	fs.Var(&cfg.Token, "token", "proxy token")
@@ -392,6 +403,34 @@ var adminCoreCommands = []string{
 }
 
 func parseAdminCoreMode(cfg *adminConfig, parsed *cli.Args, positional string) error {
+	if cfg.Cluster.Provided {
+		if models.ValidateProduct(cfg.Cluster.Value) != nil {
+			return fmt.Errorf("invalid cluster")
+		}
+		if _, err := coreclient.Endpoints(cfg.Core.Value); err != nil {
+			return err
+		}
+		cfg.Core.Value += "/clusters/" + cfg.Cluster.Value
+	} else if strings.Contains(cfg.Core.Value, ",") {
+		return fmt.Errorf("--cluster required with multiple addresses")
+	}
+	if parsed.CountSet("leadership", "step-down", "operation") > 0 {
+		if !cfg.Cluster.Provided || positional != "" {
+			return fmt.Errorf("expected --core and --cluster")
+		}
+		cmd, err := parsed.ExactlyOne("leadership", "step-down", "operation")
+		if err != nil {
+			return err
+		}
+		cfg.Command = cmd
+		if cmd == "step-down" {
+			if !cfg.Confirm.Value || cfg.RecordEpoch.Value <= 0 {
+				return fmt.Errorf("requires --record-epoch and --confirm")
+			}
+			return parsed.Only("core", "cluster", cmd, "record-epoch", "confirm", "v")
+		}
+		return parsed.Only("core", "cluster", cmd, "v")
+	}
 	switch positional {
 	case "", "config", "model", "stats", "slots", "group", "proxy", "recovery":
 		cfg.Command = positional
@@ -431,7 +470,7 @@ func parseAdminCoreMode(cfg *adminConfig, parsed *cli.Args, positional string) e
 		}
 	}
 
-	allowed := []string{"v", "core"}
+	allowed := []string{"v", "core", "cluster"}
 	switch cfg.Command {
 	case "list-group":
 		allowed = append(allowed, "list-group")

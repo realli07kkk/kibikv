@@ -86,8 +86,18 @@ def rules(layout, *, otel=False, node=False, etcd=False, disk_percent=None):
         for service, title in (("core", "Core"), ("proxy", "Proxy")):
             src = dash if service == "core" else f'{{"service.name"="kibikv-proxy","kibikv.product"="{product}"}}'
             heartbeat = "kibikv_process_uptime_seconds" + src
+            if service == "core":
+                # 共享 Core 的进程序列不带单个集群的名称。清单在线状态为 0 也证明节点还在采集。
+                heartbeat = '{__name__=~"kibikv_process_uptime_seconds|kibikv_core_cluster_online",' + src[1:]
             add(service.title() + "MetricsMissing", f"absent_over_time({heartbeat}[2m])",
                 title + " 所有进程的原生指标中断，核对进程、Collector 和存储。", page="monitoring", board="runtime")
+        # 只有租约模式发出这些序列。允许新旧节点的采样在短时切换窗口内交叠。
+        add("CoreLeaderCount", f"sum by (cluster_id) (last_over_time(kibikv_core_leader_ready{dash}[90s])) != 1",
+            "集群就绪管理主数量异常，逐台核对管理任期和探针。", hold="2m", page="control", board="control")
+        for key, name, title in (("capacity_exhausted", "CapacityExhausted", "接管容量不足，请检查节点和并发恢复预算。"),
+                                 ("recovery_blocked", "RecoveryBlocked", "恢复核对受阻，请核对身份、复制、路由和准入回执。")):
+            add("Core" + name, f"max by (cluster_id) (last_over_time(kibikv_core_{key}{dash}[90s])) > 0",
+                title, hold="2m", page="control", board="control")
         fresh = "kibikv_monitor_fresh" + dash
         add("FrameStale", f"absent_over_time({fresh}[2m]) or (max({fresh}) == 0)",
             "Core 未提供新鲜监控帧，暂停依据旧值作变更。", page="monitoring", board="control")

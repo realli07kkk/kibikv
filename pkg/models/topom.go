@@ -6,6 +6,7 @@ package models
 import "github.com/realli07kkk/kibikv/pkg/utils/tlsconfig"
 
 type Topom struct {
+	Leadership *Leadership       `json:"leadership,omitempty"`
 	ClusterID  string            `json:"cluster_id,omitempty"`
 	Generation uint64            `json:"generation,omitempty"`
 	TLS        *tlsconfig.Status `json:"tls,omitempty"`

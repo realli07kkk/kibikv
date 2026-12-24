@@ -1,0 +1,476 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	coordarg "github.com/realli07kkk/kibikv/cmd/internal/coordinator"
+	"github.com/realli07kkk/kibikv/internal/oteltest"
+	"github.com/realli07kkk/kibikv/pkg/consoleauth"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/models/etcd"
+	"github.com/realli07kkk/kibikv/pkg/topom"
+	"github.com/realli07kkk/kibikv/pkg/utils/redis"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
+)
+
+type haFixture struct {
+	a         coordarg.Args
+	client    *etcd.Client
+	root      consoleauth.Key
+	manifest  nodeManifest
+	elections []*etcd.Election
+}
+
+func newHA(t *testing.T, count int, setup func(*haFixture, *clusterSpec)) *haFixture {
+	t.Helper()
+	t.Setenv("KIBIKV_OTEL_ENABLED", "false")
+	a := testCoordinator(t)
+	client, err := a.NewClient("")
+	mustNode(t, err)
+	t.Cleanup(func() { client.Close() })
+	m := nodeManifest{NodeID: "a", Nodes: map[string]string{"a": loopback(t), "b": loopback(t), "c": loopback(t)}, Capacity: capacity{4, 8, 8, 2}, StateDir: filepath.Join(t.TempDir(), "state")}
+	m.AdminAddr = m.Nodes["a"]
+	f := &haFixture{a: a, manifest: m, root: consoleauth.NewKey(), client: client}
+	for i := 0; i < count; i++ {
+		s := nodeSpec(t, f.root, fmt.Sprintf("cluster%d", i))
+		s.Mode = models.ManagedLease
+		s.HA = &leaseSettings{Writes: i%2 == 0, TTL: 5, Deadline: 3, Retry: 1, Drain: 4}
+		if setup != nil {
+			setup(f, &s)
+		}
+		m.Clusters = append(m.Clusters, s)
+	}
+	for _, s := range m.Clusters {
+		cfg, err := s.config(m.StateDir, m.AdminAddr)
+		mustNode(t, err)
+		id, _ := client.InitialEndpointVersions()
+		plan, _, auth, err := m.plan(s, cfg, id)
+		mustNode(t, err)
+		init, err := a.NewClient("")
+		mustNode(t, err)
+		err = init.PrepareCluster(s.ClusterIdentity, auth, s.Resources, func(models.Resource) error { return nil })
+		init.Close()
+		mustNode(t, err)
+		status, err := client.ClusterStatus(s.ClusterIdentity)
+		mustNode(t, err)
+		mustNode(t, client.ChangeLeaseMode("enable-lease", plan, auth, status.Revision, ""))
+		e, err := client.Election(plan, auth)
+		mustNode(t, err)
+		f.elections = append(f.elections, e)
+		f.manifest.Clusters = append(f.manifest.Clusters, s)
+	}
+	return f
+}
+
+func (f *haFixture) start(t *testing.T, name string) *exec.Cmd {
+	t.Helper()
+	m := f.manifest
+	m.NodeID = name
+	m.AdminAddr = m.Nodes[name]
+	m.StateDir = filepath.Join(t.TempDir(), "state")
+	b, err := json.Marshal(m)
+	mustNode(t, err)
+	file := filepath.Join(t.TempDir(), "node.json")
+	mustNode(t, os.WriteFile(file, b, 0600))
+	cmd := exec.Command(os.Args[0], "-test.run="+coreStartupHelperRun)
+	cmd.Env = append(os.Environ(), coreStartupHelperEnv+"=1", coreStartupArgsEnv+"=--clusters="+file+"\n--etcd="+f.a.EndpointsFlag)
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	child(t, cmd)
+	return cmd
+}
+
+func (f *haFixture) ready(t *testing.T, i int, after int64) models.Term {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 18*time.Second)
+	defer cancel()
+	var last models.Term
+	var err error
+	for ctx.Err() == nil {
+		var v etcd.LeadershipView
+		v, err = f.elections[i].Observe(ctx)
+		if err == nil {
+			last = v.Term
+			if last.Phase == models.Ready && last.Epoch > after {
+				// etcd 发布 Ready 早于管理主读回和本地开放。验收同时要求进程探针通过。
+				probe, stop := context.WithTimeout(ctx, time.Second)
+				req, err := http.NewRequestWithContext(probe, "GET", "http://"+f.manifest.Nodes[last.NodeID]+"/clusters/"+last.Name+"/health/leader", nil)
+				mustNode(t, err)
+				res, err := http.DefaultClient.Do(req)
+				if err == nil {
+					res.Body.Close()
+				}
+				stop()
+				if err == nil && res.StatusCode == http.StatusOK {
+					return last
+				}
+			}
+		}
+		time.Sleep(60 * time.Millisecond)
+	}
+	if addr := f.manifest.Nodes[last.NodeID]; addr != "" {
+		s := f.manifest.Clusters[i]
+		_, b := signedNodeRequest(t, addr, "/clusters/"+s.Name+"/api/topom/leadership/"+rpc.NewXAuth(s.Name), s, f.root)
+		t.Log(b)
+	}
+	t.Fatalf("cluster %d not ready after %d: %+v %v", i, after, last, err)
+	return models.Term{}
+}
+
+func (f *haFixture) request(t *testing.T, i int, ingress, method, path, op, body string, want int) string {
+	t.Helper()
+	s := f.manifest.Clusters[i]
+	r, err := http.NewRequestWithContext(t.Context(), method, "http://"+f.manifest.Nodes[ingress]+"/clusters/"+s.Name+path, bytes.NewBufferString(body))
+	mustNode(t, err)
+	if op != "" {
+		r.Header.Set(consoleauth.OperationHeader, op)
+	}
+	key := f.root.ForCluster(s.ID, s.Generation).Derive(consoleauth.Admin)
+	mustNode(t, key.Sign(r, consoleauth.Identity{User: "alice", Role: consoleauth.Admin, Product: s.ID}, time.Now()))
+	resp, err := http.DefaultClient.Do(r)
+	mustNode(t, err)
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	mustNode(t, err)
+	if resp.StatusCode != want {
+		t.Fatalf("%s %s at %s got %d, want %d: %.512s", method, path, ingress, resp.StatusCode, want, b)
+	}
+	return string(b)
+}
+
+func operationID(t *testing.T) string {
+	u, err := uuid.NewV7()
+	mustNode(t, err)
+	return u.String()
+}
+
+func TestLeaseThreeNodesSixClusters(t *testing.T) {
+	f := newHA(t, 6, nil)
+	children := map[string]*exec.Cmd{}
+	for name := range f.manifest.Nodes {
+		children[name] = f.start(t, name)
+	}
+	var terms []models.Term
+	for i := range f.elections {
+		terms = append(terms, f.ready(t, i, 0))
+	}
+	lost := terms[0].NodeID
+	follower := ""
+	for name := range children {
+		if name != lost {
+			follower = name
+			break
+		}
+	}
+	auth := rpc.NewXAuth(terms[0].Name)
+	f.request(t, 0, follower, "GET", "/topom/model", "", "", 200)
+	op := operationID(t)
+	create := "/api/topom/group/create/" + auth + "/7"
+	f.request(t, 0, follower, "PUT", create, op, "", 200)
+	f.request(t, 0, lost, "PUT", create, op, "", 200)
+	f.request(t, 0, follower, "PUT", create+"1", op, "", 409)
+	f.request(t, 1, follower, "PUT", "/api/topom/group/create/"+rpc.NewXAuth(terms[1].Name)+"/9", operationID(t), "", 409)
+	f.request(t, 0, lost, "PUT", "/api/topom/group/promote/"+auth+"/7/abc", operationID(t), "", 409)
+	mustNode(t, children[lost].Process.Kill())
+	start := time.Now()
+	changed := 0
+	for i, term := range terms {
+		if term.NodeID != lost {
+			continue
+		}
+		after := f.ready(t, i, term.Epoch)
+		if after.NodeID == lost {
+			t.Fatal("dead core elected")
+		}
+		changed++
+	}
+	if changed == 6 {
+		t.Fatal("node capacity exceeded")
+	}
+	t.Logf("recovered %d of 6 clusters in %s", changed, time.Since(start))
+	for i, term := range terms {
+		if term.NodeID != lost && f.ready(t, i, 0) != term {
+			t.Fatal("unrelated cluster changed term")
+		}
+	}
+	file := filepath.Join(t.TempDir(), "cli.key")
+	mustNode(t, f.root.ForCluster(terms[0].ID, terms[0].Generation).Derive(consoleauth.CLI).Save(file))
+	t.Setenv("KIBIKV_CORE_KEY_FILE", file)
+	mustNode(t, rpc.ConfigureCoreClient(consoleauth.CLI))
+	t.Cleanup(func() { os.Setenv("KIBIKV_CORE_KEY_FILE", ""); rpc.ConfigureCoreClient(consoleauth.CLI) })
+	api := topom.NewApiClient(f.manifest.Nodes[lost] + "," + f.manifest.Nodes[follower] + "/clusters/" + terms[0].Name)
+	api.SetXAuth(terms[0].Name)
+	_, err := api.Model()
+	mustNode(t, err)
+	mustNode(t, api.CreateGroup(12))
+	mustNode(t, api.RemoveGroup(12))
+	if _, err = api.Stats(); err != nil {
+		t.Fatal(err)
+	}
+	rec := f.request(t, 0, follower, "GET", "/api/v1/operations/"+op, "", "", 200)
+	if !strings.Contains(rec, op) {
+		t.Fatal(rec)
+	}
+	after := f.ready(t, 0, terms[0].Epoch)
+	f.start(t, lost)
+	f.request(t, 0, follower, "PUT", "/api/topom/leadership/step-down/"+auth, operationID(t), fmt.Sprintf(`{"expected_epoch":%d,"confirm":true}`, after.Epoch), 200)
+	next := f.ready(t, 0, after.Epoch)
+	if next.NodeID == after.NodeID {
+		t.Fatal("outgoing leader reclaimed immediately")
+	}
+	if err := f.elections[0].Release(t.Context(), after); err == nil {
+		t.Fatal("late release accepted")
+	}
+	if f.ready(t, 0, 0) != next {
+		t.Fatal("late release disturbed new owner")
+	}
+}
+
+func TestLeaseIndependentWatchdogs(t *testing.T) {
+	f := newHA(t, 3, nil)
+	n, err := newCoreNode(f.manifest, f.a)
+	mustNode(t, err)
+	defer n.close()
+	mustNode(t, n.startAll())
+	server := &http.Server{Handler: n}
+	go server.Serve(n.listener)
+	defer server.Close()
+	terms := make([]models.Term, 3)
+	active := make([]*tenure, 3)
+	for i := range terms {
+		terms[i] = f.ready(t, i, 0)
+		active[i] = n.clusters[terms[i].Name].election.current.Load()
+		if active[i] == nil || !active[i].ready() {
+			t.Fatal("expected active tenure")
+		}
+	}
+	// 分别阻塞实际串行路径、断开数据/KV 客户端。租约客户端和第三个空闲集群保持连通。
+	stalled, disconnected, idle := active[0], active[1], active[2]
+	if !stalled.enter(t.Context()) {
+		t.Fatal("failed to hold gate")
+	}
+	defer stalled.leave()
+	start := time.Now()
+	previousLease := []int64{stalled.lastLease.Load(), disconnected.lastLease.Load()}
+	mustNode(t, disconnected.controller.clients[1].Close())
+	time.Sleep(2300 * time.Millisecond)
+	if stalled.ready() || disconnected.ready() || !idle.ready() {
+		t.Fatalf("admission: stalled=%t progress_age=%s checking=%t, disconnected=%t kv_age=%s, idle=%t", stalled.ready(), stalled.age(&stalled.lastProgress), stalled.checkPending.Load(), disconnected.ready(), disconnected.age(&disconnected.lastKV), idle.ready())
+	}
+	// 两个集群在故障发生后都必须收到新的真实续租确认。不能等另一个集群退位后再要求它继续续租。
+	for i, v := range active[:2] {
+		if v.lastLease.Load() <= previousLease[i] || !v.leaseOK.Load() {
+			t.Fatalf("no independent renewal for %s after fault", terms[i].Name)
+		}
+	}
+	for _, v := range active[:2] {
+		select {
+		case <-v.ctx.Done():
+			t.Logf("%s stopped in %s: %v", v.controller.plan.Name, time.Since(start), context.Cause(v.ctx))
+		case <-time.After(2500 * time.Millisecond):
+			t.Fatal("watchdog missed cancellation")
+		}
+		if v.valid() || v.ready() {
+			t.Fatal("stale worker regained permission")
+		}
+	}
+	// 等协调器自然删除原租约锁。即使后来有新的候选者，也不能复用旧任期。
+	for until := time.Now().Add(9 * time.Second); time.Now().Before(until); time.Sleep(100 * time.Millisecond) {
+		expired := 0
+		for i, term := range terms[:2] {
+			v, err := f.elections[i].Observe(t.Context())
+			mustNode(t, err)
+			if v.Term.Epoch != term.Epoch {
+				expired++
+			}
+		}
+		if expired == 2 {
+			t.Logf("both locks expired in %s", time.Since(start))
+			if !idle.ready() || f.ready(t, 2, 0) != terms[2] {
+				t.Fatal("healthy cluster lost ownership")
+			}
+			return
+		}
+	}
+	t.Fatal("old lease remained after deadline")
+}
+
+func TestLeaseCapacityAdmission(t *testing.T) {
+	m := nodeManifest{NodeID: "a", Nodes: map[string]string{"a": "a:1", "b": "b:2", "c": "c:3"}, Capacity: capacity{2, 2, 1, 1}}
+	for i := 0; i < 5; i++ {
+		m.Clusters = append(m.Clusters, clusterSpec{ClusterIdentity: models.ClusterIdentity{ID: uuid.NewString()}, Mode: models.ManagedLease})
+	}
+	if _, err := newBudget(m, "a:1"); err == nil {
+		t.Fatal("accepted impossible N-1 load")
+	}
+	m.Clusters = m.Clusters[:4]
+	b, err := newBudget(m, "a:1")
+	mustNode(t, err)
+	v := capacity{Clusters: 1, Servers: 1}
+	if !b.reserve(v) || b.reserve(v) {
+		t.Fatal("concurrent recovery cap")
+	}
+	b.recovered()
+	if !b.reserve(v) {
+		t.Fatal("recovery not released")
+	}
+	b.recovered()
+	if b.reserve(v) {
+		t.Fatal("accepted active cluster over cap")
+	}
+	b.release(v)
+	if !b.reserve(v) {
+		t.Fatal("active capacity not returned")
+	}
+}
+
+func TestLeaseLateProgressCannotRevive(t *testing.T) {
+	c := &clusterElection{plan: models.ControlPlan{Retry: 1, Deadline: 3}}
+	x := &tenure{born: time.Now().Add(-2500 * time.Millisecond), controller: c}
+	x.ctx, x.cancel = context.WithCancelCause(t.Context())
+	defer x.cancel(nil)
+	x.view.Store(&etcd.LeadershipView{Term: models.Term{Leadership: models.Leadership{Phase: models.Ready}}})
+	x.blocker.Store("")
+	x.leaseOK.Store(true)
+	x.kvOK.Store(true)
+	x.progressOK.Store(true)
+	if !x.valid() || x.ready() {
+		t.Fatal("stall admitted before the next supervisor tick")
+	}
+	x.born = time.Now().Add(-3500 * time.Millisecond)
+	x.lastLease.Store(int64(3 * time.Second))
+	x.lastKV.Store(int64(3 * time.Second))
+	x.progress()
+	if x.ready() || x.ctx.Err() == nil || x.lastProgress.Load() != 0 {
+		t.Fatal("late receipt revived expired term")
+	}
+}
+
+func TestLeaseProbesAndTelemetry(t *testing.T) {
+	f := newHA(t, 2, nil)
+	recv := oteltest.Start(t)
+	n, err := newCoreNode(f.manifest, f.a)
+	mustNode(t, err)
+	defer n.close()
+	mustNode(t, n.startAll())
+	srv := &http.Server{Handler: n}
+	go srv.Serve(n.listener)
+	defer srv.Close()
+	probe := func(path string, want int) {
+		t.Helper()
+		res, err := http.Get("http://" + n.addr + path)
+		mustNode(t, err)
+		res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatalf("probe %s %d", path, res.StatusCode)
+		}
+	}
+	probe("/health/live", 200)
+	probe("/health/ready", 200)
+	probe("/clusters/absent/health/leader", 503)
+	for i, s := range f.manifest.Clusters {
+		f.ready(t, i, 0)
+		path := "/clusters/" + s.Name
+		probe(path+"/health/leader", 200)
+		code, _ := signedNodeRequest(t, n.addr, path+"/api/topom/model?min_revision=900000000", s, f.root)
+		if code != 503 {
+			t.Fatal("stale read accepted", code)
+		}
+		code, _ = signedNodeRequest(t, n.addr, path+"/api/topom/model?cluster=another", s, f.root)
+		if code != 400 {
+			t.Fatal("redundant selector accepted", code)
+		}
+		code, _ = signedNodeRequest(t, n.addr, path+"/api/topom/model", s, consoleauth.NewKey())
+		if code != 403 {
+			t.Fatal("foreign control identity", code)
+		}
+		req, err := http.NewRequest("GET", "http://"+n.addr+path+"/topom/model", nil)
+		mustNode(t, err)
+		req.Header.Set(consoleauth.HopHeader, "fake-hop")
+		mustNode(t, f.root.ForCluster(s.ID, s.Generation).Derive(consoleauth.Admin).Sign(req, consoleauth.Identity{User: "alice", Role: consoleauth.Admin, Product: s.ID}, time.Now()))
+		res, err := http.DefaultClient.Do(req)
+		mustNode(t, err)
+		res.Body.Close()
+		if res.StatusCode != 409 {
+			t.Fatal("forged hop", res.StatusCode)
+		}
+	}
+	n.otel.Close()
+	for k, want := range map[string]float64{"leader_ready": 2, "metadata_write_ready": 1, "recovery_blocked": 0, "capacity_exhausted": 0} {
+		points := recv.Metrics["kibikv_core_"+k].GetGauge().GetDataPoints()
+		var got float64
+		for _, pt := range points {
+			got += pt.GetAsDouble()
+		}
+		if len(points) != 2 || got != want {
+			t.Fatal(k, len(points), got)
+		}
+	}
+	if len(recv.Metrics["kibikv_core_takeover_duration_seconds"].GetHistogram().GetDataPoints()) != 2 {
+		t.Fatal("takeover histogram missing")
+	}
+}
+
+func TestLeaseReplicationRecovery(t *testing.T) {
+	f := newHA(t, 2, func(f *haFixture, s *clusterSpec) {
+		if s.Name != "cluster0" {
+			return
+		}
+		first, second := nodeServer(t, s.Name), nodeServer(t, s.Name)
+		second.ID += "-replica"
+		s.Resources = []models.Resource{first, second}
+		st := models.NewStore(f.client, s.Name)
+		mustNode(t, st.UpdateGroup(&models.Group{Id: 1, Servers: []*models.GroupServer{{Addr: first.Address}, {Addr: second.Address}}}))
+	})
+	f.start(t, "a")
+	other := f.ready(t, 1, 0)
+	s := f.manifest.Clusters[0]
+	var restricted models.Term
+	for until := time.Now().Add(8 * time.Second); time.Now().Before(until); time.Sleep(100 * time.Millisecond) {
+		v, err := f.elections[0].Observe(t.Context())
+		mustNode(t, err)
+		if v.Term.Phase == models.RecoveryOnly {
+			restricted = v.Term
+			break
+		}
+	}
+	if restricted.Epoch == 0 {
+		t.Fatal("two primaries did not block recovery")
+	}
+	auth := rpc.NewXAuth(s.Name)
+	body := f.request(t, 0, "a", "GET", "/api/topom/leadership/"+auth, "", "", 200)
+	if !strings.Contains(body, "replication_changed") {
+		t.Fatal(body)
+	}
+	f.request(t, 0, "a", "PUT", "/api/topom/group/create/"+auth+"/10", operationID(t), "", 503)
+	// 仅测试夹具手工修复两台临时 Server 的复制关系。Core 只能复探，不能替用户决定角色。
+	replica, err := redis.NewClient(s.Resources[1].Address, "backend-"+s.Name, 2*time.Second)
+	mustNode(t, err)
+	defer replica.Close()
+	info, err := replica.Info()
+	mustNode(t, err)
+	if info["role"] != "master" {
+		t.Fatal("Core changed the server role")
+	}
+	host, port, err := net.SplitHostPort(s.Resources[0].Address)
+	mustNode(t, err)
+	_, err = replica.Do("CONFIG", "SET", "masterauth", "backend-"+s.Name)
+	mustNode(t, err)
+	_, err = replica.Do("REPLICAOF", host, port)
+	mustNode(t, err)
+	if !f.ready(t, 0, 0).SameOwner(restricted) || f.ready(t, 1, 0) != other {
+		t.Fatal("recovery caused unnecessary election")
+	}
+}

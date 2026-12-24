@@ -39,8 +39,8 @@ class DashboardTest(unittest.TestCase):
             if name != "kibikv_monitor_":
                 self.assertEqual(fixed[name], {"Gauge": "Gauge", "Counter": "Sum"}.get(call, "Histogram"), name)
         kinds = {m.name: m.kind for m in self.catalog.values()}
-        self.assertEqual(Counter(kinds.values()), {"Sum": 81, "Gauge": 244, "Histogram": 15})
-        self.assertEqual(len(fixed), 128)
+        self.assertEqual(Counter(kinds.values()), {"Sum": 85, "Gauge": 251, "Histogram": 16})
+        self.assertEqual(len(fixed), 140)
         summary = g.DICTIONARY.read_text(encoding="utf-8")
         self.assertIn(f"覆盖 {len(kinds)} 个 OTLP 指标名", summary)
         self.assertIn(f"{len(fixed)} 个由 Go 组件直接上报", summary)
@@ -54,6 +54,13 @@ class DashboardTest(unittest.TestCase):
                 self.assertIn('"' + m.key + '"', code)
             self.assertIn(m.unit, g.UNITS)
             self.assertTrue(m.desc.endswith("。"), m.name)
+
+    def test_core_readiness_colors(self):
+        for key in ("core_leader_ready", "core_metadata_write_ready", "core_cluster_online"):
+            states = g.fields(self.catalog[key], "trend", 0)["defaults"]["mappings"][0]["options"]
+            self.assertEqual(states["0"]["color"], "blue")
+            self.assertEqual(states["1"]["color"], "green")
+            self.assertNotEqual(states["1"]["text"], "异常")
 
     def test_templates_and_selectors(self):
         self.assertEqual(set(self.boards), {"kibikv-" + slug for slug in g.BOARDS})

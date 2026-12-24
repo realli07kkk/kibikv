@@ -4,7 +4,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。客户端连接 KibiKV 
 
 ![KibiKV 请求路由和控制面](pictures/architecture.png)
 
-单机入口管理一个集群。[共享 Core](managed_core_zh.md) 通过节点级监听管理多个独立集群，每个集群保有独立的 Topom、Store、授权、资源和持久锁。共享节点暂不自动接管。
+单机入口管理一个集群。[共享 Core](managed_core_zh.md) 通过节点级监听管理多个独立集群，集群的授权、拓扑和资源独立。持久模式使用独立持久锁，租约模式按集群选主并核对稳定拓扑后接管。
 
 ## 术语
 
@@ -13,7 +13,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。客户端连接 KibiKV 
 | KibiKV Proxy | 面向客户端的 Redis 协议代理：认证、命令解析、slot 路由、pipeline 写回和运行期指标 | `cmd/proxy/main.go`、`pkg/proxy/proxy.go` |
 | [OpenTelemetry](opentelemetry_zh.md) | 可选的进程内 SDK，通过 OTLP 导出组件指标、结构化事件和链路。Core 复用拓扑与 INFO 样本并独立观察 Sentinel 事件，Proxy 后台处理请求样本，Reactor 只发布原子统计 | `pkg/telemetry/`、`pkg/proxy/telemetry.go`、`pkg/proxy/telemetry_io.go`、`pkg/topom/telemetry.go`、`pkg/topom/telemetry_ha.go` |
 | Topom / KibiKV Core | 集群拓扑管理进程，持有 store、cache、slot action、stats 和 HA 状态，对外暴露管理 HTTP API | `cmd/core/main.go`、`pkg/topom/topom.go` |
-| Coordinator / Store | 集群元数据的外部存储抽象：读写、前缀列表、带 revision 的持久锁与带 lease 的在线记录；唯一后端是外部部署的 etcd 3.7.x | `pkg/models/client.go`、`pkg/models/store.go`、`pkg/models/etcd` |
+| Coordinator / Store | 集群元数据的外部存储抽象：读写、前缀列表、持久锁或按集群授予的租约锁、带 lease 的在线记录；唯一后端是外部部署的 etcd 3.7.x | `pkg/models/client.go`、`pkg/models/store.go`、`pkg/models/etcd` |
 | slot / Group | slot 是路由分片单位，固定 1024 个，模型常量与 proxy 内部状态分属两层；Group 是一组后端 Redis Server，第一台按现有代码语义承担 master 位置 | `pkg/models/slots.go`、`pkg/proxy/slots.go`、`pkg/models/group.go` |
 | [热键缓存](proxy_hot_key_cache_zh.md) | 单进程短 TTL 的字符串 GET / MGET 缓存。支持静态、临时和自动准入规则，跨 Proxy 的失效广播经 Core 转发 | `pkg/proxy/hot_key_cache.go`、`pkg/proxy/hot_key_cache_broadcast.go` |
 | Session auth brute-force guard | 默认关闭的 proxy 客户端认证保护，覆盖单密码和 KibiKV ACL 模式。各 proxy 按来源 IP 记录失败次数和临时锁定截止时间 | `pkg/proxy/auth_bruteforce.go` |
@@ -62,7 +62,7 @@ flowchart LR
 | kibikv-shake | `cmd/shake/main.go` | 单个 RedisShake 迁移任务的执行进程，直连源端与目标端 |
 | kibikv-console / kibikv-admin / kibikv-ha | `cmd/console/main.go`、`cmd/admin/main.go`、`cmd/ha/main.go` | 控制台与网关、元数据和锁管理、故障复探与受保护的副本提升 |
 | kibikv-bench | `tools/kibikv-bench/cmd/kibikv-bench` | 独立的压测客户端，记录负载、覆盖率与采样证据 |
-| coordinator / 在线注册 | `pkg/models/etcd`、`pkg/models/store.go`、`pkg/proxy/etcdonline`、`pkg/proxy/online.go` | 保存 `/codis3/{product}` 元数据、不带 lease 的拓扑锁与 `/codis3/{product}/online-proxies/{token}` 带 lease 的在线记录 |
+| coordinator / 在线注册 | `pkg/models/etcd`、`pkg/models/store.go`、`pkg/proxy/etcdonline`、`pkg/proxy/online.go` | 保存 `/codis3/{product}` 元数据、持久或租约拓扑锁与 `/codis3/{product}/online-proxies/{token}` 带 lease 的在线记录 |
 
 ### KibiKV Proxy
 
@@ -75,6 +75,8 @@ flowchart LR
 - 默认关闭的本地能力：Hot key cache、QPS limit、brute-force guard、`CLUSTER NODES` 兼容、ACL 多账号，均只影响单个 proxy 进程；观测面是 `/api/proxy/...` 的 stats/model/slots API 与 JSON、InfluxDB、StatsD 上报。
 
 ### KibiKV Core / Topom
+
+- 租约模式由 [clusterElection](../cmd/core/election.go) 监督，[LeaseView](../pkg/topom/lease_view.go) 复用只读拓扑，[任期事务](../pkg/models/etcd/term_store.go)保护有限元数据写。[原生多地址客户端](../pkg/coreclient/transport.go)只负责管理接入。下述完整后台流程适用于持久模式。
 
 - `topom.New` 载入 store 与 cache，`Topom.Start` 启动周期任务：刷新 Redis/proxy stats、处理 slot action、观察 sentinel；启动时通过 `Store.AcquireLock` 用事务（锁键与恢复标记均不存在）抢占不带 lease 的 `/codis3/{product}/topom` 持久锁，同一集群同时只能有一个 active Core；锁值含每进程随机的 `owner_id`，正常停止按本次 `create_revision` 释放，异常退出留下的锁由运维用 Admin 查/解锁流程处理。
 - [slot 表回读](../pkg/models/store.go)区分全量前缀快照、单个 slot 和少量 slot 的精确回读。[路由生成](../pkg/topom/context.go)在单次下发内复用稳定组的副本排序，不跨 Proxy 共享优先级。[按块持有的 slot 表](../pkg/topom/context_test.go)允许独立修改每个 slot，跨块遇到同组时仍沿用本次已算出的顺序。
@@ -268,7 +270,7 @@ flowchart LR
 
 ### 配置管理与运维语义
 
-- 每个产品只允许一个活动 Core。异常退出会留下持久锁。先隔离旧持有者，按[元数据恢复](../site/content/docs/operations/metadata.md)核对创建版本，再做[接管核对](runtime_and_recovery_zh.md)。
+- 每个集群只允许一个管理主。租约模式等待自动接管并核对恢复门禁。持久模式异常退出会留下持久锁。先隔离旧持有者，按[元数据恢复](../site/content/docs/operations/metadata.md)核对创建版本，再做[接管核对](runtime_and_recovery_zh.md)。
 - [统一 ACL](kibikv_acl_zh.md)管理业务用户、角色与频道规则。Valkey 执行授权，Proxy 负责身份与 DB 绑定。跨节点发布可能部分成功，须分别核对后端和各 Proxy。
 - [流量治理](proxy_qps_rate_limit_zh.md)、[缓存](proxy_hot_key_cache_zh.md)、[认证保护](proxy_session_auth_bruteforce_zh.md)与[镜像](proxy_mirror_zh.md)在各 Proxy 独立执行。限额和缓存状态按实例解释。
 - [RDB 分析](rdb_analysis_zh.md)读取已有文件，主动生成和归档见[备份](backup_zh.md)。[PITR](pitr_flashback_zh.md)依赖同机进程及文件，解除组维护与确认接管记录是两项独立操作。

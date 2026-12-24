@@ -15,7 +15,7 @@ PRODUCT=orders-test
 ./bin/kibikv-admin --etcd-config="$ETCD_CONFIG" --product="$PRODUCT" --show-lock
 ```
 
-[共享 Core](../managed-core/) 即使没有运行锁，也可能仍受管理目录保护。解除孤锁后仍须按原身份启动。退管需要显式交接，不能删除目录或名称记录。
+[共享 Core](../managed-core/) 即使没有运行锁，也可能仍受管理目录保护。解除孤锁后仍须按原身份启动。退管需要显式交接，不能删除目录或名称记录。多节点的租约锁禁止通用解锁，按[选主与回退](../managed-core/#6-多节点-core-演练)核对管理主、排空号及目录版本。
 
 ## Core 提示已有持有者
 

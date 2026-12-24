@@ -12,10 +12,12 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/topom"
 	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
 	"github.com/realli07kkk/kibikv/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
 type cmdCore struct {
@@ -26,6 +28,25 @@ func (t *cmdCore) Main(cfg *adminConfig) {
 	t.addr = argumentMust(cfg.Core, "--core")
 
 	switch cfg.Command {
+	case "leadership", "operation", "step-down":
+		var result json.RawMessage
+		var err error
+		auth := rpc.NewXAuth(cfg.Cluster.Value)
+		switch cfg.Command {
+		case "operation":
+			if uuid.Validate(cfg.Operation.Value) != nil {
+				log.Panicf("invalid operation id")
+			}
+			err = rpc.ApiGetJson(rpc.EncodeURL(t.addr, "/api/v1/operations/%s", cfg.Operation.Value), &result)
+		case "leadership":
+			err = rpc.ApiGetJson(rpc.EncodeURL(t.addr, "/api/topom/leadership/%s", auth), &result)
+		case "step-down":
+			err = rpc.ApiPutJson(rpc.EncodeURL(t.addr, "/api/topom/leadership/step-down/%s", auth), map[string]any{"expected_epoch": cfg.RecordEpoch.Value, "confirm": true}, &result)
+		}
+		if err != nil {
+			log.PanicError(err, "managed Core operation failed")
+		}
+		fmt.Println(string(result))
 	case "recovery":
 		v, err := t.newTopomClient().Recovery()
 		if err != nil {

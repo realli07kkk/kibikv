@@ -68,7 +68,7 @@ exit "$rc"
 
 ## 3. 在独立环境生成和核对规则
 
-默认只生成逐入口、逐组缺测、读回失败以及同组所有入口读回失败规则。确认已采集相应数据再加 `--otel`、`--node` 和 `--etcd`。`--otel` 使用原生点号标签。磁盘阈值可选，必须按环境计算，配合 `--node --disk-percent=N` 使用。
+默认只生成逐入口、逐组缺测、读回失败以及同组所有入口读回失败规则。确认已采集相应数据再加 `--otel`、`--node` 和 `--etcd`。`--otel` 使用原生点号标签。共享 Core 以清单样本辅助判定采集中断。租约模式另按集群检查就绪管理主数量、接管容量和恢复阻塞。先确认各节点均有近期样本，所有节点缺测时优先处理采集告警。磁盘阈值可选，必须按环境计算，配合 `--node --disk-percent=N` 使用。
 
 ```sh
 python3 -B deploy/observability/rules.py probe-inventory.json > probe-rules.yaml

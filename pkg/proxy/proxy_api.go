@@ -40,6 +40,23 @@ func newApiServer(p *Proxy) http.Handler {
 	r.NotFound("/debug")
 	r.Any("/debug/{rest...}", utils.ServeDebugHTTP)
 
+	api.registerProxyRoutes(r)
+	return httpx.Chain(r,
+		httpx.Recovery(),
+		p.controlRequests,
+		httpx.AuditLog(p, p.XAuth),
+		p.auditLog().Middleware(p.auditState),
+		httpx.Gzip(),
+		httpx.ContentType("application/json; charset=utf-8"),
+	)
+}
+
+type proxyRoutes interface {
+	Get(string, http.HandlerFunc)
+	Put(string, http.HandlerFunc)
+}
+
+func (api *apiServer) registerProxyRoutes(r proxyRoutes) {
 	r.Get("/proxy", api.Overview)
 	r.Get("/proxy/model", api.Model)
 	r.Get("/proxy/stats", api.StatsNoXAuth)
@@ -86,14 +103,6 @@ func newApiServer(p *Proxy) http.Handler {
 	r.Get("/api/proxy/latency/{xauth}", api.Latency)
 	r.Put("/api/proxy/latency/{xauth}", api.Latency)
 	r.Put("/api/proxy/hot-key-cache/invalidate/{xauth}", api.HotKeyCacheInvalidate)
-
-	return httpx.Chain(r,
-		httpx.Recovery(),
-		httpx.AuditLog(p, p.XAuth),
-		p.auditLog().Middleware(p.auditState),
-		httpx.Gzip(),
-		httpx.ContentType("application/json; charset=utf-8"),
-	)
 }
 
 func (s *apiServer) verifyXAuth(req *http.Request) error {

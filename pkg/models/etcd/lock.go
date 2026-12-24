@@ -95,7 +95,7 @@ func (c *Client) DeleteByCreateRevision(path string, createRevision int64) (bool
 	ctx, cancel := c.newContext()
 	defer cancel()
 	resp, err := c.client.Txn(ctx).
-		If(clientv3.Compare(clientv3.CreateRevision(path), "=", createRevision)).
+		If(clientv3.Compare(clientv3.CreateRevision(path), "=", createRevision), clientv3.Compare(clientv3.LeaseValue(path), "=", int64(0))).
 		Then(clientv3.OpDelete(path)).
 		Commit()
 	if err != nil {

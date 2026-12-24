@@ -2,7 +2,7 @@
 
 入口见[架构](architecture_zh.md)。现场步骤见[接管核对](../site/content/docs/operations/recovery.md)和[连接与 Pipeline](../site/content/docs/operations/proxy-tuning.md)。本页记录实现约束与故障注入方法。涉及 Linux 的发布结论以[真机索引](validation/README.md)为准。
 
-[共享 Core](managed_core_zh.md) 还需核对目录与名称占位。停集群或解除孤锁不会交回单机管理权。受控退管需独立处置未决资源和任务。
+[共享 Core](managed_core_zh.md) 还需核对目录与名称占位。停集群或解除孤锁不会交回单机管理权。受控退管需独立处置未决资源和任务。租约模式请按[控制面接管边界](managed_core_zh.md#接管边界)核对阶段、目标和操作号。通用解锁只允许处理持久锁，禁止强删租约锁。
 
 ## 主库与 slot
 

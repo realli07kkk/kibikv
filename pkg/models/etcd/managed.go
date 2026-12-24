@@ -192,6 +192,7 @@ func (c *Client) ReenrollCluster(id models.ClusterIdentity, expected int64) erro
 type ClusterStatus struct {
 	clusterRecord
 	Revision     int64           `json:"revision"`
+	DrainID      string          `json:"drain_id,omitempty"`
 	LockRevision int64           `json:"lock_revision"`
 	Resources    []BindingStatus `json:"bindings"`
 }
@@ -213,6 +214,17 @@ func (c *Client) ClusterStatus(id models.ClusterIdentity) (*ClusterStatus, error
 		return nil, err
 	}
 	result := &ClusterStatus{clusterRecord: m.clusterRecord, Revision: m.revision, LockRevision: lock}
+	if m.Mode == models.ManagedLease {
+		raw, _, revision, lease, err := c.ReadWithRevision(controlKey(m.Name))
+		if err != nil {
+			return nil, err
+		}
+		var p models.ControlPlan
+		if revision != m.revision || lease != 0 || json.Unmarshal(raw, &p) != nil || p.ClusterIdentity != id {
+			return nil, ErrControlChanged
+		}
+		result.DrainID = p.DrainID
+	}
 	ctx, cancel := c.newContext()
 	defer cancel()
 	values, err := c.client.Get(ctx, resourceRefs(id.ID)+"/", v3.WithPrefix())

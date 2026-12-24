@@ -31,7 +31,8 @@ Usage:
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH]  --fillslots=FILE [--locked]
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH]  --reset-stats
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH]  --forcegc
-	kibikv-admin [-v] --core=ADDR                [config|model|stats|slots|group|proxy|recovery]
+	kibikv-admin [-v] --core=ADDR[,ADDR...] --cluster=NAME (--leadership|--operation=ID|--step-down --record-epoch=N --confirm)
+ kibikv-admin [-v] --core=ADDR                [config|model|stats|slots|group|proxy|recovery]
 	kibikv-admin [-v] --core=ADDR                 --recovery-ack=ID --record-epoch=N --record-version=N --confirm
 	kibikv-admin [-v] --core=ADDR                 --shutdown
 	kibikv-admin [-v] --core=ADDR                 --reload
@@ -88,6 +89,10 @@ Examples:
 
 Options:
 	--core=ADDR                     connect to the Core management API
+    --cluster=NAME                  select a managed cluster with --core=ADDR[,ADDR...]
+    --leadership                    inspect the node and its current leader
+    --step-down                     release leadership with --record-epoch=N --confirm
+    --operation=UUID                query a managed operation for this caller
 	--core-list                     print product names and Core addresses for Console
 	--deployment-preflight=PROFILE  offline checks for development, staging or production
 	--probe=MODE                    list canaries offline (keys) or explicitly read via Proxy (sample, metrics)
@@ -183,7 +188,11 @@ func main() {
 		}
 		new(cmdProxy).Main(cfg)
 	case cfg.Core.Provided:
-		if err := rpc.ConfigureCoreClient(consoleauth.CLI); err != nil {
+		configure := rpc.ConfigureCoreClient
+		if cfg.Cluster.Provided {
+			configure = rpc.ConfigureNativeCoreClient
+		}
+		if err := configure(consoleauth.CLI); err != nil {
 			log.PanicError(err, "configure core identity")
 		}
 		new(cmdCore).Main(cfg)

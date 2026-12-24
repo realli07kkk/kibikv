@@ -34,7 +34,7 @@ import (
 // by the parser tests.
 const proxyUsage = `
 Usage:
-	kibikv-proxy [--ncpu=N [--max-ncpu=MAX]] [--config=CONF] [--log=FILE] [--log-level=LEVEL] [--host-admin=ADDR] [--host-proxy=ADDR] [--core=ADDR|--etcd=URL[,URL...]|--fillslots=FILE] [--etcd-config=FILE] [--ulimit=NLIMIT] [--pidfile=FILE] [--product_name=NAME] [--product_auth=AUTH] [--session_auth=AUTH]
+	kibikv-proxy [--ncpu=N [--max-ncpu=MAX]] [--config=CONF] [--log=FILE] [--log-level=LEVEL] [--host-admin=ADDR] [--host-proxy=ADDR] [--core=ADDR|--core-ha=FILE|--etcd=URL[,URL...]|--fillslots=FILE] [--etcd-config=FILE] [--ulimit=NLIMIT] [--pidfile=FILE] [--product_name=NAME] [--product_auth=AUTH] [--session_auth=AUTH]
 	kibikv-proxy  --default-config
 	kibikv-proxy  --version
 
@@ -46,6 +46,7 @@ Options:
 	-l FILE, --log=FILE         set path/name of daliy rotated log file.
 	--log-level=LEVEL           set the log-level, should be INFO,WARN,DEBUG or ERROR, default is INFO.
 	--core=ADDR                 bring the proxy online through Core at ADDR.
+    --core-ha=FILE              wait for authenticated admission, requires --etcd-config.
 	--etcd=URL[,URL...]         bring the proxy online through the Core address published in etcd.
 	--fillslots=FILE            fill the slots from FILE, then start the proxy.
 	--etcd-config=FILE          read the etcd connection options from FILE; the file only supplies
@@ -53,7 +54,7 @@ Options:
 	                            select an online entry.
 	--ulimit=NLIMIT             run 'ulimit -n' to check the maximum number of open file descriptors.
 
-The automatic online entries --core, --etcd and --fillslots are mutually
+The online entries --core, --core-ha, --etcd and --fillslots are mutually
 exclusive; when all of them are omitted the proxy waits for Core to
 add it manually.
 
@@ -196,6 +197,14 @@ func main() {
 	}
 
 	var opts []proxy.Option
+	if cfg.ControlFile.Provided {
+		control, err := loadControl(cfg, config.ProductName)
+		if err != nil {
+			log.PanicError(err, "invalid managed control settings")
+		}
+		defer control.client.Close()
+		opts = append(opts, proxy.WithControl(control.ClusterIdentity, strings.Join(control.Endpoints, ","), control.key, control.client))
+	}
 	if f := onlineRegistryFactory(cfg.Etcd, config.EtcdRegisterOnline); f != nil {
 		opts = append(opts, proxy.WithOnlineRegistryFactory(f))
 	}

@@ -1,12 +1,12 @@
 ## KibiKV 原生 OpenTelemetry 指标字典
 
-这份字典覆盖 340 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。128 个由 Go 组件直接上报，212 个由 Core 从集群监控帧转换。不同资源可以使用同一个名称，共有 285 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
+这份字典覆盖 352 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。140 个由 Go 组件直接上报，212 个由 Core 从集群监控帧转换。不同资源可以使用同一个名称，共有 285 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
 
 ## 读数约定
 
-- **Gauge**（244 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
-- **Sum**（81 个）是单调累加的累计值。按实例和标签分开计算增量或速率，再按需要聚合。实例重启或手动清零可能重置基线。只有一个样本的短任务请查原值。
-- **Histogram**（15 个）是以秒计的累计耗时分布。在配套 VictoriaMetrics 中，`_count` 为样本数，`_sum` 为耗时之和，`_bucket` 按 `le` 标记不超过桶边界的样本数。区间均值用同段耗时增量除以样本增量，分位数从桶计算。没有新样本时不应解释为零延迟。
+- **Gauge**（251 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
+- **Sum**（85 个）是单调累加的累计值。按实例和标签分开计算增量或速率，再按需要聚合。实例重启或手动清零可能重置基线。只有一个样本的短任务请查原值。
+- **Histogram**（16 个）是以秒计的累计耗时分布。在配套 VictoriaMetrics 中，`_count` 为样本数，`_sum` 为耗时之和，`_bucket` 按 `le` 标记不超过桶边界的样本数。区间均值用同段耗时增量除以样本增量，分位数从桶计算。没有新样本时不应解释为零延迟。
 - **单位**沿用 OTLP 元数据。`1` 表示数量、状态、标识或无量纲比值，`1/s` 表示每秒次数，`{cpu}` 表示核数，`%` 表示百分数。`By` 表示字节，`By/s` 和 `KiBy/s` 分别表示字节每秒和 KiB 每秒。`s`、`us` 表示秒和微秒，`ms/s` 与 `us/s` 表示每秒累计的毫秒和微秒。
 - **资源**用 `service.name` 区分 `kibikv-proxy`、`kibikv-core`、`kibikv-ha`、`kibikv-console`、`kibikv-admin` 和 `kibikv-shake`，另有 `service.instance.id`、`service.version` 和 `kibikv.component`。单机每次初始化生成新实例标识。共享 Core 同一进程共用实例标识，进程指标只上报一次。每个运行集群带 `kibikv.product`、`kibikv.cluster.id` 和 `kibikv.cluster.generation`。节点上报的集群在线状态用数据点属性 `kibikv.product` 和 `cluster_id` 区分集群。表中「通用」指全部六种组件，短任务可能只在退出时上报一次。
 - **升级查询**　旧服务名为 `kibikv-dashboard`、`kibikv-fe`。查询跨版本区间时同时选择新旧服务。`kibikv_dashboard_*` 指标由 Core 上报，名称保持不变。
@@ -67,7 +67,24 @@
 | `kibikv_dashboard_replication_actions` | 复制动作节点数 | Gauge | `1` | Core | `state` | 按已发布拓扑统计 pending、syncing、synced_failed 三种状态的节点数。无拓扑时缺测，已有拓扑时空状态报零。同步结果待补记时仍计入 syncing，不能据此推断后端命令仍在执行。 |
 | `kibikv_dashboard_deferred_probes_total` | 延后发布探测 | Sum | `1` | Core | — | 探测结果在同步等待预算内未合并，转由后台继续发布的次数。 |
 | `kibikv_dashboard_skipped_probes_total` | 跳过发布探测 | Sum | `1` | Core | — | 拓扑锁忙且后台发布名额已满时仅验证、不合并结果的次数。持续增长时检查控制面争用。 |
-| `kibikv_core_cluster_online` | 共享 Core 集群在线状态 | Gauge | `1` | Core | `cluster_id` | 按节点清单中的合法集群身份采样。运行中为 1，初始化未完成、启动失败或已停止为 0。进程退出后缺测。单机模式不产生此指标。 |
+| `kibikv_core_cluster_online` | 共享 Core 集群在线状态 | Gauge | `1` | Core | `cluster_id` | 按节点清单中的合法集群身份采样。持久模式运行中或租约模式本机管理主就绪为 1，备机、启动失败或停止为 0。进程退出后缺测。单机模式不产生此指标。 |
+
+### 多节点 Core 选主与接管
+
+| 指标名 | 简称 | 类型 | 单位 | 来源 | 额外属性 | 含义与判读 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `kibikv_core_leader_ready` | 管理主就绪 | Gauge | `1` | Core | `cluster_id` | 本节点持有已确认的 Ready 任期时为 1。按集群跨节点求和，正常为 1。备机为 0，缺测另查进程。 |
+| `kibikv_core_metadata_write_ready` | 元数据写入就绪 | Gauge | `1` | Core | `cluster_id` | 管理主就绪且显式开放空分组增删时为 1。不能据此放行后端操作。 |
+| `kibikv_core_recovery_blocked` | 接管受阻 | Gauge | `1` | Core | `cluster_id` | 本地任期存在未通过的恢复核对时为 1。原因见授权状态接口。 |
+| `kibikv_core_capacity_exhausted` | 接管容量不足 | Gauge | `1` | Core | `cluster_id` | 本轮因活动集群、资源或并发恢复预算不足而等待时为 1。 |
+| `kibikv_core_lease_ack_age_seconds` | 续租确认年龄 | Gauge | `s` | Core | `cluster_id` | 从最后一次成功续租的请求发出到采样的秒数。未确认或无本地任期时缺测。 |
+| `kibikv_core_ownership_age_seconds` | 权属核对年龄 | Gauge | `s` | Core | `cluster_id` | 从最后一次成功线性核对的请求发出到采样的秒数。未确认或无本地任期时缺测。 |
+| `kibikv_core_progress_age_seconds` | 管理进展年龄 | Gauge | `s` | Core | `cluster_id` | 自任期开始或最后一次完成串行自检、有效恢复步骤以来的秒数。备机缺测。 |
+| `kibikv_core_election_attempts_total` | 竞选尝试 | Sum | `1` | Core | `cluster_id` | 本节点通过容量检查后发起的竞选次数，含失败和竞争落败。 |
+| `kibikv_core_leadership_losses_total` | 任期结束 | Sum | `1` | Core | `cluster_id` | 本地任期完成清理的次数，含主动让位和停机。 |
+| `kibikv_core_forward_total` | 管理请求转发 | Sum | `1` | Core | `cluster_id` | 转给已核对管理主的尝试次数。仅首个接入节点记录。 |
+| `kibikv_core_write_outcome_unknown_total` | 写入结果未知 | Sum | `1` | Core | `cluster_id` | 本地提交或节点转发未取得明确结果的次数。按操作号查证，不能按失败重发。 |
+| `kibikv_core_takeover_duration_seconds` | 本地接管耗时 | Histogram | `s` | Core | `cluster_id` | 从本机开始竞选到该任期首次就绪的秒数。未就绪的任期不计，不包含旧租约到期等待。 |
 
 ### 告警外发
 

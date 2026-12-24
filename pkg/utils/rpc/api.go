@@ -17,6 +17,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/realli07kkk/kibikv/pkg/consoleauth"
+	"github.com/realli07kkk/kibikv/pkg/coreclient"
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
 	"github.com/realli07kkk/kibikv/pkg/utils/log"
 	"github.com/realli07kkk/kibikv/pkg/utils/sync2/atomic2"
@@ -195,6 +197,19 @@ func apiRequestJsonContext(ctx context.Context, c *http.Client, method string, u
 		body = b
 	}
 
+	// net/url 不允许把多个端口放在同一个 Host。仅对显式的集群路径拆分地址池。
+	var endpoints string
+	if raw, ok := strings.CutPrefix(url, "http://"); ok {
+		hosts, path, managed := strings.Cut(raw, "/clusters/")
+		if managed && strings.Contains(hosts, ",") {
+			pool, err := coreclient.Endpoints(hosts)
+			if err != nil {
+				return err
+			}
+			endpoints = hosts
+			url = "http://" + pool[0] + "/clusters/" + path
+		}
+	}
 	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
 	if err != nil {
 		return rpcRequestError(err)
@@ -206,7 +221,10 @@ func apiRequestJsonContext(ctx context.Context, c *http.Client, method string, u
 
 	var start = time.Now()
 
-	c, err = coreRequest(c, req)
+	if endpoints == "" {
+		endpoints = req.URL.Host
+	}
+	c, err = coreRequestFor(c, req, endpoints)
 	if err != nil {
 		return errors.Trace(err)
 	}
@@ -220,6 +238,14 @@ func apiRequestJsonContext(ctx context.Context, c *http.Client, method string, u
 		log.Debugf("call rpc [%s] %s in %v", method, redactRPCURL(url), time.Since(start))
 	}()
 
+	if id := rsp.Header.Get(consoleauth.OperationHeader); id != "" {
+		if rsp.StatusCode != 200 {
+			return errors.Errorf("[%d] Core operation %s, outcome=%s", rsp.StatusCode, id, rsp.Header.Get("X-Kibikv-Outcome"))
+		}
+		if s := coreSigner.Load(); s != nil && s.role == consoleauth.CLI {
+			log.Warnf("Core operation %s revision %s", id, rsp.Header.Get("X-Kibikv-Revision"))
+		}
+	}
 	switch rsp.StatusCode {
 	case 200:
 		b, err := responseBodyAsBytes(rsp)
@@ -310,7 +336,7 @@ func EncodeURL(host string, format string, args ...any) string {
 	u.Scheme = "http"
 	u.Host = host
 	u.Path = fmt.Sprintf(format, args...)
-	if h, name, ok := strings.Cut(host, "/clusters/"); ok && !strings.ContainsAny(name, "/?#") && name != "" && (strings.HasPrefix(u.Path, "/api/topom/") || u.Path == "/topom" || strings.HasPrefix(u.Path, "/topom/")) {
+	if h, name, ok := strings.Cut(host, "/clusters/"); ok && !strings.ContainsAny(name, "/?#") && name != "" && (strings.HasPrefix(u.Path, "/api/v1/operations/") || strings.HasPrefix(u.Path, "/api/topom/") || u.Path == "/topom" || strings.HasPrefix(u.Path, "/topom/")) {
 		u.Host = h
 		u.Path = "/clusters/" + name + u.Path
 	}

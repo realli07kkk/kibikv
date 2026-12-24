@@ -1,0 +1,394 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/realli07kkk/kibikv/pkg/consoleauth"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/models/etcd"
+	"github.com/realli07kkk/kibikv/pkg/proxy"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
+)
+
+func reply(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+func problem(w http.ResponseWriter, status int, code string) {
+	reply(w, status, map[string]string{"error": code})
+}
+
+func (n *CoreNode) nodeRequest(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodGet || r.URL.Path != r.URL.EscapedPath() || r.URL.RawQuery != "" {
+		return false
+	}
+	switch r.URL.Path {
+	case "/health/live", "/health/ready":
+		available := r.URL.Path == "/health/live" || n.routing.Load()
+		if r.URL.Path == "/health/live" {
+			for _, rt := range n.clusters {
+				rt.mu.RLock()
+				c := rt.election
+				rt.mu.RUnlock()
+				if c != nil && c.status.Load() != "control_changed" && time.Since(time.Unix(0, c.heartbeat.Load())) > max(30*time.Second, 4*c.plan.Limit()) {
+					available = false
+				}
+			}
+		}
+		if available {
+			w.WriteHeader(200)
+		} else {
+			w.WriteHeader(503)
+		}
+	case "/api/v1/clusters":
+		if !n.routing.Load() {
+			problem(w, 503, "routing_unavailable")
+			return true
+		}
+		list := []models.ClusterIdentity{}
+		for _, rt := range n.clusters {
+			rt.mu.RLock()
+			c := rt.election
+			rt.mu.RUnlock()
+			if c != nil && c.root.CheckDirectory(r, time.Now()) {
+				list = append(list, c.plan.ClusterIdentity)
+			}
+		}
+		if len(list) == 0 {
+			problem(w, 403, "directory_forbidden")
+		} else {
+			reply(w, 200, list)
+		}
+	default:
+		return false
+	}
+	return true
+}
+func (n *CoreNode) leaderProbe(w http.ResponseWriter, name string) {
+	if rt := n.clusters[name]; rt != nil {
+		rt.mu.RLock()
+		defer rt.mu.RUnlock()
+		if rt.election != nil && rt.election.ready() || rt.topom != nil && rt.topom.IsOnline() {
+			w.WriteHeader(200)
+			return
+		}
+	}
+	w.WriteHeader(503)
+}
+
+func (c *clusterElection) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if consoleauth.CheckHeaders(r) != nil || r.URL.RawPath != "" || r.URL.Path != strings.TrimSuffix(r.URL.Path, "/") {
+		problem(w, 400, "ambiguous_target")
+		return
+	}
+	id, ok := c.verifier.Verify(r, time.Now())
+	if !ok || id.Role == consoleauth.HA {
+		problem(w, 403, "forbidden")
+		return
+	}
+	_, path := consoleauth.SplitClusterPath(r.URL.Path)
+	auth := rpc.NewXAuth(c.plan.Name)
+	hop := r.Header.Get(consoleauth.HopHeader)
+	if strings.HasPrefix(path, "/api/v1/operations/") && r.Method == http.MethodGet {
+		if hop != "" {
+			problem(w, 409, "unexpected_hop")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		rec, err := c.data.Receipt(ctx, strings.TrimPrefix(path, "/api/v1/operations/"), id.User, id.Role)
+		if err != nil {
+			operationError(w, err)
+			return
+		}
+		w.Header().Set("X-Kibikv-Revision", strconv.FormatInt(rec.Revision, 10))
+		reply(w, 200, rec)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+	observed, err := c.control.Observe(ctx)
+	cancel()
+	if path == "/api/topom/leadership/"+auth && r.Method == http.MethodGet && hop == "" {
+		c.leadershipStatus(w, observed, err)
+		return
+	}
+	if err != nil {
+		problem(w, 503, "leadership_uncertain")
+		return
+	}
+	leader := observed.Term
+	if leader.Epoch == 0 {
+		problem(w, 503, "no_leader")
+		return
+	}
+	if leader.NodeID != c.n.manifest.NodeID {
+		if hop != "" {
+			problem(w, 503, "not_leader")
+			return
+		}
+		c.forward(w, r, leader)
+		return
+	}
+	if hop != "" && !rpc.ConstantTimeCompareString(hop, c.verifier.Root.Hop(r, leader.NodeID, leader.Epoch)) {
+		problem(w, 409, "invalid_hop")
+		return
+	}
+	t := c.current.Load()
+	if t == nil || !t.view.Load().Term.SameOwner(leader) || !t.valid() {
+		problem(w, 503, "leadership_uncertain")
+		return
+	}
+	if !t.ready() {
+		problem(w, 503, "recovering")
+		return
+	}
+	ctx, cancel = context.WithTimeout(r.Context(), min(c.plan.Limit(), 6*time.Second))
+	defer cancel()
+	if !t.enter(ctx) {
+		problem(w, 503, "leadership_uncertain")
+		return
+	}
+	defer t.leave()
+	if !t.ready() || t.view.Load().Term != leader || t.top == nil {
+		problem(w, 503, "not_leader")
+		return
+	}
+	minRev, err := minimumRevision(r)
+	if err != nil {
+		problem(w, 400, "invalid_revision")
+		return
+	}
+	snap, err := c.data.Snapshot(ctx, leader, minRev)
+	if err != nil {
+		operationError(w, err)
+		return
+	}
+	if err := t.top.Refresh(snap, leader); err != nil {
+		t.blocker.Store(err.Error())
+		t.progressOK.Store(false)
+		problem(w, 503, "recovering")
+		return
+	}
+	if !t.ready() {
+		problem(w, 503, "leadership_uncertain")
+		return
+	}
+	w.Header().Set("X-Kibikv-Leader", c.plan.Nodes[leader.NodeID])
+	w.Header().Set("X-Kibikv-Cluster-Id", leader.ID)
+	w.Header().Set("X-Kibikv-Generation", strconv.FormatUint(leader.Generation, 10))
+	w.Header().Set("X-Kibikv-Epoch", strconv.FormatInt(leader.Epoch, 10))
+	w.Header().Set("X-Kibikv-Revision", strconv.FormatInt(snap.Revision(), 10))
+	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && safeRead(path, auth) {
+		t.top.ServeHTTP(w, r)
+		return
+	}
+	if r.Method != http.MethodPut {
+		problem(w, 409, "scope_blocked")
+		return
+	}
+	if id.Role == consoleauth.Proxy && strings.HasPrefix(path, "/api/topom/proxy/stopped/") {
+		// 只接收并核对已知进程的通知，绝不凭此移除入口或放行写入。
+		c.stopNotification(w, r, t, snap, auth, path)
+		return
+	}
+	t.write(ctx, w, r, id, leader, snap, path, auth)
+}
+func (c *clusterElection) stopNotification(w http.ResponseWriter, r *http.Request, t *tenure, snap *etcd.Snapshot, auth, path string) {
+	var proof proxy.StopReceipt
+	if path != "/api/topom/proxy/stopped/"+auth || json.NewDecoder(r.Body).Decode(&proof) != nil || models.ValidateProduct(proof.Token) != nil {
+		problem(w, 409, "invalid_stop_proof")
+		return
+	}
+	p, err := models.NewStore(snap, c.plan.Name).LoadProxy(proof.Token, true)
+	if err != nil || !proof.Matches(p) {
+		problem(w, 409, "stale_stop_proof")
+		return
+	}
+	t.blocker.Store("proxy_stopped")
+	t.progressOK.Store(false)
+	reply(w, 200, "OK")
+}
+
+func minimumRevision(r *http.Request) (int64, error) {
+	header := r.Header.Get(consoleauth.RevisionHeader)
+	values := r.URL.Query()["min_revision"]
+	if len(values) > 0 {
+		if header != "" || len(values) != 1 || values[0] == "" {
+			return 0, etcd.ErrConflict
+		}
+		header = values[0]
+	}
+	if header == "" {
+		return 0, nil
+	}
+	n, e := strconv.ParseInt(header, 10, 64)
+	if e != nil || n < 0 {
+		return 0, etcd.ErrConflict
+	}
+	return n, nil
+}
+func safeRead(path, auth string) bool {
+	switch path {
+	case "/topom", "/topom/model", "/topom/stats", "/topom/slots", "/api/topom/model":
+		return true
+	}
+	for _, op := range []string{"xping", "stats", "topology", "slots", "health", "acl", "proxy/qps-limit"} {
+		if path == "/api/topom/"+op+"/"+auth {
+			return true
+		}
+	}
+	return false
+}
+func (c *clusterElection) leadershipStatus(w http.ResponseWriter, v etcd.LeadershipView, err error) {
+	status := map[string]any{"cluster_id": c.plan.ID, "generation": c.plan.Generation, "node_id": c.n.manifest.NodeID, "role": c.status.Load(), "sample_time": time.Now().UTC(), "source": "local", "stale": err != nil, "last_loss": c.loss.Load(), "confirmed": err == nil, "metadata_writes": c.plan.MetadataWrites, "write_ready": false, "leader_ready": false, "candidates": c.plan.Nodes}
+	if err == nil {
+		status["leader"] = v.Term
+		status["revision"] = v.Revision
+	}
+	if t := c.current.Load(); t != nil {
+		status["blocked"] = t.blocker.Load()
+		status["lease_age_ms"] = t.age(&t.lastLease).Milliseconds()
+		status["ownership_age_ms"] = t.age(&t.lastKV).Milliseconds()
+		status["progress_age_ms"] = t.age(&t.lastProgress).Milliseconds()
+		if err == nil && v.Term == t.view.Load().Term && t.ready() {
+			status["leader_ready"] = true
+			status["write_ready"] = c.plan.MetadataWrites
+		}
+	}
+	reply(w, 200, status)
+}
+
+func (c *clusterElection) forward(w http.ResponseWriter, r *http.Request, leader models.Term) {
+	addr := c.plan.Nodes[leader.NodeID]
+	if addr == "" {
+		problem(w, 503, "untrusted_target")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	out := r.Clone(ctx)
+	out.RequestURI = ""
+	out.URL.Scheme = "http"
+	if c.n.tls != nil {
+		out.URL.Scheme = "https"
+	}
+	out.URL.Host = addr
+	out.Header = make(http.Header)
+	for _, k := range []string{consoleauth.Header, consoleauth.OperationHeader, consoleauth.RevisionHeader, "Content-Type", "X-Kibikv-HTTP-Errors"} {
+		if v := r.Header.Get(k); v != "" {
+			out.Header.Set(k, v)
+		}
+	}
+	out.Header.Set(consoleauth.HopHeader, c.verifier.Root.Hop(r, leader.NodeID, leader.Epoch))
+	c.forwards.Add(1)
+	resp, err := c.transport.RoundTrip(out)
+	if err != nil {
+		if r.Method != http.MethodGet {
+			c.unknown.Add(1)
+			w.Header().Set("X-Kibikv-Outcome", "unknown")
+			w.Header().Set(consoleauth.OperationHeader, r.Header.Get(consoleauth.OperationHeader))
+		}
+		problem(w, 503, "forward_failed")
+		return
+	}
+	defer resp.Body.Close()
+	for k, v := range resp.Header {
+		w.Header()[k] = v
+	}
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.Copy(w, resp.Body)
+}
+
+func (t *tenure) write(ctx context.Context, w http.ResponseWriter, r *http.Request, id consoleauth.Identity, term models.Term, snap *etcd.Snapshot, path, auth string) {
+	c := t.controller
+	op := models.OperationReceipt{ClusterIdentity: c.plan.ClusterIdentity, Actor: id.User, Role: id.Role, ID: r.Header.Get(consoleauth.OperationHeader)}
+	if op.ID == "" {
+		problem(w, 409, "operation_id_required")
+		return
+	}
+	w.Header().Set(consoleauth.OperationHeader, op.ID)
+	raw, err := io.ReadAll(r.Body)
+	if err != nil || r.URL.RawQuery != "" {
+		problem(w, 400, "invalid_body")
+		return
+	}
+	op.Digest = consoleauth.OperationDigest(r.Method, r.URL.RequestURI(), raw)
+	var gid int
+	switch {
+	case path == "/api/topom/leadership/step-down/"+auth:
+		var body struct {
+			Expected int64 `json:"expected_epoch"`
+			Confirm  bool  `json:"confirm"`
+		}
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&body) != nil || decoder.Decode(new(any)) != io.EOF || !body.Confirm || body.Expected != term.Epoch || (id.Role != consoleauth.Admin && id.Role != consoleauth.CLI) {
+			problem(w, 409, "epoch_mismatch")
+			return
+		}
+		op.Action = "step-down"
+
+	case strings.HasPrefix(path, "/api/topom/group/"):
+		parts := strings.Split(path, "/")
+		if len(parts) != 7 || parts[5] != auth || (parts[4] != "create" && parts[4] != "remove") || r.ContentLength != 0 || r.URL.RawQuery != "" {
+			problem(w, 409, "scope_blocked")
+			return
+		}
+		n, err := strconv.Atoi(parts[6])
+		if err != nil || strconv.Itoa(n) != parts[6] {
+			problem(w, 400, "bad_group")
+			return
+		}
+		gid = n
+		op.Action = "group/" + parts[4]
+
+	default:
+		problem(w, 409, "scope_blocked")
+		return
+	}
+	rec, err := c.data.Submit(ctx, term, snap, op, gid, t.ready)
+	if err != nil {
+		if errors.Is(err, models.ErrResultUnknown) {
+			c.unknown.Add(1)
+			w.Header().Set("X-Kibikv-Outcome", "unknown")
+			t.progressOK.Store(false)
+		}
+		operationError(w, err)
+		return
+	}
+	if op.Action == "step-down" {
+		t.cancel(errors.New("step_down"))
+	}
+	w.Header().Set("X-Kibikv-Revision", strconv.FormatInt(rec.Revision, 10))
+	reply(w, 200, "OK")
+}
+
+func operationError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, etcd.ErrNoReceipt):
+		problem(w, 404, "not_found")
+	case errors.Is(err, etcd.ErrExpired):
+		problem(w, 409, "operation_expired")
+	case errors.Is(err, etcd.ErrUnsafe):
+		problem(w, 409, "scope_blocked")
+	case errors.Is(err, etcd.ErrConflict):
+		problem(w, 409, "operation_conflict")
+	case errors.Is(err, etcd.ErrStaleRead):
+		problem(w, 503, "revision_unavailable")
+	case errors.Is(err, models.ErrResultUnknown):
+		problem(w, 503, "outcome_unknown")
+	default:
+		problem(w, 503, "leadership_uncertain")
+	}
+}

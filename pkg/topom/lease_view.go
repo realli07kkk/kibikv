@@ -1,0 +1,266 @@
+package topom
+
+import (
+	stdcontext "context"
+	"fmt"
+	"net"
+	"net/http"
+	"sort"
+	"sync/atomic"
+	"time"
+
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/proxy"
+	"github.com/realli07kkk/kibikv/pkg/utils/redis"
+)
+
+// LeaseView 只能看本届固定版本的快照。它没有抢锁、持久修改或运行旧控制器的能力。
+type LeaseSnapshot interface {
+	models.Client
+	models.PrefixReader
+	Bound(models.Resource, string) bool
+	BindingCount() int
+}
+type leaseReader struct {
+	current atomic.Pointer[LeaseSnapshot]
+}
+
+func (l *leaseReader) Read(k string, m bool) ([]byte, error) { return (*l.current.Load()).Read(k, m) }
+func (l *leaseReader) ReadPrefix(k string) (map[string][]byte, error) {
+	return (*l.current.Load()).ReadPrefix(k)
+}
+func (l *leaseReader) List(k string, m bool) ([]string, error) { return (*l.current.Load()).List(k, m) }
+func (l *leaseReader) Update(string, []byte) error             { return ErrNotOnline }
+func (l *leaseReader) Create(string, []byte) error             { return ErrNotOnline }
+func (l *leaseReader) Delete(string) error                     { return ErrNotOnline }
+func (l *leaseReader) Close() error                            { return nil }
+
+type LeaseView struct {
+	topom   *Topom
+	reader  *leaseReader
+	handler http.Handler
+}
+
+func NewLeaseView(config *Config, opts ManagedOptions, model models.Topom, snap LeaseSnapshot) (*LeaseView, error) {
+	if opts.Validate() != nil || opts.Name != config.ProductName || config.ConsoleGatewayKeyFile == "" || model.Leadership == nil {
+		return nil, fmt.Errorf("invalid lease identity")
+	}
+	m := &managedRuntime{ManagedOptions: opts, resources: make(map[string]models.Resource)}
+	for _, r := range opts.Resources {
+		m.resources[r.Address] = r
+	}
+	l := &leaseReader{}
+	l.current.Store(&snap)
+	s, err := newTopom(l, config, m)
+	if err != nil {
+		return nil, err
+	}
+	s.model.OwnerID = model.OwnerID
+	s.model.Token = model.Token
+	s.model.StartTime = model.StartTime
+	s.online = true
+	s.onlineFlag.Store(true)
+	return &LeaseView{topom: s, reader: l, handler: s.otel.HTTP(newApiServer(s))}, nil
+}
+func (v *LeaseView) Close()                                           { v.topom.Close() }
+func (v *LeaseView) ServeHTTP(w http.ResponseWriter, r *http.Request) { v.handler.ServeHTTP(w, r) }
+
+// Refresh 还充当空闲集群的真实写路径自检。调用者须持有提交串行许可。
+func (v *LeaseView) Refresh(snap LeaseSnapshot, term models.Term) error {
+	s := v.topom
+	s.topoWriteMu.Lock()
+	defer s.topoWriteMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v.reader.current.Store(&snap)
+	s.lockRevision.Store(term.Epoch)
+	s.observations.lockConfirmed.Store(1)
+	s.dirtyCacheAll()
+	for _, load := range []func() error{s.loadPendingSlots, s.loadRouteJournal, s.loadOperations, s.loadPendingACL, s.loadPace} {
+		if err := load(); err != nil {
+			return fmt.Errorf("recovery_record_invalid")
+		}
+	}
+	ctx, err := s.newContext()
+	if err != nil {
+		return fmt.Errorf("snapshot_invalid")
+	}
+	if len(s.pendingSlots) > 0 || s.routeJournal.Load().PendingCount() != 0 || len(s.aclSync.pending) != 0 || len(ctx.sentinel.Servers) > 0 {
+		return fmt.Errorf("pending_control_operation")
+	}
+	if raw, err := snap.Read(models.SlotSelectionPath(term.Name), false); err != nil || raw != nil {
+		return fmt.Errorf("pending_slot_selection")
+	}
+	for _, op := range s.operations.Load().Entries {
+		if op.NeedsReview(term.Epoch) {
+			return fmt.Errorf("unresolved_operation")
+		}
+	}
+	assigned := false
+	for i, slot := range ctx.slots {
+		if slot == nil || slot.Id != i {
+			return fmt.Errorf("invalid_slot")
+		}
+		if len(ctx.proxy) > 0 {
+			if raw, err := snap.Read(models.SlotPath(term.Name, i), true); err != nil || len(raw) == 0 {
+				return fmt.Errorf("incomplete_slot_table")
+			}
+		}
+		assigned = assigned || slot.GroupId != 0
+		if slot.Action.State != models.ActionNothing || slot.Action.Blocked != "" || slot.GroupId != 0 && (ctx.group[slot.GroupId] == nil || len(ctx.group[slot.GroupId].Servers) == 0) {
+			return fmt.Errorf("unstable_slot")
+		}
+	}
+	if len(ctx.proxy) > 0 && !assigned {
+		return fmt.Errorf("empty_slot_table")
+	}
+	members := 0
+	for _, g := range ctx.group {
+		if g.OutOfSync || g.Promoting.State != "" || g.MasterPending || g.PitrJobID != "" || g.Election != nil || g.Promoting.Planned != nil {
+			return fmt.Errorf("unstable_group")
+		}
+		for _, srv := range g.Servers {
+			if srv == nil || srv.Action.State != models.ActionNothing && srv.Action.State != "synced" {
+				return fmt.Errorf("pending_replication")
+			}
+			resource := s.managed.resources[srv.Addr]
+			if resource.Kind != "server" || !snap.Bound(resource, models.GroupPath(term.Name, g.Id)) {
+				return fmt.Errorf("server_ownership_mismatch")
+			}
+			members++
+		}
+	}
+	for _, p := range ctx.proxy {
+		r := s.managed.resources[p.AdminAddr]
+		if !r.MatchesProxy(p, term.Name) || !snap.Bound(r, models.ProxyPath(term.Name, p.Token)) {
+			return fmt.Errorf("proxy_ownership_mismatch")
+		}
+		members++
+	}
+	if members != snap.BindingCount() {
+		return fmt.Errorf("binding_mismatch")
+	}
+	return nil
+}
+
+// 仅复探运行身份、复制和稳定拓扑，绝不执行 REPLICAOF 或迁移。每个入口必须先
+// 安装任期再签收完整配置。入口无响应、旧进程或旧停服证明一律不能替代回执。
+func (v *LeaseView) Reconcile(parent stdcontext.Context, t models.Term, valid func() bool, progress func(), beforeApply func() (models.Term, bool), record func(*models.Proxy, string) error) error {
+	s := v.topom
+	snap, err := s.readTopoSnapshot()
+	if err != nil {
+		return err
+	}
+	servers := make(map[string]*RedisStats)
+	proxies := make(map[string]*ProxyStats)
+	for _, g := range snap.group {
+		var replicationID string
+		for i, srv := range g.Servers {
+			if !valid() {
+				return ErrNotOnline
+			}
+			c, err := redis.NewClientWithContext(parent, srv.Addr, s.config.BackendAuthIdentity(), 2*time.Second)
+			if err != nil {
+				return fmt.Errorf("server_unreachable")
+			}
+			started := time.Now()
+			info, err := c.Info()
+			c.Close()
+			if err != nil || info["run_id"] != s.managed.resources[srv.Addr].BootID || info["server_name"] != valkeyServerName || info["master_replid"] == "" {
+				return fmt.Errorf("server_identity_changed")
+			}
+			if i == 0 {
+				replicationID = info["master_replid"]
+				if info["role"] != "master" {
+					return fmt.Errorf("primary_changed")
+				}
+			} else if (info["role"] != "slave" && info["role"] != "replica") || net.JoinHostPort(info["master_host"], info["master_port"]) != g.Servers[0].Addr || info["master_link_status"] != "up" || info["master_replid"] != replicationID || info["master_sync_in_progress"] != "0" {
+				return fmt.Errorf("replication_changed")
+			}
+			sample := newRedisStatsFromInfo(info)
+			sample.sampled, sample.UnixTime = started, started.Unix()
+			servers[srv.Addr] = sample
+			progress()
+		}
+	}
+	key := s.verifier.Root.Derive("proxy-control")
+	type target struct {
+		model     *models.Proxy
+		api       *proxy.ApiClient
+		admission models.Admission
+		config    *proxy.StableConfig
+	}
+	var targets []target
+	for _, p := range snap.proxy {
+		if !valid() {
+			return ErrNotOnline
+		}
+		c := s.newProxyClient(p)
+		c.SetTimeout(2 * time.Second)
+		actual, err := c.Model()
+		if err != nil || actual.ControlProtocol != models.LeaseProtocol || !s.managed.resources[p.AdminAddr].MatchesProxy(actual, t.Name) {
+			return fmt.Errorf("proxy_unverified")
+		}
+		a := models.Admission{Term: t, Token: p.Token, StartTime: p.StartTime}
+		if !valid() || c.Admit(parent, a, nil, key) != nil {
+			return fmt.Errorf("proxy_fence_pending")
+		}
+		progress()
+		slots, err := snap.newContext().toSlotSliceWithin(parent, snap.slots, p)
+		if err != nil {
+			return fmt.Errorf("unstable_route")
+		}
+		stampDispatchVersion(slots, t.Epoch, 1)
+		cfg := &proxy.StableConfig{Slots: slots, ACL: snap.acl, QPS: snap.proxyQPSLimit}
+		for _, h := range snap.policies {
+			if h != nil && h.Revision > 0 {
+				cfg.Policies = append(cfg.Policies, h.Policy)
+			}
+		}
+		sort.Slice(cfg.Policies, func(i, j int) bool { return cfg.Policies[i].Kind < cfg.Policies[j].Kind })
+		targets = append(targets, target{actual, c, a, cfg})
+	}
+	if len(targets) > 0 {
+		current, ok := beforeApply()
+		if !ok || !current.SameOwner(t) {
+			return ErrNotOnline
+		}
+		t = current
+	}
+	for _, target := range targets {
+		if !valid() {
+			return ErrNotOnline
+		}
+		target.admission.Term = t
+		digest, err := target.api.AdmitWithReceipt(parent, target.admission, target.config, key)
+		if err != nil || !valid() || record(target.model, digest) != nil {
+			return fmt.Errorf("proxy_receipt_pending")
+		}
+		sampled := time.Now()
+		stats, err := target.api.StatsSimple()
+		if err != nil || !stats.Online || stats.Closed {
+			return fmt.Errorf("proxy_not_online")
+		}
+		proxies[target.model.Token] = &ProxyStats{Stats: stats, sampled: sampled, UnixTime: sampled.Unix()}
+		progress()
+	}
+	if !valid() {
+		return ErrNotOnline
+	}
+	// 复用刚刚核实的只读样本，避免老的周期刷新器自动上线或修改 Proxy。
+	s.mu.Lock()
+	s.stats.servers, s.stats.proxies = servers, proxies
+	s.publishStatsView()
+	s.mu.Unlock()
+	return nil
+}
+
+// 只在通过恢复门禁的任期运行只读采样，不启动自动收敛、任务或迁移后台逻辑。
+func (v *LeaseView) Observe() {
+	s := v.topom
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.otel.MetricsEnabled() {
+		s.startPeriodic("leased metrics", s.monitorPeriod(), func() { s.captureHistory(time.Now()) })
+	}
+}

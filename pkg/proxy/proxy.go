@@ -35,6 +35,7 @@ import (
 )
 
 type Proxy struct {
+	control   *controlGate
 	otel      *telemetry.Provider
 	peerTLSMu sync.Mutex
 	mu        sync.Mutex
@@ -253,6 +254,15 @@ func (s *Proxy) setup(config *Config) error {
 	}
 	s.model.AdminTLS = adminStatus
 	proto = "tcp"
+	if s.control != nil {
+		if config.HotKeyCacheBroadcastEnabled {
+			return errors.New("managed lease does not support hot key cache broadcast")
+		}
+		if s.control.id.Validate() != nil || s.control.id.Name != config.ProductName || s.control.reader == nil || s.control.endpoints == "" || s.control.key == ([32]byte{}) {
+			return errors.New("invalid Proxy control identity")
+		}
+		s.model.ControlProtocol = models.LeaseProtocol
+	}
 	if l, err := net.Listen(proto, config.AdminAddr); err != nil {
 		return errors.Trace(err)
 	} else {

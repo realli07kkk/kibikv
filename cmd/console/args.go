@@ -9,27 +9,29 @@ import (
 
 	"github.com/realli07kkk/kibikv/cmd/internal/cli"
 	coordarg "github.com/realli07kkk/kibikv/cmd/internal/coordinator"
+	"github.com/realli07kkk/kibikv/pkg/coreclient"
 )
 
 type consoleConfig struct {
 	Version cli.Bool
 
-	NCPU        cli.String
-	Log         cli.String
-	LogLevel    cli.String
-	AssetsDir   cli.String
-	Pidfile     cli.String
-	CoreList    cli.String
-	Listen      cli.String
-	ConsoleDir  cli.String
-	InitConsole cli.String
-	TLSCert     cli.String
-	TLSKey      cli.String
-	TLSClientCA cli.String
+	NCPU          cli.String
+	Log           cli.String
+	LogLevel      cli.String
+	AssetsDir     cli.String
+	Pidfile       cli.String
+	CoreList      cli.String
+	CoreEndpoints cli.String
+	Listen        cli.String
+	ConsoleDir    cli.String
+	InitConsole   cli.String
+	TLSCert       cli.String
+	TLSKey        cli.String
+	TLSClientCA   cli.String
 
 	// Coordinator holds the shared --etcd/--etcd-config options. Etcd is the
 	// parsed selection: it is filled exactly when the dynamic source was
-	// chosen, that is when --core-list was not given.
+	// chosen, when neither static nor native routing is configured.
 	Coordinator coordarg.Flags
 	Etcd        coordarg.Args
 }
@@ -48,6 +50,7 @@ func newConsoleFlagSet(cfg *consoleConfig) *flag.FlagSet {
 	fs.Var(&cfg.LogLevel, "log-level", "set the log-level")
 	fs.Var(&cfg.AssetsDir, "assets-dir", "set the assets directory")
 	fs.Var(&cfg.Pidfile, "pidfile", "write process id to file")
+	fs.Var(&cfg.CoreEndpoints, "core-endpoints", "comma-separated Core addresses for managed clusters")
 	fs.Var(&cfg.CoreList, "core-list", "set list of cores")
 	fs.Var(&cfg.Listen, "listen", "set the listen address")
 	fs.Var(&cfg.ConsoleDir, "console-auth-dir", "load management accounts and signing keys")
@@ -101,6 +104,15 @@ func parseConsoleArgs(args []string) (*consoleConfig, bool, error) {
 
 	if !cfg.Listen.Provided {
 		return nil, false, fmt.Errorf("option --listen is required")
+	}
+	if cfg.CoreEndpoints.Provided {
+		if cfg.CoreList.Provided || etcdSet || cfg.ConsoleDir.Value == "" {
+			return nil, false, fmt.Errorf("--core-endpoints requires --console-auth-dir and excludes other core sources")
+		}
+		if _, err := coreclient.Endpoints(cfg.CoreEndpoints.Value); err != nil {
+			return nil, false, err
+		}
+		return cfg, false, nil
 	}
 	// The static core list and the dynamic etcd source are mutually
 	// exclusive. Giving both shared options counts as one source: --etcd

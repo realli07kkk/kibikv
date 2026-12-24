@@ -33,7 +33,7 @@ Usage:
 	kibikv-core  --version
 
 Options:
- --clusters=FILE             shared persistent Core, strict JSON manifest.
+ --clusters=FILE             shared Core with per-cluster lock mode, strict JSON manifest.
  --cluster-op=FILE           run one offline cluster operation and exit.
 	--ncpu=N                    set runtime.GOMAXPROCS to N, default is runtime.NumCPU().
                                 Use --ncpu=auto to keep the Go runtime CPU policy.

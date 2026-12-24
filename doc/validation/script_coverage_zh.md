@@ -13,7 +13,7 @@
 
 | 运维任务 | 联调证据 | 验证范围和缺口 |
 | --- | --- | --- |
-| 多集群集中管理、身份、资源和回退 | [共享 Core 本地验证](../managed_core_zh.md#阶段一验证范围) | 本机 Go 集成测试覆盖独立 Topom、真实 etcd 互斥、凭据和两套 Proxy / Server，Linux 联调套件尚未覆盖。 |
+| 多集群集中管理、身份、资源、选主、多地址和回退 | [共享 Core 本地验证](../managed_core_zh.md#阶段一验证范围) | 本机 Go 集成测试覆盖独立 Topom、真实 etcd 互斥、凭据、两套 Proxy / Server 及[租约与多节点故障](../managed_core_zh.md#第二阶段验证范围)，Linux 联调套件尚未覆盖。 |
 | Console 登录、产品角色、服务签名 | `ops-console` | 验证 HTTPS 登录、reader 与 operator 的产品权限、修订冲突、会话失效、直接访问拒绝及签名 CLI。 |
 | ACL 摘要、漂移修复和拒绝日志 | `acl-redis-restart-resync` | 模拟重启丢失 ACL 并重新同步。缺摘要巡检、定向修复和拒绝日志。 |
 | 原生角色、成员绑定与频道权限 | `ops-acl-roles` | 四节点核对角色成员，跨 Proxy 订阅与发布，验证越权拒绝、悬空引用拒绝和解绑撤权。 |

@@ -1,0 +1,499 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"net/http"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/realli07kkk/kibikv/pkg/consoleauth"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/models/etcd"
+	"github.com/realli07kkk/kibikv/pkg/telemetry"
+	"github.com/realli07kkk/kibikv/pkg/topom"
+	"github.com/realli07kkk/kibikv/pkg/utils/log"
+	"github.com/realli07kkk/kibikv/pkg/utils/tlsconfig"
+	"go.opentelemetry.io/otel/attribute"
+)
+
+type clusterElection struct {
+	n                 *CoreNode
+	plan              models.ControlPlan
+	config            *topom.Config
+	opts              topom.ManagedOptions
+	root              consoleauth.Key
+	verifier          *consoleauth.Verifier
+	control, data     *etcd.Election
+	clients           []*etcd.Client
+	transport         *http.Transport
+	charge            capacity
+	ctx               context.Context
+	cancel            context.CancelFunc
+	done              chan struct{}
+	current           atomic.Pointer[tenure]
+	status            atomic.Value
+	loss              atomic.Value
+	heartbeat         atomic.Int64
+	attempts, lost    atomic.Int64
+	takeovers         telemetry.Durations
+	forwards, unknown atomic.Int64
+}
+
+type tenure struct {
+	controller *clusterElection
+	ctx        context.Context
+	cancel     context.CancelCauseFunc
+	born       time.Time
+	view       atomic.Pointer[etcd.LeadershipView]
+	// gate 串行化所有管理变更和恢复。监督器、续租和线性权属核对从不获取 gate。
+	gate                            chan struct{}
+	top                             *topom.LeaseView
+	lastLease, lastKV, lastProgress atomic.Int64
+	leaseOK, kvOK, progressOK       atomic.Bool
+	checkPending                    atomic.Bool
+	blocker                         atomic.Value
+	observing                       bool
+	recoveryDone                    sync.Once
+}
+
+func (n *CoreNode) startElection(client *etcd.Client, connection *etcd.Config, spec clusterSpec, config *topom.Config, opts topom.ManagedOptions) (*clusterElection, error) {
+	p, root, auth, err := n.manifest.plan(spec, config, n.etcdID)
+	if err != nil {
+		return nil, err
+	}
+	ctrl, err := client.Election(p, auth)
+	if err != nil {
+		return nil, err
+	}
+	tlsCfg, err := tlsconfig.CoreClient()
+	if err != nil {
+		return nil, err
+	}
+	if (n.tls != nil) != (tlsCfg != nil) {
+		return nil, fmt.Errorf("Core peer transport must match listener TLS")
+	}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.Proxy = nil
+	tr.TLSClientConfig = tlsCfg
+	tr.ResponseHeaderTimeout = 8 * time.Second
+	business, err := etcd.New(connection)
+	if err != nil {
+		return nil, err
+	}
+	data, err := business.Election(p, auth)
+	if err != nil {
+		business.Close()
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	c := &clusterElection{n: n, plan: p, config: config, opts: opts, root: root, control: ctrl, data: data,
+		verifier:  &consoleauth.Verifier{Root: root.ForCluster(spec.ID, spec.Generation), Product: spec.ID},
+		transport: tr, charge: demand(spec), clients: []*etcd.Client{client, business}, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	c.status.Store("follower")
+	c.loss.Store("")
+	c.beat()
+	go c.run()
+	return c, nil
+}
+func (c *clusterElection) beat() { c.heartbeat.Store(time.Now().UnixNano()) }
+func (c *clusterElection) close() {
+	c.cancel()
+	select {
+	case <-c.done:
+	case <-time.After(time.Duration(c.plan.DrainTimeout+2) * time.Second):
+		log.Warnf("cluster %s cleanup timed out", c.plan.Name)
+	}
+	c.transport.CloseIdleConnections()
+	for _, client := range c.clients {
+		client.Close()
+	}
+}
+func (c *clusterElection) ready() bool { t := c.current.Load(); return t != nil && t.ready() }
+
+func (c *clusterElection) run() {
+	defer close(c.done)
+	period := c.plan.Interval()
+	for c.ctx.Err() == nil {
+		c.beat()
+		ctx, cancel := context.WithTimeout(c.ctx, time.Second)
+		v, err := c.control.Observe(ctx)
+		cancel()
+		if errors.Is(err, etcd.ErrNoProgress) || errors.Is(err, etcd.ErrControlChanged) {
+			c.status.Store("control_changed")
+			return
+		}
+		if err != nil {
+			c.status.Store("unavailable")
+			pause(c.ctx, period)
+			continue
+		}
+		c.status.Store("follower")
+		if v.Term.Epoch != 0 {
+			wait, stop := context.WithTimeout(c.ctx, period)
+			c.control.WaitChange(wait, v.Revision)
+			stop()
+			continue
+		}
+		delay := time.Duration(rand.Int64N(int64(period / 8)))
+		if c.n.budget.preferred[c.plan.ID] != c.n.manifest.NodeID {
+			delay += period / 3
+		}
+		if !pause(c.ctx, delay) {
+			return
+		}
+		// 恢复前同时确认数据连接可用，避免仅续租通道健康的故障候选反复取权。
+		ctx, cancel = context.WithTimeout(c.ctx, time.Second)
+		candidate, err := c.data.Observe(ctx)
+		cancel()
+		if err != nil {
+			c.status.Store("unavailable")
+			pause(c.ctx, period)
+			continue
+		}
+		if candidate.Term.Epoch != 0 {
+			continue
+		}
+		if !c.n.budget.reserve(c.charge) {
+			c.status.Store("capacity_exhausted")
+			pause(c.ctx, period)
+			continue
+		}
+		c.attempts.Add(1)
+		c.status.Store("candidate")
+		ctx, cancel = context.WithTimeout(c.ctx, period)
+		start := time.Now()
+		v, err = c.control.Campaign(ctx, c.n.manifest.NodeID, c.n.boot)
+		cancel()
+		if err != nil {
+			c.n.budget.recovered()
+			c.n.budget.release(c.charge)
+			if !errors.Is(err, etcd.ErrOccupied) {
+				c.status.Store("uncertain")
+				pause(c.ctx, period)
+			}
+			continue
+		}
+		t := &tenure{controller: c, gate: make(chan struct{}, 1), born: start}
+		t.ctx, t.cancel = context.WithCancelCause(c.ctx)
+		t.view.Store(&v)
+		t.blocker.Store("")
+		t.progress()
+		c.current.Store(t)
+		c.status.Store("recovering")
+		t.supervise()
+		c.current.Store(nil)
+		c.n.budget.release(c.charge)
+		c.lost.Add(1)
+		c.status.Store("backoff")
+		c.loss.Store(context.Cause(t.ctx).Error())
+		if !pause(c.ctx, 2*period) {
+			return
+		}
+	}
+}
+func pause(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+func (t *tenure) enter(ctx context.Context) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.ctx.Done():
+		return false
+	case t.gate <- struct{}{}:
+		if t.ctx.Err() == nil && ctx.Err() == nil {
+			return true
+		}
+		t.leave()
+		return false
+	}
+}
+func (t *tenure) leave() { <-t.gate }
+func (t *tenure) age(stamp *atomic.Int64) time.Duration {
+	return time.Since(t.born) - time.Duration(stamp.Load())
+}
+func (t *tenure) progress() {
+	if t.ctx.Err() != nil {
+		return
+	}
+	if reason := t.expired(); reason != "" {
+		t.cancel(errors.New(reason))
+		return
+	}
+	t.lastProgress.Store(int64(time.Since(t.born)))
+	t.progressOK.Store(true)
+}
+func (t *tenure) expired() string {
+	limit := t.controller.plan.Limit()
+	switch {
+	case t.age(&t.lastLease) >= limit:
+		return "lease_deadline"
+	case t.age(&t.lastKV) >= limit:
+		return "kv_deadline"
+	case t.age(&t.lastProgress) >= limit:
+		return "progress_deadline"
+	}
+	return ""
+}
+func (t *tenure) valid() bool {
+	if reason := t.expired(); reason != "" {
+		t.cancel(errors.New(reason))
+		return false
+	}
+	return t.ctx.Err() == nil && t.leaseOK.Load() && t.kvOK.Load()
+}
+func (t *tenure) ready() bool {
+	// 直接使用上次成功进展的单调时间。调度器唤醒延迟不能扩大写窗口。
+	return t.valid() && t.age(&t.lastProgress) < 2*t.controller.plan.Interval() && t.progressOK.Load() && t.blocker.Load() == "" && t.view.Load().Term.Phase == models.Ready
+}
+func (t *tenure) recovered() {
+	t.recoveryDone.Do(func() {
+		t.controller.n.budget.recovered()
+	})
+}
+
+func (t *tenure) supervise() {
+	c := t.controller
+	period := c.plan.Interval()
+	var workers sync.WaitGroup
+	defer t.recovered()
+	// 独立周期、独立截止。旧请求晚到时先检查是否已经超过本届截止。
+	for _, lease := range []bool{true, false} {
+		workers.Go(func() {
+			for t.ctx.Err() == nil {
+				t.confirm(lease)
+				if !pause(t.ctx, period) {
+					return
+				}
+			}
+		})
+	}
+	ticker := time.NewTicker(min(period/4, 250*time.Millisecond))
+	defer ticker.Stop()
+	var checked time.Time
+	for t.ctx.Err() == nil {
+		c.beat()
+		if reason := t.expired(); reason != "" {
+			t.cancel(errors.New(reason))
+			break
+		}
+		if t.valid() && time.Since(checked) >= period && t.checkPending.CompareAndSwap(false, true) {
+			checked = time.Now()
+			workers.Go(func() { defer t.checkPending.Store(false); t.inspect() })
+		}
+		if t.age(&t.lastProgress) >= 2*period {
+			t.progressOK.Store(false)
+		}
+		select {
+		case <-t.ctx.Done():
+		case <-ticker.C:
+		}
+	}
+	// 先撤销续租和写入资格，清理慢不影响其他集群。该实例未清干净禁止重新竞选。
+	c.status.Store("demoting")
+	workers.Wait()
+	t.gate <- struct{}{}
+	defer t.leave()
+	if t.top != nil {
+		t.top.Close()
+	}
+	if c.ctx.Err() != nil {
+		ctx, stop := context.WithTimeout(context.Background(), time.Second)
+		defer stop()
+		_ = c.control.Release(ctx, t.view.Load().Term)
+	}
+}
+
+func (t *tenure) confirm(lease bool) {
+	c := t.controller
+	if reason := t.expired(); reason != "" {
+		t.cancel(errors.New(reason))
+		return
+	}
+	observed := time.Since(t.born)
+	ctx, stop := context.WithTimeout(t.ctx, time.Second)
+	defer stop()
+	v := t.view.Load()
+	var err error
+	if lease {
+		err = c.control.Renew(ctx, v.Term)
+	} else {
+		var actual etcd.LeadershipView
+		actual, err = c.data.Observe(ctx)
+		if err == nil && !actual.Term.SameOwner(v.Term) {
+			err = etcd.ErrNotLeader
+		}
+		if err == nil && actual.Term.Mod != v.Term.Mod {
+			// 发布与复核并发时允许看到同一身份的下一阶段。写入仍要求已确认的精确 mod_revision。
+			if latest := t.view.Load(); latest.Term.Mod != actual.Term.Mod {
+				t.kvOK.Store(false)
+				return
+			}
+		}
+	}
+	if t.ctx.Err() != nil {
+		return
+	}
+	if errors.Is(err, etcd.ErrNotLeader) || errors.Is(err, etcd.ErrControlChanged) || errors.Is(err, etcd.ErrNoProgress) {
+		t.cancel(errors.New("ownership_changed"))
+		return
+	}
+	if reason := t.expired(); reason != "" {
+		t.cancel(errors.New(reason))
+		return
+	}
+	if err != nil {
+		t.progressOK.Store(false)
+	}
+	if lease {
+		if err == nil {
+			t.lastLease.Store(int64(observed))
+		}
+		t.leaseOK.Store(err == nil)
+	} else {
+		if err == nil {
+			t.lastKV.Store(int64(observed))
+		}
+		t.kvOK.Store(err == nil)
+	}
+}
+
+func (t *tenure) inspect() {
+	c := t.controller
+	ctx, cancel := context.WithTimeout(t.ctx, max(15*time.Second, 3*c.plan.Limit()))
+	defer cancel()
+	if !t.enter(ctx) {
+		return
+	}
+	defer t.leave()
+	if !t.valid() {
+		return
+	}
+	v := t.view.Load()
+	snap, err := c.data.Snapshot(ctx, v.Term, 0)
+	if err != nil {
+		t.progressOK.Store(false)
+		if errors.Is(err, etcd.ErrNotLeader) || errors.Is(err, etcd.ErrNoProgress) || errors.Is(err, etcd.ErrControlChanged) {
+			t.cancel(err)
+		} else if errors.Is(err, etcd.ErrUnsafe) && t.valid() {
+			// 已确认的持久故障可持续诊断。反复换届无法修复损坏的归属或超限快照。
+			t.blocker.Store("snapshot_or_binding_invalid")
+			if v.Term.Phase != models.RecoveryOnly && !t.publish(v, models.RecoveryOnly) {
+				return
+			}
+			c.status.Store(models.RecoveryOnly)
+			t.progress()
+			t.recovered()
+		}
+		return
+	}
+	if t.top == nil {
+		t.top, err = topom.NewLeaseView(c.config, c.opts, v.Model, snap)
+	}
+	blocker := ""
+	if err != nil {
+		blocker = "invalid_runtime"
+	} else if err = t.top.Refresh(snap, v.Term); err != nil {
+		blocker = err.Error()
+	}
+	if blocker == "" {
+		// 未完成复探时维持受限阶段，避免失联入口反复触发阶段切换。
+		prepare := func() (models.Term, bool) {
+			if v.Term.Phase == models.RecoveryOnly {
+				if !t.valid() || !t.publish(v, models.Recovering) {
+					return models.Term{}, false
+				}
+				v = t.view.Load()
+			}
+			return v.Term, true
+		}
+		record := func(actual *models.Proxy, digest string) error {
+			if v.Term.Phase == models.Ready {
+				return nil
+			}
+			return c.data.ConfirmAdmission(ctx, v.Term, snap, actual, digest, t.valid)
+		}
+		if err = t.top.Reconcile(ctx, v.Term, t.valid, t.progress, prepare, record); err != nil {
+			blocker = err.Error()
+		}
+	}
+	if !t.valid() {
+		return
+	}
+	t.blocker.Store(blocker)
+	desired := models.Ready
+	if blocker != "" {
+		desired = models.RecoveryOnly
+		t.progressOK.Store(false)
+	}
+	if v.Term.Phase != desired && !t.publish(v, desired) {
+		return
+	}
+	if desired == models.Ready && !t.observing {
+		c.takeovers.Observe(time.Since(t.born))
+		t.top.Observe()
+		t.observing = true
+	}
+	c.status.Store(desired)
+	t.progress()
+	t.recovered()
+}
+func (t *tenure) publish(v *etcd.LeadershipView, phase string) bool {
+	t.progressOK.Store(false)
+	ctx, cancel := context.WithTimeout(t.ctx, time.Second)
+	defer cancel()
+	next, err := t.controller.control.Publish(ctx, *v, phase)
+	if err != nil {
+		t.cancel(errors.New("phase_uncertain"))
+		return false
+	}
+	t.view.Store(&next)
+	return true
+}
+
+func (c *clusterElection) collect(s *telemetry.Snapshot) {
+	attrs := []attribute.KeyValue{attribute.String("kibikv.product", c.plan.Name), attribute.String("cluster_id", c.plan.ID)}
+	var ready, blocked, writable, exhausted float64
+	if c.status.Load() == "capacity_exhausted" {
+		exhausted = 1
+	}
+	if t := c.current.Load(); t != nil {
+		if t.ready() {
+			ready = 1
+			if c.plan.MetadataWrites {
+				writable = 1
+			}
+		}
+		if t.blocker.Load() != "" {
+			blocked = 1
+		}
+		s.Gauge("kibikv_core_progress_age_seconds", t.age(&t.lastProgress).Seconds(), attrs...)
+		if t.lastKV.Load() > 0 {
+			s.Gauge("kibikv_core_ownership_age_seconds", t.age(&t.lastKV).Seconds(), attrs...)
+		}
+		if t.lastLease.Load() > 0 {
+			s.Gauge("kibikv_core_lease_ack_age_seconds", t.age(&t.lastLease).Seconds(), attrs...)
+		}
+	}
+	s.Gauge("kibikv_core_capacity_exhausted", exhausted, attrs...)
+	s.Gauge("kibikv_core_metadata_write_ready", writable, attrs...)
+	s.Gauge("kibikv_core_leader_ready", ready, attrs...)
+	s.Gauge("kibikv_core_recovery_blocked", blocked, attrs...)
+	s.Counter("kibikv_core_election_attempts_total", c.attempts.Load(), attrs...)
+	s.Counter("kibikv_core_leadership_losses_total", c.lost.Load(), attrs...)
+	s.Counter("kibikv_core_forward_total", c.forwards.Load(), attrs...)
+	s.Counter("kibikv_core_write_outcome_unknown_total", c.unknown.Load(), attrs...)
+	s.Durations("kibikv_core_takeover_duration_seconds", &c.takeovers, attrs...)
+}

@@ -23,6 +23,7 @@ type proxyConfig struct {
 	HostAdmin   cli.String
 	HostProxy   cli.String
 	Core        cli.String
+	ControlFile cli.String
 	FillSlots   cli.String
 	Ulimit      cli.String
 	Pidfile     cli.String
@@ -55,6 +56,7 @@ func newProxyFlagSet(cfg *proxyConfig) *flag.FlagSet {
 	fs.Var(&cfg.HostAdmin, "host-admin", "set the admin listen address")
 	fs.Var(&cfg.HostProxy, "host-proxy", "set the proxy listen address")
 	fs.Var(&cfg.Core, "core", "core address")
+	fs.Var(&cfg.ControlFile, "core-ha", "shared Core HA identity and endpoints file")
 	fs.Var(&cfg.FillSlots, "fillslots", "fill slots from file")
 	fs.Var(&cfg.Ulimit, "ulimit", "check the maximum number of open file descriptors")
 	fs.Var(&cfg.Pidfile, "pidfile", "write process id to file")
@@ -89,7 +91,7 @@ func parseProxyArgs(args []string) (*proxyConfig, bool, error) {
 	// may be omitted so the core adds the proxy manually. --etcd-config
 	// is not an entry: it only carries connection options, so it may be
 	// combined with any of them (for the online registration).
-	if err := parsed.AtMostOne("core", "etcd", "fillslots"); err != nil {
+	if err := parsed.AtMostOne("core", "core-ha", "etcd", "fillslots"); err != nil {
 		return nil, false, err
 	}
 	if parsed.IsSet("max-ncpu") && !parsed.IsSet("ncpu") {
@@ -102,6 +104,9 @@ func parseProxyArgs(args []string) (*proxyConfig, bool, error) {
 	etcd, _, err := cfg.Coordinator.Parse()
 	if err != nil {
 		return nil, false, err
+	}
+	if cfg.ControlFile.Provided && !etcd.HasConfigFile {
+		return nil, false, fmt.Errorf("--core-ha requires --etcd-config for term verification")
 	}
 	cfg.Etcd = etcd
 	return cfg, false, nil

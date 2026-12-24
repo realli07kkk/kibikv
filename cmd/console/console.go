@@ -18,6 +18,7 @@ import (
 
 	"github.com/realli07kkk/kibikv/pkg/audit"
 	"github.com/realli07kkk/kibikv/pkg/consoleauth"
+	"github.com/realli07kkk/kibikv/pkg/coreclient"
 	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
 )
 
@@ -309,7 +310,7 @@ func (m *managedConsole) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			out.Header.Del(k)
 		}
 	}
-	for _, h := range []string{"Cookie", "Authorization", "Proxy-Authorization", "X-Real-IP", "X-Forwarded-For", "Forwarded", "X-Forwarded-Host", "X-Forwarded-Proto", "Connection", "Upgrade"} {
+	for _, h := range []string{consoleauth.DirectoryHeader, consoleauth.HopHeader, "Cookie", "Authorization", "Proxy-Authorization", "X-Real-IP", "X-Forwarded-For", "Forwarded", "X-Forwarded-Host", "X-Forwarded-Proto", "Connection", "Upgrade"} {
 		out.Header.Del(h)
 	}
 	root := m.users.root
@@ -321,7 +322,16 @@ func (m *managedConsole) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		product = c.ID
 		root = root.ForCluster(c.ID, c.Generation)
 	}
-	if err := root.Derive(role).Sign(out, consoleauth.Identity{User: user.Name, Role: role, Product: product}, time.Now()); err != nil {
+	sign := func(req *http.Request) error {
+		return root.Derive(role).Sign(req, consoleauth.Identity{User: user.Name, Role: role, Product: product}, time.Now())
+	}
+	if _, native := m.router.loader.(*nativeLoader); native {
+		if consoleauth.CheckHeaders(out) != nil {
+			http.Error(w, "invalid control headers", 400)
+			return
+		}
+		out = coreclient.WithSigner(out, sign)
+	} else if err := sign(out); err != nil {
 		http.Error(w, "invalid console request", 400)
 		return
 	}

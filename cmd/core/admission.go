@@ -1,0 +1,198 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"sync"
+
+	"github.com/realli07kkk/kibikv/pkg/consoleauth"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/topom"
+)
+
+type leaseSettings struct {
+	Writes   bool  `json:"metadata_writes,omitempty"`
+	TTL      int64 `json:"lease_ttl_seconds,omitempty"`
+	Deadline int64 `json:"renew_deadline_seconds,omitempty"`
+	Retry    int64 `json:"retry_period_seconds,omitempty"`
+	Drain    int64 `json:"drain_timeout_seconds,omitempty"`
+}
+
+type capacity struct {
+	Clusters   int `json:"max_active_clusters"`
+	Servers    int `json:"max_servers"`
+	Proxies    int `json:"max_proxies"`
+	Recoveries int `json:"max_concurrent_recoveries"`
+}
+
+func (m nodeManifest) plan(spec clusterSpec, c *topom.Config, id uint64) (models.ControlPlan, consoleauth.Key, string, error) {
+	var p models.ControlPlan
+	root, err := consoleauth.LoadKey(c.ConsoleGatewayKeyFile)
+	if err != nil {
+		return p, root, "", err
+	}
+	key := root.ForCluster(spec.ID, spec.Generation)
+	h := *spec.HA
+	if h.TTL == 0 {
+		h.TTL = 15
+	}
+	if h.Deadline == 0 {
+		h.Deadline = 10
+	}
+	if h.Retry == 0 {
+		h.Retry = 2
+	}
+	if h.Drain == 0 {
+		h.Drain = 10
+	}
+	resources := slices.Clone(spec.Resources)
+	slices.SortFunc(resources, func(a, b models.Resource) int { return compareName(a.Address, b.Address) })
+	seen := map[string]bool{}
+	for _, r := range resources {
+		addrs, err := r.Addresses()
+		if err != nil {
+			return p, root, "", err
+		}
+		for _, s := range append(addrs, r.Kind+"/"+r.ID) {
+			if seen[s] {
+				return p, root, "", fmt.Errorf("duplicate inventory item")
+			}
+			seen[s] = true
+		}
+	}
+	// 主机路径和证书文件名允许不同。只把控制策略与服务凭据的带密钥证明放进目录。
+	type placement struct {
+		Identity models.ClusterIdentity
+		Demand   capacity
+	}
+	candidates := map[string]placement{}
+	for _, item := range m.Clusters {
+		if item.Mode == models.ManagedLease {
+			candidates[item.ID] = placement{item.ClusterIdentity, demand(item)}
+		}
+	}
+	data, err := json.Marshal([]any{spec.ClusterIdentity, resources, candidates, c.MigrationMethod, c.ValkeyStrictAdmissionEnabled, c.ValkeyAdmissionDatabases,
+		c.BackendTLS().Enabled(), spec.ProxyCA != "", m.TLSCert != "", m.TLSCA != "", m.Capacity})
+	if err != nil {
+		return p, root, "", err
+	}
+	p = models.ControlPlan{ClusterIdentity: spec.ClusterIdentity, Protocol: models.LeaseProtocol, EtcdID: id, Nodes: m.Nodes,
+		Fingerprint:    key.Attest("control-plan-v1", string(data), c.ProductAuth, c.BackendAuthUsername, c.BackendAuthPassword),
+		MetadataWrites: h.Writes, TTL: h.TTL, Deadline: h.Deadline, Retry: h.Retry, DrainTimeout: h.Drain}
+	return p, root, fmt.Sprintf("%x", sha256.Sum256(key[:])), p.ValidatePlan()
+}
+
+type admissionBudget struct {
+	mu          sync.Mutex
+	limit, used capacity
+	preferred   map[string]string
+}
+
+func demand(s clusterSpec) capacity {
+	n := capacity{Clusters: 1}
+	for _, r := range s.Resources {
+		if r.Kind == "server" {
+			n.Servers++
+		} else if r.Kind == "proxy" {
+			n.Proxies++
+		}
+	}
+	return n
+}
+func (c capacity) fits(v, limit capacity) bool {
+	return c.Clusters+v.Clusters <= limit.Clusters && c.Servers+v.Servers <= limit.Servers && c.Proxies+v.Proxies <= limit.Proxies
+}
+func (c *capacity) add(v capacity, sign int) {
+	c.Clusters += sign * v.Clusters
+	c.Servers += sign * v.Servers
+	c.Proxies += sign * v.Proxies
+}
+func compareName(a, b string) int {
+	if a < b {
+		return -1
+	}
+	if a > b {
+		return 1
+	}
+	return 0
+}
+
+// 同一份节点清单按稳定顺序模拟单节点失效。推荐位置只影响退避，不能抢占在任者。
+func newBudget(m nodeManifest, addr string) (*admissionBudget, error) {
+	b := &admissionBudget{limit: m.Capacity, preferred: map[string]string{}}
+	var specs []clusterSpec
+	for _, s := range m.Clusters {
+		if s.Mode == models.ManagedLease {
+			specs = append(specs, s)
+		}
+	}
+	if len(specs) == 0 {
+		return b, nil
+	}
+	if len(m.Nodes) < 2 || m.Nodes[m.NodeID] != addr || b.limit.Clusters < 1 || b.limit.Servers < 1 || b.limit.Proxies < 1 || b.limit.Recoveries < 1 {
+		return nil, fmt.Errorf("explicit candidate identity, endpoints and capacity required")
+	}
+	nodes := slices.Sorted(maps.Keys(m.Nodes))
+	slices.SortFunc(specs, func(a, b clusterSpec) int {
+		if d := len(b.Resources) - len(a.Resources); d != 0 {
+			return d
+		}
+		return compareName(a.ID, b.ID)
+	})
+	// 先放置大集群。贪心遇到碎片时尝试有限回溯，计算超预算时拒绝承诺 N−1。
+	for _, lost := range append([]string{""}, nodes...) {
+		load := map[string]capacity{}
+		steps := 0
+		var place func(int) bool
+		place = func(i int) bool {
+			if i == len(specs) {
+				return true
+			}
+			steps++
+			if steps > 100000 {
+				return false
+			}
+			s := specs[i]
+			candidates := slices.Clone(nodes)
+			slices.SortStableFunc(candidates, func(a, b string) int { return load[a].Clusters - load[b].Clusters })
+			seen := map[capacity]bool{}
+			for _, node := range candidates {
+				prev := load[node]
+				if node == lost || seen[prev] || !prev.fits(demand(s), b.limit) {
+					continue
+				}
+				seen[prev] = true
+				next := prev
+				next.add(demand(s), 1)
+				load[node] = next
+				if place(i + 1) {
+					if lost == "" {
+						b.preferred[s.ID] = node
+					}
+					return true
+				}
+				load[node] = prev
+			}
+			return false
+		}
+		if !place(0) {
+			return nil, fmt.Errorf("insufficient N-1 control capacity with %q unavailable", lost)
+		}
+	}
+	return b, nil
+}
+func (b *admissionBudget) reserve(v capacity) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.used.Recoveries >= b.limit.Recoveries || !b.used.fits(v, b.limit) {
+		return false
+	}
+	b.used.add(v, 1)
+	b.used.Recoveries++
+	return true
+}
+func (b *admissionBudget) recovered()         { b.mu.Lock(); b.used.Recoveries--; b.mu.Unlock() }
+func (b *admissionBudget) release(v capacity) { b.mu.Lock(); b.used.add(v, -1); b.mu.Unlock() }

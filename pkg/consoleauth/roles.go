@@ -56,6 +56,12 @@ func Allowed(role string, r *http.Request) bool {
 	if !IsRole(role) && !IsService(role) {
 		return false
 	}
+	if strings.HasPrefix(p, "/api/v1/operations/") || strings.HasPrefix(p, "/api/topom/leadership/") {
+		if strings.HasPrefix(p, "/api/topom/leadership/step-down/") {
+			return put && (role == Admin || role == CLI)
+		}
+		return read && (IsRole(role) || role == CLI || role == Proxy)
+	}
 	if p == "/api/topom/model" {
 		return read
 	}

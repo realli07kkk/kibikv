@@ -91,7 +91,11 @@ def values(m, series, last):
             yield int(76 <= n < 84)
         elif k == "ha_identity_recovered_total":
             yield int(n >= 84)
-        elif k == "core_cluster_online":
+        elif k in ("core_recovery_blocked", "core_capacity_exhausted"):
+            yield int(k == "core_recovery_blocked" and 64 <= n < 70)
+        elif k in ("core_progress_age_seconds", "core_lease_ack_age_seconds", "core_ownership_age_seconds"):
+            yield 0.2 + n % 4 * 0.4
+        elif k in ("core_cluster_online", "core_leader_ready", "core_metadata_write_ready"):
             yield int(not 64 <= n < 70)
         elif m.name == "kibikv_dashboard_replication_actions":
             yield int((series["state"] == "pending" and n == 80) or

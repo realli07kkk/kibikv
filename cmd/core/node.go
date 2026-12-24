@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/google/uuid"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -15,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -31,15 +34,19 @@ import (
 )
 
 type nodeManifest struct {
-	AdminAddr string        `json:"admin_addr"`
-	HostAdmin string        `json:"host_admin,omitempty"`
-	StateDir  string        `json:"state_dir"`
-	TLSCert   string        `json:"tls_cert_file,omitempty"`
-	TLSKey    string        `json:"tls_key_file,omitempty"`
-	TLSCA     string        `json:"tls_client_ca_file,omitempty"`
-	Clusters  []clusterSpec `json:"clusters"`
+	NodeID    string            `json:"core_node_id,omitempty"`
+	Nodes     map[string]string `json:"core_nodes,omitempty"`
+	Capacity  capacity          `json:"capacity,omitempty"`
+	AdminAddr string            `json:"admin_addr"`
+	HostAdmin string            `json:"host_admin,omitempty"`
+	StateDir  string            `json:"state_dir"`
+	TLSCert   string            `json:"tls_cert_file,omitempty"`
+	TLSKey    string            `json:"tls_key_file,omitempty"`
+	TLSCA     string            `json:"tls_client_ca_file,omitempty"`
+	Clusters  []clusterSpec     `json:"clusters"`
 }
 type clusterSpec struct {
+	HA *leaseSettings `json:"core_ha,omitempty"`
 	models.ClusterIdentity
 	Config     string            `json:"config"`
 	EtcdConfig string            `json:"etcd_config,omitempty"`
@@ -82,7 +89,7 @@ func (m *nodeManifest) validate() error {
 }
 
 func (s clusterSpec) config(root, addr string) (*topom.Config, error) {
-	if s.Validate() != nil || s.Mode != models.ManagedPersistent {
+	if s.Validate() != nil || (s.Mode != models.ManagedPersistent || s.HA != nil) && (s.Mode != models.ManagedLease || s.HA == nil) {
 		return nil, fmt.Errorf("invalid identity or unsupported management mode")
 	}
 	c := topom.NewDefaultConfig()
@@ -127,14 +134,18 @@ func privateDir(dir string) error {
 }
 
 type ClusterRuntime struct {
-	spec    clusterSpec
-	mu      sync.RWMutex
-	topom   *topom.Topom
-	handler http.Handler
-	err     error
+	election *clusterElection
+	spec     clusterSpec
+	mu       sync.RWMutex
+	topom    *topom.Topom
+	handler  http.Handler
+	err      error
 }
 
 type CoreNode struct {
+	boot        string
+	budget      *admissionBudget
+	routing     atomic.Bool
 	manifest    nodeManifest
 	coordinator coordarg.Args
 	endpoints   string
@@ -176,7 +187,12 @@ func newCoreNode(m nodeManifest, a coordarg.Args) (*CoreNode, error) {
 		l.Close()
 		return nil, err
 	}
-	n := &CoreNode{manifest: m, coordinator: a, endpoints: strings.Join(baseCfg.Endpoints, ","), etcdID: id, addr: addr, tls: status, listener: tlsconfig.Listener(l, secure), clusters: map[string]*ClusterRuntime{}}
+	budget, err := newBudget(m, addr)
+	if err != nil {
+		l.Close()
+		return nil, err
+	}
+	n := &CoreNode{boot: uuid.NewString(), budget: budget, manifest: m, coordinator: a, endpoints: strings.Join(baseCfg.Endpoints, ","), etcdID: id, addr: addr, tls: status, listener: tlsconfig.Listener(l, secure), clusters: map[string]*ClusterRuntime{}}
 	for _, s := range m.Clusters {
 		n.clusters[s.Name] = &ClusterRuntime{spec: s}
 	}
@@ -192,7 +208,12 @@ func (n *CoreNode) collect(s *telemetry.Snapshot) {
 	for _, rt := range n.clusters {
 		rt.mu.RLock()
 		var online float64
-		if rt.topom != nil && rt.topom.IsOnline() {
+		if rt.election != nil {
+			rt.election.collect(s)
+			if rt.election.ready() {
+				online = 1
+			}
+		} else if rt.topom != nil && rt.topom.IsOnline() {
 			online = 1
 		}
 		rt.mu.RUnlock()
@@ -230,7 +251,20 @@ func (n *CoreNode) start(rt *ClusterRuntime, spec clusterSpec) error {
 		client.Close()
 		return fmt.Errorf("cluster etcd identity mismatch")
 	}
-	t, h, err := topom.NewManaged(client, c, topom.ManagedOptions{ClusterIdentity: spec.ClusterIdentity, Resources: spec.Resources, AdminAddr: n.addr, TLS: n.tls, NodeTelemetry: n.otel, ProxyTLS: proxyTLS})
+	opts := topom.ManagedOptions{ClusterIdentity: spec.ClusterIdentity, Resources: spec.Resources, AdminAddr: n.addr, TLS: n.tls, NodeTelemetry: n.otel, ProxyTLS: proxyTLS}
+	if spec.Mode == models.ManagedLease {
+		ctrl, err := n.startElection(client, connection, spec, c, opts)
+		if err != nil {
+			client.Close()
+			return err
+		}
+		rt.mu.Lock()
+		rt.election = ctrl
+		rt.err = nil
+		rt.mu.Unlock()
+		return nil
+	}
+	t, h, err := topom.NewManaged(client, c, opts)
 	if err != nil {
 		client.Close()
 		return err
@@ -260,7 +294,8 @@ func (n *CoreNode) startAll() error {
 	}
 	wg.Wait()
 	for _, rt := range n.clusters {
-		if rt.topom != nil {
+		if rt.election != nil || rt.topom != nil {
+			n.routing.Store(true)
 			return nil
 		}
 	}
@@ -276,17 +311,20 @@ func (n *CoreNode) retryStopped(path string) error {
 	if err := next.validate(); err != nil {
 		return err
 	}
-	if next.AdminAddr != n.manifest.AdminAddr || next.HostAdmin != n.manifest.HostAdmin || next.StateDir != n.manifest.StateDir || next.TLSCert != n.manifest.TLSCert || next.TLSKey != n.manifest.TLSKey || next.TLSCA != n.manifest.TLSCA || len(next.Clusters) != len(n.clusters) {
+	if next.NodeID != n.manifest.NodeID || !maps.Equal(next.Nodes, n.manifest.Nodes) || next.Capacity != n.manifest.Capacity || next.AdminAddr != n.manifest.AdminAddr || next.HostAdmin != n.manifest.HostAdmin || next.StateDir != n.manifest.StateDir || next.TLSCert != n.manifest.TLSCert || next.TLSKey != n.manifest.TLSKey || next.TLSCA != n.manifest.TLSCA || len(next.Clusters) != len(n.clusters) {
 		return fmt.Errorf("node configuration changed, restart required")
 	}
 	for _, s := range next.Clusters {
 		rt := n.clusters[s.Name]
-		if rt == nil || s.ClusterIdentity != rt.spec.ClusterIdentity {
+		if rt == nil || s.ClusterIdentity != rt.spec.ClusterIdentity || s.Mode != rt.spec.Mode {
 			return fmt.Errorf("cluster identity changed")
 		}
 	}
 	for _, s := range next.Clusters {
 		rt := n.clusters[s.Name]
+		if rt.election != nil {
+			continue
+		}
 		if old := rt.topom; old != nil {
 			if !old.IsClosed() {
 				continue
@@ -304,7 +342,14 @@ func (n *CoreNode) retryStopped(path string) error {
 }
 
 func (n *CoreNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	name, _ := consoleauth.SplitClusterPath(r.URL.Path)
+	if n.nodeRequest(w, r) {
+		return
+	}
+	name, inner := consoleauth.SplitClusterPath(r.URL.Path)
+	if name != "" && inner == "/health/leader" && r.Method == http.MethodGet && r.URL.RawQuery == "" && r.URL.EscapedPath() == r.URL.Path {
+		n.leaderProbe(w, name)
+		return
+	}
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil || name == "" || !strings.HasPrefix(r.URL.EscapedPath(), "/clusters/"+name+"/") ||
 		q.Has("forward") || q.Has("cluster") || q.Has("cluster_id") || q.Has("product") || len(r.Header.Values(consoleauth.Header)) != 1 {
@@ -317,8 +362,12 @@ func (n *CoreNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rt.mu.RLock()
-	h, t := rt.handler, rt.topom
+	h, t, ctrl := rt.handler, rt.topom, rt.election
 	rt.mu.RUnlock()
+	if ctrl != nil {
+		ctrl.ServeHTTP(w, r)
+		return
+	}
 	if t == nil || !t.IsOnline() {
 		http.Error(w, "cluster unavailable", http.StatusServiceUnavailable)
 		return
@@ -327,9 +376,18 @@ func (n *CoreNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (n *CoreNode) close() {
+	n.routing.Store(false)
 	n.listener.Close()
+	for _, rt := range n.clusters {
+		if rt.election != nil {
+			rt.election.cancel()
+		}
+	}
 	var wg sync.WaitGroup
 	for _, rt := range n.clusters {
+		if rt.election != nil {
+			wg.Go(rt.election.close)
+		}
 		if rt.topom != nil {
 			wg.Go(func() {
 				if err := rt.topom.Close(); err != nil {
@@ -384,6 +442,12 @@ func runCoreNode(cfg *coreConfig) error {
 				log.WarnErrorf(err, "cannot retry stopped clusters")
 			}
 		case <-ctx.Done():
+			n.routing.Store(false)
+			for _, rt := range n.clusters {
+				if rt.election != nil {
+					rt.election.cancel()
+				}
+			}
 			shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			return srv.Shutdown(shutdown)
