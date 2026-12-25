@@ -5,8 +5,11 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
+	"net"
 	"os/exec"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -53,9 +56,56 @@ func (a *livePermit) PublishMove(ctx context.Context, t models.Term, r failover.
 	return nil
 }
 
+// 只转发这个测试副本的一条复制连接。先验证初始数据，再关闭连接和监听，
+// 使后续写入不可能经重连到达副本。期间目标和副本都仍接受本机的独立查询。
+func disconnectedReplica(t *testing.T, dst *labServer, target *goredis.Client) *goredis.Client {
+	t.Helper()
+	ctx := t.Context()
+	const baseline = "replication-before-cut"
+	mustNode(t, target.Set(ctx, baseline, "present", 0).Err())
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	mustNode(t, err)
+	t.Cleanup(func() { ln.Close() })
+	upstream, err := net.DialTimeout("tcp", dst.Address, time.Second)
+	mustNode(t, err)
+	t.Cleanup(func() { upstream.Close() })
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		peer, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer peer.Close()
+		ln.Close()
+		copied := make(chan struct{})
+		go func() {
+			defer close(copied)
+			io.Copy(upstream, peer)
+			upstream.Close()
+		}()
+		io.Copy(peer, upstream)
+		peer.Close()
+		<-copied
+	}()
+	replica := startGuarded(t, "cluster0", "replica", ln.Addr().String())
+	c := goredis.NewClient(&goredis.Options{Addr: replica.Address, Password: "backend-cluster0", Protocol: 2, DisableIdentity: true, MaxRetries: -1})
+	t.Cleanup(func() { c.Close() })
+	if value, err := c.Get(ctx, baseline).Result(); err != nil || value != "present" {
+		t.Fatalf("replica did not inherit baseline: %v", err)
+	}
+	mustNode(t, upstream.Close())
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("replication link did not close")
+	}
+	return c
+}
+
 func TestManagedMigrationLive(t *testing.T) {
 	for _, method := range []int{models.ForwardSync, models.ForwardSemiAsync} {
-		for _, outcome := range []string{"commit", "revoked", "late", "changed", "redirect", "planned", "sentinel", "restart", "unknown", "denied", "close", "sweep-close", "db-count", "not-empty"} {
+		for _, outcome := range []string{"commit", "revoked", "late", "changed", "redirect", "planned", "sentinel", "restart", "unknown", "denied", "close", "sweep-close", "db-count", "not-empty", "ack-before-replication"} {
 			t.Run(fmt.Sprintf("%d/%s", method, outcome), func(t *testing.T) {
 				ctx := t.Context()
 				src, dst := startGuarded(t, "cluster0", "source", ""), startGuarded(t, "cluster0", "target", "")
@@ -171,6 +221,63 @@ func TestManagedMigrationLive(t *testing.T) {
 				other.BackendAddr, other.BackendAddrGroupId, other.BackendMaster = dst.Address, 1, evidence
 				if entry.FillSlot(&other) == nil || entry.Slots()[slot].MigrateFrom != src.Address {
 					t.Fatal("indirect dispatch interrupted live move")
+				}
+				if outcome == "ack-before-replication" {
+					replica := disconnectedReplica(t, dst, target)
+					stopped := make(chan struct{})
+					// RESTORE 返回 OK 后，删除源键前会再次核对目标。让目标在这次核对中退出。
+					authority.observe = func(ctx context.Context) error {
+						select {
+						case <-stopped:
+							return nil
+						default:
+						}
+						got, err := target.Get(ctx, k).Result()
+						if err == goredis.Nil {
+							return nil
+						}
+						if err != nil || got != original {
+							return failover.ErrDenied
+						}
+						if err := dst.cmd.Process.Kill(); err != nil {
+							return err
+						}
+						_ = dst.cmd.Wait()
+						close(stopped)
+						return nil
+					}
+					if user.Set(ctx, k, "wrong", 0).Err() == nil {
+						t.Fatal("client write acknowledged")
+					}
+					select {
+					case <-stopped:
+					default:
+						t.Fatal("target did not exit after RESTORE")
+					}
+					// 第一次冻结发生在批次确认中，此时在线请求仍占用入口，尚不能代它确认排空。
+					before, err := move.Record()
+					mustNode(t, err)
+					if !before.Restored || before.Pending == nil || before.Phase != failover.MoveFreezing || before.Reason != "participant_unconfirmed" || !reflect.DeepEqual(before.Confirmed, []string{src.BootID}) {
+						t.Fatalf("lost RESTORE reply or incorrect first freeze: restored=%t phase=%s pending=%t confirmations=%d", before.Restored, before.Phase, before.Pending != nil, len(before.Confirmed))
+					}
+					if move.Freeze(ctx) == nil || move.Commit(ctx) == nil || !entry.Slots()[slot].Locked {
+						t.Fatal("missing target incorrectly confirmed")
+					}
+					r, err := move.Record()
+					mustNode(t, err)
+					if r.Cursor != 0 || r.Phase != failover.MoveFreezing || r.Pending == nil || r.Pending.Sequence != 1 || !r.Restored || len(r.Confirmed) != 2 || !slices.Contains(r.Confirmed, src.BootID) || !slices.Contains(r.Confirmed, m.StartTime) {
+						t.Fatalf("lost pending batch after target failure: cursor=%d phase=%s confirmations=%d", r.Cursor, r.Phase, len(r.Confirmed))
+					}
+					if _, err := replica.Get(ctx, k).Result(); err != goredis.Nil {
+						t.Fatalf("replica unexpectedly has migrated key or is not readable: %v", err)
+					}
+					if got, err := source.Get(ctx, k).Result(); err != nil || got != original {
+						t.Fatalf("source changed: %v", err)
+					}
+					if move.MoveKey(ctx, k, 0) == nil || authority.publications != 0 {
+						t.Fatal("unconfirmed batch replayed or published")
+					}
+					return
 				}
 				if outcome == "not-empty" {
 					if move.Freeze(ctx) == nil || move.Commit(ctx) == nil || !entry.Slots()[slot].Locked || source.Get(ctx, k).Val() != original {

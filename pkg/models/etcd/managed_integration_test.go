@@ -1,6 +1,7 @@
 package etcd
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"testing"
@@ -248,4 +249,101 @@ func TestManagedLeaseNeverDowngrades(t *testing.T) {
 	if _, err := models.NewStore(c, id.Name).AcquireLock(newIntegrationLockTopom(id.Name, "legacy")); err == nil {
 		t.Fatal("legacy acquired leased cluster")
 	}
+}
+
+// 只丢弃已经提交的事务响应。另一连接必须能从归属记录、地址索引和拓扑核对结果。
+func TestSharedResourceLostReply(t *testing.T) {
+	client := managedTestClients(t)
+	a, b, review := client(), client(), client()
+	x, y := newIdentity("orders"), newIdentity("payments")
+	r := models.Resource{Kind: "server", ID: "original", Address: "127.0.0.1:7022", BootID: "one", Aliases: []string{"peer.example:7022"}}
+	next := models.Resource{Kind: "server", ID: "other", Address: "peer.example:7022", BootID: "two"}
+	sa, oa := acquireManaged(t, a, x, r)
+	sb, ob := acquireManaged(t, b, y, next)
+	empty := &models.Group{Id: 1}
+	checked(t, sa.UpdateGroup(empty))
+	checked(t, sb.UpdateGroup(empty))
+	lose := func(confirm bool, write func() error) {
+		t.Helper()
+		kv := a.client.KV
+		defer func() { a.client.KV = kv }()
+		drop := &dropResponses{kv, 1}
+		a.client.KV = drop
+		before := a.CoordinatorStats().ConfirmedWrites
+		err := write()
+		if drop.remaining != 0 {
+			t.Fatal("did not lose transaction reply")
+		}
+		// 成员变更能用旧版本与目标内容进行读回确认。预留和释放不自动重试。
+		if confirm {
+			checked(t, err)
+			if a.CoordinatorStats().ConfirmedWrites != before+1 {
+				t.Fatal("missing read-back confirmation")
+			}
+		} else if !errors.Is(err, context.DeadlineExceeded) || a.CoordinatorStats().ConfirmedWrites != before {
+			t.Fatalf("missing transaction uncertainty: %v", err)
+		}
+	}
+	check := func(state string) BindingStatus {
+		t.Helper()
+		status, err := review.ClusterStatus(x)
+		checked(t, err)
+		if len(status.Resources) != 1 {
+			t.Fatalf("%s: missing owner", state)
+		}
+		owner := status.Resources[0]
+		if owner.ClusterIdentity != x || !sameResource(owner.Resource, r) || owner.State != state || owner.Target != models.GroupPath(x.Name, 1) || owner.Operation == "" {
+			t.Fatalf("incorrect %s owner", state)
+		}
+		keys, err := resourceKeys(r)
+		checked(t, err)
+		for _, key := range keys {
+			_, _, rev, _, err := review.ReadWithRevision(key)
+			checked(t, err)
+			if rev != owner.Revision {
+				t.Fatalf("%s alias revision %d != %d", state, rev, owner.Revision)
+			}
+		}
+		if b.ReserveServer(1, next.Address, next.BootID) == nil {
+			t.Fatalf("alias reused while %s", state)
+		}
+		return owner
+	}
+	lose(false, func() error { return a.ReserveServer(1, r.Address, r.BootID) })
+	reserved := check("Reserved")
+	group := &models.Group{Id: 1, Servers: []*models.GroupServer{{Addr: r.Address}}}
+	lose(true, func() error { return sa.UpdateGroup(group) })
+	bound := check("Bound")
+	_, _, rev, _, err := review.ReadWithRevision(models.GroupPath(x.Name, 1))
+	checked(t, err)
+	if rev != bound.Revision || bound.Revision <= reserved.Revision || bound.Operation != reserved.Operation {
+		t.Fatal("ownership not atomically bound")
+	}
+	lose(true, func() error { return sa.UpdateGroup(empty) })
+	release := check("Releasing")
+	if release.Revision <= bound.Revision || release.Operation != bound.Operation {
+		t.Fatal("lost binding history")
+	}
+	checked(t, sa.ReleaseLock(oa))
+	lose(false, func() error { return a.ReleaseResource(x, r, release.Revision) })
+	status, err := review.ClusterStatus(x)
+	checked(t, err)
+	if len(status.Resources) != 0 {
+		t.Fatal("stale binding after release")
+	}
+	_, _, rev, _, err = review.ReadWithRevision(controlRoot + "released/" + release.Operation)
+	checked(t, err)
+	if rev <= release.Revision {
+		t.Fatal("missing release receipt")
+	}
+	checked(t, b.ReserveServer(1, next.Address, next.BootID))
+	if a.ReleaseResource(x, r, release.Revision) == nil {
+		t.Fatal("old owner repeated release")
+	}
+	status, err = review.ClusterStatus(y)
+	checked(t, err)
+	if len(status.Resources) != 1 || !sameResource(status.Resources[0].Resource, next) || status.Resources[0].State != "Reserved" {
+		t.Fatal("old release damaged replacement")
+	}
+	checked(t, sb.ReleaseLock(ob))
 }

@@ -220,3 +220,74 @@ func TestNativeGrantMigrationAndRevoke(t *testing.T) {
 	check(scoped, "", false)
 	check(login(), "", true)
 }
+
+// 分批迁入时，尚未登记 UUID 的旧授权不得自动生效，也不能撤销其他账号的会话。
+func TestNativeGrantBatchIsolation(t *testing.T) {
+	dir, users := testConsoleUsers(t)
+	orders, payments := uuid.NewString(), uuid.NewString()
+	route := func(name, id string) string {
+		t.Helper()
+		r, err := coreRoute(name, "127.0.0.1:1234/clusters/"+name, id, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	router := &ReverseProxy{}
+	router.publish(map[string]string{"orders": route("orders", orders), "payments": route("payments", payments)})
+	view := router.table.Load()
+	cases := []struct {
+		name             string
+		legacy, grants   map[string]string
+		orders, payments string
+	}{
+		{"buyer", map[string]string{"orders": consoleauth.Admin}, map[string]string{"cluster:" + orders: consoleauth.Reader}, consoleauth.Reader, ""},
+		{"auditor", map[string]string{"*": consoleauth.Reader}, map[string]string{"cluster:" + payments: consoleauth.Auditor}, "", consoleauth.Auditor},
+		{"support", map[string]string{"orders": consoleauth.Operator, "*": consoleauth.Reader}, map[string]string{"cluster:" + orders: consoleauth.Operator, "cluster:" + payments: consoleauth.Reader}, consoleauth.Operator, consoleauth.Reader},
+	}
+	const password = "strong-example-2"
+	update := func(name string, grants map[string]string, password string) {
+		t.Helper()
+		rev := users.list().Revision
+		if err := users.apply("admin", accountUpdate{Op: "save", Expected: &rev, Account: consoleAccount{Name: name, Grants: grants}, Password: password}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	login := func(name string) string {
+		t.Helper()
+		token, status := users.login(name, password, "127.0.0.1", time.Now())
+		if status != 200 {
+			t.Fatalf("login %s: %d", name, status)
+		}
+		return token
+	}
+	old := make([]string, len(cases))
+	for i, test := range cases {
+		update(test.name, test.legacy, password)
+		old[i] = login(test.name)
+	}
+	for i, test := range cases {
+		account, ok := users.authenticate(old[i], time.Now())
+		if !ok || view.role(account, "orders") != "" || view.role(account, "payments") != "" {
+			t.Fatal("unexpected legacy access or session loss", test.name)
+		}
+		update(test.name, test.grants, "")
+		if _, ok = users.authenticate(old[i], time.Now()); ok {
+			t.Fatal("old session survived grant change", test.name)
+		}
+	}
+	restored, err := loadConsoleUsers(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	users = restored
+	t.Cleanup(restored.log.Close)
+	router.publish(map[string]string{"orders": route("orders", uuid.NewString()), "payments": route("payments", payments)})
+	replaced := router.table.Load()
+	for _, test := range cases {
+		a, ok := users.authenticate(login(test.name), time.Now())
+		if !ok || view.role(a, "orders") != test.orders || view.role(a, "payments") != test.payments || replaced.role(a, "orders") != "" || replaced.role(a, "payments") != test.payments {
+			t.Fatal("wrong grant after reload or identity change", test.name)
+		}
+	}
+}

@@ -560,3 +560,84 @@ func TestSharedScopedGroup(t *testing.T) {
 		t.Fatal("unnecessary election")
 	}
 }
+
+// 任务号、频道名和发起人都相同。跨集群错投不能被全局通知计数掩盖。
+func TestSharedTaskAndAuditIsolation(t *testing.T) {
+	sent := map[string]*atomic.Int32{}
+	f := newHA(t, 2, func(_ *haFixture, s *clusterSpec) {
+		id := s.ClusterIdentity
+		count := new(atomic.Int32)
+		sent[id.ID] = count
+		endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var payload map[string]any
+			if json.NewDecoder(r.Body).Decode(&payload) != nil || len(payload) != 6 || payload["cluster_id"] != id.ID || payload["generation"] != float64(id.Generation) || payload["task_id"] != "health-01" {
+				t.Errorf("wrong notification for %s", id.Name)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			count.Add(1)
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		t.Cleanup(endpoint.Close)
+		s.HA.TaskChannel = "shared"
+		addWorkConfig(t, s, fmt.Sprintf("alerts_enabled=true\n[[alert_channels]]\nname='shared'\ntype='webhook'\nurl=%q\n", endpoint.URL))
+	})
+	f.start(t, "a")
+	f.start(t, "b")
+	// 一台已完成选主时，另一入口可能尚未开放路由。只重试就绪探测。
+	probe := &http.Client{Timeout: time.Second}
+	for _, name := range []string{"a", "b"} {
+		for until := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+			res, err := probe.Get("http://" + f.manifest.Nodes[name] + "/health/ready")
+			if err == nil {
+				res.Body.Close()
+				if res.StatusCode == http.StatusOK {
+					break
+				}
+			}
+			if time.Now().After(until) {
+				t.Fatalf("ingress %s not ready", name)
+			}
+		}
+	}
+	requests := []string{operationID(t), operationID(t)}
+	for i, s := range f.manifest.Clusters {
+		f.ready(t, i, 0)
+		f.request(t, i, "a", "PUT", "/api/topom/tasks/"+rpc.NewXAuth(s.Name), requests[i], `{"action":"create","id":"health-01","notify":true,"spec":{"kind":"health"}}`, 200)
+	}
+	for i, s := range f.manifest.Clusters {
+		work := awaitTask(t, f.elections[i], func(w *ops.Shared) bool {
+			for _, run := range w.Runs {
+				if run.Notification != nil && run.Notification.State == ops.Confirmed {
+					return true
+				}
+			}
+			return false
+		})
+		if work.ClusterIdentity != s.ClusterIdentity || len(work.Runs) != 1 || sent[s.ID].Load() != 1 {
+			t.Fatal("mixed task histories", s.Name)
+		}
+		raw := f.request(t, i, "b", "GET", "/api/topom/audit/operations/"+rpc.NewXAuth(s.Name), "", "", 200)
+		var result struct {
+			ID         string      `json:"cluster_id"`
+			Generation uint64      `json:"generation"`
+			Events     []ops.Event `json:"events"`
+		}
+		mustNode(t, json.Unmarshal([]byte(raw), &result))
+		var actions, notifications int
+		for _, event := range result.Events {
+			if event.Request == requests[1-i] {
+				t.Fatal("another cluster's request in audit")
+			}
+			if event.Request == requests[i] && event.Actor == "alice" {
+				actions++
+			}
+			if event.Action == "notify/confirmed" {
+				notifications++
+			}
+		}
+		if result.ID != s.ID || result.Generation != s.Generation || actions != 1 || notifications != 1 {
+			t.Fatalf("%s: requests=%d notifications=%d", s.Name, actions, notifications)
+		}
+	}
+}

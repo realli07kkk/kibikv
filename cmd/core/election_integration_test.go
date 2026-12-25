@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/consoleauth"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/models/etcd"
+	"github.com/realli07kkk/kibikv/pkg/telemetry"
 	"github.com/realli07kkk/kibikv/pkg/topom"
 	"github.com/realli07kkk/kibikv/pkg/utils/redis"
 	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
@@ -611,5 +613,87 @@ func TestSharedFragmentedPlacement(t *testing.T) {
 		if used.Servers != []int{8, 7}[i] || used.Clusters != 2 {
 			t.Fatal("capacity leak", used)
 		}
+	}
+}
+
+// 只重启 A 的管理实例。B 需跨越完整租约周期，使用原锁读写并继续上报。
+func TestSharedLateCollectionAcrossRestart(t *testing.T) {
+	f := newHA(t, 2, func(_ *haFixture, s *clusterSpec) { s.HA.Writes = true })
+	recv := oteltest.Start(t)
+	n, err := newCoreNode(f.manifest, f.a)
+	mustNode(t, err)
+	defer n.close()
+	mustNode(t, n.startAll())
+	srv := &http.Server{Handler: n}
+	go srv.Serve(n.listener)
+	defer srv.Close()
+	a, b := f.ready(t, 0, 0), f.ready(t, 1, 0)
+	rt := n.clusters[a.Name]
+	old := rt.election
+	other := n.clusters[b.Name].election.current.Load()
+	startLease := other.lastLease.Load()
+	var collected atomic.Int32
+	// 保留旧回调，待重新注册后由旧导出器的最后一次采集触发。
+	delayed, err := n.otel.OpenCluster(a.Name, a.ID, a.Generation, func(snapshot *telemetry.Snapshot) {
+		old.collect(snapshot)
+		collected.Add(1)
+	})
+	mustNode(t, err)
+	defer delayed.Close()
+	write := func(gid int) {
+		t.Helper()
+		path := fmt.Sprintf("/api/topom/group/create/%s/%d", rpc.NewXAuth(b.Name), gid)
+		f.request(t, 1, "a", "PUT", path, operationID(t), "", 200)
+		f.request(t, 1, "a", "GET", "/topom/model", "", "", 200)
+		current, err := f.elections[1].Observe(t.Context())
+		mustNode(t, err)
+		if current.Term != b || n.clusters[b.Name].election.current.Load() != other {
+			t.Fatal("unrelated cluster re-elected")
+		}
+		for _, name := range []string{a.Name, b.Name} {
+			group, err := models.NewStore(f.client, name).LoadGroup(gid, false)
+			mustNode(t, err)
+			if (group != nil) != (name == b.Name) {
+				t.Fatal("group in wrong cluster", gid, name)
+			}
+		}
+	}
+	write(1)
+	old.close()
+	write(2)
+	mustNode(t, n.start(rt, rt.spec))
+	next := f.ready(t, 0, a.Epoch)
+	before := collected.Load()
+	old.close()
+	delayed.Close()
+	delayed.Close()
+	if collected.Load() != before+1 || old.current.Load() != nil || rt.election == old {
+		t.Fatal("late collection or duplicate close failed")
+	}
+	for i := 0; i <= int(other.controller.plan.TTL); i++ {
+		if i > 0 {
+			time.Sleep(time.Second)
+		}
+		write(3 + i)
+	}
+	if other.lastLease.Load() <= startLease || f.ready(t, 0, 0) != next {
+		t.Fatal("stale callback disturbed active lease")
+	}
+	n.otel.Close()
+	n.close()
+	points := recv.Metrics["kibikv_core_leader_ready"].GetGauge().GetDataPoints()
+	seen := map[string]int{}
+	for _, point := range points {
+		if point.GetAsDouble() != 1 {
+			t.Fatal("missing live leader")
+		}
+		for _, attr := range point.Attributes {
+			if attr.Key == "cluster_id" {
+				seen[attr.Value.GetStringValue()]++
+			}
+		}
+	}
+	if len(points) != 2 || seen[a.ID] != 1 || seen[b.ID] != 1 {
+		t.Fatal("missing or duplicate active metrics", seen)
 	}
 }
