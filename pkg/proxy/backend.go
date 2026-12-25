@@ -700,6 +700,7 @@ func (bc *BackendConn) setResponse(r *Request, resp *redis.Resp, err error) erro
 		stripe.inflight.Add(-1)
 	}
 	r.releaseAggFences()
+	r.finishScript()
 	if r.aclQueued {
 		bc.lane.release()
 	}

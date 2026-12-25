@@ -82,7 +82,20 @@ func TestAdminRemoveLockRequiresRevisionConfirmAndProduct(t *testing.T) {
 
 func TestAdminNativeCoreArgs(t *testing.T) {
 	core := "--core=a:18080,b:18080"
-	for _, argv := range [][]string{{"--tasks"}, {"--task-change=tasks.json"}, {"--task-audit"}, {"--task-check=aaaaaaaa-1234-7890-abcd-000000000001"}, {"--leadership"}, {"--step-down", "--confirm", "--record-epoch=10"}, {"--operation=aaaaaaaa-1234-7890-abcd-000000000001"}, {"--list-group"}, {"--create-group", "--gid=2"}} {
+	move := []string{"--move-slot", "--sid=0", "--gid-from=1", "--gid-to=2", "--record-epoch=4", "--confirm"}
+	for i, bad := range []string{"--leadership", "--sid=-1", "--gid-from=2", "--gid-to=0", "--record-epoch=0", "--shutdown"} {
+		for _, replacement := range []string{"", bad} {
+			args := append([]string{core, "--cluster=orders"}, move[:i]...)
+			if replacement != "" {
+				args = append(args, replacement)
+			}
+			args = append(args, move[i+1:]...)
+			if _, _, err := parseAdminArgs(args); err == nil {
+				t.Fatal("accepted invalid move", args)
+			}
+		}
+	}
+	for _, argv := range [][]string{move, {"--tasks"}, {"--task-change=tasks.json"}, {"--task-audit"}, {"--task-check=aaaaaaaa-1234-7890-abcd-000000000001"}, {"--leadership"}, {"--step-down", "--confirm", "--record-epoch=10"}, {"--operation=aaaaaaaa-1234-7890-abcd-000000000001"}, {"--list-group"}, {"--create-group", "--gid=2"}} {
 		cfg := parseAdminUsage(t, append([]string{core, "--cluster=orders"}, argv...)...)
 		if cfg.Core.Value != "a:18080,b:18080/clusters/orders" {
 			t.Fatal(cfg.Core.Value)

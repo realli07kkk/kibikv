@@ -44,6 +44,10 @@ func (s *labServer) start() error {
 
 func startGuarded(t *testing.T, name, id, upstream string) *labServer {
 	t.Helper()
+	return startGuardedWithUser(t, name, id, upstream, "")
+}
+func startGuardedWithUser(t *testing.T, name, id, upstream, user string) *labServer {
+	t.Helper()
 	bin := os.Getenv("KIBIKV_TEST_KIBIKV_SERVER")
 	if bin == "" {
 		t.Skip("requires KIBIKV_TEST_KIBIKV_SERVER")
@@ -70,6 +74,9 @@ repl-timeout 4
 repl-ping-replica-period 1
 loglevel warning
 `, port, s.guard.Socket, s.guard.Grant, name, s.guard.Password)
+	if user != "" {
+		cfg += "user " + user + "\n"
+	}
 	if upstream != "" {
 		cfg += fmt.Sprintf("primaryauth backend-%s\nreplicaof %s\n", name, strings.Replace(upstream, ":", " ", 1))
 	}

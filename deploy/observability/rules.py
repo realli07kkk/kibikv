@@ -109,6 +109,11 @@ def rules(layout, *, otel=False, node=False, etcd=False, disk_percent=None):
                                  ("recovery_blocked", "RecoveryBlocked", "接管尚未完成。请检查节点身份、复制状态、路由和 Proxy 返回的确认结果。")):
             add("Core" + name, f"max by (cluster_id) (last_over_time(kibikv_core_{key}{dash}[90s])) > 0",
                 title, hold="2m", page="control", board="control")
+        review = dash[:-1] + ',result="review"}'
+        add("CoreSlotMoveReview", f"sum by (cluster_id) (increase(kibikv_core_slot_moves_total{review}[5m])) > 0",
+            "在线 slot 迁移待核对。按原操作号检查参与入口和两端数据，保留私有副本。", hold="0s", page="control", board="control")
+        add("CoreSlotCopyCleanup", f"sum by (cluster_id) (increase(kibikv_core_slot_copy_cleanup_errors_total{dash}[5m])) > 0",
+            "迁移副本清理失败。请在执行节点核对操作回执和磁盘。", hold="0s", page="control", board="control")
         capacity = dash[:-1] + ',result="capacity"}'
         add("CoreTaskCapacity", f"sum by (cluster_id) (increase(kibikv_core_task_transitions_total{capacity}[5m])) > 0",
             "共享任务容量受限，请先核实结果未知的执行记录。", hold="0s", page="control", board="control")

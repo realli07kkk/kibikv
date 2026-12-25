@@ -30,6 +30,7 @@
 | `DispatchEpoch`、`DispatchSeq` | 路由下发版本、下发序号 | Core 使用拓扑锁的创建版本标识本次持锁期间，按批次递增下发序号。Proxy 据此判断下发的路由是否过期 |
 | Sentinel `config-epoch`、`MasterEvidence.Epoch` | Sentinel 配置版本 | 按分组比较。相同版本再次报告同一地址时可能触发别名复核，报告不同地址时按冲突处理。此处不能用 Core 的选主版本推断副本角色 |
 | `MasterEvidence.Generation` | 主库提升版本 | 按分组记录。已确认的显式提升通过 `Promotion()` 递增此值，保留已接受的 Sentinel 配置版本。Sentinel 更新配置版本时保留主库提升版本 |
+| `online_slot_moves` | 在线 slot 迁移 | 复制期间保留原路由。切换前暂停该 slot 的请求并等在途请求结束，称为排空。`review_*` 称为迁移待核对 |
 | `slotState.generation` | slot 路由版本 | 只在对应 slot 替换路由状态时递增，即使主库地址先后为 A、B、A 也能识别变化 |
 | `userBackendPoolKey.revision` | 凭据版本（ACL 修订号） | 来自认证时的 ACL 快照。用户连接池还按用户名和凭据摘要区分，不展示摘要值 |
 | `start_time`、`run_id` 等 | 进程启动标识 | 核对具体进程时注明对应字段，不能仅凭地址确认 |

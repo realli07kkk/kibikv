@@ -37,6 +37,7 @@ type Request struct {
 	// handed to a backend; setResponse disarms it exactly once when the reply
 	// or error is set. It is nil for requests that bypass slot routing.
 	SlotStripe *slotStripe
+	script     *slotScripts // 受管迁移还要排空其他 slot 上可能访问本键的脚本。
 
 	// aggFences holds the additional routing-snapshot accounts taken by a
 	// multi-key aggregation (P4): one entry per aggregated key whose slot

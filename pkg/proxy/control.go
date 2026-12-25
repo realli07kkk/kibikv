@@ -41,6 +41,7 @@ type StableConfig struct {
 	Policies []models.Policy       `json:"policies,omitempty"`
 }
 type controlMessage struct {
+	Move *models.SlotMovePermit `json:"move,omitempty"`
 	models.Admission
 	Route  *models.RoutePermit `json:"route,omitempty"`
 	Nonce  string              `json:"nonce"`
@@ -92,6 +93,8 @@ func (c *ApiClient) controlRequest(ctx context.Context, msg controlMessage, key 
 	return msg.Config.digest(), nil
 }
 
+// Digest 用完整准入配置核对迁移前后每个入口各自的路由。
+func (c *StableConfig) Digest() string { return c.digest() }
 func (c *StableConfig) digest() string {
 	data, _ := json.Marshal(c)
 	return fmt.Sprintf("%x", sha256.Sum256(data))
@@ -171,7 +174,14 @@ func (p *Proxy) admit(ctx context.Context, msg controlMessage) (admissionReceipt
 			return ack, errRouteConflict
 		}
 	}
-	if msg.Route != nil {
+	if msg.Move != nil {
+		if msg.Config != nil || msg.Route != nil || g.move != nil || !t.SameOwner(g.installed) || t.Phase != models.Ready {
+			return ack, errRouteConflict
+		}
+		if err := p.applySlotMove(ctx, t, *msg.Move); err != nil {
+			return ack, err
+		}
+	} else if msg.Route != nil {
 		if msg.Config != nil || !t.SameOwner(g.installed) || t.Phase != models.RecoveryOnly {
 			return ack, fmt.Errorf("route permit not installed")
 		}

@@ -263,6 +263,10 @@ func (s *Proxy) setup(config *Config) error {
 			return errors.New("invalid Proxy control identity")
 		}
 		s.model.ControlProtocol = models.LeaseProtocol
+		if _, ok := s.control.reader.(models.SlotMoveReader); ok {
+			s.model.SlotMoveProtocol = models.SlotMoveProtocol
+			s.router.scripts = new([MaxSlotNum]slotScripts)
+		}
 		if _, ok := s.control.reader.(models.PermitReader); ok {
 			s.model.FailoverProtocol = 1
 		}
@@ -738,6 +742,10 @@ func (s *Proxy) switchMasterEpochs(masters map[int]string, epochs map[int]int64,
 		for gid := range s.control.frozen {
 			state := d.masters[gid]
 			addr := masters[gid]
+			if d.transfer != "" && addr != "" && addr != state.Addr {
+				state.Conflict = addr
+				d.masters[gid] = state
+			}
 			if epoch, ok := epochs[gid]; ok && addr != "" && epoch > state.PendingEpoch && epoch > state.Evidence.Epoch {
 				state.Conflict, state.PendingEpoch = addr, epoch
 				d.masters[gid] = state

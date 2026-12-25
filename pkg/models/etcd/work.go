@@ -117,7 +117,7 @@ func (e *Election) updateWork(ctx context.Context, t models.Term, s *Snapshot, v
 	if ticket != nil && !ticket.Delivery && ticket.State == ops.Claimed && len(data) > ops.AdmissionBytes {
 		return nil, ops.ErrWorkFull
 	}
-	cond := append(e.fence(t), sameRevision(k, s.versions[k]), absent(models.FailoverPath(t.Name)), sameRevision(models.OperationsPath(t.Name), s.versions[models.OperationsPath(t.Name)]))
+	cond := append(e.fence(t), absent(movePath(t.Name)), sameRevision(k, s.versions[k]), absent(models.FailoverPath(t.Name)), sameRevision(models.OperationsPath(t.Name), s.versions[models.OperationsPath(t.Name)]))
 	cond = append(cond, v3.Compare(v3.ModRevision(models.ProductDir(t.Name)+"/"), "<", s.revision+1).WithPrefix())
 	if !valid() {
 		return nil, ErrNotLeader
@@ -174,7 +174,7 @@ func (e *Election) CheckTask(ctx context.Context, t models.Term, x ops.Ticket) e
 		return ErrUnsafe
 	}
 	k := workKey(t.ClusterIdentity)
-	r, err := e.c.client.Txn(ctx).If(append(e.fence(t), absent(models.FailoverPath(t.Name)), absent(transferPath(t.Name)), absent(maintenanceKey(t.Name, t.NodeID)))...).Then(v3.OpGet(k)).Commit()
+	r, err := e.c.client.Txn(ctx).If(append(e.fence(t), absent(movePath(t.Name)), absent(models.FailoverPath(t.Name)), absent(transferPath(t.Name)), absent(maintenanceKey(t.Name, t.NodeID)))...).Then(v3.OpGet(k)).Commit()
 	if err != nil {
 		return err
 	}

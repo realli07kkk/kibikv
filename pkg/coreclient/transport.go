@@ -247,10 +247,18 @@ func (t *Transport) RoundTrip(r *http.Request) (*http.Response, error) {
 			err = json.NewDecoder(io.LimitReader(resp.Body, 32768)).Decode(&result)
 			resp.Body.Close()
 			cancel()
-			if resp.StatusCode == 200 && err == nil && result.State == "committed" && result.ID == op && result.Name == name && result.Digest == digest && result.Revision > 0 {
-				resp.Body = io.NopCloser(strings.NewReader(`"OK"`))
-				resp.ContentLength = 4
-				resp.Header.Set("Content-Length", "4")
+			slotMove := r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/clusters/"+name+"/api/topom/slot-move/")
+			valid := result.State == "committed"
+			body := []byte(`"OK"`)
+			if slotMove {
+				// 在线迁移首次返回的是受理回执。连接中断后仍应返回原号和当前阶段。
+				valid = result.Action == "slot-move" && result.State != ""
+				body, _ = json.Marshal(result)
+			}
+			if resp.StatusCode == 200 && err == nil && valid && result.ID == op && result.Name == name && result.Digest == digest && result.Revision > 0 {
+				resp.Body = io.NopCloser(bytes.NewReader(body))
+				resp.ContentLength = int64(len(body))
+				resp.Header.Set("Content-Length", strconv.Itoa(len(body)))
 				resp.Header.Set(consoleauth.OperationHeader, op)
 				resp.Header.Set("X-Kibikv-Revision", strconv.FormatInt(result.Revision, 10))
 				t.mu.Lock()

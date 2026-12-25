@@ -50,6 +50,7 @@ type adminConfig struct {
 	Cluster    cli.String
 	Leadership cli.Bool
 	Tasks      cli.Bool
+	MoveSlot   cli.Bool
 	TaskChange cli.String
 	TaskCheck  cli.String
 	TaskAudit  cli.Bool
@@ -187,6 +188,7 @@ func newAdminFlagSet(cfg *adminConfig) *flag.FlagSet {
 	fs.Var(&cfg.Tasks, "tasks", "read shared task definitions and execution windows")
 	fs.Var(&cfg.TaskAudit, "task-audit", "read shared task audit index")
 	fs.Var(&cfg.TaskCheck, "task-check", "verify local files against the shared archive manifest")
+	fs.Var(&cfg.MoveSlot, "move-slot", "start a managed online slot move")
 	fs.Var(&cfg.TaskChange, "task-change", "submit a shared task change from a JSON file")
 	fs.Var(&cfg.Leadership, "leadership", "local election and Core Master status")
 	fs.Var(&cfg.Operation, "operation", "query a managed request by ID")
@@ -430,11 +432,11 @@ func parseAdminCoreMode(cfg *adminConfig, parsed *cli.Args, positional string) e
 	} else if strings.Contains(cfg.Core.Value, ",") {
 		return fmt.Errorf("--cluster required with multiple addresses")
 	}
-	if parsed.CountSet("leadership", "switch-master", "operation", "tasks", "task-change", "task-audit", "task-check") > 0 {
+	if parsed.CountSet("move-slot", "leadership", "switch-master", "operation", "tasks", "task-change", "task-audit", "task-check") > 0 {
 		if !cfg.Cluster.Provided || positional != "" {
 			return fmt.Errorf("expected --core and --cluster")
 		}
-		cmd, err := parsed.ExactlyOne("leadership", "switch-master", "operation", "tasks", "task-change", "task-audit", "task-check")
+		cmd, err := parsed.ExactlyOne("move-slot", "leadership", "switch-master", "operation", "tasks", "task-change", "task-audit", "task-check")
 		if err != nil {
 			return err
 		}
@@ -444,6 +446,15 @@ func parseAdminCoreMode(cfg *adminConfig, parsed *cli.Args, positional string) e
 		}
 		if cmd == "task-change" && cfg.TaskChange.Value == "" {
 			return fmt.Errorf("expected --task-change=FILE")
+		}
+		if cmd == "move-slot" {
+			slot, e1 := strconv.Atoi(cfg.Sid.Value)
+			from, e2 := strconv.Atoi(cfg.GidFrom.Value)
+			to, e3 := strconv.Atoi(cfg.GidTo.Value)
+			if !cfg.MoveSlot.Value || !cfg.Confirm.Value || cfg.RecordEpoch.Value <= 0 || e1 != nil || e2 != nil || e3 != nil || slot < 0 || slot >= models.MaxSlotNum || from < 1 || from > models.MaxGroupId || to < 1 || to > models.MaxGroupId || from == to {
+				return fmt.Errorf("requires --sid, distinct --gid-from and --gid-to, --record-epoch and --confirm")
+			}
+			return parsed.Only("core", "cluster", cmd, "sid", "gid-from", "gid-to", "record-epoch", "confirm", "v")
 		}
 		if cmd == "switch-master" {
 			// 沿用原 RPC 操作名，旧客户端和审计记录继续使用同一协议。

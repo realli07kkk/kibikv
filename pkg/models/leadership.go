@@ -19,8 +19,9 @@ const (
 
 // ControlPlan 只包含可公开的集群策略。指纹由集群密钥对安装清单和关键配置计算。
 type ControlPlan struct {
-	Work     WorkPolicy     `json:"work,omitzero"`
-	Failover FailoverPolicy `json:"failover,omitzero"`
+	OnlineSlotMoves bool           `json:"online_slot_moves,omitempty"`
+	Work            WorkPolicy     `json:"work,omitzero"`
+	Failover        FailoverPolicy `json:"failover,omitzero"`
 	ClusterIdentity
 	Protocol       int               `json:"protocol"`
 	EtcdID         uint64            `json:"etcd_id,string"`
@@ -44,6 +45,9 @@ type WorkPolicy struct {
 }
 
 func (p ControlPlan) ValidatePlan() error {
+	if p.OnlineSlotMoves && (!p.MetadataWrites || p.Failover.EffectiveMode() == FailoverAuto) {
+		return fmt.Errorf("online_slot_moves requires metadata_writes with failover off or observe")
+	}
 	w := p.Work
 	if w != (WorkPolicy{}) && (!w.Enabled || w.Parallel < 1 || w.Parallel > 8 || w.Interval != 0 && (!w.Archive || w.Interval < 300 || w.Interval > 30*86400)) {
 		return fmt.Errorf("invalid shared task policy")

@@ -80,10 +80,15 @@ func newHA(t *testing.T, count int, setup func(*haFixture, *clusterSpec)) *haFix
 
 func (f *haFixture) start(t *testing.T, name string) *exec.Cmd {
 	t.Helper()
+	return f.startAt(t, name, filepath.Join(t.TempDir(), "state"))
+}
+
+func (f *haFixture) startAt(t *testing.T, name, dir string) *exec.Cmd {
+	t.Helper()
 	m := f.manifest
 	m.NodeID = name
 	m.AdminAddr = m.Nodes[name]
-	m.StateDir = filepath.Join(t.TempDir(), "state")
+	m.StateDir = dir
 	b, err := json.Marshal(m)
 	mustNode(t, err)
 	file := filepath.Join(t.TempDir(), "node.json")
@@ -441,6 +446,12 @@ func TestLeaseProbesAndTelemetry(t *testing.T) {
 			t.Fatal(k, len(points), got)
 		}
 	}
+	if len(recv.Metrics["kibikv_core_slot_move_active"].GetGauge().GetDataPoints()) != 2 ||
+		len(recv.Metrics["kibikv_core_slot_moves_total"].GetSum().GetDataPoints()) != 6 ||
+		len(recv.Metrics["kibikv_core_slot_copy_cleanup_errors_total"].GetSum().GetDataPoints()) != 2 {
+		t.Fatal("missing bounded online slot move metrics")
+	}
+
 	if len(recv.Metrics["kibikv_core_takeover_incomplete_duration_seconds"].GetHistogram().GetDataPoints()) != 4 || len(recv.Metrics["kibikv_core_blocked_resources"].GetGauge().GetDataPoints()) != 6 {
 		t.Fatal("missing takeover dimensions")
 	}

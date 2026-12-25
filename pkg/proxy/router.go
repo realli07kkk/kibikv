@@ -22,6 +22,8 @@ import (
 const MaxSlotNum = models.MaxSlotNum
 
 type Router struct {
+	scripts        *[MaxSlotNum]slotScripts
+	transfer       string       // 持有受管迁移的 slot 锁时拒绝其他路由批次
 	move           *GuardedMove // mu 保护，隔离执行者接管期间不接受普通路由批次
 	metrics        *proxyTelemetry
 	extensions     map[string]struct{}
@@ -567,7 +569,7 @@ func (s *Router) fillSlots(slots []*models.Slot, owner *Proxy) error {
 		return ErrClosedRouter
 	}
 
-	if s.move != nil {
+	if s.move != nil || s.transfer != "" {
 		return errRouteConflict
 	}
 	// A nil entry or an out-of-range slot id is a malformed request: reject the
@@ -592,7 +594,7 @@ func (s *Router) fillSlots(slots []*models.Slot, owner *Proxy) error {
 		return err
 	}
 
-	if s.move != nil {
+	if s.move != nil || s.transfer != "" {
 		return errRouteConflict
 	}
 	// 探测和复核完成后才开始缓存批次，避免与锁外等待期间的其他下发嵌套。

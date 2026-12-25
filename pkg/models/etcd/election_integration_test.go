@@ -34,6 +34,15 @@ func TestLeaseFencesAndReceipts(t *testing.T) {
 	e, p := leaseFixture(t, c)
 	ctx := t.Context()
 	wrong := p
+	wrong.OnlineSlotMoves = true
+	if _, err := c.Election(wrong, "owner"); !errors.Is(err, ErrControlChanged) {
+		t.Fatal("slot move plan drift accepted", err)
+	}
+	wrong.MetadataWrites = false
+	if err := wrong.ValidatePlan(); err == nil {
+		t.Fatal("slot moves accepted without metadata writes")
+	}
+	wrong = p
 	wrong.Fingerprint = "different"
 	if _, err := c.Election(wrong, "owner"); err == nil {
 		t.Fatal("drift accepted")

@@ -266,6 +266,10 @@ def render_managed(manifest, output):
                 or not isinstance(spec.get("core_ha"), dict)
                 or spec["core_ha"].get("failover_mode", "off") not in ("off", "observe")):
             raise ValueError("managed deployment requires ManagedLease with off or observe")
+        ha = spec["core_ha"]
+        moves = ha.get("online_slot_moves", False)
+        if not isinstance(moves, bool) or moves and ha.get("metadata_writes") is not True:
+            raise ValueError("online_slot_moves requires metadata_writes")
     unit = readfile(os.path.join(os.path.dirname(__file__), "templates"), "managed-core.service.template")
     generate(output, f"kibikv_core_{node}.service", unit.format(NODE=node))
 

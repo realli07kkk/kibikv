@@ -15,7 +15,7 @@ import (
 )
 
 func TestUnknownOnlyQueriesReceipt(t *testing.T) {
-	for _, mode := range []string{"lost", "truncated", "conflict", "not_found", "forward_unknown"} {
+	for _, mode := range []string{"lost", "truncated", "conflict", "not_found", "forward_unknown", "move_copy", "move_committed", "move_review"} {
 		t.Run(mode, func(t *testing.T) {
 			root := consoleauth.NewKey()
 			verifier := consoleauth.Verifier{Root: root}
@@ -24,7 +24,13 @@ func TestUnknownOnlyQueriesReceipt(t *testing.T) {
 			}
 			var writes, queries atomic.Int32
 			var op atomic.Value
-			const path = "/clusters/orders/api/topom/group/create/auth/1"
+			path := "/clusters/orders/api/topom/group/create/auth/1"
+			action, state := "group/create", "committed"
+			if strings.HasPrefix(mode, "move_") {
+				action = "slot-move"
+				state = map[string]string{"move_copy": models.MoveCopy, "move_committed": models.MoveDone, "move_review": "review_restoring"}[mode]
+				path = "/clusters/orders/api/topom/slot-move/auth"
+			}
 			first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if _, ok := verifier.Verify(r, time.Now()); !ok || r.Method != "PUT" || r.URL.Path != path || r.Header.Get(consoleauth.HopHeader) != "" {
 					t.Error("invalid first request")
@@ -69,7 +75,7 @@ func TestUnknownOnlyQueriesReceipt(t *testing.T) {
 				if mode == "conflict" {
 					digest = "different"
 				}
-				json.NewEncoder(w).Encode(models.OperationReceipt{ClusterIdentity: models.ClusterIdentity{Name: "orders"}, ID: id, State: "committed", Revision: 27, Digest: digest})
+				json.NewEncoder(w).Encode(models.OperationReceipt{ClusterIdentity: models.ClusterIdentity{Name: "orders"}, ID: id, Action: action, State: state, Revision: 27, Digest: digest})
 			}))
 			defer second.Close()
 			tr, err := New(nil, first.Listener.Addr().String()+","+second.Listener.Addr().String(), sign)
@@ -88,6 +94,13 @@ func TestUnknownOnlyQueriesReceipt(t *testing.T) {
 			if mode == "not_found" || mode == "conflict" {
 				want = 503
 			}
+			if action == "slot-move" {
+				var got models.OperationReceipt
+				if err := json.NewDecoder(resp.Body).Decode(&got); err != nil || got.ID != op.Load() || got.State != state || got.Action != action {
+					t.Fatal("lost slot move receipt", got, err)
+				}
+			}
+
 			if writes.Load() != 1 || queries.Load() != 1 || resp.StatusCode != want || resp.Header.Get(consoleauth.OperationHeader) != op.Load() {
 				t.Fatal(writes.Load(), queries.Load(), resp.StatusCode, resp.Header)
 			}

@@ -51,6 +51,8 @@ def labels(m):
             continue
         if m.key == "core_task_transitions_total":
             fields["result"] = "claimed"
+        if m.key == "core_slot_moves_total":
+            fields["result"] = "committed"
         if m.key == "core_failover_decisions_total":
             fields["result"] = "observe"
         if "source" in fields and service == "ha":
@@ -111,6 +113,8 @@ def values(m, series, last):
             yield int(68 <= n < 72)
         elif k == "core_catalog_sync_errors_total":
             yield int(n >= 65)
+        elif k == "core_slot_move_active":
+            yield int(48 <= n < 53)
         elif k in ("core_tasks_review", "core_task_deliveries_pending"):
             yield int(65 <= n < 71)
         elif k in ("core_tasks_running", "core_tasks_queued"):

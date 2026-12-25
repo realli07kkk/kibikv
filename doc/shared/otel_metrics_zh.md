@@ -1,11 +1,11 @@
 ## KibiKV 原生 OpenTelemetry 指标字典
 
-这份字典覆盖 370 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。158 个由 Go 组件直接上报，212 个由 Core 从集群监控帧转换。不同资源可以使用同一个名称，共有 285 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
+这份字典覆盖 373 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。161 个由 Go 组件直接上报，212 个由 Core 从集群监控帧转换。不同资源可以使用同一个名称，共有 285 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
 
 ## 读数约定
 
-- **Gauge**（264 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
-- **Sum**（89 个）是单调累加的累计值。按实例和标签分开计算增量或速率，再按需要聚合。实例重启或手动清零可能重置基线。只有一个样本的短任务请查原值。
+- **Gauge**（265 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
+- **Sum**（91 个）是单调累加的累计值。按实例和标签分开计算增量或速率，再按需要聚合。实例重启或手动清零可能重置基线。只有一个样本的短任务请查原值。
 - **Histogram**（17 个）是以秒计的累计耗时分布。在配套 VictoriaMetrics 中，`_count` 为样本数，`_sum` 为耗时之和，`_bucket` 按 `le` 标记不超过桶边界的样本数。区间均值用同段耗时增量除以样本增量，分位数从桶计算。没有新样本时不应解释为零延迟。
 - **单位**沿用 OTLP 元数据。`1` 表示数量、状态、标识或无量纲比值，`1/s` 表示每秒次数，`{cpu}` 表示核数，`%` 表示百分数。`By` 表示字节，`By/s` 和 `KiBy/s` 分别表示字节每秒和 KiB 每秒。`s`、`us` 表示秒和微秒，`ms/s` 与 `us/s` 表示每秒累计的毫秒和微秒。
 - **资源**用 `service.name` 区分 `kibikv-proxy`、`kibikv-core`、`kibikv-ha`、`kibikv-console`、`kibikv-admin` 和 `kibikv-shake`，另有 `service.instance.id`、`service.version` 和 `kibikv.component`。单机每次初始化生成新实例标识。共享 Core 同一进程共用实例标识，进程指标只上报一次。每个运行集群带 `kibikv.product`、`kibikv.cluster.id` 和 `kibikv.cluster.generation`。节点上报的集群在线状态用数据点属性 `kibikv.product` 和 `cluster_id` 区分集群。表中「通用」指全部六种组件，短任务可能只在退出时上报一次。
@@ -101,6 +101,9 @@
 | `kibikv_core_election_attempts_total` | 选主尝试次数 | Sum | `1` | Core | `cluster_id` | 本节点通过容量检查后参与选主的次数，包括请求失败和其他节点成为 Master 的情况。容量预留本身不计，交回后真正开始竞选才计。 |
 | `kibikv_core_leadership_losses_total` | 本节点退出 Master 的次数 | Sum | `1` | Core | `cluster_id` | 本节点停止作为 Master 运行并完成清理的次数，包括手动切换和停机。 |
 | `kibikv_core_forward_total` | 转发到 Master 的请求 | Sum | `1` | Core | `cluster_id` | 转给已确认的 Master 的尝试次数。仅首个接入节点记录。 |
+| `kibikv_core_slot_move_active` | 在线 slot 迁移中 | Gauge | `1` | Core | `cluster_id` | 本节点正在执行已受理的迁移为 1。只统计执行期间，待核对时另查操作回执和接管受阻指标。 |
+| `kibikv_core_slot_moves_total` | 在线 slot 迁移结果 | Sum | `1` | Core | `cluster_id`、`result` | 本机执行结束计一次。committed 为确认完成，aborted 为复制期确认撤销，review 为未确认完成或撤销。排除受理前拒绝和重复查询，进程崩溃可能漏计。 |
+| `kibikv_core_slot_copy_cleanup_errors_total` | 迁移副本清理失败 | Sum | `1` | Core | `cluster_id` | 本机确认迁移提交后，删除私有核对副本或同步目录失败的次数。核实原操作号和本机磁盘。 |
 | `kibikv_core_write_outcome_unknown_total` | 写入结果未知 | Sum | `1` | Core | `cluster_id` | 本地提交或节点转发未取得明确结果的次数，包括停服证明提交结果未知。按操作 ID 查证，不能按失败重发。 |
 | `kibikv_core_takeover_duration_seconds` | Master 接管耗时 | Histogram | `s` | Core | `cluster_id` | 从本节点开始参与选主到成为 Master 并首次就绪的秒数。仅统计成功就绪的样本，不含等待旧租约过期的时间。 |
 

@@ -14,6 +14,7 @@
 
 | 控制台或部署任务 | 工程依据 | 用户指南 |
 | --- | --- | --- |
+| 受管多入口在线 slot 迁移与结果核对 | [迁移阶段](managed_core_zh.md#多入口在线-slot-迁移) | [发起与查证](../site/content/docs/operations/managed-core.md#在线-slot-迁移) |
 | 多集群集中管理、身份、资源、选主、节点维护、受限分组、停服证明、多地址、内置巡检和回退 | [共享 Core](managed_core_zh.md)、[在线添加集群和高可用视图](managed_core_zh.md#第五阶段在线添加集群与值班视图) | [部署与核对](../site/content/docs/operations/managed-core.md)、[处理容量碎片](../site/content/docs/operations/managed-core.md#处理容量碎片) |
 | Console 登录、集群角色、服务签名 | [管理分权](console_roles_zh.md) | [管理账号与角色](../site/content/docs/security/_index.md) |
 | ACL 摘要、漂移修复和拒绝日志 | [巡检接口](kibikv_acl_zh.md#摘要巡检和定向修复) | [核对节点](../site/content/docs/operations/acl.md#核对节点授权) |

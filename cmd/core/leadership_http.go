@@ -187,6 +187,10 @@ func (c *clusterElection) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.stopNotification(ctx, w, r, t, snap, id.User)
 		return
 	}
+	if r.Method == http.MethodPut && path == "/api/topom/slot-move/"+auth {
+		t.startSlotMove(w, r, id, leader)
+		return
+	}
 	if c.plan.Work.Enabled && t.serveWork(w, r, id, leader, path, auth) {
 		return
 	}
@@ -329,6 +333,7 @@ func (c *clusterElection) leadershipStatus(w http.ResponseWriter, v etcd.Leaders
 	status["directory_revision"] = c.control.DirectoryRevision()
 	status["renew_deadline_ms"] = c.plan.Deadline * 1000
 	status["shared_tasks"] = c.plan.Work.Enabled
+	status["online_slot_moves"] = c.plan.OnlineSlotMoves
 	status["failover_mode"] = c.plan.Failover.EffectiveMode()
 	if err == nil {
 		status["maintenance_node"] = v.Maintenance

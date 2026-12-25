@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/utils/errors"
@@ -62,6 +63,17 @@ func NewClientWithContext(parent context.Context, addr string, auth RedisAuthIde
 }
 
 func newClientWithContext(parent context.Context, addr string, auth RedisAuthIdentity, timeout time.Duration) (*Client, error) {
+	return dialClient(parent, addr, auth, timeout, false)
+}
+
+// NewPinnedClient 只允许建立一条物理连接。事务中途断开时不能把后续排队命令发给另一连接。
+func NewPinnedClient(parent context.Context, addr string, auth RedisAuthIdentity, timeout time.Duration) (*Client, error) {
+	if parent == nil {
+		return nil, context.Canceled
+	}
+	return dialClient(parent, addr, auth, timeout, true)
+}
+func dialClient(parent context.Context, addr string, auth RedisAuthIdentity, timeout time.Duration, pinned bool) (*Client, error) {
 	if err := auth.Validate(); err != nil {
 		return nil, err
 	}
@@ -89,7 +101,11 @@ func newClientWithContext(parent context.Context, addr string, auth RedisAuthIde
 		// net.Conn，客户端包装器仍由执行命令的协程清理。
 		c.parent = parent
 		dialer := net.Dialer{Timeout: opts.DialTimeout}
+		var dialed atomic.Bool
 		opts.Dialer = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if pinned && dialed.Swap(true) {
+				return nil, net.ErrClosed
+			}
 			if parent != nil {
 				ctx = parent
 			}

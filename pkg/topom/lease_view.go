@@ -279,18 +279,10 @@ func (v *LeaseView) Reconcile(parent stdcontext.Context, t models.Term, valid fu
 			return fmt.Errorf("proxy_fence_pending")
 		}
 		progress()
-		slots, err := snap.newContext().toSlotSliceWithin(parent, snap.slots, p)
+		cfg, err := snap.admissionConfig(parent, t, p, snap.slots)
 		if err != nil {
-			return fmt.Errorf("unstable_route")
+			return err
 		}
-		stampDispatchVersion(slots, t.Epoch, 1)
-		cfg := &proxy.StableConfig{Slots: slots, ACL: snap.acl, QPS: snap.proxyQPSLimit}
-		for _, h := range snap.policies {
-			if h != nil && h.Revision > 0 {
-				cfg.Policies = append(cfg.Policies, h.Policy)
-			}
-		}
-		sort.Slice(cfg.Policies, func(i, j int) bool { return cfg.Policies[i].Kind < cfg.Policies[j].Kind })
 		targets = append(targets, target{actual, c, a, cfg})
 	}
 	if len(targets) == 0 && len(snap.proxy) > 0 {
@@ -386,4 +378,70 @@ func (v *LeaseView) RunShared(ctx stdcontext.Context, x ops.Ticket, permit func(
 		return ops.Completion{State: ops.Succeeded, Artifact: &ops.Artifact{ID: result.ID, Digest: digest, Bytes: result.Bytes, Groups: result.Groups}}
 	}
 	return failed
+}
+
+// 路由摘要和副本优先级按入口生成，必须与完整准入使用相同的排序和派发初始版本。
+func (snap *topoSnapshot) admissionConfig(parent stdcontext.Context, t models.Term, p *models.Proxy, mappings []*models.SlotMapping) (*proxy.StableConfig, error) {
+	slots, err := snap.newContext().toSlotSliceWithin(parent, mappings, p)
+	if err != nil {
+		return nil, fmt.Errorf("unstable_route")
+	}
+	stampDispatchVersion(slots, t.Epoch, 1)
+	cfg := &proxy.StableConfig{Slots: slots, ACL: snap.acl, QPS: snap.proxyQPSLimit}
+	for _, h := range snap.policies {
+		if h != nil && h.Revision > 0 {
+			cfg.Policies = append(cfg.Policies, h.Policy)
+		}
+	}
+	sort.Slice(cfg.Policies, func(i, j int) bool { return cfg.Policies[i].Kind < cfg.Policies[j].Kind })
+
+	return cfg, nil
+}
+
+// PlanSlotMove 只从已核对的拓扑中取得进程、组地址和每个入口的目标路由。
+func (v *LeaseView) PlanSlotMove(ctx stdcontext.Context, t models.Term, id string, slot, from, to int) (models.SlotMove, error) {
+	m := models.SlotMove{Term: t, ID: id, Slot: slot, From: from, To: to}
+	s := v.topom
+	snap, err := s.readTopoSnapshot()
+	if err != nil {
+		return m, err
+	}
+	if slot < 0 || slot >= len(snap.slots) || from <= 0 || from == to || to <= 0 || len(snap.proxy) == 0 || snap.slots[slot].GroupId != from {
+		return m, fmt.Errorf("invalid slot ownership")
+	}
+	for _, side := range []struct {
+		gid    int
+		server *models.Resource
+		master *models.MasterEvidence
+	}{{from, &m.Source, &m.SourceMaster}, {to, &m.Target, &m.TargetMaster}} {
+		g := snap.group[side.gid]
+		if g == nil || len(g.Servers) == 0 || g.Servers[0] == nil {
+			return m, fmt.Errorf("missing group primary")
+		}
+		*side.server = s.managed.resources[g.Servers[0].Addr]
+		*side.master = g.Master
+	}
+	m.Method = snap.forwardMethod
+	mappings := slices.Clone(snap.slots)
+	mappings[slot] = &models.SlotMapping{Id: slot, GroupId: to}
+	for _, p := range snap.proxy {
+		if p.Stopped != nil || p.SlotMoveProtocol != models.SlotMoveProtocol || p.AdmissionEpoch != t.Epoch || p.ReinitRequired {
+			return m, fmt.Errorf("slot move requires all admitted entries")
+		}
+		cfg, err := snap.admissionConfig(ctx, t, p, mappings)
+		if err != nil {
+			return m, err
+		}
+		m.Entries = append(m.Entries, models.SlotMoveEntry{Token: p.Token, Address: p.AdminAddr, Boot: p.StartTime, Before: p.AdmissionDigest, After: cfg.Digest(), Route: *cfg.Slots[slot]})
+	}
+	sort.Slice(m.Entries, func(i, j int) bool { return m.Entries[i].Token < m.Entries[j].Token })
+	return m, nil
+}
+
+// ApplySlotMove 不重试丢失回执的入口。阶段交接由 Core 独立判断全部结果。
+func (v *LeaseView) ApplySlotMove(ctx stdcontext.Context, t models.Term, entry models.SlotMoveEntry, q models.SlotMovePermit) error {
+	s := v.topom
+	p := &models.Proxy{Token: entry.Token, AdminAddr: entry.Address}
+	client := s.newProxyClient(p)
+	return client.ApplySlotMove(ctx, models.Admission{Term: t, Token: entry.Token, StartTime: entry.Boot}, q, s.verifier.Root.Derive("proxy-control"))
 }

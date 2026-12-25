@@ -43,6 +43,8 @@ class EvidenceTest(unittest.TestCase):
         self.assertIn("kibikv_core_tasks_review", expr["KibiKVCoreTaskReview"])
         self.assertIn("kibikv_core_task_deliveries_pending", expr["KibiKVCoreDeliveryPending"])
         self.assertIn('result="capacity"', expr["KibiKVCoreTaskCapacity"])
+        self.assertIn('result="review"', expr["KibiKVCoreSlotMoveReview"])
+        self.assertIn("kibikv_core_slot_copy_cleanup_errors_total", expr["KibiKVCoreSlotCopyCleanup"])
         self.assertIn("kibikv_core_failover_legacy_rejected_total", expr["KibiKVCoreLegacyHA"])
         self.assertEqual(len(rules.rules(self.layout)["groups"][0]["rules"]), 10)
         for row in generated:

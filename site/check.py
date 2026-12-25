@@ -189,6 +189,7 @@ def check_guides(out, results, bundle):
                    (out / managed / "index.html").read_text(encoding="utf-8")):
         for name in ("failover_mode", "failover_max_replica_down", "import-ha", "primary_still_linked",
                      "shared_tasks", "preview-tasks", "task-change", "task-audit", "task-check", "origin_only",
+                     "online_slot_moves", "slot_move_protocol", "--move-slot", "--operation", "slot_target_not_empty",
                      "cluster_directory", "directory_key_file", "register", "detach", "切换 Master", "--switch-master"):
             if name not in source:
                 raise SystemExit(f"缺少共享 Core 运维说明 {name}")

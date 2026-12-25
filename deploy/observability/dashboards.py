@@ -315,6 +315,7 @@ def fields(m, mode, index):
                       "online": ("离线", "在线"), "link_up": ("断开", "连通"),
                       "core_leader_ready": ("本机未就绪", "本机 Master 就绪"),
                       "core_metadata_write_ready": ("暂不可用", "允许增删空分组"),
+                      "core_slot_move_active": ("没有正在执行的迁移", "迁移中"),
                       "core_recovery_blocked": ("无阻塞", "接管受阻"),
                       "core_failover_sample_stale": ("巡检结果有效", "缺失或过期"),
                       "core_failover_drain_pending": ("无待确认项", "排空未确认"),

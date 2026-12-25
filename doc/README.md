@@ -68,7 +68,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 
 ## 管理与运维
 
-- [managed_core_zh.md](managed_core_zh.md) 共享 Core 的持久管理、分集群租约选主、接管限制、原生多地址、内置巡检、共享任务、在线添加集群、Console 高可用视图、RDB 归档、历史操作核对、隔离演练和回退。
+- [managed_core_zh.md](managed_core_zh.md) 共享 Core 的持久管理、分集群租约选主、接管限制、原生多地址、内置巡检、[多入口在线 slot 迁移](managed_core_zh.md#多入口在线-slot-迁移)、共享任务、在线添加集群、Console 高可用视图、RDB 归档、历史操作核对、隔离演练和回退。
 
 - [console_operations_zh.md](console_operations_zh.md) 控制台演练数据、当前页面帮助和统一变更记录的采集、脱敏与验收边界。
 - [cluster_plans_zh.md](cluster_plans_zh.md) 场景清单、离线拓扑检查与单次只读核对的依据、失败条件和人工边界。

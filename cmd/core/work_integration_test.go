@@ -413,7 +413,9 @@ func (f *haFixture) sharedAdmin(t *testing.T) func(...string) string {
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), admin, append([]string{"--core=" + f.manifest.Nodes["c"] + "," + f.manifest.Nodes["a"], "--cluster=" + s.Name}, args...)...)
 		cmd.Env = append(os.Environ(), "KIBIKV_CORE_KEY_FILE="+key)
-		b, err := cmd.CombinedOutput()
+		// 管理命令仅从标准输出读取 JSON，诊断和操作号打印在标准错误。
+		cmd.Stderr = os.Stderr
+		b, err := cmd.Output()
 		if err != nil {
 			t.Fatalf("%v: %v: %.600s", args, err, b)
 		}

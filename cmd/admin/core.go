@@ -30,7 +30,7 @@ func (t *cmdCore) Main(cfg *adminConfig) {
 	t.addr = argumentMust(cfg.Core, "--core")
 
 	switch cfg.Command {
-	case "leadership", "operation", "step-down", "tasks", "task-audit", "task-change", "task-check":
+	case "move-slot", "leadership", "operation", "step-down", "tasks", "task-audit", "task-change", "task-check":
 		var result json.RawMessage
 		var err error
 		auth := rpc.NewXAuth(cfg.Cluster.Value)
@@ -63,6 +63,8 @@ func (t *cmdCore) Main(cfg *adminConfig) {
 			err = rpc.ApiGetJson(rpc.EncodeURL(t.addr, "/api/v1/operations/%s", cfg.Operation.Value), &result)
 		case "leadership":
 			err = rpc.ApiGetJson(rpc.EncodeURL(t.addr, "/api/topom/leadership/%s", auth), &result)
+		case "move-slot":
+			err = rpc.ApiPutJson(rpc.EncodeURL(t.addr, "/api/topom/slot-move/%s", auth), map[string]any{"expected_epoch": cfg.RecordEpoch.Value, "confirm": true, "slot": argumentIntegerMust(cfg.Sid, "--sid"), "from": argumentIntegerMust(cfg.GidFrom, "--gid-from"), "to": argumentIntegerMust(cfg.GidTo, "--gid-to")}, &result)
 		case "step-down":
 			err = rpc.ApiPutJson(rpc.EncodeURL(t.addr, "/api/topom/leadership/step-down/%s", auth), map[string]any{"expected_epoch": cfg.RecordEpoch.Value, "confirm": true}, &result)
 		}

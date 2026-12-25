@@ -158,7 +158,7 @@ func validUUID(s string) bool {
 }
 func samePlan(a, b models.ControlPlan) bool {
 	return a.ClusterIdentity == b.ClusterIdentity && a.Protocol == b.Protocol && a.EtcdID == b.EtcdID &&
-		a.Work == b.Work && a.Failover == b.Failover && a.Fingerprint == b.Fingerprint && a.MetadataWrites == b.MetadataWrites && a.TTL == b.TTL && a.Deadline == b.Deadline &&
+		a.Work == b.Work && a.Failover == b.Failover && a.Fingerprint == b.Fingerprint && a.MetadataWrites == b.MetadataWrites && a.OnlineSlotMoves == b.OnlineSlotMoves && a.TTL == b.TTL && a.Deadline == b.Deadline &&
 		a.Retry == b.Retry && a.DrainTimeout == b.DrainTimeout && maps.Equal(a.Nodes, b.Nodes)
 }
 

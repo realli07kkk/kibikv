@@ -14,14 +14,15 @@ var errRouteConflict = errors.New("route permit conflicts with installed topolog
 
 // 不持有 Proxy、Router、slot 锁等待网络或旧引用。g.mu 串行化管理动作和选主版本更新。
 // 超时保留锁和全部引用，后续相同操作继续观察真实计数。
-func waitDrained(ctx context.Context, slots []*Slot) error {
+func waitDrained(ctx context.Context, slots []*Slot) error { return waitForSlotDrain(ctx, slots, nil) }
+func waitForSlotDrain(ctx context.Context, slots []*Slot, scripts *[MaxSlotNum]slotScripts) error {
 	tick := time.NewTicker(time.Millisecond)
 	defer tick.Stop()
 	for {
 		if ctx.Err() != nil {
 			return errDrainPending
 		}
-		if !slices.ContainsFunc(slots, func(s *Slot) bool { return s.inflightTotal() != 0 }) {
+		if scriptsDrained(scripts) && !slices.ContainsFunc(slots, func(s *Slot) bool { return s.inflightTotal() != 0 }) {
 			return nil
 		}
 		select {
@@ -36,6 +37,9 @@ func (p *Proxy) applyPermit(ctx context.Context, t models.Term, q models.RoutePe
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	g := p.control
+	if p.router.transfer != "" {
+		return errRouteConflict
+	}
 	authority, ok := g.reader.(models.PermitReader)
 	if !ok || !p.IsOnline() {
 		return errRouteConflict

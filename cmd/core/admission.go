@@ -14,6 +14,7 @@ import (
 )
 
 type leaseSettings struct {
+	OnlineSlotMoves bool `json:"online_slot_moves,omitempty"`
 	models.FailoverPolicy
 	SharedTasks bool   `json:"shared_tasks,omitempty"`
 	TaskChannel string `json:"task_channel,omitempty"`
@@ -85,6 +86,10 @@ func (m nodeManifest) plan(spec clusterSpec, c *topom.Config, id uint64) (models
 	p = models.ControlPlan{Failover: h.FailoverPolicy, ClusterIdentity: spec.ClusterIdentity, Protocol: models.LeaseProtocol, EtcdID: id, Nodes: m.Nodes,
 		Fingerprint:    key.Attest("control-plan-v1", string(data), c.ProductAuth, c.BackendAuthUsername, c.BackendAuthPassword),
 		MetadataWrites: h.Writes, TTL: h.TTL, Deadline: h.Deadline, Retry: h.Retry, DrainTimeout: h.Drain}
+	if h.OnlineSlotMoves {
+		p.OnlineSlotMoves = true
+		p.Fingerprint = key.Attest("online-slot-moves-v1", p.Fingerprint)
+	}
 	if spec.dynamic {
 		p.Fingerprint = key.Attest("catalog-plan-v1", p.Fingerprint)
 	}

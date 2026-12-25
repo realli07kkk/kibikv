@@ -32,7 +32,8 @@ Usage:
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH]  --reset-stats
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH]  --forcegc
 	kibikv-admin [-v] --core=ADDR[,ADDR...] --cluster=NAME (--leadership|--operation=ID|--switch-master --record-epoch=N --confirm)
-	kibikv-admin [-v] --core=ADDR[,ADDR...] --cluster=NAME (--tasks|--task-change=FILE|--task-audit|--task-check=ID)
+	kibikv-admin [-v] --core=ADDR[,ADDR...] --cluster=NAME --move-slot --sid=ID --gid-from=ID --gid-to=ID --record-epoch=N --confirm
+    kibikv-admin [-v] --core=ADDR[,ADDR...] --cluster=NAME (--tasks|--task-change=FILE|--task-audit|--task-check=ID)
  kibikv-admin [-v] --core=ADDR                [config|model|stats|slots|group|proxy|recovery]
 	kibikv-admin [-v] --core=ADDR                 --recovery-ack=ID --record-epoch=N --record-version=N --confirm
 	kibikv-admin [-v] --core=ADDR                 --shutdown
@@ -95,6 +96,7 @@ Legacy spelling:
 Options:
 	--core=ADDR                     connect to the Core management API
     --cluster=NAME                  select a managed cluster with --core or a cluster for offline checks
+    --move-slot                     start an online slot move and return the operation receipt
     --leadership                    inspect this node and the current Core Master
     --switch-master                 trigger a new Core Master election with --record-epoch=N --confirm
     --step-down                     legacy alias of --switch-master

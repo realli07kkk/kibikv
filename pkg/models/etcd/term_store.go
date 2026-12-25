@@ -199,6 +199,9 @@ func (e *Election) Receipt(ctx context.Context, id, actor, role string) (models.
 		return models.OperationReceipt{}, ErrNoReceipt
 	}
 	rec.Revision = kvs[0].ModRevision
+	if rec.Action == "slot-move" {
+		return e.slotReceipt(ctx, rec)
+	}
 	return rec, nil
 }
 
@@ -385,7 +388,7 @@ func (e *Election) commitReceipt(ctx context.Context, t models.Term, s *Snapshot
 		}
 	}
 	op.Epoch, op.Revision = t.Epoch, 0
-	if op.Action != "step-down" || !running(work) {
+	if op.Action != "slot-move" && (op.Action != "step-down" || !running(work)) {
 		op.State = "committed"
 	}
 	b, err := json.Marshal(op)
@@ -440,6 +443,7 @@ func (e *Election) ConfirmAdmission(ctx context.Context, term models.Term, s *Sn
 	if proxy.AdmissionEpoch > term.Epoch || proxy.StopDigest != "" && proxy.StopDigest != actual.StopDigest {
 		return ErrConflict
 	}
+	proxy.SlotMoveProtocol = actual.SlotMoveProtocol
 	proxy.FailoverProtocol = actual.FailoverProtocol
 	proxy.AdmissionEpoch, proxy.AdmissionDigest = term.Epoch, digest
 	proxy.ControlProtocol, proxy.StopDigest, proxy.ReinitRequired = actual.ControlProtocol, actual.StopDigest, false

@@ -76,6 +76,9 @@ class TestDeploymentRender(unittest.TestCase):
                  ({"cluster_directory": ""}, False), ({"cluster_directory": "/etc/../etc"}, False),
                  ({"cluster_directory": "relative"}, False), ({"clusters": {}}, False),
                  ({"core_node_id": "z"}, False), ({"core_nodes": {"a": "a:1"}}, False),
+                 ({"clusters": [dict(one, core_ha={"online_slot_moves": True, "metadata_writes": True})]}, True),
+                 ({"clusters": [dict(one, core_ha={"online_slot_moves": True})]}, False),
+                 ({"clusters": [dict(one, core_ha={"online_slot_moves": "false"})]}, False),
                  ({"clusters": [dict(one, core_ha={"failover_mode": "auto"})]}, False)]
         for changes, ok in cases:
             with self.subTest(changes=changes):

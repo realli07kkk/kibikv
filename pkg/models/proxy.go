@@ -31,6 +31,7 @@ func (p *Proxy) StoppedFor(id ClusterIdentity) bool {
 }
 
 type Proxy struct {
+	SlotMoveProtocol int        `json:"slot_move_protocol,omitempty"`
 	Stopped          *ProxyStop `json:"managed_stop,omitempty"`
 	AdmissionEpoch   int64      `json:"admission_epoch,omitempty"`
 	AdmissionDigest  string     `json:"admission_digest,omitempty"`

@@ -36,6 +36,10 @@ func (d *Router) callFunction(r *Request, k checkedKeys) error {
 		return nil
 	}
 	return d.handleRequestWithHotKeyCacheInvalidation(r, func() error {
+		if !d.beginScript(id, r) {
+			q.release()
+			return errSlotLocked
+		}
 		r.SlotStripe = q.stripe
 		if r.latency != nil {
 			r.latency.slot = id

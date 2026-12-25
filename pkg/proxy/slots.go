@@ -231,6 +231,15 @@ func (s *Slot) forward(r *Request, hkey []byte) error {
 		stripe.inflight.Add(-1)
 		return errSlotLocked
 	}
+	if s.router != nil && s.router.scripts != nil {
+		switch r.OpStr {
+		case "EVAL", "EVALSHA", "EVAL_RO", "EVALSHA_RO":
+			if !s.router.beginScript(s.id, r) {
+				stripe.inflight.Add(-1)
+				return errSlotLocked
+			}
+		}
+	}
 	// Arm the stripe so the backend response path releases it exactly once.
 	r.SlotStripe = stripe
 	queued, err := st.method.forward(s, st, r, hkey)
@@ -239,6 +248,7 @@ func (s *Slot) forward(r *Request, hkey []byte) error {
 		// migration wrapper that answered inline): setResponse will not run
 		// for it, so release the snapshot here.
 		r.SlotStripe = nil
+		r.finishScript()
 		stripe.inflight.Add(-1)
 	}
 	return err

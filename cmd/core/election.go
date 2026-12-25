@@ -24,6 +24,7 @@ type clusterElection struct {
 	dynamic           bool
 	failed, abandoned telemetry.Durations
 	workStats         workMetrics
+	moves             slotMoveMetrics
 	taskChannel       string
 	n                 *CoreNode
 	plan              models.ControlPlan
@@ -640,7 +641,7 @@ func (t *tenure) publish(v *etcd.LeadershipView, phase string) bool {
 
 func (c *clusterElection) collect(s *telemetry.Snapshot) {
 	attrs := []attribute.KeyValue{attribute.String("kibikv.product", c.plan.Name), attribute.String("cluster_id", c.plan.ID)}
-	var ready, blocked, writable, exhausted float64
+	var ready, blocked, writable, exhausted, moving float64
 	if c.status.Load() == "capacity_exhausted" {
 		exhausted = 1
 	}
@@ -651,7 +652,9 @@ func (c *clusterElection) collect(s *telemetry.Snapshot) {
 				writable = 1
 			}
 		}
-		if t.blocker.Load() != "" {
+		if b := t.blocker.Load(); b == "slot_move_in_progress" {
+			moving = 1
+		} else if b != "" {
 			blocked = 1
 		}
 		s.Gauge("kibikv_core_progress_age_seconds", t.age(&t.lastProgress).Seconds(), attrs...)
@@ -703,6 +706,17 @@ func (c *clusterElection) collect(s *telemetry.Snapshot) {
 	s.Counter("kibikv_core_election_attempts_total", c.attempts.Load(), attrs...)
 	s.Counter("kibikv_core_leadership_losses_total", c.lost.Load(), attrs...)
 	s.Counter("kibikv_core_forward_total", c.forwards.Load(), attrs...)
+	s.Gauge("kibikv_core_slot_move_active", moving, attrs...)
+	for _, v := range []struct {
+		name  string
+		count int64
+	}{
+		{"committed", c.moves.done.Load()}, {"aborted", c.moves.aborted.Load()}, {"review", c.moves.review.Load()},
+	} {
+		s.Counter("kibikv_core_slot_moves_total", v.count, append(attrs, attribute.String("result", v.name))...)
+	}
+	s.Counter("kibikv_core_slot_copy_cleanup_errors_total", c.moves.cleanup.Load(), attrs...)
+
 	s.Counter("kibikv_core_write_outcome_unknown_total", c.unknown.Load(), attrs...)
 	s.Durations("kibikv_core_takeover_duration_seconds", &c.takeovers, attrs...)
 }
