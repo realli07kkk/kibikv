@@ -52,7 +52,7 @@ ZooKeeper、Consul、filesystem 后端的最后支持基线是提交 `c635ade042
 
 ### 为什么 Core 启动报另一个实例持有锁？
 
-以下说明适用于单节点持久模式。多节点模式请按[共享 Core 指南](../site/content/docs/operations/managed-core/)检查选主状态，不要手动解锁。
+以下说明适用于单节点持久模式。多节点模式请按[共享 Core 指南](../site/content/docs/operations/managed-core.md)检查选主状态，不要手动解锁。
 
 拓扑锁是 `/codis3/{product}/topom` 的持久锁（不附 lease），同一集群同一时刻只允许一个 Core 持有。出现冲突时日志会打印持有者的 `admin_addr`、`owner_id` 和 `create_revision`，Core 每 2 秒退避重试（约 16 次后放弃）。先确认那个地址上的 Core 是否还在运行：还在运行就正常停掉它，锁会在停止时按本次 revision 释放；如果进程已不存在（例如直接被 kill），进入下一问。
 

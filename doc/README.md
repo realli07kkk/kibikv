@@ -4,6 +4,12 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 
 想使用 KibiKV，请从[用户指南](../site/README.md)进入[快速开始](../site/content/docs/quick-start/_index.md)、[应用接入](../site/content/docs/development/_index.md)或[数据迁移](../site/content/docs/migration/_index.md)。要修改实现，按本索引的主题打开工程文档，沿文档里的链接找到相关说明和代码锚点。不要在仓库里模糊搜索关键字来定位文档。
 
+## 研发与交接
+
+- **接续工作**：[研发路线图](roadmap_zh.md)按依赖说明先做什么；[事项索引](issues/README.md)列出在办与归档。共享 Core 从 [KIBI-0001](issues/0001-core-ha.md) 查五阶段提交、三个复现问题与未签收范围。
+- **准备变更**：按[规格驱动流程](workflow_zh.md)选择[模板](templates/README.md)。[规格索引](specs/README.md)说明承诺和验收条件，[架构决策索引](adr/README.md)解释取舍。Core 的[原始设计、评审与验收资料](specs/core-ha/README.md)留在工程库内。
+- **检查与阅读**：在仓库根目录运行 `python3 doc/check.py` 核对链接、状态与归档，`python3 doc/portal/portal.py check` 核对[内部阅读站](portal/README.md)。本机预览用 `python3 doc/portal/portal.py serve --port 1414`。阅读站从工程稿生成，不是第三套文档源。
+
 ## 两套文档的维护机制
 
 修改界面、命令帮助、诊断、告警、看板、配置注释和文档前，先查阅[术语规范](terminology_zh.md)。新增概念时先在规范中明确含义和推荐名称，再同步各处用词。

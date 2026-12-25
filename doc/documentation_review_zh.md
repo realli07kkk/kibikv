@@ -16,9 +16,9 @@
 | 步骤 | 做什么 | 怎么做 |
 | --- | --- | --- |
 | 1. 固定基线 | 记录 commit、分支、工作区状态 | `git log -1 --format='%H %ci %s'`、`git status --short`、`git rev-parse --abbrev-ref HEAD` |
-| 2. 索引与链接 | 检查 `AGENTS.md`、`doc/`、各 README 和 `site/content` 的相对链接与页内锚点都能解析；Hugo 页面链接按页面 URL 规则解析 | 仓库内没有提交通用链接扫描脚本。用临时脚本按 GitHub 风格 slug 核对标题锚点；`site/content` 的 `/docs/...` 与 `../x/` 要按 Hugo 页面路径（叶子页 URL 带尾斜杠）解析，不能按文件相对路径 |
+| 2. 索引与链接 | 检查 `AGENTS.md`、`doc/`、各 README 和 `site/content` 的相对链接与页内锚点都能解析；Hugo 页面链接按页面 URL 规则解析 | 运行 `python3 doc/check.py` 检查工程内联链接、标题锚点、事项与归档；`python3 doc/portal/portal.py check` 检查内部阅读站。其他引用和用户站页内锚点另行核对；`site/content` 的 `/docs/...` 与 `../x/` 要按 Hugo 页面路径（叶子页 URL 带尾斜杠）解析，不能按文件相对路径 |
 | 3. 站点门禁 | 用户站点构建、链接、搜索、Agent 输出、运维覆盖表与默认值 | `python3 site/check.py`，记录页数与任务数 |
-| 4. 配置默认值 | 示例配置与 `DefaultConfig` 一致；`defaults.html` 列举字段存在且类型不变 | `go run ./cmd/dashboard --default-config \| diff - config/dashboard.toml`、proxy 同理；用 `tomllib` 按 [defaults.html](../site/layouts/_shortcodes/defaults.html) 的字段清单核对 |
+| 4. 配置默认值 | 示例配置与 `DefaultConfig` 一致；`defaults.html` 列举字段存在且类型不变 | `go run ./cmd/core --default-config \| diff - config/core.toml`、`go run ./cmd/proxy --default-config \| diff - config/proxy.toml`；用 `tomllib` 按 [defaults.html](../site/layouts/_shortcodes/defaults.html) 的字段清单核对 |
 | 5. 入口事实 | `AGENTS.md`、`doc/README.md`、顶层 README 的目录、Makefile 目标、Go 版本、组件数、引擎版本 | 对照 `go.mod`、`Makefile`、`extern/valkey-9.2.1/src/version.h`、`cmd/`、`pkg/`、`internal/` 实际内容 |
 | 6. 代码地图 | [架构总览](architecture_zh.md#代码地图)、[构建指南](build_and_release_zh.md)与[引擎说明](valkey_kibikv_server_zh.md)中的路径、符号、常量、行号 | 提取反引号内的仓库路径逐个 `ls`；对标识符、数值和行号用 `grep -n` 核对。**行号锚点必须按符号名反查实际行号**（`grep -n '<symbol>' <file>`），只确认文件存在不算通过：`slots.c`、`slots_async.c` 等内核文件每有新提交就会整体偏移 |
 | 7. 能力与命令 | [能力边界](capability_boundaries_zh.md)、[命令兼容表](shared/proxy_commands_zh.md)、[unsupported_cmds.md](unsupported_cmds.md)、[迁移 API 表](shared/migration_api_zh.md) | 开关名对照 `config/*.toml`；拒绝清单对照 `pkg/proxy/mapper.go` 与 `pkg/proxy/key_routes.go` 的 `FlagNotAllow`；路由对照 `pkg/topom/topom_api.go` |
@@ -213,6 +213,21 @@
 - **发现与处置**　引擎及能力边界仍标记 9.2.2 待验，镜像停在旧版本，架构说明未计入硬断电，脚本索引未区分已测复制恢复与未测安装包装。更新现行说明，历史页只补后续验证入口。手工演练未折算为脚本覆盖。
 - **核对结果**　对照两轮套件子报告、Go 顶层事件、三机探针、浏览器明细及拆除记录，按步骤和用例 ID 合并后与[专题](validation/env05_linux_regression_zh.md)一致。`make gotest`、74 项 Python 脚本测试和 `site/check.py` 通过，站点 95 个用户页、63 项运维任务。
 - **边界**　此次只整理已留存证据，没有再运行云端演练。保留 S17、历史公网故障、外部服务及性能等未决范围。
+
+### 2026-12-25 · 工程文档交接抽查
+
+- **范围**　`master` 基线 `acaa027e0caec47a2e459d184db123f811fb9072` 加未提交改动。沿 [工程索引](README.md) 对照 [etcd 实施记录](etcd_3_7_implementation_record_zh.md)与[共享 Core 第五阶段](managed_core_zh.md#第五阶段在线添加集群与值班视图)，核对规格、决策、验收和待办的入口。
+- **通过项**　etcd 历史记录区分实施进度与验收状态，保留决策理由。共享 Core 专题区分本机控制面验证与 Linux 三机待验范围。`python3 site/check.py` 通过：首页和 96 个用户页、64 项运维任务，搜索、Agent 输出、站内链接及双版本切换检查正常。
+- **待修复**　核对方法第 4 步仍引用不存在的 `cmd/dashboard`。现行命令应为 `go run ./cmd/core --default-config | diff - config/core.toml`。历史轮次按当时版本保留。
+- **交接边界**　工程索引按专题组织，未见跨专题在办事项入口。第五阶段的 `cmd/core/catalog_test.go` 等文件尚未跟踪，仅检出基线不能复现该工作区。建议交接时标明可复现版本、未验项与下一步。不以旧版 ENV-05 结果代替本阶段验收。
+- **未覆盖**　未全量复查工程链接、接口与历史引用，未执行共享 Core 联调或 Linux 验收，未检查仓库外的任务系统。
+
+### 2026-12-25 · 规格与交接入口复核
+
+- **基线**　`master` 的 `67a224ebb788515a57bf93ebdd123ec1cda1155b` 加文档工作区。第五阶段代码与测试现已入库，上一轮所述的未跟踪状态只适用于 `acaa027e` 当时的工作区。
+- **修复**　核对方法第 4 步改用 Core 和 Proxy 现行路径，两份 `--default-config` 输出与示例逐字节一致。修正中文 FAQ 到共享 Core 指南的断链。[研发入口](README.md#研发与交接)现可按事项查设计依据、验收与下一步。
+- **证据**　[外部资料清单](specs/core-ha/manifest.json)中 30 项原件及 25 个归档文件的摘要核对一致。工程检查与阅读站测试分别通过 24、11 项。内部站首页和 24 页构建通过；Ego Lite 在本机看到 5 个在办事项，搜索“目录同步落后”首条命中 KIBI-0002。公开站检查通过（96 个用户页、64 项运维任务），抽查产物与搜索、Agent 输出未见内部事项标识或归档附件。
+- **边界**　未执行归档复现包，没有新增 Linux 或生产验收。三个问题的状态见[事项索引](issues/README.md)，不得从站点或链接检查推断业务已修复。
 
 ### 下一轮模板
 

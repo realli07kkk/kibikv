@@ -2,6 +2,8 @@
 
 **共享控制面按集群选择协议。** 持久模式由一个进程管理清单里的集群，异常退出后人工接管。租约模式由多节点共享清单，按集群选出 Master，默认只读演练。生产切换前另做真实环境验收。部署步骤见[共享 Core 运维指南](../site/content/docs/operations/managed-core.md)。
 
+研发交接见 [KIBI-0001](issues/0001-core-ha.md)，设计依据见 [SPEC-0001](specs/0001-core-ha.md) 和 [ADR-0001](adr/0001-core-ha.md)。[第五阶段核对](specs/core-ha/KibiKV-Core-v4.1-stage5-67a224eb.md)中目录落后、纯动态部署和短时限换址的复现结论对应 `67a224eb`，不代表后续版本的验证结果。
+
 ## 运行对象和边界
 
 | 对象 | 作用域 | 代码 |

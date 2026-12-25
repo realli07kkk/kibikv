@@ -1,0 +1,58 @@
+# KibiKV 内部研发阅读站的最小 Hugo 配置。
+# 仅用于 doc/portal/portal.py 在临时目录中构建，不在仓库内产生产物。
+baseURL: http://127.0.0.1:1414/
+title: KibiKV 内部研发阅读站
+defaultContentLanguage: zh
+languages:
+  zh:
+    label: 简体中文
+    locale: zh-CN
+    hasCJKLanguage: true
+disableKinds: [taxonomy, term, RSS, sitemap, robotsTXT, 404]
+module:
+  imports:
+    - path: github.com/pgsty/oink
+  mounts:
+    # 只挂载临时目录中按白名单生成的 content；不直接挂载仓库。
+    - { source: content, target: content }
+markup:
+  goldmark:
+    renderer:
+      unsafe: false
+    parser:
+      wrapStandAloneImageWithinParagraph: false
+      attribute:
+        block: true
+outputs:
+  home: [HTML, markdown, LLMS, NAVJSON]
+  section: [HTML, markdown]
+  page: [HTML, markdown]
+params:
+  version: internal
+  description: KibiKV 内部研发资料，仅限研发使用，仅在本机回环地址预览。
+  offline_search: true
+  offline_search_index: content
+  offline_search_summary_length: 70
+  links:
+    missing: error
+  ui:
+    preset: github
+    dark_mode: true
+    footer_style: none
+    section_index: cards
+    sidebar_root_menu: false
+    sidebar_expand_levels: 2
+    quick_links: [docs]
+    noindex: true
+    annotation: false
+    announcement: 内部研发资料 · 仅在本机回环地址预览，请勿外传
+menus:
+  main:
+    - { identifier: docs, name: 内部文档, pageRef: /docs, weight: 10 }
+    - { name: 路线图, pageRef: /docs/roadmap, weight: 20 }
+    - { name: 工作流程, pageRef: /docs/workflow, weight: 30 }
+    - { name: 在办事项, pageRef: /docs/in-progress, weight: 40 }
+    - { name: Issue, pageRef: /docs/issues, weight: 50 }
+    - { name: ADR, pageRef: /docs/adr, weight: 60 }
+    - { name: 规格, pageRef: /docs/specs, weight: 70 }
+    - { name: 模板, pageRef: /docs/templates, weight: 80 }

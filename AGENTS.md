@@ -37,6 +37,12 @@ Prefer **Ego Lite** (the `ego-browser` skill) for browser validation, including 
 
 Follow **this file → `doc/README.md` → the relevant engineering document → its code anchors**. Start every non-trivial task by reading `doc/README.md` and choosing documents by their one-line descriptions. Do not locate documentation by fuzzy-searching the repository for topic keywords. Search code only after reading the relevant document, using the paths or identifiers it names.
 
+### Spec-anchored development
+
+Use the [engineering workflow](doc/workflow_zh.md). Before non-trivial work, check the [roadmap](doc/roadmap_zh.md) and [Issue index](doc/issues/README.md). Create or update the relevant Issue with scope, non-goals and verifiable acceptance criteria before implementing. Link the [Spec](doc/specs/README.md) for cross-module or high-risk changes and an [ADR](doc/adr/README.md) for consequential decisions, including alternatives and costs. Small local fixes need not create paperwork.
+
+Keep the Issue as the handoff: distinguish implementation, independent review and validation. Record the reproducible revision and any uncommitted dependencies, evidence, deviations, blockers and next action. Never infer acceptance from code or local tests alone. Use the [templates](doc/templates/README.md), update the indexes and run `python3 doc/check.py` and `python3 doc/portal/portal.py check`. Keep the [internal reader](doc/portal/README.md) loopback-only; never publish it or its sources to the user site.
+
 ### Maintaining the two documentation sets
 
 - Follow the [KibiKV terminology guide](doc/terminology_zh.md) for Console text, CLI help, diagnostics, alerts, dashboards, configuration comments and documentation. Read it before editing user-facing text. Define new terms there first, use them consistently across the affected surfaces, and run `python3 site/check.py`. Preserve protocol identifiers, exported field names and historical design records.

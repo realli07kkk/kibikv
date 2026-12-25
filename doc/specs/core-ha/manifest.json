@@ -1,0 +1,212 @@
+[
+  {
+    "source": "KibiKV-Core-Multi-Cluster-HA-v4.md",
+    "sha256": "02e697b48e352f040b7459391884e920c02805407ae6e6e738cf93c6bb8f1a8c",
+    "path": "KibiKV-Core-Multi-Cluster-HA-v4.md",
+    "archived_sha256": "02e697b48e352f040b7459391884e920c02805407ae6e6e738cf93c6bb8f1a8c",
+    "note": "原始设计 Markdown，逐字节复制，未改写。v4.0 冻结版完整方案，含架构、接管和 E01–E45 验收条件。"
+  },
+  {
+    "source": "KibiKV-Core-Multi-Cluster-HA-v4.html",
+    "sha256": "1bd572d9b71ce041d3c37bb6f5d8b75cd9d24b83a60a8e34795c2d76ecb2eb84",
+    "path": "KibiKV-Core-Multi-Cluster-HA-v4.md",
+    "archived_sha256": "02e697b48e352f040b7459391884e920c02805407ae6e6e738cf93c6bb8f1a8c",
+    "note": "由同版 Markdown 衍生的评审网页（无脚本、无外部资源），未复制 HTML；此条仅记录原件 sha256 与对应 Markdown 归档映射，archived_sha256 为该 Markdown 归档字节摘要。对应 v4.0 Markdown。"
+  },
+  {
+    "source": "KibiKV-Core-Multi-Cluster-HA-v4.1.md",
+    "sha256": "87b4e1b71aab011326c25cc92ce1a322774319f1561fb66647c900e4bf59338c",
+    "path": "KibiKV-Core-Multi-Cluster-HA-v4.1.md",
+    "archived_sha256": "87b4e1b71aab011326c25cc92ce1a322774319f1561fb66647c900e4bf59338c",
+    "note": "原始设计 Markdown，逐字节复制，未改写。v4.1 评审修订、第一阶段实施契约及 E46–E55 增补；重叠条款以本稿为准。"
+  },
+  {
+    "source": "KibiKV-Core-Multi-Cluster-HA-v4.1.html",
+    "sha256": "1b6e656e96b475415d2babd808624e2257fee24391581113b81ae67d2406fb0e",
+    "path": "KibiKV-Core-Multi-Cluster-HA-v4.1.md",
+    "archived_sha256": "87b4e1b71aab011326c25cc92ce1a322774319f1561fb66647c900e4bf59338c",
+    "note": "由同版 Markdown 衍生的评审网页（无脚本、无外部资源），未复制 HTML；此条仅记录原件 sha256 与对应 Markdown 归档映射，archived_sha256 为该 Markdown 归档字节摘要。对应 v4.0 修订增补稿 Markdown。"
+  },
+  {
+    "source": "KibiKV-Core-Multi-Cluster-HA-v3.md",
+    "sha256": "1273040e34d3952835346224974ef11951a6d1cd53f32bfffda22bde0a12cecd",
+    "path": "KibiKV-Core-Multi-Cluster-HA-v3.md",
+    "archived_sha256": "1273040e34d3952835346224974ef11951a6d1cd53f32bfffda22bde0a12cecd",
+    "note": "原始设计 Markdown，逐字节复制，未改写。v3.0 历史设计稿：原生多地址接入与 Core 内置 HA。"
+  },
+  {
+    "source": "KibiKV-Core-Multi-Cluster-HA-v3.html",
+    "sha256": "61dff20c234438b5e0fb671264a52ed0d86cb5000888ed8547482720235983ce",
+    "path": "KibiKV-Core-Multi-Cluster-HA-v3.md",
+    "archived_sha256": "1273040e34d3952835346224974ef11951a6d1cd53f32bfffda22bde0a12cecd",
+    "note": "由同版 Markdown 衍生的评审网页（无脚本、无外部资源），未复制 HTML；此条仅记录原件 sha256 与对应 Markdown 归档映射，archived_sha256 为该 Markdown 归档字节摘要。对应 v3.0 Markdown。"
+  },
+  {
+    "source": "KibiKV-Core-Multi-Cluster-HA-v2.md",
+    "sha256": "9ee33c56c77e01a77645e6c7c54c00b35c2b0e89ae472e33733169da5b1a8f04",
+    "path": "KibiKV-Core-Multi-Cluster-HA-v2.md",
+    "archived_sha256": "9ee33c56c77e01a77645e6c7c54c00b35c2b0e89ae472e33733169da5b1a8f04",
+    "note": "原始设计 Markdown，逐字节复制，未改写。v2.0 历史设计稿：共享 Core 集中管理多个数据集群，按集群选主。"
+  },
+  {
+    "source": "KibiKV-Core-Multi-Cluster-HA-v2.html",
+    "sha256": "5dbcdd5c5e9082c31bf0643069f04a9174956a5ad0c48ed64718ef370715eae6",
+    "path": "KibiKV-Core-Multi-Cluster-HA-v2.md",
+    "archived_sha256": "9ee33c56c77e01a77645e6c7c54c00b35c2b0e89ae472e33733169da5b1a8f04",
+    "note": "由同版 Markdown 衍生的评审网页（无脚本、无外部资源），未复制 HTML；此条仅记录原件 sha256 与对应 Markdown 归档映射，archived_sha256 为该 Markdown 归档字节摘要。对应 v2.0 Markdown。"
+  },
+  {
+    "source": "KibiKV-Core-HA.md",
+    "sha256": "fbc5aca8c19b59809473af1cbad228a1e53281db3698f35a4522ba5516806094",
+    "path": "KibiKV-Core-HA.md",
+    "archived_sha256": "fbc5aca8c19b59809473af1cbad228a1e53281db3698f35a4522ba5516806094",
+    "note": "原始设计 Markdown，逐字节复制，未改写。v1.0 早期历史设计稿：每个数据集群各自部署多节点 Core。"
+  },
+  {
+    "source": "KibiKV-Core-HA.html",
+    "sha256": "e3ed7af9bf0b26fe8f0919053eef6609b6aa96d57c4e390d9c8b3d523a465ba9",
+    "path": "KibiKV-Core-HA.md",
+    "archived_sha256": "fbc5aca8c19b59809473af1cbad228a1e53281db3698f35a4522ba5516806094",
+    "note": "由同版 Markdown 衍生的评审网页（无脚本、无外部资源），未复制 HTML；此条仅记录原件 sha256 与对应 Markdown 归档映射，archived_sha256 为该 Markdown 归档字节摘要。对应 v1.0 Markdown。"
+  },
+  {
+    "source": "v3/已粘贴的文本.txt",
+    "sha256": "83de108ee3139419ac47c973a300355abb27244f60fcf9f14bc5c77b6094a3c1",
+    "path": "review-v3.md",
+    "archived_sha256": "630d709fb6e594fffbd841e1b8bf991fbfdc5e2814d769532f985f3d5154242c",
+    "note": "Code-Plus 对 v3.0 的评审原文；去除本地文件协议的本机绝对路径，改为指向归档的 v3 Markdown（原目标 HTML 未复制）；仓内相对源码链接加 ../../../ 前缀以便从本目录定位；未改写正文；补齐文末换行。"
+  },
+  {
+    "source": "v4/已粘贴的文本.txt",
+    "sha256": "37c5a6f356eb8a0c8451c7bb6de571e538109ab9a5019dde271136be8a2ef7a6",
+    "path": "review-v4.md",
+    "archived_sha256": "f9c6eb9b07bee864836b39e99ce591f058e8c1021f067cf8c75fa5d4c758510a",
+    "note": "Code-Plus 对 v4.0 的复审原文；去除本机绝对路径，改为指向归档的 v4 Markdown；仓内相对源码链接加 ../../../ 前缀以便从本目录定位；未改写正文；补齐文末换行。"
+  },
+  {
+    "source": "KibiKV-Core-Multi-Cluster-HA-v4.1-gap-review.md",
+    "sha256": "8e23723f5b1a4866e699396c55075c44bc40f0cb3db32aecc28ea60f44431e69",
+    "path": "KibiKV-Core-Multi-Cluster-HA-v4.1-gap-review.md",
+    "archived_sha256": "e8e546431652a6b7d20622b673259f2cd3ed2ca99979d5ccd274834034827888",
+    "note": "第四阶段提交前交付核对 Markdown，正文逐字节复制，仅裁去文末多余空行（保留单个结尾换行）；文内 3 个相对链接均指向同目录归档文件。四个发现的问题已在 acaa027e 修复并经后续复测通过。"
+  },
+  {
+    "source": "KibiKV-Core-Multi-Cluster-HA-v4.1-gap-repro.zip",
+    "sha256": "6e56ad2e7616cb0950d861f690497607d27b6746f0e2e261072676a25e44f35c",
+    "path": "KibiKV-Core-Multi-Cluster-HA-v4.1-gap-repro.zip",
+    "archived_sha256": "6e56ad2e7616cb0950d861f690497607d27b6746f0e2e261072676a25e44f35c",
+    "note": "原样逐字节归档（3 个文件：README.md、etcd_review_test.go、core_review_test.go）；已仅在内存中检查，无本机绝对路径或凭据；仅作隔离复核的静态证据，未解压到仓库、未执行，禁止在仓库内运行。"
+  },
+  {
+    "source": "KibiKV-Core-v4.1-stage5-67a224eb.md",
+    "sha256": "92d5bd9b44403c84585bc7c349eb7bfad0bb295176122855e663c3ed1e64c05f",
+    "path": "KibiKV-Core-v4.1-stage5-67a224eb.md",
+    "archived_sha256": "fef5ee7270d09fc1669700bfa6fcbb9ac0432e383c9f563213406e6ee8fff918",
+    "note": "第五阶段 67a224eb 逐项核对 Markdown；将指向本机仓库的绝对路径链接改写为相对本目录的仓库相对链接（../../../<仓内路径>#Lnn），保留行号锚点与历史语义；未改写正文；提交前裁去文末多余空行，保留单个结尾换行。"
+  },
+  {
+    "source": "KibiKV-Core-v4.1-stage5-67a224eb-repro.zip",
+    "sha256": "bff0f9ae901a70041f40f9cd64a3462aa3c04fbd468d52228d357d39be606bf0",
+    "path": "KibiKV-Core-v4.1-stage5-67a224eb-repro.zip",
+    "archived_sha256": "bff0f9ae901a70041f40f9cd64a3462aa3c04fbd468d52228d357d39be606bf0",
+    "note": "原样逐字节归档（7 个文件：README.md、run.py、3 个 phase5_*_test.go、results.txt、baseline-tests.txt）；已仅在内存中检查，无本机绝对路径或凭据；仅作隔离复核的静态证据，未解压到仓库、未执行，禁止在仓库内运行。"
+  },
+  {
+    "source": "KibiKV-Core-Terminology-Audit.html",
+    "sha256": "080d5a9c9e4ad3af78c1d2ca61050c4ff59266174074ce05f97ad98fcfddc84c",
+    "path": "KibiKV-Core-Terminology-Audit.md",
+    "archived_sha256": "a3608c2f9676d7a84bc2025f6b574baaa2877c116381f8887a4a156077a9ea03",
+    "note": "术语审计网页无等价 Markdown 稿；从 HTML 静态提取为无脚本 Markdown，含 47 组核查建议、检查范围及内嵌候选词索引（136 词、1,935 条、444 个文件）；未复制网页、未执行页面脚本；archived_sha256 为提取稿字节摘要。"
+  },
+  {
+    "source": "KibiKV-terms-verified.md",
+    "sha256": "d441c04d70936f5289b9c4a626b65242e9b1715c43812166322123948b62a754",
+    "path": "KibiKV-terms-verified.md",
+    "archived_sha256": "af35d47e7b11969f2ef5918e59bc455580d22b76723c16547691661e29b14d41",
+    "note": "47 组术语统一核对记录 Markdown；将本机仓库绝对路径的源码链接改写为相对本目录的仓库相对链接（../../../<仓内路径>#Lnn），5 张截图路径改为同目录 basename；未改写正文；补齐文末换行。"
+  },
+  {
+    "source": "KibiKV-Core-HA-stage5.png",
+    "sha256": "cd59bb5897edb28ac6d94ee121981bebc83a0e1daa9bb24fbcd1f66bf2815516",
+    "path": "KibiKV-Core-HA-stage5.png",
+    "archived_sha256": "cd59bb5897edb28ac6d94ee121981bebc83a0e1daa9bb24fbcd1f66bf2815516",
+    "note": "本机演练/Mock 截图；仅含 127.0.0.1 或 10.20.x.x 示例地址、模拟集群 ID/UUID 与演练账号（admin、KibiKV Operator），无凭据或个人信息；逐字节复制，作为本机界面截图证据。画面：第五阶段 Core 高可用页（core-c 为 Master，选主版本 19）。"
+  },
+  {
+    "source": "KibiKV-Core-HA-stage5-switch.png",
+    "sha256": "bece211adcedcf7f34b50dc55ec24db2de6153412a8e4e17f1f3803ccdbbbc93",
+    "path": "KibiKV-Core-HA-stage5-switch.png",
+    "archived_sha256": "bece211adcedcf7f34b50dc55ec24db2de6153412a8e4e17f1f3803ccdbbbc93",
+    "note": "本机演练/Mock 截图；仅含 127.0.0.1 或 10.20.x.x 示例地址、模拟集群 ID/UUID 与演练账号（admin、KibiKV Operator），无凭据或个人信息；逐字节复制，作为本机界面截图证据。画面：第五阶段点击切换 Master 后的页面（core-b 为 Master，选主版本 9）。"
+  },
+  {
+    "source": "KibiKV-Core-HA-stage5-verified.png",
+    "sha256": "e1e5c42ac6d69d10451291ebb5027b7e8189603cb07fed60a2fb6b06a7cbdfc8",
+    "path": "KibiKV-Core-HA-stage5-verified.png",
+    "archived_sha256": "e1e5c42ac6d69d10451291ebb5027b7e8189603cb07fed60a2fb6b06a7cbdfc8",
+    "note": "本机演练/Mock 截图；仅含 127.0.0.1 或 10.20.x.x 示例地址、模拟集群 ID/UUID 与演练账号（admin、KibiKV Operator），无凭据或个人信息；逐字节复制，作为本机界面截图证据。画面：第五阶段切换后的状态复核页（core-b 为 Master，选主版本 9）。"
+  },
+  {
+    "source": "KibiKV-Core-HA-stage5-tasks.png",
+    "sha256": "97e3316fa2c2fd2b76807ad7678dcf74242acc28edfc932cfe44cade924ee890",
+    "path": "KibiKV-Core-HA-stage5-tasks.png",
+    "archived_sha256": "97e3316fa2c2fd2b76807ad7678dcf74242acc28edfc932cfe44cade924ee890",
+    "note": "本机演练/Mock 截图；仅含 127.0.0.1 或 10.20.x.x 示例地址、模拟集群 ID/UUID 与演练账号（admin、KibiKV Operator），无凭据或个人信息；逐字节复制，作为本机界面截图证据。画面：第五阶段共享任务中心与执行窗口。"
+  },
+  {
+    "source": "KibiKV-terms-leadership.png",
+    "sha256": "376a98e3b3d56f23557a32cf6d252a6336aa3aa1ea5d12c24ca122ef4798dc9b",
+    "path": "KibiKV-terms-leadership.png",
+    "archived_sha256": "376a98e3b3d56f23557a32cf6d252a6336aa3aa1ea5d12c24ca122ef4798dc9b",
+    "note": "本机演练/Mock 截图；仅含 127.0.0.1 或 10.20.x.x 示例地址、模拟集群 ID/UUID 与演练账号（admin、KibiKV Operator），无凭据或个人信息；逐字节复制，作为本机界面截图证据。画面：术语统一后的 Core 高可用页（Master 视图、空分组增删可用、本节点上次退出 Master 的原因）。"
+  },
+  {
+    "source": "KibiKV-terms-archive.png",
+    "sha256": "28d35f0b33abd3a7bdf56813bf4abd232f6c106331f6cbdcc7412920dd367570",
+    "path": "KibiKV-terms-archive.png",
+    "archived_sha256": "28d35f0b33abd3a7bdf56813bf4abd232f6c106331f6cbdcc7412920dd367570",
+    "note": "本机演练/Mock 截图；仅含 127.0.0.1 或 10.20.x.x 示例地址、模拟集群 ID/UUID 与演练账号（admin、KibiKV Operator），无凭据或个人信息；逐字节复制，作为本机界面截图证据。画面：接管后待核对事项的“确认归档这条操作记录？”确认框。"
+  },
+  {
+    "source": "KibiKV-terms-tasks.png",
+    "sha256": "08d8077a2c5d28f30cd1ec2dd0c11cf8fc3cf0c1bb13ba8646c8520130b66ba3",
+    "path": "KibiKV-terms-tasks.png",
+    "archived_sha256": "08d8077a2c5d28f30cd1ec2dd0c11cf8fc3cf0c1bb13ba8646c8520130b66ba3",
+    "note": "本机演练/Mock 截图；仅含 127.0.0.1 或 10.20.x.x 示例地址、模拟集群 ID/UUID 与演练账号（admin、KibiKV Operator），无凭据或个人信息；逐字节复制，作为本机界面截图证据。画面：任务中心的执行记录与任务归档确认框（已领取·未发送、待核对·结果未知）。"
+  },
+  {
+    "source": "KibiKV-terms-pitr.png",
+    "sha256": "957a47387d0f1ffa31025ed91601d2968a7954b12f47e5b05817add54a803a3d",
+    "path": "KibiKV-terms-pitr.png",
+    "archived_sha256": "957a47387d0f1ffa31025ed91601d2968a7954b12f47e5b05817add54a803a3d",
+    "note": "本机演练/Mock 截图；仅含 127.0.0.1 或 10.20.x.x 示例地址、模拟集群 ID/UUID 与演练账号（admin、KibiKV Operator），无凭据或个人信息；逐字节复制，作为本机界面截图证据。画面：PITR 数据闪回的“确认创建 PITR 数据闪回任务？”确认框（停止目标分组的主库并截断 AOF）。"
+  },
+  {
+    "source": "KibiKV-terms-group.png",
+    "sha256": "bd6d9d3d3f3adcbc8fc5a6f363ac036f1b74887a223226ef665a296a3241712e",
+    "path": "KibiKV-terms-group.png",
+    "archived_sha256": "bd6d9d3d3f3adcbc8fc5a6f363ac036f1b74887a223226ef665a296a3241712e",
+    "note": "本机演练/Mock 截图；仅含 127.0.0.1 或 10.20.x.x 示例地址、模拟集群 ID/UUID 与演练账号（admin、KibiKV Operator），无凭据或个人信息；逐字节复制，作为本机界面截图证据。画面：分组 Group-1 概览（主库内存、拓扑中的主库 10.20.1.20:6379、Valkey 9.2.2）。"
+  },
+  {
+    "source": "KibiKV-terms-sentinel-columns.png",
+    "sha256": "1df7e693b0c5931e3dc28ec353062f21539c30508f50202c342455e67def74dc",
+    "path": "KibiKV-terms-sentinel-columns.png",
+    "archived_sha256": "1df7e693b0c5931e3dc28ec353062f21539c30508f50202c342455e67def74dc",
+    "note": "本机 Mock 演练截图；仅含 10.20.x.x 示例地址、模拟集群名 kibikv-demo 与演练账号（KibiKV Operator），无凭据或个人信息；逐字节复制，作为术语补查的界面证据。画面：Sentinel 高可用列表（监控的主库数、异常主库数、平均副本数、平均 Sentinel 数）。"
+  },
+  {
+    "source": "KibiKV-terms-sentinel-sidebar.png",
+    "sha256": "247b77d377add4f5b672057018a614d4ea7146f1e2d414dd6d7aabb7c636030b",
+    "path": "KibiKV-terms-sentinel-sidebar.png",
+    "archived_sha256": "247b77d377add4f5b672057018a614d4ea7146f1e2d414dd6d7aabb7c636030b",
+    "note": "本机 Mock 演练截图；仅含 10.20.x.x 示例地址、模拟集群名 kibikv-demo 与演练账号（KibiKV Operator），无凭据或个人信息；逐字节复制，作为术语补查的界面证据。画面：Sentinel 快速详情侧栏。"
+  },
+  {
+    "source": "KibiKV-terms-sentinel-detail.png",
+    "sha256": "10d12e826a28860d982f3fcac6d32a7d73d10d68fba1a59a6bd3f6645bf99c7b",
+    "path": "KibiKV-terms-sentinel-detail.png",
+    "archived_sha256": "10d12e826a28860d982f3fcac6d32a7d73d10d68fba1a59a6bd3f6645bf99c7b",
+    "note": "本机 Mock 演练截图；仅含 10.20.x.x 示例地址、模拟集群名 kibikv-demo 与演练账号（KibiKV Operator），无凭据或个人信息；逐字节复制，作为术语补查的界面证据。画面：Sentinel 详情页（监控的主库数 3、异常主库数 0、平均副本数 1、平均 Sentinel 数 2）。"
+  }
+]

@@ -392,6 +392,15 @@ def check(out):
 
     if any(out.rglob("*.toml")) or (out / "doc").exists():
         raise SystemExit("发布目录包含配置文件或工程文档目录")
+    # 即使内部稿件被改挂到其他 URL，也要检查搜索和 Agent 导出，而不只查 HTML。
+    internal = re.compile(r"(?:KIBI|SPEC|ADR)-[0-9]{4}(?![0-9])|doc/specs/core-ha/|内部研发资料")
+    for path in out.rglob("*"):
+        if not path.is_file():
+            continue
+        if path.name.startswith(("KibiKV-Core-", "KibiKV-terms-")):
+            raise SystemExit(f"发布目录包含研发附件：{path.relative_to(out)}")
+        if path.suffix in {".html", ".md", ".json", ".txt"} and internal.search(path.read_text(encoding="utf-8")):
+            raise SystemExit(f"用户站输出含内部研发标识：{path.relative_to(out)}")
     check_links(out)
     print(f"检查通过，首页和 {len(docs)} 个用户页面，{task_count} 项运维任务与覆盖表一致，搜索、Agent 输出与站内链接正常。")
 
