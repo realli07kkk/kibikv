@@ -372,7 +372,7 @@ python3 -B scripts/validation/suite/run_suite.py --etcd-bin "$ETCD_BIN" \
 macOS arm64，`eb8aa95c` 加本轮文档和验证脚本改动，Go 1.27.5，etcd 3.7.4，仓库构建的 Valkey 9.2.2。仅验证本机单成员协调器和回环集群。
 
 - 覆盖表一致性单测改前发现缺少“接管核对、未完成记录与确认归档”。补齐 `ops-recovery` 和对应行后通过。首次联调发现 Admin 输出被日志长度限制截断，改为解析完整 JSON 后单项通过。
-- `20261215T154117Z-f2e7c05f` 复测 `ops-rollout`、`ops-read-routing`、`ops-acl-roles`、`ops-recovery`，4 项通过。接管场景在锁定 slot 后拒绝 SHUTDOWN，重启 Dashboard 后仍可读取旧任期记录。维护未解除、版本过期和重复确认均被拒绝。显式移除维护后，按原任期及版本归档，结果保持 `unknown`，主库进程与恢复点前后探针不变。
+- `20261215T154117Z-f2e7c05f` 复测 `ops-rollout`、`ops-read-routing`、`ops-acl-roles`、`ops-recovery`，4 项通过。接管场景在锁定 slot 后拒绝 SHUTDOWN，重启 Dashboard 后仍可读取接管前的记录。维护未解除、版本过期和重复确认均被拒绝。显式移除维护后，按原锁版本和记录版本归档，结果保持 `unknown`，主库进程与恢复点前后探针不变。
 - 3 个独立产品均已拆除并核实端口释放。未验证实际停机后的跨机接管、生产摘流或 Linux 行为。
 
 ### 6.11 ENV-05 · 单机首轮
@@ -703,7 +703,7 @@ Ubuntu 22.04.5，Linux 5.15.0-186-generic，amd64，主机规格同 §6.11。hos
 | ha | `run_ha.py` | 0 / passed | 4 / 0 / 0 / 0 | 11.63 | G1 进程故障、提升与恢复 |
 | teardown | `teardown_cluster.py` | 0 / passed | 0 / 0 / 0 / 0 | 1.06 | 9 进程，端口和工作目录释放 |
 
-- `ops-recovery` 涉及 512 个 slot 锁，旧任期 2、新任期 45，未确认记录归档为 closed，保留 unknown 结果。脚本覆盖维护保护、过期版本拒绝和无重放。单机 HA 在 5 次探测中有 3 次错误，记录提升用时 2.02 秒，恢复原角色与链路。不能合并为整机故障数据。
+- `ops-recovery` 涉及 512 个 slot 锁，锁创建版本从 2 变为 45，未确认记录归档为 closed，保留 unknown 结果。脚本覆盖维护保护、过期版本拒绝和无重放。单机 HA 在 5 次探测中有 3 次错误，记录提升用时 2.02 秒，恢复原角色与链路。不能合并为整机故障数据。
 - 首轮 Go 顶层 2097 通过、1 失败、18 跳过。跳过包括 9 个子进程辅助入口、非 Linux 和 macOS 专用各 1 个、3 个测量项，以及尚未启用 TLS 测试内核的 4 项。逐项名称见 `go-skip.json`。主套件内跳过另计，分别为 build 的重复 gotest、gate 的重复 build-all 和 PITR S17。
 - Linux 的 Shake KSN 一致性用例单独 60/60。另 12 个重点用例各 12 次，144/144，覆盖前轮 10 项及本次同步身份、监控状态计数。见 `ksn-summary.json`、`focused-summary.json`。另在已停服的 Linux 构建目录验证 ACL 未绑定 DB 的 SELECT、两种迁移转发、PITR 取消留证和复制告警、并发 slot 迁移各 12 轮。路由用例使用测试后端，不代表每条命令均在真实 slot 迁移中逐条核对。
 

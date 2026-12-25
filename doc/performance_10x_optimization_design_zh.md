@@ -337,11 +337,11 @@ flowchart TB
   2. `processSlotAction` 进入 `ActionMigrating` 后在循环外持有复用连接与 `currentDB`，循环内仅原子检查 `action.disabled` 与 `topoVersion`，**完全不抢 `Topom.mu`**。
   3. 调优默认异步迁移批次参数（`migration_async_maxbulks: 200→500`、`migration_async_numkeys: 500→2000`，保持可配置）。
 
-### D4. `Topom` 读写分离与 Proxy 侧下发版本防护（Proxy 级任期拦截 + per-slot 序号 + 受控恢复）
+### D4. `Topom` 读写分离与 Proxy 侧下发版本防护（Proxy 锁版本校验 + per-slot 序号 + 受控恢复）
 - **为什么不能用 slot KV 的 `ModRevision` / `Header.Revision`（评审关键反例）**：
   1. **迁移先下发、失败再回滚无新 etcd 提交**：`SlotActionPrepare`（[topom_slots.go](../pkg/topom/topom_slots.go)（原 `L263-L279`））先将 `Prepared` 下发给 Proxy，成功后才写 etcd；若下发超时，它会立刻再发一条 `Preparing` 回滚。两条下发的路由负载不同（前者指向目标且锁定，后者指向源端且未锁定），但中间**没有任何新的 etcd 提交**——若用 slot KV revision 且仅做 `<` 判定，迟到的 `Prepared` 会因同版本覆盖已生效的 `Preparing` 回滚！
   2. **仅 Group 变化（`GroupPromote`）时 slot KV 原地不变**：[topom_group.go](../pkg/topom/topom_group.go)（原 `L257-L275`） 仅修改 group 并触发 `resyncSlotMappings`，slot KV 本身并未写入，其 `ModRevision` 完全不变。
-- **正确设计（无锁读 + 串行拓扑写 + Proxy 级任期拦截 + per-slot 序号）**：
+- **正确设计（无锁读 + 串行拓扑写 + Proxy 锁版本校验 + per-slot 序号）**：
   1. **只读 API 100% 无锁**：维护不可变拓扑快照 `topoSnapshot` 存放在 `atomic.Pointer[topoSnapshot]`；`Stats()`、`Slots()`、`Overview()`、`GetACL()`、`hotKeyCacheFanoutTargets()`、`codisTopologySnapshot()` 直接无锁读取快照，彻底消除慢写操作对监控、FE、HA、热 key 广播的阻塞。
   2. **拓扑写操作按域串行化**：slot / group / proxy / sentinel 拓扑写经 `topoWriteMu` 串行推进；耗时非拓扑操作（RDB 分析、PITR、数据迁移、Stats 采集、slot 搬迁循环）彻底移出 `topoWriteMu`。
   3. **Proxy 侧 `(DispatchEpoch, DispatchSeq)` 下发版本防护（首版严格限定于 Dashboard 发出的 `FillSlots`）**：
@@ -349,21 +349,21 @@ flowchart TB
        - 本版本协议**首版严格限定于 Dashboard 经 HTTP API 发出的 `FillSlots`**；
        - `SwitchMasters` 由各 Proxy 的本地 Sentinel watcher 触发（[proxy.go](../pkg/proxy/proxy.go)（原 `L664-L680`）），无法领取 Dashboard 的下发序号，因此**不纳入 `(DispatchEpoch, DispatchSeq)` 校验，也不改动 Proxy/slot 版本水位**；Sentinel 与 Dashboard 之间的路由优先级与协调语义单独定义，保持现有 Sentinel 故障切换行为不变。
      - **版本定义**：在 `models.Slot` 新增可选下发版本字段 `DispatchEpoch int64`（`json:"dispatch_epoch,omitempty"`）与 `DispatchSeq int64`（`json:"dispatch_seq,omitempty"`）：
-       - **`DispatchEpoch`（Dashboard 持锁代次）**：直接取现有 `/topom` 持久锁的 `LockOwnership.CreateRevision`（[store.go](../pkg/models/store.go)（原 `L130-L137`）），不同任期 Dashboard 的代次天然严格区分；
+       - **`DispatchEpoch`（Dashboard 持锁代次）**：直接取现有 `/topom` 持久锁的 `LockOwnership.CreateRevision`（[store.go](../pkg/models/store.go)（原 `L130-L137`）），Dashboard 每次持锁时的代次天然严格区分；
        - **`DispatchSeq`（下发序号）**：Dashboard 进程内单调递增计数器，**每次产生新的 `FillSlots` 下发意图均递增**（包含 `Prepared`、超时后的 `Preparing` 回滚、`Migrating`、`Finished`、`GroupPromote` 仅 Group 变化下发等）。
-     - **两级校验规则（Dashboard 任期按 Proxy 拦截，同任期序号按 slot 比较）**：
-       - **第 1 级：Proxy（`Router`）级任期拦截 `proxyMaxEpoch`**：一旦新 Dashboard 对任意 slot（如 slot 1）生效，Proxy 级 `proxyMaxEpoch` 立即推进到新 `DispatchEpoch`；此后旧 Dashboard 对**任意其他 slot（如尚未更新过的 slot 2）**发来的迟到 `FillSlots` 因 `m.DispatchEpoch < proxyMaxEpoch` 直接被拒绝（`stale_epoch`），杜绝跨任期残留 slot 被旧 Dashboard 覆写。
-       - **第 2 级：同任期 per-slot `(lastEpoch, lastSeq)` 校验**：当 `m.DispatchEpoch >= proxyMaxEpoch` 时，对批内每个 slot 独立比较：
+     - **两级校验规则（Proxy 先校验锁版本，再按 slot 比较同一锁版本下的序号）**：
+       - **第 1 级：Proxy（`Router`）级锁版本校验 `proxyMaxEpoch`**：一旦新 Dashboard 对任意 slot（如 slot 1）生效，Proxy 级 `proxyMaxEpoch` 立即推进到新 `DispatchEpoch`；此后旧 Dashboard 对**任意其他 slot（如尚未更新过的 slot 2）**发来的迟到 `FillSlots` 因 `m.DispatchEpoch < proxyMaxEpoch` 直接被拒绝（`stale_epoch`），杜绝重新获取锁后未更新的 slot 被旧 Dashboard 覆写。
+       - **第 2 级：同一锁版本下的 per-slot `(lastEpoch, lastSeq)` 校验**：当 `m.DispatchEpoch >= proxyMaxEpoch` 时，对批内每个 slot 独立比较：
          - `m.DispatchEpoch > slot.lastEpoch` → 接受并更新该 slot 的 `(lastEpoch, lastSeq)`；
          - `m.DispatchEpoch == slot.lastEpoch` 且 `m.DispatchSeq < slot.lastSeq` → 拒绝该 slot 的过期下发（`stale_seq`），不影响同批/异批其它 slot；
          - `m.DispatchEpoch == slot.lastEpoch` 且 `m.DispatchSeq == slot.lastSeq` → 比较规范化路由负载（忽略版本字段）：**同内容幂等重放返回成功，不同内容返回冲突错误**；
          - `m.DispatchEpoch == slot.lastEpoch` 且 `m.DispatchSeq > slot.lastSeq` → 接受并推进该 slot 的 `lastSeq`。
      - **兼容入口、防绕过与恢复手顺（D4 首版移出在线 `--force` 改路由，绝不降低或归零水位）**：
-       - **本地启动 `--fillslots` 与滚动升级前旧 Dashboard**：在 Proxy 尚未建立任期水位（`proxyMaxEpoch == 0`）时，允许无版本请求（`Epoch == 0 && Seq == 0`）生效，保证平滑启动与升级兼容；
+       - **本地启动 `--fillslots` 与滚动升级前旧 Dashboard**：在 Proxy 尚未记录最大锁版本（`proxyMaxEpoch == 0`）时，允许无版本请求（`Epoch == 0 && Seq == 0`）生效，保证平滑启动与升级兼容；
        - **防无版本 HTTP 请求绕过（D4 首版不提供在线 `--force` 改路由）**：一旦 `proxyMaxEpoch > 0`，**拒绝所有无版本 HTTP `FillSlots` 请求**（包括在线 `codis-admin --proxy=... --fillslots=...`），**首版移出在线 `--force` 直接改路由入口**（因为保留水位如 `(100,10)` 仍可能被先前已发出的 `(100,11)` 覆盖，而降低水位又会放行旧高版本请求）；所有在线路由变更统一经当前持锁 Dashboard 下发；
-       - **标准协议级恢复路径（etcd 快照恢复 / revision 回退）**：① **先隔离旧发送方**（停止/摘除旧 Dashboard）；② **建立严格高于旧方所有已签发任期的新任期**——通过 etcd 快照恢复时的 `--bump-revision` 使新 `/topom` 锁的 `CreateRevision` 严格高于旧任期上限；③ 由新任期 Dashboard 执行全量 `FillSlots` 同步。该路径在**协议层**严格保证「旧任期迟到请求即使在恢复后到达也会被 `stale_epoch` 拒绝」；
-       - **受控重启 Proxy 手顺（独立运维兜底，保证前提不同）**：若运维未做 `--bump-revision` 而选择重启 Proxy 接受较低的恢复任期（如旧任期 100 → 恢复任期 80），重启后的 Proxy 不再记忆旧任期 100，**该手顺的安全性完全依赖“旧发送方及其全部在途请求已彻底隔离并排空”的运维前提**，与上述提高任期的协议级保证严格区分、单独记录。
-  4. **强制验收路径（独立留在第二批，与第一批解耦定稿）**：至少覆盖 ① **`SlotActionPrepare` 先下发 `Prepared` → 超时 → `Preparing` 回滚 → 迟到 `Prepared` 被拒绝**；② **仅 Group 变化（`GroupPromote`）时 slot KV 不变但路由凭新 `(Epoch, Seq)` 正确更新且拒绝迟到旧下发**；③ **Proxy 级任期拦截**：新 Dashboard 仅更新 slot 1 后，旧 Dashboard 对 slot 2 的迟到下发被拒绝；④ 同版本同内容幂等 / 同版本异内容报冲突；⑤ 无版本 HTTP 防绕过（`proxyMaxEpoch > 0` 后拒绝无版本 `FillSlots`）；⑥ **提高任期恢复验收**：**通过 `--bump-revision` 建立高于旧方全部已签发任期的新任期完成全量同步后，旧高版本请求到达并被拒绝**；⑦ Sentinel 本地 `SwitchMasters` 不受 Dashboard 版本校验阻断。
+       - **标准协议级恢复路径（etcd 快照恢复 / revision 回退）**：① **先隔离旧发送方**（停止/摘除旧 Dashboard）；② **建立大于旧集群所有历史锁版本的新锁版本**——通过 etcd 快照恢复时的 `--bump-revision` 使新 `/topom` 锁的 `CreateRevision` 严格高于旧锁版本上限；③ 由取得新锁的 Dashboard 执行全量 `FillSlots` 同步。该路径在**协议层**严格保证「带旧锁版本的迟到请求即使在恢复后到达也会被 `stale_epoch` 拒绝」；
+       - **受控重启 Proxy 手顺（独立运维兜底，保证前提不同）**：若运维未做 `--bump-revision` 而选择重启 Proxy 接受较低的锁版本（如原锁版本 100 → 恢复后锁版本 80），重启后的 Proxy 不再记忆原锁版本 100，**该手顺的安全性完全依赖“旧发送方及其全部在途请求已彻底隔离并排空”的运维前提**，与上述提高锁版本的协议级保证严格区分、单独记录。
+  4. **强制验收路径（独立留在第二批，与第一批解耦定稿）**：至少覆盖 ① **`SlotActionPrepare` 先下发 `Prepared` → 超时 → `Preparing` 回滚 → 迟到 `Prepared` 被拒绝**；② **仅 Group 变化（`GroupPromote`）时 slot KV 不变但路由凭新 `(Epoch, Seq)` 正确更新且拒绝迟到旧下发**；③ **Proxy 锁版本校验**：新 Dashboard 仅更新 slot 1 后，旧 Dashboard 对 slot 2 的迟到下发被拒绝；④ 同版本同内容幂等 / 同版本异内容报冲突；⑤ 无版本 HTTP 防绕过（`proxyMaxEpoch > 0` 后拒绝无版本 `FillSlots`）；⑥ **提高锁版本恢复验收**：**通过 `--bump-revision` 建立大于旧集群所有历史锁版本的新锁版本完成全量同步后，旧高版本请求到达并被拒绝**；⑦ Sentinel 本地 `SwitchMasters` 不受 Dashboard 版本校验阻断。
 
 ### D5. Stats 刷新减负（修正 `StatsSimple` 事实偏差）
 - **现状核正**：`topom_stats.go:133` 的 `RefreshProxyStats` **已经在使用 `StatsSimple()`**（`flags=0`，不触发 `StatsRuntime` 和 `StatsCmds`）。
@@ -484,7 +484,7 @@ flowchart TB
   5. **P9b + P5（批量失效）+ S5（去 STW）**：`SLOTSMAPPING` 版本防旧回填 + 完整预编码 RESP 字节缓存（单独验收能否突破 ≥10x）、`FillSlots` 热 key 缓存单次位图失效、`runtime/metrics` 替换 `ReadMemStats`
   6. **D1b + D1c**：RDB 上传流式化（协同 `cmd/fe/assets/rdb-analysis.js` 调整 `options` 先于 `file` + 服务端 `MultipartReader` 兼旧顺序单次落盘）+ Remote Fetch 流式解析；4MB 缓冲单独度量，后续按需推进分字段精确合并 `prefixStats`/`flameRoot`
   7. **S1b + D2b + O3**：独立 `BatchReader` / `BatchWriter`（`UpdateBatch` 双上限 + 中途失败回读恢复）+ Admin 导入导出提速
-  8. **D3 + D4 + D5 + D6 + D7**：slot 迁移去锁与准入缓存、`Topom` 无锁读 + `topoWriteMu` + Proxy 级 `maxEpoch` 任期拦截 & per-slot `DispatchSeq` 防护（限定 Dashboard `FillSlots`、首版移出在线 `--force`、提高任期恢复并单列受控重启手顺）、ACL 并发+Pipeline 发布、PITR Reflink 快照
+  8. **D3 + D4 + D5 + D6 + D7**：slot 迁移去锁与准入缓存、`Topom` 无锁读 + `topoWriteMu` + Proxy 级 `maxEpoch` 锁版本校验 & per-slot `DispatchSeq` 防护（限定 Dashboard `FillSlots`、首版移出在线 `--force`、提高锁版本恢复并单列受控重启手顺）、ACL 并发+Pipeline 发布、PITR Reflink 快照
   9. **S2 + S3 + S4 + O1 + O2**：`rpc` 紧凑 JSON + Transport 调优、`httpx` Gzip 池、FE 异步无锁路由 + API 免探盘、HA 修复 30m 超时 + 并发修复 + 联动 Dashboard 快速健康端点
 
 #### M1 第一批实施记录（2026-12-05）
@@ -533,7 +533,7 @@ flowchart TB
 | **D7** | `pkg/topom/topom_pitr_clone.go` + `clone_linux.go`（`FICLONE`）/ `clone_darwin.go`（`clonefile`）/ `clone_other.go`（透明回退 4MB 缓冲复制） | 128MB 末段：clone `0.31–0.56ms` vs 旧流式复制 `60–110ms`；强制回退 `102–213ms`（字节一致） | 本机 APFS **支持 reflink**；非 reflink 文件系统上回退路径与旧实现同量级（设计内）。`golang.org/x/sys` 已在 `go.mod`，未新增依赖、未跑 `go mod tidy` |
 | **O1** | `cmd/fe/main.go` + `assets.go`（新）：后台 5s 刷新 + `atomic.Pointer` 无锁发布 routes/names；发现走 `List("/codis3")` + `ReadBatch`（`1 + ceil(M/maxTxnOps)` RTT，无 slot value）；Transport `512/128/90s` 并移除每分钟清连接；`/list` 与 `?forward=` 免探盘；静态资源启动时载入只读内存缓存（含预压缩 gzip + `ETag`/`Cache-Control`） | 6 并发、注入 etcd 延迟：0ms 抖动 `1084 → 1095 rps`（≈1.0x）；250ms 抖动 `809 → 1095 rps`（≈1.34x，p99 `17.6ms → 9.3ms`）；1s 抖动 `11 → 1095 rps`（≈100x，p99 `5.01s → 7.2ms`）；FE→dashboard 建连 `3058 → 5` | **≥10x 仅在 1s 抖动场景达成**；健康 etcd 下吞吐持平，收益体现在「etcd 抖动零阻塞」与连接复用；权威 ≥10x 结论仍需 Linux 真机 `wrk`/`hey`。内存代价：83MB 资源树常驻（gzip 双份，RSS≈193MB，启动 +1.9s）；首个快照改为异步发布，首个刷新周期内可能返回空表 |
 | **D4 前半** | `pkg/topom/topom_snapshot.go`（新）+ `topom.go`/`topom_cache.go` 等：不可变 `topoSnapshot` 存 `atomic.Pointer`，`Stats()`/`Slots()`/`Overview()`/`GetACL()`/`hotKeyCacheFanoutTargets()`/`codisTopologySnapshot()` **100% 无锁**；slot/group/proxy/sentinel 拓扑写经 `topoWriteMu` 串行，RDB 分析 / PITR / 数据迁移 / Stats 采集 / slot 搬迁循环**均在 `topoWriteMu` 之外**；锁序 `topoWriteMu → mu → context.hosts` | 700ms 慢写进行中：旧路径 `Health` 阻塞 `701ms` → `Stats()` `331ns`、`Overview()` `1.28µs`、`GetACL()` `113ns`、`Slots()` `49.1µs`、`/api/topom/stats` `0.40ms`（V6 判据 <50ms 达标） | `Health` / QPS-limit 等仍持锁（未在要求列表内）；每次已提交写操作会深拷贝 1024 个 slot 的发布快照（写路径数十 µs，不在读路径） |
-| **D4 后半** | `pkg/models/slots.go`（`DispatchEpoch`/`DispatchSeq`）+ `pkg/proxy/{slots,router,proxy}.go`（`proxyMaxEpoch` 任期拦截 + 每个 slot 的 `(lastEpoch,lastSeq)` 校验 + 幂等/冲突判定）+ `pkg/topom/{topom,topom_proxy}.go`（`CreateRevision` 为 epoch、进程内单调 `dispatchSeq`，每次 `FillSlots` 意图递增）+ `cmd/admin`（在线 `--force` 改路由入口移出） | **7 条强制验收路径全部通过**（`Prepared`→超时→`Preparing` 回滚→迟到 `Prepared` 被拒；仅 Group 变化；Proxy 级任期拦截；同版本幂等/异内容冲突；无版本防绕过；提高任期恢复后旧高版本被拒；Sentinel `SwitchMasters` 不受阻断）+ `blockAndWait` 栅栏用例 | **运维可见变更**：① `proxyMaxEpoch > 0` 后拒绝一切无版本 HTTP `FillSlots`；② 在线 `--force` 改路由入口移出（本树 proxy 模式本就未允许，已固化为契约测试）；③ 新错误 token `stale_epoch` / `stale_seq` / `dispatch_conflict`；④ 恢复路径：协议级 `--bump-revision` 提高任期 + 全量同步，与「受控重启 Proxy」运维兜底严格区分（后者安全性依赖旧发送方已彻底隔离排空） |
+| **D4 后半** | `pkg/models/slots.go`（`DispatchEpoch`/`DispatchSeq`）+ `pkg/proxy/{slots,router,proxy}.go`（`proxyMaxEpoch` 锁版本校验 + 每个 slot 的 `(lastEpoch,lastSeq)` 校验 + 幂等/冲突判定）+ `pkg/topom/{topom,topom_proxy}.go`（`CreateRevision` 为 epoch、进程内单调 `dispatchSeq`，每次 `FillSlots` 意图递增）+ `cmd/admin`（在线 `--force` 改路由入口移出） | **7 条强制验收路径全部通过**（`Prepared`→超时→`Preparing` 回滚→迟到 `Prepared` 被拒；仅 Group 变化；Proxy 锁版本校验；同版本幂等/异内容冲突；无版本防绕过；提高锁版本恢复后旧高版本被拒；Sentinel `SwitchMasters` 不受阻断）+ `blockAndWait` 栅栏用例 | **运维可见变更**：① `proxyMaxEpoch > 0` 后拒绝一切无版本 HTTP `FillSlots`；② 在线 `--force` 改路由入口移出（本树 proxy 模式本就未允许，已固化为契约测试）；③ 新错误 token `stale_epoch` / `stale_seq` / `dispatch_conflict`；④ 恢复路径：协议级 `--bump-revision` 提高锁版本 + 全量同步，与「受控重启 Proxy」运维兜底严格区分（后者安全性依赖旧发送方已彻底隔离排空） |
 | **D3** | `pkg/topom/topom_admission.go`（新）+ `topom_valkey_check.go` + `topom_action.go` + `topom_slots.go` + `topom_group.go`：独立锁的 `serverAdmissionCache`（`addr -> {verifiedAt, runID}`，TTL 60s），`GroupAddServer` / `SlotActionPrepare` **首次进入仍强制实时校验（D12 防线）**，迁移循环命中缓存**零 RPC**；重启（`run_id` 变化）/断连（stats 报 error/timeout 或批次失败）**立即失效重检**；全部校验网络 I/O 移出 `Topom.mu`；`processSlotAction` 循环内仅原子检查 `action.disabled` 与拓扑快照指针，**完全不抢 `Topom.mu`**；默认 `migration_async_maxbulks 200→500`、`migration_async_numkeys 500→2000`（仍可配） | 每批准入 RPC `4 → 0`（热态）；单批耗时冷态 `≈105µs` → 热态 `≈20–28µs`（≈4.2–5.4x）；迁移进行中 `/api/topom/stats` 最坏 `1.49–2.29ms`（`-race` 下 `18.4ms`），**V6 判据 <50ms 达标** | 真实 keys/s **未测**（无 Linux 真机与真实 Valkey 后端，伪造数字无意义，须按 V6 在 Linux Valkey 9.2 复测）；准入缓存为**进程级**（按后端地址键控，进程重启即空）；`Preparing` 入口的准入校验提前到 resync 之前（更严格，双失败路径下准入错误优先）；`config/dashboard.toml` 已按 `--default-config` 重新生成 |
 
 **验收命令与结论**：`gofmt -l pkg cmd` 无输出；`go vet` 各包通过；`go build ./cmd/... ./pkg/...` 通过；`go test -race -count=1 ./cmd/... ./pkg/...` 中本次改动涉及的 `pkg/models`、`pkg/models/etcd`、`pkg/models/modelstest`、`pkg/proxy`、`pkg/proxy/etcdonline`、`pkg/proxy/redis`、`pkg/topom`、`pkg/utils/*` 与全部 `cmd/*` 均 `ok`、0 data race（`pkg/proxy`、`pkg/topom` 已连续 3–4 轮复跑）。
@@ -550,7 +550,7 @@ flowchart TB
 | 2 | S3「极短响应避免无意义压缩分配」是否跳过 gzip | **保留现状：始终 gzip，以 `sync.Pool` 池化 + 惰性获取消除分配** | 跳过压缩会改变 `Content-Encoding` 线上行为，违反本文「不得改变 wire 可见行为」不变量；设计原意（消除分配）已达成（单响应 `1.08MB → 4.5KB`） |
 | 3 | D1c 4MB 读取缓冲实测无收益且 `+4.19MB/op` | **保留** | 成本为每 parse 任务一次 4MB 分配（有并发上限）；本地 16K 小 key 样本无收益属预期，大 RDB / 远程流场景收益须由 V4 实测裁定，保留不改变任何语义 |
 | 4 | D1b 行为变化（options 先到时上传请求含解析；远程拉取无 `Content-Length` 时超限改为任务错误） | **接受** | 零落盘流式是设计明确要求；旧客户端顺序仍走单次受控落盘兼容路径，错误文案不变 |
-| 5 | D4 运维可见变更（`proxyMaxEpoch > 0` 后拒绝无版本 `FillSlots`、移出在线 `--force`、新增 `stale_epoch`/`stale_seq`/`dispatch_conflict`） | **接受** | 设计最终签字口径；恢复手顺已在 `pkg/proxy/router.go` 注释与本节固化：协议级 `--bump-revision` 提高任期 + 全量同步，与「受控重启 Proxy」运维兜底严格区分 |
+| 5 | D4 运维可见变更（`proxyMaxEpoch > 0` 后拒绝无版本 `FillSlots`、移出在线 `--force`、新增 `stale_epoch`/`stale_seq`/`dispatch_conflict`） | **接受** | 设计最终签字口径；恢复手顺已在 `pkg/proxy/router.go` 注释与本节固化：协议级 `--bump-revision` 提高锁版本 + 全量同步，与「受控重启 Proxy」运维兜底严格区分 |
 | 6 | 两处错误文案变更（`restore slots failed`、`store: update slots failed`） | **接受** | 多键事务无法归因到单键；逐键回退路径（无 `BatchWriter` 的客户端）仍输出原按 slot 的文案 |
 
 ### Milestone 2（M2）：`codis-shake` 全量提速包
@@ -661,7 +661,7 @@ M4 的 QPS 协议等价测试暴露了 **legacy 引擎的一处既有数据竞�
 | HA 把「未采集到 stats」误判为 `CodeSyncReady` | `ServerHealth.Missing`；`newServerHealth(nil)` 标记 Missing；HA 映射为 `CodeMissing`，绝不 promote |
 | HA 主循环仍拉全量 `Stats()` | 改用 `/api/topom/health`（新增紧凑 `groups`/`proxies`），`?probe=1` 仅用于故障后复检；载荷 **`39,469 B → 589 B`（67x）**；全部既有 HA 决策测试不变 |
 | `Topom.Health()` 未无锁化（`probe==false` 也两次加锁） | 改读 `readTopoSnapshot`+`readStatsView`；慢写期间实测 **`19.4 µs`**（旧为阻塞至写结束） |
-| D4 混合 Epoch 批次绕过任期拦截 | Level-1 改为**逐个 slot** 对照实时 `proxyMaxEpoch`；`[slot0(e=10), slot1(e=5)]` 现在拒绝 slot1；7 条既有验收路径不变 |
+| D4 混合 Epoch 批次绕过锁版本校验 | Level-1 改为**逐个 slot** 对照实时 `proxyMaxEpoch`；`[slot0(e=10), slot1(e=5)]` 现在拒绝 slot1；7 条既有验收路径不变 |
 | 其它读入口仍持 `s.mu` | `GetProxyQPSLimit` / `verifyRDBAnalysisRemoteFetchServer` / `topomPitrDeps` 全部改读快照（测试：持 `s.mu` 时 2s 内返回） |
 | K4 零拷贝未接入写端、`SetRedisBufferSizes` 不可达 | 写端改用 `e.WriteTo(l.client.ProtoWriter())`（线字节一致）；缓冲大小经 `config`+`spec`+`worker` 贯通（默认 256KiB，上限 1MiB）；热路径 `227 ns/1152 B/1 alloc → 117 ns/0 B/0 alloc` |
 | K5 限速器低 QPS 过睡（硬编码 batch=16） | `limiterBatchSize(interval)`：间隔大时批量为 1；cap 10/s 实测 **10.5/s**（旧 3.8/s），cap 20000/s 实测 19851/s 不超限 |
@@ -692,7 +692,7 @@ M4 的 QPS 协议等价测试暴露了 **legacy 引擎的一处既有数据竞�
 | 编号 | 验收项 | 工具 / 方法 | 通过判据 |
 | :--- | :--- | :--- | :--- |
 | **V0-Pre** | **建立 Valkey 9.2.1 Linux 性能基线** | 扩展 `scripts/validation/perf/run_benchmark.py`（支持多分片直连与单/多 Proxy 独立容量模式，记录 `cpu.pprof`/`allocs.pprof`） | 产出改动前 Valkey 9.2.1 正式基线（区分 Proxy 自身极限吞吐与集群端到端吞吐） |
-| **V0** | 全量单测与竞态检测 | `make gotest` + `go test -race ./cmd/... ./pkg/...` | 100% 通过，0 data race（覆盖 D4 Proxy 级任期拦截/超时回滚迟到/仅 Group 变化/同版本冲突/无版本防绕过/提高任期恢复后旧高版本请求被拒绝/Sentinel `SwitchMasters` 独立性、P2 RCU 并发迁移、P5 QPS 降额、S1 批读对照含嵌套键与 Txn 部分失败、K5 多连接顺序栅栏） |
+| **V0** | 全量单测与竞态检测 | `make gotest` + `go test -race ./cmd/... ./pkg/...` | 100% 通过，0 data race（覆盖 D4 Proxy 锁版本校验/超时回滚迟到/仅 Group 变化/同版本冲突/无版本防绕过/提高锁版本恢复后旧高版本请求被拒绝/Sentinel `SwitchMasters` 独立性、P2 RCU 并发迁移、P5 QPS 降额、S1 批读对照含嵌套键与 Txn 部分失败、K5 多连接顺序栅栏） |
 | **V1** | 全量功能回归套件 | `scripts/validation/suite/run_suite.py`（Linux 真机） | Valkey A0–A8、Cluster、Proxy、ACL、QPS、Mirror、PITR、RDB、Migration、HA 全绿 |
 | **V2** | Proxy 微基准（分配与热点局部） | `go test -bench=. -benchmem ./pkg/proxy/...` | 单 key 透传 `allocs/op ≤ 1`；`CLUSTER NODES`（覆盖 `self`/`all`/失败保留/空回退）消除每次格式化拷贝分配；`SLOTSMAPPING` 完整预编码 RESP 字节缓存单独验证能否突破 ≥10x（相对 245µs 基线）；HotKeyCache / QPS / ACL 并发 benchmark ≥10x；`FillSlots` + HotKeyCache 失效耗时 ≥10x |
 | **V3** | Proxy Linux 真机吞吐与尾延迟 | `valkey-benchmark` / `memtier_benchmark`（单 key GET/SET + 100-key MGET/MSET + HotKeyCache + ACL/QPS/Mirror） | 对照 V0-Pre 基线：M3 常规 ≥3x–5x、多 key（核对返回值/实际写入/迁移栅栏/Mirror）/热 key ≥10x、P99 显著下降；M4（若启动）单进程多核向 10x 推进且 30m 长稳零泄漏 |

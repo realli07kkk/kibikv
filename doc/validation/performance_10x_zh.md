@@ -121,7 +121,7 @@ GOOS=linux GOARCH=amd64 go build ./cmd/... ./pkg/...
 | 验收点 | 判据 |
 | --- | --- |
 | 全量竞态 | **100% 通过，0 data race** |
-| D4 Proxy 级任期拦截 | 7 条路径：任期拦截 / 超时回滚迟到 / 仅 Group 变化 / 同版本冲突 / 无版本防绕过 / 提高任期恢复后旧高版本被拒 / Sentinel `SwitchMasters` 独立性 |
+| D4 Proxy 锁版本校验 | 7 条路径：锁版本校验 / 超时回滚迟到 / 仅 Group 变化 / 同版本冲突 / 无版本防绕过 / 提高锁版本恢复后旧高版本被拒 / Sentinel `SwitchMasters` 独立性 |
 | D4 混合 Epoch 整批拒绝 | 正序 `[10,5]`、反序 `[5,10]`、混入无版本——均**整批拒绝、零部分生效** |
 | P2 RCU 并发迁移 | `blockAndWait` 不逃逸；在途请求全部完成后才释放旧后端连接 |
 | P5 QPS 降额 | generation 失效后旧额度不生效 |
@@ -273,7 +273,7 @@ go test -bench=. -benchmem ./pkg/proxy/... 2>&1 | tee .runtime/.../proxy-bench.l
 | 4 | P4 多 key 聚合（默认关） | 开启后合并组返回**后端原生错误**（非旧 `bad mset/del/mget resp`）；合并 MSET 单分片原子 | 依赖旧错误文案的客户端/SDK；灰度前必须核对 |
 | 5 | P6 Raw 直通（默认开） | 单 key 命令跳过 AST；Mirror 或热 key 缓存启用时**不走 raw** | 字节一致性；Mirror/HotKey 组合下的行为 |
 | 6 | P7 移除 `runtime.SetFinalizer` | `unsafe2` 缓冲由 `Conn.Close()` 显式释放 | 堆外字节是否回到基线；**任何新使用方必须显式释放** |
-| 7 | D4 任期拦截 | `proxyMaxEpoch > 0` 后拒绝一切无版本 HTTP `FillSlots`；新增 `stale_epoch`/`stale_seq`/`dispatch_conflict`；恢复需 `--bump-revision` | 滚动升级期旧 dashboard 的行为；在线 `--force` 改路由入口已移出 |
+| 7 | D4 锁版本校验 | `proxyMaxEpoch > 0` 后拒绝一切无版本 HTTP `FillSlots`；新增 `stale_epoch`/`stale_seq`/`dispatch_conflict`；恢复需 `--bump-revision` | 滚动升级期旧 dashboard 的行为；在线 `--force` 改路由入口已移出 |
 | 8 | D4 混合 Epoch | 整批拒绝、零部分生效（正序/反序/混入无版本） | 是否有运维流程依赖「部分生效」 |
 | 9 | D1b 上传/拉取 | options 先到时上传请求时长含解析；远程拉取无 `Content-Length` 时超限由同步 `800` 变为任务错误 | FE 上传大 RDB 的错误提示 |
 | 10 | K3 CRC16 规则 | 原生 Cluster **或** slot 过滤器 **或** Lua function 三条件 | `filter_slot.go` 不再静默 fail-open |
