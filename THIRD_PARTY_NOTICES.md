@@ -46,7 +46,7 @@ project license files and [AUTHORS.md](AUTHORS.md). Keep these files together.
 
 | Component | Notice |
 | --- | --- |
-| AngularJS 1.8.3 | MIT, `angular/LICENSE.md` |
+| AngularJS LTS 1.10.20 (@brickhouse-tech/angular-lts) | MIT, `@brickhouse-tech/angular-lts/LICENSE` |
 | convert-string 0.1.0, convert-hex 0.1.0 and sha256 0.2.0 | MIT per each package README, [notice](licenses/convert-sha256-MIT.txt) |
 | CryptoJS 3.1.2 embedded in sha256 | Jeff Mott, [original three-clause terms](https://storage.googleapis.com/google-code-archive/v2/code.google.com/crypto-js/wiki/License.wiki), [copy](licenses/crypto-js-3.1.2.txt) |
 | jQuery 3.7.1 | MIT, `jquery/LICENSE.txt`. Present in the source tree only |

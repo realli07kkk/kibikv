@@ -46,12 +46,12 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(ev.status, "failed")
         self.assertIn("TestLateRelease", ev.cases[0].error)
 
-    def test_only_known_package_can_be_exempted(self):
+    def test_high_severity_always_fails(self):
         counts = dict(info=0, low=0, moderate=0, high=1, critical=0, total=1)
-        for package, status in (("angular", "passed"), ("another", "failed")):
+        for package in ("angular", "@brickhouse-tech/angular-lts", "another"):
             report = dict(metadata=dict(vulnerabilities=counts),
                           vulnerabilities={package: dict(severity="high", isDirect=True)})
-            self.assertEqual(self.run_case(audit.case_npm_audit, json.dumps(report)), status)
+            self.assertEqual(self.run_case(audit.case_npm_audit, json.dumps(report)), "failed")
 
 
 if __name__ == "__main__":

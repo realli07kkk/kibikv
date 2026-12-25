@@ -197,7 +197,7 @@ Core 管理脚本的手工 `remove-lock` 传入连接文件时，会先执行在
 
 ## 真机验证脚本
 
-[ENV-05 Linux amd64](validation/env05_linux_regression_zh.md#验证基线与计数)的宿主构建、默认配置和 CLI 契约通过。首轮 `gate/gotest` 的并发 slot 迁移用例未达到最低切换次数，修正测试协调后完整检查通过。[依赖审计](validation/env05_linux_regression_zh.md#传输加密与依赖)保留 AngularJS high 例外。[后续补验](validation/env05_linux_regression_zh.md#部署与观测)覆盖 Linux amd64 发行包、arm64 无内核交叉包、Ansible、systemd 模板和两版 Proxy 滚动回退。arm64 原生运行和完整交叉构建仍需对应工具链。发布 Sentinel 模板去除样例主库时同时忽略指令大小写，防止遗留未定义主库的参数。
+[ENV-05 Linux amd64](validation/env05_linux_regression_zh.md#验证基线与计数)的宿主构建、默认配置和 CLI 契约通过。首轮 `gate/gotest` 的并发 slot 迁移用例未达到最低切换次数，修正测试协调后完整检查通过。[依赖审计](validation/env05_linux_regression_zh.md#传输加密与依赖)当时保留 AngularJS high 例外。[后续补验](validation/env05_linux_regression_zh.md#部署与观测)覆盖 Linux amd64 发行包、arm64 无内核交叉包、Ansible、systemd 模板和两版 Proxy 滚动回退。arm64 原生运行和完整交叉构建仍需对应工具链。发布 Sentinel 模板去除样例主库时同时忽略指令大小写，防止遗留未定义主库的参数。
 
 [`../scripts/validation/build/run_build_contract.py`](../scripts/validation/build/run_build_contract.py) 校验本文提到的构建目标与 CLI 契约，共 8 个 case：`build-all`（`make build-all`）、`binaries-version`（每个产物 `--version`，并断言 `kibikv-server` 是 Valkey 9.2.2、产物名是 `valkey-cli` / `valkey-check-aof`）、`default-config-core` / `default-config-proxy`（`--default-config` 输出与 `config/core.toml`、`config/proxy.toml` 逐行一致）、`help-no-legacy-coordinator`（各组件 `--help` 不出现旧 coordinator 选项 token）、`legacy-option-rejected`（`--filesystem` / `--zookeeper` 在解析阶段被拒并给出旧线 SHA）、`platform-no-redis-host`（host 平台 `make build-no-redis-platform` 的产物清单）、`gotest`（可选，需 `--with-gotest`）。它只做 host 平台：跨平台产物仍依赖目标工具链（`ALLOW_CROSS_FULL_BUILD=1` + `PLATFORM_CC_<os>_<arch>`），不覆盖运行期行为、性能与交叉 C 工具链构建。
 
@@ -205,7 +205,7 @@ Core 管理脚本的手工 `remove-lock` 传入连接文件时，会先执行在
 
 功能验证脚本在 `make gotest` 中传入仓库 Server 路径和找到的 etcd 可执行文件。用 `--etcd-bin` 明确指定本地 etcd，按需用 `KIBIKV_TEST_TLS_SERVER` 提供单独启用 TLS 的同版本 Valkey。测试使用 `-count=1 -json`，证据只计顶层用例，并列出跳过和失败的测试。CI 通过 `python3 -B -m unittest -b scripts/validation/*/test_*.py` 运行脚本单测，包含分发许可检查。
 
-[依赖审计](../scripts/validation/security/run_dependency_audit.py)检查根模块和前端。访问 Go 漏洞库失败时仅重试一次，仍无法读取则标记阻塞。npm 报告中的高危例外仅限当前锁文件内的 AngularJS 1.8.3，其余高危和严重项均判失败。此次根模块升级对应 [Go 1.27.5 发布说明](https://go.dev/doc/devel/release#go1.27.5) 和 [GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051)。用更新后的工具链和 `golang.org/x/net v0.64.0` 重新构建已有二进制，再复核审计结果。
+[依赖审计](../scripts/validation/security/run_dependency_audit.py)检查根模块和前端。访问 Go 漏洞库失败时仅重试一次，仍无法读取则标记阻塞。Console 改用 [AngularJS 的社区维护版](https://github.com/brickhouse-tech/angular.js)，精确版本与完整性见[锁文件](../cmd/console/assets/package-lock.json)。新构建必须整目录替换静态资源，保留许可并清除旧缓存。npm 高危和严重项均判失败，历史例外已撤销。此次根模块升级对应 [Go 1.27.5 发布说明](https://go.dev/doc/devel/release#go1.27.5) 和 [GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051)。用更新后的工具链和 `golang.org/x/net v0.64.0` 重新构建已有二进制，再复核审计结果。
 
 `kibikv-admin` 和 `kibikv-bench` 都支持 `--version`。构建契约同时核对组件、兼容链接和随包声明。吞吐与延迟的验证见[性能脚本](../scripts/validation/perf/run_benchmark.py)，构建检查无法代替真机测量。
 

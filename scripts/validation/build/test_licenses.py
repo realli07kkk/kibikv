@@ -21,7 +21,7 @@ class PackageLicenses(unittest.TestCase):
             }.get(binary, [binary.replace("kibikv-", "codis-")])
             for alias in aliases:
                 (self.package / alias).symlink_to(binary)
-        for notice in build.LICENSE_FILES + (build.CHART_SCRIPT,):
+        for notice in build.LICENSE_FILES + (build.CHART_SCRIPT, build.ANGULAR_SCRIPT):
             path = self.package / notice
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("test fixture\n")
@@ -44,7 +44,8 @@ class PackageLicenses(unittest.TestCase):
         self.assertTrue(any(notice in p for p in self.problems()))
 
     def test_requires_chart_runtime_and_notices(self):
-        for name in ("echarts/dist/echarts.common.min.js", "echarts/LICENSE", "echarts/NOTICE",
+        for name in ("@brickhouse-tech/angular-lts/angular.min.js", "@brickhouse-tech/angular-lts/LICENSE",
+                     "echarts/dist/echarts.common.min.js", "echarts/LICENSE", "echarts/NOTICE",
                      "echarts/licenses/LICENSE-d3", "zrender/LICENSE", "tslib/LICENSE.txt",
                      "tslib/CopyrightNotice.txt"):
             with self.subTest(name=name):
@@ -61,7 +62,7 @@ class PackageLicenses(unittest.TestCase):
 
     def test_stale_files_in_nested_build(self):
         output = self.package / "darwin-arm64-no-redis"
-        for name in ("assets/js/highcharts-more.js", "licenses/third_party/jemalloc-go"):
+        for name in ("assets/node_modules/angular", "assets/js/highcharts-more.js", "licenses/third_party/jemalloc-go"):
             with self.subTest(name=name):
                 path = output / name
                 path.parent.mkdir(parents=True, exist_ok=True)

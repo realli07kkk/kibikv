@@ -1,4 +1,11 @@
 ---
+- name: Check the source Console runtime before replacing an installed version
+  assert:
+    that:
+      - "'@brickhouse-tech/angular-lts/angular.min.js' in lookup('file', kibikv_dir + '/bin/assets/index.html')"
+      - "lookup('file', kibikv_dir + '/bin/assets/node_modules/@brickhouse-tech/angular-lts/angular.min.js') | length > 0"
+    fail_msg: "Rebuild the Console and its assets from the same revision before deployment"
+
 - name: Copy kibikv-console binary
   copy: src={{ kibikv_dir }}/bin/kibikv-console dest={{ kibikv_install_dir }}/bin/kibikv-console mode=0755
 
@@ -8,6 +15,11 @@
 - name: Remove retired Highcharts assets after copying current assets
   file:
     path: "{{ kibikv_install_dir }}/bin/assets/node_modules/highcharts"
+    state: absent
+
+- name: Remove retired AngularJS assets after copying the new runtime
+  file:
+    path: "{{ kibikv_install_dir }}/bin/assets/node_modules/angular"
     state: absent
 
 - name: Copy kibikv-console admin script

@@ -1,6 +1,6 @@
 # KibiKV Console 前端
 
-本目录是 `kibikv-console` 的完整静态前端，使用 AngularJS 1.8、Apache ECharts 6.1.0 和现有 Go 反向代理，无额外前端构建步骤。业务页面通过 `Api` / `ClusterStore` 访问数据；只有显式添加 `?mock=1` 时才启用 `mock-api.js`，不会请求真实 Core。
+本目录是 `kibikv-console` 的完整静态前端，使用 AngularJS 社区维护版、Apache ECharts 6.1.0 和现有 Go 反向代理，无额外前端构建步骤。业务页面通过 `Api` / `ClusterStore` 访问数据；只有显式添加 `?mock=1` 时才启用 `mock-api.js`，不会请求真实 Core。
 
 ## 共享 Core
 
@@ -106,10 +106,11 @@ cd scripts/validation/browser
 
 实时概览、历史监控、资源详情和容量分析通过 `ui.js` 的 `trendChart` 共享 SVG 渲染器。页面加载仓库内的 `echarts.common.min.js`，无需访问 CDN。缺测值保留断点，历史同期数据用虚线展示，橙色竖线标记事件。
 
-只在核验或升级图表库时使用 npm。将本目录的 `package.json` 和 `package-lock.json` 复制到空临时目录，在那里执行 `npm ci --ignore-scripts --no-audit --no-fund`。不要在源码目录直接执行，避免覆盖其他已跟踪的静态依赖。
+只在核验或升级前端依赖时使用 npm。核验维护版使用 Node.js 20 及以上。将本目录的 `package.json` 和 `package-lock.json` 复制到空临时目录，在那里执行 `npm ci --ignore-scripts --no-audit --no-fund`。不要在源码目录直接执行，避免覆盖其他已跟踪的静态依赖。升级后替换整套静态目录并重启，不能只覆盖同名脚本。分发检查会拒绝残留的旧版 `node_modules/angular`。
 
 从临时目录的 `node_modules/` 按原相对路径核对以下文件。更新依赖时还应检查上游新增的声明，更新锁文件、[第三方声明](../../../THIRD_PARTY_NOTICES.md)及 `CONSOLE_RUNTIME_ASSETS`，执行 `make kibikv-console` 和[浏览器回归](../../../scripts/validation/browser/README.md)。
 
+- `@brickhouse-tech/angular-lts/angular.min.js`、`@brickhouse-tech/angular-lts/LICENSE`，另保留源码树中的 `package.json`。许可证仅去掉文件末尾多余空行。
 - `echarts/dist/echarts.common.min.js`、`echarts/LICENSE`、`echarts/NOTICE`、`echarts/licenses/LICENSE-d3`
 - `zrender/LICENSE`、`tslib/LICENSE.txt`、`tslib/CopyrightNotice.txt`
 - `echarts`、`zrender`、`tslib` 的 `package.json` 只在源码树中保留，便于核对来源和版本

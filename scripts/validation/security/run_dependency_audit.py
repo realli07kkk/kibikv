@@ -297,19 +297,7 @@ def case_npm_audit(evidence, repo, log_dir, skip):
             )
             return
         if counts["high"] > 0:
-            # 历史例外仅限随包的 AngularJS 1.8.3，不能豁免其他库的新报告。
-            lock = vlib.load_cluster(assets / "package-lock.json")
-            angular = lock.get("packages", {}).get("node_modules/angular", {})
-            if (counts["high"] != 1 or len(advisories) != 1 or advisories[0]["package"] != "angular"
-                    or angular.get("version") != "1.8.3"):
-                case.fail("unexpected high severity findings: {}".format(advisories))
-                return
-            evidence.note(
-                "npm audit reports {} high severity finding(s) accepted as known residual risk "
-                "(AngularJS 1.8.3 is a pinned Console dependency and is not upgradeable in place): {}".format(
-                    counts["high"], ", ".join(item["package"] for item in advisories)
-                )
-            )
+            case.fail("npm audit reports {} high severity finding(s): {}".format(counts["high"], advisories))
 
 
 def case_redis3_removed(evidence, repo, log_dir):

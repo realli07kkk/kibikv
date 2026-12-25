@@ -2,7 +2,7 @@
 
 # 仅发布入口实际引用的依赖及其许可信息。kibikv-console 启动时会缓存整个 assets 目录。
 CONSOLE_RUNTIME_ASSETS := index.html favicon.ico brand/icon.svg brand/wordmark.svg brand/logo-light.svg css/main.css *.js \
-	node_modules/angular/angular.min.js node_modules/angular/LICENSE.md \
+	node_modules/@brickhouse-tech/angular-lts/angular.min.js node_modules/@brickhouse-tech/angular-lts/LICENSE \
 	node_modules/echarts/dist/echarts.common.min.js node_modules/echarts/LICENSE node_modules/echarts/NOTICE \
 	node_modules/echarts/licenses/LICENSE-d3 node_modules/zrender/LICENSE \
 	node_modules/tslib/LICENSE.txt node_modules/tslib/CopyrightNotice.txt \

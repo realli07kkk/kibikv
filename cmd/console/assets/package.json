@@ -1,6 +1,6 @@
 {
   "dependencies": {
-    "angular": "1.8.3",
+    "@brickhouse-tech/angular-lts": "1.10.20",
     "echarts": "6.1.0",
     "jquery": "3.7.1",
     "sha256": "0.2.0"

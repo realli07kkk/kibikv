@@ -27,6 +27,12 @@ description: 保留原拓扑和服务身份，分批切换管理进程与 Proxy�
 
 按兼容计划同步管理工具、Console、HA 和服务身份，分批[将 Proxy 从流量入口移除再升级](/docs/operations/rollout/)。逐批核对发现、证书、认证、限流、业务读写与错误率。涉及存储引擎时单独验证文件和复制兼容性，先用隔离副本演练。
 
+### 升级 Console 静态资源
+
+用同一批制品中的 `assets/` 整目录替换旧资源，保留原目录供整套回退。不要把新脚本直接覆盖到旧目录。新版首页引用 `node_modules/@brickhouse-tech/angular-lts/angular.min.js`，旧路径 `node_modules/angular/` 不应留在服务目录中。使用 Ansible 前先核对构建目录含新版首页和脚本。
+
+重启 Console 以更新内存缓存。刷新页面，检查浏览器网络面板里的脚本加载结果，再核对集群列表和监控图表。若页面空白，先检查静态资源路径、缓存和 Console 版本是否匹配。
+
 ### 引入路由确认结果和连接预算时
 
 - 发布前在隔离环境先验旧配置。客户端字节预算和 ACL 共享连接空闲回收也会用于没有填写这些新字段的配置。对照[当前示例默认值](/docs/reference/defaults/)测试大值、慢读、切换 DB 与混合协议，按需[调整或关闭](../../operations/proxy-tuning/)。
