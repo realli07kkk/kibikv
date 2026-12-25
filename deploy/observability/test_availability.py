@@ -32,6 +32,9 @@ class EvidenceTest(unittest.TestCase):
         expr = {row["alert"]: row["expr"] for row in generated}
         self.assertIn("kibikv_core_cluster_online", expr["KibiKVCoreMetricsMissing"])
         self.assertIn("sum by (cluster_id)", expr["KibiKVCoreLeaderCount"])
+        self.assertIn("kibikv_core_lease_remaining_seconds", expr["KibiKVCoreLeaseDeadline"])
+        self.assertIn("increase(kibikv_core_leadership_losses_total", expr["KibiKVCoreLeaderFlapping"])
+        self.assertIn("kibikv_core_handoff_pending", expr["KibiKVCoreHandoffPending"])
         self.assertIn("kibikv_core_capacity_exhausted", expr["KibiKVCoreCapacityExhausted"])
         self.assertIn("kibikv_core_recovery_blocked", expr["KibiKVCoreRecoveryBlocked"])
         self.assertIn("kibikv_core_failover_sample_stale", expr["KibiKVCoreFailoverStale"])

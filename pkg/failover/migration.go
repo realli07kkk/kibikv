@@ -20,6 +20,7 @@ type MigrationPermit struct {
 	Epoch, Version                      int64
 	Slot, Method, Databases             int
 	SourceGroup, TargetGroup            int
+	SourceMaster, TargetMaster          models.MasterEvidence
 	SourceBoot, TargetBoot, RouteDigest string
 	Entries                             []string
 }
@@ -53,13 +54,45 @@ type MigrationPeers interface {
 	RemoveAcknowledged(context.Context, MigrationBatch) error
 }
 
+// SourceIsolation 由独立隔离执行端回读，只能替代源进程的撤销证据。
+// 不证明目标副本继承了最后一批数据，也不授予提升、提交或删除权限。
+type SourceIsolation interface {
+	VerifySource(context.Context, models.Term, MigrationPermit) (Proof, error)
+}
+
+// PrimaryChange 由参与方在重新核验主库身份时返回。只为核对保留变更证据，
+// 绝不能把旧进程的批次、ACK 或路由许可传给改址后的新主库。
+type PrimaryChange struct {
+	Group  int
+	Boot   string
+	Master models.MasterEvidence
+}
+
+func (*PrimaryChange) Error() string { return "migration primary changed" }
+
+func (x *PrimaryChange) supersedes(p MigrationPermit, who string) bool {
+	if x == nil || x.Boot == "" || x.Boot == who {
+		return false
+	}
+	switch who {
+	case p.SourceBoot:
+		return x.Group == p.SourceGroup && x.Master.Supersedes(p.SourceMaster)
+	case p.TargetBoot:
+		return x.Group == p.TargetGroup && x.Master.Supersedes(p.TargetMaster)
+	}
+	return false
+}
+
 type MigrationRecord struct {
-	Permit    MigrationPermit
-	Phase     string
-	Confirmed []string
-	Cursor    int64
-	Pending   *MigrationBatch
-	Restored  bool
+	Change      *PrimaryChange `json:",omitempty"`
+	SourceFence *Proof         `json:",omitempty"`
+	Reason      string         `json:",omitempty"`
+	Permit      MigrationPermit
+	Phase       string
+	Confirmed   []string
+	Cursor      int64
+	Pending     *MigrationBatch
+	Restored    bool
 }
 
 // 单写执行服务的迁移协议。未提供三方适配器的部署没有移动能力。
@@ -84,7 +117,7 @@ func NewMigration(dir string, id models.ClusterIdentity, slot int, peers Migrati
 }
 
 func (p MigrationPermit) matches(q MigrationPermit) bool {
-	return p.ClusterIdentity == q.ClusterIdentity && p.MigrationID == q.MigrationID && p.Slot == q.Slot && p.Databases == q.Databases && p.Method == q.Method && p.SourceBoot == q.SourceBoot && p.TargetBoot == q.TargetBoot && p.SourceGroup == q.SourceGroup && p.TargetGroup == q.TargetGroup && p.RouteDigest == q.RouteDigest && slices.Equal(p.Entries, q.Entries)
+	return p.ClusterIdentity == q.ClusterIdentity && p.MigrationID == q.MigrationID && p.Slot == q.Slot && p.Databases == q.Databases && p.Method == q.Method && p.SourceBoot == q.SourceBoot && p.TargetBoot == q.TargetBoot && p.SourceMaster == q.SourceMaster && p.TargetMaster == q.TargetMaster && p.SourceGroup == q.SourceGroup && p.TargetGroup == q.TargetGroup && p.RouteDigest == q.RouteDigest && slices.Equal(p.Entries, q.Entries)
 }
 func (p MigrationPermit) same(q MigrationPermit) bool {
 	return p.matches(q) && p.Version == q.Version && p.Epoch == q.Epoch
@@ -110,12 +143,22 @@ func participants(p MigrationPermit) []string {
 }
 
 func (m *Migration) confirm(ctx context.Context, t models.Term, r *MigrationRecord, phase string) error {
-	for _, who := range participants(r.Permit) {
+	peers := participants(r.Permit)
+	if phase == MoveFreezing {
+		peers = append(slices.Clone(r.Permit.Entries), r.Permit.TargetBoot, r.Permit.SourceBoot)
+	}
+	var missing error
+	for _, who := range peers {
 		if err := m.authorize(ctx, t, r.Permit); err != nil {
 			return err
 		}
 		if err := m.peers.Confirm(ctx, r.Permit, who, phase); err != nil {
-			return err
+			if phase != MoveFreezing {
+				return err
+			}
+			// 源端失联不能阻止其余参与方冻结，留存已收到的逐方确认。
+			missing = errors.Join(missing, err)
+			continue
 		}
 		if !slices.Contains(r.Confirmed, who) {
 			r.Confirmed = append(r.Confirmed, who)
@@ -124,7 +167,7 @@ func (m *Migration) confirm(ctx context.Context, t models.Term, r *MigrationReco
 			}
 		}
 	}
-	return m.authorize(ctx, t, r.Permit)
+	return errors.Join(missing, m.authorize(ctx, t, r.Permit))
 }
 
 func (m *Migration) Prepare(ctx context.Context, t models.Term, p MigrationPermit) error {
@@ -134,7 +177,7 @@ func (m *Migration) Prepare(ctx context.Context, t models.Term, p MigrationPermi
 		return err
 	}
 	u, err := uuid.Parse(p.MigrationID)
-	if err != nil || u == uuid.Nil || u.String() != p.MigrationID || p.Epoch != t.Epoch || p.SourceGroup <= 0 || p.TargetGroup <= 0 || p.SourceGroup == p.TargetGroup || p.Databases < 1 || p.RouteDigest == "" || len(p.Entries) == 0 || len(p.Entries) > 96 || p.Method != models.ForwardSync && p.Method != models.ForwardSemiAsync {
+	if !p.SourceMaster.Valid() || !p.TargetMaster.Valid() || t.Phase != models.Ready || err != nil || u == uuid.Nil || u.String() != p.MigrationID || p.Epoch != t.Epoch || p.SourceGroup <= 0 || p.TargetGroup <= 0 || p.SourceGroup == p.TargetGroup || p.Databases < 1 || p.RouteDigest == "" || len(p.Entries) == 0 || len(p.Entries) > 96 || p.Method != models.ForwardSync && p.Method != models.ForwardSemiAsync {
 		return ErrDenied
 	}
 	peers := participants(p)
@@ -165,7 +208,7 @@ func (m *Migration) Prepare(ctx context.Context, t models.Term, p MigrationPermi
 			r.Cursor = 0
 		}
 	}
-	r.Permit, r.Phase, r.Confirmed = p, MovePrepare, nil
+	r.Permit, r.Phase, r.Confirmed, r.Reason = p, MovePrepare, nil, ""
 	if err = m.file.Write(&r); err != nil {
 		return err
 	}
@@ -189,8 +232,24 @@ func (m *Migration) checkBatch(ctx context.Context, t models.Term, b MigrationBa
 		return r, ErrDenied
 	}
 	for _, who := range participants(r.Permit) {
-		if err = m.peers.Confirm(ctx, r.Permit, who, MoveMoving); err != nil {
+		if err = m.authorize(ctx, t, r.Permit); err != nil {
 			return r, err
+		}
+		if err = m.peers.Confirm(ctx, r.Permit, who, MoveMoving); err != nil {
+			// 一次失配即持久冻结。后续连通也不能再沿用旧批次的删除许可。
+			if check := m.authorize(ctx, t, r.Permit); check != nil {
+				return r, errors.Join(err, check)
+			}
+			r.Phase, r.Reason, r.Confirmed = MoveFreezing, "participant_unconfirmed", nil
+			var moved *PrimaryChange
+			if errors.As(err, &moved) && moved.supersedes(r.Permit, who) {
+				r.Change, r.Reason = moved, "primary_changed"
+			}
+			if cause := m.file.Write(&r); cause != nil {
+				return r, errors.Join(err, cause)
+			}
+			cause := m.confirm(ctx, t, &r, MoveFreezing)
+			return r, errors.Join(ErrMigrationPending, err, cause)
 		}
 	}
 	return r, m.authorize(ctx, t, r.Permit)
@@ -217,6 +276,9 @@ func (m *Migration) Restore(ctx context.Context, t models.Term, b MigrationBatch
 	if err = m.peers.Restore(ctx, b); err != nil {
 		return err
 	}
+	if err = m.authorize(ctx, t, r.Permit); err != nil {
+		return err
+	}
 	r.Restored = true
 	return m.file.Write(&r)
 }
@@ -240,6 +302,9 @@ func (m *Migration) Acknowledge(ctx context.Context, t models.Term, b MigrationB
 		return err
 	}
 	if err = m.peers.RemoveAcknowledged(ctx, b); err != nil {
+		return err
+	}
+	if err = m.authorize(ctx, t, r.Permit); err != nil {
 		return err
 	}
 	r.Pending = nil
@@ -274,8 +339,11 @@ func (m *Migration) Freeze(ctx context.Context, t models.Term, p MigrationPermit
 		if err := m.confirm(ctx, t, &r, phase); err != nil {
 			return err
 		}
-		if phase == MoveDraining && r.Pending != nil {
+		if phase == MoveDraining && (r.Pending != nil || r.Change != nil) {
 			r.Phase = MoveReview
+			if r.Change == nil {
+				r.Reason = "batch_unconfirmed"
+			}
 			if err := m.file.Write(&r); err != nil {
 				return err
 			}
@@ -294,7 +362,7 @@ func (m *Migration) Commit(ctx context.Context, t models.Term, p MigrationPermit
 	if _, err := m.file.Read(&r); err != nil {
 		return err
 	}
-	if !p.same(r.Permit) || r.Phase != MoveVerifying || len(r.Confirmed) != len(participants(p)) || r.Pending != nil {
+	if t.Epoch != p.Epoch || t.Phase != models.Ready || !p.same(r.Permit) || r.Phase != MoveVerifying || len(r.Confirmed) != len(participants(p)) || r.Pending != nil {
 		return ErrDenied
 	}
 	r.Phase, r.Confirmed = MoveCommitting, nil
@@ -305,5 +373,61 @@ func (m *Migration) Commit(ctx context.Context, t models.Term, p MigrationPermit
 		return err
 	}
 	r.Phase = MoveCommitted
+	return m.file.Write(&r)
+}
+
+// ReviewIsolatedSource 只在冻结请求已经持久化之后调用。重启后仍须实时回读同一隔离代次。
+func (m *Migration) ReviewIsolatedSource(ctx context.Context, t models.Term, p MigrationPermit, authority SourceIsolation) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if authority == nil || t.Phase != models.RecoveryOnly || m.authorize(ctx, t, p) != nil {
+		return ErrDenied
+	}
+	var r MigrationRecord
+	exists, err := m.file.Read(&r)
+	if err != nil {
+		return err
+	}
+	if !exists || !p.same(r.Permit) || (r.Phase != MoveFreezing && r.Phase != MoveDraining && r.Phase != MoveReview) {
+		return ErrDenied
+	}
+	read := func() (Proof, error) {
+		if err := m.authorize(ctx, t, p); err != nil {
+			return Proof{}, err
+		}
+		f, err := authority.VerifySource(ctx, t, p)
+		if err != nil || f.ClusterIdentity != p.ClusterIdentity || f.Operation != p.MigrationID || f.Boot != p.SourceBoot || f.State != Fenced ||
+			f.Epoch != t.Epoch || f.FenceGeneration <= 0 || f.Revision <= 0 || f.Source == "" || f.Submitted {
+			return Proof{}, ErrDenied
+		}
+		return f, nil
+	}
+	proof, err := read()
+	if err != nil {
+		return err
+	}
+	if old := r.SourceFence; old != nil && (old.Source != proof.Source || old.FenceGeneration > proof.FenceGeneration || old.Revision > proof.Revision || old.Epoch > t.Epoch || old.Epoch < t.Epoch && old.FenceGeneration >= proof.FenceGeneration) {
+		return ErrDenied
+	}
+	r.Phase, r.Reason = MoveReview, "source_unconfirmed"
+	r.SourceFence = &proof
+	r.Confirmed = nil
+	if err := m.file.Write(&r); err != nil {
+		return err
+	}
+	for _, who := range append(slices.Clone(p.Entries), p.TargetBoot) {
+		if m.authorize(ctx, t, p) != nil {
+			return ErrDenied
+		}
+		if err := m.peers.Confirm(ctx, p, who, MoveDraining); err != nil {
+			return err
+		}
+		r.Confirmed = append(r.Confirmed, who)
+	}
+	final, err := read()
+	if err != nil || final != proof || m.authorize(ctx, t, p) != nil {
+		return ErrDenied
+	}
+	r.Reason = "source_isolated"
 	return m.file.Write(&r)
 }

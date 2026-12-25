@@ -526,3 +526,37 @@ func TestSharedWebhookInterrupted(t *testing.T) {
 		t.Fatal("outstanding notification")
 	}
 }
+
+// 已证实的局部冲突只允许独立空分组操作。关联分组和需要完整拓扑的任务继续拒绝。
+func TestSharedScopedGroup(t *testing.T) {
+	f := newHA(t, 1, func(_ *haFixture, s *clusterSpec) { s.HA.SharedTasks = true })
+	name := f.manifest.Clusters[0].Name
+	fault, err := v3.New(v3.Config{Endpoints: []string{f.a.EndpointsFlag}, DialTimeout: time.Second})
+	mustNode(t, err)
+	defer fault.Close()
+	target := models.GroupPath(name, 7)
+	_, err = fault.Put(t.Context(), target, string((&models.Group{Id: 7, PitrJobID: "maintenance"}).Encode()))
+	mustNode(t, err)
+	f.start(t, "a")
+	var term models.Term
+	for until := time.Now().Add(15 * time.Second); time.Now().Before(until); time.Sleep(50 * time.Millisecond) {
+		v, err := f.elections[0].Observe(t.Context())
+		if err == nil && v.Term.Phase == models.Degraded {
+			term = v.Term
+			break
+		}
+	}
+	if term.Epoch == 0 {
+		t.Fatal("restricted group did not converge")
+	}
+	auth := rpc.NewXAuth(name)
+	f.request(t, 0, "a", "PUT", "/api/topom/group/remove/"+auth+"/7", operationID(t), "", 409)
+	f.request(t, 0, "a", "PUT", "/api/topom/group/create/"+auth+"/8", operationID(t), "", 200)
+	f.request(t, 0, "a", "PUT", "/api/topom/group/remove/"+auth+"/8", operationID(t), "", 200)
+	f.request(t, 0, "a", "PUT", "/api/topom/tasks/"+auth, operationID(t), `{"action":"create","id":"health-01","spec":{"kind":"health"}}`, 409)
+	_, err = fault.Put(t.Context(), target, string((&models.Group{Id: 7}).Encode()))
+	mustNode(t, err)
+	if f.ready(t, 0, 0).Epoch != term.Epoch {
+		t.Fatal("unnecessary election")
+	}
+}

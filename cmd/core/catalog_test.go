@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -65,6 +67,8 @@ func TestCatalogLifecycle(t *testing.T) {
 		f.start(t, node)
 	}
 	stable := f.ready(t, 0, 0)
+	discovery := checkDiscovery(t, f)
+	discovery("cluster0")
 	s := nodeSpec(t, f.root, "orders")
 	s.Mode = models.ManagedLease
 	s.HA = &leaseSettings{SharedTasks: true, TTL: 5, Deadline: 3, Retry: 1, Drain: 4}
@@ -138,6 +142,7 @@ func TestCatalogLifecycle(t *testing.T) {
 		return f.ready(t, 1, after)
 	}
 	first := waitLeader(0)
+	discovery("cluster0", "orders")
 	for _, addr := range m.Nodes {
 		got, body := signedNodeRequest(t, addr, "/clusters/"+s.Name+"/api/topom/leadership/overview/"+rpc.NewXAuth(s.Name), s, f.root)
 		var v struct {
@@ -157,6 +162,7 @@ func TestCatalogLifecycle(t *testing.T) {
 	await(func() bool { return status().LockRevision == 0 && routed(404) })
 	mustNode(t, op("abort-drain", status().Revision))
 	second := waitLeader(first.Epoch)
+	discovery("cluster0", "orders")
 	mustNode(t, op("drain-lease", status().Revision))
 	await(func() bool { return status().LockRevision == 0 })
 	mustNode(t, op("disable-lease", status().Revision))
@@ -165,6 +171,7 @@ func TestCatalogLifecycle(t *testing.T) {
 	}
 	mustNode(t, op("detach", status().Revision))
 	await(func() bool { return status().State == "Detached" && routed(404) })
+	discovery("cluster0")
 	if op("handoff-legacy", status().Revision) == nil || op("register", 0) == nil {
 		t.Fatal("detached name reservation bypass")
 	}
@@ -172,6 +179,7 @@ func TestCatalogLifecycle(t *testing.T) {
 	mustNode(t, op("register", status().Revision))
 	mustNode(t, op("enable-lease", status().Revision))
 	waitLeader(second.Epoch)
+	discovery("cluster0", "orders")
 	if current := f.ready(t, 0, 0); !current.SameOwner(stable) {
 		t.Fatal("static cluster disrupted")
 	}
@@ -256,5 +264,83 @@ func TestCatalogSnapshotAndMissingLocal(t *testing.T) {
 	cancel()
 	if _, err := n.syncCatalog(ctx); err == nil || n.routes()[s.Name] != original {
 		t.Fatal("unavailable snapshot detached cluster")
+	}
+}
+
+// 每次读独立 nonce。跨节点仍须同一作用域，版本只前进，且签名覆盖准确的响应字节。
+func checkDiscovery(t *testing.T, f *haFixture) func(...string) {
+	t.Helper()
+	var scope string
+	var last int64
+	return func(names ...string) {
+		t.Helper()
+		slices.Sort(names)
+		for _, host := range f.manifest.Nodes {
+			req, err := http.NewRequestWithContext(t.Context(), "GET", "http://"+host+"/api/v1/clusters", nil)
+			mustNode(t, err)
+			nonce := uuid.NewString()
+			req.Header.Set(consoleauth.DirectoryNonceHeader, nonce)
+			f.root.SignDirectory(req, time.Now())
+			resp, err := http.DefaultClient.Do(req)
+			mustNode(t, err)
+			body, err := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			mustNode(t, err)
+			key, rev, err := f.root.CheckDirectoryProof(resp.Header.Get(consoleauth.DirectoryProofHeader), nonce, body)
+			if err != nil || resp.StatusCode != 200 || key == "" || scope != "" && key != scope || rev < last {
+				t.Fatalf("invalid discovery status=%d rev=%d previous=%d err=%v", resp.StatusCode, rev, last, err)
+			}
+			scope, last = key, rev
+			var ids []models.ClusterIdentity
+			mustNode(t, json.Unmarshal(body, &ids))
+			var got []string
+			for _, v := range ids {
+				got = append(got, v.Name)
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, names) {
+				t.Fatal(got, names)
+			}
+		}
+	}
+}
+
+func TestCatalogStaticProofAndRevocation(t *testing.T) {
+	other := consoleauth.NewKey()
+	f := newHA(t, 2, func(f *haFixture, s *clusterSpec) {
+		if s.Name == "cluster1" {
+			copy := nodeSpec(t, other, s.Name)
+			copy.Mode, copy.HA = s.Mode, s.HA
+			*s = copy
+		}
+	})
+	for node := range f.manifest.Nodes {
+		f.start(t, node)
+	}
+	f.ready(t, 0, 0)
+	f.ready(t, 1, 0)
+	first := checkDiscovery(t, f)
+	first("cluster0")
+	alternate := *f
+	alternate.root = other
+	second := checkDiscovery(t, &alternate)
+	second("cluster1")
+	s := f.manifest.Clusters[0]
+	cfg, err := s.config(f.manifest.StateDir, f.manifest.AdminAddr)
+	mustNode(t, err)
+	eid, _ := f.client.InitialEndpointVersions()
+	plan, _, auth, err := f.manifest.plan(s, cfg, eid)
+	mustNode(t, err)
+	status, err := f.client.ClusterStatus(s.ClusterIdentity)
+	mustNode(t, err)
+	mustNode(t, f.client.ChangeLeaseMode("drain-lease", plan, auth, status.Revision, uuid.NewString()))
+	first()
+	second("cluster1")
+}
+
+func TestCatalogVersionBarrier(t *testing.T) {
+	var state catalogRuntime
+	if !state.checkRevision(7) || state.checkRevision(6) || !state.checkRevision(7) || !state.checkRevision(8) || state.checkRevision(0) {
+		t.Fatal("stale snapshot crossed publication barrier")
 	}
 }

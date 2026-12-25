@@ -150,6 +150,10 @@ AOF 关闭时部分明细会缺失。需要判断备份能否恢复时，另查[
 
 ## 09 控制面与 etcd
 
+按集群查看 Master 选主版本、接管耗时、受限分组、slot 和 Proxy 数量。受限数量为零时仍要看 Master 是否就绪。未能确认范围的故障会限制整个集群。未就绪的接管耗时区分竞选失败（`failed`，包含其他候选胜出）和接管后未就绪就退出（`abandoned`）。
+
+收到 `CoreLeaseDeadline` 时核对续租剩余时间和 etcd 延迟。`CoreLeaderFlapping` 提示五分钟内至少三次退出 Master，先排除维护窗口。`CoreHandoffPending` 持续告警时，按原操作 ID 查已提交任务和通知，核对接收端后再操作。历史和节点维护见[共享 Core 操作指南](../../operations/managed-core/)。
+
 [共享 Core](/docs/operations/managed-core/) 还会显示「共享 Core 集群在线状态」。按 `cluster_id` 核对目标。持久模式运行时为 1。多节点模式下，本机 Master 就绪为 1，健康备节点为 0。按集群跨节点查看 `kibikv_core_leader_ready`，稳定时总和应为 1。没有就绪的 Master 时结合容量不足、接管受阻、距上次续租和确认 Master 身份的时间排查。Master 就绪但「空分组增删是否可用」为 0 时，先核实是否在做只读演练。该指标仅表示能否增删空分组，不能用于判断业务写入是否可用。整台 Core 停止后可能缺测。多个集群可共用实例 ID，进程时长和内存只看一次。
 
 **分开核对集群采集、Core 持锁和 Proxy 在线登记。** 「Core 实例」控制采集与锁相关图表，「Proxy 实例」控制注册与续租。选择同一集群后，两个进程仍需分别确认。

@@ -4,7 +4,7 @@
 
 ## 共享 Core
 
-使用原生多地址与登录模式时，按 UUID 显式授权。`core-ha.js` 展示 Master、候选、接管和审计，`tasks.js` 区分共享任务执行记录与本地队列。切换集群或重新选主后，按原节点和选主版本核对记录。参见[操作指南](../../../site/content/docs/operations/managed-core.md)。模拟场景不执行真实选主和切换。
+使用原生多地址与登录模式时，按 UUID 显式授权。`core-ha.js` 展示 Master、候选、接管和审计，`tasks.js` 区分共享任务执行记录与本地队列。切换集群或重新选主后，按原节点和选主版本核对记录。参见[操作指南](../../../site/content/docs/operations/managed-core.md)。使用 `?mock=1#/kibikv-demo/leadership` 查看正常视图，使用 `?mock=1&scenario=partial#/kibikv-demo/leadership` 核对部分资源受限时的分组、候选和历史。模拟场景不执行真实选主和切换。控制器回归使用 `node cmd/console/testdata/managed-console.cjs`。
 
 ## 部署到真实集群
 

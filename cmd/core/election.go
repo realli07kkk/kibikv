@@ -21,6 +21,7 @@ import (
 )
 
 type clusterElection struct {
+	failed, abandoned telemetry.Durations
 	workStats         workMetrics
 	taskChannel       string
 	n                 *CoreNode
@@ -38,6 +39,8 @@ type clusterElection struct {
 	done              chan struct{}
 	current           atomic.Pointer[tenure]
 	status            atomic.Value
+	observed          atomic.Pointer[etcd.LeadershipView]
+	placement         atomic.Pointer[placementResult]
 	loss              atomic.Value
 	heartbeat         atomic.Int64
 	attempts, lost    atomic.Int64
@@ -48,8 +51,11 @@ type clusterElection struct {
 }
 
 type tenure struct {
+	scopes          atomic.Pointer[topom.LeaseScopes]
 	work            atomic.Pointer[workSample]
 	checkingArchive atomic.Bool
+	draining        atomic.Bool
+	drainStarted    time.Time // 只由持有 gate 的检查循环读写。
 	ha              *topom.FailoverController
 	controller      *clusterElection
 	ctx             context.Context
@@ -142,7 +148,14 @@ func (c *clusterElection) run() {
 			pause(c.ctx, period)
 			continue
 		}
+		observed := v
+		c.observed.Store(&observed)
 		c.status.Store("follower")
+		if v.Maintenance == c.n.manifest.NodeID {
+			c.status.Store("maintenance")
+			pause(c.ctx, period)
+			continue
+		}
 		if v.Term.Epoch != 0 {
 			wait, stop := context.WithTimeout(c.ctx, period)
 			c.control.WaitChange(wait, v.Revision)
@@ -150,7 +163,16 @@ func (c *clusterElection) run() {
 			continue
 		}
 		delay := time.Duration(rand.Int64N(int64(period / 8)))
-		if !c.n.budget.prefers(c.plan.ID, c.n.manifest.NodeID) {
+		version := c.n.budget.generation()
+		preferred := c.n.budget.prefers(c.plan.ID, c.n.manifest.NodeID)
+		if c.n.routing.Load() {
+			plan := c.runtimePlacement()
+			c.placement.Store(&plan)
+			if target := plan.Targets[c.plan.ID]; target != "" {
+				preferred = target == c.n.manifest.NodeID
+			}
+		}
+		if !preferred {
 			delay += period / 3
 		}
 		if !pause(c.ctx, delay) {
@@ -165,10 +187,22 @@ func (c *clusterElection) run() {
 			pause(c.ctx, period)
 			continue
 		}
-		if candidate.Term.Epoch != 0 {
+		if candidate.Term.Epoch != 0 || candidate.Maintenance == c.n.manifest.NodeID {
 			continue
 		}
-		if !c.n.budget.reserve(c.charge) {
+		// 退避期间其他集群可能已抢占或归还名额，重算后再在同一版本上原子预留。
+		if now := c.n.budget.generation(); now != version {
+			version = now
+			plan := c.runtimePlacement()
+			c.placement.Store(&plan)
+			if target := plan.Targets[c.plan.ID]; preferred && target != "" && target != c.n.manifest.NodeID {
+				continue
+			}
+		}
+		if !c.n.budget.reserveAt(c.charge, version) {
+			if c.n.budget.generation() != version {
+				continue
+			}
 			c.status.Store("capacity_exhausted")
 			pause(c.ctx, period)
 			continue
@@ -180,6 +214,7 @@ func (c *clusterElection) run() {
 		v, err = c.control.Campaign(ctx, c.n.manifest.NodeID, c.n.boot)
 		cancel()
 		if err != nil {
+			c.failed.Observe(time.Since(start))
 			c.n.budget.recovered()
 			c.n.budget.release(c.charge)
 			if !errors.Is(err, etcd.ErrOccupied) {
@@ -196,6 +231,9 @@ func (c *clusterElection) run() {
 		c.current.Store(t)
 		c.status.Store("recovering")
 		t.supervise()
+		if t.recoveryTime.Load() == 0 {
+			c.abandoned.Observe(time.Since(start))
+		}
 		c.current.Store(nil)
 		c.n.budget.release(c.charge)
 		c.lost.Add(1)
@@ -276,7 +314,7 @@ func (t *tenure) recovered() {
 }
 
 func (t *tenure) metadataReady() bool {
-	if !t.controller.plan.MetadataWrites {
+	if t.draining.Load() || !t.controller.plan.MetadataWrites {
 		return false
 	}
 	if t.ha == nil {
@@ -419,6 +457,7 @@ func (t *tenure) inspect() {
 			t.cancel(err)
 		} else if errors.Is(err, etcd.ErrUnsafe) && t.valid() {
 			// 已确认的持久故障可持续诊断。反复选主无法修复损坏的归属或超限快照。
+			t.scopes.Store(nil)
 			t.blocker.Store("snapshot_or_binding_invalid")
 			if v.Term.Phase != models.RecoveryOnly && !t.publish(v, models.RecoveryOnly) {
 				return
@@ -436,6 +475,7 @@ func (t *tenure) inspect() {
 		}
 		if recoverErr != nil {
 			if errors.Is(recoverErr, etcd.ErrUnsafe) {
+				t.scopes.Store(nil)
 				t.blocker.Store("task_record_invalid")
 				if v.Term.Phase != models.RecoveryOnly && !t.publish(v, models.RecoveryOnly) {
 					return
@@ -448,6 +488,39 @@ func (t *tenure) inspect() {
 			return
 		}
 	}
+	t.draining.Store(snap.Quiescing(v.Term.NodeID))
+	if !t.draining.Load() {
+		t.drainStarted = time.Time{}
+	}
+	if t.draining.Load() {
+		if t.drainStarted.IsZero() {
+			t.drainStarted = time.Now()
+		}
+		outcome, err := c.data.FinishHandoff(ctx, v.Term, snap, t.valid)
+		if err != nil {
+			if errors.Is(err, models.ErrResultUnknown) {
+				t.cancel(errors.New("handoff_unconfirmed"))
+			}
+			t.progressOK.Store(false)
+			return
+		}
+		switch outcome {
+		case "step_down", "maintenance", "handoff_timeout":
+			t.cancel(errors.New(outcome))
+		case "waiting":
+			// 等待只保留在途任务的回写权，独立的排空截止不会因重复读取而延长。
+			if time.Since(t.drainStarted) >= time.Duration(c.plan.DrainTimeout)*time.Second {
+				t.cancel(errors.New("maintenance_drain_timeout"))
+				return
+			}
+			t.progress()
+		default:
+			t.draining.Store(false)
+			t.progress()
+		}
+		return
+	}
+	var restricted *topom.LeaseScopes
 	if t.top == nil {
 		t.top, err = topom.NewLeaseView(c.config, c.opts, v.Model, snap)
 	}
@@ -455,12 +528,22 @@ func (t *tenure) inspect() {
 	if err != nil {
 		blocker = "invalid_runtime"
 	} else if err = t.top.Refresh(snap, v.Term); err != nil {
+		errors.As(err, &restricted)
 		blocker = err.Error()
 	}
 	if c.plan.Work.Enabled {
 		if err := t.sampleWork(snap); err != nil {
 			blocker = "task_record_invalid"
 		}
+	}
+	if blocker == "" && v.Term.Phase == models.Degraded {
+		if !t.valid() || !t.publish(v, models.Recovering) {
+			return
+		}
+		// 阶段更新会改变锁版本。本轮不能带旧快照继续执行。
+		t.scopes.Store(nil)
+		t.progress()
+		return
 	}
 	if blocker == "" {
 		f, err := snap.Failover()
@@ -478,7 +561,7 @@ func (t *tenure) inspect() {
 	if blocker == "" {
 		// 未完成再次探测时维持受限阶段，避免失联入口反复触发阶段切换。
 		prepare := func() (models.Term, bool) {
-			if v.Term.Phase == models.RecoveryOnly {
+			if v.Term.Phase == models.RecoveryOnly || v.Term.Phase == models.Degraded {
 				if !t.valid() || !t.publish(v, models.Recovering) {
 					return models.Term{}, false
 				}
@@ -492,11 +575,18 @@ func (t *tenure) inspect() {
 			}
 			return c.data.ConfirmAdmission(ctx, v.Term, snap, actual, digest, t.valid)
 		}
-		if err = t.top.Reconcile(ctx, v.Term, t.valid, t.progress, prepare, record); err != nil {
+		// 本轮只在目标身份、入口围栏或准入回执通过时推进。迟到回执不能跨越本轮总截止。
+		valid := func() bool { return ctx.Err() == nil && t.valid() }
+		checkpoint := func() {
+			if valid() {
+				t.progress()
+			}
+		}
+		if err = t.top.Reconcile(ctx, v.Term, valid, checkpoint, prepare, record); err != nil {
 			blocker = err.Error()
 		}
 	}
-	if !t.valid() {
+	if !t.valid() || ctx.Err() != nil {
 		return
 	}
 	t.blocker.Store(blocker)
@@ -505,6 +595,12 @@ func (t *tenure) inspect() {
 		desired = models.RecoveryOnly
 		t.progressOK.Store(false)
 	}
+	if restricted != nil && blocker == restricted.Error() {
+		desired = models.Degraded
+	} else {
+		restricted = nil
+	}
+	t.scopes.Store(restricted)
 	if v.Term.Phase != desired && !t.publish(v, desired) {
 		return
 	}
@@ -553,6 +649,7 @@ func (c *clusterElection) collect(s *telemetry.Snapshot) {
 			s.Gauge("kibikv_core_ownership_age_seconds", t.age(&t.lastKV).Seconds(), attrs...)
 		}
 		if t.lastLease.Load() > 0 {
+			s.Gauge("kibikv_core_lease_remaining_seconds", max(0, (c.plan.Limit()-t.age(&t.lastLease)).Seconds()), attrs...)
 			s.Gauge("kibikv_core_lease_ack_age_seconds", t.age(&t.lastLease).Seconds(), attrs...)
 		}
 	}
@@ -563,6 +660,25 @@ func (c *clusterElection) collect(s *telemetry.Snapshot) {
 		}
 		c.failovers.Collect(s, ha, attrs)
 	}
+	var draining float64
+	var groups, slots, proxies int
+	if t := c.current.Load(); t != nil {
+		if t.draining.Load() {
+			draining = 1
+		}
+		if x := t.scopes.Load(); x != nil {
+			groups, slots, proxies = len(x.Groups), len(x.Slots), len(x.Proxies)
+		}
+	}
+	for _, v := range []struct {
+		name  string
+		count int
+	}{{"group", groups}, {"slot", slots}, {"proxy", proxies}} {
+		s.Gauge("kibikv_core_blocked_resources", float64(v.count), append(attrs, attribute.String("resource_type", v.name))...)
+	}
+	s.Gauge("kibikv_core_handoff_pending", draining, attrs...)
+	s.Durations("kibikv_core_takeover_incomplete_duration_seconds", &c.failed, append(attrs, attribute.String("result", "failed"))...)
+	s.Durations("kibikv_core_takeover_incomplete_duration_seconds", &c.abandoned, append(attrs, attribute.String("result", "abandoned"))...)
 	s.Counter("kibikv_core_failover_legacy_rejected_total", c.rejectedHA.Load(), attrs...)
 	if c.plan.Work.Enabled {
 		c.collectWork(s, attrs)

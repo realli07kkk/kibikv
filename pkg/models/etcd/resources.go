@@ -323,6 +323,7 @@ func (c *Client) RefreshBoot(id models.ClusterIdentity, r models.Resource, expec
 		p.StartTime = r.BootID
 		p.AdmissionDigest, p.AdmissionEpoch, p.ControlProtocol, p.FailoverProtocol = "", 0, 0, 0
 		p.StopDigest = ""
+		p.Stopped = nil
 		p.ReinitRequired = true
 		ops = append(ops, v3.OpPut(o.Target, string(p.Encode())))
 	} else {

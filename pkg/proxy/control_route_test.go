@@ -52,6 +52,11 @@ func TestFailoverDrainAndRoute(t *testing.T) {
 		t.Fatal("partial freeze of mismatched batch")
 	}
 	f.Slots[1] = 1
+	f.Entries[0].Stopped = uuid.NewString()
+	if run(models.RouteFreeze) == nil || p.Slots()[0].Locked {
+		t.Fatal("stopped entry accepted a live permit")
+	}
+	f.Entries[0].Stopped = ""
 	s := &p.router.slots[0]
 	old := s.state.Load()
 	s.stripes[0].inflight.Add(1)

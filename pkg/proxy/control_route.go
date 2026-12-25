@@ -48,7 +48,7 @@ func (p *Proxy) applyPermit(ctx context.Context, t models.Term, q models.RoutePe
 		return errRouteConflict
 	}
 	if !slices.ContainsFunc(f.Entries, func(e models.FailoverEntry) bool {
-		return e.Token == p.model.Token && e.Boot == p.model.StartTime && e.Epoch > 0 && e.Digest != ""
+		return e.Stopped == "" && e.Token == p.model.Token && e.Boot == p.model.StartTime && e.Epoch > 0 && e.Digest != ""
 	}) {
 		return errRouteConflict
 	}

@@ -1881,6 +1881,447 @@
       "collapsed": true,
       "panels": [
         {
+          "title": "续租确认剩余时间",
+          "description": "本机持锁期间，续租截止间隔减去距上次已确认请求发出的时间，最小为零。尚未确认时缺测。\n\nkibikv_core_lease_remaining_seconds · Gauge · s",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_lease_remaining_seconds{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 21,
+          "gridPos": {
+            "x": 0,
+            "y": 42,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "受限资源数量",
+          "description": "本机最近一次完整核对中，受限分组 group、slot 和受影响入口 proxy 的数量。全局受限、未核实或备节点为零，同时检查接管受阻和 Master 就绪指标。\n\nkibikv_core_blocked_resources · Gauge · 1",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_blocked_resources{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{cluster_id}} · {{resource_type}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 22,
+          "gridPos": {
+            "x": 12,
+            "y": 42,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "等待切换 Master",
+          "description": "本机已发现切换或节点维护请求且还在等待收尾时为 1。\n\nkibikv_core_handoff_pending · Gauge · 1",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_handoff_pending{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{cluster_id}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 23,
+          "gridPos": {
+            "x": 0,
+            "y": 51,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "未就绪的接管耗时",
+          "description": "从发起竞选到失败返回（failed，含其他节点胜出），或到成为 Master 后始终未就绪就退出并完成清理（abandoned）。\n\nkibikv_core_takeover_incomplete_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "histogram_quantile(0.95, rate(kibikv_core_takeover_incomplete_duration_seconds_bucket{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval]))",
+              "legendFormat": "P95 · {{kibikv.product}} · {{cluster_id}} · {{result}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "histogram_quantile(0.99, rate(kibikv_core_takeover_incomplete_duration_seconds_bucket{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}[$__rate_interval]))",
+              "legendFormat": "P99 · {{kibikv.product}} · {{cluster_id}} · {{result}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "C",
+              "expr": "kibikv_core_takeover_incomplete_duration_seconds_sum{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"} / (kibikv_core_takeover_incomplete_duration_seconds_count{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"} > 0)",
+              "legendFormat": "累计均值 · {{kibikv.product}} · {{cluster_id}} · {{result}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 24,
+          "gridPos": {
+            "x": 12,
+            "y": 51,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "未就绪的接管耗时 · 样本数",
+          "description": "从发起竞选到失败返回（failed，含其他节点胜出），或到成为 Master 后始终未就绪就退出并完成清理（abandoned）。\n\nkibikv_core_takeover_incomplete_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_takeover_incomplete_duration_seconds_count{\"service.name\"=~\"kibikv-(core|dashboard)\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$core_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{cluster_id}} · {{result}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 25,
+          "gridPos": {
+            "x": 0,
+            "y": 60,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
           "title": "Master 就绪",
           "description": "本节点已确认是 Master 且状态为 Ready 时为 1。按集群跨节点求和，正常为 1。备节点为 0，缺测另查进程。\n\nkibikv_core_leader_ready · Gauge · 1",
           "type": "timeseries",
@@ -1978,11 +2419,11 @@
               "instant": false
             }
           ],
-          "id": 21,
+          "id": 26,
           "gridPos": {
-            "x": 0,
-            "y": 42,
-            "w": 8,
+            "x": 12,
+            "y": 60,
+            "w": 12,
             "h": 9
           }
         },
@@ -2084,11 +2525,11 @@
               "instant": false
             }
           ],
-          "id": 22,
+          "id": 27,
           "gridPos": {
-            "x": 8,
-            "y": 42,
-            "w": 8,
+            "x": 0,
+            "y": 69,
+            "w": 12,
             "h": 9
           }
         },
@@ -2167,11 +2608,11 @@
               "instant": false
             }
           ],
-          "id": 23,
+          "id": 28,
           "gridPos": {
-            "x": 16,
-            "y": 42,
-            "w": 8,
+            "x": 12,
+            "y": 69,
+            "w": 12,
             "h": 9
           }
         },
@@ -2273,11 +2714,11 @@
               "instant": false
             }
           ],
-          "id": 24,
+          "id": 29,
           "gridPos": {
             "x": 0,
-            "y": 51,
-            "w": 8,
+            "y": 78,
+            "w": 12,
             "h": 9
           }
         },
@@ -2379,11 +2820,11 @@
               "instant": false
             }
           ],
-          "id": 25,
+          "id": 30,
           "gridPos": {
-            "x": 8,
-            "y": 51,
-            "w": 8,
+            "x": 12,
+            "y": 78,
+            "w": 12,
             "h": 9
           }
         },
@@ -2485,11 +2926,11 @@
               "instant": false
             }
           ],
-          "id": 26,
+          "id": 31,
           "gridPos": {
-            "x": 16,
-            "y": 51,
-            "w": 8,
+            "x": 0,
+            "y": 87,
+            "w": 12,
             "h": 9
           }
         },
@@ -2608,11 +3049,11 @@
               "instant": false
             }
           ],
-          "id": 27,
+          "id": 32,
           "gridPos": {
-            "x": 0,
-            "y": 60,
-            "w": 8,
+            "x": 12,
+            "y": 87,
+            "w": 12,
             "h": 9
           }
         },
@@ -2731,11 +3172,11 @@
               "instant": false
             }
           ],
-          "id": 28,
+          "id": 33,
           "gridPos": {
-            "x": 8,
-            "y": 60,
-            "w": 8,
+            "x": 0,
+            "y": 96,
+            "w": 12,
             "h": 9
           }
         },
@@ -2814,11 +3255,11 @@
               "instant": false
             }
           ],
-          "id": 29,
+          "id": 34,
           "gridPos": {
-            "x": 16,
-            "y": 60,
-            "w": 8,
+            "x": 12,
+            "y": 96,
+            "w": 12,
             "h": 9
           }
         },
@@ -2897,11 +3338,11 @@
               "instant": false
             }
           ],
-          "id": 30,
+          "id": 35,
           "gridPos": {
             "x": 0,
-            "y": 69,
-            "w": 8,
+            "y": 105,
+            "w": 12,
             "h": 9
           }
         },
@@ -2980,11 +3421,11 @@
               "instant": false
             }
           ],
-          "id": 31,
+          "id": 36,
           "gridPos": {
-            "x": 8,
-            "y": 69,
-            "w": 8,
+            "x": 12,
+            "y": 105,
+            "w": 12,
             "h": 9
           }
         },
@@ -3063,11 +3504,11 @@
               "instant": false
             }
           ],
-          "id": 32,
+          "id": 37,
           "gridPos": {
-            "x": 16,
-            "y": 69,
-            "w": 8,
+            "x": 0,
+            "y": 114,
+            "w": 12,
             "h": 9
           }
         },
@@ -3186,11 +3627,11 @@
               "instant": false
             }
           ],
-          "id": 33,
+          "id": 38,
           "gridPos": {
-            "x": 0,
-            "y": 78,
-            "w": 8,
+            "x": 12,
+            "y": 114,
+            "w": 12,
             "h": 9
           }
         },
@@ -3292,11 +3733,11 @@
               "instant": false
             }
           ],
-          "id": 34,
+          "id": 39,
           "gridPos": {
-            "x": 8,
-            "y": 78,
-            "w": 8,
+            "x": 0,
+            "y": 123,
+            "w": 12,
             "h": 9
           }
         },
@@ -3398,11 +3839,11 @@
               "instant": false
             }
           ],
-          "id": 35,
+          "id": 40,
           "gridPos": {
-            "x": 16,
-            "y": 78,
-            "w": 8,
+            "x": 12,
+            "y": 123,
+            "w": 12,
             "h": 9
           }
         },
@@ -3481,11 +3922,11 @@
               "instant": false
             }
           ],
-          "id": 36,
+          "id": 41,
           "gridPos": {
             "x": 0,
-            "y": 87,
-            "w": 8,
+            "y": 132,
+            "w": 12,
             "h": 9
           }
         },
@@ -3564,11 +4005,11 @@
               "instant": false
             }
           ],
-          "id": 37,
+          "id": 42,
           "gridPos": {
-            "x": 8,
-            "y": 87,
-            "w": 8,
+            "x": 12,
+            "y": 132,
+            "w": 12,
             "h": 9
           }
         },
@@ -3647,11 +4088,11 @@
               "instant": false
             }
           ],
-          "id": 38,
+          "id": 43,
           "gridPos": {
-            "x": 16,
-            "y": 87,
-            "w": 8,
+            "x": 0,
+            "y": 141,
+            "w": 12,
             "h": 9
           }
         },
@@ -3770,11 +4211,11 @@
               "instant": false
             }
           ],
-          "id": 39,
+          "id": 44,
           "gridPos": {
-            "x": 0,
-            "y": 96,
-            "w": 8,
+            "x": 12,
+            "y": 141,
+            "w": 12,
             "h": 9
           }
         },
@@ -3893,11 +4334,11 @@
               "instant": false
             }
           ],
-          "id": 40,
+          "id": 45,
           "gridPos": {
-            "x": 8,
-            "y": 96,
-            "w": 8,
+            "x": 0,
+            "y": 150,
+            "w": 12,
             "h": 9
           }
         },
@@ -4016,11 +4457,11 @@
               "instant": false
             }
           ],
-          "id": 41,
+          "id": 46,
           "gridPos": {
-            "x": 16,
-            "y": 96,
-            "w": 8,
+            "x": 12,
+            "y": 150,
+            "w": 12,
             "h": 9
           }
         },
@@ -4139,11 +4580,11 @@
               "instant": false
             }
           ],
-          "id": 42,
+          "id": 47,
           "gridPos": {
             "x": 0,
-            "y": 105,
-            "w": 8,
+            "y": 159,
+            "w": 12,
             "h": 9
           }
         },
@@ -4248,11 +4689,11 @@
               "instant": false
             }
           ],
-          "id": 43,
+          "id": 48,
           "gridPos": {
-            "x": 8,
-            "y": 105,
-            "w": 8,
+            "x": 12,
+            "y": 159,
+            "w": 12,
             "h": 9
           }
         },
@@ -4331,11 +4772,11 @@
               "instant": false
             }
           ],
-          "id": 44,
+          "id": 49,
           "gridPos": {
-            "x": 16,
-            "y": 105,
-            "w": 8,
+            "x": 0,
+            "y": 168,
+            "w": 24,
             "h": 9
           }
         }
@@ -4428,7 +4869,7 @@
               "instant": false
             }
           ],
-          "id": 46,
+          "id": 51,
           "gridPos": {
             "x": 0,
             "y": 43,
@@ -4551,7 +4992,7 @@
               "instant": false
             }
           ],
-          "id": 47,
+          "id": 52,
           "gridPos": {
             "x": 8,
             "y": 43,
@@ -4674,7 +5115,7 @@
               "instant": false
             }
           ],
-          "id": 48,
+          "id": 53,
           "gridPos": {
             "x": 16,
             "y": 43,
@@ -4683,7 +5124,7 @@
           }
         }
       ],
-      "id": 45,
+      "id": 50,
       "gridPos": {
         "x": 0,
         "y": 42,
@@ -4811,7 +5252,7 @@
               "instant": false
             }
           ],
-          "id": 50,
+          "id": 55,
           "gridPos": {
             "x": 0,
             "y": 44,
@@ -4934,7 +5375,7 @@
               "instant": false
             }
           ],
-          "id": 51,
+          "id": 56,
           "gridPos": {
             "x": 8,
             "y": 44,
@@ -5043,7 +5484,7 @@
               "instant": false
             }
           ],
-          "id": 52,
+          "id": 57,
           "gridPos": {
             "x": 16,
             "y": 44,
@@ -5126,7 +5567,7 @@
               "instant": false
             }
           ],
-          "id": 53,
+          "id": 58,
           "gridPos": {
             "x": 0,
             "y": 53,
@@ -5235,7 +5676,7 @@
               "instant": false
             }
           ],
-          "id": 54,
+          "id": 59,
           "gridPos": {
             "x": 8,
             "y": 53,
@@ -5318,7 +5759,7 @@
               "instant": false
             }
           ],
-          "id": 55,
+          "id": 60,
           "gridPos": {
             "x": 16,
             "y": 53,
@@ -5441,7 +5882,7 @@
               "instant": false
             }
           ],
-          "id": 56,
+          "id": 61,
           "gridPos": {
             "x": 0,
             "y": 62,
@@ -5564,7 +6005,7 @@
               "instant": false
             }
           ],
-          "id": 57,
+          "id": 62,
           "gridPos": {
             "x": 8,
             "y": 62,
@@ -5687,7 +6128,7 @@
               "instant": false
             }
           ],
-          "id": 58,
+          "id": 63,
           "gridPos": {
             "x": 16,
             "y": 62,
@@ -5810,7 +6251,7 @@
               "instant": false
             }
           ],
-          "id": 59,
+          "id": 64,
           "gridPos": {
             "x": 0,
             "y": 71,
@@ -5933,7 +6374,7 @@
               "instant": false
             }
           ],
-          "id": 60,
+          "id": 65,
           "gridPos": {
             "x": 8,
             "y": 71,
@@ -6056,7 +6497,7 @@
               "instant": false
             }
           ],
-          "id": 61,
+          "id": 66,
           "gridPos": {
             "x": 16,
             "y": 71,
@@ -6162,7 +6603,7 @@
               "instant": false
             }
           ],
-          "id": 62,
+          "id": 67,
           "gridPos": {
             "x": 0,
             "y": 80,
@@ -6285,7 +6726,7 @@
               "instant": false
             }
           ],
-          "id": 63,
+          "id": 68,
           "gridPos": {
             "x": 8,
             "y": 80,
@@ -6408,7 +6849,7 @@
               "instant": false
             }
           ],
-          "id": 64,
+          "id": 69,
           "gridPos": {
             "x": 16,
             "y": 80,
@@ -6417,7 +6858,7 @@
           }
         }
       ],
-      "id": 49,
+      "id": 54,
       "gridPos": {
         "x": 0,
         "y": 43,
@@ -6528,7 +6969,7 @@
               "instant": false
             }
           ],
-          "id": 66,
+          "id": 71,
           "gridPos": {
             "x": 0,
             "y": 45,
@@ -6611,7 +7052,7 @@
               "instant": false
             }
           ],
-          "id": 67,
+          "id": 72,
           "gridPos": {
             "x": 12,
             "y": 45,
@@ -6694,7 +7135,7 @@
               "instant": false
             }
           ],
-          "id": 68,
+          "id": 73,
           "gridPos": {
             "x": 0,
             "y": 54,
@@ -6817,7 +7258,7 @@
               "instant": false
             }
           ],
-          "id": 69,
+          "id": 74,
           "gridPos": {
             "x": 12,
             "y": 54,
@@ -6940,7 +7381,7 @@
               "instant": false
             }
           ],
-          "id": 70,
+          "id": 75,
           "gridPos": {
             "x": 0,
             "y": 63,
@@ -7063,7 +7504,7 @@
               "instant": false
             }
           ],
-          "id": 71,
+          "id": 76,
           "gridPos": {
             "x": 12,
             "y": 63,
@@ -7186,7 +7627,7 @@
               "instant": false
             }
           ],
-          "id": 72,
+          "id": 77,
           "gridPos": {
             "x": 0,
             "y": 72,
@@ -7195,7 +7636,7 @@
           }
         }
       ],
-      "id": 65,
+      "id": 70,
       "gridPos": {
         "x": 0,
         "y": 44,

@@ -4,7 +4,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。客户端连接 KibiKV 
 
 ![KibiKV 请求路由和控制面](pictures/architecture.png)
 
-单机入口管理一个集群。共享租约节点支持[在线添加集群](managed_core_zh.md#第五阶段在线添加集群与值班视图)，本地文件提供私有配置，etcd 同版目录与控制计划决定候选资格。[节点目录循环](../cmd/core/catalog.go)按快照和 Watch 独立更新路由。[共享 Core](managed_core_zh.md) 通过节点级监听管理多个独立集群，集群的授权、拓扑和资源独立。持久模式使用独立持久锁，租约模式按集群选主并核对稳定拓扑后接管。Master 可开启[内置故障巡检](managed_core_zh.md#第三阶段数据面高可用)。可另启[共享任务](managed_core_zh.md#第四阶段运维接管)，由当前 Master 领取任务，外部动作与结果确认分开。独立隔离执行端仅在本地演练提供，按集群绑定，不共享主机凭据。
+单机入口管理一个集群。共享租约节点支持[在线添加集群](managed_core_zh.md#第五阶段在线添加集群与值班视图)，本地文件提供私有配置，etcd 同版目录与控制计划决定候选资格。[节点目录循环](../cmd/core/catalog.go)按快照和 Watch 独立更新路由。[原生发现](../cmd/core/directory.go)按相同的 etcd 版本核对固定和动态集群，Console 验证范围、版本和正文。选主与[交回](../pkg/models/etcd/handoff.go)、[历史](../pkg/models/etcd/tenures.go)、[入口停服记录](../pkg/models/etcd/proxy_stop.go)均受本集群的条件事务约束。[共享 Core](managed_core_zh.md) 通过节点级监听管理多个独立集群，集群的授权、拓扑和资源独立。持久模式使用独立持久锁，租约模式按集群选主并核对稳定拓扑后接管。Master 可开启[内置故障巡检](managed_core_zh.md#第三阶段数据面高可用)。可另启[共享任务](managed_core_zh.md#第四阶段运维接管)，由当前 Master 领取任务，外部动作与结果确认分开。独立隔离执行端仅在本地演练提供，按集群绑定，不共享主机凭据。
 
 ## 术语
 

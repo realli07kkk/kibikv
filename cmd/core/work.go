@@ -72,7 +72,7 @@ func (t *tenure) runWork() {
 		case <-t.ctx.Done():
 			return
 		case now := <-tick.C:
-			if !t.ready() || len(slots) == limit {
+			if !t.ready() || t.draining.Load() || len(slots) == limit {
 				continue
 			}
 			sample := t.work.Load()

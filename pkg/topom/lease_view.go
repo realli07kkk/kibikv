@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"sort"
 	"sync/atomic"
 	"time"
@@ -69,6 +70,18 @@ func NewLeaseView(config *Config, opts ManagedOptions, model models.Topom, snap 
 func (v *LeaseView) Close()                                           { v.topom.Close() }
 func (v *LeaseView) ServeHTTP(w http.ResponseWriter, r *http.Request) { v.handler.ServeHTTP(w, r) }
 
+// LeaseScopes 仅用于描述经完整拓扑和归属校验的局部冲突。普通错误仍阻塞整个集群。
+type LeaseScopes struct {
+	Groups  map[int]string `json:"groups"`
+	Slots   []int          `json:"slots"`
+	Proxies []string       `json:"proxies"`
+}
+
+func (x *LeaseScopes) Error() string { return "restricted_resources" }
+func (x *LeaseScopes) AllowsEmptyGroup(gid int) bool {
+	return x != nil && gid > 0 && gid <= models.MaxGroupId && x.Groups[gid] == ""
+}
+
 // Refresh 还充当空闲集群的真实写路径自检。调用者须持有提交串行许可。
 func (v *LeaseView) Refresh(snap LeaseSnapshot, term models.Term) error {
 	s := v.topom
@@ -103,6 +116,7 @@ func (v *LeaseView) Refresh(snap LeaseSnapshot, term models.Term) error {
 			return fmt.Errorf("unresolved_operation")
 		}
 	}
+	scopes := &LeaseScopes{Groups: map[int]string{}}
 	assigned := false
 	for i, slot := range ctx.slots {
 		if slot == nil || slot.Id != i {
@@ -115,7 +129,13 @@ func (v *LeaseView) Refresh(snap LeaseSnapshot, term models.Term) error {
 		}
 		assigned = assigned || slot.GroupId != 0
 		if slot.Action.State != models.ActionNothing || slot.Action.Blocked != "" || slot.Action.TargetId != 0 {
-			return fmt.Errorf("migration_review_required")
+			if slot.GroupId <= 0 || slot.Action.TargetId <= 0 || slot.Action.TargetId == slot.GroupId || ctx.group[slot.Action.TargetId] == nil || len(ctx.group[slot.Action.TargetId].Servers) == 0 ||
+				!slices.Contains([]string{models.ActionPending, models.ActionPreparing, models.ActionPrepared, models.ActionMigrating, models.ActionFinished}, slot.Action.State) {
+				return fmt.Errorf("migration_review_required")
+			}
+			scopes.Groups[slot.GroupId] = "migration_review_required"
+			scopes.Groups[slot.Action.TargetId] = "migration_review_required"
+			scopes.Slots = append(scopes.Slots, i)
 		}
 		if slot.GroupId != 0 && (ctx.group[slot.GroupId] == nil || len(ctx.group[slot.GroupId].Servers) == 0) {
 			return fmt.Errorf("unstable_slot")
@@ -125,9 +145,12 @@ func (v *LeaseView) Refresh(snap LeaseSnapshot, term models.Term) error {
 		return fmt.Errorf("empty_slot_table")
 	}
 	members := 0
-	for _, g := range ctx.group {
-		if g.OutOfSync || g.Promoting.State != "" && g.Failover == nil || g.MasterPending || g.PitrJobID != "" || g.Election != nil || g.Promoting.Planned != nil {
+	for id, g := range ctx.group {
+		if g == nil || g.Id != id || !g.ValidMasterState() || g.Id < 1 || g.Id > models.MaxGroupId {
 			return fmt.Errorf("unstable_group")
+		}
+		if g.OutOfSync || g.Promoting.State != "" && g.Failover == nil || g.MasterPending || g.PitrJobID != "" || g.Election != nil || g.Promoting.Planned != nil {
+			scopes.Groups[g.Id] = "unstable_group"
 		}
 		if g.Failover != nil {
 			raw, err := snap.Read(models.FailoverPath(term.Name), true)
@@ -137,8 +160,11 @@ func (v *LeaseView) Refresh(snap LeaseSnapshot, term models.Term) error {
 			}
 		}
 		for _, srv := range g.Servers {
-			if srv == nil || srv.Action.State != models.ActionNothing && srv.Action.State != "synced" {
-				return fmt.Errorf("pending_replication")
+			if srv == nil {
+				return fmt.Errorf("server_ownership_mismatch")
+			}
+			if srv.Action.State != models.ActionNothing && srv.Action.State != "synced" {
+				scopes.Groups[g.Id] = "pending_replication"
 			}
 			resource := s.managed.resources[srv.Addr]
 			if resource.Kind != "server" || !snap.Bound(resource, models.GroupPath(term.Name, g.Id)) {
@@ -147,7 +173,10 @@ func (v *LeaseView) Refresh(snap LeaseSnapshot, term models.Term) error {
 			members++
 		}
 	}
-	for _, p := range ctx.proxy {
+	for token, p := range ctx.proxy {
+		if p == nil || token != p.Token {
+			return fmt.Errorf("proxy_ownership_mismatch")
+		}
 		r := s.managed.resources[p.AdminAddr]
 		if !r.MatchesProxy(p, term.Name) || !snap.Bound(r, models.ProxyPath(term.Name, p.Token)) {
 			return fmt.Errorf("proxy_ownership_mismatch")
@@ -156,6 +185,16 @@ func (v *LeaseView) Refresh(snap LeaseSnapshot, term models.Term) error {
 	}
 	if members != snap.BindingCount() {
 		return fmt.Errorf("binding_mismatch")
+	}
+	if len(scopes.Groups) > 0 {
+		if raw, err := snap.Read(models.FailoverPath(term.Name), false); err != nil || raw != nil {
+			return fmt.Errorf("authority_conflict")
+		}
+		for token := range ctx.proxy {
+			scopes.Proxies = append(scopes.Proxies, token)
+		}
+		slices.Sort(scopes.Proxies)
+		return scopes
 	}
 	return nil
 }
@@ -223,6 +262,12 @@ func (v *LeaseView) Reconcile(parent stdcontext.Context, t models.Term, valid fu
 		if !valid() {
 			return ErrNotOnline
 		}
+		if p.Stopped != nil {
+			if !p.StoppedFor(t.ClusterIdentity) {
+				return fmt.Errorf("proxy_stop_invalid")
+			}
+			continue
+		}
 		c := s.newProxyClient(p)
 		c.SetTimeout(2 * time.Second)
 		actual, err := c.Model()
@@ -247,6 +292,9 @@ func (v *LeaseView) Reconcile(parent stdcontext.Context, t models.Term, valid fu
 		}
 		sort.Slice(cfg.Policies, func(i, j int) bool { return cfg.Policies[i].Kind < cfg.Policies[j].Kind })
 		targets = append(targets, target{actual, c, a, cfg})
+	}
+	if len(targets) == 0 && len(snap.proxy) > 0 {
+		return fmt.Errorf("all_proxies_stopped")
 	}
 	if len(targets) > 0 {
 		current, ok := beforeApply()

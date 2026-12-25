@@ -78,7 +78,10 @@ func TestRolloutManifestValidation(t *testing.T) {
 	}
 }
 
-func TestRolloutRealProxy(t *testing.T) {
+func TestRolloutRealProxy(t *testing.T)         { testProxyInstall(t, false) }
+func TestSharedInterruptedRollout(t *testing.T) { testProxyInstall(t, true) }
+
+func testProxyInstall(t *testing.T, interrupt bool) {
 	t.Setenv("ROLL_OUT_PRIVATE", "not-in-hook")
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "kibikv-proxy")
@@ -189,6 +192,20 @@ func TestRolloutRealProxy(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("timeout")
 		}
+		if interrupt {
+			// 安装程序已返回，尚未核对新进程。收到取消时不得继续恢复流量。
+			cancel()
+			select {
+			case r := <-done:
+				if r.State != ops.Review {
+					t.Fatal(r)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("rollout still executing")
+			}
+			testClient(zc.ProxyAddr, false)
+			return
+		}
 		if e := first.Close(); e != nil {
 			t.Fatal(e)
 		}
@@ -230,6 +247,17 @@ func TestRolloutRealProxy(t *testing.T) {
 		testClient(ac.ProxyAddr, false)
 	}
 	deploy(a, ac, false)
+	if interrupt {
+		steps, e := os.ReadFile(filepath.Join(dir, "steps"))
+		if e != nil {
+			t.Fatal(e)
+		}
+		token := a.Model().Token
+		if string(steps) != fmt.Sprintf("prepare %s\nwithdraw %s\ninstall %s\n", token, token, token) {
+			t.Fatal("unexpected recovery action", string(steps))
+		}
+		return
+	}
 	testRolloutFiles(t, dir, strings.Repeat("a", 64))
 	deploy(z, zc, true)
 	steps, _ := os.ReadFile(filepath.Join(dir, "steps"))

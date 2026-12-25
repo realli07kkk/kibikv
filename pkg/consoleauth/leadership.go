@@ -12,10 +12,12 @@ import (
 )
 
 const (
-	OperationHeader = "X-Kibikv-Operation"
-	RevisionHeader  = "X-Kibikv-Min-Revision"
-	HopHeader       = "X-Kibikv-Core-Hop"
-	DirectoryHeader = "X-Kibikv-Directory"
+	OperationHeader      = "X-Kibikv-Operation"
+	RevisionHeader       = "X-Kibikv-Min-Revision"
+	HopHeader            = "X-Kibikv-Core-Hop"
+	DirectoryHeader      = "X-Kibikv-Directory"
+	DirectoryProofHeader = "X-Kibikv-Directory-Proof"
+	DirectoryNonceHeader = "X-Kibikv-Directory-Nonce"
 )
 
 // 每个用途单独派生。内部单跳证明绑定原签名、接收节点和选主版本。
@@ -55,4 +57,19 @@ func CheckHeaders(r *http.Request) error {
 		}
 	}
 	return nil
+}
+
+// 不改变目录数组格式。响应证明绑定当前请求、控制面范围、读取版本与完整正文。
+func (k Key) DirectoryProof(nonce, scope string, rev int64, body []byte) string {
+	version := strconv.FormatInt(rev, 10)
+	return scope + "." + version + "." + k.Attest("directory-response-v1", nonce, scope, version, string(body))
+}
+func (k Key) CheckDirectoryProof(proof, nonce string, body []byte) (string, int64, error) {
+	scope, tail, _ := strings.Cut(proof, ".")
+	version, signature, _ := strings.Cut(tail, ".")
+	rev, err := strconv.ParseInt(version, 10, 64)
+	if err != nil || rev < 1 || nonce == "" || scope == "" || !k.ValidAttestation(signature, "directory-response-v1", nonce, scope, version, string(body)) {
+		return "", 0, fmt.Errorf("invalid directory proof")
+	}
+	return scope, rev, nil
 }

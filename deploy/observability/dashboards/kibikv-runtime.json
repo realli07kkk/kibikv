@@ -2672,7 +2672,7 @@
         },
         {
           "title": "动态目录同步失败",
-          "description": "本节点读取或校验目录快照、校验整体容量失败的累计次数。单条配置未就绪另计待载入数。\n\nkibikv_core_catalog_sync_errors_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "description": "本节点同步或为管理请求核对目录快照、校验整体容量失败的累计次数。单条配置未就绪另计待载入数。\n\nkibikv_core_catalog_sync_errors_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",

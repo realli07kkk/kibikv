@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -39,7 +40,7 @@ func (c *Client) changeLeaseMode(action string, p models.ControlPlan, authority 
 		return ErrControlChanged
 	}
 	key := controlKey(m.Name)
-	cond := append(m.stopped(), absent(models.FailoverPath(m.Name)))
+	cond := append(m.stopped(), absent(models.FailoverPath(m.Name)), absent(transferPath(m.Name)))
 	var configOp v3.Op
 	var extra []v3.Op
 	next := m.clusterRecord
@@ -85,7 +86,10 @@ func (c *Client) changeLeaseMode(action string, p models.ControlPlan, authority 
 			if m.State != "Active" || current.DrainID != "" {
 				return ErrControlChanged
 			}
-			cond = append(m.fence(), absent(restorePath(m.Name)), absent(models.FailoverPath(m.Name)), sameRevision(key, expected))
+			cond = append(m.fence(), absent(transferPath(m.Name)), absent(restorePath(m.Name)), absent(models.FailoverPath(m.Name)), sameRevision(key, expected))
+			for node := range p.Nodes {
+				cond = append(cond, absent(maintenanceKey(m.Name, node)))
+			}
 			next.State = "Draining"
 			p.DrainID = drain
 		case "disable-lease", "abort-drain":
@@ -214,16 +218,17 @@ func (e *Election) checkHistory(start, rev int64, id uint64) error {
 }
 
 type LeadershipView struct {
-	Term     models.Term
-	Model    models.Topom
-	Revision int64
+	Maintenance string
+	Term        models.Term
+	Model       models.Topom
+	Revision    int64
 }
 
 // Observe 以线性一致读确认 Master 和选主版本。Watch 仅唤醒下一次 Observe。
 func (e *Election) Observe(ctx context.Context) (LeadershipView, error) {
 	var view LeadershipView
 	start := e.high.Load()
-	r, err := e.c.client.Txn(ctx).If(e.base()...).Then(v3.OpGet(models.LockPath(e.plan.Name))).Commit()
+	r, err := e.c.client.Txn(ctx).If(e.base()...).Then(v3.OpGet(models.LockPath(e.plan.Name)), v3.OpGet(maintenanceKey(e.plan.Name, ""), v3.WithPrefix(), v3.WithLimit(2))).Commit()
 	if err != nil {
 		return view, err
 	}
@@ -234,6 +239,17 @@ func (e *Election) Observe(ctx context.Context) (LeadershipView, error) {
 		return view, ErrControlChanged
 	}
 	view.Revision = r.Header.Revision
+	paused := r.Responses[1].GetResponseRange().Kvs
+	if len(paused) > 1 {
+		return view, ErrControlChanged
+	}
+	if len(paused) == 1 {
+		node := strings.TrimPrefix(string(paused[0].Key), maintenanceKey(e.plan.Name, ""))
+		if e.plan.Nodes[node] == "" || !validUUID(string(paused[0].Value)) {
+			return view, ErrControlChanged
+		}
+		view.Maintenance = node
+	}
 	kvs := r.Responses[0].GetResponseRange().Kvs
 	if len(kvs) == 0 {
 		return view, nil
@@ -244,7 +260,7 @@ func (e *Election) Observe(ctx context.Context) (LeadershipView, error) {
 		return view, ErrControlChanged
 	}
 	l := t.Leadership
-	if l.Phase != models.Ready && l.Phase != models.RecoveryOnly && l.Phase != models.Recovering {
+	if l.Phase != models.Ready && l.Phase != models.Degraded && l.Phase != models.RecoveryOnly && l.Phase != models.Recovering {
 		return view, ErrControlChanged
 	}
 	addr, ok := e.plan.Nodes[l.NodeID]
@@ -288,7 +304,12 @@ func (e *Election) Campaign(ctx context.Context, node, boot string) (LeadershipV
 	l := models.Leadership{Protocol: models.LeaseProtocol, NodeID: node, BootID: boot, EtcdID: e.plan.EtcdID, Phase: models.Recovering, PlanRevision: e.m.revision}
 	t := models.Topom{Leadership: &l, OwnerID: uuid.NewString(), ProductName: e.plan.Name, ClusterID: e.plan.ID, Generation: e.plan.Generation, AdminAddr: addr + "/clusters/" + e.plan.Name, StartTime: time.Now().String(), Token: uuid.NewString()}
 	key := models.LockPath(e.plan.Name)
-	resp, putErr := e.c.client.Txn(ctx).If(append(e.base(), absent(key))...).Then(v3.OpPut(key, string(t.Encode()), v3.WithLease(grant.ID))).Commit()
+	rev, history, err := e.nextHistory(ctx, node)
+	if err != nil {
+		return empty, err
+	}
+	hk := historyPath(e.plan.Name)
+	resp, putErr := e.c.client.Txn(ctx).If(append(e.base(), absent(key), absent(maintenanceKey(e.plan.Name, node)), sameRevision(hk, rev))...).Then(v3.OpPut(key, string(t.Encode()), v3.WithLease(grant.ID)), v3.OpPut(hk, history)).Commit()
 	if putErr == nil && !resp.Succeeded {
 		return empty, ErrOccupied
 	}
@@ -324,7 +345,7 @@ func (e *Election) Renew(ctx context.Context, t models.Term) error {
 }
 
 func (e *Election) Publish(ctx context.Context, v LeadershipView, phase string) (LeadershipView, error) {
-	if phase != models.Ready && phase != models.RecoveryOnly && phase != models.Recovering {
+	if phase != models.Ready && phase != models.Degraded && phase != models.RecoveryOnly && phase != models.Recovering {
 		return v, ErrControlChanged
 	}
 	t := v.Term
@@ -357,7 +378,7 @@ func (e *Election) Release(ctx context.Context, t models.Term) error {
 	if err := e.c.CheckTerm(ctx, t); err != nil {
 		return err
 	}
-	r, err := e.c.client.Txn(ctx).If(e.fence(t)...).Then(v3.OpDelete(models.LockPath(e.plan.Name))).Commit()
+	r, err := e.c.client.Txn(ctx).If(e.fence(t)...).Then(v3.OpDelete(models.LockPath(e.plan.Name)), exitRecord(t, "released")).Commit()
 	if err != nil {
 		return err
 	}

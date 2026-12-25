@@ -213,6 +213,30 @@ func runClusterOperation(m nodeManifest, cfg *coreConfig) error {
 			}
 			return t.Close()
 		}
+		if op.Action == "maintain-node" || op.Action == "resume-node" {
+			if spec.Mode != models.ManagedLease || spec.HA == nil || op.Expected <= 0 {
+				return fmt.Errorf("expected ManagedLease and directory revision")
+			}
+			config, err := spec.config(m.StateDir, m.AdminAddr)
+			if err != nil {
+				return err
+			}
+			eid, _ := client.InitialEndpointVersions()
+			plan, _, auth, err := m.plan(spec, config, eid)
+			if err != nil {
+				return err
+			}
+			election, err := client.Election(plan, auth)
+			if err != nil {
+				return err
+			}
+			if election.DirectoryRevision() != op.Expected {
+				return etcd.ErrControlChanged
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			return election.SetMaintenance(ctx, op.SourceNode, op.DrainID, op.Action == "resume-node")
+		}
 		if !op.Isolated || op.Expected <= 0 {
 			return fmt.Errorf("isolation confirmation and expected revision required")
 		}

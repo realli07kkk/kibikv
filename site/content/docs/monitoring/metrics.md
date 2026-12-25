@@ -5,6 +5,8 @@ weight: 65
 description: 查询原生 OpenTelemetry 指标的中文含义、单位、类型、标签和缺测条件，按名称找到对应的 Grafana 看板。
 ---
 
+切换 Master 时先看 `kibikv_core_handoff_pending` 和 `kibikv_core_lease_remaining_seconds`。未就绪的接管耗时见 `kibikv_core_takeover_incomplete_duration_seconds`。部分分组受限时，按 `resource_type` 查看 `kibikv_core_blocked_resources`，再到「Core 高可用」核对受影响的对象。数量为零不能单独证明就绪。
+
 共享任务按 `cluster_id` 查询。执行中与待核对分别看 `kibikv_core_tasks_running` 和 `kibikv_core_tasks_review`，未确认通知另看 `kibikv_core_task_deliveries_pending`。只有 Master 上报这些数据，缺测时先确认哪个节点是 Master。
 
 共享部署可搜索 `kibikv_core_cluster_online`，结合 [Core 与 etcd 看板](../grafana/#09-控制面与-etcd) 判断单个集群是否停止。租约模式还需按集群跨节点核对 `kibikv_core_leader_ready`，单台备节点返回 0 属于正常情况。

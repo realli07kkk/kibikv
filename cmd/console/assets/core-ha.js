@@ -12,7 +12,7 @@ consoleApp.component('leadershipPage', {
             </div>
             <div class="card-actions">
                 <button class="button button-secondary" ng-click="$ctrl.load()" ng-disabled="$ctrl.busy || $ctrl.pending">刷新状态</button>
-                <button class="button button-primary" ng-if="$ctrl.admin && $ctrl.v.leader_ready" ng-click="$ctrl.switchMaster()" ng-disabled="$ctrl.busy || $ctrl.pending">切换 Master</button>
+                <button class="button button-primary" ng-if="$ctrl.admin && !$ctrl.mock && $ctrl.v.leader_ready && !$ctrl.v.draining" ng-click="$ctrl.switchMaster()" ng-disabled="$ctrl.busy || $ctrl.pending">切换 Master</button>
             </div>
         </header>
         <p role="alert" class="inline-alert inline-alert--error" ng-if="$ctrl.error">{{$ctrl.error}}</p>
@@ -23,24 +23,32 @@ consoleApp.component('leadershipPage', {
                 <div><span>当前 Master</span><strong>{{$ctrl.v.leader.node_id || '未确认'}}</strong></div>
                 <div><span title="每次重新选出 Master 时更新。同一节点再次成为 Master 时也会更新。">选主版本</span><strong>{{$ctrl.v.leader.epoch || '—'}}</strong></div>
                 <div><span>Master 接管耗时</span><strong>{{$ctrl.ms($ctrl.v.recovery_ms)}}</strong></div>
-                <div><span title="仅允许新建空分组，或删除没有 slot 引用的空分组">空分组增删</span><strong ng-class="{'ha-ok':$ctrl.v.write_ready}">{{$ctrl.v.write_ready?'可用':$ctrl.v.metadata_writes?'暂不可用':'未启用'}}</strong></div>
+                <div><span title="仅允许新建空分组，或删除没有 slot 引用的空分组">空分组增删</span><strong ng-class="{'ha-ok':$ctrl.v.write_ready}">{{$ctrl.v.write_ready?'可用':$ctrl.v.metadata_writes?($ctrl.v.blocked_scopes?'仅限无关联分组':'暂不可用'):'未启用'}}</strong></div>
             </section>
-            <p ng-if="!$ctrl.v.leader_ready || $ctrl.v.blocked" class="inline-alert inline-alert--warning" role="status" title="{{$ctrl.v.blocked}}">
+            <p ng-if="!$ctrl.v.blocked_scopes && (!$ctrl.v.leader_ready || $ctrl.v.blocked)" class="inline-alert inline-alert--warning" role="status" title="{{$ctrl.v.blocked}}">
                 {{$ctrl.v.blocked ? $ctrl.reason($ctrl.v.blocked) : $ctrl.summary()}} · 请先核对 etcd 可达性、租约与接管后待核对事项。暂停变更，保留锁和原始执行记录。
             </p>
+            <p ng-if="$ctrl.v.draining" role="status" class="inline-alert inline-alert--warning">正在等待已提交的任务和通知收尾，暂不派发新任务。请按原操作 ID 核对。</p>
+            <section class="card diag-stack" ng-if="$ctrl.v.blocked_scopes">
+                <h2 class="card-title">受限范围</h2>
+                <p ng-repeat="(id,reason) in $ctrl.v.blocked_scopes.groups">分组 {{id}} · {{$ctrl.reason(reason)}}</p>
+                <p>相关 slot 共 {{$ctrl.v.blocked_scopes.slots.length||0}} 个 · 相关入口 {{$ctrl.v.blocked_scopes.proxies.length||0}} 个</p>
+                <p ng-if="$ctrl.v.metadata_writes">可通过管理命令增删无关联的空分组。涉及路由及主库的变更仍受限。</p>
+            </section>
             <div class="ha-columns">
                 <section class="card diag-stack">
                     <h2 class="card-title">Core 节点</h2>
                     <div class="diag-scroll">
                         <table class="diag-table" aria-label="候选节点">
-                            <thead><tr><th>节点</th><th>管理地址</th><th>节点角色</th></tr></thead>
+                            <thead><tr><th>节点</th><th>管理地址</th><th>节点角色</th><th>就绪探测</th></tr></thead>
                             <tbody><tr ng-repeat="(name,addr) in $ctrl.v.candidates">
                                 <td>{{name}}</td><td><code>{{addr}}</code></td>
                                 <td ng-class="{'ha-ok':name===$ctrl.v.leader.node_id}">{{name===$ctrl.v.leader.node_id?'Master':$ctrl.v.leader.epoch?'备节点':'候选节点'}}</td>
+                                <td>{{name===$ctrl.v.maintenance_node?'维护中':$ctrl.v.candidate_ready[name]?'已就绪':'未确认'}}</td>
                             </tr></tbody>
                         </table>
                     </div>
-                    <p>这里只显示选主角色，尚未核实各节点是否在线。请查看各节点的健康检查结果。</p>
+                    <p>就绪探测来自当前 Core 对各节点的健康检查。未确认时请检查管理网络和证书。</p>
                 </section>
                 <section class="card diag-stack">
                     <h2 class="card-title">Master 状态检查</h2>
@@ -48,6 +56,10 @@ consoleApp.component('leadershipPage', {
                     <div class="ha-line"><span>距上次确认 Master 身份</span><b>{{$ctrl.ms($ctrl.v.ownership_age_ms)}}</b></div>
                     <div class="ha-line"><span>距上次自检或恢复进展</span><b>{{$ctrl.ms($ctrl.v.progress_age_ms)}}</b></div>
                     <div class="ha-line"><span>本节点上次退出 Master 的原因（{{$ctrl.v.node_id}}，仅本次启动后）</span><b title="{{$ctrl.v.last_loss}}">{{$ctrl.reason($ctrl.v.last_loss)}}</b></div>
+                    <div class="ha-line" ng-repeat="item in $ctrl.v.history.previous | limitTo:3">
+                        <span>选主版本 {{item.epoch}} · {{item.node_id}}</span><b>{{$ctrl.reason(item.reason)}}</b>
+                    </div>
+                    <p ng-if="$ctrl.v.history_unavailable || $ctrl.v.history.truncated">切换记录不完整，请结合各节点日志核对。</p>
                     <div class="ha-line"><span>集群 ID</span><code>{{$ctrl.v.cluster_id}}</code></div>
                 </section>
             </div>
@@ -89,7 +101,10 @@ consoleApp.component('leadershipPage', {
         const c=this;
         let seq=0;
         c.mode={off:'已关闭',observe:'仅观察',auto:'自动切换'};
-        const reasons={step_down:'手动切换 Master',lease_deadline:'续租超时',kv_deadline:'Master 身份校验超时',
+        c.mock=Api.isMock();
+        const reasons={maintenance_drain_timeout:'节点维护排空超时',handoff_timeout:'排空超时，原 Master 已退出',handoff_unconfirmed:'排空结果待核对',maintenance:'节点维护',released:'正常交回',unconfirmed:'未取得退出原因',
+            restricted_resources:'部分资源受限',proxy_stop_invalid:'停服证明不匹配',all_proxies_stopped:'全部 Proxy 已停服',
+            step_down:'手动切换 Master',lease_deadline:'续租超时',kv_deadline:'Master 身份校验超时',
             progress_deadline:'自检或恢复进度超时',ownership_changed:'本节点已停止担任 Master',phase_uncertain:'无法确认 Master 状态',
             invalid_runtime:'运行配置异常',snapshot_or_binding_invalid:'拓扑快照或资源绑定异常',
             task_record_invalid:'共享任务记录异常',failover_record_invalid:'故障切换记录异常',
@@ -133,7 +148,7 @@ consoleApp.component('leadershipPage', {
         c.reason=value=>Object.hasOwn(reasons,value)?reasons[value]:value||'本次启动后暂无记录';
         c.ms=v=>Number.isFinite(v)?v+' ms':'—';
         c.summary=()=>!c.v?'等待采样':!c.v.confirmed?'Master 未确认':!c.v.leader?.epoch?'暂无 Master':
-            c.v.leader_ready?'Master 就绪':c.v.leader.phase==='recovery_only'?'正在恢复，部分操作受限':'接管中';
+            c.v.draining?'正在排空':c.v.leader_ready?'Master 就绪':c.v.leader.phase==='degraded'?'部分资源受限':c.v.leader.phase==='recovery_only'?'正在恢复，部分操作受限':'接管中';
         c.record=r=>c.recovery?.operations?.entries?.[r.id];
         c.goTasks=()=>Router.go(c.product,'tasks');
         c.load=()=>{

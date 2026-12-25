@@ -164,6 +164,7 @@ type ClusterRuntime struct {
 }
 
 type CoreNode struct {
+	peers        candidateCache
 	catalog      catalogRuntime
 	directoryKey *consoleauth.Key
 	boot         string
@@ -452,7 +453,7 @@ func (n *CoreNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	rt := n.routes()[name]
 	if rt == nil {
-		if n.catalog.unavailable(name) {
+		if n.directoryPending(r.Context(), name) {
 			problem(w, 503, "cluster_configuration_pending")
 			return
 		}

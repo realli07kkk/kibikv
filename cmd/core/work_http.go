@@ -42,7 +42,7 @@ func (t *tenure) serveWork(w http.ResponseWriter, r *http.Request, id consoleaut
 	}
 	defer t.leave()
 	valid := func() bool { return t.valid() && t.view.Load().Term == term }
-	if !valid() || term.Phase != models.Ready && term.Phase != models.RecoveryOnly {
+	if !valid() || term.Phase != models.Ready && term.Phase != models.RecoveryOnly && term.Phase != models.Degraded {
 		problem(w, 503, "recovering")
 		return true
 	}
@@ -181,7 +181,7 @@ func replyRecovery(w http.ResponseWriter, t models.Term, limit int, snap *etcd.S
 // 文件可能很大，不在控制面写入临界区做哈希，也不把路径作为参数。
 func (t *tenure) checkArchive(w http.ResponseWriter, r *http.Request, term models.Term, id string) {
 	c := t.controller
-	if !c.plan.Work.Archive || term.Phase != models.Ready && term.Phase != models.RecoveryOnly || !t.valid() || t.view.Load().Term != term {
+	if !c.plan.Work.Archive || term.Phase != models.Ready && term.Phase != models.RecoveryOnly && term.Phase != models.Degraded || !t.valid() || t.view.Load().Term != term {
 		problem(w, 409, "scope_blocked")
 		return
 	}

@@ -1,6 +1,6 @@
 # 真机验证进度索引
 
-**共享 Core 待验**　[第五阶段核对](../specs/core-ha/KibiKV-Core-v4.1-stage5-67a224eb.md)对应 `67a224eb` 的本机证据，未签收 Linux 三机、生产自动切换或恢复时限。见 [KIBI-0001](../issues/0001-core-ha.md) 和[路线图](../roadmap_zh.md)。不得沿用 ENV-05 的结果；如需改变三机角色，必须按下方 SOP 先取得明确授权。
+**共享 Core 待验**　[第五阶段核对](../specs/core-ha/KibiKV-Core-v4.1-stage5-67a224eb.md)对应 `67a224eb` 的本机证据，后续目录、排空、停服与受限接管回归只补充 macOS 本机证据。未签收 Linux 三机、生产自动切换或恢复时限。见 [KIBI-0001](../issues/0001-core-ha.md) 和[路线图](../roadmap_zh.md)。不得沿用 ENV-05 的结果；如需改变三机角色，必须按下方 SOP 先取得明确授权。
 
 **最近一轮 Linux 记录**　[ENV-05 三机补验与修复](env05_linux_regression_zh.md#三机补验与修复)以 `master` 的 `3733bc45` 加工作区变更复验。最终选定步骤 **137 通过、0 失败、0 阻塞、2 项重复步骤跳过**。Linux Go 顶层 2111 通过、14 跳过。ego-browser 服务器场景 7/7。三成员 mTLS 轮换和分区恢复通过。未做压测，未重跑上轮外部安全审计。三台 ECS 及配套资源已[释放并复核](env05_linux_regression_zh.md#云资源释放核验)。
 
@@ -34,6 +34,8 @@
 ## 本地预检
 
 以下结果只用于定位实现与回归用例，不计入 Linux 验收。
+
+- 2026-12-25 的[共享 Core 本机回归](../issues/0001-core-ha.md#本轮实现与证据)覆盖独立 etcd、临时 Server、接管与中断保护。另以测试证书更换出站信任根，核对 Console 登录后静态资源。生产证书管理、历史公网 503 和前端历史审计例外仍未签收。
 
 - [Mac 单次功能性能对照](mac_functional_10x_zh.md)记录不含固定标签扫描的 17 项本地功能、普通连接配对、分项回退和未验证项。
 - [Valkey 9.2.2 管控与 Proxy 本机验收](valkey9_adaptation_local_zh.md)记录 `0612fe3c` 的实现、命令契约和当时的待验场景。后续按 [ENV-05 实测范围](env05_linux_regression_zh.md)判断。

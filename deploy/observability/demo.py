@@ -13,7 +13,7 @@ SERVICES = ("proxy", "core", "console", "ha", "admin", "shake")
 RESOURCES = {"cluster": "total", "server": "db-a:6379", "proxy": "proxy-a:19000", "group": "1",
              "slot": "512", "migration": "import-01", "rule": "read-routing:reports", "command": "GET",
              "error": "BUSY"}
-ATTRS = {"cluster_id": "d836e626-b0a4-4b68-9e26-3829f5eedd30", "pool": "shared", "phase": "io", "command": "GET", "stage": "total", "signal": "traces",
+ATTRS = {"resource_type": "group", "cluster_id": "d836e626-b0a4-4b68-9e26-3829f5eedd30", "pool": "shared", "phase": "io", "command": "GET", "stage": "total", "signal": "traces",
          "source": "sentinel", "result": "ok", "success": "true", "operation": "ha.health", "reactor": "0",
          "queue": "backend", "code": "Unavailable", "state": "pending", "http.route": "/api/model",
          "http.request.method": "GET", "http.response.status_code": "200"}
@@ -41,6 +41,14 @@ def labels(m):
         fields.update({key: ATTRS[key] for key in m.labels})
         if service == "ha":
             fields.pop("cluster_id", None)
+        if m.key == "core_blocked_resources":
+            for stage in ("group", "slot", "proxy"):
+                yield dict(fields, resource_type=stage)
+            continue
+        if m.key == "core_takeover_incomplete_duration_seconds":
+            for result in ("failed", "abandoned"):
+                yield dict(fields, result=result)
+            continue
         if m.key == "core_task_transitions_total":
             fields["result"] = "claimed"
         if m.key == "core_failover_decisions_total":

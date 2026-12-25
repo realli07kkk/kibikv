@@ -1,12 +1,12 @@
 ## KibiKV 原生 OpenTelemetry 指标字典
 
-这份字典覆盖 366 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。154 个由 Go 组件直接上报，212 个由 Core 从集群监控帧转换。不同资源可以使用同一个名称，共有 285 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
+这份字典覆盖 370 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。158 个由 Go 组件直接上报，212 个由 Core 从集群监控帧转换。不同资源可以使用同一个名称，共有 285 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
 
 ## 读数约定
 
-- **Gauge**（261 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
+- **Gauge**（264 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
 - **Sum**（89 个）是单调累加的累计值。按实例和标签分开计算增量或速率，再按需要聚合。实例重启或手动清零可能重置基线。只有一个样本的短任务请查原值。
-- **Histogram**（16 个）是以秒计的累计耗时分布。在配套 VictoriaMetrics 中，`_count` 为样本数，`_sum` 为耗时之和，`_bucket` 按 `le` 标记不超过桶边界的样本数。区间均值用同段耗时增量除以样本增量，分位数从桶计算。没有新样本时不应解释为零延迟。
+- **Histogram**（17 个）是以秒计的累计耗时分布。在配套 VictoriaMetrics 中，`_count` 为样本数，`_sum` 为耗时之和，`_bucket` 按 `le` 标记不超过桶边界的样本数。区间均值用同段耗时增量除以样本增量，分位数从桶计算。没有新样本时不应解释为零延迟。
 - **单位**沿用 OTLP 元数据。`1` 表示数量、状态、标识或无量纲比值，`1/s` 表示每秒次数，`{cpu}` 表示核数，`%` 表示百分数。`By` 表示字节，`By/s` 和 `KiBy/s` 分别表示字节每秒和 KiB 每秒。`s`、`us` 表示秒和微秒，`ms/s` 与 `us/s` 表示每秒累计的毫秒和微秒。
 - **资源**用 `service.name` 区分 `kibikv-proxy`、`kibikv-core`、`kibikv-ha`、`kibikv-console`、`kibikv-admin` 和 `kibikv-shake`，另有 `service.instance.id`、`service.version` 和 `kibikv.component`。单机每次初始化生成新实例标识。共享 Core 同一进程共用实例标识，进程指标只上报一次。每个运行集群带 `kibikv.product`、`kibikv.cluster.id` 和 `kibikv.cluster.generation`。节点上报的集群在线状态用数据点属性 `kibikv.product` 和 `cluster_id` 区分集群。表中「通用」指全部六种组件，短任务可能只在退出时上报一次。
 - **升级查询**　旧服务名为 `kibikv-dashboard`、`kibikv-fe`。查询跨版本区间时同时选择新旧服务。`kibikv_dashboard_*` 指标由 Core 上报，名称保持不变。
@@ -75,7 +75,11 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | `kibikv_core_catalog_loaded_clusters` | 动态集群已载入 | Gauge | `1` | Core | — | 开启动态目录的节点已载入的动态路由数，包含候选，按进程查看。 |
 | `kibikv_core_catalog_pending_clusters` | 动态集群待载入 | Gauge | `1` | Core | — | 本节点最近一次成功同步时，已批准但等待本地配置、校验或旧实例退出的动态集群数。 |
-| `kibikv_core_catalog_sync_errors_total` | 动态目录同步失败 | Sum | `1` | Core | — | 本节点读取或校验目录快照、校验整体容量失败的累计次数。单条配置未就绪另计待载入数。 |
+| `kibikv_core_catalog_sync_errors_total` | 动态目录同步失败 | Sum | `1` | Core | — | 本节点同步或为管理请求核对目录快照、校验整体容量失败的累计次数。单条配置未就绪另计待载入数。 |
+| `kibikv_core_lease_remaining_seconds` | 续租确认剩余时间 | Gauge | `s` | Core | `cluster_id` | 本机持锁期间，续租截止间隔减去距上次已确认请求发出的时间，最小为零。尚未确认时缺测。 |
+| `kibikv_core_blocked_resources` | 受限资源数量 | Gauge | `1` | Core | `cluster_id`、`resource_type` | 本机最近一次完整核对中，受限分组 group、slot 和受影响入口 proxy 的数量。全局受限、未核实或备节点为零，同时检查接管受阻和 Master 就绪指标。 |
+| `kibikv_core_handoff_pending` | 等待切换 Master | Gauge | `1` | Core | `cluster_id` | 本机已发现切换或节点维护请求且还在等待收尾时为 1。 |
+| `kibikv_core_takeover_incomplete_duration_seconds` | 未就绪的接管耗时 | Histogram | `s` | Core | `cluster_id`、`result` | 从发起竞选到失败返回（failed，含其他节点胜出），或到成为 Master 后始终未就绪就退出并完成清理（abandoned）。 |
 | `kibikv_core_leader_ready` | Master 就绪 | Gauge | `1` | Core | `cluster_id` | 本节点已确认是 Master 且状态为 Ready 时为 1。按集群跨节点求和，正常为 1。备节点为 0，缺测另查进程。 |
 | `kibikv_core_metadata_write_ready` | 空分组增删是否可用 | Gauge | `1` | Core | `cluster_id` | Master 就绪且启用空分组增删时为 1。只允许新建空分组或删除没有 slot 引用的空分组。不能据此判断业务写入或后端操作是否可用。 |
 | `kibikv_core_failover_sample_age_seconds` | 距上次内置巡检的时间 | Gauge | `s` | Core | `cluster_id` | 最近一次完整巡检距今的秒数。仅在启用内置巡检且 Master 本次接管后已有样本时提供。 |

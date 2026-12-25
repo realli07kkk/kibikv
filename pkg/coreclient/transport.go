@@ -168,9 +168,9 @@ func (t *Transport) RoundTrip(r *http.Request) (*http.Response, error) {
 		// 超时不超过本轮剩余时间，给下一个地址保留连接预算。
 		timeout := left
 		if i+1 < len(list) {
-			timeout = max(left/time.Duration(len(list)-i), min(left, 2*time.Second))
+			timeout = left / time.Duration(len(list)-i)
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), timeout)
+		ctx, cancel := context.WithDeadline(r.Context(), deadline.Add(timeout-left))
 		var connected atomic.Bool
 		tr := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
 		out := r.Clone(httptrace.WithClientTrace(ctx, tr))
@@ -215,10 +215,13 @@ func (t *Transport) RoundTrip(r *http.Request) (*http.Response, error) {
 				return nil, err
 			}
 			var ne *net.OpError
-			if !read && (connected.Load() || !errors.As(err, &ne) || ne.Op != "dial") {
+			_, standard := t.Base.(*http.Transport)
+			dialFailed := errors.As(err, &ne) && ne.Op == "dial"
+			beforeSend := !connected.Load() && (dialFailed || standard && errors.Is(err, context.DeadlineExceeded))
+			if !read && !beforeSend {
 				unknown = true
 			}
-			if errors.As(err, &ne) && ne.Op == "dial" {
+			if beforeSend {
 				t.mu.Lock()
 				t.cooldown[addr] = time.Now().Add(2 * time.Second)
 				t.mu.Unlock()

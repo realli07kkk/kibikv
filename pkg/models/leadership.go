@@ -13,6 +13,7 @@ const (
 	LeaseProtocol = 1
 	Recovering    = "recovering"
 	RecoveryOnly  = "recovery_only"
+	Degraded      = "degraded"
 	Ready         = "ready"
 )
 

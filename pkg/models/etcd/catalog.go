@@ -85,3 +85,24 @@ func (c *Client) EnableCatalog(p models.ControlPlan, authority string, expected 
 	}
 	return c.changeLeaseMode("enable-lease", p, authority, expected, "", source, &a)
 }
+
+// StaticDirectory 在首个读取版本上核对后续固定集群，沿用各自的只读权限。
+func (e *Election) StaticDirectory(ctx context.Context, rev int64) (bool, int64, error) {
+	key := directoryKey(e.plan.ID)
+	result, err := e.c.client.Get(ctx, key, v3.WithRev(rev))
+	if err != nil {
+		return false, 0, err
+	}
+	if rev == 0 {
+		rev = result.Header.Revision
+	}
+	if result.Header.ClusterId != e.c.clusterID || result.Header.Revision < rev || rev < e.m.revision || len(result.Kvs) != 1 || result.Kvs[0].Lease != 0 {
+		return false, 0, ErrNoProgress
+	}
+	kv := result.Kvs[0]
+	var record clusterRecord
+	if json.Unmarshal(kv.Value, &record) != nil || record.ClusterIdentity != e.m.ClusterIdentity || record.Validate() != nil {
+		return false, 0, ErrControlChanged
+	}
+	return record.Mode == models.ManagedLease && record.State == "Active" && record.Authority == e.m.Authority && record.Placement == nil, rev, nil
+}

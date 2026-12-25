@@ -216,6 +216,7 @@ func (c *Client) ReenrollCluster(id models.ClusterIdentity, expected int64) erro
 
 // ClusterStatus 的版本供运维复核。状态查询不赋予修改资格，修改时仍以事务比较为准。
 type ClusterStatus struct {
+	Maintenance map[string]string `json:"maintenance,omitempty"`
 	clusterRecord
 	Revision     int64           `json:"revision"`
 	DrainID      string          `json:"drain_id,omitempty"`
@@ -250,6 +251,19 @@ func (c *Client) ClusterStatus(id models.ClusterIdentity) (*ClusterStatus, error
 			return nil, ErrControlChanged
 		}
 		result.DrainID = p.DrainID
+		prefix := maintenanceKey(m.Name, "")
+		entries, err := c.ReadPrefix(strings.TrimSuffix(prefix, "/"))
+		if err != nil {
+			return nil, err
+		}
+		result.Maintenance = make(map[string]string)
+		for key, id := range entries {
+			node := strings.TrimPrefix(key, prefix)
+			if p.Nodes[node] == "" || !validUUID(string(id)) {
+				return nil, ErrUnsafe
+			}
+			result.Maintenance[node] = string(id)
+		}
 	}
 	ctx, cancel := c.newContext()
 	defer cancel()

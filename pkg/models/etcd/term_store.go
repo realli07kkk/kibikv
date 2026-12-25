@@ -216,7 +216,8 @@ type workMutation func(*ops.Shared) (v3.Op, error)
 func (e *Election) submit(ctx context.Context, t models.Term, s *Snapshot, op models.OperationReceipt, gid int, valid func() bool, mutate workMutation) (models.OperationReceipt, error) {
 	var empty models.OperationReceipt
 	recoveryAction := mutate != nil && (op.Action == "recovery/ack" || op.Action == "tasks/ack" || op.Action == "tasks/cancel")
-	if t.Phase != models.Ready && !(t.Phase == models.RecoveryOnly && recoveryAction) {
+	limitedGroup := t.Phase == models.Degraded && (op.Action == "group/create" || op.Action == "group/remove")
+	if t.Phase != models.Ready && !limitedGroup && !((t.Phase == models.RecoveryOnly || t.Phase == models.Degraded) && recoveryAction) {
 		return empty, ErrUnsafe
 	}
 	if t.ClusterIdentity != e.plan.ClusterIdentity || s == nil || valid == nil || t != s.term || op.ClusterIdentity != t.ClusterIdentity || op.Actor == "" || op.Role == "" || op.Digest == "" {
@@ -229,6 +230,9 @@ func (e *Election) submit(ctx context.Context, t models.Term, s *Snapshot, op mo
 		return old, nil
 	} else if !errors.Is(err, ErrNoReceipt) {
 		return empty, err
+	}
+	if s.Quiescing(t.NodeID) && !recoveryAction {
+		return empty, ErrUnsafe
 	}
 	key := e.receiptRoot() + op.ID
 	countKey := e.receiptRoot() + "count"
@@ -295,13 +299,40 @@ func (e *Election) submit(ctx context.Context, t models.Term, s *Snapshot, op mo
 			return empty, ErrUnsafe
 		}
 	case "step-down":
-		change = v3.OpDelete(models.LockPath(t.Name))
+		// 对其他候选的维护也会减少可接管容量，维护结束前不再接受本集群的主动交回。
+		for candidate := range e.plan.Nodes {
+			cond = append(cond, absent(maintenanceKey(t.Name, candidate)))
+		}
+		if running(work) {
+			op.State = "waiting"
+			record := handoff{ID: op.ID, Epoch: t.Epoch, Node: t.NodeID, Until: time.Now().UnixMilli() + e.plan.DrainTimeout*1000}
+			body, err := json.Marshal(record)
+			if err != nil {
+				return empty, err
+			}
+			cond = append(cond, absent(transferPath(t.Name)))
+			change = v3.OpPut(transferPath(t.Name), string(body))
+		} else {
+			change = v3.OpDelete(models.LockPath(t.Name))
+			extra = append(extra, exitRecord(t, "step_down"))
+		}
 	case "group/create", "group/remove":
 		if !e.plan.MetadataWrites || gid < 1 || gid > models.MaxGroupId {
 			return empty, ErrUnsafe
 		}
 		target := models.GroupPath(t.Name, gid)
 		cond = append(cond, sameRevision(target, s.versions[target]))
+		if limitedGroup {
+			for k, b := range s.data {
+				if !strings.HasPrefix(k, models.SlotDir(t.Name)+"/") {
+					continue
+				}
+				var slot models.SlotMapping
+				if json.Unmarshal(b, &slot) != nil || slot.GroupId == gid || slot.Action.TargetId == gid {
+					return empty, ErrUnsafe
+				}
+			}
+		}
 		if op.Action == "group/create" {
 			if s.versions[target] != 0 {
 				return empty, ErrConflict
@@ -310,7 +341,7 @@ func (e *Election) submit(ctx context.Context, t models.Term, s *Snapshot, op mo
 			change = v3.OpPut(target, string(g.Encode()))
 		} else {
 			var g models.Group
-			if json.Unmarshal(s.data[target], &g) != nil || g.Id != gid || len(g.Servers) != 0 || g.PitrJobID != "" || g.Promoting.State != "" || g.Election != nil {
+			if json.Unmarshal(s.data[target], &g) != nil || g.Id != gid || len(g.Servers) != 0 || g.PitrJobID != "" || g.Promoting.State != "" || g.Election != nil || g.OutOfSync || g.Promoting.Planned != nil || g.Failover != nil || g.MasterPending {
 				return empty, ErrConflict
 			}
 			for key, b := range s.data {
@@ -344,7 +375,10 @@ func (e *Election) submit(ctx context.Context, t models.Term, s *Snapshot, op mo
 			return empty, ErrUnsafe
 		}
 	}
-	op.Epoch, op.State, op.Revision = t.Epoch, "committed", 0
+	op.Epoch, op.Revision = t.Epoch, 0
+	if op.Action != "step-down" || !running(work) {
+		op.State = "committed"
+	}
 	b, err := json.Marshal(op)
 	if err != nil {
 		return empty, err
@@ -379,7 +413,7 @@ func (e *Election) ConfirmAdmission(ctx context.Context, term models.Term, s *Sn
 	key := models.ProxyPath(term.Name, actual.Token)
 	b := s.Bindings[actual.AdminAddr]
 	var proxy models.Proxy
-	if b.Target != key || !b.Resource.MatchesProxy(actual, term.Name) || json.Unmarshal(s.data[key], &proxy) != nil || !b.Resource.MatchesProxy(&proxy, term.Name) {
+	if b.Target != key || !b.Resource.MatchesProxy(actual, term.Name) || json.Unmarshal(s.data[key], &proxy) != nil || !b.Resource.MatchesProxy(&proxy, term.Name) || proxy.Stopped != nil {
 		return ErrUnsafe
 	}
 	if proxy.AdmissionEpoch == term.Epoch && proxy.AdmissionDigest == digest {
@@ -459,7 +493,7 @@ func (e *Election) expiredReceipts(ctx context.Context, w *ops.Shared, now time.
 			if json.Unmarshal(kv.Value, &x) != nil || x.ClusterIdentity != e.plan.ClusterIdentity || x.ID != id {
 				return nil, ErrUnsafe
 			}
-			if x.State != "committed" || strings.HasPrefix(x.Action, "tasks/") && (w == nil || w.Pending(x.Object)) {
+			if (x.State != "committed" && x.State != "aborted") || strings.HasPrefix(x.Action, "tasks/") && (w == nil || w.Pending(x.Object)) {
 				continue
 			}
 			out[key] = kv.ModRevision

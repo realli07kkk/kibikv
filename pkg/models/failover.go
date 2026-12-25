@@ -91,10 +91,11 @@ func (p FailoverPolicy) Timings() (FailoverTimings, error) {
 }
 
 type FailoverEntry struct {
-	Token  string `json:"token"`
-	Boot   string `json:"boot"`
-	Epoch  int64  `json:"admission_epoch"`
-	Digest string `json:"admission_digest"`
+	Stopped string `json:"stop_receipt,omitempty"`
+	Token   string `json:"token"`
+	Boot    string `json:"boot"`
+	Epoch   int64  `json:"admission_epoch"`
+	Digest  string `json:"admission_digest"`
 }
 
 // 与组状态同一事务持久化。Revision 仅从协调器键元数据读取。
@@ -159,14 +160,20 @@ func (f *Failover) Allows(action string) bool {
 // 首次提交新路由摘要必须匹配冻结时的旧摘要。选主版本不变时不能任意重复改写。
 func (f *Failover) OriginalEntry(p *Proxy) bool {
 	return slices.ContainsFunc(f.Entries, func(e FailoverEntry) bool {
-		return e.Token == p.Token && e.Boot == p.StartTime && e.Epoch == p.AdmissionEpoch && e.Digest == p.AdmissionDigest
+		return e.Stopped == "" && p.Stopped == nil && e.Token == p.Token && e.Boot == p.StartTime && e.Epoch == p.AdmissionEpoch && e.Digest == p.AdmissionDigest
 	})
 }
 
 // 完成后可能已经写入新的准入回执，紧急冻结仍须覆盖同一启动实例。
 func (f *Failover) HasEntry(p *Proxy) bool {
 	for _, e := range f.Entries {
-		if e.Token == p.Token && e.Boot == p.StartTime && (e.Epoch == p.AdmissionEpoch && e.Digest == p.AdmissionDigest || f.Phase == Completed && p.AdmissionEpoch >= e.Epoch && p.AdmissionDigest != "") {
+		if e.Stopped != "" {
+			if p.StoppedFor(f.ClusterIdentity) && e.Stopped == p.Stopped.Receipt && e.Token == p.Token && e.Boot == p.StartTime && e.Epoch == p.AdmissionEpoch && e.Digest == p.AdmissionDigest {
+				return true
+			}
+			continue
+		}
+		if p.Stopped == nil && e.Token == p.Token && e.Boot == p.StartTime && (e.Epoch == p.AdmissionEpoch && e.Digest == p.AdmissionDigest || f.Phase == Completed && p.AdmissionEpoch >= e.Epoch && p.AdmissionDigest != "") {
 			return true
 		}
 	}

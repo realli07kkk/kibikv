@@ -310,7 +310,7 @@ func (m *managedConsole) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			out.Header.Del(k)
 		}
 	}
-	for _, h := range []string{consoleauth.DirectoryHeader, consoleauth.HopHeader, "Cookie", "Authorization", "Proxy-Authorization", "X-Real-IP", "X-Forwarded-For", "Forwarded", "X-Forwarded-Host", "X-Forwarded-Proto", "Connection", "Upgrade"} {
+	for _, h := range []string{consoleauth.DirectoryHeader, consoleauth.DirectoryNonceHeader, consoleauth.DirectoryProofHeader, consoleauth.HopHeader, "Cookie", "Authorization", "Proxy-Authorization", "X-Real-IP", "X-Forwarded-For", "Forwarded", "X-Forwarded-Host", "X-Forwarded-Proto", "Connection", "Upgrade"} {
 		out.Header.Del(h)
 	}
 	root := m.users.root

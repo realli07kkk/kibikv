@@ -13,8 +13,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // consoleWriteAsset writes one file below root, creating its parent directories.
@@ -336,4 +338,73 @@ func TestConsoleServeHTTPNeverProbesDiskForListAndForward(t *testing.T) {
 	if status, _ = get("/missing.js"); status != http.StatusForbidden {
 		t.Fatalf("missing asset = %d, want 403", status)
 	}
+}
+
+// 使用实际发布目录和已登录会话，分别核对直连与压缩响应，避免仅检查 HTML 成功。
+func TestManagedConsoleBundledAssets(t *testing.T) {
+	cache, err := loadAssets("assets")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, users := testConsoleUsers(t)
+	session, code := users.login("admin", "strong-example-1", "127.0.0.1", time.Now())
+	if code != 200 {
+		t.Fatal(code)
+	}
+	router := &ReverseProxy{}
+	router.publish(map[string]string{})
+	server := httptest.NewServer(newManagedConsole(cache, router, users))
+	defer server.Close()
+	get := func(path, encoding string) []byte {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), "GET", server.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.AddCookie(&http.Cookie{Name: consoleCookie, Value: session})
+		req.Header.Set("Accept-Encoding", encoding)
+		res, err := server.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("%s returned HTTP %d", path, res.StatusCode)
+		}
+		var reader io.Reader = res.Body
+		if res.Header.Get("Content-Encoding") == "gzip" {
+			z, err := gzip.NewReader(res.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer z.Close()
+			reader = z
+		}
+		body, err := io.ReadAll(reader)
+		if err != nil || len(body) == 0 {
+			t.Fatalf("empty or invalid asset %s: %v", path, err)
+		}
+		return body
+	}
+	page := get("/", "identity")
+	matches := regexp.MustCompile(`<(?:script|link)\b[^>]*?\b(?:src|href)="([^"]+)"`).FindAllSubmatch(page, -1)
+	if len(matches) == 0 {
+		t.Fatal("no bundled assets")
+	}
+	for _, match := range matches {
+		ref, err := url.Parse(string(match[1]))
+		if err != nil || ref.IsAbs() || ref.Host != "" || !filepath.IsLocal(ref.Path) {
+			t.Fatalf("unexpected URL %s", match[1])
+		}
+		source, err := os.ReadFile(filepath.Join("assets", ref.Path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, encoding := range []string{"identity", "gzip"} {
+			if !bytes.Equal(get("/"+ref.RequestURI(), encoding), source) {
+				t.Fatalf("%s returned a different %s body", ref.Path, encoding)
+			}
+		}
+	}
+	t.Logf("verified %d resources with both encodings", len(matches))
 }

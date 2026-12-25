@@ -65,6 +65,23 @@ class TestDeploymentRender(unittest.TestCase):
         m["core_node_id"] = "../a"
         self.assertNotEqual(run().returncode, 0)
 
+    def test_managed_directory(self):
+        node = self.work / "node.json"
+        one = {"name": "orders", "mode": "ManagedLease", "core_ha": {}}
+        base = {"core_node_id": "a", "core_nodes": {"a": "a:1", "b": "b:1"},
+                "admin_addr": "a:1", "cluster_directory": "/etc/kibikv/clusters.d"}
+        cases = [({}, True), ({"clusters": []}, True), ({"clusters": [one]}, True),
+                 ({"cluster_directory": ""}, False), ({"cluster_directory": "/etc/../etc"}, False),
+                 ({"cluster_directory": "relative"}, False), ({"clusters": {}}, False),
+                 ({"core_node_id": "z"}, False), ({"core_nodes": {"a": "a:1"}}, False),
+                 ({"clusters": [dict(one, core_ha={"failover_mode": "auto"})]}, False)]
+        for changes, ok in cases:
+            with self.subTest(changes=changes):
+                node.write_text(json.dumps(dict(base, **changes)))
+                p = subprocess.run([sys.executable, "-B", self.work / "render.py",
+                                    "--managed-core", node, "--output-dir", self.root], capture_output=True)
+                self.assertEqual(p.returncode == 0, ok, p.stderr)
+
     def test_development(self):
         for product in ("alpha", "beta"):
             self.render(product)

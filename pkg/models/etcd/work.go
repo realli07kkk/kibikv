@@ -136,6 +136,9 @@ func (e *Election) updateWork(ctx context.Context, t models.Term, s *Snapshot, v
 }
 
 func (e *Election) ClaimTask(ctx context.Context, t models.Term, s *Snapshot, valid func() bool) (*ops.Ticket, error) {
+	if s == nil || s.Quiescing(t.NodeID) {
+		return nil, ErrUnsafe
+	}
 	return e.updateWork(ctx, t, s, valid, func(w *ops.Shared, now int64) (*ops.Ticket, error) {
 		ledger, err := s.Operations()
 		if err != nil || len(ledger.Restrictions(t.Epoch)) > 0 {
@@ -155,6 +158,9 @@ func (e *Election) ClaimTask(ctx context.Context, t models.Term, s *Snapshot, va
 	})
 }
 func (e *Election) SubmitTask(ctx context.Context, t models.Term, s *Snapshot, x ops.Ticket, valid func() bool) (*ops.Ticket, error) {
+	if s == nil || s.Quiescing(t.NodeID) {
+		return nil, ErrUnsafe
+	}
 	return e.updateWork(ctx, t, s, valid, func(w *ops.Shared, now int64) (*ops.Ticket, error) { return w.Submit(t, x, now) })
 }
 func (e *Election) FinishTask(ctx context.Context, t models.Term, s *Snapshot, x ops.Ticket, r ops.Completion, valid func() bool) error {

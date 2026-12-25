@@ -178,7 +178,7 @@ func (e *Election) AdvanceFailover(ctx context.Context, t models.Term, s *Snapsh
 		k := workKey(t.ClusterIdentity)
 		cond = append(cond, sameRevision(k, s.versions[k]))
 	}
-	entries := 0
+	entries, live := 0, 0
 	for k, b := range s.data {
 		if strings.HasPrefix(k, models.ProxyDir(t.Name)+"/") {
 			var p models.Proxy
@@ -187,9 +187,12 @@ func (e *Election) AdvanceFailover(ctx context.Context, t models.Term, s *Snapsh
 			}
 			cond = append(cond, sameRevision(k, s.versions[k]))
 			entries++
+			if p.Stopped == nil {
+				live++
+			}
 		}
 	}
-	if entries != len(f.Entries) || entries > 96 {
+	if live == 0 || entries != len(f.Entries) || entries > 96 {
 		return 0, ErrUnsafe
 	}
 	data, err := json.Marshal(f)

@@ -245,12 +245,22 @@ def render_managed(manifest, output):
     with open(manifest, encoding="utf-8") as f:
         m = json.load(f)
     node = m.get("core_node_id", "")
-    if (not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*", node)
-            or not m.get("clusters") or not m.get("admin_addr")
-            or node not in m.get("core_nodes", {})):
-        raise ValueError("managed Core requires a registered node and clusters")
-    for spec in m["clusters"]:
-        if (spec.get("mode") != "ManagedLease" or not isinstance(spec.get("core_ha"), dict)
+    clusters = m.get("clusters", [])
+    directory = m.get("cluster_directory", "")
+    nodes = m.get("core_nodes")
+    if (not isinstance(node, str) or not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*", node)
+            or not isinstance(nodes, dict) or node not in nodes or not nodes[node] or not m.get("admin_addr")):
+        raise ValueError("managed Core requires a registered node and admin_addr")
+    # 可以异机渲染，目录属主、私有权限和实际内容由目标机上的 Core 再核对。
+    if (not isinstance(directory, str) or directory and
+            (not directory.startswith("/") or directory.startswith("//") or directory == "/"
+             or os.path.normpath(directory) != directory or "\x00" in directory or len(nodes) < 2)):
+        raise ValueError("expected an absolute cluster_directory and registered candidates")
+    if not isinstance(clusters, list) or not (clusters or directory):
+        raise ValueError("managed Core requires clusters or cluster_directory")
+    for spec in clusters:
+        if (not isinstance(spec, dict) or spec.get("mode") != "ManagedLease"
+                or not isinstance(spec.get("core_ha"), dict)
                 or spec["core_ha"].get("failover_mode", "off") not in ("off", "observe")):
             raise ValueError("managed deployment requires ManagedLease with off or observe")
     unit = readfile(os.path.join(os.path.dirname(__file__), "templates"), "managed-core.service.template")

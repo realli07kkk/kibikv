@@ -3,8 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -18,6 +16,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/models/etcd"
 	"github.com/realli07kkk/kibikv/pkg/ops"
 	"github.com/realli07kkk/kibikv/pkg/proxy"
+	"github.com/realli07kkk/kibikv/pkg/topom"
 	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
@@ -58,37 +57,7 @@ func (n *CoreNode) nodeRequest(w http.ResponseWriter, r *http.Request) bool {
 			problem(w, 503, "routing_unavailable")
 			return true
 		}
-		list := []models.ClusterIdentity{}
-		view := n.routeView()
-		var root *consoleauth.Key
-		if n.directoryKey != nil && n.directoryKey.CheckDirectory(r, time.Now()) {
-			root = n.directoryKey
-		}
-		for _, rt := range view.loaded {
-			rt.mu.RLock()
-			c := rt.election
-			rt.mu.RUnlock()
-			if c != nil && c.root.CheckDirectory(r, time.Now()) {
-				root = &c.root
-				list = append(list, c.plan.ClusterIdentity)
-			}
-		}
-		if root == nil {
-			problem(w, 403, "directory_forbidden")
-		} else {
-			// 某个本地清单缺失不影响其他集群发现。只有同一签名域的已授权条目可见。
-			for _, e := range view.pending {
-				if view.loaded[e.Name] != nil {
-					continue
-				}
-				key := root.ForCluster(e.ID, e.Generation)
-				sum := sha256.Sum256(key[:])
-				if e.Authority == hex.EncodeToString(sum[:]) {
-					list = append(list, e.ClusterIdentity)
-				}
-			}
-			reply(w, 200, list)
-		}
+		n.serveDirectory(w, r)
 	default:
 		return false
 	}
@@ -176,10 +145,31 @@ func (c *clusterElection) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		problem(w, 503, "leadership_uncertain")
 		return
 	}
+	if r.Method == http.MethodPut && id.Role == consoleauth.Proxy && path == "/api/topom/proxy/stopped/"+auth {
+		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+		if !t.enter(ctx) {
+			problem(w, 503, "leadership_uncertain")
+			return
+		}
+		defer t.leave()
+		if !t.valid() || t.view.Load().Term != leader {
+			problem(w, 503, "not_leader")
+			return
+		}
+		snap, err := c.data.Snapshot(ctx, leader, 0)
+		if err != nil {
+			operationError(w, err)
+			return
+		}
+		c.stopNotification(ctx, w, r, t, snap)
+		return
+	}
 	if c.plan.Work.Enabled && t.serveWork(w, r, id, leader, path, auth) {
 		return
 	}
-	if !t.ready() {
+	scoped := leader.Phase == models.Degraded && r.Method == http.MethodPut && strings.HasPrefix(path, "/api/topom/group/") && c.plan.MetadataWrites
+	if !scoped && !t.ready() {
 		problem(w, 503, "recovering")
 		return
 	}
@@ -190,7 +180,7 @@ func (c *clusterElection) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer t.leave()
-	if !t.ready() || t.view.Load().Term != leader || t.top == nil {
+	if (!scoped && !t.ready()) || !t.valid() || t.view.Load().Term != leader || t.top == nil {
 		problem(w, 503, "not_leader")
 		return
 	}
@@ -204,7 +194,17 @@ func (c *clusterElection) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		operationError(w, err)
 		return
 	}
-	if err := t.top.Refresh(snap, leader); err != nil {
+	refreshErr := t.top.Refresh(snap, leader)
+	if scoped {
+		var scopes *topom.LeaseScopes
+		if !errors.As(refreshErr, &scopes) || !t.valid() || t.scopes.Load() == nil {
+			problem(w, 409, "scope_blocked")
+			return
+		}
+		t.write(ctx, w, r, id, leader, snap, path, auth, scopes)
+		return
+	}
+	if err := refreshErr; err != nil {
 		t.blocker.Store(err.Error())
 		t.progressOK.Store(false)
 		problem(w, 503, "recovering")
@@ -227,26 +227,29 @@ func (c *clusterElection) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		problem(w, 409, "scope_blocked")
 		return
 	}
-	if id.Role == consoleauth.Proxy && strings.HasPrefix(path, "/api/topom/proxy/stopped/") {
-		// 只接收并核对已知进程的通知，绝不凭此移除入口或放行写入。
-		c.stopNotification(w, r, t, snap, auth, path)
-		return
-	}
-	t.write(ctx, w, r, id, leader, snap, path, auth)
+	t.write(ctx, w, r, id, leader, snap, path, auth, nil)
 }
-func (c *clusterElection) stopNotification(w http.ResponseWriter, r *http.Request, t *tenure, snap *etcd.Snapshot, auth, path string) {
+func (c *clusterElection) stopNotification(ctx context.Context, w http.ResponseWriter, r *http.Request, t *tenure, snap *etcd.Snapshot) {
 	var proof proxy.StopReceipt
-	if path != "/api/topom/proxy/stopped/"+auth || json.NewDecoder(r.Body).Decode(&proof) != nil || models.ValidateProduct(proof.Token) != nil {
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	d.DisallowUnknownFields()
+	if d.Decode(&proof) != nil || d.Decode(new(any)) != io.EOF || models.ValidateProduct(proof.Token) != nil {
 		problem(w, 409, "invalid_stop_proof")
 		return
 	}
 	p, err := models.NewStore(snap, c.plan.Name).LoadProxy(proof.Token, true)
-	if err != nil || !proof.Matches(p) {
+	if err != nil || !proof.Matches(p) || proof.Epoch <= 0 || p.AdmissionEpoch != proof.Epoch || p.AdmissionDigest != proof.Digest {
 		problem(w, 409, "stale_stop_proof")
+		return
+	}
+	receipt, err := c.data.RecordProxyStop(ctx, t.view.Load().Term, snap, p, r.Header.Get(consoleauth.OperationHeader), proof.Proof, t.valid)
+	if err != nil {
+		operationError(w, err)
 		return
 	}
 	t.blocker.Store("proxy_stopped")
 	t.progressOK.Store(false)
+	w.Header().Set(consoleauth.OperationHeader, receipt)
 	reply(w, 200, "OK")
 }
 
@@ -283,16 +286,34 @@ func safeRead(path, auth string) bool {
 func (c *clusterElection) leadershipStatus(w http.ResponseWriter, v etcd.LeadershipView, err error) {
 	status := map[string]any{"cluster_id": c.plan.ID, "generation": c.plan.Generation, "node_id": c.n.manifest.NodeID, "role": c.status.Load(), "sample_time": time.Now().UTC(), "source": "local", "stale": err != nil, "last_loss": c.loss.Load(), "confirmed": err == nil, "metadata_writes": c.plan.MetadataWrites, "write_ready": false, "leader_ready": false, "candidates": c.plan.Nodes}
 	status["cluster_name"] = c.plan.Name
+	status["candidate_ready"] = c.candidateStatus()
+	if placement := c.placement.Load(); placement != nil && err == nil && v.Term.Epoch == 0 {
+		status["placement_version"] = placement.Version
+		status["placement_target"] = placement.Targets[c.plan.ID]
+		status["placement_blocked"] = placement.Targets == nil
+	}
 	status["directory_revision"] = c.control.DirectoryRevision()
 	status["renew_deadline_ms"] = c.plan.Deadline * 1000
 	status["shared_tasks"] = c.plan.Work.Enabled
 	status["failover_mode"] = c.plan.Failover.EffectiveMode()
 	if err == nil {
+		status["maintenance_node"] = v.Maintenance
+		if v.Term.Epoch > 0 {
+			ctx, cancel := context.WithTimeout(c.ctx, 500*time.Millisecond)
+			history, historyErr := c.control.History(ctx, v.Term)
+			cancel()
+			status["history_unavailable"] = historyErr != nil
+			if historyErr == nil {
+				status["history"] = history
+			}
+		}
 		status["leader"] = v.Term
 		status["revision"] = v.Revision
 	}
 	if t := c.current.Load(); t != nil {
 		status["blocked"] = t.blocker.Load()
+		status["blocked_scopes"] = t.scopes.Load()
+		status["draining"] = t.draining.Load()
 		if elapsed := t.recoveryTime.Load(); elapsed > 0 {
 			status["recovery_ms"] = time.Duration(elapsed).Milliseconds()
 		}
@@ -349,7 +370,7 @@ func (c *clusterElection) forward(w http.ResponseWriter, r *http.Request, leader
 	_, _ = io.Copy(w, resp.Body)
 }
 
-func (t *tenure) write(ctx context.Context, w http.ResponseWriter, r *http.Request, id consoleauth.Identity, term models.Term, snap *etcd.Snapshot, path, auth string) {
+func (t *tenure) write(ctx context.Context, w http.ResponseWriter, r *http.Request, id consoleauth.Identity, term models.Term, snap *etcd.Snapshot, path, auth string, scopes *topom.LeaseScopes) {
 	c := t.controller
 	if f, err := snap.Failover(); err != nil || f != nil {
 		problem(w, 409, "failover_pending")
@@ -400,7 +421,17 @@ func (t *tenure) write(ctx context.Context, w http.ResponseWriter, r *http.Reque
 		problem(w, 409, "scope_blocked")
 		return
 	}
-	rec, err := c.data.Submit(ctx, term, snap, op, gid, t.ready)
+	valid := t.ready
+	if scopes != nil {
+		valid = func() bool {
+			return t.valid() && t.progressOK.Load() && t.age(&t.lastProgress) < 2*c.plan.Interval() && t.view.Load().Term == term && scopes.AllowsEmptyGroup(gid) && t.scopes.Load().AllowsEmptyGroup(gid)
+		}
+		if !valid() {
+			problem(w, 409, "scope_blocked")
+			return
+		}
+	}
+	rec, err := c.data.Submit(ctx, term, snap, op, gid, valid)
 	if err != nil {
 		if errors.Is(err, models.ErrResultUnknown) {
 			c.unknown.Add(1)
@@ -411,7 +442,14 @@ func (t *tenure) write(ctx context.Context, w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if op.Action == "step-down" {
-		t.cancel(errors.New("step_down"))
+		if rec.State != "committed" {
+			w.Header().Set("X-Kibikv-Outcome", "unknown")
+			problem(w, 503, "handoff_"+rec.State)
+			return
+		}
+		if rec.Epoch == term.Epoch {
+			t.cancel(errors.New("step_down"))
+		}
 	}
 	w.Header().Set("X-Kibikv-Revision", strconv.FormatInt(rec.Revision, 10))
 	reply(w, 200, "OK")

@@ -98,11 +98,41 @@ func TestLeasePausedCoreWithLiveProxy(t *testing.T) {
 		t.Fatalf("unexpected value %v", value)
 	}
 	p.Close()
+	stopped, err := models.NewStore(f.client, m.ProductName).LoadProxy(m.Token, true)
+	mustNode(t, err)
+	if !stopped.StoppedFor(s.ClusterIdentity) || stopped.Stopped.Epoch != after.Epoch {
+		t.Fatalf("missing durable confirmation after stopping the proxy: recorded=%t", stopped.Stopped != nil)
+	}
+	staleBoot := *stopped
+	staleBoot.StartTime += "changed"
+	if staleBoot.StoppedFor(s.ClusterIdentity) {
+		t.Fatal("proof reused for a different process")
+	}
 	for until := time.Now().Add(6 * time.Second); time.Now().Before(until); time.Sleep(100 * time.Millisecond) {
 		v, err := f.elections[0].Observe(t.Context())
 		mustNode(t, err)
 		if v.Term.Phase == models.RecoveryOnly && v.Term.Epoch == after.Epoch {
-			return
+			mustNode(t, children[after.NodeID].Process.Kill())
+			for until := time.Now().Add(16 * time.Second); time.Now().Before(until); time.Sleep(80 * time.Millisecond) {
+				view, err := f.elections[0].Observe(t.Context())
+				mustNode(t, err)
+				if view.Term.Epoch <= after.Epoch {
+					continue
+				}
+				if view.Term.Phase == models.Ready {
+					t.Fatal("no live proxy after takeover")
+				}
+				if view.Term.Phase != models.RecoveryOnly {
+					continue
+				}
+				proof, err := models.NewStore(f.client, m.ProductName).LoadProxy(m.Token, true)
+				mustNode(t, err)
+				if !proof.StoppedFor(s.ClusterIdentity) || *proof.Stopped != *stopped.Stopped {
+					t.Fatal("stop receipt lost at takeover")
+				}
+				return
+			}
+			t.Fatal("replacement did not enter recovery")
 		}
 	}
 	t.Fatal("unreachable proxy did not block control writes")

@@ -183,11 +183,20 @@ func (c *FailoverController) preflight(ctx stdcontext.Context, t models.Term, s 
 	if len(f.Slots) == 0 || len(snap.proxy) == 0 || len(snap.proxy) > 96 {
 		return nil, "entry_unconfirmed"
 	}
+	live := 0
 	for _, token := range slices.Sorted(maps.Keys(snap.proxy)) {
 		p := snap.proxy[token]
 		if p.ReinitRequired || p.AdmissionEpoch <= 0 || p.AdmissionDigest == "" || p.FailoverProtocol != 1 {
 			return nil, "entry_unconfirmed"
 		}
+		if p.Stopped != nil {
+			if !p.StoppedFor(t.ClusterIdentity) {
+				return nil, "entry_unconfirmed"
+			}
+			f.Entries = append(f.Entries, models.FailoverEntry{Token: p.Token, Boot: p.StartTime, Epoch: p.AdmissionEpoch, Digest: p.AdmissionDigest, Stopped: p.Stopped.Receipt})
+			continue
+		}
+		live++
 		api := s.newProxyClient(p)
 		api.SetTimeout(c.timing.Probe)
 		actual, err := api.Model()
@@ -195,6 +204,9 @@ func (c *FailoverController) preflight(ctx stdcontext.Context, t models.Term, s 
 			return nil, "entry_unconfirmed"
 		}
 		f.Entries = append(f.Entries, models.FailoverEntry{Token: p.Token, Boot: p.StartTime, Epoch: p.AdmissionEpoch, Digest: p.AdmissionDigest})
+	}
+	if live == 0 {
+		return nil, "entry_unconfirmed"
 	}
 	if c.platform.PreFenceCheck(ctx, t, f) != nil {
 		return nil, "fence_unavailable"
@@ -353,7 +365,12 @@ func (c *FailoverController) routes(ctx stdcontext.Context, t models.Term, s *To
 			return false
 		}
 	}
+	live := 0
 	for _, entry := range f.Entries {
+		if entry.Stopped != "" {
+			continue
+		}
+		live++
 		p := snap.proxy[entry.Token]
 		wg.Go(func() {
 			api := s.newProxyClient(p)
@@ -364,7 +381,7 @@ func (c *FailoverController) routes(ctx stdcontext.Context, t models.Term, s *To
 		})
 	}
 	wg.Wait()
-	return !failed.Load() && ctx.Err() == nil && valid()
+	return live > 0 && !failed.Load() && ctx.Err() == nil && valid()
 }
 func (c *FailoverController) eligible(ctx stdcontext.Context, s *Topom, g *models.Group, f *models.Failover) bool {
 	b := c.probe(ctx, s, g)

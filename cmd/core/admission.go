@@ -131,6 +131,7 @@ type admissionBudget struct {
 	mu          sync.Mutex
 	limit, used capacity
 	preferred   map[string]string
+	revision    uint64
 }
 
 func demand(s clusterSpec) capacity {
@@ -235,15 +236,39 @@ func (b *admissionBudget) prefers(id, node string) bool {
 	defer b.mu.Unlock()
 	return b.preferred[id] == node
 }
-func (b *admissionBudget) reserve(v capacity) bool {
+
+// 节点内目录或预留发生变化时，旧计划必须重新核对。远端观察只决定优先顺序。
+func (b *admissionBudget) generation() uint64 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	return b.revision
+}
+func (b *admissionBudget) reserve(v capacity) bool {
+	return b.reserveAt(v, b.generation())
+}
+func (b *admissionBudget) reserveAt(v capacity, version uint64) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.revision != version {
+		return false
+	}
 	if b.used.Recoveries >= b.limit.Recoveries || !b.used.fits(v, b.limit) {
 		return false
 	}
 	b.used.add(v, 1)
 	b.used.Recoveries++
+	b.revision++
 	return true
 }
-func (b *admissionBudget) recovered()         { b.mu.Lock(); b.used.Recoveries--; b.mu.Unlock() }
-func (b *admissionBudget) release(v capacity) { b.mu.Lock(); b.used.add(v, -1); b.mu.Unlock() }
+func (b *admissionBudget) recovered() {
+	b.mu.Lock()
+	b.used.Recoveries--
+	b.revision++
+	b.mu.Unlock()
+}
+func (b *admissionBudget) release(v capacity) {
+	b.mu.Lock()
+	b.used.add(v, -1)
+	b.revision++
+	b.mu.Unlock()
+}

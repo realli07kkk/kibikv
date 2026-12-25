@@ -108,7 +108,8 @@ type catalogRuntime struct {
 	snapshot        atomic.Pointer[catalogRoutes]
 	loaded, pending atomic.Int64
 	errors          atomic.Int64
-	high            int64
+	high            atomic.Int64
+	lookups         atomic.Int32
 	retiring        map[string]<-chan struct{}
 }
 
@@ -203,10 +204,9 @@ func (n *CoreNode) syncCatalog(ctx context.Context) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if rev < c.high {
+	if !c.checkRevision(rev) {
 		return 0, etcd.ErrNoProgress
 	}
-	c.high = rev
 	latest := make(map[string]etcd.CatalogEntry, len(entries))
 	for _, e := range entries {
 		latest[e.ID] = e
@@ -234,7 +234,10 @@ func (n *CoreNode) syncCatalog(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	n.budget.mu.Lock()
-	n.budget.preferred = budget.preferred
+	if !maps.Equal(n.budget.preferred, budget.preferred) {
+		n.budget.revision++
+		n.budget.preferred = budget.preferred
+	}
 	n.budget.mu.Unlock()
 	base := n.manifest.placement(clusterSpec{})
 	pending := map[string]etcd.CatalogEntry{}
@@ -279,4 +282,20 @@ func (n *CoreNode) syncCatalog(ctx context.Context) (int64, error) {
 	c.loaded.Store(int64(len(next) - len(n.clusters)))
 	c.snapshot.Store(&catalogRoutes{loaded: next, pending: pending})
 	return rev, nil
+}
+
+// 并发目录读取可能乱序返回。只允许完整且未倒退的快照参与路由和签名。
+func (c *catalogRuntime) checkRevision(rev int64) bool {
+	if rev <= 0 {
+		return false
+	}
+	for {
+		high := c.high.Load()
+		if rev <= high {
+			return rev == high
+		}
+		if c.high.CompareAndSwap(high, rev) {
+			return true
+		}
+	}
 }

@@ -2,9 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -79,4 +81,142 @@ func TestNativeDirectoryAndScopedRouting(t *testing.T) {
 			t.Fatal(w.Code, w.Body.String())
 		}
 	}
+}
+
+func TestNativeDirectoryPublication(t *testing.T) {
+	root := consoleauth.NewKey()
+	id := models.ClusterIdentity{ID: uuid.NewString(), Name: "orders", Generation: 1}
+	for _, tc := range []struct {
+		scope  string
+		rev    int64
+		target int
+		tamper bool
+	}{
+		{"legacy", 0, 1, false}, {"scope", 9, 1, false}, {"scope", 10, 1, false}, {"other", 11, 1, false},
+		{"scope", 11, 1, true}, {"scope", 11, 0, false},
+	} {
+		t.Run(fmt.Sprintf("%s-%d-%v", tc.scope, tc.rev, tc.tamper), func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !root.CheckDirectory(r, time.Now()) {
+					t.Error("unsigned request")
+					w.WriteHeader(403)
+					return
+				}
+				list := []models.ClusterIdentity{}
+				scope, rev := tc.scope, tc.rev
+				if calls.Add(1) == 1 {
+					list = append(list, id)
+					scope, rev = "scope", 10
+				}
+				body, _ := json.Marshal(list)
+				if rev != 0 {
+					proof := root.DirectoryProof(r.Header.Get(consoleauth.DirectoryNonceHeader), scope, rev, body)
+					if tc.tamper && calls.Load() > 1 {
+						proof += "x"
+					}
+					w.Header().Set(consoleauth.DirectoryProofHeader, proof)
+				}
+				w.Write(body)
+			}))
+			defer server.Close()
+			loader, err := newNativeLoader(server.Listener.Addr().String(), root, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer loader.transport.CloseIdleConnections()
+			proxy := &ReverseProxy{loader: loader}
+			proxy.refresh()
+			if first := proxy.table.Load(); first == nil || len(first.names) != 1 {
+				t.Fatal("initial directory")
+			}
+			proxy.refresh()
+			if got := len(proxy.table.Load().names); got != tc.target {
+				t.Fatalf("routes %d want %d", got, tc.target)
+			}
+		})
+	}
+}
+
+func TestNativeLegacyDirectoryLag(t *testing.T) {
+	root := consoleauth.NewKey()
+	id := models.ClusterIdentity{ID: uuid.NewString(), Name: "orders", Generation: 1}
+	serve := func(ids ...models.ClusterIdentity) string {
+		h := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !root.CheckDirectory(r, time.Now()) {
+				t.Error("bad proof")
+				w.WriteHeader(403)
+				return
+			}
+			json.NewEncoder(w).Encode(append([]models.ClusterIdentity{}, ids...))
+		}))
+		t.Cleanup(h.Close)
+		return h.Listener.Addr().String()
+	}
+	loader, err := newNativeLoader(serve(id)+","+serve(), root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loader.transport.CloseIdleConnections()
+	router := &ReverseProxy{loader: loader}
+	seen := false
+	for i := 0; i < 6; i++ {
+		router.refresh()
+		table := router.table.Load()
+		if table == nil || seen && len(table.names) == 0 {
+			t.Fatal("legacy directory regressed")
+		}
+		seen = len(table.names) == 1
+	}
+	if !seen {
+		t.Fatal("no routes")
+	}
+}
+
+func TestNativeGrantMigrationAndRevoke(t *testing.T) {
+	dir, users := testConsoleUsers(t)
+	id := uuid.NewString()
+	route, err := coreRoute("orders", "127.0.0.1:1234/clusters/orders", id, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := &ReverseProxy{}
+	proxy.publish(map[string]string{"orders": route})
+	view := proxy.table.Load()
+	grant := func(grants map[string]string, password string) {
+		rev := users.list().Revision
+		if err := users.apply("admin", accountUpdate{Op: "save", Expected: &rev, Account: consoleAccount{Name: "alice", Grants: grants}, Password: password}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	login := func() string {
+		token, code := users.login("alice", "strong-example-2", "127.0.0.1", time.Now())
+		if code != 200 {
+			t.Fatal(code)
+		}
+		return token
+	}
+	check := func(token, role string, ok bool) {
+		t.Helper()
+		account, valid := users.authenticate(token, time.Now())
+		if valid != ok || valid && view.role(account, "orders") != role {
+			t.Fatal("unexpected authorization", valid)
+		}
+	}
+	grant(map[string]string{"*": consoleauth.Reader, "orders": consoleauth.Admin}, "strong-example-2")
+	legacy := login()
+	check(legacy, "", true)
+	grant(map[string]string{"cluster:" + id: consoleauth.Reader}, "")
+	check(legacy, "", false)
+	scoped := login()
+	check(scoped, consoleauth.Reader, true)
+	grant(map[string]string{"orders": consoleauth.Reader}, "")
+	check(scoped, "", false)
+	users, err = loadConsoleUsers(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(users.log.Close)
+	check(scoped, "", false)
+	check(login(), "", true)
 }

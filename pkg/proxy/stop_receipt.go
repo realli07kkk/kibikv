@@ -11,9 +11,11 @@ import (
 )
 
 type StopReceipt struct {
-	Token string `json:"token"`
-	Start string `json:"start_time"`
-	Proof string `json:"proof"`
+	Epoch  int64  `json:"admission_epoch,omitempty"`
+	Digest string `json:"admission_digest,omitempty"`
+	Token  string `json:"token"`
+	Start  string `json:"start_time"`
+	Proof  string `json:"proof"`
 }
 
 func stopDigest(proof string) string {
@@ -30,6 +32,11 @@ func (r StopReceipt) Matches(p *models.Proxy) bool {
 func (s *Proxy) reportStopped(addr string) {
 	url := rpc.EncodeURL(addr, "/api/topom/proxy/stopped/%s", rpc.NewXAuth(s.config.ProductName))
 	r := StopReceipt{Token: s.model.Token, Start: s.model.StartTime, Proof: s.stopProof}
+	if g := s.control; g != nil {
+		g.mu.Lock()
+		r.Epoch, r.Digest = g.installed.Epoch, g.applied
+		g.mu.Unlock()
+	}
 	if err := rpc.ApiPutJsonWithTimeout(url, &r, nil, time.Second); err != nil {
 		log.WarnErrorf(err, "proxy shutdown receipt unconfirmed")
 	}

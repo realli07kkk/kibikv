@@ -40,6 +40,7 @@ const report = {shared:true, epoch:5, status:'ready', tasks:[], windows:[w], def
 const overview = {cluster_name:'orders', cluster_id:'id', generation:1, confirmed:true,
     node_id:'core-a', leader:{node_id:'core-a',epoch:5}, leader_ready:true};
 const api = {
+    isMock: () => false,
     role: () => 'admin',
     errorMessage: () => 'failed',
     request(method, product, path, data) {
@@ -98,6 +99,11 @@ async function check() {
     ha.$onChanges();
     await flush();
     assert.equal(ha.summary(),'Master 就绪');
+    ha.v={...overview,leader_ready:false,leader:{...overview.leader,phase:'degraded'}};
+    assert.equal(ha.summary(),'部分资源受限');
+    ha.v.draining=true;
+    assert.equal(ha.summary(),'正在排空');
+    ha.v=overview;
     assert.equal(ha.reason('step_down'),'手动切换 Master');
     assert.equal(ha.reason('lease_deadline'),'续租超时');
     assert.equal(ha.reason('kv_deadline'),'Master 身份校验超时');

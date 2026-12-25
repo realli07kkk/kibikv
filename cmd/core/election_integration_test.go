@@ -429,7 +429,7 @@ func TestLeaseProbesAndTelemetry(t *testing.T) {
 	if pts := recv.Metrics["kibikv_core_catalog_sync_errors_total"].GetSum().GetDataPoints(); len(pts) != 1 || pts[0].GetAsInt() != 0 {
 		t.Fatal("catalog sync errors", pts)
 	}
-	for k, want := range map[string]float64{"leader_ready": 2, "metadata_write_ready": 1, "recovery_blocked": 0, "capacity_exhausted": 0, "failover_sample_stale": 0, "failover_fenced_pending": 0, "failover_drain_pending": 0, "tasks_queued": 0, "tasks_running": 0, "tasks_review": 0, "task_deliveries_pending": 0} {
+	for k, want := range map[string]float64{"leader_ready": 2, "handoff_pending": 0, "metadata_write_ready": 1, "recovery_blocked": 0, "capacity_exhausted": 0, "failover_sample_stale": 0, "failover_fenced_pending": 0, "failover_drain_pending": 0, "tasks_queued": 0, "tasks_running": 0, "tasks_review": 0, "task_deliveries_pending": 0} {
 		points := recv.Metrics["kibikv_core_"+k].GetGauge().GetDataPoints()
 		var got float64
 		for _, pt := range points {
@@ -437,6 +437,14 @@ func TestLeaseProbesAndTelemetry(t *testing.T) {
 		}
 		if len(points) != 2 || got != want {
 			t.Fatal(k, len(points), got)
+		}
+	}
+	if len(recv.Metrics["kibikv_core_takeover_incomplete_duration_seconds"].GetHistogram().GetDataPoints()) != 4 || len(recv.Metrics["kibikv_core_blocked_resources"].GetGauge().GetDataPoints()) != 6 {
+		t.Fatal("missing takeover dimensions")
+	}
+	for _, point := range recv.Metrics["kibikv_core_lease_remaining_seconds"].GetGauge().GetDataPoints() {
+		if point.GetAsDouble() <= 0 || point.GetAsDouble() > 3 {
+			t.Fatal("invalid lease margin", point)
 		}
 	}
 	if pts := recv.Metrics["kibikv_core_task_transitions_total"].GetSum().GetDataPoints(); len(pts) != 8 {
@@ -503,5 +511,51 @@ func TestLeaseReplicationRecovery(t *testing.T) {
 	mustNode(t, err)
 	if !f.ready(t, 0, 0).SameOwner(restricted) || f.ready(t, 1, 0) != other {
 		t.Fatal("recovery caused unnecessary election")
+	}
+}
+
+func TestSharedMaintenanceAcrossNodes(t *testing.T) {
+	f := newHA(t, 2, nil)
+	for node := range f.manifest.Nodes {
+		f.start(t, node)
+	}
+	a, b := f.ready(t, 0, 0), f.ready(t, 1, 0)
+	cfg := &coreConfig{CoordinatorArg: f.a}
+	cfg.ClusterOp.Value = filepath.Join(t.TempDir(), "maintenance.json")
+	status := func() *etcd.ClusterStatus {
+		v, err := f.client.ClusterStatus(a.ClusterIdentity)
+		mustNode(t, err)
+		return v
+	}
+	body := clusterOperation{ClusterIdentity: a.ClusterIdentity, Action: "maintain-node", SourceNode: a.NodeID, DrainID: uuid.NewString(), Expected: status().Revision}
+	apply := func(op clusterOperation) error {
+		raw, err := json.Marshal(op)
+		mustNode(t, err)
+		mustNode(t, os.WriteFile(cfg.ClusterOp.Value, raw, 0600))
+		return runClusterOperation(f.manifest, cfg)
+	}
+	wrong := body
+	wrong.Expected++
+	if apply(wrong) == nil {
+		t.Fatal("stale directory admitted")
+	}
+	mustNode(t, apply(body))
+	if status().Maintenance[a.NodeID] != body.DrainID {
+		t.Fatal("maintenance not stored")
+	}
+	after := f.ready(t, 0, a.Epoch)
+	if after.NodeID == a.NodeID || !b.SameOwner(f.ready(t, 1, 0)) {
+		t.Fatal("unrelated cluster changed or paused node reelected")
+	}
+	wrong = body
+	wrong.Action = "resume-node"
+	wrong.DrainID = uuid.NewString()
+	if apply(wrong) == nil {
+		t.Fatal("resumed another request")
+	}
+	body.Action = "resume-node"
+	mustNode(t, apply(body))
+	if len(status().Maintenance) != 0 || !after.SameOwner(f.ready(t, 0, 0)) {
+		t.Fatal("resumption preempted active master")
 	}
 }

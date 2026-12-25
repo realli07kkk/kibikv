@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -41,7 +42,10 @@ func TestRotatePeerTLS(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	ln, e := tls.Listen("tcp", "127.0.0.1:0", cfg)
+	// 让同一个监听地址切换服务端证书，分别验证双信任窗口和最终移除旧根。
+	var server atomic.Pointer[tls.Config]
+	server.Store(cfg)
+	ln, e := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{MinVersion: tls.VersionTLS12, GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) { return server.Load(), nil }})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -120,4 +124,30 @@ func TestRotatePeerTLS(t *testing.T) {
 	if err != nil || failed.Ready || failed.Probes[0].Status != "untrusted" || peer.ClientStatus().Fingerprint != checked.Candidate.Client.Fingerprint {
 		t.Fatal(err, failed)
 	}
+
+	rotated, _, e := (Files{CertFile: next.Cert, KeyFile: next.Key, ClientCAFile: trusted}).Server()
+	if e != nil {
+		t.Fatal(e)
+	}
+	server.Store(rotated)
+	checked, e = ps.Rotate(t.Context(), &q, targets)
+	if e != nil || !checked.Ready {
+		t.Fatal("new trust root did not validate", e, checked)
+	}
+	q.Action, q.Proof, q.Checked, q.Confirm = "reload", checked.Proof, checked.Checked, "RELOAD"
+	result, e = ps.Rotate(t.Context(), &q, targets)
+	if e != nil || !result.Applied || result.Profiles[0].Generation == q.Before {
+		t.Fatal("trust generation unchanged", e, result)
+	}
+	server.Store(cfg)
+	if conn, err := peer.Dial(t.Context(), &net.Dialer{Timeout: time.Second}, "tcp", addr); err == nil {
+		conn.Close()
+		t.Fatal("retired trust root still accepted")
+	}
+	server.Store(rotated)
+	conn, err := peer.Dial(t.Context(), &net.Dialer{Timeout: time.Second}, "tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
 }

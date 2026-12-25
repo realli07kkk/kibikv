@@ -2384,6 +2384,18 @@ consoleApp.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeo
                     {level:'unknown',area:'采集',code:'missing_sample',resource:'Proxy 10.0.0.2:19000',evidence:'样本距今 27 秒，样本最长有效时间 10 秒',advice:'检查 Core 周期采集与主机时钟。'}
                 ]
             })],
+            ['GET','/api/topom/leadership/overview/{xauth}',()=>({
+                cluster_name:product,cluster_id:'33fa4332-1b9b-4ef9-b2f6-da48227efd23',generation:1,node_id:'core-a',
+                sample_time:timestamp(),directory_revision:12,confirmed:true,leader_ready:scenario!=='partial',
+                leader:{node_id:'core-a',epoch:42,phase:scenario==='partial'?'degraded':'ready'},
+                candidates:{'core-a':'10.20.0.1:18080','core-b':'10.20.0.2:18080','core-c':'10.20.0.3:18080'},
+                candidate_ready:{'core-a':true,'core-b':true,'core-c':false},maintenance_node:'core-c',
+                history:{previous:[{node_id:'core-b',epoch:37,reason:'step_down'},{node_id:'core-c',epoch:30,reason:'maintenance'}]},
+                recovery_ms:340,lease_age_ms:300,renew_deadline_ms:10000,ownership_age_ms:280,progress_age_ms:100,
+                metadata_writes:true,write_ready:scenario!=='partial',failover_mode:'observe',shared_tasks:false,
+                blocked:scenario==='partial'?'restricted_resources':'',
+                blocked_scopes:scenario==='partial'?{groups:{1:'migration_review_required',2:'migration_review_required'},slots:[11],proxies:['demo-a']}:null
+            })],
             ['GET', '/api/topom/stats/{xauth}', function () { return buildStats(state); }],
             ['GET', '/api/topom/slots/{xauth}', function () { return state.slots; }],
             ['GET', '/api/topom/auth-guard/{xauth}', () => mockAuthGuard(state,query)],

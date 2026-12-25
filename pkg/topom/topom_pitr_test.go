@@ -1211,10 +1211,37 @@ func TestPitrReadErrors(t *testing.T) {
 // 以子进程实际进入截断为同步点，覆盖在命令执行中而非步骤之间取消的窗口。
 // 未知的 AOF 修改不能被描述为干净取消，也不能自动启动或清理快照。
 func TestPitrCancelDuringTruncatePreservesEvidence(t *testing.T) {
+	testInterruptedTruncate(t, "")
+}
+
+// 在真实工具已修改临时分段、父进程还没有收到成功退出结果的窗口中断。
+func TestSharedInterruptedPITR(t *testing.T) {
+	server := os.Getenv("KIBIKV_TEST_KIBIKV_SERVER")
+	if server == "" {
+		t.Skip("requires an isolated Valkey build")
+	}
+	bin := filepath.Join(t.TempDir(), "valkey-check-aof")
+	path, err := filepath.Abs(server)
+	assert.MustNoError(t, err)
+	assert.MustNoError(t, os.Symlink(path, bin))
+	testInterruptedTruncate(t, bin)
+}
+
+func testInterruptedTruncate(t *testing.T, realTool string) {
 	m := newTestPitrManager(t, true)
-	aofDir, _, segment := setupAofDir(t, 1000)
+	aofDir, manifest, segment := setupAofDir(t, 1000)
 	bin := filepath.Join(t.TempDir(), "check-aof")
-	assert.MustNoError(t, os.WriteFile(bin, []byte("#!/bin/sh\n: > \"$0.started\"\nexec sleep 30\n"), 0755))
+	const prefix = "#TS:1000\r\n*1\r\n$4\r\nPING\r\n"
+	const input = prefix + "#TS:1001\r\n*1\r\n$4\r\nPING\r\n"
+	command := "#!/bin/sh\n"
+	if realTool != "" {
+		assert.MustNoError(t, os.WriteFile(manifest, []byte("file "+segment+" seq 1 type i\n"), 0600))
+		assert.MustNoError(t, os.WriteFile(filepath.Join(aofDir, segment), []byte(input), 0600))
+		t.Setenv("KIBIKV_TEST_TRUNCATE_TOOL", realTool)
+		command += "\"$KIBIKV_TEST_TRUNCATE_TOOL\" \"$@\" || exit 1\n"
+	}
+	command += ": > \"$0.started\"\nexec sleep 30\n"
+	assert.MustNoError(t, os.WriteFile(bin, []byte(command), 0755))
 	m.redisCheckBin = bin
 	config := map[string]string{"appendonly": "yes", "aof-timestamp-enabled": "yes", "dir": filepath.Dir(aofDir), "appendfilename": "appendonly.aof", "appenddirname": "appendonlydir"}
 	deps := fakePitrDeps{
@@ -1252,6 +1279,15 @@ func TestPitrCancelDuringTruncatePreservesEvidence(t *testing.T) {
 	for _, name := range []string{segment, filepath.Base(got.AofManifest)} {
 		if _, err := os.Stat(filepath.Join(got.SnapshotDir, name)); err != nil {
 			t.Fatal(err)
+		}
+	}
+	if realTool != "" {
+		actual, err := os.ReadFile(filepath.Join(aofDir, segment))
+		assert.MustNoError(t, err)
+		before, err := os.ReadFile(filepath.Join(got.SnapshotDir, segment))
+		assert.MustNoError(t, err)
+		if string(actual) != prefix || string(before) != input {
+			t.Fatal("lost the original or the truncated segment")
 		}
 	}
 	if _, err := m.Create("prod", got.ServerAddr, 1000, deps); err == nil || !strings.Contains(err.Error(), "locked") {
