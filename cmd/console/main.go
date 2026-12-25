@@ -770,6 +770,7 @@ func (r *ReverseProxy) publish(m map[string]string) {
 // 旧客户端依赖 RPC 的 800。仅在控制台显式协商时改用标准状态码，
 // 避免中间代理丢弃响应。错误正文与普通 HTTP 错误原样保留。
 func consoleHTTPError(resp *http.Response) error {
+	resp.Header.Del("X-Kibikv-Asset")
 	if resp.StatusCode == 800 && resp.Request.Header.Get("X-KibiKV-HTTP-Errors") == "1" {
 		resp.StatusCode = http.StatusUnprocessableEntity
 		resp.Status = "422 " + http.StatusText(resp.StatusCode)

@@ -14,7 +14,7 @@
 
 | 控制台或部署任务 | 工程依据 | 用户指南 |
 | --- | --- | --- |
-| 多集群集中管理、身份、资源、选主、节点维护、受限分组、停服证明、多地址、内置巡检和回退 | [共享 Core](managed_core_zh.md)、[在线添加集群和高可用视图](managed_core_zh.md#第五阶段在线添加集群与值班视图) | [部署与核对](../site/content/docs/operations/managed-core.md) |
+| 多集群集中管理、身份、资源、选主、节点维护、受限分组、停服证明、多地址、内置巡检和回退 | [共享 Core](managed_core_zh.md)、[在线添加集群和高可用视图](managed_core_zh.md#第五阶段在线添加集群与值班视图) | [部署与核对](../site/content/docs/operations/managed-core.md)、[处理容量碎片](../site/content/docs/operations/managed-core.md#处理容量碎片) |
 | Console 登录、集群角色、服务签名 | [管理分权](console_roles_zh.md) | [管理账号与角色](../site/content/docs/security/_index.md) |
 | ACL 摘要、漂移修复和拒绝日志 | [巡检接口](kibikv_acl_zh.md#摘要巡检和定向修复) | [核对节点](../site/content/docs/operations/acl.md#核对节点授权) |
 | 原生角色、成员绑定与频道权限 | [角色](kibikv_acl_zh.md#原生角色与频道授权) | [管理角色](../site/content/docs/operations/acl.md#复用角色和限制频道) |

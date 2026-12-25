@@ -40,3 +40,20 @@ func TestSharedPlacementVersion(t *testing.T) {
 		t.Fatal("stale release or leaked budget")
 	}
 }
+
+func TestSharedPlacementSkipsBusy(t *testing.T) {
+	limit := capacity{Clusters: 8, Servers: 8, Proxies: 8, Recoveries: 2}
+	used := map[string]capacity{"a": {Clusters: 2, Servers: 6}, "b": {Clusters: 1, Servers: 4}}
+	charge := capacity{Clusters: 1, Servers: 3}
+	residentList := []resident{{ID: "1", Node: "a", Charge: charge, Busy: true}, {ID: "2", Node: "a", Charge: charge, Mod: 2}, {ID: "3", Node: "b", Charge: capacity{Clusters: 1, Servers: 4}}}
+	needs := []placementNeed{{"4", capacity{Clusters: 1, Servers: 5}, []string{"a", "b"}, 1}}
+	plan := findRelocation(t.Context(), limit, used, residentList, needs)
+	if plan == nil || plan.ID != "2" || plan.Target != "b" {
+		t.Fatal(plan)
+	}
+	residentList[1].Mod++
+	next := findRelocation(t.Context(), limit, used, residentList, needs)
+	if next == nil || next.Version == plan.Version {
+		t.Fatal("lock revision not bound")
+	}
+}

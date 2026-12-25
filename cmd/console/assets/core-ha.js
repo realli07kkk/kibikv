@@ -102,7 +102,8 @@ consoleApp.component('leadershipPage', {
         let seq=0;
         c.mode={off:'已关闭',observe:'仅观察',auto:'自动切换'};
         c.mock=Api.isMock();
-        const reasons={maintenance_drain_timeout:'节点维护排空超时',handoff_timeout:'排空超时，原 Master 已退出',handoff_unconfirmed:'排空结果待核对',maintenance:'节点维护',released:'正常交回',unconfirmed:'未取得退出原因',
+        const reasons={capacity_relocation:'迁出 Master 以腾出接管容量',reserving_capacity:'正在预留接管容量',
+            maintenance_drain_timeout:'节点维护排空超时',handoff_timeout:'排空超时，原 Master 已退出',handoff_unconfirmed:'排空结果待核对',maintenance:'节点维护',released:'正常交回',unconfirmed:'未取得退出原因',
             restricted_resources:'部分资源受限',proxy_stop_invalid:'停服证明不匹配',all_proxies_stopped:'全部 Proxy 已停服',
             step_down:'手动切换 Master',lease_deadline:'续租超时',kv_deadline:'Master 身份校验超时',
             progress_deadline:'自检或恢复进度超时',ownership_changed:'本节点已停止担任 Master',phase_uncertain:'无法确认 Master 状态',

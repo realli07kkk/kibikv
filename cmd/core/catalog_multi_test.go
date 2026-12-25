@@ -146,12 +146,15 @@ func TestCatalogMultiAddress(t *testing.T) {
 			})
 			op("disable-lease")
 			op("detach")
-			_, err = a.syncCatalog(t.Context())
-			mustNode(t, err)
+			// A 仍保留活动快照，不能因为本地已加载就继续返回旧的 200 状态。
+			check(0, 404)
 			wait(func() bool {
 				code, _ := signedNodeRequest(t, other.AdminAddr, "/clusters/orders/api/topom/leadership/"+rpc.NewXAuth(s.Name), s, f.root)
 				return code == 404
 			})
+			check(0, 404)
+			_, err = a.syncCatalog(t.Context())
+			mustNode(t, err)
 			check(0, 404)
 		})
 	}

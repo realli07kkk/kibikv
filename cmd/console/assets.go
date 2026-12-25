@@ -216,7 +216,10 @@ func (c *assetCache) serve(w http.ResponseWriter, req *http.Request) bool {
 // response semantics (content type by extension, Last-Modified, Range,
 // conditional requests and 304) and adds the two headers O1 introduces.
 func (e *assetEntry) serve(w http.ResponseWriter, req *http.Request, name string) {
+	// 区分本机确实命中的文件和其他同路径请求。指标只记录模板，避免文件名进入标签。
+	req.Pattern = "/{asset...}"
 	header := w.Header()
+	header.Set("X-Kibikv-Asset", "hit")
 	// The assets are not fingerprinted, so a client that revalidates gets a
 	// cheap 304 instead of a stale file after an upgrade.
 	header.Set("Cache-Control", "public, max-age=0, must-revalidate")

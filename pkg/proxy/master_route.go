@@ -156,6 +156,11 @@ func (p *masterPlan) recheck(d *Router, masters map[int]string) error {
 
 // previous 只留下通过复核的组，供 Proxy 同步监控视图。
 func (d *Router) commitMasters(p *masterPlan, masters map[int]string, epochs map[int]int64) error {
+	if d.move != nil {
+		if masters[d.move.permit.TargetGroup] != "" || masters[d.move.permit.SourceGroup] != "" {
+			return errRouteConflict
+		}
+	}
 	err := p.recheck(d, masters)
 	changes := make(map[int]string)
 	for gid, v := range p.previous {

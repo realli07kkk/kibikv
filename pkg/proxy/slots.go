@@ -33,6 +33,7 @@ type slotStripe struct {
 // built on the cold path and published with one atomic store; readers only
 // ever load it, so every field may be read without a lock.
 type slotState struct {
+	move          *GuardedMove
 	generation    uint64
 	id            int
 	locked        bool

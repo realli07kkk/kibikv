@@ -46,24 +46,48 @@ func (e *Election) SetMaintenance(ctx context.Context, node, id string, resume b
 		return ErrUnsafe
 	}
 	key := maintenanceKey(e.plan.Name, node)
+	// 排空操作 ID 是 UUIDv4，无法按签发时间拒绝迟到请求。将完成标记留在目录外，
+	// 既不随 resume 删除，也不占用每次接管的拓扑快照。
+	record := controlRoot + "maintenance/" + e.plan.ID + "/" + id
 	cond := e.base()
+	mark := "active/" + node
 	var op v3.Op
 	if resume {
-		cond = append(cond, v3.Compare(v3.Value(key), "=", id))
+		cond = append(cond, v3.Compare(v3.Value(key), "=", id), v3.Compare(v3.Value(record), "=", mark))
+		mark = "closed/" + node
 		op = v3.OpDelete(key)
 	} else {
-		cond = append(cond, absent(models.FailoverPath(e.plan.Name)), absent(transferPath(e.plan.Name)))
+		cond = append(cond, absent(record), absent(movePath(e.plan.Name)), absent(models.FailoverPath(e.plan.Name)), absent(transferPath(e.plan.Name)), absent(relocationKey(e.plan.Name)))
 		for candidate := range e.plan.Nodes {
 			cond = append(cond, absent(maintenanceKey(e.plan.Name, candidate)))
 		}
 		op = v3.OpPut(key, id)
 	}
-	r, err := e.c.client.Txn(ctx).If(cond...).Then(op).Commit()
+	r, err := e.c.client.Txn(ctx).If(cond...).Then(op, v3.OpPut(record, mark)).Commit()
 	if err != nil {
 		return models.ErrResultUnknown
 	}
+	if !r.Succeeded && resume {
+		// 旧版本只保存了活动维护键。原键与请求完全匹配时允许一次性恢复并封存该号。
+		legacy := append(e.base(), v3.Compare(v3.Value(key), "=", id), absent(record))
+		r, err = e.c.client.Txn(ctx).If(legacy...).Then(op, v3.OpPut(record, mark)).Commit()
+		if err != nil {
+			return models.ErrResultUnknown
+		}
+	}
 	if !r.Succeeded {
-		return ErrConflict
+		// 仅当前同一动作可确认成功，恢复后的旧暂停请求不得重建维护标记。
+		repeat := append(e.base(), v3.Compare(v3.Value(record), "=", mark))
+		if !resume {
+			repeat = append(repeat, v3.Compare(v3.Value(key), "=", id))
+		}
+		check, err := e.c.client.Txn(ctx).If(repeat...).Then(v3.OpGet(record)).Commit()
+		if err != nil {
+			return err
+		}
+		if !check.Succeeded {
+			return ErrConflict
+		}
 	}
 	return nil
 }

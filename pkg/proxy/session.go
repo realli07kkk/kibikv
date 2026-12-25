@@ -1289,7 +1289,7 @@ func (s *Session) dispatchRaw(r *Request, d *Router) error {
 	if st == nil {
 		return errSlotLocked
 	}
-	if st.migrateBC != nil && hkey != nil && st.method.GetId() != models.ForwardSync {
+	if st.migrateBC != nil && hkey != nil && (st.move != nil || st.method.GetId() != models.ForwardSync) {
 		multi, err := s.rawMulti(r)
 		if err != nil {
 			stripe.inflight.Add(-1)

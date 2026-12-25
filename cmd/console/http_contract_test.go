@@ -496,3 +496,25 @@ func TestConsoleCoreListCompatibility(t *testing.T) {
 		t.Fatal("接受了冲突的 Core 地址")
 	}
 }
+
+func TestConsoleAssetAndUpstreamUnavailable(t *testing.T) {
+	assets, _ := consoleLoadTestAssets(t)
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Kibikv-Asset", "hit")
+		http.Error(w, "unavailable", 503)
+	}))
+	defer backend.Close()
+	router := NewReverseProxy(contractTestLoader{routes: map[string]string{"alpha": strings.TrimPrefix(backend.URL, "http://")}})
+	defer router.Close()
+	consoleWaitFor(t, "route", func() bool { return router.GetProxy("alpha") != nil })
+	srv := &consoleServer{assets: assets, router: router}
+	for _, path := range []string{"/", "/missing.js?forward=alpha", "/"} {
+		req := httptest.NewRequest("GET", path, nil)
+		res := httptest.NewRecorder()
+		srv.ServeHTTP(res, req)
+		hit := res.Header().Get("X-Kibikv-Asset") == "hit"
+		if (path == "/") != hit || hit != (req.Pattern == "/{asset...}") || hit && res.Code != 200 || !hit && res.Code != 503 {
+			t.Fatalf("status %d hit=%t pattern=%s", res.Code, hit, req.Pattern)
+		}
+	}
+}

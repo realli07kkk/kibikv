@@ -114,12 +114,12 @@ type catalogRuntime struct {
 }
 
 func (c *catalogRuntime) collect(s *telemetry.Snapshot) {
+	s.Counter("kibikv_core_catalog_sync_errors_total", c.errors.Load())
 	if c.client == nil {
 		return
 	}
 	s.Gauge("kibikv_core_catalog_loaded_clusters", float64(c.loaded.Load()))
 	s.Gauge("kibikv_core_catalog_pending_clusters", float64(c.pending.Load()))
-	s.Counter("kibikv_core_catalog_sync_errors_total", c.errors.Load())
 }
 func (n *CoreNode) routeView() catalogRoutes {
 	if v := n.catalog.snapshot.Load(); v != nil {

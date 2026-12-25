@@ -1,6 +1,7 @@
 package etcd
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -35,6 +36,9 @@ func TestSharedHandoff(t *testing.T) {
 				t.Fatal(waiting)
 			}
 			pending := read(a)
+			if err := e.CheckTask(ctx, a, *submitted); err == nil {
+				t.Fatal("dispatch allowed during drain")
+			}
 			if _, err = e.ClaimTask(ctx, a, pending, ok); !errors.Is(err, ErrUnsafe) {
 				t.Fatal("claim during drain", err)
 			}
@@ -112,6 +116,7 @@ func TestSharedMaintenance(t *testing.T) {
 	ctx := t.Context()
 	id := uuid.NewString()
 	checked(t, e.SetMaintenance(ctx, "a", id, false))
+	checked(t, e.SetMaintenance(ctx, "a", id, false))
 	if e.SetMaintenance(ctx, "b", uuid.NewString(), false) == nil || e.SetMaintenance(ctx, "a", uuid.NewString(), true) == nil {
 		t.Fatal("conflicting maintenance")
 	}
@@ -142,6 +147,49 @@ func TestSharedMaintenance(t *testing.T) {
 		t.Fatal(history)
 	}
 	checked(t, e.SetMaintenance(ctx, "a", id, true))
+	checked(t, e.SetMaintenance(ctx, "a", id, true))
+	if e.SetMaintenance(ctx, "a", id, false) == nil || e.SetMaintenance(ctx, "b", id, false) == nil {
+		t.Fatal("replayed closed maintenance")
+	}
+	next := uuid.NewString()
+	checked(t, e.SetMaintenance(ctx, "a", next, false))
+	checked(t, e.SetMaintenance(ctx, "a", id, true))
+	status, err = c.ClusterStatus(p.ClusterIdentity)
+	checked(t, err)
+	if status.Maintenance["a"] != next {
+		t.Fatal("stale resume removed newer pause")
+	}
+	checked(t, e.SetMaintenance(ctx, "a", next, true))
+	old := uuid.NewString()
+	_, err = c.client.Put(ctx, maintenanceKey(p.Name, "a"), old)
+	checked(t, err)
+	checked(t, e.SetMaintenance(ctx, "a", old, true))
+	if e.SetMaintenance(ctx, "a", old, false) == nil {
+		t.Fatal("legacy id reused")
+	}
 	checked(t, e.Release(ctx, b))
 	workLeader(t, e, "a", models.Ready)
+}
+
+func TestSharedInvalidDirectoryState(t *testing.T) {
+	c := managedTestClients(t)()
+	e, p := leaseFixture(t, c)
+	for _, field := range []string{"mode", "state"} {
+		record := e.m.clusterRecord
+		if field == "mode" {
+			record.Mode = "invalid"
+		} else {
+			record.State = "invalid"
+		}
+		data, err := json.Marshal(record)
+		checked(t, err)
+		_, err = c.client.Put(t.Context(), directoryKey(p.ID), string(data))
+		checked(t, err)
+		if _, _, err = c.Catalog(t.Context()); err == nil {
+			t.Fatal("invalid catalog accepted", field)
+		}
+		if _, _, err = e.StaticDirectory(t.Context(), 0); err == nil {
+			t.Fatal("invalid static record accepted", field)
+		}
+	}
 }

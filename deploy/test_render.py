@@ -71,6 +71,8 @@ class TestDeploymentRender(unittest.TestCase):
         base = {"core_node_id": "a", "core_nodes": {"a": "a:1", "b": "b:1"},
                 "admin_addr": "a:1", "cluster_directory": "/etc/kibikv/clusters.d"}
         cases = [({}, True), ({"clusters": []}, True), ({"clusters": [one]}, True),
+                 ({"rebalance_masters": True}, True), ({"rebalance_masters": False}, True),
+                 ({"rebalance_masters": "false"}, False), ({"rebalance_masters": 1}, False),
                  ({"cluster_directory": ""}, False), ({"cluster_directory": "/etc/../etc"}, False),
                  ({"cluster_directory": "relative"}, False), ({"clusters": {}}, False),
                  ({"core_node_id": "z"}, False), ({"core_nodes": {"a": "a:1"}}, False),

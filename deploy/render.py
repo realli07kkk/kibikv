@@ -251,6 +251,9 @@ def render_managed(manifest, output):
     if (not isinstance(node, str) or not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*", node)
             or not isinstance(nodes, dict) or node not in nodes or not nodes[node] or not m.get("admin_addr")):
         raise ValueError("managed Core requires a registered node and admin_addr")
+    if not isinstance(m.get("rebalance_masters", False), bool):
+        raise ValueError("rebalance_masters must be a boolean")
+
     # 可以异机渲染，目录属主、私有权限和实际内容由目标机上的 Core 再核对。
     if (not isinstance(directory, str) or directory and
             (not directory.startswith("/") or directory.startswith("//") or directory == "/"

@@ -75,6 +75,22 @@ func (n *CoreNode) leaderProbe(w http.ResponseWriter, name string) {
 	w.WriteHeader(503)
 }
 
+func (c *clusterElection) directoryChanged(w http.ResponseWriter, r *http.Request, err error) bool {
+	if errors.Is(err, etcd.ErrControlChanged) {
+		// 已加载的旧路由也可能刚刚被撤销。用各集群自身的只读权限核对身份和授权。
+		lookup, stop := context.WithTimeout(r.Context(), time.Second)
+		active, _, checkErr := c.control.Listed(lookup, 0, c.dynamic)
+		stop()
+		if checkErr == nil && !active {
+			http.NotFound(w, r)
+			return true
+		}
+		problem(w, 503, "directory_uncertain")
+		return true
+	}
+	return false
+}
+
 func (c *clusterElection) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if consoleauth.CheckHeaders(r) != nil || r.URL.RawPath != "" || r.URL.Path != strings.TrimSuffix(r.URL.Path, "/") {
 		problem(w, 400, "ambiguous_target")
@@ -99,6 +115,9 @@ func (c *clusterElection) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
 		rec, err := c.data.Receipt(ctx, strings.TrimPrefix(path, "/api/v1/operations/"), id.User, id.Role)
+		if c.directoryChanged(w, r, err) {
+			return
+		}
 		if err != nil {
 			operationError(w, err)
 			return
@@ -110,6 +129,9 @@ func (c *clusterElection) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), time.Second)
 	observed, err := c.control.Observe(ctx)
 	cancel()
+	if c.directoryChanged(w, r, err) {
+		return
+	}
 	overview := path == "/api/topom/leadership/overview/"+auth && r.Method == http.MethodGet
 	if hop == "" && (path == "/api/topom/leadership/"+auth && r.Method == http.MethodGet || overview && (err != nil || observed.Term.Epoch == 0)) {
 		c.leadershipStatus(w, observed, err)
@@ -162,7 +184,7 @@ func (c *clusterElection) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			operationError(w, err)
 			return
 		}
-		c.stopNotification(ctx, w, r, t, snap)
+		c.stopNotification(ctx, w, r, t, snap, id.User)
 		return
 	}
 	if c.plan.Work.Enabled && t.serveWork(w, r, id, leader, path, auth) {
@@ -229,9 +251,14 @@ func (c *clusterElection) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	t.write(ctx, w, r, id, leader, snap, path, auth, nil)
 }
-func (c *clusterElection) stopNotification(ctx context.Context, w http.ResponseWriter, r *http.Request, t *tenure, snap *etcd.Snapshot) {
+func (c *clusterElection) stopNotification(ctx context.Context, w http.ResponseWriter, r *http.Request, t *tenure, snap *etcd.Snapshot, actor string) {
 	var proof proxy.StopReceipt
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	if err != nil || r.URL.RawQuery != "" {
+		problem(w, 400, "invalid_body")
+		return
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	if d.Decode(&proof) != nil || d.Decode(new(any)) != io.EOF || models.ValidateProduct(proof.Token) != nil {
 		problem(w, 409, "invalid_stop_proof")
@@ -242,14 +269,21 @@ func (c *clusterElection) stopNotification(ctx context.Context, w http.ResponseW
 		problem(w, 409, "stale_stop_proof")
 		return
 	}
-	receipt, err := c.data.RecordProxyStop(ctx, t.view.Load().Term, snap, p, r.Header.Get(consoleauth.OperationHeader), proof.Proof, t.valid)
+	op := models.OperationReceipt{ClusterIdentity: c.plan.ClusterIdentity, ID: r.Header.Get(consoleauth.OperationHeader), Actor: actor, Role: consoleauth.Proxy, Digest: consoleauth.OperationDigest(r.Method, r.URL.RequestURI(), raw)}
+	w.Header().Set(consoleauth.OperationHeader, op.ID)
+	receipt, err := c.data.RecordProxyStop(ctx, t.view.Load().Term, snap, p, op, proof.Proof, t.valid)
+	if errors.Is(err, models.ErrResultUnknown) {
+		c.unknown.Add(1)
+		w.Header().Set("X-Kibikv-Outcome", "unknown")
+		t.progressOK.Store(false)
+	}
 	if err != nil {
 		operationError(w, err)
 		return
 	}
 	t.blocker.Store("proxy_stopped")
 	t.progressOK.Store(false)
-	w.Header().Set(consoleauth.OperationHeader, receipt)
+	w.Header().Set("X-Kibikv-Revision", strconv.FormatInt(receipt.Revision, 10))
 	reply(w, 200, "OK")
 }
 

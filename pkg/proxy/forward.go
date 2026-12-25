@@ -51,6 +51,9 @@ func (d *forwardSync) forward(s *Slot, st *slotState, r *Request, hkey []byte) (
 	if r.latency != nil {
 		r.latency.slot = s.id
 	}
+	if st.move != nil {
+		return st.move.forward(s, st, r, hkey)
+	}
 	bc, err := d.process(s, st, r, hkey)
 	if err != nil {
 		return false, err
@@ -90,6 +93,9 @@ func (d *forwardSemiAsync) GetId() int {
 func (d *forwardSemiAsync) forward(s *Slot, st *slotState, r *Request, hkey []byte) (bool, error) {
 	if r.latency != nil {
 		r.latency.slot = s.id
+	}
+	if st.move != nil {
+		return st.move.forward(s, st, r, hkey)
 	}
 	var loop int
 	var retryUntil time.Time

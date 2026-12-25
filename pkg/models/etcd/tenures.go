@@ -52,7 +52,7 @@ func (e *Election) nextHistory(ctx context.Context, node string) (int64, string,
 		var exit TenureEvent
 		if json.Unmarshal(raw, &exit) == nil && exit.Epoch == rev && exit.Node == previous.Node {
 			switch exit.Reason {
-			case "step_down", "maintenance", "handoff_timeout", "released":
+			case "capacity_relocation", "step_down", "maintenance", "handoff_timeout", "released":
 				previous.Reason = exit.Reason
 			}
 		}

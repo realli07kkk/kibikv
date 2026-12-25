@@ -19,6 +19,7 @@ import (
 // 一个受管进程从冷启动开始拒绝所有旧管理写。唯一允许写的入口显式设置选主版本，
 // 在同一串行区核验整份稳定路由和运行身份。未分类的新旧路由默认拒绝。
 type controlGate struct {
+	move      *GuardedMove
 	mu        sync.Mutex
 	id        models.ClusterIdentity
 	key       consoleauth.Key
@@ -160,6 +161,15 @@ func (p *Proxy) admit(ctx context.Context, msg controlMessage) (admissionReceipt
 	}
 	if err := verify(); err != nil {
 		return ack, err
+	}
+	if g.move != nil {
+		if t != g.move.term || msg.Route != nil {
+			g.move.blocked.Store(true)
+			p.router.slots[g.move.permit.Slot].publishBlocked()
+		}
+		if msg.Config != nil || msg.Route != nil {
+			return ack, errRouteConflict
+		}
 	}
 	if msg.Route != nil {
 		if msg.Config != nil || !t.SameOwner(g.installed) || t.Phase != models.RecoveryOnly {

@@ -2048,7 +2048,7 @@
         },
         {
           "title": "等待切换 Master",
-          "description": "本机已发现切换或节点维护请求且还在等待收尾时为 1。\n\nkibikv_core_handoff_pending · Gauge · 1",
+          "description": "本机等待手动切换或节点维护收尾，或作为迁入候选正在预留接管容量时为 1。\n\nkibikv_core_handoff_pending · Gauge · 1",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -4098,7 +4098,7 @@
         },
         {
           "title": "选主尝试次数",
-          "description": "本节点通过容量检查后参与选主的次数，包括请求失败和其他节点成为 Master 的情况。\n\nkibikv_core_election_attempts_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "description": "本节点通过容量检查后参与选主的次数，包括请求失败和其他节点成为 Master 的情况。容量预留本身不计，交回后真正开始竞选才计。\n\nkibikv_core_election_attempts_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -4467,7 +4467,7 @@
         },
         {
           "title": "写入结果未知",
-          "description": "本地提交或节点转发未取得明确结果的次数。按操作 ID 查证，不能按失败重发。\n\nkibikv_core_write_outcome_unknown_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "description": "本地提交或节点转发未取得明确结果的次数，包括停服证明提交结果未知。按操作 ID 查证，不能按失败重发。\n\nkibikv_core_write_outcome_unknown_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",

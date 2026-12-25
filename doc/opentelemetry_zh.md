@@ -62,6 +62,8 @@ Core 和 Console 更名后，`service.name` 为 `kibikv-core` 和 `kibikv-consol
 
 [内置巡检](../pkg/topom/failover_metrics.go)按本机集群保留累计量，每次重新选主后重置巡检样本和故障确认起点。观察时以 Core 来源查看健康、代理和复制节点数量，独立 HA 的进程指标单独展示。健康样本缺失时不补节点零值。管理接管和数据主库切换耗时分开。新增巡检失效、排空待确认、隔离待核对与旧身份拒绝告警，具体判断条件见[指标字典](shared/otel_metrics_zh.md)。
 
+Console 静态文件命中沿用 `kibikv_http_request_duration_seconds`，按 `http.route=/{asset...}` 区分普通转发，未引入文件名或账号标签。代理响应不透传上游同名命中头。[本机回归](../cmd/console/http_contract_test.go)区分静态命中与上游 503，历史公网问题缺少同期记录。容量预留复用等待切换指标，实际竞选再开始计时。固定清单和动态目录均记录发现校验失败。隔离迁移的未决状态可在持久记录和受限 slot 中核对，未发布的执行协议不混入已发布的调度器统计。
+
 [共享 Core](managed_core_zh.md) 由节点上报 `kibikv_core_cluster_online`，按清单中的集群 ID 和名称区分启动失败、停止与运行。进程时长、goroutine、CPU 和内存只在节点采集。每个集群的独立导出器沿用节点实例 ID，附带集群身份、部署版本号和兼容名称。看板变量同时检索进程时长与该在线指标，使无 Proxy 样本的共享集群也能被选择。租约模式下，健康备节点的在线和就绪值均为 0。按集群聚合 `kibikv_core_leader_ready`，持续没有就绪的 Master 时，先排查进程缺测、容量和恢复阻塞，再比较距上次续租、确认 Master 身份和控制器自检的时间。动态目录按进程统计，在运行时看板核对已载入数、待载入数和同步失败增量，无需按集群筛选。只读 Master 的空分组增删可用值为 0。详见[多节点指标](shared/otel_metrics_zh.md#多节点-core-选主与接管)和[故障注入](../cmd/core/election_integration_test.go)。测试见 [provider_test.go](../pkg/telemetry/provider_test.go) 与 [node_integration_test.go](../cmd/core/node_integration_test.go)。
 
 [独立告警规则](../deploy/observability/rules.py)的 `--otel` 使用清单样本兼容共享 Core 的进程心跳。租约模式按集群聚合近期就绪、容量和阻塞采样。全体缺测时用采集中断规则识别，单个备节点的零值不触发缺少 Master 的告警。

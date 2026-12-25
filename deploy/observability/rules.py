@@ -99,7 +99,7 @@ def rules(layout, *, otel=False, node=False, etcd=False, disk_percent=None):
         add("CoreLeaderFlapping", f"sum by (cluster_id) (increase(kibikv_core_leadership_losses_total{dash}[5m])) >= 3",
             "五分钟内退出 Master 至少三次，核对维护窗口和选主记录。", hold="0s", page="control", board="control")
         add("CoreHandoffPending", f"max by (cluster_id) (last_over_time(kibikv_core_handoff_pending{dash}[90s])) > 0",
-            "切换 Master 或节点维护仍在等待任务收尾，请查原操作和执行节点。", hold="2m", page="control", board="control")
+            "切换 Master、节点维护或容量迁出仍在等待。请查原操作、任务和预留容量。", hold="2m", page="control", board="control")
         for key, name, title in (("capacity_exhausted", "CapacityExhausted", "接管容量不足，请检查节点和并发恢复预算。"),
                                  ("failover_sample_stale", "FailoverStale", "内置 HA 暂无巡检结果或结果已过期。请检查 Core 接管状态和节点连通性。"),
                                  ("failover_drain_pending", "FailoverDrain", "尚未确认所有 Proxy 已暂停转发并处理完已有请求。请逐台检查。"),

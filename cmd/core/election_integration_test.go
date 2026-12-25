@@ -559,3 +559,57 @@ func TestSharedMaintenanceAcrossNodes(t *testing.T) {
 		t.Fatal("resumption preempted active master")
 	}
 }
+
+// 两个在线候选剩余 3 和 4，待接管集群需要 6。将占 3 的 Master 从 a 交给 b 才能容纳。
+// 只模拟容量计费，锁、监听、探测、重选及预算释放都使用运行中的 Core 和 etcd。
+func TestSharedFragmentedPlacement(t *testing.T) {
+	charges := []int{3, 2, 4, 6}
+	f := newHA(t, len(charges), func(_ *haFixture, s *clusterSpec) {
+		index := int(s.Name[len(s.Name)-1] - '0')
+		s.charge = &capacity{Clusters: 1, Servers: charges[index]}
+	})
+	key := uuid.NewString()
+	paused := []string{"b", "b", "a"}
+	for i, id := range paused {
+		mustNode(t, f.elections[i].SetMaintenance(t.Context(), id, key, false))
+	}
+	hold, err := f.elections[3].Campaign(t.Context(), "c", uuid.NewString())
+	mustNode(t, err)
+	var nodes []*CoreNode
+	for _, id := range []string{"a", "b"} {
+		m := f.manifest
+		m.NodeID, m.AdminAddr = id, m.Nodes[id]
+		m.RebalanceMasters = true
+		m.StateDir = filepath.Join(t.TempDir(), "state")
+		n, err := newCoreNode(m, f.a)
+		mustNode(t, err)
+		t.Cleanup(n.close)
+		srv := &http.Server{Handler: n}
+		go srv.Serve(n.listener)
+		t.Cleanup(func() { srv.Close() })
+		mustNode(t, n.startAll())
+		nodes = append(nodes, n)
+	}
+	a := f.ready(t, 0, 0)
+	one, two := f.ready(t, 1, 0), f.ready(t, 2, 0)
+	if a.NodeID != "a" || one.NodeID != "a" || two.NodeID != "b" {
+		t.Fatal("unexpected initial placement")
+	}
+	for i, id := range paused {
+		mustNode(t, f.elections[i].SetMaintenance(t.Context(), id, key, true))
+	}
+	mustNode(t, f.elections[3].Release(t.Context(), hold.Term))
+	b := f.ready(t, 0, a.Epoch)
+	large := f.ready(t, 3, hold.Term.Epoch)
+	if b.NodeID != "b" || large.NodeID != "a" || !one.SameOwner(f.ready(t, 1, 0)) || !two.SameOwner(f.ready(t, 2, 0)) {
+		t.Fatal("wrong transfer")
+	}
+	for i, n := range nodes {
+		n.budget.mu.Lock()
+		used := n.budget.used
+		n.budget.mu.Unlock()
+		if used.Servers != []int{8, 7}[i] || used.Clusters != 2 {
+			t.Fatal("capacity leak", used)
+		}
+	}
+}

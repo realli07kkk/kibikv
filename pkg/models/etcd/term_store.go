@@ -234,21 +234,8 @@ func (e *Election) submit(ctx context.Context, t models.Term, s *Snapshot, op mo
 	if s.Quiescing(t.NodeID) && !recoveryAction {
 		return empty, ErrUnsafe
 	}
-	key := e.receiptRoot() + op.ID
-	countKey := e.receiptRoot() + "count"
-	count, err := e.c.client.Get(ctx, countKey)
-	if err != nil {
-		return empty, err
-	}
-	var n, rev int64
-	if len(count.Kvs) > 0 {
-		n, err = strconv.ParseInt(string(count.Kvs[0].Value), 10, 64)
-		rev = count.Kvs[0].ModRevision
-		if err != nil || n < 0 || n > maxReceipts {
-			return empty, ErrUnsafe
-		}
-	}
-	cond := append(e.fence(t), absent(models.FailoverPath(t.Name)), absent(key), sameRevision(countKey, rev))
+	cond := append(e.fence(t), absent(models.FailoverPath(t.Name)))
+	var err error
 	cond = append(cond, v3.Compare(v3.ModRevision(models.ProductDir(t.Name)+"/"), "<", s.revision+1).WithPrefix())
 	var change v3.Op
 	var extra []v3.Op
@@ -299,6 +286,7 @@ func (e *Election) submit(ctx context.Context, t models.Term, s *Snapshot, op mo
 			return empty, ErrUnsafe
 		}
 	case "step-down":
+		cond = append(cond, absent(movePath(t.Name)), absent(relocationKey(t.Name)))
 		// 对其他候选的维护也会减少可接管容量，维护结束前不再接受本集群的主动交回。
 		for candidate := range e.plan.Nodes {
 			cond = append(cond, absent(maintenanceKey(t.Name, candidate)))
@@ -358,6 +346,27 @@ func (e *Election) submit(ctx context.Context, t models.Term, s *Snapshot, op mo
 	default:
 		return empty, ErrUnsafe
 	}
+	return e.commitReceipt(ctx, t, s, op, valid, work, recoveryAction, cond, append(extra, change))
+}
+
+// 业务变更、按原号查询的回执、清理与计数必须在同一个有届次保护的事务提交。
+func (e *Election) commitReceipt(ctx context.Context, t models.Term, s *Snapshot, op models.OperationReceipt, valid func() bool, work *ops.Shared, recoveryAction bool, cond []v3.Cmp, extra []v3.Op) (models.OperationReceipt, error) {
+	var empty models.OperationReceipt
+	key := e.receiptRoot() + op.ID
+	countKey := e.receiptRoot() + "count"
+	count, err := e.c.client.Get(ctx, countKey)
+	if err != nil {
+		return empty, err
+	}
+	var n, rev int64
+	if len(count.Kvs) > 0 {
+		n, err = strconv.ParseInt(string(count.Kvs[0].Value), 10, 64)
+		rev = count.Kvs[0].ModRevision
+		if err != nil || n < 0 || n > maxReceipts {
+			return empty, ErrUnsafe
+		}
+	}
+	cond = append(cond, absent(key), sameRevision(countKey, rev))
 	if n >= maxReceipts-receiptReserve || n >= 3*maxReceipts/4 && n%32 == 0 {
 		expired, err := e.expiredReceipts(ctx, work, time.Now())
 		if err != nil {
@@ -389,7 +398,7 @@ func (e *Election) submit(ctx context.Context, t models.Term, s *Snapshot, op mo
 	if !valid() {
 		return empty, ErrNotLeader
 	}
-	updates := append(extra, change, v3.OpPut(key, string(b)), v3.OpPut(countKey, strconv.FormatInt(n+1, 10)))
+	updates := append(extra, v3.OpPut(key, string(b)), v3.OpPut(countKey, strconv.FormatInt(n+1, 10)))
 	resp, err := e.c.client.Txn(ctx).If(cond...).Then(updates...).Commit()
 	if err != nil {
 		return empty, fmt.Errorf("%w: %s", models.ErrResultUnknown, op.ID)

@@ -359,6 +359,16 @@ func TestSentinelElectionRoutesValkey(t *testing.T) {
 	if info, err := check.Info(); err != nil || info["role"] != "master" {
 		t.Fatalf("候选角色 %s %v", info["role"], err)
 	}
+	voter := redis.NewSentinel(s.config.ProductName, "")
+	defer voter.Cancel()
+	info, err := check.Info()
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitMigrationCheck(t, func() bool {
+		current, err := voter.AgreedPrimary(t.Context(), s.topo.Load().sentinel.Servers, 1)
+		return err == nil && current.Addr == nodes[1].addr && current.Boot == info["run_id"] && current.Epoch == proof.Epoch
+	})
 	if got, err := check.Do("GET", "switch-key"); err != nil || fmt.Sprint(got) != "after" {
 		t.Fatalf("新主读回 %v %v", got, err)
 	}

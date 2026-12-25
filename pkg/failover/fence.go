@@ -13,6 +13,7 @@ import (
 
 const (
 	Fencing         = "Fencing"
+	RecoveryPending = "RecoveryPending"
 	Fenced          = "Fenced"
 	Quarantine      = "RecoveryQuarantine"
 	ReplicaVerified = "ReplicaVerified"
@@ -213,10 +214,19 @@ func (a *Authority) Restore(ctx context.Context, t models.Term, f *models.Failov
 		if err := a.authorize(ctx, t, f); err != nil {
 			return err
 		}
-		if err := a.Host.Recover(ctx, *p, next); err != nil {
+		// 主机可能已复入后丢失回执。先撤销本次恢复许可，失败或中断只允许核对。
+		original := *p
+		p.State = RecoveryPending
+		p.Revision++
+		if err := file.Write(p); err != nil {
 			return err
 		}
-		p.Revision++
+		if err := a.authorize(ctx, t, f); err != nil {
+			return err
+		}
+		if err := a.Host.Recover(ctx, original, next); err != nil {
+			return err
+		}
 		p.State = next
 		return file.Write(p)
 	})
@@ -226,7 +236,7 @@ func (a *Authority) Restore(ctx context.Context, t models.Term, f *models.Failov
 // 再由新 Master 按版本回填原动作。回填前崩溃可复查，旧 Master 的解除权限已失效。
 func (a *Authority) Reclaim(ctx context.Context, t models.Term, f *models.Failover) (Proof, error) {
 	return a.with(ctx, t, f, func(file localstate.File, p *Proof) error {
-		if t.Phase != models.RecoveryOnly || f.Epoch >= t.Epoch || !p.Matches(f) || !p.Submitted || p.FenceGeneration < f.FenceGeneration || p.Revision < f.ProofRevision || p.State == Released {
+		if t.Phase != models.RecoveryOnly || f.Epoch >= t.Epoch || !p.Matches(f) || !p.Submitted || p.FenceGeneration < f.FenceGeneration || p.Revision < f.ProofRevision || p.State == Released || p.State == RecoveryPending {
 			return ErrDenied
 		}
 		if err := a.Host.Held(ctx, *p); err != nil {

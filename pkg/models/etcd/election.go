@@ -86,7 +86,7 @@ func (c *Client) changeLeaseMode(action string, p models.ControlPlan, authority 
 			if m.State != "Active" || current.DrainID != "" {
 				return ErrControlChanged
 			}
-			cond = append(m.fence(), absent(transferPath(m.Name)), absent(restorePath(m.Name)), absent(models.FailoverPath(m.Name)), sameRevision(key, expected))
+			cond = append(m.fence(), absent(movePath(m.Name)), absent(relocationKey(m.Name)), absent(transferPath(m.Name)), absent(restorePath(m.Name)), absent(models.FailoverPath(m.Name)), sameRevision(key, expected))
 			for node := range p.Nodes {
 				cond = append(cond, absent(maintenanceKey(m.Name, node)))
 			}
@@ -283,6 +283,9 @@ func (e *Election) WaitChange(ctx context.Context, revision int64) {
 
 // 每次尝试独占一个租约。未知结果只按最初的 owner、lease 和计划核验，绝不盲写第二次。
 func (e *Election) Campaign(ctx context.Context, node, boot string) (LeadershipView, error) {
+	return e.campaign(ctx, node, boot, nil)
+}
+func (e *Election) campaign(ctx context.Context, node, boot string, reserved *Relocation) (LeadershipView, error) {
 	var empty LeadershipView
 	addr, ok := e.plan.Nodes[node]
 	if !ok || !validUUID(boot) {
@@ -309,7 +312,19 @@ func (e *Election) Campaign(ctx context.Context, node, boot string) (LeadershipV
 		return empty, err
 	}
 	hk := historyPath(e.plan.Name)
-	resp, putErr := e.c.client.Txn(ctx).If(append(e.base(), absent(key), absent(maintenanceKey(e.plan.Name, node)), sameRevision(hk, rev))...).Then(v3.OpPut(key, string(t.Encode()), v3.WithLease(grant.ID)), v3.OpPut(hk, history)).Commit()
+	cond := append(e.base(), absent(key), absent(maintenanceKey(e.plan.Name, node)), sameRevision(hk, rev))
+	updates := []v3.Op{v3.OpPut(key, string(t.Encode()), v3.WithLease(grant.ID)), v3.OpPut(hk, history)}
+	rk := relocationKey(e.plan.Name)
+	if reserved == nil {
+		cond = append(cond, absent(rk))
+	} else {
+		if !reserved.Accepted || reserved.Target != node || reserved.Boot != boot || reserved.Epoch != rev || !reserved.valid(e.plan) {
+			return empty, ErrUnsafe
+		}
+		cond = append(cond, v3.Compare(v3.Value(rk), "=", reserved.encode()), v3.Compare(v3.LeaseValue(rk), "=", reserved.Lease))
+		updates = append(updates, v3.OpDelete(rk))
+	}
+	resp, putErr := e.c.client.Txn(ctx).If(cond...).Then(updates...).Commit()
 	if putErr == nil && !resp.Succeeded {
 		return empty, ErrOccupied
 	}

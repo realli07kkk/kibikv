@@ -104,6 +104,7 @@ async function check() {
     ha.v.draining=true;
     assert.equal(ha.summary(),'正在排空');
     ha.v=overview;
+    assert.equal(ha.reason('capacity_relocation'),'迁出 Master 以腾出接管容量');
     assert.equal(ha.reason('step_down'),'手动切换 Master');
     assert.equal(ha.reason('lease_deadline'),'续租超时');
     assert.equal(ha.reason('kv_deadline'),'Master 身份校验超时');

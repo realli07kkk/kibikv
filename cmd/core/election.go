@@ -21,6 +21,7 @@ import (
 )
 
 type clusterElection struct {
+	dynamic           bool
 	failed, abandoned telemetry.Durations
 	workStats         workMetrics
 	taskChannel       string
@@ -107,7 +108,7 @@ func (n *CoreNode) startElection(client *etcd.Client, connection *etcd.Config, s
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	c := &clusterElection{n: n, taskChannel: spec.HA.TaskChannel, plan: p, config: config, opts: opts, root: root, control: ctrl, data: data,
+	c := &clusterElection{dynamic: spec.dynamic, n: n, taskChannel: spec.HA.TaskChannel, plan: p, config: config, opts: opts, root: root, control: ctrl, data: data,
 		verifier:  &consoleauth.Verifier{Root: root.ForCluster(spec.ID, spec.Generation), Product: spec.ID},
 		transport: tr, charge: demand(spec), clients: []*etcd.Client{client, business}, ctx: ctx, cancel: cancel, done: make(chan struct{})}
 	c.status.Store("follower")
@@ -157,6 +158,9 @@ func (c *clusterElection) run() {
 			continue
 		}
 		if v.Term.Epoch != 0 {
+			if c.tryRelocation(v) {
+				continue
+			}
 			wait, stop := context.WithTimeout(c.ctx, period)
 			c.control.WaitChange(wait, v.Revision)
 			stop()
@@ -223,27 +227,30 @@ func (c *clusterElection) run() {
 			}
 			continue
 		}
-		t := &tenure{ha: topom.NewFailoverController(c.plan.Failover, c.n.manifest.platform, &c.failovers), controller: c, gate: make(chan struct{}, 1), born: start}
-		t.ctx, t.cancel = context.WithCancelCause(c.ctx)
-		t.view.Store(&v)
-		t.blocker.Store("")
-		t.progress()
-		c.current.Store(t)
-		c.status.Store("recovering")
-		t.supervise()
-		if t.recoveryTime.Load() == 0 {
-			c.abandoned.Observe(time.Since(start))
-		}
-		c.current.Store(nil)
-		c.n.budget.release(c.charge)
-		c.lost.Add(1)
-		c.status.Store("backoff")
-		c.loss.Store(context.Cause(t.ctx).Error())
-		if !pause(c.ctx, 2*period) {
-			return
-		}
+		c.runTenure(v, start)
 	}
 }
+
+func (c *clusterElection) runTenure(v etcd.LeadershipView, start time.Time) {
+	t := &tenure{ha: topom.NewFailoverController(c.plan.Failover, c.n.manifest.platform, &c.failovers), controller: c, gate: make(chan struct{}, 1), born: start}
+	t.ctx, t.cancel = context.WithCancelCause(c.ctx)
+	t.view.Store(&v)
+	t.blocker.Store("")
+	t.progress()
+	c.current.Store(t)
+	c.status.Store("recovering")
+	t.supervise()
+	if t.recoveryTime.Load() == 0 {
+		c.abandoned.Observe(time.Since(start))
+	}
+	c.current.Store(nil)
+	c.n.budget.release(c.charge)
+	c.lost.Add(1)
+	c.status.Store("backoff")
+	c.loss.Store(context.Cause(t.ctx).Error())
+	pause(c.ctx, 2*c.plan.Interval())
+}
+
 func pause(ctx context.Context, d time.Duration) bool {
 	timer := time.NewTimer(d)
 	defer timer.Stop()
@@ -536,6 +543,9 @@ func (t *tenure) inspect() {
 			blocker = "task_record_invalid"
 		}
 	}
+	if blocker == "" && t.tryReleaseCapacity(ctx, v, snap) {
+		return
+	}
 	if blocker == "" && v.Term.Phase == models.Degraded {
 		if !t.valid() || !t.publish(v, models.Recovering) {
 			return
@@ -661,6 +671,9 @@ func (c *clusterElection) collect(s *telemetry.Snapshot) {
 		c.failovers.Collect(s, ha, attrs)
 	}
 	var draining float64
+	if c.status.Load() == "reserving_capacity" {
+		draining = 1
+	}
 	var groups, slots, proxies int
 	if t := c.current.Load(); t != nil {
 		if t.draining.Load() {

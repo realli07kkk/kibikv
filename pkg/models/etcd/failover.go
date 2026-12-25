@@ -168,7 +168,7 @@ func (e *Election) AdvanceFailover(ctx context.Context, t models.Term, s *Snapsh
 		delete(members, v.Addr)
 	}
 	key := models.FailoverPath(t.Name)
-	cond := append(e.fence(t), sameRevision(group, s.versions[group]), sameRevision(key, s.versions[key]))
+	cond := append(e.fence(t), absent(movePath(t.Name)), sameRevision(group, s.versions[group]), sameRevision(key, s.versions[key]))
 	cond = append(cond, v3.Compare(v3.ModRevision(models.ProductDir(t.Name)+"/"), "<", s.revision+1).WithPrefix())
 	if e.plan.Work.Enabled {
 		w, err := s.Work()

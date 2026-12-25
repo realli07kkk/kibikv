@@ -36,6 +36,7 @@ import (
 
 type nodeManifest struct {
 	platform         failover.Platform // 由受信部署绑定，不能通过 JSON 注入隔离命令或跳过准入。
+	RebalanceMasters bool              `json:"rebalance_masters,omitempty"`
 	NodeID           string            `json:"core_node_id,omitempty"`
 	Nodes            map[string]string `json:"core_nodes,omitempty"`
 	Capacity         capacity          `json:"capacity,omitempty"`
@@ -155,15 +156,17 @@ func privateDir(dir string) error {
 }
 
 type ClusterRuntime struct {
-	election *clusterElection
-	spec     clusterSpec
-	mu       sync.RWMutex
-	topom    *topom.Topom
-	handler  http.Handler
-	err      error
+	stoppedReader *fixedReader
+	election      *clusterElection
+	spec          clusterSpec
+	mu            sync.RWMutex
+	topom         *topom.Topom
+	handler       http.Handler
+	err           error
 }
 
 type CoreNode struct {
+	rebalancing  atomic.Bool
 	peers        candidateCache
 	catalog      catalogRuntime
 	directoryKey *consoleauth.Key
@@ -318,11 +321,25 @@ func (n *CoreNode) start(rt *ClusterRuntime, spec clusterSpec) error {
 			}
 		}
 		ctrl, err := n.startElection(client, connection, spec, c, opts)
-		if err != nil {
-			client.Close()
-			return err
+		var reader *fixedReader
+		if err != nil && !spec.dynamic {
+			if plan, root, auth, planErr := n.manifest.plan(spec, c, n.etcdID); planErr == nil {
+				reader = &fixedReader{root: root, id: plan.ClusterIdentity, client: client, auth: auth, verifier: &consoleauth.Verifier{Root: root.ForCluster(spec.ID, spec.Generation), Product: spec.ID}}
+			}
 		}
 		rt.mu.Lock()
+		prev := rt.stoppedReader
+		rt.stoppedReader = reader
+		if prev != nil {
+			defer prev.client.Close()
+		}
+		if err != nil {
+			rt.mu.Unlock()
+			if reader == nil {
+				client.Close()
+			}
+			return err
+		}
 		rt.election = ctrl
 		rt.err = nil
 		rt.mu.Unlock()
@@ -400,7 +417,7 @@ func (n *CoreNode) retryStopped(path string) error {
 	if err := next.validate(); err != nil {
 		return err
 	}
-	if next.DirectoryKey != n.manifest.DirectoryKey || next.ClusterDirectory != n.manifest.ClusterDirectory || next.NodeID != n.manifest.NodeID || !maps.Equal(next.Nodes, n.manifest.Nodes) || next.Capacity != n.manifest.Capacity || next.AdminAddr != n.manifest.AdminAddr || next.HostAdmin != n.manifest.HostAdmin || next.StateDir != n.manifest.StateDir || next.TLSCert != n.manifest.TLSCert || next.TLSKey != n.manifest.TLSKey || next.TLSCA != n.manifest.TLSCA || len(next.Clusters) != len(n.clusters) {
+	if next.RebalanceMasters != n.manifest.RebalanceMasters || next.DirectoryKey != n.manifest.DirectoryKey || next.ClusterDirectory != n.manifest.ClusterDirectory || next.NodeID != n.manifest.NodeID || !maps.Equal(next.Nodes, n.manifest.Nodes) || next.Capacity != n.manifest.Capacity || next.AdminAddr != n.manifest.AdminAddr || next.HostAdmin != n.manifest.HostAdmin || next.StateDir != n.manifest.StateDir || next.TLSCert != n.manifest.TLSCert || next.TLSKey != n.manifest.TLSKey || next.TLSCA != n.manifest.TLSCA || len(next.Clusters) != len(n.clusters) {
 		return fmt.Errorf("node configuration changed, restart required")
 	}
 	for _, s := range next.Clusters {
@@ -461,10 +478,24 @@ func (n *CoreNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rt.mu.RLock()
-	h, t, ctrl := rt.handler, rt.topom, rt.election
+	h, t, ctrl, stopped := rt.handler, rt.topom, rt.election, rt.stoppedReader
 	rt.mu.RUnlock()
 	if ctrl != nil {
 		ctrl.ServeHTTP(w, r)
+		return
+	}
+	if stopped != nil {
+		if _, ok := stopped.verifier.Verify(r, time.Now()); !ok {
+			problem(w, 403, "forbidden")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+		if active, _, err := stopped.read(ctx, 0); err == nil && !active {
+			http.NotFound(w, r)
+			return
+		}
+		problem(w, 503, "directory_uncertain")
 		return
 	}
 	if t == nil || !t.IsOnline() {
@@ -479,6 +510,9 @@ func (n *CoreNode) close() {
 	n.listener.Close()
 	n.catalog.close()
 	for _, rt := range n.routes() {
+		if rt.stoppedReader != nil {
+			rt.stoppedReader.client.Close()
+		}
 		if rt.election != nil {
 			rt.election.cancel()
 		}

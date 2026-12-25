@@ -368,8 +368,12 @@ func TestManagedConsoleBundledAssets(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer res.Body.Close()
-		if res.StatusCode != http.StatusOK {
-			t.Fatalf("%s returned HTTP %d", path, res.StatusCode)
+		// 登录首页按账户动态渲染，不能复用静态标识或缓存。
+		if path == "/" && (res.Header.Get("Cache-Control") != "no-store" || res.Header.Get("X-Kibikv-Asset") != "") {
+			t.Fatal("account page exposed as shared asset")
+		}
+		if res.StatusCode != http.StatusOK || path != "/" && (res.Header.Get("X-Kibikv-Asset") != "hit" || res.Header.Get("ETag") == "") {
+			t.Fatalf("%s returned HTTP %d without a verified cache hit", path, res.StatusCode)
 		}
 		var reader io.Reader = res.Body
 		if res.Header.Get("Content-Encoding") == "gzip" {

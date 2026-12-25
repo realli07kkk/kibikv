@@ -22,6 +22,7 @@ import (
 const MaxSlotNum = models.MaxSlotNum
 
 type Router struct {
+	move           *GuardedMove // mu 保护，隔离执行者接管期间不接受普通路由批次
 	metrics        *proxyTelemetry
 	extensions     map[string]struct{}
 	backendCtx     context.Context
@@ -566,6 +567,9 @@ func (s *Router) fillSlots(slots []*models.Slot, owner *Proxy) error {
 		return ErrClosedRouter
 	}
 
+	if s.move != nil {
+		return errRouteConflict
+	}
 	// A nil entry or an out-of-range slot id is a malformed request: reject the
 	// batch before anything is applied.
 	for _, m := range slots {
@@ -588,6 +592,9 @@ func (s *Router) fillSlots(slots []*models.Slot, owner *Proxy) error {
 		return err
 	}
 
+	if s.move != nil {
+		return errRouteConflict
+	}
 	// 探测和复核完成后才开始缓存批次，避免与锁外等待期间的其他下发嵌套。
 	defer s.pruneUserBackendPools()
 	batch := s.hotKeyCacheBeginSlotsBatch()

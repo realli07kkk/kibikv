@@ -353,6 +353,11 @@ func (m *Migration) Freeze(ctx context.Context, t models.Term, p MigrationPermit
 	return nil
 }
 func (m *Migration) Commit(ctx context.Context, t models.Term, p MigrationPermit) error {
+	return m.CommitWith(ctx, t, p, nil)
+}
+
+// CommitWith 在最后一次参与方检查后条件发布归属，拒绝或未知均保留 Committing，禁止重放。
+func (m *Migration) CommitWith(ctx context.Context, t models.Term, p MigrationPermit, publish func(MigrationRecord) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.authorize(ctx, t, p); err != nil {
@@ -371,6 +376,11 @@ func (m *Migration) Commit(ctx context.Context, t models.Term, p MigrationPermit
 	}
 	if err := m.confirm(ctx, t, &r, MoveCommitted); err != nil {
 		return err
+	}
+	if publish != nil {
+		if err := publish(r); err != nil {
+			return err
+		}
 	}
 	r.Phase = MoveCommitted
 	return m.file.Write(&r)
@@ -429,5 +439,32 @@ func (m *Migration) ReviewIsolatedSource(ctx context.Context, t models.Term, p M
 		return ErrDenied
 	}
 	r.Reason = "source_isolated"
+	return m.file.Write(&r)
+}
+
+// HoldPrimary 将改址冲突保存在原批次旁。未核实的地址只说明必须停止，不能作为新主证据。
+func (m *Migration) HoldPrimary(ctx context.Context, t models.Term, p MigrationPermit, x *PrimaryChange) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.authorize(ctx, t, p); err != nil {
+		return err
+	}
+	var r MigrationRecord
+	exists, err := m.file.Read(&r)
+	if err != nil {
+		return err
+	}
+	if !exists || !p.same(r.Permit) || r.Phase == MoveCommitted || r.Phase == MoveCommitting {
+		return ErrDenied
+	}
+	r.Phase = MoveReview
+	if r.Change == nil {
+		r.Reason = "participant_unconfirmed"
+		if x != nil && (x.supersedes(p, p.SourceBoot) || x.supersedes(p, p.TargetBoot)) {
+			copy := *x
+			r.Change = &copy
+			r.Reason = "primary_changed"
+		}
+	}
 	return m.file.Write(&r)
 }

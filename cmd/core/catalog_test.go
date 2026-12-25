@@ -338,6 +338,40 @@ func TestCatalogStaticProofAndRevocation(t *testing.T) {
 	second("cluster1")
 }
 
+func TestCatalogDrainedBeforeStartup(t *testing.T) {
+	other := consoleauth.NewKey()
+	f := newHA(t, 2, func(f *haFixture, s *clusterSpec) {
+		if s.Name == "cluster1" {
+			copy := nodeSpec(t, other, s.Name)
+			copy.Mode, copy.HA = s.Mode, s.HA
+			*s = copy
+		}
+	})
+	s := f.manifest.Clusters[0]
+	cfg, err := s.config(f.manifest.StateDir, f.manifest.AdminAddr)
+	mustNode(t, err)
+	eid, _ := f.client.InitialEndpointVersions()
+	plan, _, auth, err := f.manifest.plan(s, cfg, eid)
+	mustNode(t, err)
+	status, err := f.client.ClusterStatus(s.ClusterIdentity)
+	mustNode(t, err)
+	mustNode(t, f.client.ChangeLeaseMode("drain-lease", plan, auth, status.Revision, uuid.NewString()))
+	for node := range f.manifest.Nodes {
+		f.start(t, node)
+	}
+	f.ready(t, 1, 0)
+	checkDiscovery(t, f)()
+	for _, addr := range f.manifest.Nodes {
+		code, _ := signedNodeRequest(t, addr, "/clusters/"+s.Name+"/api/topom/leadership/"+rpc.NewXAuth(s.Name), s, f.root)
+		if code != 404 {
+			t.Fatalf("drained cluster returned %d", code)
+		}
+	}
+	alternate := *f
+	alternate.root = other
+	checkDiscovery(t, &alternate)("cluster1")
+}
+
 func TestCatalogVersionBarrier(t *testing.T) {
 	var state catalogRuntime
 	if !state.checkRevision(7) || state.checkRevision(6) || !state.checkRevision(7) || !state.checkRevision(8) || state.checkRevision(0) {

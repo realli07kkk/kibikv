@@ -148,11 +148,13 @@ AOF 关闭时部分明细会缺失。需要判断备份能否恢复时，另查[
 2. 「策略规则 · QPS 限制与读路由」比较命中、实际拒绝和观察模式拟拒绝。拟拒绝不会拦截请求。读流量突增时同时看副本读取、降权与回退主库，核对[读路由规则](../../operations/read-routing/)。
 3. 「错误码 · 业务吞吐与错误」统计在线延迟诊断窗口内的样本，窗口移动时可以下降。需要确认命令与错误的对应关系时，使用[条件追踪](../trace/)。
 
+如果 Console 页面缺少脚本，检查浏览器网络面板里的状态码、时间、`ETag` 和 `X-Kibikv-Asset`。新版 Console 命中本机静态文件时返回 `X-Kibikv-Asset: hit`，按账户生成的首页不带该标记。可在 HTTP 耗时指标中按 `http.route=/{asset...}` 和状态码核对同期记录。固定目录和动态目录的发现失败都计入集群目录核对失败。中间代理可能删除响应头，只凭缺少该头无法判定故障位置。
+
 ## 09 控制面与 etcd
 
 按集群查看 Master 选主版本、接管耗时、受限分组、slot 和 Proxy 数量。受限数量为零时仍要看 Master 是否就绪。未能确认范围的故障会限制整个集群。未就绪的接管耗时区分竞选失败（`failed`，包含其他候选胜出）和接管后未就绪就退出（`abandoned`）。
 
-收到 `CoreLeaseDeadline` 时核对续租剩余时间和 etcd 延迟。`CoreLeaderFlapping` 提示五分钟内至少三次退出 Master，先排除维护窗口。`CoreHandoffPending` 持续告警时，按原操作 ID 查已提交任务和通知，核对接收端后再操作。历史和节点维护见[共享 Core 操作指南](../../operations/managed-core/)。
+收到 `CoreLeaseDeadline` 时核对续租剩余时间和 etcd 延迟。`CoreLeaderFlapping` 提示五分钟内至少三次退出 Master，先排除维护窗口。`CoreHandoffPending` 持续告警时，先区分手动切换、维护和容量迁出。前两种按原操作 ID 查已提交任务和通知，核对接收端后再操作。迁出时检查目标的接管名额、版本和权限。历史和节点维护见[共享 Core 操作指南](../../operations/managed-core/)。
 
 [共享 Core](/docs/operations/managed-core/) 还会显示「共享 Core 集群在线状态」。按 `cluster_id` 核对目标。持久模式运行时为 1。多节点模式下，本机 Master 就绪为 1，健康备节点为 0。按集群跨节点查看 `kibikv_core_leader_ready`，稳定时总和应为 1。没有就绪的 Master 时结合容量不足、接管受阻、距上次续租和确认 Master 身份的时间排查。Master 就绪但「空分组增删是否可用」为 0 时，先核实是否在做只读演练。该指标仅表示能否增删空分组，不能用于判断业务写入是否可用。整台 Core 停止后可能缺测。多个集群可共用实例 ID，进程时长和内存只看一次。
 

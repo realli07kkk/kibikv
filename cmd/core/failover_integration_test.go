@@ -4,10 +4,12 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,10 +19,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/realli07kkk/kibikv/internal/testtls"
 	"github.com/realli07kkk/kibikv/pkg/failover"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/proxy"
 	"github.com/realli07kkk/kibikv/pkg/utils/redis"
+	"github.com/realli07kkk/kibikv/pkg/utils/tlsconfig"
 	goredis "github.com/redis/go-redis/v9"
 )
 
@@ -210,12 +214,23 @@ func runIsolation(t *testing.T, scenario string) {
 		}
 		h.old = startGuarded(t, s.Name, "old", "")
 		h.next = startGuarded(t, s.Name, "new", h.old.Address)
-		f.manifest.platform = &failover.Authority{Reader: f.client, Host: h, Dir: t.TempDir()}
+		authority := &failover.Authority{Reader: f.client, Host: h, Dir: t.TempDir()}
+		serverPair, clientPair := testtls.New(t), testtls.New(t)
+		tlsServer, _, err := (tlsconfig.Files{CertFile: serverPair.Cert, KeyFile: serverPair.Key, ClientCAFile: clientPair.CA}).Server()
+		mustNode(t, err)
+		tlsClient, err := tlsconfig.ProxyClient(serverPair.CA, clientPair.Cert, clientPair.Key)
+		mustNode(t, err)
+		handler := failover.AuthorityHandler(s.ClusterIdentity, sha256.Sum256(tlsClient.Certificates[0].Certificate[0]), authority)
+		srv := httptest.NewUnstartedServer(handler)
+		srv.TLS = tlsServer
+		srv.StartTLS()
+		t.Cleanup(srv.Close)
+		f.manifest.platform, err = failover.NewRemote(srv.URL, s.ClusterIdentity, tlsClient)
+		mustNode(t, err)
 		cfg := proxy.NewDefaultConfig()
 		cfg.ProductName, cfg.ProductAuth = s.Name, "backend-"+s.Name
 		cfg.AdminAddr, cfg.ProxyAddr = "127.0.0.1:0", "127.0.0.1:0"
 		cfg.ProxyHeapPlaceholder, cfg.ProxyMaxOffheapBytes = 0, 0
-		var err error
 		p, err = proxy.New(cfg, proxy.WithControl(s.ClusterIdentity, f.manifest.Nodes["a"], f.root.ForCluster(s.ID, s.Generation).Derive("proxy-control"), f.client))
 		mustNode(t, err)
 		t.Cleanup(func() { p.Close() })

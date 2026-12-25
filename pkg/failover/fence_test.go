@@ -13,6 +13,7 @@ type fixture struct {
 	term                            models.Term
 	record                          *models.Failover
 	failures                        bool
+	loseRecovery                    bool
 	fences, submissions, recoveries int
 }
 
@@ -46,9 +47,25 @@ func (h *fixture) Promote(ctx context.Context, t models.Term, f *models.Failover
 	h.submissions++
 	return context.DeadlineExceeded
 }
-func (h *fixture) Recover(context.Context, Proof, string) error { h.recoveries++; return nil }
+func (h *fixture) Recover(context.Context, Proof, string) error {
+	h.recoveries++
+	if h.loseRecovery {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
 
 func TestFailoverAuthorityRecovery(t *testing.T) {
+	for _, lose := range []bool{false, true} {
+		name := "normal"
+		if lose {
+			name = "unknown"
+		}
+		t.Run(name, func(t *testing.T) { runAuthorityRecovery(t, lose) })
+	}
+}
+
+func runAuthorityRecovery(t *testing.T, lose bool) {
 	id := models.ClusterIdentity{Name: "store", ID: uuid.NewString(), Generation: 3}
 	term := models.Term{ClusterIdentity: id, Epoch: 4, Leadership: models.Leadership{Phase: models.RecoveryOnly}}
 	f := &models.Failover{ClusterIdentity: id, Epoch: 4, Revision: 5, Phase: models.EntryFrozen, OperationID: uuid.NewString(), Source: models.Resource{ID: "node", BootID: "old"}, Candidate: models.Resource{ID: "candidate", BootID: "other"}, Slots: []int{1}, Entries: []models.FailoverEntry{{Token: "p"}}}
@@ -108,6 +125,24 @@ func TestFailoverAuthorityRecovery(t *testing.T) {
 	}
 	if _, err = a.Restore(ctx, h.term, f, p, Released); err == nil {
 		t.Fatal("skipped quarantine")
+	}
+	if lose {
+		h.loseRecovery = true
+		if _, err = a.Restore(ctx, h.term, f, p, Quarantine); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal(err)
+		}
+		a = &Authority{Reader: h, Host: h, Dir: dir}
+		if _, err = a.Restore(ctx, h.term, f, p, Quarantine); err == nil || h.recoveries != 1 {
+			t.Fatal("repeated external recovery")
+		}
+		q, err := a.Query(ctx, h.term, f)
+		if err != nil || q.State != RecoveryPending || q.Held(f) {
+			t.Fatal(q, err)
+		}
+		if _, err = a.Restore(ctx, h.term, f, q, Quarantine); err == nil || h.recoveries != 1 {
+			t.Fatal("reused pending recovery")
+		}
+		return
 	}
 	for _, next := range []string{Quarantine, ReplicaVerified, Released} {
 		old := p

@@ -23,6 +23,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/realli07kkk/kibikv/pkg/failover"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/telemetry"
 	"github.com/realli07kkk/kibikv/pkg/utils"
@@ -708,6 +709,28 @@ func (s *Proxy) switchMasterEpochs(masters map[int]string, epochs map[int]int64,
 	if len(masters) == 0 {
 		s.ha.masters = make(map[int]string)
 		return nil
+	}
+	if s.control != nil && s.control.move != nil {
+		m := s.control.move
+		masters = maps.Clone(masters)
+		for gid, server := range map[int]models.Resource{m.permit.SourceGroup: m.source, m.permit.TargetGroup: m.target} {
+			if addr := masters[gid]; addr != "" {
+				state := d.masters[gid]
+				if addr != server.Address || epochs[gid] > state.Evidence.Epoch {
+					ctx, stop := context.WithTimeout(context.Background(), slotLockWait)
+					err := m.holdPrimary(ctx, failover.PrimaryChange{Group: gid})
+					stop()
+					if err != nil {
+						return err
+					}
+					if epochs[gid] >= state.PendingEpoch {
+						state.Conflict, state.PendingEpoch = addr, epochs[gid]
+						d.masters[gid] = state
+					}
+				}
+				delete(masters, gid)
+			}
+		}
 	}
 	// 管理冻结期间仍保留较新的选举证据。锁、旧地址和派发水位不得被订阅绕过。
 	if s.control != nil && len(s.control.frozen) > 0 {

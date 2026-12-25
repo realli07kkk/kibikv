@@ -35,7 +35,7 @@
 | `kibikv_process_cpu_microseconds_total` | CPU累计时间 | Sum | `us` | 通用 | — | 本进程用掉的用户态和内核态 CPU 微秒数。每秒增量除以一百万可换算为核数。 |
 | `kibikv_process_rss_bytes` | 常驻内存 | Gauge | `By` | 通用 | — | 当前留在物理内存中的进程页大小。Linux 与启用 cgo 的 macOS 可用，读取失败时省略。 |
 | `kibikv_go_goroutines` | 协程数 | Gauge | `1` | 通用 | — | 采集时存活的 Go 协程总数。结合请求量查看空闲后是否回落。 |
-| `kibikv_http_request_duration_seconds` | HTTP处理耗时 | Histogram | `s` | Console、Proxy、Core | `http.request.method`、`http.route`、`http.response.status_code` | 从进入 HTTP 中间件到处理器返回，按方法、路由模板、响应状态码分布。未匹配的路径归入 unmatched，4xx 与 5xx 可分开查看。 |
+| `kibikv_http_request_duration_seconds` | HTTP处理耗时 | Histogram | `s` | Console、Proxy、Core | `http.request.method`、`http.route`、`http.response.status_code` | 从进入 HTTP 中间件到处理器返回，按方法、路由模板、响应状态码分布。Console 静态文件命中记作 `/{asset...}`，按账户渲染的首页另计。未匹配的路径归入 unmatched，4xx 与 5xx 可分开查看。 |
 | `kibikv_operation_duration_seconds` | 组件操作耗时 | Histogram | `s` | Admin、HA、Shake、Core | `operation`、`success` | 按固定操作名和是否成功记录，包括管理命令、控制台任务、HA 轮询与提升、Shake 任务。单次进程应查累计样本和耗时总和。 |
 
 ### 采集与导出
@@ -75,10 +75,10 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | `kibikv_core_catalog_loaded_clusters` | 动态集群已载入 | Gauge | `1` | Core | — | 开启动态目录的节点已载入的动态路由数，包含候选，按进程查看。 |
 | `kibikv_core_catalog_pending_clusters` | 动态集群待载入 | Gauge | `1` | Core | — | 本节点最近一次成功同步时，已批准但等待本地配置、校验或旧实例退出的动态集群数。 |
-| `kibikv_core_catalog_sync_errors_total` | 动态目录同步失败 | Sum | `1` | Core | — | 本节点同步或为管理请求核对目录快照、校验整体容量失败的累计次数。单条配置未就绪另计待载入数。 |
+| `kibikv_core_catalog_sync_errors_total` | 集群目录核对失败 | Sum | `1` | Core | — | 本节点动态同步、整体容量校验或处理发现请求时核对固定及动态目录快照失败的累计次数。单条配置未就绪另计待载入数。 |
 | `kibikv_core_lease_remaining_seconds` | 续租确认剩余时间 | Gauge | `s` | Core | `cluster_id` | 本机持锁期间，续租截止间隔减去距上次已确认请求发出的时间，最小为零。尚未确认时缺测。 |
 | `kibikv_core_blocked_resources` | 受限资源数量 | Gauge | `1` | Core | `cluster_id`、`resource_type` | 本机最近一次完整核对中，受限分组 group、slot 和受影响入口 proxy 的数量。全局受限、未核实或备节点为零，同时检查接管受阻和 Master 就绪指标。 |
-| `kibikv_core_handoff_pending` | 等待切换 Master | Gauge | `1` | Core | `cluster_id` | 本机已发现切换或节点维护请求且还在等待收尾时为 1。 |
+| `kibikv_core_handoff_pending` | 等待切换 Master | Gauge | `1` | Core | `cluster_id` | 本机等待手动切换或节点维护收尾，或作为迁入候选正在预留接管容量时为 1。 |
 | `kibikv_core_takeover_incomplete_duration_seconds` | 未就绪的接管耗时 | Histogram | `s` | Core | `cluster_id`、`result` | 从发起竞选到失败返回（failed，含其他节点胜出），或到成为 Master 后始终未就绪就退出并完成清理（abandoned）。 |
 | `kibikv_core_leader_ready` | Master 就绪 | Gauge | `1` | Core | `cluster_id` | 本节点已确认是 Master 且状态为 Ready 时为 1。按集群跨节点求和，正常为 1。备节点为 0，缺测另查进程。 |
 | `kibikv_core_metadata_write_ready` | 空分组增删是否可用 | Gauge | `1` | Core | `cluster_id` | Master 就绪且启用空分组增删时为 1。只允许新建空分组或删除没有 slot 引用的空分组。不能据此判断业务写入或后端操作是否可用。 |
@@ -98,10 +98,10 @@
 | `kibikv_core_lease_ack_age_seconds` | 距上次续租确认的时间 | Gauge | `s` | Core | `cluster_id` | 从最后一次成功续租的请求发出到采样的秒数。尚未确认或本机为备节点时缺测。 |
 | `kibikv_core_ownership_age_seconds` | 距上次确认 Master 身份的时间 | Gauge | `s` | Core | `cluster_id` | 从最近一次成功确认 Master 身份的请求发出到采样的秒数。尚未确认或本机为备节点时缺测。 |
 | `kibikv_core_progress_age_seconds` | 距上次自检或恢复进展的时间 | Gauge | `s` | Core | `cluster_id` | 从最近一次完成自检或恢复步骤到采样的秒数。首次检查前从开始接管时算起。备节点缺测。 |
-| `kibikv_core_election_attempts_total` | 选主尝试次数 | Sum | `1` | Core | `cluster_id` | 本节点通过容量检查后参与选主的次数，包括请求失败和其他节点成为 Master 的情况。 |
+| `kibikv_core_election_attempts_total` | 选主尝试次数 | Sum | `1` | Core | `cluster_id` | 本节点通过容量检查后参与选主的次数，包括请求失败和其他节点成为 Master 的情况。容量预留本身不计，交回后真正开始竞选才计。 |
 | `kibikv_core_leadership_losses_total` | 本节点退出 Master 的次数 | Sum | `1` | Core | `cluster_id` | 本节点停止作为 Master 运行并完成清理的次数，包括手动切换和停机。 |
 | `kibikv_core_forward_total` | 转发到 Master 的请求 | Sum | `1` | Core | `cluster_id` | 转给已确认的 Master 的尝试次数。仅首个接入节点记录。 |
-| `kibikv_core_write_outcome_unknown_total` | 写入结果未知 | Sum | `1` | Core | `cluster_id` | 本地提交或节点转发未取得明确结果的次数。按操作 ID 查证，不能按失败重发。 |
+| `kibikv_core_write_outcome_unknown_total` | 写入结果未知 | Sum | `1` | Core | `cluster_id` | 本地提交或节点转发未取得明确结果的次数，包括停服证明提交结果未知。按操作 ID 查证，不能按失败重发。 |
 | `kibikv_core_takeover_duration_seconds` | Master 接管耗时 | Histogram | `s` | Core | `cluster_id` | 从本节点开始参与选主到成为 Master 并首次就绪的秒数。仅统计成功就绪的样本，不含等待旧租约过期的时间。 |
 
 ### 告警外发

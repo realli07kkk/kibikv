@@ -45,25 +45,46 @@ func (n *CoreNode) directoryPending(ctx context.Context, name string) bool {
 	return false
 }
 
+type fixedReader struct {
+	verifier *consoleauth.Verifier
+	id       models.ClusterIdentity
+	root     consoleauth.Key
+	client   *etcd.Client
+	auth     string
+	election *etcd.Election
+}
+
+func (f fixedReader) read(ctx context.Context, rev int64) (bool, int64, error) {
+	if f.election != nil {
+		return f.election.StaticDirectory(ctx, rev)
+	}
+	return f.client.Listed(ctx, f.id, f.auth, 0, rev, false)
+}
+
 func (n *CoreNode) serveDirectory(w http.ResponseWriter, r *http.Request) {
 	var root *consoleauth.Key
 	now := time.Now()
 	if n.directoryKey != nil && n.directoryKey.CheckDirectory(r, now) {
 		root = n.directoryKey
 	}
-	var fixed []*clusterElection
+	var fixed []fixedReader
 	incomplete := false
 	for _, rt := range n.routes() {
 		rt.mu.RLock()
-		c := rt.election
+		c, stopped := rt.election, rt.stoppedReader
 		rt.mu.RUnlock()
 		if c == nil && !rt.spec.dynamic && rt.spec.Mode == models.ManagedLease {
-			incomplete = true
+			if stopped == nil {
+				incomplete = true
+			} else if stopped.root.CheckDirectory(r, now) {
+				root = &stopped.root
+				fixed = append(fixed, *stopped)
+			}
 		}
 		if c != nil && c.root.CheckDirectory(r, now) {
 			root = &c.root
 			if !rt.spec.dynamic {
-				fixed = append(fixed, c)
+				fixed = append(fixed, fixedReader{id: c.plan.ClusterIdentity, election: c.control})
 			}
 		}
 	}
@@ -95,7 +116,7 @@ func (n *CoreNode) serveDirectory(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(body)
 }
 
-func (n *CoreNode) directoryAt(ctx context.Context, root consoleauth.Key, fixed []*clusterElection) ([]models.ClusterIdentity, int64, error) {
+func (n *CoreNode) directoryAt(ctx context.Context, root consoleauth.Key, fixed []fixedReader) ([]models.ClusterIdentity, int64, error) {
 	list := []models.ClusterIdentity{}
 	var rev int64
 	if n.catalog.client != nil {
@@ -128,13 +149,13 @@ func (n *CoreNode) directoryAt(ctx context.Context, root consoleauth.Key, fixed 
 		}
 	}
 	for _, c := range fixed {
-		active, r, err := c.control.StaticDirectory(ctx, rev)
+		active, r, err := c.read(ctx, rev)
 		if err != nil {
 			return nil, 0, err
 		}
 		rev = r
 		if active {
-			list = append(list, c.plan.ClusterIdentity)
+			list = append(list, c.id)
 		}
 	}
 	return list, rev, nil

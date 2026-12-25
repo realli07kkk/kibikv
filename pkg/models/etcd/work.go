@@ -174,7 +174,7 @@ func (e *Election) CheckTask(ctx context.Context, t models.Term, x ops.Ticket) e
 		return ErrUnsafe
 	}
 	k := workKey(t.ClusterIdentity)
-	r, err := e.c.client.Txn(ctx).If(append(e.fence(t), absent(models.FailoverPath(t.Name)))...).Then(v3.OpGet(k)).Commit()
+	r, err := e.c.client.Txn(ctx).If(append(e.fence(t), absent(models.FailoverPath(t.Name)), absent(transferPath(t.Name)), absent(maintenanceKey(t.Name, t.NodeID)))...).Then(v3.OpGet(k)).Commit()
 	if err != nil {
 		return err
 	}

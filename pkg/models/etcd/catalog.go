@@ -55,7 +55,7 @@ func (c *Client) Catalog(parent context.Context) ([]CatalogEntry, int64, error) 
 		}
 		for _, kv := range resp.Kvs {
 			var rec clusterRecord
-			if kv.Lease != 0 || json.Unmarshal(kv.Value, &rec) != nil || rec.Validate() != nil || string(kv.Key) != directoryKey(rec.ID) || rec.Placement != nil && (!rec.Placement.valid() || rec.Mode != models.ManagedLease) {
+			if kv.Lease != 0 || json.Unmarshal(kv.Value, &rec) != nil || !rec.validDirectory() || string(kv.Key) != directoryKey(rec.ID) {
 				return nil, 0, ErrControlChanged
 			}
 			entries = append(entries, CatalogEntry{rec.ClusterIdentity, kv.ModRevision, rec.Placement, rec.Mode == models.ManagedLease && rec.State == "Active", rec.Authority})
@@ -88,21 +88,47 @@ func (c *Client) EnableCatalog(p models.ControlPlan, authority string, expected 
 
 // StaticDirectory 在首个读取版本上核对后续固定集群，沿用各自的只读权限。
 func (e *Election) StaticDirectory(ctx context.Context, rev int64) (bool, int64, error) {
-	key := directoryKey(e.plan.ID)
-	result, err := e.c.client.Get(ctx, key, v3.WithRev(rev))
+	return e.Listed(ctx, rev, false)
+}
+
+// Listed 区分权威撤销和暂时无法核对。旧版本的运行实例不能代替新授权。
+func (e *Election) Listed(ctx context.Context, rev int64, dynamic bool) (bool, int64, error) {
+	return e.c.Listed(ctx, e.plan.ClusterIdentity, e.m.Authority, e.m.revision, rev, dynamic)
+}
+
+// 固定集群已停用时没有 Election。仍由原集群的连接和权限判定目录是否明确撤销。
+func (c *Client) Listed(ctx context.Context, id models.ClusterIdentity, authority string, minRev, rev int64, dynamic bool) (bool, int64, error) {
+	key := directoryKey(id.ID)
+	result, err := c.client.Get(ctx, key, v3.WithRev(rev))
 	if err != nil {
 		return false, 0, err
 	}
 	if rev == 0 {
 		rev = result.Header.Revision
 	}
-	if result.Header.ClusterId != e.c.clusterID || result.Header.Revision < rev || rev < e.m.revision || len(result.Kvs) != 1 || result.Kvs[0].Lease != 0 {
+	if result.Header.ClusterId != c.clusterID || result.Header.Revision < rev || rev < minRev || len(result.Kvs) != 1 || result.Kvs[0].Lease != 0 {
 		return false, 0, ErrNoProgress
 	}
 	kv := result.Kvs[0]
 	var record clusterRecord
-	if json.Unmarshal(kv.Value, &record) != nil || record.ClusterIdentity != e.m.ClusterIdentity || record.Validate() != nil {
+	if json.Unmarshal(kv.Value, &record) != nil || record.ClusterIdentity != id || !record.validDirectory() {
 		return false, 0, ErrControlChanged
 	}
-	return record.Mode == models.ManagedLease && record.State == "Active" && record.Authority == e.m.Authority && record.Placement == nil, rev, nil
+	return record.Mode == models.ManagedLease && record.State == "Active" && record.Authority == authority && (record.Placement != nil) == dynamic, rev, nil
+}
+
+// 未识别的模式或状态不能作为撤销证据。按目录写入路径校验允许的组合。
+func (r clusterRecord) validDirectory() bool {
+	if r.ClusterIdentity.Validate() != nil || r.Authority == "" || r.Placement != nil && (!r.Placement.valid() || r.Mode != models.ManagedLease) {
+		return false
+	}
+	switch r.Mode {
+	case models.ManagedLease:
+		return r.State == "Active" || r.State == "Draining"
+	case models.ManagedPersistent:
+		return r.State == "Pending" || r.State == "Active" || r.State == "Draining" || r.State == "Detached"
+	case models.LegacySingle:
+		return r.State == "Transferred"
+	}
+	return false
 }
