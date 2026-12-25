@@ -155,5 +155,5 @@ if __name__ == "__main__":
         report = assess(inventory(args.inventory), records(args.samples), args.fault, args.at_ms,
                         args.stable_ms, args.max_gap_ms, evidence, args.rto_ms, args.rpo_ms)
     except (AttributeError, KeyError, TypeError, ValueError, OSError, OverflowError, RecursionError):
-        parser.error("核对产品、完整探测轮次、先后次序、时间单位和对账证据")
+        parser.error("核对集群、探测轮次是否完整、先后次序、时间单位和对账记录")
     print(json.dumps(report, indent=2, ensure_ascii=False))

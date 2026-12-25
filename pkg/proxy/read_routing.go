@@ -243,7 +243,7 @@ func (d *forwardHelper) resolve(s *Slot, st *slotState, r *Request, seed uint) (
 	return s.primaryBackend(st, r), decision
 }
 
-// 副本候选必须同时存在于 slot 快照和当前进程的有效采样中。ReplicaGroup 可能包含主节点。
+// 副本候选必须同时存在于 slot 快照和当前进程的有效采样中。ReplicaGroup 可能包含主库。
 func (rule *readRule) chooseReplica(s *Slot, st *slotState, r *Request, seed uint, decision *readDecision) (*BackendConn, *replicaCandidate) {
 	if s.router == nil || st.migrateBC != nil || st.switched || len(st.replicaGroups) == 0 {
 		return nil, nil

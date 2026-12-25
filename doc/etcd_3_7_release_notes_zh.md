@@ -22,7 +22,7 @@
 - **持久拓扑锁**：`/codis3/{product}/topom` 不附 lease，值含每进程随机 `owner_id`；启动争锁冲突退避重试、拒绝立即退出、结果未知回读。
 - **锁的运维入口**：Admin `--show-lock`、`--remove-lock --expected-revision=N --confirm`；Core 不再提供 `--remove-lock`。
 - **Proxy 在线注册**：TOML 新增 `etcd_register_online`（默认 false），键 `/codis3/{product}/online-proxies/{token}`，独立 lease TTL 固定 30 秒（服务端授予值实测 `GrantedTTL=30`），后台惰性建连；`cluster_nodes_compat` 的 `all` 改为读在线列表，不再读旧注册协议。开启 `etcd_register_online` 时记录地址取 Core 纳管后 model 的代理地址（`--host-proxy` 可覆盖），无需额外参数。
-- **Console 动态发现**：`--listen` 必填，静态 `--core-list=FILE` 与动态 `--etcd`/`--etcd-config` 恰居其一；动态来源扫描 `/codis3` 读各 product 的 `topom`。
+- **Console 动态发现**：`--listen` 必填，静态 `--core-list=FILE` 与动态 `--etcd`/`--etcd-config` 恰居其一；动态来源扫描 `/codis3` 读各集群的 `topom`。
 - **默认配置**：`config/core.toml`、`config/proxy.toml` 由 `--default-config` 再生（`./bin/codis-dashboard --default-config`、`./bin/codis-proxy --default-config`）。
 
 ## 3. 不兼容变更
@@ -40,8 +40,8 @@
 
 ## 4. 升级须知
 
-- **存量元数据迁移不在本次范围**：新线不提供 ZooKeeper / Consul / filesystem → etcd 的元数据迁移，也不提供双写、原地替换或跨版本回退。已有集群请继续使用旧线 `c635ade0424a1448fb251f32b88d64ca7cf9a555` 构建的版本；要转到新线，请在 etcd 的空 product 命名空间中按新教程建群，再用 [数据迁移控制台](data_migration_zh.md) 搬运业务数据并切流。
-- **首次建群预检**：对带尾斜杠的 product 前缀做一次线性一致前缀查询（部署脚本可用 `etcdctl get --prefix --keys-only /codis3/{product}/`），空结果才继续。
+- **存量元数据迁移不在本次范围**：新线不提供 ZooKeeper / Consul / filesystem → etcd 的元数据迁移，也不提供双写、原地替换或跨版本回退。已有集群请继续使用旧线 `c635ade0424a1448fb251f32b88d64ca7cf9a555` 构建的版本；要转到新线，请在 etcd 的空集群命名空间中按新教程建群，再用 [数据迁移控制台](data_migration_zh.md) 搬运业务数据并切流。
+- **首次建群预检**：对带尾斜杠的集群前缀做一次线性一致前缀查询（部署脚本可用 `etcdctl get --prefix --keys-only /codis3/{product}/`），空结果才继续。
 - **异常退出的锁需要人工恢复**：先隔离原进程与自动拉起机制，再 `--show-lock`，再按观察到的 `create_revision` 执行 `--remove-lock`。三种写结果（成功 / 明确拒绝 / 结果未知）的判定与迟到请求保护见[契约](etcd_3_7_coordinator_contract_zh.md)第 2 节。
 - **监控与编排脚本**：任何固定写入 `coordinator_name = "zookeeper"/"filesystem"/"consul"`、`--filesystem`、`jodis_*` 的模板都必须先替换为新连接文件，否则会在启动阶段被拒绝。
 - **etcd 运维**：三成员及以上部署、鉴权与 TLS 轮换、备份恢复按 etcd 自身规范执行；Codis 只依赖 KV、事务、lease 与前缀读，不使用 etcd 的 service registry 语义。

@@ -26,7 +26,9 @@ func init() {
 // CodisDir 是存量集群共用的元数据根，不能随产品品牌变化。
 const CodisDir = "/codis3"
 
-func ProductDir(product string) string {
+func ProductDir(product string) string { return ClusterDir(product) }
+
+func ClusterDir(product string) string {
 	return filepath.Join(CodisDir, product)
 }
 
@@ -966,7 +968,9 @@ func (s *Store) UpdateSentinel(p *Sentinel) error {
 
 var productNameRegexp = regexp.MustCompile(`^\w[\w\.\-]*$`)
 
-func ValidateProduct(name string) error {
+func ValidateProduct(name string) error { return ValidateClusterName(name) }
+
+func ValidateClusterName(name string) error {
 	if productNameRegexp.MatchString(name) {
 		return nil
 	}

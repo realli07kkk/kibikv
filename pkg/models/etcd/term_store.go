@@ -155,7 +155,7 @@ func (e *Election) receiptRoot() string {
 	return controlRoot + "requests/" + e.plan.ID + "/" + strconv.FormatUint(e.plan.Generation, 10) + "/"
 }
 
-// ID 自带首次签发时间。终态缺失也不能使过期请求重获执行资格。
+// ID 自带首次签发时间。缺少最终结果也不能使过期请求重获执行资格。
 func validOperationID(id string, now time.Time) error {
 	u, err := uuid.Parse(id)
 	if err != nil || u.Version() != 7 || u.String() != id {
@@ -204,7 +204,7 @@ func (e *Election) Receipt(ctx context.Context, id, actor, role string) (models.
 
 const maxReceipts = 65536
 
-// 留给取消、人工核对和退位。始终拒绝突破总上限。
+// 留给取消、人工核对和切换。始终拒绝突破总上限。
 const receiptReserve = 1024
 
 func (e *Election) Submit(ctx context.Context, t models.Term, s *Snapshot, op models.OperationReceipt, gid int, valid func() bool) (models.OperationReceipt, error) {
@@ -371,7 +371,7 @@ func (e *Election) submit(ctx context.Context, t models.Term, s *Snapshot, op mo
 }
 
 // ConfirmAdmission 只为已绑定的原进程记账。即使部分入口已签收，也要等全部通过后
-// 才能发布 Ready。新任期不能沿用旧回执，失败后按相同身份与摘要重新核对。
+// 才能发布 Ready。重新选主后不能沿用旧回执，失败后按相同身份与摘要重新核对。
 func (e *Election) ConfirmAdmission(ctx context.Context, term models.Term, s *Snapshot, actual *models.Proxy, digest string, valid func() bool) error {
 	if s == nil || actual == nil || !term.SameOwner(s.term) || term.ClusterIdentity != e.plan.ClusterIdentity || term.Phase != models.Recovering || actual.ControlProtocol != models.LeaseProtocol || actual.StopDigest == "" || len(digest) != 64 || valid == nil {
 		return ErrUnsafe
@@ -414,7 +414,7 @@ func (e *Election) ConfirmAdmission(ctx context.Context, term models.Term, s *Sn
 	return nil
 }
 
-// 按 UUIDv7 的签发时间回收终态摘要。删除和计数与本次受理同事务，
+// 按 UUIDv7 的签发时间回收已完成操作的摘要。删除和计数与本次受理同事务，
 // 即使请求原件已清理，validOperationID 也不允许旧号重新发起。
 func (e *Election) expiredReceipts(ctx context.Context, w *ops.Shared, now time.Time) (map[string]int64, error) {
 	out := map[string]int64{}

@@ -185,3 +185,37 @@ func TestPreflightCredentialDiagnostic(t *testing.T) {
 		}
 	}
 }
+
+func TestAdminClusterAliasOffline(t *testing.T) {
+	for _, flag := range []string{"--etcd-preflight", "--show-lock", "--config-dump", "--config-restore=file.json", "--deployment-preflight=development"} {
+		args := []string{flag, "--etcd-config=etcd.toml", "--cluster=alpha", "--product=alpha"}
+		if strings.HasPrefix(flag, "--deployment-") {
+			args = append(args, "--core-config=core.toml")
+		}
+		cfg := parseAdminUsage(t, args...)
+		if cfg.Product.Value != "alpha" {
+			t.Fatal(flag)
+		}
+	}
+	if _, _, err := parseAdminArgs([]string{"--cluster=alpha", "--product=beta", "--show-lock", "--etcd-config=etcd.toml"}); err == nil {
+		t.Fatal("conflict")
+	}
+}
+
+func TestSwitchMasterCompatibility(t *testing.T) {
+	for _, flag := range []string{"--switch-master", "--step-down"} {
+		common := []string{"--core=a:18080,b:18080", "--cluster=orders", flag}
+		cfg := parseAdminUsage(t, append(common, "--record-epoch=42", "--confirm")...)
+		if cfg.Command != "step-down" || !cfg.StepDown.Value || cfg.RecordEpoch.Value != 42 || !cfg.Confirm.Value {
+			t.Fatal("invalid switch contract")
+		}
+		for _, bad := range [][]string{{"--confirm"}, {"--record-epoch=42"}, {"--record-epoch=0", "--confirm"}, {"--record-epoch=42", "--confirm", "--leadership"}} {
+			if _, _, err := parseAdminArgs(append(common, bad...)); err == nil {
+				t.Fatal("unsafe switch accepted", flag, bad)
+			}
+		}
+	}
+	if _, _, err := parseAdminArgs([]string{"--core=a:18080", "--cluster=orders", "--step-down", "--switch-master", "--record-epoch=3", "--confirm"}); err == nil {
+		t.Fatal("duplicate switch")
+	}
+}

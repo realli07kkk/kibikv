@@ -7,13 +7,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/realli07kkk/kibikv/pkg/coreclient"
-	"github.com/realli07kkk/kibikv/pkg/models"
 	"strconv"
 	"strings"
 
 	"github.com/realli07kkk/kibikv/cmd/internal/cli"
 	coordarg "github.com/realli07kkk/kibikv/cmd/internal/coordinator"
+	"github.com/realli07kkk/kibikv/pkg/coreclient"
+	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
 // int64Option is a typed flag value for a signed 64-bit option. The value is
@@ -165,6 +165,7 @@ type adminConfig struct {
 }
 
 var adminFlagAliases = map[string]string{
+	"step-down":        "switch-master",
 	"dashboard":        "core",
 	"dashboard-config": "core-config",
 	"dashboard-list":   "core-list",
@@ -182,19 +183,19 @@ func newAdminFlagSet(cfg *adminConfig) *flag.FlagSet {
 	fs.Var(&cfg.Proxy, "proxy", "proxy address")
 	fs.Var(&cfg.Core, "core", "Core addresses")
 	fs.Var(&cfg.Cluster, "cluster", "explicit managed cluster")
-	fs.Var(&cfg.StepDown, "step-down", "release the expected leadership epoch")
+	fs.Var(&cfg.StepDown, "switch-master", "switch the Core Master by starting a new election")
 	fs.Var(&cfg.Tasks, "tasks", "read shared task definitions and execution windows")
 	fs.Var(&cfg.TaskAudit, "task-audit", "read shared task audit index")
 	fs.Var(&cfg.TaskCheck, "task-check", "verify local files against the shared archive manifest")
 	fs.Var(&cfg.TaskChange, "task-change", "submit a shared task change from a JSON file")
-	fs.Var(&cfg.Leadership, "leadership", "local election and leader status")
+	fs.Var(&cfg.Leadership, "leadership", "local election and Core Master status")
 	fs.Var(&cfg.Operation, "operation", "query a managed request by ID")
 	fs.Var(&cfg.Auth, "auth", "proxy auth")
 	fs.Var(&cfg.Addr, "addr", "server address")
 	fs.Var(&cfg.Token, "token", "proxy token")
 	fs.Var(&cfg.Gid, "gid", "group id")
 	fs.Var(&cfg.Pid, "pid", "proxy pid")
-	fs.Var(&cfg.Product, "product", "product name")
+	fs.Var(&cfg.Product, "product", "cluster name (legacy alias for --cluster)")
 	fs.Var(&cfg.Datacenter, "datacenter", "datacenter name")
 	fs.Var(&cfg.LogLevel, "log-level", "log level")
 	fs.Var(&cfg.FillSlots, "fillslots", "fill slots from file")
@@ -227,14 +228,14 @@ func newAdminFlagSet(cfg *adminConfig) *flag.FlagSet {
 	fs.Var(&cfg.Locked, "locked", "lock filled slots")
 	fs.Var(&cfg.ResetStats, "reset-stats", "reset proxy stats")
 	fs.Var(&cfg.ForceGC, "forcegc", "force GC")
-	fs.Var(&cfg.EtcdPreflight, "etcd-preflight", "verify endpoints and optionally count product keys")
+	fs.Var(&cfg.EtcdPreflight, "etcd-preflight", "verify endpoints and optionally count cluster keys")
 	fs.Var(&cfg.RecoveryAck, "recovery-ack", "acknowledge an interrupted operation after manual verification")
 	fs.Var(&cfg.RecordEpoch, "record-epoch", "operation owner epoch")
 	fs.Var(&cfg.RecordVersion, "record-version", "operation version")
-	fs.Var(&cfg.ShowLock, "show-lock", "show the product lock")
-	fs.Var(&cfg.RemoveLock, "remove-lock", "remove the product lock with the expected revision")
+	fs.Var(&cfg.ShowLock, "show-lock", "show the cluster lock")
+	fs.Var(&cfg.RemoveLock, "remove-lock", "remove the cluster lock with the expected revision")
 	fs.Var(&cfg.ExpectedRevision, "expected-revision", "create_revision the lock to remove must have")
-	fs.Var(&cfg.ConfigDump, "config-dump", "dump product config")
+	fs.Var(&cfg.ConfigDump, "config-dump", "dump cluster config")
 	fs.Var(&cfg.CoreList, "core-list", "list cores")
 
 	fs.Var(&cfg.SlotsAssign, "slots-assign", "assign slots")
@@ -344,6 +345,13 @@ func parseAdminArgs(args []string) (*adminConfig, bool, error) {
 		if positional != "" {
 			return nil, false, fmt.Errorf("unexpected argument %q", positional)
 		}
+		if cfg.Cluster.Provided {
+			if err := cfg.Product.MergeAlias("product", cfg.Cluster, "cluster"); err != nil {
+				return nil, false, err
+			}
+			delete(parsed.Flags, "cluster")
+			parsed.Flags["product"] = true
+		}
 		err = parseAdminTailMode(cfg, parsed)
 	}
 	if err != nil {
@@ -422,11 +430,11 @@ func parseAdminCoreMode(cfg *adminConfig, parsed *cli.Args, positional string) e
 	} else if strings.Contains(cfg.Core.Value, ",") {
 		return fmt.Errorf("--cluster required with multiple addresses")
 	}
-	if parsed.CountSet("leadership", "step-down", "operation", "tasks", "task-change", "task-audit", "task-check") > 0 {
+	if parsed.CountSet("leadership", "switch-master", "operation", "tasks", "task-change", "task-audit", "task-check") > 0 {
 		if !cfg.Cluster.Provided || positional != "" {
 			return fmt.Errorf("expected --core and --cluster")
 		}
-		cmd, err := parsed.ExactlyOne("leadership", "step-down", "operation", "tasks", "task-change", "task-audit", "task-check")
+		cmd, err := parsed.ExactlyOne("leadership", "switch-master", "operation", "tasks", "task-change", "task-audit", "task-check")
 		if err != nil {
 			return err
 		}
@@ -437,7 +445,9 @@ func parseAdminCoreMode(cfg *adminConfig, parsed *cli.Args, positional string) e
 		if cmd == "task-change" && cfg.TaskChange.Value == "" {
 			return fmt.Errorf("expected --task-change=FILE")
 		}
-		if cmd == "step-down" {
+		if cmd == "switch-master" {
+			// 沿用原 RPC 操作名，旧客户端和审计记录继续使用同一协议。
+			cfg.Command = "step-down"
 			if !cfg.Confirm.Value || cfg.RecordEpoch.Value <= 0 {
 				return fmt.Errorf("requires --record-epoch and --confirm")
 			}

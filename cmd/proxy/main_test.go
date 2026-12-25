@@ -522,3 +522,15 @@ func TestLegacyCoreAddress(t *testing.T) {
 		t.Fatal("地址冲突")
 	}
 }
+
+func TestClusterOptionAliases(t *testing.T) {
+	cfg := parseProxyUsage(t, "--cluster-name=Alpha", "--product_name", "Alpha", "--cluster-auth=token")
+	if cfg.ProductName.Value != "Alpha" || !cfg.ProductAuth.Provided || cfg.ProductAuth.Value != "token" {
+		t.Fatal("aliases not mapped")
+	}
+	for _, opts := range [][]string{{"--product_name=one", "--cluster-name=two"}, {"--cluster-auth=secret1", "--product_auth=secret2"}} {
+		if _, _, err := parseProxyArgs(opts); err == nil || strings.Contains(err.Error(), "secret") {
+			t.Fatal("conflict accepted or leaked")
+		}
+	}
+}

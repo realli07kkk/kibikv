@@ -1,11 +1,11 @@
 ---
 title: KibiKV 是什么
-linkTitle: 产品介绍
+linkTitle: 集群介绍
 weight: 10
 description: 了解 Proxy、slot 和 Group 如何协作，再判断业务是否适合透明分片。
 ---
 
-KibiKV 把多个基于 Valkey 的存储组组合成一个逻辑数据库。应用把命令发给 Proxy，扩容时可以继续使用原来的业务地址。一个产品名对应一套独立的集群元数据。
+KibiKV 把多个基于 Valkey 的存储组组合成一个逻辑数据库。应用把命令发给 Proxy，扩容时可以继续使用原来的业务地址。一个集群名对应一套独立的集群元数据。
 
 ## 一次 GET 会到哪里
 
@@ -13,7 +13,7 @@ KibiKV 把多个基于 Valkey 的存储组组合成一个逻辑数据库。应�
 
 1. 客户端向 Proxy 发送 `GET cart:{42}`。Proxy 取出标签 `42`，计算 `CRC32("42") % 1024`，得到 slot 136。
 2. Proxy 查本地 slot 表，找到这个 slot 对应的 Group。图中它属于 Group 1。组内的 KibiKV Server 负责存储、复制和持久化。
-3. 运维人员通过控制台或命令行调整 slot 分布。Core 在外部 etcd 保存拓扑和产品锁，向 Proxy 下发新 slot 表。日常读写无需逐次查询 etcd。
+3. 运维人员通过控制台或命令行调整 slot 分布。Core 在外部 etcd 保存拓扑和集群锁，向 Proxy 下发新 slot 表。日常读写无需逐次查询 etcd。
 
 ## 什么时候适合使用
 

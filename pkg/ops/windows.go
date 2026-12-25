@@ -86,7 +86,7 @@ func (s *Shared) CanTake(now int64, t models.Term) bool {
 	return false
 }
 
-// 一个窗口的键与定义修订、任期无关。已越过提交边界的旧动作只转人工核对。
+// 一个窗口的键与定义版本和选主版本无关。已越过提交边界的旧动作只转人工核对。
 func (s *Shared) Claim(t models.Term, now int64) (*Ticket, error) {
 	if t.Phase != models.Ready || t.ClusterIdentity != s.ClusterIdentity {
 		return nil, ErrWorkConflict
@@ -109,7 +109,7 @@ func (s *Shared) Claim(t models.Term, now int64) (*Ticket, error) {
 			return &Ticket{Run: *r, Spec: d.Spec}, nil
 		}
 		if n := r.Notification; n != nil && n.State == Queued {
-			// 通知独立于任务，领取即记可能已发送，换届后不盲目重发。
+			// 通知独立于任务，领取即记可能已发送，重新选主后不盲目重发。
 			n.State, n.Outcome = Submitted, Unknown
 			n.Origin = Owner(t)
 			r.Version++

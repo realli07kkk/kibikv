@@ -13,7 +13,7 @@ type failoverMetrics struct {
 	detection, election, notElected telemetry.Durations
 	subscriptionErrors              atomic.Int64
 	routes                          [routeKindCount][2]telemetry.Durations
-	// 仅拓扑写路径访问。按组和选举代际关联重试，不把同地址的首次同步算成切主。
+	// 仅拓扑写路径访问。按分组和 Sentinel 配置版本关联重试，不把同地址的首次同步算成主库切换。
 	switched map[int]models.MasterEvidence
 }
 

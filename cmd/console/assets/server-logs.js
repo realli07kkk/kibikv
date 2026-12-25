@@ -13,7 +13,7 @@ consoleApp.component('serverLogsPanel', {
                         <option value="slow">慢命令</option><option value="large-request">大请求</option><option value="large-reply">大回复</option>
                     </select></label>
                     <label class="form-label">节点角色<select class="form-control" ng-model="$ctrl.draft.role">
-                        <option value="">全部</option><option value="primary">主节点</option><option value="replica">副本</option>
+                        <option value="">全部</option><option value="primary">主库</option><option value="replica">副本</option>
                     </select></label>
                     <label class="form-label">Group<input class="form-control" type="number" min="1" max="9999" ng-model="$ctrl.draft.group"></label>
                     <label class="form-label">命令<input class="form-control" maxlength="64" ng-model="$ctrl.draft.command" placeholder="GET"></label>
@@ -41,7 +41,7 @@ consoleApp.component('serverLogsPanel', {
                         <thead><tr><th>时间</th><th>Group</th><th>节点</th><th>角色</th><th>记录 ID</th><th>命令</th><th>含命令的项数</th><th>{{$ctrl.view.kind==='slow' ? '执行时间（微秒）' : '大小（字节）'}}</th></tr></thead>
                         <tbody><tr ng-repeat="r in $ctrl.view.rows">
                             <td>{{r.at * 1000 | date:'yyyy-MM-dd HH:mm:ss'}}</td><td>{{r.group}}</td><td>{{r.address}}</td>
-                            <td>{{r.role==='primary' ? '主节点' : '副本'}}</td><td>{{r.id}}</td><td>{{r.command}}</td><td>{{r.argc}}</td><td>{{r.value | number}}</td>
+                            <td>{{r.role==='primary' ? '主库' : '副本'}}</td><td>{{r.id}}</td><td>{{r.command}}</td><td>{{r.argc}}</td><td>{{r.value | number}}</td>
                         </tr></tbody>
                     </table>
                 </div>

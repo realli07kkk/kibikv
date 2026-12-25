@@ -159,7 +159,7 @@ type Topom struct {
 	operations          atomic.Pointer[ops.Ledger]
 	operationsUncertain atomic.Bool
 	routeJournal        atomic.Pointer[route.Journal]
-	stoppedProxies      map[string]string // mu 保护，仅本任期内核实过的 token -> 进程凭证摘要
+	stoppedProxies      map[string]string // mu 保护，仅保留本次持锁期间核实过的 token -> 进程凭证摘要
 	journalUncertain    atomic.Bool
 	pendingSlots        []int
 	slotBatchUncertain  bool
@@ -515,7 +515,7 @@ func (s *Topom) Start(routines bool) error {
 		s.topo.Store(nil)
 	}
 
-	// 即使调用方自行调度后台任务，也需要恢复上一任期的待同步 slot。
+	// 即使调用方自行调度后台任务，也需要恢复接管前待同步的 slot。
 	err := s.loadPendingSlots()
 	if err == nil {
 		err = s.loadRouteJournal()

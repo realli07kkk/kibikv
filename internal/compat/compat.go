@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 )
 
-// ImplicitProduct 是旧集群省略 product_name 时的隔离键。只有新生成的示例显式使用新产品名。
+// ImplicitProduct 是旧集群省略 product_name 时的隔离键。只有新生成的示例显式使用新集群名。
 const ImplicitProduct = "codis-demo"
 
 // Env 优先读取非空的新变量。空值不能覆盖已有的认证和 TLS 设置。

@@ -17,7 +17,7 @@ type coreOwner struct {
 	managed  *management
 }
 
-// 每个 Core 拥有独立客户端。仅业务写入携带任期，重新抢锁和人工解锁各用自己的比较条件。
+// 每个 Core 拥有独立客户端。仅业务写入携带锁版本，重新抢锁和人工解锁各用自己的比较条件。
 func (c *Client) BindCore(product string, revision int64) {
 	c.owner.Store(&coreOwner{product, revision, c.managed})
 }
@@ -81,7 +81,7 @@ func (owner *coreOwner) isSlotMarker(key string) bool {
 	return owner != nil && (key == models.PendingSlotsPath(owner.product) || key == models.SlotSelectionPath(owner.product))
 }
 
-// 恢复标记可能在同一任期内被删除和重建。对其更新和删除都要比较读取到的版本。
+// 恢复标记可能在同一节点持锁期间被删除和重建。对其更新和删除都要比较读取到的版本。
 func (c *Client) markerConditions(owner *coreOwner, key string) ([]clientv3.Cmp, error) {
 	_, _, mod, _, err := c.ReadWithRevision(key)
 	if err != nil {

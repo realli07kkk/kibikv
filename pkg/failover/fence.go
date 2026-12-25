@@ -35,7 +35,7 @@ func (p Proof) Held(f *models.Failover) bool {
 	return p.Matches(f) && p.State == Fenced && p.FenceGeneration > 0 && p.FenceGeneration == f.FenceGeneration && p.Revision >= f.ProofRevision
 }
 
-// 平台必须独立核对安装、故障域、进程、停止状态与重启闭锁。发行入口不提供默认断电驱动。
+// 平台必须独立核对安装信息、故障域和进程标识，确认进程已经停止且不会自动重启。发行入口不提供默认断电驱动。
 type Host interface {
 	Admit(models.ControlPlan, []models.Resource) error
 	Check(context.Context, models.Term, *models.Failover) error
@@ -107,7 +107,7 @@ func (a *Authority) with(ctx context.Context, t models.Term, f *models.Failover,
 	case <-ctx.Done():
 		return p, ctx.Err()
 	}
-	// 先检查当前任期和完整阶段记录，再处理幂等请求。
+	// 先检查当前 Master 身份和选主版本和完整阶段记录，再处理幂等请求。
 	if err := a.authorize(ctx, t, f); err != nil {
 		return p, err
 	}
@@ -197,7 +197,7 @@ func (a *Authority) Promote(ctx context.Context, t models.Term, f *models.Failov
 	return err
 }
 
-// 逐步人工授权复入，代次与确认版本不得复用。执行者须核验实际的复制和写入限制。
+// 原主库重新加入时逐步人工授权，隔离版本号与确认版本不得复用。执行者须核验实际的复制和写入限制。
 func (a *Authority) Restore(ctx context.Context, t models.Term, f *models.Failover, expected Proof, next string) (Proof, error) {
 	return a.with(ctx, t, f, func(file localstate.File, p *Proof) error {
 		if f.Hold != "" || t.Epoch != p.Epoch || t.Epoch != f.Epoch || f.Phase != models.Completed || !p.Matches(f) || !p.Submitted || *p != expected || p.FenceGeneration != f.FenceGeneration {
@@ -222,8 +222,8 @@ func (a *Authority) Restore(ctx context.Context, t models.Term, f *models.Failov
 	})
 }
 
-// 接管只重新声明已提交的持续隔离，绝不续签升主许可。代次先在独立执行端落盘，
-// 再由新任期条件回填原动作。回填前崩溃可复查，不复用前任的解除权限。
+// 接管只重新声明已提交的持续隔离，绝不续签升主许可。接管版本号先在独立执行端落盘，
+// 再由新 Master 按版本回填原动作。回填前崩溃可复查，旧 Master 的解除权限已失效。
 func (a *Authority) Reclaim(ctx context.Context, t models.Term, f *models.Failover) (Proof, error) {
 	return a.with(ctx, t, f, func(file localstate.File, p *Proof) error {
 		if t.Phase != models.RecoveryOnly || f.Epoch >= t.Epoch || !p.Matches(f) || !p.Submitted || p.FenceGeneration < f.FenceGeneration || p.Revision < f.ProofRevision || p.State == Released {

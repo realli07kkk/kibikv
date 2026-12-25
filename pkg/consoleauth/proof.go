@@ -72,7 +72,7 @@ func (k Key) sign(parts ...string) []byte {
 }
 func (k Key) Derive(role string) Key { return Key(k.sign("codis-console-v1", role)) }
 
-// 服务子密钥只在一个部署代次内有效，不复用旧的全局服务密钥。
+// 服务子密钥只在一个部署版本号内有效，不复用旧的全局服务密钥。
 func (k Key) ForCluster(id string, generation uint64) Key {
 	return k.Derive(fmt.Sprintf("cluster-v1/%s/%d", id, generation))
 }

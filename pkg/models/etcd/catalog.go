@@ -1,0 +1,87 @@
+package etcd
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/ops"
+	v3 "go.etcd.io/etcd/client/v3"
+)
+
+// 只公开候选集合摘要与所需容量。连接配置和服务密钥始终由各节点本地持有。
+type CatalogPlacement struct {
+	Pool     string `json:"pool"`
+	Baseline string `json:"baseline"`
+	Servers  int    `json:"servers"`
+	Proxies  int    `json:"proxies"`
+}
+
+func (p CatalogPlacement) valid() bool {
+	return p.Pool != "" && p.Baseline != "" && p.Servers >= 0 && p.Proxies >= 0 && p.Servers <= 1<<20 && p.Proxies <= 1<<20
+}
+
+type CatalogAdmission struct {
+	Revision  int64
+	Placement CatalogPlacement
+}
+type CatalogEntry struct {
+	models.ClusterIdentity
+	Revision  int64
+	Placement *CatalogPlacement
+	Active    bool
+	Authority string `json:"-"`
+}
+
+// Catalog 返回同一读版本的完整目录。截断、错库或无效记录均不能解释为停止管理。
+func (c *Client) Catalog(parent context.Context) ([]CatalogEntry, int64, error) {
+	ctx, cancel := context.WithTimeout(parent, c.requestTimeout)
+	defer cancel()
+	var entries []CatalogEntry
+	var rev int64
+	start, end := directoryKey(""), v3.GetPrefixRangeEnd(directoryKey(""))
+	for {
+		// 固定首批读版本，分页期间的新写入交给后续 Watch，压缩时丢弃整批。
+		resp, err := c.client.Get(ctx, start, v3.WithRange(end), v3.WithRev(rev), v3.WithLimit(256))
+		if err != nil {
+			return nil, 0, err
+		}
+		if resp.Header.ClusterId != c.clusterID || resp.Header.Revision < rev {
+			return nil, 0, ErrNoProgress
+		}
+		if rev == 0 {
+			rev = resp.Header.Revision
+		}
+		for _, kv := range resp.Kvs {
+			var rec clusterRecord
+			if kv.Lease != 0 || json.Unmarshal(kv.Value, &rec) != nil || rec.Validate() != nil || string(kv.Key) != directoryKey(rec.ID) || rec.Placement != nil && (!rec.Placement.valid() || rec.Mode != models.ManagedLease) {
+				return nil, 0, ErrControlChanged
+			}
+			entries = append(entries, CatalogEntry{rec.ClusterIdentity, kv.ModRevision, rec.Placement, rec.Mode == models.ManagedLease && rec.State == "Active", rec.Authority})
+		}
+		if !resp.More {
+			return entries, rev, nil
+		}
+		if len(resp.Kvs) == 0 {
+			return nil, 0, fmt.Errorf("incomplete directory page")
+		}
+		start = string(resp.Kvs[len(resp.Kvs)-1].Key) + "\x00"
+	}
+}
+
+// 增量事件只用于唤醒。超时、压缩或丢失连接后由调用方重新做一致读。
+func (c *Client) WaitCatalog(ctx context.Context, revision int64) {
+	w := c.client.Watch(ctx, directoryKey(""), v3.WithPrefix(), v3.WithRev(revision+1))
+	select {
+	case <-ctx.Done():
+	case <-w:
+	}
+}
+
+func (c *Client) EnableCatalog(p models.ControlPlan, authority string, expected int64, source *ops.TaskImport, a CatalogAdmission) error {
+	if source != nil && !p.Work.Enabled {
+		return ErrUnsafe
+	}
+	return c.changeLeaseMode("enable-lease", p, authority, expected, "", source, &a)
+}

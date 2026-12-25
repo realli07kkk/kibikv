@@ -21,7 +21,7 @@ func persistenceIdle(info map[string]string) bool {
 	return capacityPrimary(info) && info["rdb_bgsave_in_progress"] == "0" && info["aof_rewrite_in_progress"] == "0" && info["aof_rewrite_scheduled"] == "0"
 }
 
-// 只对已经确认的当前主节点发送一次。连接中断、主从切换、计数跨越多次均视为结果不确定。
+// 只对已确认的当前主库发送一次。连接中断、主库切换、计数跨越多次均视为结果不确定。
 func (s *Topom) runPersistence(ctx stdcontext.Context, action string, g backup.Group, current func() bool) backup.Persistence {
 	return s.persistEngine(ctx, action, g, current, nil)
 }

@@ -82,7 +82,7 @@
       {
         "name": "product",
         "type": "query",
-        "label": "产品",
+        "label": "集群",
         "datasource": {
           "type": "prometheus",
           "uid": "$ds"
@@ -531,7 +531,7 @@
     },
     {
       "title": "复制或迁移积压",
-      "description": "节点取可比较的主副本偏移差，组和集群取有效副本最大差距。迁移作业取非终态各分片已接收与已应用或已发送 AOF 偏移的非负差值之和。\n\nkibikv_monitor_lag_bytes · Gauge · By · scope=server",
+      "description": "节点取可比较的主库与副本的复制偏移量之差，组和集群取有效副本最大差距。迁移作业取尚未结束的各分片已接收与已应用或已发送 AOF 偏移的非负差值之和。\n\nkibikv_monitor_lag_bytes · Gauge · By · scope=server",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -2911,7 +2911,7 @@
         },
         {
           "title": "复制或迁移积压",
-          "description": "节点取可比较的主副本偏移差，组和集群取有效副本最大差距。迁移作业取非终态各分片已接收与已应用或已发送 AOF 偏移的非负差值之和。\n\nkibikv_monitor_lag_bytes · Gauge · By · scope=server",
+          "description": "节点取可比较的主库与副本的复制偏移量之差，组和集群取有效副本最大差距。迁移作业取尚未结束的各分片已接收与已应用或已发送 AOF 偏移的非负差值之和。\n\nkibikv_monitor_lag_bytes · Gauge · By · scope=server",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",

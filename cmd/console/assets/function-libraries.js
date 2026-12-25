@@ -99,7 +99,7 @@ consoleApp.component('functionLibraries',{
             if(version)q.rollback=version.revision;
             c.busy=true;
             return Confirm.open({title:c.actions[action]+'函数库 '+q.name+'？',danger:true,confirmText:'确认'+c.actions[action],
-                message:(c.all?'同时更新新组默认目标。':'仅处理所选组。')+(action==='remove'?'删除后相应函数将无法调用。':'加载时会执行库初始化代码。')+'分组操作可能部分成功，请核对主副本回执。',
+                message:(c.all?'同时更新新组默认目标。':'仅处理所选组。')+(action==='remove'?'删除后相应函数将无法调用。':'加载时会执行库初始化代码。')+'分组操作可能部分成功，请核对各主库和副本的执行结果。',
                 details:[version?'回滚到 #'+version.revision:'当前版本 #'+q.expected_revision,...rows.map(n=>'G'+n.group+' · '+n.address+' · '+(n.actual?.hash||'缺失'))]})
                 .then(()=>{
                     if(seq!==epoch)return;

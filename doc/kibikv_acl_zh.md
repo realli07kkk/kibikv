@@ -64,7 +64,7 @@ ACL 模型：
 下发与同步：
 
 1. Console 或 `kibikv-admin` 提交完整用户列表。topom 校验后生成 `revision = 当前 revision + 1`。新增业务账号时，Core 先在各节点执行 `ACL USERS`，将此前不存在的用户名按地址写入 coordinator 的 `/codis3/{product}/pending-acl-users`。该记录不含密码和规则。读取账号或写入记录失败会阻止后端变更。
-2. topom 用服务身份连接当前 product 的所有 Redis Server，执行 `ACL SETUSER <name> reset on|off #<hash> <rules...>`；配置了服务身份时，服务账号在每轮同步的 `aclServerCommands`（[topom_acl.go](../pkg/topom/topom_acl.go)）中被重设为 `reset on #<hash> +@all ~*`；被移除的用户执行 `ACL DELUSER`，被移除的 `default` 用户改为 `off nopass`。
+2. topom 用服务身份连接当前集群的所有 Redis Server，执行 `ACL SETUSER <name> reset on|off #<hash> <rules...>`；配置了服务身份时，服务账号在每轮同步的 `aclServerCommands`（[topom_acl.go](../pkg/topom/topom_acl.go)）中被重设为 `reset on #<hash> +@all ~*`；被移除的用户执行 `ACL DELUSER`，被移除的 `default` 用户改为 `off nopass`。
 3. 所有 Redis Server 成功后，topom 才通过 `storeUpdateACL` 写 coordinator，再通过 `syncACLToProxies` 调用每个 online proxy 的 `PUT /api/proxy/acl/:xauth`。
 4. proxy 的 `Router.SetACL` 以 copy-on-write 方式安装新 snapshot，关闭旧 user-bound backend pool，并把旧 revision 的已认证 session 标记为 stale。
 5. Redis 同步遇错即停止，coordinator 和 proxy 保持旧 revision。此前已成功执行的 ACL 命令会留在 Redis 上，同一实例也可能只更新了部分用户。若 Redis 全部更新后 coordinator 写入失败，Redis 同样保留已执行的修改。若失败发生在 proxy 下发阶段，coordinator 已保存新 revision，`sync_status` 显示 `proxy_sync_failed:<token,...>`。
@@ -80,7 +80,7 @@ proxy 不实现 Redis ACL 规则解释器，授权判断分两路：
 | 未绑定 db 的 `SELECT`、`CLIENT LIST`、`CLIENT INFO`、`CLUSTER` 发现、`READONLY`、`READWRITE` 与迁移包装 | service pool | 对原始命令执行 `ACL DRYRUN <username> <command> <args...>`，通过后本地返回或用服务身份执行包装命令。 |
 | `SLOTSMAPPING [slot]` | service pool | Valkey 未注册此 Proxy 专属命令。两种形式均用 `ACL DRYRUN <username> CLUSTER SLOTS` 检查拓扑读取权限，通过后由 Proxy 返回真实的 KibiKV 路由。 |
 
-**升级时请核对拓扑权限。** 已拥有 `CLUSTER SLOTS` 权限的用户可以通过 `SLOTSMAPPING` 看到后端和迁移源地址。最小授权为 `+cluster|slots`。若用户通过 `+@all` 等规则获得该权限，可在授权规则后追加 `-cluster|slots` 撤销。此检查独立于 `cluster_nodes_compat`。开启 `cluster_discovery_enabled` 后，`CLUSTER SLOTS` 会返回等价 Proxy 的逻辑拓扑。可选的 `SENTINEL get-master-addr-by-name` 和 `get-primary-addr-by-name` 也借用该拓扑权限，只返回匹配产品的当前 Proxy 入口。
+**升级时请核对拓扑权限。** 已拥有 `CLUSTER SLOTS` 权限的用户可以通过 `SLOTSMAPPING` 看到后端和迁移源地址。最小授权为 `+cluster|slots`。若用户通过 `+@all` 等规则获得该权限，可在授权规则后追加 `-cluster|slots` 撤销。此检查独立于 `cluster_nodes_compat`。开启 `cluster_discovery_enabled` 后，`CLUSTER SLOTS` 会返回等价 Proxy 的逻辑拓扑。可选的 `SENTINEL get-master-addr-by-name` 和 `get-primary-addr-by-name` 也借用该拓扑权限，只返回匹配集群的当前 Proxy 入口。
 
 无 key 的本地权限检查轮转选择主库，跳过锁定的 slot，优先选择稳定且队列未满的后端。收到拒绝后直接返回，不会换节点重试。Valkey 9.2.1 的 `ACL DRYRUN` 拒绝原因以 bulk string 返回，Proxy 将其转为单行 `NOPERM` 错误。只有 `+OK` 放行。
 
@@ -136,13 +136,13 @@ Console 会在打开编辑器时记录版本。提交时 Core 在写锁内核对
 
 ## 原生角色与频道授权
 
-在 [ACL 角色处理](../pkg/topom/acl_roles.go) 中，角色和用户使用同一修订号。PUT 更新时省略 `roles` 保留已有角色，传空数组表示全部移除。显式更新角色必须提供 `expected_revision`。角色名称采用用户名字符集，最多 96 字节，排除 default 和服务账号名。每个产品最多 128 个角色，每个角色 1 至 256 条命令、键、频道或 DB 授权。不接受密码、登录开关、嵌套角色或括号选择器。用户的 `role=` 用逗号列出全部角色。启用托管后禁止悬空或重复的成员引用。频道权限使用 `&模式`，还需相应命令权限。Proxy 不自行解释角色，实际授权由 Valkey 在用户连接及 ACL DRYRUN 上判定。
+在 [ACL 角色处理](../pkg/topom/acl_roles.go) 中，角色和用户使用同一修订号。PUT 更新时省略 `roles` 保留已有角色，传空数组表示全部移除。显式更新角色必须提供 `expected_revision`。角色名称采用用户名字符集，最多 96 字节，排除 default 和服务账号名。每个集群最多 128 个角色，每个角色 1 至 256 条命令、键、频道或 DB 授权。不接受密码、登录开关、嵌套角色或括号选择器。用户的 `role=` 用逗号列出全部角色。启用托管后禁止悬空或重复的成员引用。频道权限使用 `&模式`，还需相应命令权限。Proxy 不自行解释角色，实际授权由 Valkey 在用户连接及 ACL DRYRUN 上判定。
 
 ```json
 {"expected_revision":0,"enabled":false,"roles":[{"name":"reader","rules":["+get","~orders:*","+subscribe","&orders:*"]}],"users":[]}
 ```
 
-示例仅用于空产品。发布前使用 ACL ROLES 检查新增名称，遇到既有未托管角色时停止。以 `role:` 前缀在原待恢复记录中保存此前不存在的角色名，不保存凭据或规则。一个节点上按服务身份、ACL SETROLE、用户更新与移除、ACL DELROLE 顺序分阶段执行流水线。角色拒绝 reset，显式重置选择器、键、频道、DB 和命令后整量替换。移除旧角色前先解绑，存在其他手工成员时内核仍会拒绝删除。角色和用户都属于运行时配置。角色被外部引用会影响这些成员，不应把同一角色交给多个控制面维护。下发中断时以已提交版本重新同步。仅在新节点无同名角色时允许初次纳管。
+示例仅用于空集群。发布前使用 ACL ROLES 检查新增名称，遇到既有未托管角色时停止。以 `role:` 前缀在原待恢复记录中保存此前不存在的角色名，不保存凭据或规则。一个节点上按服务身份、ACL SETROLE、用户更新与移除、ACL DELROLE 顺序分阶段执行流水线。角色拒绝 reset，显式重置选择器、键、频道、DB 和命令后整量替换。移除旧角色前先解绑，存在其他手工成员时内核仍会拒绝删除。角色和用户都属于运行时配置。角色被外部引用会影响这些成员，不应把同一角色交给多个控制面维护。下发中断时以已提交版本重新同步。仅在新节点无同名角色时允许初次纳管。
 
 ## 摘要巡检和定向修复
 
@@ -152,9 +152,9 @@ Console 会在打开编辑器时记录版本。提交时 Core 在写锁内核对
 - `GET /api/topom/acl/log/{xauth}?group=1&index=0` 读取指定节点最近 32 条 ACL LOG，仅保留时间、聚合次数、白名单原因和上下文。无清空入口。
 - `PUT /api/topom/acl/repair/{xauth}` 需要 `group`、`index`、`run_id`、`digest`、`topology`、`expected_revision` 和 `confirm:"REPAIR"`。仅在同一版本基线可用、无待恢复发布且托管差异依旧存在时执行。先重放受管角色，再重放受管用户，重新读取指纹确认。不会替换服务账号、删除其他身份或推送 Proxy。失败可能部分生效，重新查询后再决定。
 
-[指纹计算](../pkg/topom/acl_fingerprint.go) 在后端和修订写入成功后或全量重推后，以一台可读取且全量摘要稳定的节点为规范化基线。逐批读取托管对象的 GETUSER、GETROLE，不保存原始值。基线绑定修订号，只有汇总指纹写入 `policies/acl-fingerprint`。角色的外部成员不参与托管指纹，成员授权按每个受管用户核对。旧版本或权限不足导致没有基线时保留原有发布结果，显示未确认。已有产品升级后需核对当前授权再主动重推以建立基线。
+[指纹计算](../pkg/topom/acl_fingerprint.go) 在后端和修订写入成功后或全量重推后，以一台可读取且全量摘要稳定的节点为规范化基线。逐批读取托管对象的 GETUSER、GETROLE，不保存原始值。基线绑定修订号，只有汇总指纹写入 `policies/acl-fingerprint`。角色的外部成员不参与托管指纹，成员授权按每个受管用户核对。旧版本或权限不足导致没有基线时保留原有发布结果，显示未确认。已有集群升级后需核对当前授权再主动重推以建立基线。
 
-[周期巡检](../pkg/topom/acl_inspection.go) 每分钟检查已托管产品，最多 4 路并发、整轮 8 秒。进程、拓扑、版本和全量摘要未变时复用上次数据。手工巡检强制重读。超过 150 秒或拓扑、修订改变后不使用旧结果。健康报告区分全量差异、受管漂移和无法确认。`server/<addr>` 的 `acl_managed_drift` 纳入历史、Prometheus 和告警模板。后台不自动恢复。
+[周期巡检](../pkg/topom/acl_inspection.go) 每分钟检查已托管集群，最多 4 路并发、整轮 8 秒。进程、拓扑、版本和全量摘要未变时复用上次数据。手工巡检强制重读。超过 150 秒或拓扑、修订改变后不使用旧结果。健康报告区分全量差异、受管漂移和无法确认。`server/<addr>` 的 `acl_managed_drift` 纳入历史、Prometheus 和告警模板。后台不自动恢复。
 
 ## Proxy 认证行为
 
@@ -184,7 +184,7 @@ Forced DB 是 proxy 的路由属性，不会渲染进 Redis `ACL SETUSER`；迁�
 - 普通客户端不能通过 proxy 执行 ACL 管理命令；ACL 管理只走 core/topom、`kibikv-admin` 和 Console。
 - 不在 coordinator、日志、stats、API 响应或 Console 中保存或回显客户端明文密码，只保存 SHA-256 hash。
 - 当前后端为 Valkey 9.2.2。`codis_acl_enabled=false` 时保留旧 `session_auth` 与 `product_auth` 语义。
-- 同一 product 由持有拓扑锁的 core 管理。ACL 更新依次写入 Redis、coordinator，再下发 proxy，各阶段可能分别失败。
+- 同一集群由持有拓扑锁的 core 管理。ACL 更新依次写入 Redis、coordinator，再下发 proxy，各阶段可能分别失败。
 - 直连 Redis Server 手工执行 `ACL SETUSER` 会在下一次 topom 同步时被覆盖。proxy 管理面的下发模式与 [KibiKV Proxy QPS 限流](proxy_qps_rate_limit_zh.md) 类似：coordinator 保存目标状态，topom 负责 fan-out 和重放。
 
 ## 运维须知
@@ -211,7 +211,7 @@ Forced DB 是 proxy 的路由属性，不会渲染进 Redis `ACL SETUSER`；迁�
 ## 已知限制
 
 - **Redis 重启不自动恢复**：runtime ACL 没有接入 `aclfile` 持久化，后台对账只读，未配置自动修复；必须显式执行 `--acl-sync` 恢复。Redis 重启后到同步完成前，proxy 侧认证与后端权限可能不一致。
-- **补偿范围有限**。恢复只处理已提交的受管账号和有待核对记录的新增账号。发布前已有的同名非受管账号不会被自动删除，也无法恢复其旧规则。旧版本遗留账号、已离开产品的节点和手工修改仍需人工核对。恢复完成前避免复用节点地址或账号名。
+- **补偿范围有限**。恢复只处理已提交的受管账号和有待核对记录的新增账号。发布前已有的同名非受管账号不会被自动删除，也无法恢复其旧规则。旧版本遗留账号、已离开集群的节点和手工修改仍需人工核对。恢复完成前避免复用节点地址或账号名。
 - **brute-force 可被规避**：guard 按来源 IP 计数，且任意成功 `AUTH` 会清空该 IP 的失败记录。持有有效账号的客户端可以用“失败 N-1 次 + 成功 1 次”的方式规避锁定；当前没有按 `(ip, username)` 维度计数或成功衰减机制。该能力只用于降低高频尝试风险，不是强认证防护。
 - **连接保活与回收**。`Router.KeepAlive` 只保活服务连接池。业务身份的后端连接由请求路径按需重连，另受[共享池配额和空闲回收](../site/content/docs/operations/proxy-tuning.md#共享-acl-连接)约束。
 - **db 上限只由 proxy 兜底**：topom 只能校验 `db >= 0`，拿不到各 proxy 的 `backend_number_databases`。提交 `db=99` 这类配置会成功，直到客户端 `AUTH` 时才被 proxy fail-closed 拒绝；部署时应保持所有 proxy 的 db 数量一致。
@@ -223,9 +223,9 @@ Forced DB 是 proxy 的路由属性，不会渲染进 Redis `ACL SETUSER`；迁�
 
 ## 真机验证脚本
 
-[ENV-05 单机](validation/env05_linux_regression_zh.md#单机功能覆盖)的 ACL 18 项及 `ops-acl-roles` 通过。针对 [ENV-03 的间歇失败](validation/valkey9_codis_server_zh.md#5-遗留项与明确未覆盖)，`TestACLDBUnboundUserSelectTakesEffect` 在 Linux 完整门禁及另 12 轮重复中通过。历史失败的根因尚未单独定位。
+[ENV-05 单机](validation/env05_linux_regression_zh.md#单机功能覆盖)的 ACL 18 项及 `ops-acl-roles` 通过。针对 [ENV-03 的间歇失败](validation/valkey9_codis_server_zh.md#5-遗留项与明确未覆盖)，`TestACLDBUnboundUserSelectTakesEffect` 在 Linux 完整检查及另 12 轮重复中通过。历史失败的根因尚未单独定位。
 
-在双组主从的四个节点逐一查询角色成员，经两个 Proxy 订阅和发布，检查频道与键越权拒绝、禁止删除仍有引用的角色，以及解绑后权限收回。
+在两个分组的主库和副本共四个节点逐一查询角色成员，经两个 Proxy 订阅和发布，检查频道与键越权拒绝、禁止删除仍有引用的角色，以及解绑后权限收回。
 
 [联调用例](validation/script_coverage_zh.md)包括 `ops-acl-roles`。
 

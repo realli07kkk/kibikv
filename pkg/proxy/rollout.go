@@ -95,7 +95,7 @@ func (p *Proxy) drain(d *Drain, now time.Time) (RolloutStatus, error) {
 		if d.Release {
 			m.drain = drainLease{}
 		} else {
-			// 编排中断时不永久封住入口。负载均衡的摘流仍由部署程序单独管理。
+			// 编排中断时不永久封住入口。从负载均衡中移除 Proxy仍由部署程序单独管理。
 			m.drain = drainLease{d.Lease, now.Add(3 * time.Minute)}
 		}
 	}

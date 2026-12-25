@@ -26,7 +26,7 @@ consoleApp.component('engineDiagnostics',{
     <div class="diag-stack">
         <section class="card diag-stack">
             <div><h2 class="card-title">Valkey 内核诊断</h2>
-                <p>查询单台主节点或副本。事件耗时按毫秒统计，命令直方图按微秒统计。与 Proxy 端请求采样分开。</p></div>
+                <p>查询单台主库或副本。事件耗时按毫秒统计，命令直方图按微秒统计。与 Proxy 端请求采样分开。</p></div>
             <form class="diag-controls" ng-submit="$ctrl.load()">
                 <label class="form-label">引擎节点<select class="form-control" ng-model="$ctrl.node" ng-disabled="$ctrl.busy" ng-options="n as $ctrl.label(n) for n in $ctrl.view.nodes track by n.address"></select></label>
                 <label class="form-label">直方图命令<input class="form-control" ng-model="$ctrl.command" placeholder="get" maxlength="129"></label>
@@ -65,7 +65,7 @@ consoleApp.component('engineDiagnostics',{
     controller:['Api','EngineMetricLabels',function(Api,labels){
         const c=this;
         let epoch=0;
-        c.label=n=>'G'+n.group+' · '+n.address+(n.role==='primary'?' 主':' 从');
+        c.label=n=>'G'+n.group+' · '+n.address+(n.role==='primary'?' 主库':' 副本');
         c.status={ok:'正常',denied:'权限不足',timeout:'超时',unsupported:'不支持',empty:'没有节点',invalid:'响应异常',role_mismatch:'角色不符'};
         c.doctor={disabled:'监控未启用，可在参数管理中核对 latency-monitor-threshold。',spikes:'已观测到延迟尖峰。',quiet:'未观测到尖峰。',advice:'内核建议核对系统配置。'};
         c.load=()=>{

@@ -131,7 +131,7 @@ func (s *Topom) prepareACLRecovery(ctx *context, next *models.ACL) error {
 	return nil
 }
 
-// 只向当前产品内的节点补发。未提交的新增用户在下一轮整量同步中按已移除处理。
+// 只向当前集群内的节点补发。未提交的新增用户在下一轮整量同步中按已移除处理。
 func (s *Topom) aclBeforePublish(addr string, current *models.ACL) *models.ACL {
 	names := s.aclSync.pending[addr]
 	if len(names) == 0 {

@@ -24,7 +24,7 @@ printf 'GET\nSINTER\nKEYS\n' | python3 scripts/validation/proxy/check_commands.p
 
 ## 未知扩展如何处理
 
-旧配置继续按首个参数尝试路由未知命令。上线前从应用收集实际命令，逐项核对后端实现与键位置。若要拒绝未登记命令，可在一台已摘流的 Proxy 上配置以下模式并重启。
+旧配置继续按首个参数尝试路由未知命令。上线前从应用收集实际命令，逐项核对后端实现与键位置。若要拒绝未登记命令，可在一台已从流量入口移除的 Proxy 上配置以下模式并重启。
 
 ```toml
 proxy_unknown_commands = "reject"

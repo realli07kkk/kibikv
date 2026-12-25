@@ -12,7 +12,7 @@ The ZooKeeper, Consul and filesystem coordinators were last supported at commit 
 
 ### Why does the Core stop with "the topom lock is held by another instance"?
 
-The lock at `/codis3/{product}/topom` is persistent (no lease attached) and only one Core per product may hold it. On a conflict the log names the holder's `admin_addr`, `owner_id` and `create_revision`, and the Core retries every 2 seconds (about 16 attempts). Check whether that Core is still running: stop it normally and it releases the lock with the revision it acquired.
+For single-node deployments, the lock at `/codis3/{product}/topom` is persistent (no lease attached) and only one Core per cluster may hold it. On a conflict the log names the holder's `admin_addr`, `owner_id` and `create_revision`, and the Core retries every 2 seconds (about 16 attempts). Check whether that Core is still running: stop it normally and it releases the lock with the revision it acquired.
 
 ### How do I remove a lock left by a crashed Core?
 

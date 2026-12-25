@@ -24,7 +24,7 @@ func openRouteTestTopom(t *testing.T) *Topom {
 	return tm
 }
 
-// 只延迟组 2 的路由应答，检查组 1 的定向复探能否在管理客户端超时前完成。
+// 只延迟组 2 的路由应答，检查针对组 1 的再次探测能否在管理客户端超时前完成。
 func TestHealthDuringSlowGroupResync(t *testing.T) {
 	tm := openRouteTestTopom(t)
 	var probeAt = time.Now()

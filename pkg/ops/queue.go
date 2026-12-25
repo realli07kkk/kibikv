@@ -348,7 +348,7 @@ func (q *Queue) conflict(t Task) bool {
 	return false
 }
 
-// 同一产品最多一批升级，其他任务检查实际目标是否交叠。
+// 同一集群最多一批升级，其他任务检查实际目标是否交叠。
 func conflictTargets(kind string, targets []string, t Task) bool {
 	if kind == t.Kind && (kind == Rollout || len(targets) == 0) {
 		return true
@@ -393,7 +393,7 @@ func (q *Queue) Tick(now int64) {
 		case ErrTargetBusy:
 			continue
 		case ErrIntentMismatch:
-			// 旧目录中的排队项已失去执行资格。只更新本地文件，不覆盖另一任期的回执。
+			// 旧目录中的排队项已失去执行资格。只更新本地文件，不覆盖其他锁版本下的回执。
 			held := q.data.Tasks[t.ID]
 			held.State = Review
 			held.note(now, "本机任务与接管记录不一致，未启动。请核对原任务和目标状态")
@@ -437,7 +437,7 @@ func (q *Queue) progress(id string, p int, msg string) {
 		}
 		return
 	}
-	// 进度供实时轮询，终态一次性落盘，避免每个目标触发 fsync。
+	// 进度供实时轮询，最终状态一次性落盘，避免每个目标触发 fsync。
 	q.data.Tasks[id] = t
 }
 func (q *Queue) execute(ctx context.Context, job Task) {

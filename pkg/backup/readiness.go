@@ -81,7 +81,7 @@ func (x RestoreOutcome) valid() bool {
 }
 
 // 兼容旧版顶层任务字段，任务和历史使用同一次临时文件替换。
-// 来源改变时不借用另一套源产品的恢复结论。
+// 来源改变时不借用另一套源集群的恢复结论。
 type restoreState struct {
 	RestoreJob
 	Source  string           `json:"source_product,omitempty"`

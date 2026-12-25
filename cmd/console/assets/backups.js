@@ -25,16 +25,16 @@ consoleApp.component('backupSets',{
                     <span ng-class="{'evidence-warning':!$ctrl.d.topology_stable}">当前拓扑 <b>{{$ctrl.d.topology_stable?'稳定且 slot 已分配':'待复查'}}</b></span>
                     <span ng-class="{'evidence-warning':!$ctrl.point||$ctrl.point.age_seconds>$ctrl.v.stale_after}">候选集最旧快照 <b>{{$ctrl.point?($ctrl.age($ctrl.point.age_seconds)+'前'):'无候选集'}}</b></span>
                     <span ng-if="$ctrl.point">组间时间差 <b>{{$ctrl.point.skew_seconds}} 秒</b></span>
-                    <span ng-if="$ctrl.point">共同停写 <b>{{$ctrl.point.coordinated?'有协调证据':'无证据'}}</b></span>
-                    <span ng-if="$ctrl.point">S3 清单 <b>{{$ctrl.point.remote_manifest?'已确认':'本集无远端证据'}}</b></span>
-                    <span ng-if="$ctrl.point">候选集回读 <b>{{$ctrl.point.readback_at?$ctrl.date($ctrl.point.readback_at):'尚无独立回读证据'}}</b></span>
+                    <span ng-if="$ctrl.point">共同停写 <b>{{$ctrl.point.coordinated?'已记录各组同时停写':'尚未确认各组同时停写'}}</b></span>
+                    <span ng-if="$ctrl.point">S3 清单 <b>{{$ctrl.point.remote_manifest?'已确认':'该备份集尚未确认 S3 清单'}}</b></span>
+                    <span ng-if="$ctrl.point">备份集读取校验 <b>{{$ctrl.point.readback_at?$ctrl.date($ctrl.point.readback_at):'尚未确认独立读取校验结果'}}</b></span>
                 </div>
                 <p class="inline-alert inline-alert--warning" ng-if="!$ctrl.point">没有与当前拓扑匹配的完整候选集。检查 slot、归档任务、文件时间与远端清单，不能拼接各组最新文件。</p>
                 <p class="inline-alert inline-alert--warning" ng-if="$ctrl.point.age_seconds>$ctrl.v.stale_after">最旧快照已超过时效阈值，请在恢复前评估可能丢失的更新。</p>
                 <p class="form-hint">原地闪回 · {{$ctrl.scopePITR[$ctrl.d.pitr]||'条件待核实'}}。etcd 元数据备份、目标网络隔离和应用对账需另行确认。</p>
                 <details ng-if="$ctrl.v.restore_enabled">
                     <summary>本目标的恢复记录 · {{$ctrl.d.drills.length || 0}} 次 · 最近成功 {{$ctrl.lastDrill?$ctrl.date($ctrl.lastDrill.finished_at):'未记录'}}</summary>
-                    <p class="form-hint">只显示当前源产品最近 20 次实际执行。耗时从提交到任务结束，未包含业务切换。预检不计入。</p>
+                    <p class="form-hint">只显示当前源集群最近 20 次实际执行。耗时从提交到任务结束，未包含业务切换。预检不计入。</p>
                     <div class="diag-scroll" ng-if="$ctrl.d.drills.length"><table class="diag-table" aria-label="恢复执行记录">
                         <thead><tr><th>结束时间</th><th>源备份集</th><th>结果</th><th>组进度</th><th>回读键</th><th>跳过过期</th><th>耗时</th></tr></thead>
                         <tbody><tr ng-repeat="item in $ctrl.d.drills track by item.id"><td>{{$ctrl.date(item.finished_at)}}</td>
@@ -48,7 +48,7 @@ consoleApp.component('backupSets',{
                 <div class="diag-controls">
                     <button class="button button-primary" ng-if="$ctrl.v.snapshot_enabled" ng-disabled="$ctrl.busy||$ctrl.v.active||!$ctrl.v.available||!$ctrl.v.in_window" ng-click="$ctrl.persist('snapshot')">生成并归档全部组</button>
                     <button class="button button-danger" ng-if="$ctrl.v.coordinated_enabled" ng-disabled="$ctrl.busy||$ctrl.v.active||!$ctrl.v.available||!$ctrl.v.in_window||$ctrl.v.targets.length>$ctrl.v.coordinated_max_groups" ng-click="$ctrl.persist('coordinated')">停写并协调快照</button>
-                    <label class="form-label">单组维护<select class="form-control" ng-model="$ctrl.group" ng-options="g.id as ('G'+g.id+' · '+g.primary) for g in $ctrl.v.targets"><option value="">请选择主节点</option></select></label>
+                    <label class="form-label">单组维护<select class="form-control" ng-model="$ctrl.group" ng-options="g.id as ('G'+g.id+' · '+g.primary) for g in $ctrl.v.targets"><option value="">请选择主库</option></select></label>
                     <button class="button button-secondary" ng-if="$ctrl.v.snapshot_enabled" ng-disabled="$ctrl.busy||$ctrl.v.active||!$ctrl.v.in_window||!$ctrl.group" ng-click="$ctrl.persist('bgsave')">仅生成 RDB</button>
                     <button class="button button-secondary" ng-if="$ctrl.v.rewrite_enabled" ng-disabled="$ctrl.busy||$ctrl.v.active||!$ctrl.v.in_window||!$ctrl.group" ng-click="$ctrl.persist('rewrite')">重写 AOF</button>
                 </div>
@@ -58,7 +58,7 @@ consoleApp.component('backupSets',{
             <section class="diag-stack" ng-if="$ctrl.v.restore_enabled" aria-label="隔离恢复">
                 <h3>恢复到隔离空集群</h3>
                 <p ng-if="$ctrl.v.require_coordinated">当前目标只接受已核实停写窗口的协调备份集。</p>
-                <p>来源 {{$ctrl.v.restore_product}} → 目标 {{$ctrl.v.target_product}}。先断开业务和外部写入，保留空白主节点，移除 Proxy、副本和 Sentinel。恢复会加载归档中的函数库。</p>
+                <p>来源 {{$ctrl.v.restore_product}} → 目标 {{$ctrl.v.target_product}}。先断开业务和外部写入，保留空白主库，移除 Proxy、副本和 Sentinel。恢复会加载归档中的函数库。</p>
                 <div class="diag-controls">
                     <label class="form-label">源备份集 ID<input class="form-control" ng-model="$ctrl.restoreID" maxlength="36" autocomplete="off"></label>
                     <button class="button button-secondary" ng-click="$ctrl.recover('preflight')" ng-disabled="$ctrl.busy||$ctrl.v.active||!$ctrl.restoreID">只读预检</button>
@@ -70,14 +70,14 @@ consoleApp.component('backupSets',{
                     <p>最早快照 {{$ctrl.date($ctrl.v.restore.oldest_snapshot)}} · 组间跨度 {{$ctrl.v.restore.skew_seconds}} 秒。{{$ctrl.v.restore.coordinated?'已核实协调快照窗口。':'未确认共同停写窗口。'}}请核对跨组业务样本。</p>
                     <p role="alert" class="inline-alert inline-alert--warning" ng-if="$ctrl.v.restore.error">{{$ctrl.restoreIssue($ctrl.v.restore.error)}}。请先核对目标，未完成的写入不会自动撤销。</p>
                     <div class="diag-controls" ng-if="$ctrl.v.restore.operation==='preflight'&&$ctrl.v.restore.state==='done'">
-                        <label class="form-label">输入目标产品名确认<input class="form-control" ng-model="$ctrl.target" autocomplete="off"></label>
+                        <label class="form-label">输入目标集群名确认<input class="form-control" ng-model="$ctrl.target" autocomplete="off"></label>
                         <button class="button button-danger" ng-click="$ctrl.recover('restore')" ng-disabled="$ctrl.busy||$ctrl.v.active||!$ctrl.v.in_window||$ctrl.target!==$ctrl.v.target_product||$ctrl.restoreID!==$ctrl.v.restore.set_id||$ctrl.v.restore.topology_digest!==$ctrl.v.topology_digest">执行隔离恢复</button>
                         <span>预检有效期 10 分钟，仅在维护窗口内执行。</span>
                     </div>
                 </div>
             </section>
             <div class="diag-outcomes">
-                <span>来源 <b>{{$ctrl.v.source==='directory'?'指定目录':'主节点 HTTP 导出'}}</b></span>
+                <span>来源 <b>{{$ctrl.v.source==='directory'?'指定目录':'主库 HTTP 导出'}}</b></span>
                 <span>存储 <b>{{$ctrl.v.s3?'本地 + S3':'本地'}}</b></span>
                 <span>本地保留 <b>{{$ctrl.v.retention_days}} 天</b></span>
                 <span>已归档 <b>{{$ctrl.size($ctrl.v.used)}} / {{$ctrl.size($ctrl.v.budget)}}</b></span>
@@ -91,7 +91,7 @@ consoleApp.component('backupSets',{
                     <p ng-if="$ctrl.v.unknown.length">无法确认生成时间的 Group · {{$ctrl.v.unknown.join('、')}}</p>
                 </div>
             </div>
-            <p class="form-hint">按文件生成时间判断新鲜度，阈值 {{$ctrl.v.stale_after / 3600 | number:1}} 小时。普通快照独立生成，时间相同也不能证明曾共同停写。S3 对象保留期由桶策略管理。</p>
+            <p class="form-hint">按文件生成时间判断是否过期，有效期为 {{$ctrl.v.stale_after / 3600 | number:1}} 小时。普通快照独立生成，时间相同也不能证明曾共同停写。S3 对象保留期由桶策略管理。</p>
             <empty-state ng-if="!$ctrl.v.sets.length" title="还没有备份集" description="配置源目录或已开启的导出入口后可立即归档。" icon="database"></empty-state>
             <div class="diag-scroll" ng-if="$ctrl.v.sets.length">
                 <table class="diag-table" aria-label="备份集目录">
@@ -125,9 +125,9 @@ consoleApp.component('backupSets',{
         <p ng-if="$ctrl.s.error" class="inline-alert inline-alert--error" role="alert">{{$ctrl.reason($ctrl.s.error)}}</p>
         <p ng-if="$ctrl.s.location" class="mono" style="overflow-wrap:anywhere">{{$ctrl.s.location}} · {{$ctrl.s.manifest?'远端清单已核验':'远端清单未确认'}}</p>
         <div class="diag-scroll" ng-if="$ctrl.s.fresh||$ctrl.s.only_group">
-            <h3>持久化回执</h3>
-            <p ng-if="$ctrl.s.snapshot_window">共同暂停窗口已核对 · 暂停 {{$ctrl.s.snapshot_window.pause_ms}} 毫秒 · 发起暂停至全部确认 fork 耗时 {{$ctrl.s.snapshot_window.elapsed_ms}} 毫秒。另需检查每个文件和整批终态。</p>
-            <table class="diag-table" aria-label="持久化回执"><thead><tr><th>Group</th><th>结果</th><th>内核已接受</th><th>计数前后</th><th>上次 LASTSAVE</th><th>本次 LASTSAVE</th><th ng-if="$ctrl.s.coordinated">确认时剩余暂停</th></tr></thead>
+            <h3>各分组的持久化结果</h3>
+            <p ng-if="$ctrl.s.snapshot_window">共同暂停窗口已核对 · 暂停 {{$ctrl.s.snapshot_window.pause_ms}} 毫秒 · 发起暂停至全部确认 fork 耗时 {{$ctrl.s.snapshot_window.elapsed_ms}} 毫秒。另需检查每个文件和整批任务的最终状态。</p>
+            <table class="diag-table" aria-label="各分组的持久化结果"><thead><tr><th>Group</th><th>结果</th><th>内核已接受</th><th>计数前后</th><th>上次 LASTSAVE</th><th>本次 LASTSAVE</th><th ng-if="$ctrl.s.coordinated">确认时剩余暂停</th></tr></thead>
                 <tbody><tr ng-repeat="f in $ctrl.s.files" ng-if="!$ctrl.s.only_group||f.group===$ctrl.s.only_group">
                     <td>{{f.group}}</td><td>{{$ctrl.reason(f.persistence.status||'not_started')}}</td><td>{{f.persistence.accepted?'是':'未确认'}}</td>
                     <td>{{f.persistence.before}} → {{f.persistence.after}}</td>
@@ -166,7 +166,7 @@ consoleApp.component('backupSets',{
             <summary>采集时拓扑与清单</summary>
             <button class="text-button" ng-click="$ctrl.save()">导出详情 JSON</button>
             <div class="diag-scroll"><table class="diag-table" aria-label="备份拓扑">
-                <thead><tr><th>Group</th><th>主节点</th><th>副本</th><th>slot 数</th></tr></thead>
+                <thead><tr><th>Group</th><th>主库</th><th>副本</th><th>slot 数</th></tr></thead>
                 <tbody><tr ng-repeat="g in $ctrl.s.topology.groups"><td>{{g.id}}</td><td>{{g.primary||'—'}}</td><td>{{g.replicas.join('、')||'—'}}</td><td>{{$ctrl.slots[g.id]||0}}</td></tr></tbody>
             </table></div>
         </details>
@@ -179,14 +179,14 @@ consoleApp.component('backupSets',{
         c.age=sec=>sec<60?sec+' 秒':sec<3600?Math.floor(sec/60)+' 分钟':(sec/3600).toFixed(1)+' 小时';
         c.ops={coordinated:'协调快照',bgsave:'生成 RDB',rewrite:'重写 AOF',snapshot:'生成并归档',collect:'归档',upload:'上传',verify:'核验',cancel:'取消'};
         c.states={done:'已完成',failed:'失败',partial:'部分完成',review:'待核对',canceled:'已取消',running:'执行中'};
-        const reasons={coordination:'协调快照证据不完整，请核对各节点状态后重新生成。',pause_unconfirmed:'停写未确认',fork_unconfirmed:'共同停写期间未能确认全部 fork',topology_busy:'拓扑变更中',persistence:'持久化未全部确认，见节点回执。',not_started:'未发起',ok:'已确认',checking:'正在核对',busy:'已有后台操作或状态不明',unknown:'结果未知',rejected:'命令被拒绝',failed:'内核报告失败',aof_disabled:'未启用 AOF',fork_policy:'需要 require-fork 及配置读取权限',stale_export:'导出文件与本次快照不符',changed:'节点或持久化状态已变化',clock:'节点时间异常',lastsave_unavailable:'无法确认上次保存时间',disabled:'备份未启用。请在 Core 配置 backup_enabled 和文件来源。',
+        const reasons={coordination:'缺少部分协调快照记录，请核对各节点状态后重新生成。',pause_unconfirmed:'停写未确认',fork_unconfirmed:'共同停写期间未能确认全部 fork',topology_busy:'拓扑变更中',persistence:'持久化未全部确认，请查看各节点的执行结果。',not_started:'未发起',ok:'已确认',checking:'正在核对',busy:'已有后台操作或状态不明',unknown:'结果未知',rejected:'命令被拒绝',failed:'内核报告失败',aof_disabled:'未启用 AOF',fork_policy:'需要 require-fork 及配置读取权限',stale_export:'导出文件与本次快照不符',changed:'节点或持久化状态已变化',clock:'节点时间异常',lastsave_unavailable:'无法确认上次保存时间',disabled:'备份未启用。请在 Core 配置 backup_enabled 和文件来源。',
             storage:'归档目录或清单不可用，请检查本机磁盘和权限。',source:'来源不可用，检查文件目录或既有 RDB 导出配置。',
             catalog_full:'备份集目录已满，需核对保留期和未上传的文件。',topology:'拓扑缺失、正在变更或与采集时不同。',missing:'有 Group 缺少有效文件。',
             incomplete:'读取未完成',size_limit:'文件或归档总量达到上限',invalid_rdb:'RDB 格式或校验失败',corrupt:'文件缺失或校验失败',
             interrupted:'上次操作中断，请核对实际文件并重新校验。',canceled:'操作已取消，已生成的文件保留。',
-            unassigned:'有 slot 未分配或缺少主节点。',format:'存在与当前引擎格式不符的快照。',no_crc:'有文件未提供有效 CRC 校验值。',
+            unassigned:'有 slot 未分配或缺少主库。',format:'存在与当前引擎格式不符的快照。',no_crc:'有文件未提供有效 CRC 校验值。',
             time_unknown:'部分文件生成时间不明或异常。',skew:'各组快照生成时间不同，需核对业务一致性。',ownership:'存在 slot 归属与采集拓扑不一致的键。',
-            stale:'快照已超过配置的新鲜度阈值。',s3_incomplete:'尚未确认远端备份集完整。',check_failed:'备份尚未通过全部检查。',
+            stale:'快照已超过配置的有效期。',s3_incomplete:'尚未确认远端备份集完整。',check_failed:'备份尚未通过全部检查。',
             'invalid or unreadable S3 configuration':'请检查 Core 主机上的 S3 配置文件及权限。',
             'S3 upload failed':'S3 上传失败，请核对权限和对象状态。','S3 readback verification failed':'S3 读回校验失败。','S3 destination changed':'存储目标已变更，请核对原始归档目的地。'};
         c.reason=x=>reasons[x]||x;
@@ -240,7 +240,7 @@ consoleApp.component('backupSets',{
             if(!targets.length||c.busy||c.v.active)return;
             c.busy=true;c.error='';
             return Confirm.open({title:c.ops[action]+'？',danger:true,confirmText:coordinated?'已排空写入，确认暂停':'确认操作',
-                message:coordinated?'先停止业务和直连写入并排空在途请求。所有主库将同时生成 RDB，每台暂停写入 '+c.v.pause_ms+' 毫秒，期间新写入可能超时。预留 fork 和磁盘资源。即使取消也要等暂停自动到期。':'操作会产生磁盘 I/O、fork 和写时复制开销。'+(all?'各组独立保存，随后归档。':'仅操作该主节点，不生成备份集。')+'取消不会终止内核任务。',
+                message:coordinated?'先停止业务和直连写入并排空在途请求。所有主库将同时生成 RDB，每台暂停写入 '+c.v.pause_ms+' 毫秒，期间新写入可能超时。预留 fork 和磁盘资源。即使取消也要等暂停自动到期。':'操作会产生磁盘 I/O、fork 和写时复制开销。'+(all?'各组独立保存，随后归档。':'仅操作该主库，不生成备份集。')+'取消不会终止内核任务。',
                 details:targets.map(g=>'G'+g.id+' · '+g.primary)}).then(()=>{
                     if(seq!==epoch)return;
                     return Api.request('PUT',c.product,path,q).then(v=>{if(seq===epoch){c.page=0;return c.load(v.id);}});

@@ -229,7 +229,7 @@ func TestSyncRecoveryOnCoreStart(t *testing.T) {
 	assert.MustNoError(t, err)
 	if g.Servers[0].Action.State != "synced_failed" || g.Servers[0].Action.PreviousMaster != "before:6379" ||
 		g.Servers[1].Action.State != "synced" || calls.Load() != 0 || s.topo.Load().group[1].Servers[0].Action.State != "synced_failed" {
-		t.Fatalf("未妥善收尾上个任期的动作 %s calls=%d", g.Encode(), calls.Load())
+		t.Fatalf("未妥善收尾接管前的操作 %s calls=%d", g.Encode(), calls.Load())
 	}
 }
 

@@ -15,16 +15,17 @@ type coreConfig struct {
 	DefaultConfig cli.Bool
 	Version       cli.Bool
 
-	NCPU        cli.String
-	Config      cli.String
-	Clusters    cli.String
-	ClusterOp   cli.String
-	Log         cli.String
-	LogLevel    cli.String
-	HostAdmin   cli.String
-	Pidfile     cli.String
-	ProductName cli.String
-	ProductAuth cli.String
+	NCPU         cli.String
+	Config       cli.String
+	Clusters     cli.String
+	ClusterOp    cli.String
+	Log          cli.String
+	LogLevel     cli.String
+	HostAdmin    cli.String
+	Pidfile      cli.String
+	clusterFlags cli.ClusterFlags
+	ProductName  cli.String
+	ProductAuth  cli.String
 
 	Coordinator    coordarg.Flags
 	CoordinatorArg coordarg.Args
@@ -47,7 +48,8 @@ func newCoreFlagSet(cfg *coreConfig) *flag.FlagSet {
 	fs.Var(&cfg.LogLevel, "log-level", "set the log-level")
 	fs.Var(&cfg.HostAdmin, "host-admin", "set the admin listen address")
 	fs.Var(&cfg.Pidfile, "pidfile", "write process id to file")
-	fs.Var(&cfg.ProductName, "product_name", "set product name")
+	cfg.clusterFlags.Bind(fs)
+	fs.Var(&cfg.ProductName, "product_name", "set cluster name (legacy alias for --cluster-name)")
 	fs.Var(&cfg.ProductAuth, "product_auth", "set product auth")
 	cfg.Coordinator.Bind(fs)
 	return fs
@@ -58,6 +60,9 @@ func parseCoreArgs(args []string) (*coreConfig, bool, error) {
 	parsed, help, err := cli.Parse(newCoreFlagSet(cfg), args, coreFlagAliases)
 	if help || err != nil {
 		return nil, help, err
+	}
+	if err := cfg.clusterFlags.Apply(&cfg.ProductName, &cfg.ProductAuth); err != nil {
+		return nil, false, err
 	}
 	if len(parsed.Positionals) != 0 {
 		return nil, false, fmt.Errorf("unexpected argument %q", parsed.Positionals[0])

@@ -96,7 +96,7 @@ func (s *Topom) recordTask(t ops.Task) error {
 			}
 			r.Outcome = ops.NotSent
 		case ops.Running:
-			// 新任期可以领取有本地完整定义的未执行任务，不能重放已在另一主机启动的动作。
+			// 接管后可以领取有本地完整定义的未执行任务，不能重放已在另一主机启动的动作。
 			if r.Version > 0 && (r.State != ops.Queued || r.Outcome != ops.NotSent || t.Attempt != r.Attempt+1) {
 				return ops.ErrIntentMismatch
 			}
@@ -115,7 +115,7 @@ func (s *Topom) recordTask(t ops.Task) error {
 			}
 			r.StopReason = "operator_reviewed"
 		default:
-			// 只允许取消未启动的本地排队项，或结束当前任期领取的同一次尝试。
+			// 只允许取消未启动的本地排队项，或结束本次持锁期间领取的同一次尝试。
 			queuedCancel := t.State == ops.Canceled && r.State == ops.Queued && r.Outcome == ops.NotSent
 			running := r.Epoch == s.lockRevision.Load() && (r.State == ops.Running || r.State == ops.Canceling)
 			if r.Version > 0 && (r.Attempt != t.Attempt || !queuedCancel && !running) {
@@ -132,7 +132,7 @@ func (s *Topom) recordTask(t ops.Task) error {
 		return nil
 	})
 	if err == ops.ErrIntentMismatch && t.State == ops.Closed {
-		// 旧任务可从本机归档。不同证据只能在接管视图中凭任期和版本单独核对。
+		// 旧任务可从本机归档。对应的操作记录若不一致，须在“接管后待核对事项”中按原锁版本和记录版本单独核对。
 		return nil
 	}
 	return err

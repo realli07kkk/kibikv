@@ -34,7 +34,7 @@ def labels(m):
     for service in owners:
         fields = {"service.name": "kibikv-" + service, "service.instance.id": "demo-" + service + "-01",
                   "kibikv.component": service, "service.version": "demo"}
-        if service in ("proxy", "core"):
+        if service in ("proxy", "core") and not m.key.startswith("core_catalog_"):
             fields["kibikv.product"] = "demo-shop"
         if m.scope:
             fields.update(scope=m.scope, resource=RESOURCES[m.scope])
@@ -97,6 +97,12 @@ def values(m, series, last):
             yield int(76 <= n < 84)
         elif k == "ha_identity_recovered_total":
             yield int(n >= 84)
+        elif k == "core_catalog_loaded_clusters":
+            yield 1 if n < 72 else 2
+        elif k == "core_catalog_pending_clusters":
+            yield int(68 <= n < 72)
+        elif k == "core_catalog_sync_errors_total":
+            yield int(n >= 65)
         elif k in ("core_tasks_review", "core_task_deliveries_pending"):
             yield int(65 <= n < 71)
         elif k in ("core_tasks_running", "core_tasks_queued"):

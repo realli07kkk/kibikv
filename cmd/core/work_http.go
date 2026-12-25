@@ -73,7 +73,7 @@ func (t *tenure) serveWork(w http.ResponseWriter, r *http.Request, id consoleaut
 		}
 		switch path {
 		case tasks:
-			replyTasks(w, term, c.plan.Work.Parallel, snap, shared)
+			replyTasks(w, term, c.plan.Work, snap, shared, !t.ready() || snapBlocked(snap, term))
 		case recovery:
 			replyRecovery(w, term, c.plan.Work.Parallel, snap, shared)
 		case audit:
@@ -124,7 +124,7 @@ func (t *tenure) serveWork(w http.ResponseWriter, r *http.Request, id consoleaut
 	}
 	w.Header().Set("X-Kibikv-Revision", strconv.FormatInt(result.Revision, 10))
 	if path == tasks {
-		// 写请求只返回定长字段的受理回执，列表按确认版本另读。唤醒一次调度检查。
+		// 写请求只返回定长字段的受理结果，列表按确认版本另读。唤醒一次调度检查。
 		if last := t.work.Load(); last != nil {
 			sample := *last
 			sample.due = 1
@@ -137,7 +137,7 @@ func (t *tenure) serveWork(w http.ResponseWriter, r *http.Request, id consoleaut
 	return true
 }
 
-func replyTasks(w http.ResponseWriter, t models.Term, limit int, snap *etcd.Snapshot, work *ops.Shared) {
+func replyTasks(w http.ResponseWriter, t models.Term, policy models.WorkPolicy, snap *etcd.Snapshot, work *ops.Shared, restricted bool) {
 	type target struct {
 		Token   string `json:"token"`
 		Address string `json:"address"`
@@ -153,9 +153,12 @@ func replyTasks(w http.ResponseWriter, t models.Term, limit int, snap *etcd.Snap
 	}
 	reply(w, 200, struct {
 		*ops.SharedReport
-		Proxies  []target       `json:"proxies"`
-		Policies map[string]any `json:"policies"`
-	}{work.Report(t, limit), targets, map[string]any{}})
+		Proxies    []target          `json:"proxies"`
+		Policies   map[string]any    `json:"policies"`
+		Policy     models.WorkPolicy `json:"policy"`
+		Restricted bool              `json:"restricted"`
+		Epoch      int64             `json:"epoch"`
+	}{work.Report(t, policy.Parallel), targets, map[string]any{}, policy, restricted, t.Epoch})
 }
 
 func replyRecovery(w http.ResponseWriter, t models.Term, limit int, snap *etcd.Snapshot, work *ops.Shared) {

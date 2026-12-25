@@ -1,7 +1,7 @@
 {
   "uid": "kibikv-cluster",
   "title": "KibiKV 01 · 集群健康",
-  "description": "按产品比较，集群层仅汇总有效样本。审计取 Core 自身。",
+  "description": "按集群比较，集群层仅汇总有效样本。审计取 Core 自身。",
   "schemaVersion": 39,
   "editable": true,
   "tags": [
@@ -100,7 +100,7 @@
       {
         "name": "product",
         "type": "query",
-        "label": "产品",
+        "label": "集群",
         "datasource": {
           "type": "prometheus",
           "uid": "$ds"
@@ -219,7 +219,7 @@
     },
     {
       "title": "在线代理数",
-      "description": "基础统计显示在线且未关闭的 Proxy 数。扩展探测失败时可能使用仍新鲜的基础统计。\n\nkibikv_monitor_proxies_online · Gauge · 1 · scope=cluster",
+      "description": "基础统计显示在线且未关闭的 Proxy 数。扩展探测失败时可能使用仍在有效期内的基础统计。\n\nkibikv_monitor_proxies_online · Gauge · 1 · scope=cluster",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -656,7 +656,7 @@
     },
     {
       "title": "在线代理数",
-      "description": "基础统计显示在线且未关闭的 Proxy 数。扩展探测失败时可能使用仍新鲜的基础统计。\n\nkibikv_monitor_proxies_online · Gauge · 1 · scope=cluster",
+      "description": "基础统计显示在线且未关闭的 Proxy 数。扩展探测失败时可能使用仍在有效期内的基础统计。\n\nkibikv_monitor_proxies_online · Gauge · 1 · scope=cluster",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -905,7 +905,7 @@
     },
     {
       "title": "主库有效数",
-      "description": "各组第一台节点有新鲜且无错误 INFO 样本的组数。表示信息可用，不验证写权限。\n\nkibikv_monitor_primaries_online · Gauge · 1 · scope=cluster",
+      "description": "各组第一台节点有未过期且无错误 INFO 样本的组数。表示信息可用，不验证写权限。\n\nkibikv_monitor_primaries_online · Gauge · 1 · scope=cluster",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -6062,7 +6062,7 @@
       "panels": [
         {
           "title": "复制或迁移积压",
-          "description": "节点取可比较的主副本偏移差，组和集群取有效副本最大差距。迁移作业取非终态各分片已接收与已应用或已发送 AOF 偏移的非负差值之和。\n\nkibikv_monitor_lag_bytes · Gauge · By · scope=cluster",
+          "description": "节点取可比较的主库与副本的复制偏移量之差，组和集群取有效副本最大差距。迁移作业取尚未结束的各分片已接收与已应用或已发送 AOF 偏移的非负差值之和。\n\nkibikv_monitor_lag_bytes · Gauge · By · scope=cluster",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",

@@ -301,7 +301,7 @@ test('RDB 丢失记录停止轮询，未知文件长度不显示虚假百分比'
   await expect(page.locator('[role=progressbar]')).not.toHaveAttribute('aria-valuenow');
 });
 
-test('迁移终态与过期采样，10 MiB 日志直接定位末尾、回看并停止轮询', async ({ page }) => {
+test('迁移结束状态与过期采样，10 MiB 日志直接定位末尾、回看并停止轮询', async ({ page }) => {
   const job = { id: 'stop', name: 'old-job', state: 'stopped', exit_code: 1, mode: 'sync',
     stats: { stale: true, consistent: true, write_ops: 789.1, extra_keys: 4 } };
   const offsets = [];
@@ -403,7 +403,7 @@ test('Rebalance 发送有序计划摘要，计划变更后强制重新预览', a
   expect(calls).toEqual([digest]);
 });
 
-test('发现列表从空恢复，转发 403 后区分产品移除和拒绝访问', async ({ page }) => {
+test('发现列表从空恢复，转发 403 后区分集群移除和拒绝访问', async ({ page }) => {
   let products = [];
   await page.route('**/list', route => route.fulfill({ json: products }));
   await page.route('**/topom?*', route => route.fulfill({ status: 403 }));
@@ -510,7 +510,7 @@ test('资源列表缓存过期重新取数，强制移除前节点恢复则中�
   expect(reads).toBe(3);
 });
 
-test('真实模式与 Mock 隔离相同产品的任务记录，兼容原有产品链接', async ({ page }) => {
+test('真实模式与 Mock 隔离相同集群的任务记录，兼容原有集群链接', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('codis.console.rdb-analysis.kibikv-demo.job-id', '"real-job"'));
   await page.goto(mock + 'analysis');
   await expect(page.getByText('还没有 RDB 分析任务')).toBeVisible();
@@ -642,7 +642,7 @@ test('多维限流按节点观察、停用和版本回滚', async ({ page }) => 
   await expect(page.getByRole('alertdialog')).toContainText('10.0.0.0/8');
   await accept();
   await expect(center.getByRole('table', {name:'当前策略'})).toContainText('仅观察');
-  await expect(center.getByRole('table', {name:'策略节点回执'}).getByText('order')).toHaveCount(1);
+  await expect(center.getByRole('table', {name:'策略节点执行结果'}).getByText('order')).toHaveCount(1);
   await action('停用');
   await accept();
   await expect(center).toContainText('已停用');
@@ -988,7 +988,7 @@ test('高危命令管控校验多键例外并灰度启用',async ({page})=>{
   await expect(dialog).toContainText('UNLINK');
   await dialog.getByText('确认发布').click();
   await expect(p.getByRole('table',{name:'当前策略'})).toContainText('拒绝 DEL、UNLINK、GETDEL');
-  await expect(p.getByRole('table',{name:'策略节点回执'}).getByText('delete-guard')).toHaveCount(1);
+  await expect(p.getByRole('table',{name:'策略节点执行结果'}).getByText('delete-guard')).toHaveCount(1);
 });
 
 test('AUTH 防暴破按节点查看并确认解除单个锁定',async ({page})=>{
@@ -1015,7 +1015,7 @@ async function managedConsole(page,account) {
     .replace('<!--CONSOLE_ACCOUNT-->','<script id="console-user" type="application/json">'+JSON.stringify(account)+'</script>');
   await page.route(origin+'/',route=>route.fulfill({contentType:'text/html',body:html}));
 }
-test('管理账号按产品编辑权限且确认框不显示密码',async ({page})=>{
+test('管理账号按集群编辑权限且确认框不显示密码',async ({page})=>{
   const admin={name:'supervisor',grants:{'*':'admin'}};
   await managedConsole(page,admin);
   await page.route('**/api/topom/stats/**',route=>route.fulfill({json:{}}));
@@ -1035,10 +1035,10 @@ test('管理账号按产品编辑权限且确认框不显示密码',async ({page
   await p.getByText('新增账号').click();
   await p.getByLabel('账号名').fill('test-user');
   await p.getByLabel('新密码').fill('mock-only-private-password');
-  await p.getByLabel('产品名称').fill('demo');
+  await p.getByLabel('授权范围').fill('demo');
   await p.getByRole('combobox',{name:'角色',exact:true}).selectOption({label:'运维人员'});
   await p.getByText('增加授权').click();
-  await p.getByLabel('产品名称').last().fill('demo2');
+  await p.getByLabel('授权范围').last().fill('demo2');
   await p.getByText('保存授权').click();
   const dialog=page.getByRole('alertdialog');
   await expect(dialog).not.toContainText('mock-only-private-password');
@@ -1127,7 +1127,7 @@ test('自动热点缓存先验证范围与旧读确认再发布和回滚',async 
   const dialog=page.getByRole('alertdialog');
   await expect(dialog).toContainText('可能在 TTL 内返回旧值');
   await dialog.getByText('确认发布').click();
-  await expect(p.getByRole('table',{name:'自动缓存节点回执'})).toContainText('执行中');
+  await expect(p.getByRole('table',{name:'自动缓存节点执行结果'})).toContainText('执行中');
   await p.getByText('版本记录与回滚').click();
   await p.getByText('回滚到 #0').click();
   await dialog.getByText('确认发布').click();
@@ -1138,10 +1138,10 @@ test('实例报告区分缺测和容量风险，筛选后仍导出同一份完�
   await page.goto(mock+'diagnostics');
   await page.getByRole('button',{name:'健康诊断报告'}).click();
   const p=page.locator('health-report');
-  await expect(p).toContainText('主节点内存 88.5%');
+  await expect(p).toContainText('主库内存 88.5%');
   await expect(p).toContainText('1 项无法判断');
   await p.getByLabel('风险等级').selectOption({label:'证据不足'});
-  await expect(p).not.toContainText('主节点内存');
+  await expect(p).not.toContainText('主库内存');
   await expect(p).toContainText('样本距今 27 秒');
   const download=page.waitForEvent('download');
   await p.getByText('导出报告 JSON').click();
@@ -1219,7 +1219,7 @@ test('任务中心定时批量探测、取消与待核对归档',async({page})=>
   await p.getByLabel('任务状态').selectOption({label:'待核对'});
   await p.getByText('日志',{exact:true}).click();
   await expect(p).toContainText('Core 已重启');
-  await p.getByText('已核对并归档').click();
+  await p.getByText('核对并归档').click();
   await expect(dialog).toContainText('归档不会重试');
   await dialog.getByText('确认操作').click();
   await p.getByLabel('任务状态').selectOption({label:'已归档'});
@@ -1348,7 +1348,7 @@ test('RDB 多组联合报告、时间差、缺组提示和导出',async({page})=
   await expect(p).toContainText('已选 3 组');
   await p.getByText('生成联合报告').click();
   await expect(p).toContainText('120 秒');
-  await expect(p).toContainText('覆盖全部当前主节点');
+  await expect(p).toContainText('覆盖全部当前主库');
   await expect(p.getByRole('table',{name:'大 Key 排名'})).toContainText('order:items');
   await p.getByText('最长子元素',{exact:true}).click();
   await expect(p).toContainText('user:summary');
@@ -1476,7 +1476,7 @@ test('备份归档逐组复核 S3 补传、清单与新建归档',async({page})=
   await expect(dr).not.toContainText('尚无独立回读证据');
 });
 
-test('备份默认关闭，显式授权的下载只指向当前产品',async({page})=>{
+test('备份默认关闭，显式授权的下载只指向当前集群',async({page})=>{
   let enabled=false;
   const row={id:'test-id',state:'done',created_at:100,files:[{group:2,sha256:'c'.repeat(64)}],topology:{groups:[],slots:[]}};
   await page.route('**/api/topom/rdb-analysis/backups/**',route=>route.fulfill({json:!enabled?{enabled:false,issue:'disabled'}:
@@ -1640,7 +1640,7 @@ test('KibiKV 品牌资源、帮助及旧 Mock 书签在宽窄屏正常显示', a
   expect(bad).toEqual([]);
 });
 
-test('真实产品保留原名和基于原名的签名', async ({ page }) => {
+test('真实集群保留原名和基于原名的签名', async ({ page }) => {
   const product = 'codis-demo';
   await page.route('**/list', route => route.fulfill({json:[product]}));
   await page.goto(origin + '/#/' + product + '/overview');
@@ -1665,7 +1665,7 @@ test('slot 归属巡检区分本地索引与错分片，复核异步批次', asy
   await view.getByLabel('数据库编号').fill('1');
   await view.getByRole('button',{name:'开始巡检'}).click();
   await expect(view.locator('tbody tr')).toHaveCount(1);
-  await expect(view.getByText('非归属键 0',{exact:false})).toBeVisible();
+  await expect(view.getByText('不属于所在分组的键 0',{exact:false})).toBeVisible();
   await view.getByRole('button',{name:'等待批次结束'}).click();
   await page.getByRole('button',{name:'确认等待'}).click();
   await expect(view.getByText('当前批次已结束，请重新巡检。')).toBeVisible();
@@ -1760,17 +1760,17 @@ test('主动快照与单组 AOF 维护分开显示',async({page})=>{
   await p.getByText('生成并归档全部组').click();
   await expect(dialog).toContainText('各组独立保存');
   await dialog.getByText('确认操作').click();
-  await expect(p.getByRole('table',{name:'持久化回执'})).toContainText('2 → 3');
+  await expect(p.getByRole('table',{name:'各分组的持久化结果'})).toContainText('2 → 3');
   await p.getByLabel('单组维护').selectOption({index:1});
   await p.getByText('重写 AOF',{exact:true}).click();
   await expect(dialog).toContainText('不生成备份集');
   await dialog.getByText('确认操作').click();
   await expect(p).toContainText('这是单组维护记录');
-  await expect(p.getByRole('table',{name:'持久化回执'}).locator('tbody tr')).toHaveCount(1);
+  await expect(p.getByRole('table',{name:'各分组的持久化结果'}).locator('tbody tr')).toHaveCount(1);
   await expect(p.getByText('重新校验')).toHaveCount(0);
 });
 
-test('隔离恢复绑定预检备份集和目标产品名',async({page})=>{
+test('隔离恢复绑定预检备份集和目标集群名',async({page})=>{
   await page.goto(mock+'analysis');
   await page.getByRole('button',{name:'备份归档'}).click();
   const p=page.getByRole('region',{name:'隔离恢复'}),id='b3170a1e-7320-47b2-bdca-620194d20427';
@@ -1778,9 +1778,9 @@ test('隔离恢复绑定预检备份集和目标产品名',async({page})=>{
   await p.getByText('只读预检').click();
   await expect(p).toContainText('检查 3 / 3 组');
   const go=p.getByText('执行隔离恢复');
-  await p.getByLabel('输入目标产品名确认').fill('source-demo');
+  await p.getByLabel('输入目标集群名确认').fill('source-demo');
   await expect(go).toBeDisabled();
-  await p.getByLabel('输入目标产品名确认').fill('restore-demo');
+  await p.getByLabel('输入目标集群名确认').fill('restore-demo');
   await p.getByLabel('源备份集 ID').fill('different');
   await expect(go).toBeDisabled();
   await p.getByLabel('源备份集 ID').fill(id);
@@ -1796,7 +1796,7 @@ test('隔离恢复绑定预检备份集和目标产品名',async({page})=>{
   await expect(history.getByRole('table',{name:'恢复执行记录'})).toContainText('59');
 });
 
-test('函数库核对主副本摘要、分组发布和版本回滚',async({page})=>{
+test('函数库核对主库和副本的摘要、分组发布和版本回滚',async({page})=>{
   await page.goto(mock+'parameters');
   await page.getByRole('tab',{name:'函数库'}).click();
   const p=page.locator('function-libraries'),d=page.getByRole('alertdialog');
@@ -1869,20 +1869,20 @@ test('计划切换只发送预检票据并核对新主状态', async ({page})=>{
   await expect(panel).toContainText('当前切换待核对');
   await panel.getByRole('button',{name:'核对切换结果'}).click();
   await expect(panel).toContainText('路由已核对');
-  const receipt=await checkRecord(panel,'observation','failover','切换回执');
+  const receipt=await checkRecord(panel,'observation','failover','切换结果');
   expect(receipt.facts['切换回执']).toBe('switched');
   expect(calls).toEqual([{group:1,action:'check',index:1},{group:1,action:'start',confirm:'FAILOVER',ticket:'random-ticket'},{group:1,action:'verify',id:'current-id'}]);
 });
 
-test('计划切换由 Sentinel 选举并支持保留原主',async({page})=>{
+test('计划切换由 Sentinel 选举并支持保留原主库',async({page})=>{
   await page.goto(mock+'groups/1');
   const panel=page.locator('.planned-failover');
   await panel.getByRole('button',{name:'检查 Sentinel 协调切换'}).click();
   await expect(page.getByRole('alertdialog')).toContainText('由 Sentinel 选举');
   await page.locator('.confirm-accept').click();
-  await panel.getByRole('button',{name:'核实并保留原主'}).click();
+  await panel.getByRole('button',{name:'核实并保留原主库'}).click();
   await page.locator('.confirm-accept').click();
-  await expect(panel).toContainText('已核实原主');
+  await expect(panel).toContainText('已核实原主库');
 });
 
 test('内核兼容性按组核对命令和配置差异',async({page})=>{
@@ -1922,7 +1922,7 @@ test('内核兼容性翻页绑定拓扑并保留失败提示',async({page})=>{
   expect(urls).toEqual([null,'current']);
 });
 
-test('协调快照明确暂停影响并显示各主库核对回执',async({page})=>{
+test('协调快照明确暂停影响并显示各主库的确认结果',async({page})=>{
   await page.goto(mock+'analysis');
   await page.getByRole('button',{name:'备份归档'}).click();
   const p=page.locator('backup-sets'),dialog=page.getByRole('alertdialog');
@@ -1931,12 +1931,12 @@ test('协调快照明确暂停影响并显示各主库核对回执',async({page}
   await expect(dialog).toContainText('排空在途请求');
   await dialog.getByText('已排空写入，确认暂停').click();
   await expect(p).toContainText('共同暂停窗口已核对');
-  const receipts=p.getByRole('table',{name:'持久化回执'});
+  const receipts=p.getByRole('table',{name:'各分组的持久化结果'});
   await expect(receipts.locator('tbody tr')).toHaveCount(3);
   await expect(receipts).toContainText('2980 ms');
 });
 
-test('外部迁移证书设置随手填端点发送，切回当前产品清除凭据', async ({ page }) => {
+test('外部迁移证书设置随手填端点发送，切回当前集群清除凭据', async ({ page }) => {
   const requests = [];
   const groups = [{group_id: 1, master: 'backend.test:6380', slots: [{start: 0, end: 1023}]}];
   await page.route('**/api/topom/data-migration/jobs/**', r => r.fulfill({json: []}));
@@ -2089,7 +2089,7 @@ test('诊断和备份子页链接可重开，演练窄屏不撑宽页面',async(
   await page.getByRole('button',{name:'健康诊断报告'}).click();
   await expect(page).toHaveURL(/\/diagnostics\/report$/);
   await page.reload();
-  await expect(page.locator('health-report')).toContainText('主节点内存');
+  await expect(page.locator('health-report')).toContainText('主库内存');
   await page.goto(mock+'analysis');
   await page.getByRole('button',{name:'备份归档'}).click();
   await expect(page).toHaveURL(/\/analysis\/backup$/);

@@ -37,8 +37,8 @@ func (x *rolloutPlan) hasQuorum(node rolloutNode, stage rolloutStage, completed 
 	if !sameProcess(node, n) {
 		return false
 	}
-	// 仅摘流前还会减少一个在线节点。恢复时新进程已计入 Available，
-	// 恰好达到下限也应恢复入口，下一台摘流前再检查余量。
+	// 仅移除流量入口前还会减少一个在线节点。恢复时新进程已计入 Available，
+	// 恰好达到下限也应恢复入口，下一台移除流量入口前再检查余量。
 	if x.Available < x.MinOnline || stage == beforeWithdraw && x.Available == x.MinOnline {
 		return false
 	}
@@ -121,7 +121,7 @@ func (s *Topom) runRollout(ctx stdcontext.Context, x ops.Spec, report ops.Report
 	}
 	for _, token := range x.Targets {
 		if s.rolloutHook(ctx, plan.manifest, "prepare", token, plan.node(token).boot) != nil {
-			return ops.Result{State: ops.Failed, Message: "部署程序只读预检失败，未摘流 " + token}
+			return ops.Result{State: ops.Failed, Message: "部署程序只读预检失败，未从流量入口移除 Proxy " + token}
 		}
 	}
 	var done []rolloutNode
@@ -132,14 +132,14 @@ func (s *Topom) runRollout(ctx stdcontext.Context, x ops.Spec, report ops.Report
 		}
 		old := plan.node(token)
 		if !s.rolloutQuorum(ctx, plan, old, beforeWithdraw, done) {
-			return stop("摘流前进程、拓扑或容量检查失败")
+			return stop("从流量入口移除 Proxy 前，进程、拓扑或容量检查失败")
 		}
-		step(0, "准备摘流，原 SHA-256 "+old.Artifact)
+		step(0, "准备从流量入口移除 Proxy，原 SHA-256 "+old.Artifact)
 		if s.rolloutHook(ctx, plan.manifest, "withdraw", token, old.boot) != nil {
-			return stop("摘流结果未确认")
+			return stop("无法确认 Proxy 是否已从流量入口移除")
 		}
 		d := &proxy.Drain{Boot: old.boot, Lease: rand.Text()}
-		step(1, "已摘流，等待会话和在途请求归零")
+		step(1, "已从流量入口移除 Proxy，等待已有会话退出和请求处理完成")
 		if s.recordTaskStep(ctx, x.Kind, token, "drain", rolloutHash(old.boot), false) != nil || !s.rolloutDrain(ctx, plan, old, d) || !s.rolloutQuorum(ctx, plan, old, afterDrain, done) {
 			return stop("排空或容量未确认，未调用安装")
 		}
@@ -151,11 +151,11 @@ func (s *Topom) runRollout(ctx stdcontext.Context, x ops.Spec, report ops.Report
 		step(3, "核对新进程、制品、路由、注册和策略")
 		next, ok := s.rolloutNew(ctx, plan, old)
 		if !ok || !s.rolloutQuorum(ctx, plan, next, beforeRestore, done) {
-			return stop("新进程或容量未确认，未调用恢复入口")
+			return stop("新进程或容量未确认，未恢复向该 Proxy 分配流量")
 		}
-		step(4, "准备恢复入口并观察")
+		step(4, "准备恢复向该 Proxy 分配流量并观察运行状态")
 		if s.rolloutHook(ctx, plan.manifest, "restore", token, next.boot) != nil {
-			return stop("恢复入口结果未确认")
+			return stop("无法确认 Proxy 是否已恢复接收流量")
 		}
 		until := time.Now().Add(time.Duration(plan.Soak) * time.Second)
 		for time.Now().Before(until) {

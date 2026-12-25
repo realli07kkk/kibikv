@@ -78,3 +78,49 @@ func TestProductAndConfigCompatibility(t *testing.T) {
 		t.Fatal("ACL JSON changed", err)
 	}
 }
+
+func TestClusterConfigAliases(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cluster.toml")
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, body := range []string{`cluster_name="Case"
+cluster_auth="token"`, `cluster_name="Case"
+product_name="Case"
+cluster_auth="token"
+product_auth="token"`} {
+		write(body)
+		a, b := topom.NewDefaultConfig(), proxy.NewDefaultConfig()
+		if a.LoadStrict(path) != nil || b.LoadStrict(path) != nil || a.ProductName != "Case" || b.ProductName != "Case" || a.ProductAuth != "token" || b.ProductAuth != "token" {
+			t.Fatal("alias read")
+		}
+		if strings.Contains(a.String(), "cluster_name =") || strings.Contains(b.String(), "cluster_auth =") {
+			t.Fatal("changed legacy output")
+		}
+	}
+	for _, body := range []string{`product_name="a"
+cluster_name="b"`, `product_auth=""
+cluster_auth="secret"`, `cluster_auth="secret"
+product_auth="other"`, `cluster_auth="secret"
+unknown=1`} {
+		write(body)
+		for _, err := range []error{topom.NewDefaultConfig().LoadStrict(path), proxy.NewDefaultConfig().LoadStrict(path)} {
+			if err == nil || strings.Contains(err.Error(), "secret") {
+				t.Fatal("ambiguous or leaking config")
+			}
+		}
+	}
+	write(`backup_restore_source_cluster="source"`)
+	c := topom.NewDefaultConfig()
+	if err := c.LoadStrict(path); err != nil || c.BackupRestoreSourceProduct != "source" {
+		t.Fatal(err)
+	}
+	write(`backup_restore_source_cluster="new"
+backup_restore_source_product="old"`)
+	if c.LoadStrict(path) == nil {
+		t.Fatal("ambiguous restore")
+	}
+}

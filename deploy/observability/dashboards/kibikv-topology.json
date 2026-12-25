@@ -82,7 +82,7 @@
       {
         "name": "product",
         "type": "query",
-        "label": "产品",
+        "label": "集群",
         "datasource": {
           "type": "prometheus",
           "uid": "$ds"
@@ -958,7 +958,7 @@
     },
     {
       "title": "主库认知不一致",
-      "description": "已观察到的 Sentinel 主地址不同于 Core 逻辑主库时为 1，一致为 0。没有可比较的地址时缺测。\n\nkibikv_monitor_sentinel_mismatch · Gauge · 1 · scope=group",
+      "description": "已观察到的 Sentinel 主地址不同于 Core 拓扑中的主库时为 1，一致为 0。没有可比较的地址时缺测。\n\nkibikv_monitor_sentinel_mismatch · Gauge · 1 · scope=group",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -2722,7 +2722,7 @@
         },
         {
           "title": "复制或迁移积压",
-          "description": "节点取可比较的主副本偏移差，组和集群取有效副本最大差距。迁移作业取非终态各分片已接收与已应用或已发送 AOF 偏移的非负差值之和。\n\nkibikv_monitor_lag_bytes · Gauge · By · scope=group",
+          "description": "节点取可比较的主库与副本的复制偏移量之差，组和集群取有效副本最大差距。迁移作业取尚未结束的各分片已接收与已应用或已发送 AOF 偏移的非负差值之和。\n\nkibikv_monitor_lag_bytes · Gauge · By · scope=group",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",

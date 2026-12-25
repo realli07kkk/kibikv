@@ -34,13 +34,13 @@ func TestSentinelMasterObservations(t *testing.T) {
 			t.Errorf("masters = %v, err = %v, want %v", got, err, want)
 		}
 	}
-	// 最高代际内出现冲突时保留现有路由，其他组仍可切换。
+	// 最高 Sentinel 配置版本下出现地址冲突时保留现有路由，其他组仍可切换。
 	check(map[int]string{2: "127.0.0.1:6382"}, next, conflict, other)
 	check(map[int]string{1: "127.0.0.1:6380"}, old, next)
 	check(map[int]string{2: "127.0.0.1:6382"}, old, other)
 	check(map[int]string{2: "127.0.0.1:6382"}, conflict, other)
 	check(map[int]string{1: "127.0.0.1:6380"}, next)
-	// 少数响应中的高代际不能改变之后的判断。
+	// 少数响应中的较高配置版本不能改变之后的判断。
 	broken := newRedisClientTestServer(t, func(args []string) *redistest.Resp {
 		return redistest.Error("ERR unavailable")
 	})

@@ -1,7 +1,7 @@
 {
   "uid": "kibikv-migration",
   "title": "KibiKV 11 · 数据迁移",
-  "description": "作业按产品和作业 ID 筛选。Shake 没有产品标签，使用独立的进程选择器。",
+  "description": "作业按集群和作业 ID 筛选。Shake 没有集群标签，使用独立的进程选择器。",
   "schemaVersion": 39,
   "editable": true,
   "tags": [
@@ -82,7 +82,7 @@
       {
         "name": "product",
         "type": "query",
-        "label": "产品",
+        "label": "集群",
         "datasource": {
           "type": "prometheus",
           "uid": "$ds"
@@ -273,7 +273,7 @@
     },
     {
       "title": "作业统计过期",
-      "description": "非终态作业的状态样本已过期为 1。过期时不继续上报吞吐、进度和积压。\n\nkibikv_monitor_stale · Gauge · 1 · scope=migration",
+      "description": "尚未结束的作业的状态样本已过期为 1。过期时不继续上报吞吐、进度和积压。\n\nkibikv_monitor_stale · Gauge · 1 · scope=migration",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -1032,7 +1032,7 @@
         },
         {
           "title": "作业统计过期",
-          "description": "非终态作业的状态样本已过期为 1。过期时不继续上报吞吐、进度和积压。\n\nkibikv_monitor_stale · Gauge · 1 · scope=migration",
+          "description": "尚未结束的作业的状态样本已过期为 1。过期时不继续上报吞吐、进度和积压。\n\nkibikv_monitor_stale · Gauge · 1 · scope=migration",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -1813,7 +1813,7 @@
       "panels": [
         {
           "title": "复制或迁移积压",
-          "description": "节点取可比较的主副本偏移差，组和集群取有效副本最大差距。迁移作业取非终态各分片已接收与已应用或已发送 AOF 偏移的非负差值之和。\n\nkibikv_monitor_lag_bytes · Gauge · By · scope=migration",
+          "description": "节点取可比较的主库与副本的复制偏移量之差，组和集群取有效副本最大差距。迁移作业取尚未结束的各分片已接收与已应用或已发送 AOF 偏移的非负差值之和。\n\nkibikv_monitor_lag_bytes · Gauge · By · scope=migration",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",

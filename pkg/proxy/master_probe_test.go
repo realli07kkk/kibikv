@@ -71,11 +71,11 @@ func TestMasterProbeRechecksState(t *testing.T) {
 					mustNoError(t, p.FillSlot(m))
 				}
 			case "watermark":
-				// 仅推进同址下发序号，不能只比较 slot 内连接和主库证据。
+				// 同一地址的路由下发序号也会增加，不能只比较 slot 内连接和主库信息。
 				m.DispatchSeq++
 				mustNoError(t, p.FillSlot(m))
 			case "evidence":
-				// 同址推进代际不会更改 slot 表版本。
+				// 地址不变时，提高 Sentinel 配置版本不会改变 slot 表版本。
 				mustNoError(t, p.switchMasterEpochs(map[int]string{1: a}, map[int]int64{1: 3}, source))
 				wantEpoch = 3
 			case "close":
@@ -153,7 +153,7 @@ func TestMasterProbeCommitsOnlyCurrentGroups(t *testing.T) {
 }
 
 // 首轮 PING、INFO 各自小于单地址上限，合计却超过了它。
-// 模拟同一实例的两个地址，重报不能放宽代际，也不能把副本读当成已确认。
+// 模拟同一实例的两个地址，重复报告不能降低已接受的 Sentinel 配置版本，也不能把副本读当成已确认。
 func TestMasterAliasConverges(t *testing.T) {
 	for _, scene := range []string{"timeout", "failed", "core", "different"} {
 		t.Run(scene, func(t *testing.T) {
@@ -295,7 +295,7 @@ func TestMasterAliasRetryBudget(t *testing.T) {
 	mustNoError(t, d.FillSlot(m))
 	masters, epochs := map[int]string{1: b.Addr()}, map[int]int64{1: 2}
 	mustNoError(t, d.observeMasters(masters, epochs))
-	// 同代异址、较低代际和无代际输入均不能触发复核或改写已接受的地址。
+	// 同一 Sentinel 配置版本报告不同地址、版本更低或缺少版本时，均不能触发复核或改写已接受的地址。
 	mustNoError(t, d.observeMasters(map[int]string{1: a.Addr()}, epochs))
 	mustNoError(t, d.observeMasters(masters, map[int]int64{1: 1}))
 	mustNoError(t, d.SwitchMasters(map[int]string{1: a.Addr()}))

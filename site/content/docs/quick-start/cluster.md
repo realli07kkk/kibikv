@@ -25,7 +25,7 @@ etcd --data-dir="$demo/etcd" \
 etcd_pid=$!
 ```
 
-等待选主完成，再检查产品命名空间。仅在 etcd 进程仍存活且 `namespace_keys` 为 0 时继续。
+等待选主完成，再检查集群命名空间。仅在 etcd 进程仍存活且 `namespace_keys` 为 0 时继续。
 
 ```bash
 kill -0 "$etcd_pid" && ./bin/kibikv-admin --etcd=http://127.0.0.1:2379 \
@@ -34,7 +34,7 @@ kill -0 "$etcd_pid" && ./bin/kibikv-admin --etcd=http://127.0.0.1:2379 \
 
 ## 2. 启动管理服务与存储
 
-Core 与 Proxy 必须使用同一个产品名。使用构建生成的 `config/valkey.conf`，其中已开启 `codis-enabled yes`。**每个 Server 单独复制一份配置**并分开保存数据。后续设置复制时可能触发 `CONFIG REWRITE`，直接共用仓库示例会把端口、目录或复制上游写回。
+Core 与 Proxy 必须使用同一个集群名。使用构建生成的 `config/valkey.conf`，其中已开启 `codis-enabled yes`。**每个 Server 单独复制一份配置**并分开保存数据。后续设置复制时可能触发 `CONFIG REWRITE`，直接共用仓库示例会把端口、目录或复制上游写回。
 
 ```bash
 cat > "$demo/core.toml" <<EOF
@@ -117,7 +117,7 @@ demo_admin --rebalance --confirm
 
 ## 6. 结束演练
 
-回到原终端，只停止本例成功启动并仍在运行的进程。先停业务入口，再等 Core 释放产品锁。
+回到原终端，只停止本例成功启动并仍在运行的进程。先停业务入口，再等 Core 释放集群锁。
 
 ```bash
 kill "$console_pid" "$proxy_pid"

@@ -28,8 +28,8 @@ consoleApp.component('healthReport', {
                 <div class="diag-outcomes">
                     <span>Proxy 样本 <strong>{{$ctrl.c.proxy_samples}} / {{$ctrl.c.proxies}}</strong></span>
                     <span>Server 样本 <strong>{{$ctrl.c.server_samples}} / {{$ctrl.c.servers}}</strong></span>
-                    <span>主节点样本 <strong>{{$ctrl.c.primary_samples}} / {{$ctrl.c.groups}}</strong></span>
-                    <span>有效归属 <strong>{{$ctrl.c.assigned}} / 1024 个 slot</strong></span>
+                    <span>主库样本 <strong>{{$ctrl.c.primary_samples}} / {{$ctrl.c.groups}}</strong></span>
+                    <span>已有效分配 <strong>{{$ctrl.c.assigned}} / 1024 个 slot</strong></span>
                     <span>队列 <strong>{{$ctrl.c.pending}} 个 slot</strong></span>
                 </div>
                 <p class="form-hint">节点样本须在 {{$ctrl.c.fresh_seconds}} 秒内。{{$ctrl.c.latency}} 台 Proxy 有延迟样本。扩展快照{{$ctrl.sources[$ctrl.c.snapshot_state]}}
@@ -42,7 +42,7 @@ consoleApp.component('healthReport', {
                 <div class="card-actions"><button class="button button-secondary" ng-click="$ctrl.bundle=null">关闭预览</button>
                 <button class="button button-primary" ng-click="$ctrl.save(true)">下载脱敏 JSON</button></div>
             </header>
-            <p>请核对时间、版本、节点规模和性能统计是否适合分享。仅下载预览中的汇总，不含地址、产品名、原始发现或键。未取得的状态和计数会省略。</p>
+            <p>请核对时间、版本、节点规模和性能统计是否适合分享。仅下载预览中的汇总，不含地址、集群名、原始发现或键。未取得的状态和计数会省略。</p>
             <pre class="report-preview">{{$ctrl.bundle}}</pre>
         </section>
         <section class="card diag-stack" ng-if="$ctrl.view">
@@ -69,7 +69,7 @@ consoleApp.component('healthReport', {
     controller:['Api','$window','$scope','ClusterStore',function(Api,win,scope,store){
         const c=this;
         let epoch=0;
-        c.levels={critical:'高风险',warning:'需关注',unknown:'证据不足',notice:'提示',ok:'未见异常'};
+        c.levels={critical:'高风险',warning:'需关注',unknown:'信息不足，无法判断',notice:'提示',ok:'未见异常'};
         c.order=['critical','warning','unknown','notice'];
         c.tone={critical:'error',warning:'warning',unknown:'unknown',notice:'info',ok:'success'};
         c.sources={ready:'可用',disabled:'未启用',missing:'尚无数据',stale:'已过期',changed:'与当前拓扑不一致'};

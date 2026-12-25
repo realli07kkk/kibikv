@@ -11,7 +11,7 @@ import (
 	redis "github.com/redis/go-redis/v9"
 )
 
-// LocalGuard 仅由执行服务按已登记的启动身份选择。本机连接不复用，不自动重发命令。
+// LocalGuard 仅由执行服务按已登记的进程启动标识选择。本机连接不复用，不自动重发命令。
 // socket、授权文件及 ACL 口令均归该执行服务持有，不来自管理请求。
 type LocalGuard struct {
 	Socket, Grant, Password string

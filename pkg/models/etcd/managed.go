@@ -19,9 +19,10 @@ func sameRevision(key string, rev int64) v3.Cmp { return v3.Compare(v3.ModRevisi
 
 type clusterRecord struct {
 	models.ClusterIdentity
-	Mode      string `json:"mode"`
-	State     string `json:"state"`
-	Authority string `json:"authority"`
+	Mode      string            `json:"mode"`
+	State     string            `json:"state"`
+	Authority string            `json:"authority"`
+	Placement *CatalogPlacement `json:"placement,omitempty"`
 }
 
 type management struct {
@@ -39,7 +40,7 @@ func (m *management) stopped() []v3.Cmp {
 
 // 同一个事务写两份完全相同的记录。兼容单机只需要本集群的读权限。
 func (c *Client) setRecord(m *management, mode, state string, extra ...v3.Cmp) error {
-	next := clusterRecord{m.ClusterIdentity, mode, state, m.Authority}
+	next := clusterRecord{ClusterIdentity: m.ClusterIdentity, Mode: mode, State: state, Authority: m.Authority}
 	raw, err := json.Marshal(next)
 	if err != nil {
 		return err
@@ -88,12 +89,23 @@ func (c *Client) lookupCluster(id models.ClusterIdentity) (*management, error) {
 // PrepareCluster 只在新建的独立客户端上调用。Pending 期间兼容单机和共享写入均被拒绝。
 // 存量拓扑按成员占用资源，失败保留占位，同一清单重试继续核对。
 func (c *Client) PrepareCluster(id models.ClusterIdentity, authority string, resources []models.Resource, verify func(models.Resource) error) error {
+	return c.prepareCluster(id, authority, resources, verify, nil)
+}
+
+// RegisterCluster 只允许按预期版本创建或继续 Pending，不能把过期请求当成一次新导入。
+func (c *Client) RegisterCluster(id models.ClusterIdentity, authority string, resources []models.Resource, verify func(models.Resource) error, expected int64) error {
+	return c.prepareCluster(id, authority, resources, verify, &expected)
+}
+func (c *Client) prepareCluster(id models.ClusterIdentity, authority string, resources []models.Resource, verify func(models.Resource) error, expected *int64) error {
 	if c.owner.Load() != nil || c.managed != nil {
 		return fmt.Errorf("cluster requires a fresh client")
 	}
 	m, err := c.lookupCluster(id)
 	if err != nil {
 		return err
+	}
+	if expected != nil && (*expected != m.revision || (m.revision != 0 && m.State != "Pending")) {
+		return ErrControlChanged
 	}
 	if authority == "" || (m.revision != 0 && m.Authority != authority) {
 		return fmt.Errorf("managed control identity mismatch")
@@ -147,15 +159,26 @@ func (c *Client) PrepareCluster(id models.ClusterIdentity, authority string, res
 	return nil
 }
 
-// HandoffCluster 在执行者隔离、未决资源清零后才允许单机接手。保留 ID 和名称墓碑，
+// HandoffCluster 在执行者隔离、状态未知的资源全部核实后才允许单机接手。保留 ID 和名称墓碑，
 // 旧的共享清单不能因自动拉起而再次接管。已绑定资源保持全局排他。
 func (c *Client) HandoffCluster(id models.ClusterIdentity, expected int64) error {
+	return c.retireCluster(id, expected, false)
+}
+
+// DetachCluster 保留目录、名称和资源归属。停止管理不授权旧版写入。
+func (c *Client) DetachCluster(id models.ClusterIdentity, expected int64) error {
+	return c.retireCluster(id, expected, true)
+}
+func (c *Client) retireCluster(id models.ClusterIdentity, expected int64, detach bool) error {
 	m, err := c.lookupCluster(id)
 	if err != nil {
 		return err
 	}
 	if expected <= 0 || m.revision != expected || m.Mode != models.ManagedPersistent || (m.State != "Active" && m.State != "Pending" && m.State != "Draining") {
 		return fmt.Errorf("unexpected cluster mode or revision")
+	}
+	if detach && m.State == "Pending" {
+		return ErrControlChanged
 	}
 	// 先阻止再取锁，确保检查资源到最终交接之间不会短暂运行另一个执行者。
 	if m.State != "Draining" {
@@ -173,16 +196,19 @@ func (c *Client) HandoffCluster(id models.ClusterIdentity, expected int64) error
 			return fmt.Errorf("unresolved resource ownership, directory revision %d", m.revision)
 		}
 	}
+	if detach {
+		return c.setRecord(m, models.ManagedPersistent, "Detached", absent(controlKey(m.Name)), absent(models.FailoverPath(m.Name)))
+	}
 	return c.setRecord(m, models.LegacySingle, "Transferred")
 }
 
-// ReenrollCluster 仅由显式运维操作从退管状态重新进入导入期。
+// ReenrollCluster 仅由显式运维操作从已停止管理的状态重新进入导入期。
 func (c *Client) ReenrollCluster(id models.ClusterIdentity, expected int64) error {
 	m, err := c.lookupCluster(id)
 	if err != nil {
 		return err
 	}
-	if expected <= 0 || m.revision != expected || !(m.Mode == models.LegacySingle && m.State == "Transferred" || m.Mode == models.ManagedPersistent && m.State == "Draining") {
+	if expected <= 0 || m.revision != expected || !(m.Mode == models.LegacySingle && m.State == "Transferred" || m.Mode == models.ManagedPersistent && (m.State == "Draining" || m.State == "Detached")) {
 		return fmt.Errorf("unexpected cluster state or revision")
 	}
 	return c.setRecord(m, models.ManagedPersistent, "Pending")

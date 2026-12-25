@@ -13,7 +13,7 @@ var (
 	ErrTargetBusy     = errors.New("target has an unresolved operation")
 )
 
-// Operation 是接管时使用的最小证据，不包含任务正文、用户输入的日志、文件路径或凭据。
+// Operation 是接管时使用的必要记录，不包含任务正文、用户输入的日志、文件路径或凭据。
 // Targets 按执行顺序排列。Confirmed 只涵盖明确收到最终确认的前缀，未确认的外部动作不得自动重放。
 type Operation struct {
 	OriginNode    string   `json:"origin_node,omitempty"`
@@ -103,7 +103,7 @@ func (l *Ledger) Validate() error {
 	return nil
 }
 
-// 非终态和结果不明的条目禁止自动逐出。只有完成或已人工核对的历史才参与淘汰。
+// 尚未结束和结果不明的条目禁止自动逐出。只有完成或已人工核对的历史才参与淘汰。
 func (l *Ledger) With(next Operation) (*Ledger, error) {
 	x := &Ledger{Revision: l.Revision + 1, Entries: maps.Clone(l.Entries)}
 	if _, ok := x.Entries[next.ID]; !ok && len(x.Entries) >= maxJobs {

@@ -44,7 +44,7 @@ const (
 
 var ErrMigrationPending = errors.New("migration evidence incomplete")
 
-// MigrationPeers 由独立执行端提供。每个确认都要核对参与方、部署、进程、范围与代次。
+// MigrationPeers 由独立执行端提供。每个确认都要核对参与方、部署、进程、范围与迁移版本号。
 // 在目标串行区核对后落地，在源端串行区核对真实 ACK 和源数据版本后才允许删除。
 type MigrationPeers interface {
 	models.TermReader

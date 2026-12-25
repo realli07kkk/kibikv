@@ -41,13 +41,13 @@ etcd --version
 # expected: etcd Version: 3.7.x
 ```
 
-Use an isolated local test environment. Check that the endpoint points to a dedicated development etcd and that the new product has `namespace_keys` equal to zero before continuing.
+Use an isolated local test environment. Check that the endpoint points to a dedicated development etcd and that the new cluster has `namespace_keys` equal to zero before continuing.
 
 ```bash
 ./bin/kibikv-admin --etcd=http://127.0.0.1:2379 --etcd-preflight --product=kibikv-demo
 ```
 
-Choose another product name when the prefix is not empty. This check only confirms the namespace for the deployer; concurrent Core instances are always serialized by the persistent topom lock (see "KibiKV Admin").
+Choose another cluster name when the prefix is not empty. This check only confirms the namespace for the deployer; concurrent Core instances are always serialized by the persistent topom lock (see "KibiKV Admin").
 
 ### Start the demo cluster
 
@@ -100,7 +100,7 @@ proxy_pid=$!
 console_pid=$!
 ```
 
-`--core` brings the proxy online through the Core, while `--etcd-config` only supplies the etcd connection options; both can be combined. Once the proxy is online and knows its token it registers in the background, so an unreachable etcd never blocks going online. `kibikv-console` uses the dynamic source: it enumerates the products under `/codis3` and reads each `topom` for the Core address.
+`--core` brings the proxy online through the Core, while `--etcd-config` only supplies the etcd connection options; both can be combined. Once the proxy is online and knows its token it registers in the background, so an unreachable etcd never blocks going online. `kibikv-console` uses the dynamic source: it enumerates the clusters under `/codis3` and reads each `topom` for the Core address.
 
 The generated `config/valkey.conf` includes `codis-enabled yes`. The example writes the server logs to `$demo_dir/redis-*.log`. If you use `admin/kibikv-server-admin.sh start` with the default config, the server's standard output is captured in `log/kibikv-server.out`. The script's stop command expects `/tmp/valkey_6379.pid`, which requires an explicit `pidfile` setting.
 
@@ -149,7 +149,7 @@ kill "$console_pid" "$proxy_pid" "$core_pid" "$server_b_pid" "$server_a_pid"
 wait "$console_pid" "$proxy_pid" "$core_pid" "$server_b_pid" "$server_a_pid"
 ```
 
-After shutdown, the Core lock should be absent. Expect `null` from this read-only check. The demo files remain in `$demo_dir` and etcd keeps the topology. For a new demo use an empty product namespace or a fresh disposable etcd instance.
+After shutdown, the Core lock should be absent. Expect `null` from this read-only check. The demo files remain in `$demo_dir` and etcd keeps the topology. For a new demo use an empty cluster namespace or a fresh disposable etcd instance.
 
 ```bash
 ./bin/kibikv-admin --etcd-config="$demo_dir/etcd.toml" --product=kibikv-demo --show-lock
@@ -185,7 +185,7 @@ cert_file = "tls/client.pem"
 key_file = "tls/client-key.pem"
 ```
 
-Grant the Core read and write access to the product's persistent metadata, including the lock and recovery markers. A registering Proxy needs **READWRITE** on its exact `/codis3/{product}/online-proxies/{token}` key for conditional creation and verification. The `all` mode also reads the product's `online-proxies/` prefix. Automatic startup via `--etcd` also reads the product's `topom` key. Dynamic Console needs read access under `/codis3/` across products. Use static Console for strict product isolation. Grant Admin permissions per operation.
+Grant the Core read and write access to the cluster's persistent metadata, including the lock and recovery markers. A registering Proxy needs **READWRITE** on its exact `/codis3/{product}/online-proxies/{token}` key for conditional creation and verification. The `all` mode also reads the cluster's `online-proxies/` prefix. Automatic startup via `--etcd` also reads the cluster's `topom` key. Dynamic Console needs read access under `/codis3/` across clusters. Use static Console for strict cluster isolation. Grant Admin permissions per operation.
 
 HTTP and HTTPS clients check endpoint status in parallel within `dial_timeout`. Conflicting cluster IDs fail startup. Unreachable endpoints stay out of the pool until a later check confirms their cluster ID. The first role operation verifies the required permissions. Registration-only proxies connect in the background.
 
@@ -206,7 +206,7 @@ The Core always uses etcd: `coordinator_name` defaults to and only accepts `"etc
 ./bin/kibikv-core --config=config/core.toml
 ```
 
-On startup the Core acquires the product's persistent lock `/codis3/{product}/topom` (no lease attached, value carries a per-process random `owner_id`); admin writes and background topology work start after the topology has loaded. Initialization failure triggers a conditional lock release and exits the process. On a conflict it logs the holder's `admin_addr`/`owner_id`/`create_revision` and retries every 2 seconds (about 16 attempts); a permission or authentication refusal exits immediately; an unknown result retries and reads the lock back instead of interpreting an unreadable state as a free lock. A normal stop releases the lock with the revision this process acquired; an abnormal exit leaves the lock for the operator to remove (see "KibiKV Admin" and the [FAQ](FAQ_en.md)). The Core no longer offers `--remove-lock`.
+On startup the Core acquires the cluster's persistent lock `/codis3/{product}/topom` (no lease attached, value carries a per-process random `owner_id`); admin writes and background topology work start after the topology has loaded. Initialization failure triggers a conditional lock release and exits the process. On a conflict it logs the holder's `admin_addr`/`owner_id`/`create_revision` and retries every 2 seconds (about 16 attempts); a permission or authentication refusal exits immediately; an unknown result retries and reads the lock back instead of interpreting an unreadable state as a free lock. A normal stop releases the lock with the revision this process acquired; an abnormal exit leaves the lock for the operator to remove (see "KibiKV Admin" and the [FAQ](FAQ_en.md)). The Core no longer offers `--remove-lock`.
 
 Set matching `product_name` and `product_auth` on the Core and Proxy. Configure client passwords through `session_auth` or [KibiKV ACL](kibikv_acl_zh.md), and backend service credentials through `backend_auth_username` and `backend_auth_password`.
 
@@ -230,7 +230,7 @@ Your own configuration must also include `codis-enabled yes`. See the [Valkey 9.
 
 ### KibiKV Console (optional)
 
-`--listen` is required. The Core list has exactly one source: the static `--core-list=FILE` or the dynamic etcd source, selected by giving `--etcd` or `--etcd-config` (giving both counts as one source). The dynamic source enumerates the products under `/codis3` and reads each `topom`, so the Console account needs those read permissions.
+`--listen` is required. The Core list has exactly one source: the static `--core-list=FILE` or the dynamic etcd source, selected by giving `--etcd` or `--etcd-config` (giving both counts as one source). The dynamic source enumerates the clusters under `/codis3` and reads each `topom`, so the Console account needs those read permissions.
 
 ```bash
 ./bin/kibikv-admin --core-list --etcd-config=etcd.toml > kibikv.json
@@ -243,12 +243,12 @@ Dynamic discovery stops immediately on permission errors. It makes up to three a
 
 Normal topology operations go through the Core API and keep their previous usage. Commands that access metadata directly require at least one shared option (`--etcd` or `--etcd-config`):
 
-- `--show-lock --product=NAME` prints the product lock as JSON (at least `product`, `admin_addr`, `owner_id`, `create_revision`, plus `mod_revision` and `lease`); it prints `null` and exits successfully when there is no lock.
+- `--show-lock --product=NAME` prints the cluster lock as JSON (at least `product`, `admin_addr`, `owner_id`, `create_revision`, plus `mod_revision` and `lease`); it prints `null` and exits successfully when there is no lock.
 - `--remove-lock --product=NAME --expected-revision=N --confirm` deletes only that revision in a transaction. A missing revision, a non-positive revision or a missing `--confirm` fails; an absent lock, a revision mismatch, an unknown result or a refused request all exit non-zero with distinct messages, and a replacement lock found on read-back is always kept.
-- `--core-list` lists the Core address of every product under `/codis3` (redirect it into a static Console list); `--config-dump` dumps this product's metadata and only emits the Codis 3.x format (the old `-1`, which read a Codis 1.x/ZK tree, was removed).
-- `--etcd-preflight --product=NAME` checks every endpoint and returns the cluster ID, server versions and product key count. Require zero keys before provisioning a new product.
+- `--core-list` lists the Core address of every cluster under `/codis3` (redirect it into a static Console list); `--config-dump` dumps this cluster's metadata and only emits the Codis 3.x format (the old `-1`, which read a Codis 1.x/ZK tree, was removed).
+- `--etcd-preflight --product=NAME` checks every endpoint and returns the cluster ID, server versions and cluster key count. Require zero keys before provisioning a new cluster.
 - `--config-dump` reads groups, slots and proxies in one transaction. It excludes business data, ACL, QPS, Sentinel and online leases.
-- `--config-restore=FILE --product=NAME --confirm` restores into an empty product, including unassigned slots without actions. Omit `--confirm` for validation and preview. Stop older components first. An interrupted multi-batch restore keeps a `restore` marker and blocks new Core startup and dumps. Resume with the original file and product. Older binaries ignore the marker.
+- `--config-restore=FILE --product=NAME --confirm` restores into an empty cluster, including unassigned slots without actions. Omit `--confirm` for validation and preview. Stop older components first. An interrupted multi-batch restore keeps a `restore` marker and blocks new Core startup and dumps. Resume with the original file and cluster. Older binaries ignore the marker.
 - `--config-convert FILE` is a pure file conversion and connects to nothing.
 
 An abnormal exit leaves the persistent lock behind. Isolate the old process and its auto-restart first, read the lock, then remove it with the revision you observed:
@@ -275,7 +275,7 @@ ansible-playbook -i hosts site.yml --syntax-check
 
 ## Proxy availability and discovery
 
-A product can have multiple proxies, kept in sync by the Core through its admin API.
+A cluster can have multiple proxies, kept in sync by the Core through its admin API.
 
 ### Online registration
 
@@ -297,7 +297,7 @@ In `all` mode each refresh cycle does one consistent range read of the online pr
 |---|---|---|
 | `disabled` | the disabled response, no discovery connection | publishes itself, other proxies can discover it; this proxy still disables the command |
 | `self` | returns only itself, no discovery connection | publishes itself, this proxy still returns only itself |
-| `all` | configuration validation fails and asks for registration | publishes itself, polls the product's online list and builds the response |
+| `all` | configuration validation fails and asks for registration | publishes itself, polls the cluster's online list and builds the response |
 
 ### Legacy note (≤ `c635ade0424a1448fb251f32b88d64ca7cf9a555` only)
 

@@ -14,7 +14,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/route"
 )
 
-// 分区期间旧主和同机 Proxy 都失联。入口重新可达时，原主从已经恢复原复制链。
+// 分区期间原主库和同机 Proxy 都失联。入口重新可达时，原主库与副本已恢复复制。
 func TestHAResumeAfterPartitionKeepsHealthyPrimary(t *testing.T) {
 	recv := oteltest.Start(t)
 	s, nodes := failoverFixture(t, 1)

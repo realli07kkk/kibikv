@@ -399,8 +399,8 @@ func (l *StaticLoader) Reload() (map[string]string, error) {
 }
 
 // DynamicLoader discovers the cores through etcd: it enumerates the
-// products under /codis3 and reads the core address each product
-// published in its topom. The last known address of a product is kept when its
+// clusters under /codis3 and reads the Core address each cluster
+// published in its topom. The last known address of a cluster is kept when its
 // topom cannot be read, so a transient failure never shrinks the list.
 type DynamicLoader struct {
 	connect func() (models.Client, error)
@@ -499,11 +499,11 @@ func (l *DynamicLoader) Reload() (routes map[string]string, retErr error) {
 			values, err = br.ReadBatch(paths)
 		}
 		if err != nil {
-			// 全局故障保留上次快照，不把一次超时放大成每个产品一次。
+			// 全局故障保留上次快照，不把一次超时放大成每个集群一次。
 			if l.last == nil || ctx.Err() != nil || isRejected(err) || etcdclient.Classify(err) == etcdclient.KindUnknown || len(products) > discoveryFallbackLimit {
 				return nil, err
 			}
-			log.WarnErrorf(err, "read topom batch failed, falling back to one read per product")
+			log.WarnErrorf(err, "read topom batch failed, falling back to one read per cluster")
 			values = nil
 		}
 	}
@@ -543,10 +543,10 @@ func (l *DynamicLoader) Reload() (routes map[string]string, retErr error) {
 		}
 		if readErr != nil {
 			if l.last == nil {
-				return nil, fmt.Errorf("read topom of product %s: %w", product, readErr)
+				return nil, fmt.Errorf("read topom of cluster %s: %w", product, readErr)
 			}
 			complete = false
-			log.WarnErrorf(readErr, "read topom of product %s failed, keeping last core", product)
+			log.WarnErrorf(readErr, "read topom of cluster %s failed, keeping last core", product)
 			if addr, ok := l.last[product]; ok {
 				m[product] = addr
 			}
@@ -557,7 +557,7 @@ func (l *DynamicLoader) Reload() (routes map[string]string, retErr error) {
 			return nil, err
 		}
 	}
-	// 部分失败不能前移游标，否则刚出现、尚无旧地址的产品会被漏掉。
+	// 部分失败不能前移游标，否则刚出现、尚无旧地址的集群会被漏掉。
 	if complete {
 		l.revision = rev
 		l.refreshed = time.Now()
@@ -577,7 +577,7 @@ var (
 // refreshCores performs the first refresh of the dynamic core
 // source, which doubles as the etcd connection preflight: it is the first real
 // operation and therefore proves the account may enumerate /codis3 and read
-// the topom of every product. A refused request (authentication, permission,
+// the topom of every cluster. A refused request (authentication, permission,
 // invalid request) is reported immediately because retrying cannot fix it and
 // the operator needs the reason. Connectivity and unknown errors are retried a
 // bounded number of times: a leader election must not stop kibikv-console.
@@ -636,10 +636,10 @@ func coreRoute(name, addr, id string, generation uint64) (string, error) {
 type routeSnapshot struct {
 	scopes map[string]models.ClusterIdentity
 	routes map[string]*httputil.ReverseProxy
-	names  []string // sorted product names that have a route
+	names  []string // sorted cluster names that have a route
 }
 
-// ReverseProxy maps a product name to the reverse proxy of its core.
+// ReverseProxy maps a cluster name to the reverse proxy of its core.
 //
 // Discovery runs in a background goroutine on a refreshInterval ticker (O1):
 // the first pass runs immediately, later passes every 5s. Each pass builds a
@@ -787,7 +787,7 @@ func (r *ReverseProxy) GetProxy(name string) *httputil.ReverseProxy {
 	return s.routes[name]
 }
 
-// GetNames returns the sorted product names of the current snapshot. The
+// GetNames returns the sorted cluster names of the current snapshot. The
 // returned slice is a copy the caller owns, and the call is lock-free.
 func (r *ReverseProxy) GetNames() []string {
 	return slices.Clone(r.table.Load().names)

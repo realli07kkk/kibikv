@@ -84,7 +84,7 @@ func TestCoreReacquiresWithFreshTopology(t *testing.T) {
 	view, e := s.Stats()
 	assert.MustNoError(t, e)
 	if view.Slots[7].GroupId != 2 {
-		t.Error("接管后仍发布前一任期的 slot")
+		t.Error("接管后仍发布旧锁版本下的 slot")
 	}
 }
 

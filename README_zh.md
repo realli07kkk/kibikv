@@ -25,7 +25,7 @@ KibiKV 是基于 [Codis](https://github.com/CodisLabs/codis) 独立演进的开�
 
 ![带标签的键落在第 136 号 slot，Proxy 通过本地 slot 表找到 Group 1](doc/pictures/architecture.png)
 
-收到 `GET cart:{42}` 时，Proxy 计算 `CRC32("42") % 1024`，得到第 136 号 slot。同样使用 `{42}` 的 `orders:{42}` 会在按标签迁移时一起移动。图中的分组只是示例，实际 slot 表由 Core 下发。外部 etcd 3.7.x 保存拓扑、配置和产品锁，业务数据保存在各个 Server 组中。
+收到 `GET cart:{42}` 时，Proxy 计算 `CRC32("42") % 1024`，得到第 136 号 slot。同样使用 `{42}` 的 `orders:{42}` 会在按标签迁移时一起移动。图中的分组只是示例，实际 slot 表由 Core 下发。外部 etcd 3.7.x 保存拓扑、配置和集群锁，业务数据保存在各个 Server 组中。
 
 | 组件 | 职责 |
 | --- | --- |
@@ -41,7 +41,7 @@ KibiKV 是基于 [Codis](https://github.com/CodisLabs/codis) 独立演进的开�
 ## 核心能力
 
 - **在线扩缩容**时，可先审核[均衡计划](doc/smart_balance_zh.md)，再分批 slot 迁移并观察复制健康。启用**高可用**前需部署副本并配置故障转移策略。
-- 通过**安全与流量治理**功能管理 [ACL](doc/kibikv_acl_zh.md)、产品角色与 TLS。按来源、账号、命令、键、slot 或组配置[多维限流](doc/proxy_qps_rate_limit_zh.md)，独立调整[读写路由](doc/read_routing_zh.md)、[热键缓存](doc/proxy_hot_key_cache_zh.md)与[命令镜像](doc/proxy_mirror_zh.md)。
+- 通过**安全与流量治理**功能管理 [ACL](doc/kibikv_acl_zh.md)、集群角色与 TLS。按来源、账号、命令、键、slot 或组配置[多维限流](doc/proxy_qps_rate_limit_zh.md)，独立调整[读写路由](doc/read_routing_zh.md)、[热键缓存](doc/proxy_hot_key_cache_zh.md)与[命令镜像](doc/proxy_mirror_zh.md)。
 - 通过[**在线诊断**](doc/online_diagnostics_zh.md)检查延迟、热点和客户端会话。对比[历史监控](doc/history_monitoring_zh.md)，处理[告警](doc/alerts_zh.md)，追踪[任务](doc/tasks_zh.md)与审计事件。
 - **数据管理**覆盖[跨集群迁移与逐键校验](doc/data_migration_zh.md)、[RDB 分析](doc/rdb_analysis_zh.md)、[已有 RDB 归档](doc/backup_zh.md)。备份可以存到本地或上传至 S3 兼容存储并读回校验。[PITR 数据恢复](doc/pitr_flashback_zh.md)基于单个实例带时间戳的 AOF。多组归档不保证全局同一时刻的一致性。
 
@@ -90,7 +90,7 @@ python3 scripts/valkey9_local_validation.py --etcd-bin "$(command -v etcd)"
 
 集群管控进程改为 `kibikv-core`，管理界面和 API 网关改为 `kibikv-console`。新部署使用 `config/core.toml`、`--core` 和 `--core-list`。发行包保留 `kibikv-dashboard` 和 `kibikv-fe` 兼容链接。升级时请成套替换 Console 程序和 `assets/`。
 
-同代升级时，保留原 `product_name`、etcd 地址、`/codis3/{product}/` 元数据、凭据、数据文件和工作目录。构建产物为旧 `codis-*` 命令提供兼容链接。新示例显式设置 `kibikv-demo`，原配置省略产品名时仍沿用 `codis-demo`。
+同代升级时，保留原 `product_name`、etcd 地址、`/codis3/{product}/` 元数据、凭据、数据文件和工作目录。构建产物为旧 `codis-*` 命令提供兼容链接。新示例显式设置 `kibikv-demo`，原配置省略集群名时仍沿用 `codis-demo`。
 
 Go 引用已切换到 `github.com/realli07kkk/kibikv`。切换前阅读[升级与回滚清单](doc/kibikv_rename_migration_zh.md)。旧 ZooKeeper、Consul、filesystem 和 Jodis 部署需单独评估[协调器版本迁移](doc/etcd_3_7_release_notes_zh.md)。
 

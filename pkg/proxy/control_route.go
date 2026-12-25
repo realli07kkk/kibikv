@@ -12,7 +12,7 @@ import (
 var errDrainPending = errors.New("drain_pending")
 var errRouteConflict = errors.New("route permit conflicts with installed topology")
 
-// 不持有 Proxy、Router、slot 锁等待网络或旧引用。g.mu 串行化管理动作和任期安装。
+// 不持有 Proxy、Router、slot 锁等待网络或旧引用。g.mu 串行化管理动作和选主版本更新。
 // 超时保留锁和全部引用，后续相同操作继续观察真实计数。
 func waitDrained(ctx context.Context, slots []*Slot) error {
 	tick := time.NewTicker(time.Millisecond)

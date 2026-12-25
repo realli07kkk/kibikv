@@ -56,7 +56,7 @@ type reportBuilder struct {
 	rows map[string][]HealthFinding
 }
 
-// 先按严重度分桶，保证大量低优先级提示不会挤掉主节点不可用等风险。
+// 先按严重度分桶，保证大量低优先级提示不会挤掉主库不可用等风险。
 func (b *reportBuilder) add(level, area, code, target, detail, advice string) {
 	b.Totals[level]++
 	if len(b.rows[level]) < maxReportFindings {
@@ -83,7 +83,7 @@ func (b *reportBuilder) fresh(resource string, at int64) bool {
 	}
 	evidence := "尚无周期样本"
 	if at > 0 {
-		evidence = fmt.Sprintf("样本距今 %d 秒，新鲜度上限 %d 秒", b.At-at, b.Coverage.FreshSeconds)
+		evidence = fmt.Sprintf("样本距今 %d 秒，样本最长有效时间 %d 秒", b.At-at, b.Coverage.FreshSeconds)
 	}
 	b.add("unknown", "采集", "missing_sample", resource, evidence, "检查 Core 周期采集和主机时钟，重新采集后核对。")
 	return false
@@ -121,7 +121,7 @@ func (b *reportBuilder) proxies(snap *topoSnapshot, st *statsSnapshot) {
 		b.certificate(id, p.TLS)
 		x := st.proxies[token]
 		if p.ReinitRequired {
-			b.add("warning", "治理", "pending_reinit", id, "需要完整重新初始化", "检查最近的路由下发回执，确认节点可用后重新初始化。")
+			b.add("warning", "治理", "pending_reinit", id, "需要完整重新初始化", "检查最近的路由下发结果，确认节点可用后重新初始化。")
 		}
 		if x == nil {
 			b.fresh(id, 0)
@@ -153,7 +153,7 @@ func (b *reportBuilder) proxies(snap *topoSnapshot, st *statsSnapshot) {
 		}
 		for _, kind := range kinds {
 			if v.Policies[kind] != versions[kind] {
-				b.add("warning", "治理", "policy_drift", id, fmt.Sprintf("%s 目标版本 #%d 未同步或内容不一致", kind, versions[kind].Revision), "核对节点版本与策略回执，必要时重新同步当前策略。")
+				b.add("warning", "治理", "policy_drift", id, fmt.Sprintf("%s 目标版本 #%d 未同步或内容不一致", kind, versions[kind].Revision), "核对节点版本与策略下发结果，必要时重新同步当前策略。")
 			}
 		}
 		if q := snap.proxyQPSLimit; q != nil && q.Revision > 0 && (v.QPSLimit == nil || v.QPSLimit.Revision != q.Revision || v.QPSLimit.Limit != q.Limit) {
@@ -193,7 +193,7 @@ func (b *reportBuilder) groups(snap *topoSnapshot, st *statsSnapshot) {
 			b.add("warning", "变更", "group_drift", group, "路由同步未完成", "检查 Proxy 在线状态及下发失败详情，再同步 Group。")
 		}
 		if g.Promoting.State != "" || g.PitrJobID != "" {
-			b.add("notice", "变更", "maintenance", group, "正在切主或恢复", "等待当前任务结束后重新诊断，期间谨慎判断复制状态。")
+			b.add("notice", "变更", "maintenance", group, "正在切换或恢复主库", "等待当前任务结束后重新诊断，期间谨慎判断复制状态。")
 		}
 		if len(g.Servers) == 0 {
 			b.add("warning", "高可用", "empty_group", group, "尚未配置服务节点", "核对该组是否仍需要承载数据。")
@@ -204,7 +204,7 @@ func (b *reportBuilder) groups(snap *topoSnapshot, st *statsSnapshot) {
 		}
 		primary := g.Servers[0].Addr
 		if v := st.masters[gid]; v != "" && v != primary {
-			b.add("critical", "高可用", "master_mismatch", group, "Sentinel 观测主地址与拓扑不符", "先核对正在进行的切主和运维任务，核实写入目标。")
+			b.add("critical", "高可用", "master_mismatch", group, "Sentinel 报告的主库地址与拓扑不符", "先核对正在进行的主库切换和运维任务，核实写入目标。")
 		}
 		var masterInfo map[string]string
 		for i, node := range g.Servers {
@@ -223,7 +223,7 @@ func (b *reportBuilder) groups(snap *topoSnapshot, st *statsSnapshot) {
 				if i == 0 {
 					level = "critical"
 				}
-				b.add(level, "可用性", "server_unreachable", id, "本轮节点探测失败", "先复查监听、管理凭据和网络。探测失败不能单独作为切主依据。")
+				b.add(level, "可用性", "server_unreachable", id, "本轮节点探测失败", "先复查监听、管理凭据和网络。探测失败不能单独作为主库切换依据。")
 				continue
 			}
 			b.Coverage.ServerSamples++
@@ -236,9 +236,9 @@ func (b *reportBuilder) groups(snap *topoSnapshot, st *statsSnapshot) {
 				b.Coverage.PrimarySamples++
 				masterInfo = m
 				if m["role"] == "" {
-					b.add("unknown", "高可用", "missing_role", id, "未上报主节点角色", "核对 INFO 采集完整性。")
+					b.add("unknown", "高可用", "missing_role", id, "未上报主库角色", "核对 INFO 采集完整性。")
 				} else if m["role"] != "master" && m["role"] != "primary" {
-					b.add("critical", "高可用", "wrong_primary", id, "登记主节点未报告主角色", "核对写入方向、拓扑与切主任务。")
+					b.add("critical", "高可用", "wrong_primary", id, "拓扑中登记的主库当前未报告主库角色", "核对写入方向、拓扑与主库切换任务。")
 				}
 				b.memory(id, m)
 			} else {
@@ -261,7 +261,7 @@ func (b *reportBuilder) memory(id string, m map[string]string) {
 		if ratio >= 95 {
 			level = "critical"
 		}
-		b.add(level, "容量", "memory_pressure", id, fmt.Sprintf("主节点内存 %.1f%%，%.0f / %.0f B", ratio, used, cap), "对照增长趋势与淘汰量，使用 RDB 分析定位大对象，核算迁移或扩容空间。")
+		b.add(level, "容量", "memory_pressure", id, fmt.Sprintf("主库内存 %.1f%%，%.0f / %.0f B", ratio, used, cap), "对照增长趋势与淘汰量，使用 RDB 分析定位大对象，核算迁移或扩容空间。")
 	}
 }
 
@@ -269,7 +269,7 @@ func (b *reportBuilder) replication(id, primary string, master, replica map[stri
 	link, upstream := replica["master_link_status"], replica["master_addr"]
 	switch {
 	case replica["role"] == "master" || replica["role"] == "primary" || upstream != "" && upstream != primary:
-		b.add("critical", "高可用", "replica_source", id, "副本角色或复制源与拓扑不一致", "核对主节点、复制源与切主记录，确认后再承担读请求。")
+		b.add("critical", "高可用", "replica_source", id, "副本角色或复制源与拓扑不一致", "核对主库、复制源与主库切换记录，确认后再承担读请求。")
 	case link == "" || upstream == "" || replica["role"] == "":
 		b.add("unknown", "高可用", "replica_unknown", id, "缺少复制链路、来源或角色", "核查复制信息采集和同步进度。")
 	case link != "up" || replica["master_sync_in_progress"] == "1":
@@ -278,7 +278,7 @@ func (b *reportBuilder) replication(id, primary string, master, replica map[stri
 		a, e1 := strconv.ParseInt(master["master_repl_offset"], 10, 64)
 		z, e2 := strconv.ParseInt(replica["slave_repl_offset"], 10, 64)
 		if e1 == nil && e2 == nil && a >= 0 && z >= 0 && a-z >= 16<<20 && master["master_replid"] != "" && master["master_replid"] == replica["master_replid"] {
-			b.add("warning", "高可用", "replica_lag", id, fmt.Sprintf("同源主从偏移相差 %d B", a-z), "结合持续时间和写流量判断追赶能力，不要将字节差等同于延迟秒数。")
+			b.add("warning", "高可用", "replica_lag", id, fmt.Sprintf("同一复制源的主库和副本偏移量相差 %d B", a-z), "结合持续时间和写流量判断追赶能力，不要将字节差等同于延迟秒数。")
 		}
 	}
 }

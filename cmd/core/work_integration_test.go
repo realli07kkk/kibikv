@@ -219,7 +219,7 @@ func TestSharedRecoveryRestrictions(t *testing.T) {
 		mustNode(t, err)
 		mustNode(t, f.client.Update(models.OperationsPath(s.Name), b))
 	})
-	// 正常导入拒绝未完成的维护。在受管目录建立后注入旧任期中断的维护记录。
+	// 正常导入拒绝未完成的维护。在受管目录建立后注入上次切换前中断的维护记录。
 	fault, err := v3.New(v3.Config{Endpoints: []string{f.a.EndpointsFlag}, DialTimeout: time.Second})
 	mustNode(t, err)
 	defer fault.Close()
@@ -467,7 +467,7 @@ func TestSharedCatalogIdentity(t *testing.T) {
 }
 
 func TestSharedWebhookInterrupted(t *testing.T) {
-	// 接收端已收到实际通知，回执尚未送达时令管理主异常退出。
+	// 接收端已收到实际通知，回执尚未送达时令 Master 异常退出。
 	var sent atomic.Int32
 	received := make(chan struct{}, 2)
 	release := make(chan struct{})

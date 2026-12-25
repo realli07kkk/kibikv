@@ -123,7 +123,7 @@ macOS/arm64 的实际链路测试使用两台本地 Proxy 进程和两个独立�
 同机 GET 对照使用 4,096 个已填充的 32 B 值、16 条连接、pipeline 8。关闭镜像与开启 `write` 镜像各预热 10 万次，交替测量，各取四轮、每轮 100 万次请求的中位数。关闭时为 59.31 万请求/秒、P99 0.287 ms，开启时为 58.67 万请求/秒、P99 0.295 ms。GET 未产生镜像投递。写密集负载及 Linux 生产容量需单独测量。
 
 - 本地（macOS）：`go test -race ./pkg/proxy` 通过，覆盖 `mirror_test.go`（传输层：过滤、双预算、背压、断连排空、重连顺序、防死锁、统计与 `ResetStats`）与 `mirror_session_test.go`（接线层：本地拒绝不镜像、两种触发时机、多 key 单条镜像、多 DB 路由、hot key cache 命中不镜像、配置校验与脱敏、自回环拒绝）。
-- **Linux 真机（2026-12-23，ENV-05）**　`mirror` 6/6，覆盖关闭态、自环拒绝、过滤与触发、目标退出、冻结背压、ACL 拒绝和绑定 DB。`tls-backend` 另验镜像传输。原脚本使用同机独立实例。[跨机补验](validation/env05_linux_regression_zh.md#数据面与迁移)另接入独立产品的真实 Proxy，注入转发延迟与断连，核对目标值、重连和主路径读回。未做 P50/P99 对照。旧版本见 [ENV-03](validation/proxy_mirror_zh.md)。
+- **Linux 真机（2026-12-23，ENV-05）**　`mirror` 6/6，覆盖关闭态、自环拒绝、过滤与触发、目标退出、冻结背压、ACL 拒绝和绑定 DB。`tls-backend` 另验镜像传输。原脚本使用同机独立实例。[跨机补验](validation/env05_linux_regression_zh.md#数据面与迁移)另接入独立集群的真实 Proxy，注入转发延迟与断连，核对目标值、重连和主路径读回。未做 P50/P99 对照。旧版本见 [ENV-03](validation/proxy_mirror_zh.md)。
 
 ## 7. 真机验证脚本
 

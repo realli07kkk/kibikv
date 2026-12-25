@@ -227,7 +227,7 @@ func matchesPromotion(g *models.Group, f *models.Failover) bool {
 	}
 }
 
-// 只在平台独立确认受限复入已完成后归档。旧资源仍按登记的启动身份校验，
+// 只在平台独立确认原主库重新加入前的限制检查已完成后归档。旧资源仍按登记的进程启动标识校验，
 // 未更新 boot 的实例不能恢复业务或被自动认领。
 func (e *Election) RetireFailover(ctx context.Context, t models.Term, s *Snapshot, platform failover.Platform, valid func() bool) (int64, error) {
 	if platform == nil || s == nil || t != s.term || t.Phase != models.RecoveryOnly || e.plan.Failover.Mode != models.FailoverAuto || t.ClusterIdentity != e.plan.ClusterIdentity {

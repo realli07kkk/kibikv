@@ -1,0 +1,260 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/realli07kkk/kibikv/pkg/consoleauth"
+	"github.com/realli07kkk/kibikv/pkg/models"
+	"github.com/realli07kkk/kibikv/pkg/models/etcd"
+	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
+)
+
+func TestCatalogPrivateFilesAndCapacity(t *testing.T) {
+	dir := t.TempDir()
+	mustNode(t, os.Chmod(dir, 0700))
+	m := nodeManifest{NodeID: "a", Nodes: map[string]string{"a": "a:1", "b": "b:1"}, Capacity: capacity{1, 2, 2, 1}, AdminAddr: "a:1", StateDir: t.TempDir(), ClusterDirectory: dir}
+	s := clusterSpec{ClusterIdentity: models.ClusterIdentity{ID: uuid.NewString(), Name: "new", Generation: 1}, Mode: models.ManagedLease, HA: &leaseSettings{}}
+	b, _ := json.Marshal(s)
+	target := filepath.Join(dir, s.ID+".json")
+	other := filepath.Join(dir, "other")
+	mustNode(t, os.WriteFile(other, b, 0600))
+	mustNode(t, os.Symlink(other, target))
+	if _, err := m.catalogSpec(s.ClusterIdentity); err == nil {
+		t.Fatal("followed symlink")
+	}
+	mustNode(t, os.Remove(target))
+	mustNode(t, os.WriteFile(target, b, 0600))
+	mustNode(t, os.Chmod(target, 0644))
+	if _, err := m.catalogSpec(s.ClusterIdentity); err == nil {
+		t.Fatal("accepted public file")
+	}
+	mustNode(t, os.Chmod(target, 0600))
+	if _, err := m.catalogSpec(s.ClusterIdentity); err != nil {
+		t.Fatal(err)
+	}
+	p := m.placement(s)
+	entries := []etcd.CatalogEntry{{ClusterIdentity: s.ClusterIdentity, Placement: &p}}
+	s.ID = uuid.NewString()
+	s.Name = "next"
+	if _, err := m.catalogBudget(entries, &s); err == nil {
+		t.Fatal("lost budget reservation for draining cluster")
+	}
+	if _, err := m.catalogSpec(models.ClusterIdentity{ID: "../other", Name: "new", Generation: 1}); err == nil {
+		t.Fatal("path not constrained")
+	}
+	if _, err := m.catalogBudget(entries, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// 固定集群和三个进程始终运行。新集群单独走登记、选主、排空、撤回和停止管理。
+func TestCatalogLifecycle(t *testing.T) {
+	f := newHA(t, 1, nil)
+	m := &f.manifest
+	m.ClusterDirectory = t.TempDir()
+	mustNode(t, os.Chmod(m.ClusterDirectory, 0700))
+	for node := range m.Nodes {
+		f.start(t, node)
+	}
+	stable := f.ready(t, 0, 0)
+	s := nodeSpec(t, f.root, "orders")
+	s.Mode = models.ManagedLease
+	s.HA = &leaseSettings{SharedTasks: true, TTL: 5, Deadline: 3, Retry: 1, Drain: 4}
+	path := filepath.Join(m.ClusterDirectory, s.ID+".json")
+	raw, _ := json.Marshal(s)
+	mustNode(t, os.WriteFile(path, raw, 0600))
+	cfg := &coreConfig{CoordinatorArg: f.a}
+	cfg.ClusterOp.Value = filepath.Join(t.TempDir(), "op.json")
+	drain := uuid.NewString()
+	op := func(action string, rev int64) error {
+		b, _ := json.Marshal(clusterOperation{ClusterIdentity: s.ClusterIdentity, Action: action, Expected: rev, Isolated: true, DrainID: drain})
+		mustNode(t, os.WriteFile(cfg.ClusterOp.Value, b, 0600))
+		return runClusterOperation(*m, cfg)
+	}
+	status := func() *etcd.ClusterStatus {
+		v, err := f.client.ClusterStatus(s.ClusterIdentity)
+		mustNode(t, err)
+		return v
+	}
+	await := func(ok func() bool) {
+		t.Helper()
+		for until := time.Now().Add(15 * time.Second); time.Now().Before(until); time.Sleep(50 * time.Millisecond) {
+			if ok() {
+				return
+			}
+		}
+		t.Fatalf("catalog timeout: %+v", status())
+	}
+	routed := func(code int) bool {
+		for _, addr := range m.Nodes {
+			got, _ := signedNodeRequest(t, addr, "/clusters/"+s.Name+"/api/topom/leadership/"+rpc.NewXAuth(s.Name), s, f.root)
+			if got != code {
+				return false
+			}
+		}
+		return true
+	}
+	mustNode(t, op("preflight", 0))
+	b, _ := json.Marshal(map[string]any{"action": "register", "cluster_id": s.ID, "name": s.Name, "generation": 1, "isolation_confirmed": true})
+	mustNode(t, os.WriteFile(cfg.ClusterOp.Value, b, 0600))
+	if runClusterOperation(*m, cfg) == nil {
+		t.Fatal("implicit registration revision")
+	}
+	mustNode(t, op("register", 0))
+	if op("register", 0) == nil || !routed(404) {
+		t.Fatal("implicit election or duplicate registration")
+	}
+	s.dynamic = true
+	c, err := s.config(m.StateDir, m.AdminAddr)
+	mustNode(t, err)
+	eid, _ := f.client.InitialEndpointVersions()
+	plan, _, auth, err := m.plan(s, c, eid)
+	mustNode(t, err)
+	entries, r, err := f.client.Catalog(context.Background())
+	mustNode(t, err)
+	if len(entries) != 2 {
+		t.Fatal(entries)
+	}
+	rev := status().Revision
+	old := etcd.CatalogAdmission{Revision: r, Placement: m.placement(s)}
+	mustNode(t, op("enable-lease", rev))
+	if err := f.client.EnableCatalog(plan, auth, rev, nil, old); err == nil {
+		t.Fatal("stale admission")
+	}
+	waitLeader := func(after int64) models.Term {
+		t.Helper()
+		e, err := f.client.Election(plan, auth)
+		mustNode(t, err)
+		f.elections = append(f.elections[:1], e)
+		await(func() bool { return routed(200) })
+		return f.ready(t, 1, after)
+	}
+	first := waitLeader(0)
+	for _, addr := range m.Nodes {
+		got, body := signedNodeRequest(t, addr, "/clusters/"+s.Name+"/api/topom/leadership/overview/"+rpc.NewXAuth(s.Name), s, f.root)
+		var v struct {
+			Node     string      `json:"node_id"`
+			Epoch    models.Term `json:"leader"`
+			Ready    bool        `json:"leader_ready"`
+			Recovery *int64      `json:"recovery_ms"`
+		}
+		if got != http.StatusOK || json.Unmarshal([]byte(body), &v) != nil || v.Node != first.NodeID || !v.Ready || v.Recovery == nil || !v.Epoch.SameOwner(first) {
+			t.Fatalf("wrong overview %d %s", got, body)
+		}
+	}
+	if op("detach", status().Revision) == nil {
+		t.Fatal("detached active lease")
+	}
+	mustNode(t, op("drain-lease", status().Revision))
+	await(func() bool { return status().LockRevision == 0 && routed(404) })
+	mustNode(t, op("abort-drain", status().Revision))
+	second := waitLeader(first.Epoch)
+	mustNode(t, op("drain-lease", status().Revision))
+	await(func() bool { return status().LockRevision == 0 })
+	mustNode(t, op("disable-lease", status().Revision))
+	if op("detach", rev) == nil {
+		t.Fatal("stale detach")
+	}
+	mustNode(t, op("detach", status().Revision))
+	await(func() bool { return status().State == "Detached" && routed(404) })
+	if op("handoff-legacy", status().Revision) == nil || op("register", 0) == nil {
+		t.Fatal("detached name reservation bypass")
+	}
+	mustNode(t, op("reenroll", status().Revision))
+	mustNode(t, op("register", status().Revision))
+	mustNode(t, op("enable-lease", status().Revision))
+	waitLeader(second.Epoch)
+	if current := f.ready(t, 0, 0); !current.SameOwner(stable) {
+		t.Fatal("static cluster disrupted")
+	}
+}
+
+func TestCatalogSnapshotAndMissingLocal(t *testing.T) {
+	f := newHA(t, 0, nil)
+	m := &f.manifest
+	m.ClusterDirectory = t.TempDir()
+	mustNode(t, os.Chmod(m.ClusterDirectory, 0700))
+	m.DirectoryKey = filepath.Join(t.TempDir(), "gateway.key")
+	mustNode(t, f.root.Save(m.DirectoryKey))
+	n, err := newCoreNode(*m, f.a)
+	mustNode(t, err)
+	defer n.close()
+	n.catalog.retiring = map[string]<-chan struct{}{}
+	syncNow := func() { t.Helper(); _, err := n.syncCatalog(t.Context()); mustNode(t, err) }
+	syncNow()
+	n.routing.Store(true)
+	directory := func(root consoleauth.Key, want int, count int) {
+		t.Helper()
+		r := httptest.NewRequest("GET", "http://"+n.addr+"/api/v1/clusters", nil)
+		root.SignDirectory(r, time.Now())
+		w := httptest.NewRecorder()
+		n.ServeHTTP(w, r)
+		var ids []models.ClusterIdentity
+		if w.Code != want || want == 200 && (json.Unmarshal(w.Body.Bytes(), &ids) != nil || len(ids) != count) {
+			t.Fatalf("directory %d %s", w.Code, w.Body)
+		}
+	}
+	directory(f.root, 200, 0)
+	directory(consoleauth.NewKey(), 403, 0)
+	s := nodeSpec(t, f.root, "tenant")
+	s.dynamic = true
+	s.Mode = models.ManagedLease
+	s.HA = &leaseSettings{}
+	c, err := s.config(m.StateDir, m.AdminAddr)
+	mustNode(t, err)
+	eid, _ := f.client.InitialEndpointVersions()
+	p, _, auth, err := m.plan(s, c, eid)
+	mustNode(t, err)
+	register := func(id models.ClusterIdentity) {
+		x, err := f.a.NewClient("")
+		mustNode(t, err)
+		defer x.Close()
+		mustNode(t, x.RegisterCluster(id, auth, nil, func(models.Resource) error { return nil }, 0))
+	}
+	register(s.ClusterIdentity)
+	st, err := f.client.ClusterStatus(s.ClusterIdentity)
+	mustNode(t, err)
+	admission := func() etcd.CatalogAdmission {
+		_, rev, err := f.client.Catalog(t.Context())
+		mustNode(t, err)
+		return etcd.CatalogAdmission{Revision: rev, Placement: m.placement(s)}
+	}
+	old := admission()
+	register(models.ClusterIdentity{Name: "late", ID: uuid.NewString(), Generation: 1})
+	if err := f.client.EnableCatalog(p, auth, st.Revision, nil, old); err == nil {
+		t.Fatal("concurrent registration missed by budget")
+	}
+	mustNode(t, f.client.EnableCatalog(p, auth, st.Revision, nil, admission()))
+	syncNow()
+	if !n.catalog.unavailable(s.Name) || n.routes()[s.Name] != nil {
+		t.Fatal("started without private config")
+	}
+	directory(f.root, 200, 1)
+	directory(consoleauth.NewKey(), 403, 0)
+	path := filepath.Join(m.ClusterDirectory, s.ID+".json")
+	raw, _ := json.Marshal(s)
+	mustNode(t, os.WriteFile(path, raw, 0600))
+	syncNow()
+	original := n.routes()[s.Name]
+	if original == nil || n.catalog.unavailable(s.Name) {
+		t.Fatal("missing route after local repair")
+	}
+	mustNode(t, os.Remove(path))
+	syncNow()
+	if n.routes()[s.Name] != original {
+		t.Fatal("local unlink detached cluster")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := n.syncCatalog(ctx); err == nil || n.routes()[s.Name] != original {
+		t.Fatal("unavailable snapshot detached cluster")
+	}
+}

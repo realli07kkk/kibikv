@@ -9,7 +9,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 )
 
-// 累计量随本机集群实例，健康样本和故障确认起点随任期。备机不冒充活动巡检。
+// 累计量随本机集群实例，每次重新选主后重置健康样本和故障确认起点。备节点不上报巡检状态。
 type FailoverMetrics struct {
 	observed, blocked, submitted, completed atomic.Int64
 	detection                               telemetry.Durations

@@ -8,7 +8,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 )
 
-// 单个 HA 轮询协程拥有 pending。只在复探确认后记一次，成员变化或恢复时丢弃旧起点。
+// 单个 HA 轮询协程拥有 pending。只在再次探测确认后记一次，成员变化或恢复时丢弃旧起点。
 type haTiming struct {
 	pending   map[int]suspicion
 	detection telemetry.Durations

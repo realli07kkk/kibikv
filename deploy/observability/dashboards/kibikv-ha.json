@@ -1,7 +1,7 @@
 {
   "uid": "kibikv-ha",
   "title": "KibiKV 10 · 高可用与切换",
-  "description": "产品筛选作用于 Core 和 Proxy。内置巡检看 Core，兼容部署看 HA，分开展示以免重复计数。多台 Sentinel 可报告同一故障。",
+  "description": "集群筛选作用于 Core 和 Proxy。内置巡检看 Core，兼容部署看 HA，分开展示以免重复计数。多台 Sentinel 可报告同一故障。",
   "schemaVersion": 39,
   "editable": true,
   "tags": [
@@ -82,7 +82,7 @@
       {
         "name": "product",
         "type": "query",
-        "label": "产品",
+        "label": "集群",
         "datasource": {
           "type": "prometheus",
           "uid": "$ds"
@@ -184,7 +184,7 @@
   "panels": [
     {
       "title": "HA · 巡检样本可用",
-      "description": "独立 HA 无集群标签，内置 HA 按活动任期带集群标签，以下四项相同。最近一次 HA 轮询成功取得新鲜健康样本为 1，取不到为 0。为 0 时本轮节点数会缺失。\n\nkibikv_ha_health_available · Gauge · 1",
+      "description": "独立 HA 无集群标签，内置 HA 由 Master 上报并带集群标签，以下四项相同。最近一次 HA 轮询成功取得有效的健康样本为 1，取不到为 0。为 0 时本轮节点数会缺失。\n\nkibikv_ha_health_available · Gauge · 1",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -407,7 +407,7 @@
     },
     {
       "title": "选举订阅失败",
-      "description": "Core 独立监听 Sentinel 选举事件失败的次数。上升时检查订阅权限和网络，原有切主通知通道独立。\n\nkibikv_ha_subscription_failures_total · Sum · 1",
+      "description": "Core 独立监听 Sentinel 选举事件失败的次数。上升时检查订阅权限和网络，原有主库切换通知通道独立。\n\nkibikv_ha_subscription_failures_total · Sum · 1",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -474,7 +474,7 @@
     },
     {
       "type": "row",
-      "title": "HA 巡检与切主",
+      "title": "HA 巡检与主库切换",
       "collapsed": false,
       "panels": [],
       "id": 5,
@@ -487,7 +487,7 @@
     },
     {
       "title": "HA · 巡检样本可用",
-      "description": "独立 HA 无集群标签，内置 HA 按活动任期带集群标签，以下四项相同。最近一次 HA 轮询成功取得新鲜健康样本为 1，取不到为 0。为 0 时本轮节点数会缺失。\n\nkibikv_ha_health_available · Gauge · 1",
+      "description": "独立 HA 无集群标签，内置 HA 由 Master 上报并带集群标签，以下四项相同。最近一次 HA 轮询成功取得有效的健康样本为 1，取不到为 0。为 0 时本轮节点数会缺失。\n\nkibikv_ha_health_available · Gauge · 1",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -593,7 +593,7 @@
     },
     {
       "title": "Core · 巡检样本可用",
-      "description": "独立 HA 无集群标签，内置 HA 按活动任期带集群标签，以下四项相同。最近一次 HA 轮询成功取得新鲜健康样本为 1，取不到为 0。为 0 时本轮节点数会缺失。\n\nkibikv_ha_health_available · Gauge · 1",
+      "description": "独立 HA 无集群标签，内置 HA 由 Master 上报并带集群标签，以下四项相同。最近一次 HA 轮询成功取得有效的健康样本为 1，取不到为 0。为 0 时本轮节点数会缺失。\n\nkibikv_ha_health_available · Gauge · 1",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1363,7 +1363,7 @@
     },
     {
       "title": "HA · 故障确认耗时",
-      "description": "独立 HA 从首次疑似到定向复探确认，内置 core 记录每组首次复探确认故障耗时，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。\n\nkibikv_ha_failure_detection_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+      "description": "独立 HA 统计从首次发现异常到再次探测确认故障的时间，内置 core 记录各组首次通过再次探测确认故障的耗时，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。\n\nkibikv_ha_failure_detection_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1472,7 +1472,7 @@
     },
     {
       "title": "HA · 故障确认耗时 · 样本数",
-      "description": "独立 HA 从首次疑似到定向复探确认，内置 core 记录每组首次复探确认故障耗时，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。\n\nkibikv_ha_failure_detection_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
+      "description": "独立 HA 统计从首次发现异常到再次探测确认故障的时间，内置 core 记录各组首次通过再次探测确认故障的耗时，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。\n\nkibikv_ha_failure_detection_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1555,7 +1555,7 @@
     },
     {
       "title": "Core · 故障确认耗时",
-      "description": "独立 HA 从首次疑似到定向复探确认，内置 core 记录每组首次复探确认故障耗时，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。\n\nkibikv_ha_failure_detection_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+      "description": "独立 HA 统计从首次发现异常到再次探测确认故障的时间，内置 core 记录各组首次通过再次探测确认故障的耗时，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。\n\nkibikv_ha_failure_detection_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1664,7 +1664,7 @@
     },
     {
       "title": "Core · 故障确认耗时 · 样本数",
-      "description": "独立 HA 从首次疑似到定向复探确认，内置 core 记录每组首次复探确认故障耗时，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。\n\nkibikv_ha_failure_detection_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。多台 Sentinel 可分别确认同一次故障。",
+      "description": "独立 HA 统计从首次发现异常到再次探测确认故障的时间，内置 core 记录各组首次通过再次探测确认故障的耗时，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。\n\nkibikv_ha_failure_detection_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。多台 Sentinel 可分别确认同一次故障。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1747,7 +1747,7 @@
     },
     {
       "title": "HA · 候选选择与选举耗时",
-      "description": "独立 HA 和内置 core 记录本地选择副本所用时间，Sentinel 记录发起选举到当选或未当选。按来源和成功标记分开分析。\n\nkibikv_ha_election_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+      "description": "独立 HA 和内置 core 记录本地选择副本所用时间，Sentinel 记录发起选举到结果确认的耗时。按来源和成功标记分开分析。\n\nkibikv_ha_election_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1856,7 +1856,7 @@
     },
     {
       "title": "HA · 候选选择与选举耗时 · 样本数",
-      "description": "独立 HA 和内置 core 记录本地选择副本所用时间，Sentinel 记录发起选举到当选或未当选。按来源和成功标记分开分析。\n\nkibikv_ha_election_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
+      "description": "独立 HA 和内置 core 记录本地选择副本所用时间，Sentinel 记录发起选举到结果确认的耗时。按来源和成功标记分开分析。\n\nkibikv_ha_election_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1939,7 +1939,7 @@
     },
     {
       "title": "Core · 候选选择与选举耗时",
-      "description": "独立 HA 和内置 core 记录本地选择副本所用时间，Sentinel 记录发起选举到当选或未当选。按来源和成功标记分开分析。\n\nkibikv_ha_election_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+      "description": "独立 HA 和内置 core 记录本地选择副本所用时间，Sentinel 记录发起选举到结果确认的耗时。按来源和成功标记分开分析。\n\nkibikv_ha_election_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -2048,7 +2048,7 @@
     },
     {
       "title": "Core · 候选选择与选举耗时 · 样本数",
-      "description": "独立 HA 和内置 core 记录本地选择副本所用时间，Sentinel 记录发起选举到当选或未当选。按来源和成功标记分开分析。\n\nkibikv_ha_election_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
+      "description": "独立 HA 和内置 core 记录本地选择副本所用时间，Sentinel 记录发起选举到结果确认的耗时。按来源和成功标记分开分析。\n\nkibikv_ha_election_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -2131,7 +2131,7 @@
     },
     {
       "title": "路由下发耗时",
-      "description": "内置 core 统计锁定状态的新路由下发与核对。其他来源统计 Core 最终下发变更路由至收到回执或报错的单次耗时，区分普通提升、带停服入口的 HA 提升、计划切主与 Sentinel。ha_deferred 成功表示其余入口已确认，停服入口待补发。ha_retained 计原路由重新下发，无角色变化。没有受影响的 slot 或代理时不计。\n\nkibikv_ha_route_convergence_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+      "description": "内置 core 统计锁定状态的新路由下发与核对。其他来源统计 Core 最终下发变更路由至得到确认或报错的单次耗时，区分普通提升、带停服入口的 HA 提升、主库计划切换与 Sentinel。ha_deferred 成功表示其余入口已确认，停服入口待补发。ha_retained 计原路由重新下发，无角色变化。没有受影响的 slot 或代理时不计。\n\nkibikv_ha_route_convergence_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -2240,7 +2240,7 @@
     },
     {
       "title": "路由下发耗时 · 样本数",
-      "description": "内置 core 统计锁定状态的新路由下发与核对。其他来源统计 Core 最终下发变更路由至收到回执或报错的单次耗时，区分普通提升、带停服入口的 HA 提升、计划切主与 Sentinel。ha_deferred 成功表示其余入口已确认，停服入口待补发。ha_retained 计原路由重新下发，无角色变化。没有受影响的 slot 或代理时不计。\n\nkibikv_ha_route_convergence_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
+      "description": "内置 core 统计锁定状态的新路由下发与核对。其他来源统计 Core 最终下发变更路由至得到确认或报错的单次耗时，区分普通提升、带停服入口的 HA 提升、主库计划切换与 Sentinel。ha_deferred 成功表示其余入口已确认，停服入口待补发。ha_retained 计原路由重新下发，无角色变化。没有受影响的 slot 或代理时不计。\n\nkibikv_ha_route_convergence_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -2323,7 +2323,7 @@
     },
     {
       "title": "选举订阅失败",
-      "description": "Core 独立监听 Sentinel 选举事件失败的次数。上升时检查订阅权限和网络，原有切主通知通道独立。\n\nkibikv_ha_subscription_failures_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+      "description": "Core 独立监听 Sentinel 选举事件失败的次数。上升时检查订阅权限和网络，原有主库切换通知通道独立。\n\nkibikv_ha_subscription_failures_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -2451,7 +2451,7 @@
       "panels": [
         {
           "title": "Core · 地址核对耗时",
-          "description": "每轮主库别名探测耗时，含 Proxy 同代重报和下发复核。包括排队、连接、认证和 INFO，截止或取消也计入。无需探测时无新样本，不含获取拓扑锁和路由提交。\n\nkibikv_ha_identity_probe_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+          "description": "每轮主库别名探测耗时，包括 Proxy 在 Sentinel 配置版本不变且再次报告同一地址时的复核，以及接收 Core 路由下发时的复核。包括排队、连接、认证和 INFO，截止或取消也计入。无需探测时无新样本，不含获取拓扑锁和路由提交。\n\nkibikv_ha_identity_probe_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2560,7 +2560,7 @@
         },
         {
           "title": "Core · 地址核对耗时 · 样本数",
-          "description": "每轮主库别名探测耗时，含 Proxy 同代重报和下发复核。包括排队、连接、认证和 INFO，截止或取消也计入。无需探测时无新样本，不含获取拓扑锁和路由提交。\n\nkibikv_ha_identity_probe_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
+          "description": "每轮主库别名探测耗时，包括 Proxy 在 Sentinel 配置版本不变且再次报告同一地址时的复核，以及接收 Core 路由下发时的复核。包括排队、连接、认证和 INFO，截止或取消也计入。无需探测时无新样本，不含获取拓扑锁和路由提交。\n\nkibikv_ha_identity_probe_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2643,7 +2643,7 @@
         },
         {
           "title": "Proxy · 地址核对耗时",
-          "description": "每轮主库别名探测耗时，含 Proxy 同代重报和下发复核。包括排队、连接、认证和 INFO，截止或取消也计入。无需探测时无新样本，不含获取拓扑锁和路由提交。\n\nkibikv_ha_identity_probe_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+          "description": "每轮主库别名探测耗时，包括 Proxy 在 Sentinel 配置版本不变且再次报告同一地址时的复核，以及接收 Core 路由下发时的复核。包括排队、连接、认证和 INFO，截止或取消也计入。无需探测时无新样本，不含获取拓扑锁和路由提交。\n\nkibikv_ha_identity_probe_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2752,7 +2752,7 @@
         },
         {
           "title": "Proxy · 地址核对耗时 · 样本数",
-          "description": "每轮主库别名探测耗时，含 Proxy 同代重报和下发复核。包括排队、连接、认证和 INFO，截止或取消也计入。无需探测时无新样本，不含获取拓扑锁和路由提交。\n\nkibikv_ha_identity_probe_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
+          "description": "每轮主库别名探测耗时，包括 Proxy 在 Sentinel 配置版本不变且再次报告同一地址时的复核，以及接收 Core 路由下发时的复核。包括排队、连接、认证和 INFO，截止或取消也计入。无需探测时无新样本，不含获取拓扑锁和路由提交。\n\nkibikv_ha_identity_probe_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -3081,7 +3081,7 @@
         },
         {
           "title": "Core · 过期核对批次",
-          "description": "监控实例失效、下发任期过期或相关组状态变化，导致至少一组结果作废的探测批次。每轮最多一次，进程关闭不计。持续增加时核对拓扑变更与订阅重建记录。\n\nkibikv_ha_identity_stale_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "description": "因监控实例失效、Proxy 拒绝缺少版本或版本过旧的路由下发请求、相关分组状态变化等原因，导致至少一组探测结果作废的批次数。每轮最多一次，进程关闭不计。持续增加时核对拓扑变更与订阅重建记录。\n\nkibikv_ha_identity_stale_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -3204,7 +3204,7 @@
         },
         {
           "title": "Proxy · 过期核对批次",
-          "description": "监控实例失效、下发任期过期或相关组状态变化，导致至少一组结果作废的探测批次。每轮最多一次，进程关闭不计。持续增加时核对拓扑变更与订阅重建记录。\n\nkibikv_ha_identity_stale_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "description": "因监控实例失效、Proxy 拒绝缺少版本或版本过旧的路由下发请求、相关分组状态变化等原因，导致至少一组探测结果作废的批次数。每轮最多一次，进程关闭不计。持续增加时核对拓扑变更与订阅重建记录。\n\nkibikv_ha_identity_stale_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -3327,7 +3327,7 @@
         },
         {
           "title": "待复核组数",
-          "description": "采用选举地址后仍未核实旧地址身份的组数，包含已用尽重试次数的组。确认同址或异主、Core 接受当前地址、选举更新或组退出时移除。与等待下发确认的 slot 数不同。\n\nkibikv_ha_identity_pending_groups · Gauge · 1",
+          "description": "采用选举地址后仍未核实旧地址身份的组数，包含已用尽重试次数的组。确认是同一进程或不同主库进程、Core 接受当前地址、选举更新或组退出时移除。与等待下发确认的 slot 数不同。\n\nkibikv_ha_identity_pending_groups · Gauge · 1",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -3410,7 +3410,7 @@
         },
         {
           "title": "别名收敛次数",
-          "description": "同代际重报或 Core 下发经核对确认同一进程并实际校正主地址的累计组次，每组每次变更只计一次。首次直接识别、异主、失效结果和同址下发不计。\n\nkibikv_ha_identity_recovered_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "description": "Sentinel 在同一配置版本下再次报告地址或 Core 下发路由后，Proxy 确认两个地址指向同一进程并实际校正主库地址的累计组次，每组每次变更只计一次。首次直接识别、确认是不同主库进程、探测结果失效和重复下发同一地址不计。\n\nkibikv_ha_identity_recovered_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",

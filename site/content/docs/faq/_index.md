@@ -6,7 +6,7 @@ description: 按现场症状排查控制台、拓扑、客户端、监控与迁�
 
 ## 控制台能打开，为什么看不到真实数据？
 
-检查地址中有无 `mock=1`，它会启用演示数据。真实环境检查 Console 的 Core 清单或 etcd 发现地址、登录账号的产品角色和 Core 的活动状态。演练集群使用 `9090` 端口，步骤见[本地建群](/docs/quick-start/cluster/)。
+检查地址中有无 `mock=1`，它会启用演示数据。真实环境检查 Console 的 Core 清单或 etcd 发现地址、登录账号的集群角色和 Core 的活动状态。演练集群使用 `9090` 端口，步骤见[本地建群](/docs/quick-start/cluster/)。
 
 ## 怎样判断是哪一层限流？
 
@@ -33,7 +33,7 @@ description: 按现场症状排查控制台、拓扑、客户端、监控与迁�
 
 ## Core 启动提示已有锁，能直接删除吗？
 
-不能凭启动失败判断锁已失效。先确认产品名和 etcd 地址，使用 `kibikv-admin --etcd-config=连接文件 --product=产品名 --show-lock` 只读查看持有者与 revision。排查重复启动和网络隔离。未确认原实例已完全退出且不会恢复前，保留锁并联系集群管理员。按[持久锁恢复流程](/docs/operations/metadata/)核对实际持有者。
+不能凭启动失败判断锁已失效。先确认集群名称和 etcd 地址，使用 `kibikv-admin --etcd-config=连接文件 --product=集群名 --show-lock` 只读查看持有者与 revision。排查重复启动和网络隔离。未确认原实例已完全退出且不会恢复前，保留锁并联系集群管理员。按[持久锁恢复流程](/docs/operations/metadata/)核对实际持有者。
 
 ## 历史监控为空，代表没有请求吗？
 

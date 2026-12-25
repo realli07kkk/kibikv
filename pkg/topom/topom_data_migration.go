@@ -221,7 +221,7 @@ func newDataMigrationManager(config *Config, topom *Topom) *DataMigrationManager
 	if abs, err := filepath.Abs(workspace); err == nil {
 		workspace = abs
 	}
-	// 产品名按字节编码，避免路径穿越和大小写不敏感文件系统上的冲突。
+	// 集群名按字节编码，避免路径穿越和大小写不敏感文件系统上的冲突。
 	workspace = filepath.Join(workspace, "products", fmt.Sprintf("p-%x", config.ProductName))
 	maxConcurrent := config.DataMigrationMaxConcurrentJobs
 	if maxConcurrent <= 0 {
@@ -345,7 +345,7 @@ type DataMigrationTopology struct {
 	Online          bool                         `json:"online"`
 }
 
-// DataMigrationTopologyGroup is one Group Master with its slot ranges.
+// DataMigrationTopologyGroup 表示一个分组的主库及其 slot 范围。
 type DataMigrationTopologyGroup struct {
 	GroupID   int                   `json:"group_id"`
 	Master    string                `json:"master"`
@@ -353,7 +353,7 @@ type DataMigrationTopologyGroup struct {
 	Slots     []migration.SlotRange `json:"slots"`
 }
 
-// shardTopologySnapshot exports the Group Master / slot ownership snapshot.
+// shardTopologySnapshot 记录分组主库与 slot 归属。
 type shardTopologySnapshot struct {
 	groups        []DataMigrationTopologyGroup
 	byGroup       map[int][]int
@@ -376,8 +376,7 @@ func dataMigrationSlotRanges(sorted []int) []migration.SlotRange {
 	return ranges
 }
 
-// Topology returns the Group Master / slot ownership snapshot of the current
-// product. It is what the console shows before creating a KibiKV migration task.
+// Topology 返回当前集群的分组主库与 slot 归属快照，供 Console 在创建迁移任务前展示。
 func (m *DataMigrationManager) Topology() (*DataMigrationTopology, error) {
 	snap, err := m.topom.shardTopologySnapshot()
 	if err != nil {
@@ -386,9 +385,7 @@ func (m *DataMigrationManager) Topology() (*DataMigrationTopology, error) {
 	return snap.topology(), nil
 }
 
-// shardTopologySnapshot derives the Group Master / slot ownership view from the
-// published snapshot, lock-free: the data-integration console must not queue
-// behind a topology write.
+// shardTopologySnapshot 从已发布的快照无锁读取分组主库与 slot 归属，避免 Console 等待拓扑写入。
 func (s *Topom) shardTopologySnapshot() (*shardTopologySnapshot, error) {
 	snap, err := s.readTopoSnapshot()
 	if err != nil {
@@ -526,7 +523,7 @@ func (m *DataMigrationManager) resolveEndpoint(side string, r DataMigrationEndpo
 	default:
 		return e, errors.Errorf("%s: invalid kind %q", side, r.Kind)
 	}
-	// 仅适用于手填地址。current 已按产品身份单独解析，客户端私钥不得外借。
+	// 仅适用于手填地址。current 已按集群身份单独解析，客户端私钥不得外借。
 	if e.TLS && m.externalTLSCA != "" {
 		trust, err := migration.NewEndpointTLS(m.externalTLSCA, "", "")
 		if err != nil {
@@ -1351,7 +1348,7 @@ func (m *DataMigrationManager) finalize(t *dataMigrationTask, waitErr error) {
 		}
 	}
 	// 与 Create、Remove、Close 统一按管理器、任务的顺序加锁。已有读者
-	// 可能持有任务指针，需在 jobs.json 替换结束后再向它们发布终态。
+	// 可能持有任务指针，需在 jobs.json 替换结束后再向它们发布最终状态。
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t.mu.Lock()
@@ -1518,7 +1515,7 @@ func (m *DataMigrationManager) load() {
 		if job == nil || job.ID == "" {
 			continue
 		}
-		// 快照里的旧绝对路径不能作为读取或清理其他产品目录的依据。
+		// 快照里的旧绝对路径不能作为读取或清理其他集群目录的依据。
 		if filepath.Base(job.ID) != job.ID || job.ID == "." || job.ID == ".." {
 			continue
 		}

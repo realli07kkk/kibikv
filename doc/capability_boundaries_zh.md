@@ -4,14 +4,14 @@ KibiKV 通过 Proxy 将 Redis 协议请求分发到定制 Valkey 服务器。下
 
 ## 共享控制面
 
-[共享 Core](managed_core_zh.md) 通过 `--clusters` 显式启用。同一 etcd 内集中管理，按集群隔离。持久模式人工接管。租约模式提供多地址直连、按集群选主和稳定拓扑的自动接管，默认管理只读，可显式开放空分组增删。租约模式支持[内置观察](managed_core_zh.md#第三阶段数据面高可用)。另可显式启用[共享任务和已有 RDB 归档](managed_core_zh.md#第四阶段运维接管)，未知结果只核对。两种共享模式均不开放跨集群任务、Sentinel 联动或生产 Server 自动切主。受保护升主和三方迁移许可仅供隔离演练。后续各节描述的单机能力以共享模式的限制为准。
+[共享 Core](managed_core_zh.md) 通过 `--clusters` 显式启用。同一 etcd 内集中管理，按集群隔离。可选[动态目录](managed_core_zh.md#第五阶段在线添加集群与值班视图)允许在线添加租约模式的集群、撤回排空、停止管理和按原 ID 重新登记。节点地址和静态集合仍需重启，控制策略变更须停用租约后再启用。不自动分发凭据、改名、释放资源或复用名称。持久模式人工接管。租约模式提供多地址直连、按集群选主和稳定拓扑的自动接管，默认管理只读，可显式启用空分组增删。租约模式支持[内置观察](managed_core_zh.md#第三阶段数据面高可用)。另可显式启用[共享任务和已有 RDB 归档](managed_core_zh.md#第四阶段运维接管)，未知结果只核对。两种共享模式均不开放跨集群任务、Sentinel 联动或生产 Server 自动主库切换。受保护升主和三方迁移许可仅供隔离演练。后续各节描述的单机能力以共享模式的限制为准。
 
 ## 分片与路由
 
 | 能力 | 支持 | 明确不支持或限制 |
 | --- | --- | --- |
 | [主库顺序](runtime_and_recovery_zh.md) | 稳定地址、身份、DB 和协议下，同会话主库共享请求按队列执行。多连接仍可分摊不同会话 | 不承诺跨会话或跨主库顺序。缓存和副本读另有可见性边界，断线后不重放结果未知的写 |
-| [读写分离](read_routing_zh.md) | 按账号或命令选主库、优先副本、严格副本、主副本权重、同机房优先，支持有键只读脚本、写后读主窗口、副本失败降权及按新样本逐步恢复 | 不改变复制关系或权限，不承诺强一致，严格副本不可用时拒绝，未配策略保留原路由 |
+| [读写分离](read_routing_zh.md) | 按账号或命令选主库、优先副本、严格副本、主库和副本的读权重、同机房优先，支持有键只读脚本、写后读主窗口、副本失败降权及按新样本逐步恢复 | 不改变复制关系或权限，不承诺强一致，严格副本不可用时拒绝，未配策略保留原路由 |
 | 分片 | 固定 1024 slot，key 取第一个 `{...}` 作 hash tag 后按 CRC32 落到 slot | 不是 Redis Cluster：没有 cluster bus、gossip、`MOVED`/`ASK`、cluster failover；1024 与 16384 是两套独立 slot 空间 |
 | 拓扑变更 | 经 core/topom 增删 KibiKV Server、迁移 slot、重新均衡容量 | 直接访问 coordinator 的运维入口仅用于元数据导出、导入和锁恢复等场景，见 [架构总览](architecture_zh.md)；持久模式在异常退出后需按 `--show-lock` 观察到的 revision 人工解锁 |
 | 数据归属 | proxy 按 slot 转发，不在业务路径持久化数据；控制面元数据（拓扑、目标配置、拓扑锁、proxy 在线记录）存于外部 etcd 3.7.x，业务键存于 kibikv-server | 后端容量、持久化和资源隔离仍由 Redis 自身承担，KibiKV 不代为规划 |
@@ -32,14 +32,14 @@ KibiKV 通过 Proxy 将 Redis 协议请求分发到定制 Valkey 服务器。下
 
 | 能力 | 支持 | 限制 |
 | --- | --- | --- |
-| 数据迁移控制台 | Console / Core API 创建迁移任务，`kibikv-shake` 直连 standalone、Redis Cluster 或 KibiKV 静态分片，支持 `sync`、`scan` 和 `rdb`。当前产品沿用后端 TLS，手填 TLS 端点可单独指定 CA | 旧式手填 TLS 未配置 CA 时首次连接不校验服务端身份。KibiKV 使用静态拓扑，发现当前产品拓扑变化时任务失败。跨分片事务和无法等价转换的对象会被拒绝。重建 sync 检查目标额外 key。固定主节点的增量源断流可选同进程、已确认边界的有限重连。拒绝跨进程恢复或重放确认不明的写入。可只读预检和独立校验两端内容、类型、TTL 与分片归属。在线扫描不能保证原子一致，停写、差异处理和切换由运维完成。详见 [数据迁移控制台](data_migration_zh.md) |
+| 数据迁移控制台 | Console / Core API 创建迁移任务，`kibikv-shake` 直连 standalone、Redis Cluster 或 KibiKV 静态分片，支持 `sync`、`scan` 和 `rdb`。当前集群沿用后端 TLS，手填 TLS 端点可单独指定 CA | 旧式手填 TLS 未配置 CA 时首次连接不校验服务端身份。KibiKV 使用静态拓扑，发现当前集群拓扑变化时任务失败。跨分片事务和无法等价转换的对象会被拒绝。重建 sync 检查目标额外 key。固定主库的增量源断流可选同进程、已确认边界的有限重连。拒绝跨进程恢复或重放确认不明的写入。可只读预检和独立校验两端内容、类型、TTL 与分片归属。在线扫描不能保证原子一致，停写、差异处理和切换由运维完成。详见 [数据迁移控制台](data_migration_zh.md) |
 
 ## ACL 与认证
 
 | 能力 | 支持 | 明确不支持或限制 |
 | --- | --- | --- |
 | [入口 TLS](tls_zh.md) | Console、Core 和 Proxy 客户端 TCP 入口支持单向和双向 TLS，Proxy 管理端可独立开启双向 TLS。证书随进程加载 | Proxy 业务加密连接使用 legacy。管理端默认 HTTP，单机 Core 共用 Proxy 管理信任配置，共享 Core 按集群独立加载。Valkey 后端、Sentinel、镜像各自可选 TLS/mTLS，可在原路径校验后重载外连证书，旧连接不重建 |
-| [管理账号与分权](console_roles_zh.md) | Console 本地账号，按产品分配五种角色，Core 验签复核权限 | 默认关闭。账号和登录会话不跨 Console 复制。需独立保护 Proxy 管理网和协调器 |
+| [管理账号与分权](console_roles_zh.md) | Console 本地账号，按集群分配五种角色，Core 验签复核权限 | 默认关闭。账号和登录会话不跨 Console 复制。需独立保护 Proxy 管理网和协调器 |
 | 统一 ACL 管理 | 默认关闭的 `codis_acl_enabled`：core/topom 提交后端 Valkey ACL 用户、原生角色、频道规则和 password hashes，并按 revision 下发 proxy snapshot；客户端可用 `AUTH [username] password` 与 `ACL WHOAMI` | 只面向 Valkey 9.2 backend；频道授权由 Valkey 执行，不实现完整 Valkey Cluster ACL、模块 key-spec 语义、跨 core 原子事务或跨 proxy 强一致瞬时切换 |
 | ACL 巡检 | 按修订核对受管用户、角色和频道，读取脱敏拒绝日志，可手工修复指定节点 | 需要成功发布或重推时建立的基线。人工账号可能造成全量摘要不同，禁止据此清理账号，后台只读 |
 | 客户端权限 | 普通命令走 user-bound backend connection，返回前对原始命令做 ACL 校验 | 普通客户端不能通过 proxy 执行 ACL 管理命令 |
@@ -48,13 +48,13 @@ KibiKV 通过 Proxy 将 Redis 协议请求分发到定制 Valkey 服务器。下
 
 ## KibiKV 参数管理
 
-[参数中心](parameters_zh.md) 可覆盖 5 个 Proxy 接入参数和 4 个 Core slot 迁移参数，新连接或下一批次生效。Valkey 除 INFO 样本外，可按 Group、主从节点查询并分批修改 38 项列举的设置。按节点回读和撤销，重写配置文件需单独确认。没有跨节点原子提交、重启自愈或新节点自动覆盖。其余启动设置须通过部署变更。
+[参数中心](parameters_zh.md) 可覆盖 5 个 Proxy 接入参数和 4 个 Core slot 迁移参数，新连接或下一批次生效。Valkey 除 INFO 样本外，可按 Group、主库和副本查询并分批修改 38 项列举的设置。按节点回读和撤销，重写配置文件需单独确认。没有跨节点原子提交、重启自愈或新节点自动覆盖。其余启动设置须通过部署变更。
 
 ## 历史监控
 
 [Core 本地历史](history_monitoring_zh.md) 默认关闭。按保留期与空间上限淘汰旧样本，支持趋势、事件、导出和 Prometheus 抓取。代理诊断窗口需单独启用。跨 Core 的历史不自动复制。
 
-[原生 OpenTelemetry](opentelemetry_zh.md) 独立启用。六个 Go 组件可向外部 Collector 发送指标、受限事件和链路。Server 通过 Core 的 INFO 采集覆盖。链路可跨 Console 和 Core 传递，Redis 客户端请求单独采样。可观测后端建连、Reactor 队列与背压、etcd 续租和导出状态。切换分段耗时依赖复探、Sentinel 事件配对或代理回执，不能推断业务中断总时长。没有原始日志转发、全量业务审计或本地重放队列。
+[原生 OpenTelemetry](opentelemetry_zh.md) 独立启用。六个 Go 组件可向外部 Collector 发送指标、受限事件和链路。Server 通过 Core 的 INFO 采集覆盖。链路可跨 Console 和 Core 传递，Redis 客户端请求单独采样。可观测后端建连、Reactor 队列与背压、etcd 续租和导出状态。切换分段耗时依赖再次探测、Sentinel 事件配对或代理确认，不能推断业务中断总时长。没有原始日志转发、全量业务审计或本地重放队列。
 
 ## 在线诊断
 
@@ -66,7 +66,7 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 
 按需开启 [延迟诊断](online_diagnostics_zh.md)。Proxy 从完整命令进入到写回完成取样，Core 按样本合并各阶段与 Group 分位数。保留最近 128 条脱敏慢请求。单次 PING、引擎执行分位数与请求级后端往返具有独立口径，无法从相互独立的 P99 还原单次网络耗时。
 
-热点与流量提供按 slot 的全量键访问、可拆分帧字节、抽样延迟和有界 Top-K，以及独立的 Valkey HOTKEYS 只读窗口。候选按 DB 和本轮指纹区分，不保存明文键，不把节点估算 QPS 与 Proxy 访问相加。整条请求排行与候选的内存估算分开。仅显式选择候选后，Proxy 才在下次匹配时向稳定主节点执行一次 MEMORY USAGE 抽样，等待最多 30 秒。
+热点与流量提供按 slot 的全量键访问、可拆分帧字节、抽样延迟和有界 Top-K，以及独立的 Valkey HOTKEYS 只读窗口。候选按 DB 和本轮指纹区分，不保存明文键，不把节点估算 QPS 与 Proxy 访问相加。整条请求排行与候选的内存估算分开。仅显式选择候选后，Proxy 才在下次匹配时向稳定主库执行一次 MEMORY USAGE 抽样，等待最多 30 秒。
 
 ## QPS 限流
 
@@ -120,8 +120,8 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 | [多组联合分析](rdb_analysis_zh.md) | 按组选取已完成任务，统计前缀、TTL、永久键、大键与最长子元素并导出报告 | 文件可能来自不同时间，手工归属不可验证，显示缺组和截断情况，不保证跨组一致 |
 | [历史对比](rdb_analysis_zh.md) | 2 至 16 期总量趋势、首尾两期新增消失及增减排名、跨组移动 | 按 DB 和键名比较，逐键结果要求完整索引，无值内容比对，进程退出后索引消失 |
 | [函数库管理](parameters_zh.md#valkey-函数库) | Lua 函数库源码摘要、灰度、回读、回滚和新组首主补齐 | 默认关闭，不通过 Proxy 管理，不清空全部库，不直接写副本，不保证跨组原子更新 |
-| [备份归档](backup_zh.md) | 采集已有 RDB，可选定时或手工主动快照、单组 BGSAVE 与 AOF 重写，按需上传 S3 并读回，保存采集拓扑，授权后在新产品空主库预检、恢复、落盘和回读 | 默认关闭。普通快照没有共同停写保证。[协调快照](backup_zh.md#协调快照)需要业务排空后手工发起，可按证据限制隔离恢复。不自动恢复，S3 对象保留期由桶策略管理 |
-| Remote fetch | core 从当前 product 内 kibikv-server 的固定 export 拉取已有 `dbfilename` 文件后建分析任务，export auth 取自 core 本地持久化配置 | 只接受当前 product model 中精确匹配的 `server_addr`，不接受任意 URL、path、query 或跨 product server；不支持远端主动上传、tus、Range、断点续传或从 replication stream 抓 RDB |
+| [备份归档](backup_zh.md) | 采集已有 RDB，可选定时或手工主动快照、单组 BGSAVE 与 AOF 重写，按需上传 S3 并读回，保存采集拓扑，授权后在新集群空主库预检、恢复、落盘和回读 | 默认关闭。普通快照没有共同停写保证。[协调快照](backup_zh.md#协调快照)需要业务排空后手工发起，可按证据限制隔离恢复。不自动恢复，S3 对象保留期由桶策略管理 |
+| Remote fetch | core 从当前集群内 kibikv-server 的固定 export 拉取已有 `dbfilename` 文件后建分析任务，export auth 取自 core 本地持久化配置 | 只接受当前集群模型 中精确匹配的 `server_addr`，不接受任意 URL、path、query 或其他集群的服务节点；不支持远端主动上传、tus、Range、断点续传或从 replication stream 抓 RDB |
 | RDB HTTP export | kibikv-server（Valkey 9.2.2）默认关闭；复用监听端口，只接受 `GET /codis/rdb/latest` 与 `X-Codis-RDB-Auth`，只导出 `VALKEY081` 文件头的最新 RDB | 只导出本机当前 `dbfilename` 的已有 RDB，不触发 `SAVE`/`BGSAVE`（需要新快照时由调用方先 `BGSAVE`）、不扫描其他 RDB；可用 HTTPS，不支持客户端指定路径、Range、压缩、文件加密或独立端口；不替代网络隔离、TLS 与外层访问控制；`codis-rdb-export-enabled` 与 `codis-rdb-export-auth` 需重启生效 |
 | 导出限速 | `codis-rdb-export-rate-limit` 可运行期调整，0 表示不限速 | 只限制成功响应 body 的写出，多个 export 连接共享同一预算，不承诺 per-client fairness 或并发连接上限；不影响普通 Redis 命令执行线程模型，也不限制普通 reply |
 
@@ -129,11 +129,11 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 
 | 能力 | 支持 | 明确不支持或限制 |
 | --- | --- | --- |
-| PITR / 数据闪回 | 默认关闭；对当前 product 内单台 kibikv-server（Valkey 9.2.2）做 AOF 时间点截断恢复，复用 `aof-timestamp-enabled` 与 `valkey-check-aof --truncate-to-timestamp`，不修改 Valkey C 源码 | 不做跨 group 全局一致性恢复、不做指定 key 子集恢复；不自动开启 AOF 或 `aof-timestamp-enabled`；不做 AOF 保留策略、轮转、备份管理或跨机文件操作；不编排 proxy 只读切换；不在业务协议路径暴露命令；完整任务在本机，组维护标记和有限的操作记录写入 etcd，精度为秒级 |
+| PITR / 数据闪回 | 默认关闭；对当前集群内单台 kibikv-server（Valkey 9.2.2）做 AOF 时间点截断恢复，复用 `aof-timestamp-enabled` 与 `valkey-check-aof --truncate-to-timestamp`，不修改 Valkey C 源码 | 不做跨 group 全局一致性恢复、不做指定 key 子集恢复；不自动开启 AOF 或 `aof-timestamp-enabled`；不做 AOF 保留策略、轮转、备份管理或跨机文件操作；不编排 proxy 只读切换；不在业务协议路径暴露命令；完整任务在本机，组维护标记和有限的操作记录写入 etcd，精度为秒级 |
 | PITR 运行前提 | Core 与主库同机、共享 PID 命名空间，AOF 目录可读写。外部进程管理器负责拉起主库 | 配有 Sentinel、存在冲突操作或无法证明停机时拒绝执行。维护状态持续到显式 Remove，见 [恢复流程](pitr_flashback_zh.md) |
 | [接管核对](runtime_and_recovery_zh.md) | 保留逐入口下发结果及发布、滚动升级、数据迁移、PITR 的有限操作记录，读取实际路由和主副角色 | 多点采样没有一致快照。持久锁需人工隔离后处理。操作归档不续写任务、不释放维护锁、不恢复本地文件 |
-| [计划切换](planned_failover_zh.md) | 可选内核 FAILOVER TO 或 Sentinel COORDINATED，经预检后锁定 slot 并复核复制历史、角色和路由 | 需要停写、健康复制及一致拓扑。无 FORCE，不在响应未知时重放或自动恢复原主。跨组没有原子切换保证 |
-| HA | `kibikv-ha` 定向复探，按正确上游、断链时间和同一复制历史中的偏移量选择候选。[进程停服回执](runtime_and_recovery_zh.md#ha-提升与入口停服)可让 HA 在其余入口完成切换，单纯失联或在线键消失不够。自动提升尚未提交、原复制链完整且所有入口已确认时可保留原主。已启用 Sentinel 时由 Sentinel 负责选举，[核对主库别名](runtime_and_recovery_zh.md#拓扑变化与确认)有独立时限，身份未明时允许同代重报有限复核，或通过新下发确认别名 | 未核实的地址不能作为同代主库确认。不会自动移除 Proxy、副本或关闭故障实例。异步复制仍可能丢失尚未复制的写入，需要外部隔离旧主并核对数据 |
+| [计划切换](planned_failover_zh.md) | 可选内核 FAILOVER TO 或 Sentinel COORDINATED，经预检后锁定 slot 并复核复制历史、角色和路由 | 需要停写、健康复制及一致拓扑。无 FORCE，不在响应未知时重放或自动恢复原主库。跨组没有原子切换保证 |
+| HA | `kibikv-ha` 针对异常节点再次探测，按正确上游、断链时间和同一复制历史中的偏移量选择候选。[进程停服回执](runtime_and_recovery_zh.md#ha-提升与入口停服)可让 HA 在其余入口完成切换，单纯失联或在线键消失不够。自动提升尚未提交、原复制链完整且所有入口已确认时可保留原主库。已启用 Sentinel 时由 Sentinel 负责选举，[核对主库别名](runtime_and_recovery_zh.md#拓扑变化与确认)有独立时限，进程身份未确认时，若 Sentinel 在同一配置版本下再次报告同一地址，Proxy 最多额外复核两次，也可在 Core 再次下发路由时复核 | 同一 Sentinel 配置版本下，未经核实的不同地址不能视作同一主库的别名。不会自动移除 Proxy、副本或关闭故障实例。异步复制仍可能丢失尚未复制的写入，需要外部隔离原主库并核对数据 |
 
 ## 构建与发布
 
@@ -159,7 +159,7 @@ Server 日志按需聚合 SLOWLOG 和 COMMANDLOG。只保留命令名、项数�
 
 ## 容量分析
 
-[容量评估](capacity_zh.md) 按主节点去重，复用历史样本估算增长和扩缩容缺口。缺测时不推算整体趋势，模拟移除 Group 不会改变现有 slot 归属。
+[容量评估](capacity_zh.md) 按主库去重，复用历史样本估算增长和扩缩容缺口。缺测时不推算整体趋势，模拟移除 Group 不会改变现有 slot 归属。
 
 ## 统一任务中心
 

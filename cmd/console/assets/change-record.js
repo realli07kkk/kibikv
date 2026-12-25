@@ -7,14 +7,14 @@ consoleApp.factory('ChangeRecords', ['Api', function (Api) {
             title:'slot 分配与扩缩容', impact:'迁移可能增加后端读写和尾延迟，部分 slot 在变更中受限。',
             prerequisites:['核对当前 1024 个 slot、目标组余量、复制与备份','复核计划与已有动作是否冲突'],
             steps:['保留变更前 slot 表并预览目标分布','按批执行，观察进度与错误','复查入口路由、数据与容量'],
-            stop:'计划变化或入口回执不全时暂停新增批次。仅移除能安全撤销的等待项，已迁移出的 slot 需另做反向计划。',
+            stop:'计划变化或部分 Proxy 尚未确认时暂停新增批次。仅移除能安全撤销的等待项，已迁移出的 slot 需另做反向计划。',
             verify:['逐个 slot 归属和所有入口路由一致','业务样本、延迟和容量回到约定范围']
         },
         failover: {
             title:'主库计划切换', impact:'短时锁定 slot。未排空的请求和异步复制可能造成写入不确定。',
-            prerequisites:['确认业务停写、旧主隔离手段和候选复制历史','核对选主方、所有入口和未完成任务'],
-            steps:['核对受影响的组和副本','发起一次切换并等待结果','确认物理主库与路由后再恢复写入'],
-            stop:'回执不明时继续停写并核对，禁止直接重复提升。仅在确认原主和复制历史满足条件后按原主恢复流程处理。',
+            prerequisites:['确认业务停写、原主库的隔离措施和候选复制历史','核对选主方、所有入口和未完成任务'],
+            steps:['核对受影响的组和副本','发起一次切换并等待结果','核实节点实际角色与路由后再恢复写入'],
+            stop:'执行结果未知时继续停写并核对，禁止直接重复提升。仅在确认原主库和复制历史满足条件后按原主库恢复流程处理。',
             verify:['单一可写主库和各入口路由均已确认','副本重新跟随，未确认写入已完成对账']
         },
         rollout: {
@@ -27,8 +27,8 @@ consoleApp.factory('ChangeRecords', ['Api', function (Api) {
         migration: {
             title:'数据迁移与切流核对', impact:'目标数据可能被覆盖。清空目标会影响全部 DB，过滤不能保护目标已有数据。',
             prerequisites:['复核源、目标、权限、DB、过滤范围和重名策略','确认目标备份、容量与可回退窗口'],
-            steps:['确认预检和任务范围','观察全量、增量与逐分片水位','停写排空后校验并人工决定切流'],
-            stop:'缺键、差异或水位未知时保持原入口。停止任务不会撤销已写数据，回切前必须核对两侧新增写入。',
+            steps:['确认预检和任务范围','观察全量、增量与各分片的同步进度','停写排空后校验并人工决定切流'],
+            stop:'缺键、差异或无法确认同步进度时保持原入口。停止任务不会撤销已写数据，回切前必须核对两侧新增写入。',
             verify:['写入已冻结，逐分片进度和校验范围已确认','应用抽样、TTL、账目与回退条件已核实']
         },
         pitr: {
@@ -43,7 +43,7 @@ consoleApp.factory('ChangeRecords', ['Api', function (Api) {
             prerequisites:['核对当前修订、覆盖范围与生效方式','保留原有配置和端到端样本'],
             steps:['检查差异与目标','确认变更后回读修订','逐节点核对实际生效和错误率'],
             stop:'修订冲突先重新读取。部分失败先核对已生效节点，按历史修订回退或移除覆盖，再验证新连接。',
-            verify:['节点回执和实际值已逐项核对','新连接或新批次符合预期，业务指标正常']
+            verify:['节点返回的结果和实际值已逐项核对','新连接或新批次符合预期，业务指标正常']
         }
     };
     const enums = new Set(('ready accepted pending unconfirmed switched kept unknown review scheduled running done failed '+
@@ -116,6 +116,10 @@ consoleApp.factory('ChangeRecords', ['Api', function (Api) {
         };
     }
 
+    // JSON 格式 1 的字段名与 unknown_fields 需要保持兼容，页面与 Markdown 共用显示名称。
+    const labels={'非终态动作':'尚未结束的操作','切换回执':'切换结果'};
+    const label=key=>Object.hasOwn(labels,key)?labels[key]:key;
+
     function display(x) {
         return x===null?'未知':x===true?'是':x===false?'否':String(x);
     }
@@ -125,12 +129,12 @@ consoleApp.factory('ChangeRecords', ['Api', function (Api) {
         return ['# '+r.title+' · '+(r.phase==='plan'?'操作计划':'结果核对'),'',r.limit,
             ...section('记录范围',[(r.mock?'Mock 演练':'控制台')+' · '+r.captured_at,'记录人角色 '+r.reviewer_role,
                 '本地对照编号 '+(r.reference||'未填写')]),
-            ...section('已采集事实',Object.entries(r.facts).map(([k,x])=>k+'　'+display(x))),
+            ...section('已采集事实',Object.entries(r.facts).map(([k,x])=>label(k)+'　'+display(x))),
             ...section('影响',[r.impact]),...section('前置条件',r.prerequisites),...section('操作顺序',r.steps),
             ...section('停止与恢复',[r.stop_and_recover]),
             ...section('人工核对',r.manual_checks.map(x=>(x.checked?'[x] ':'[ ] ')+x.label)),''].join('\n');
     }
-    return {capture,display,markdown};
+    return {capture,display,label,markdown};
 }]);
 
 consoleApp.component('changeRecord', {
@@ -162,7 +166,7 @@ consoleApp.component('changeRecord', {
                     <summary>查看完整 Markdown</summary>
                     <pre class="report-preview">{{$ctrl.preview}}</pre>
                 </details>
-                <p class="form-hint">产品、账号、地址和原始配置不写入文件。分享前请检查组号、规模、时间和编号。</p>
+                <p class="form-hint">集群、账号、地址和原始配置不写入文件。分享前请检查组号、规模、时间和编号。</p>
                 <div class="card-actions">
                     <button type="button" class="button button-secondary" ng-click="$ctrl.save('md')">导出 Markdown</button>
                     <button type="button" class="button button-secondary" ng-click="$ctrl.save('json')">导出脱敏 JSON</button>
@@ -178,7 +182,7 @@ consoleApp.component('changeRecord', {
             if(c.record){c.record=null;return;}
             c.record=Records.capture(c.kind,c.phase,c.product,c.source);
             c.rows=Object.entries(c.record.facts).map(([key,value])=>({
-                key, value:Records.display(value), unknown:value===null, wide:key==='按目标组统计'
+                key:Records.label(key), value:Records.display(value), unknown:value===null, wide:key==='按目标组统计'
             }));
             c.render();
         };

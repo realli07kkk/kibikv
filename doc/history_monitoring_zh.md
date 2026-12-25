@@ -2,11 +2,11 @@
 
 「集群总览 → 历史监控」读取 Core 周期快照。默认关闭。实时概览和已有 Proxy InfluxDB、StatsD 上报独立工作。不自动打开代理诊断或 Valkey 特性。
 
-[原生 OpenTelemetry](opentelemetry_zh.md) 可单独启用。Core 同时启用历史或告警时，OTLP 读取同一帧的数值。OTLP 给原始累计计数标记单调 Sum，保留窗口和速率为 Gauge，另报采集耗时与失败。原有历史文件和 Prometheus 口径不变。只开 OTLP 指标时，不写历史目录，不开放最近快照和 Prometheus 接口。开发时可用 [Mac 原生观测环境](../deploy/observability/README.md) 区分合成探针和产品上报。
+[原生 OpenTelemetry](opentelemetry_zh.md) 可单独启用。Core 同时启用历史或告警时，OTLP 读取同一帧的数值。OTLP 给原始累计计数标记单调 Sum，保留窗口和速率为 Gauge，另报采集耗时与失败。原有历史文件和 Prometheus 口径不变。只开 OTLP 指标时，不写历史目录，不开放最近快照和 Prometheus 接口。开发时可用 [Mac 原生观测环境](../deploy/observability/README.md) 区分合成探针和集群上报。
 
 ## 配置
 
-在 Core 配置中启用，重启 Core 后生效。目录由该进程独占，应限制读写权限并单独监控可用空间。各产品使用不同子目录。
+在 Core 配置中启用，重启 Core 后生效。目录由该进程独占，应限制读写权限并单独监控可用空间。各集群使用不同子目录。
 
 ```toml
 history_enabled = true
@@ -16,7 +16,7 @@ history_retention_days = 30
 history_max_bytes = "256mb"
 ```
 
-- 周期 5 秒至 5 分钟，保留 1–30 天，磁盘预算至少 1 MiB。关闭不创建目录，启动后首轮采集恢复索引。每份快照独立 gzip 压缩，临时文件写完再原子替换。只清理产品目录下符合快照命名的历史文件。单份原文最多 4 MiB，压缩后最多 1 MiB，落盘期间需额外留出临时文件空间。
+- 周期 5 秒至 5 分钟，保留 1–30 天，磁盘预算至少 1 MiB。关闭不创建目录，启动后首轮采集恢复索引。每份快照独立 gzip 压缩，临时文件写完再原子替换。只清理集群目录下符合快照命名的历史文件。单份原文最多 4 MiB，压缩后最多 1 MiB，落盘期间需额外留出临时文件空间。
 - 最近 6 小时保留每次采集，更早保留每 5 分钟第一份样本和包含事件的快照。超过 20000 份或空间预算按最旧优先淘汰。实际保留以 oldest 和 latest 为准。磁盘故障提示 storage_error，继续采集最新值并重试保存。损坏的快照在查询时跳过并计入 missing。
 - 本地历史只保存在当前 Core 的目录，不在 etcd 写时序点。切换到使用不同目录的主机后历史不连续。外部统一存储可选 Prometheus 定时抓取或 OTLP 主动上报。
 - 诊断快照每轮最多保存 16 台代理，每台最多 16 条脱敏慢请求、16 个带盐键指纹及主要调用方。关闭流量与延迟采集不清除已落盘快照。管理 API 和目录都应按敏感运维数据保护。
@@ -41,7 +41,7 @@ history_max_bytes = "256mb"
 | --- | --- |
 | `/api/topom/monitor/history/{xauth}` | 查询趋势、可选指标、来源、峰值排名与故障变更事件。加 `format=csv` 可导出查询结果，时间为 UTC，比较序列保留原时间 |
 | `/api/topom/monitor/snapshot/{xauth}?at=时间戳` | 指定 Unix 秒或此前最近一份采集，省略则取最新。包含 values、events 和可选 diagnostics |
-| `/api/topom/monitor/metrics/{xauth}` | Prometheus 文本格式最近一次采集，指标名为 codis_ 前缀，标签 product、scope、resource。历史和告警均未启用或无采样时返回 503 |
+| `/api/topom/monitor/metrics/{xauth}` | Prometheus 文本格式最近一次采集，指标名为 codis_ 前缀，标签集群、scope、resource。历史和告警均未启用或无采样时返回 503 |
 
 趋势查询参数如下。
 
@@ -61,10 +61,10 @@ history_max_bytes = "256mb"
 | 来源 | 指标和边界 |
 | --- | --- |
 | 集群与代理 | QPS、连接数、Pipeline 积压、收发字节每秒、GC、故障率、缓存与限流。连接数包括当前会话。收发取客户端协议字节累计差值。连接池计数仅含共享池已初始化的连接，不含 Reactor 本地快路径。monitor_coverage 表示扩展接口响应数，老节点尽可能回退到已有 Stats |
-| Group 和 Server | 复用现有 INFO 统计，包含内存、CPU 核数、命中率、过期、淘汰。集群容量不累加副本。缺少任一主节点容量或无限制时不算整体百分比。lag_bytes 仅计算同源、链路就绪的主从复制偏移差，复制身份不明、全量同步或偏移倒挂时留空。last_io_seconds 是副本距上次收包时间 |
+| Group 和 Server | 复用现有 INFO 统计，包含内存、CPU 核数、命中率、过期、淘汰。集群容量不累加副本。缺少任一主库容量或无限制时不算整体百分比。lag_bytes 仅计算同源、链路就绪的主库与副本之间的复制偏移差，复制身份不明、全量同步或偏移倒挂时留空。last_io_seconds 是副本距上次收包时间 |
 | 命令与错误 | 通过连续计数差计算调用速率和均耗。失败包括代理失败与 Redis 错误。P99 最大值取各代理报告的最大分位数，不能当作集群整体分位数。窗口错误数受延迟采样率影响 |
-| slot 与诊断 | 复用流量采样的最近 60 秒内实际窗口，按键计数。key_qps 为每秒键访问，key_bytes_per_second 为每秒可归属字节。只显示有数据的 slot。批次不一致、拓扑变化等情况以 slot_data_stable 标示 |
-| 迁移和 HA | slot 迁移队列、执行器和间隔。迁移任务读写速率、待处理数、RDB 进度和积压。HA 切主数以本次 Core 进程观察到的主地址变化计，包含手工变更。恢复时间为两次探测之间的近似值 |
+| slot 与诊断 | 复用流量采样的最近 60 秒内实际窗口，按键计数。key_qps 为每秒键访问，key_bytes_per_second 为每秒可按 slot 统计的字节。只显示有数据的 slot。批次不一致、拓扑变化等情况以 slot_data_stable 标示 |
+| 迁移和 HA | slot 迁移队列、执行器和间隔。迁移任务读写速率、待处理数、RDB 进度和积压。HA 主库切换数以本次 Core 进程观察到的主地址变化计，包含手工变更。恢复时间为两次探测之间的近似值 |
 
 进程身份不明、进程重启、计数回退和采集中断后的首轮不计算增量。两帧相隔超过两个采样周期视为采集中断。跨节点汇总可能只覆盖可用节点，结合 proxies_online、primaries_online 和 groups_with_capacity 解读。
 

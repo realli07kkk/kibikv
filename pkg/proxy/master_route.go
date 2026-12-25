@@ -12,7 +12,7 @@ import (
 )
 
 // MasterRoute 同时用于诊断和组级校验。Since 是首次偏离的 Unix 秒，
-// 不随重复报告刷新。Core 的任期仍由各 slot 单独校验。
+// 不随重复报告刷新。Core 的选主版本仍由各 slot 单独校验。
 type MasterRoute struct {
 	Addr         string                `json:"address"`
 	Evidence     models.MasterEvidence `json:"evidence,omitzero"`
@@ -31,7 +31,7 @@ func (d *Router) SwitchMasters(masters map[int]string) error {
 	return d.observeMasters(masters, nil)
 }
 
-// 每个绑定都取不可变快照，既看实际路由，也看同址下发水位。
+// 每个绑定都取不可变快照，同时检查实际路由和发往同一地址的最近一次下发记录。
 // A→B→A 会替换 state，仅推进版本会替换 lastDispatch。
 type masterBinding struct {
 	state    *slotState
@@ -83,7 +83,8 @@ func (v *masterView) next(epoch int64, observed bool) (models.MasterEvidence, bo
 	return next, next.Supersedes(old)
 }
 
-// 只有原选举的同址重报能重试未决身份。同代异址报告不能发起新选举。
+// 仅当 Sentinel 在同一配置版本下再次报告同一地址时，才重试尚未完成的身份核对。
+// 同一配置版本报告不同地址时，不将其视为新的选举结果。
 func (d *Router) planMasters(masters map[int]string, epochs map[int]int64) *masterPlan {
 	p := &masterPlan{previous: d.masterViews(masters)}
 	for gid, v := range p.previous {
@@ -186,7 +187,7 @@ func (d *Router) commitMasters(p *masterPlan, masters map[int]string, epochs map
 			case identitySame:
 				addr = v.addr
 			case identityUnresolved:
-				// 先保留可用的选举结果，不把超时或未执行当成已确认异主。
+				// 先保留可用的选举结果。超时或未执行探测都不能证明两个地址指向不同主库进程。
 				if observed && gid > 0 {
 					d.aliasChecks[gid] = aliasCheck{previous: v.addr}
 				}
@@ -279,7 +280,7 @@ func (d *Router) applyCoreSlot(m *models.Slot, method forwardMethod, updated map
 	case m.DispatchEpoch == 0 && m.DispatchSeq == 0, !old.sameRoute(m, d.config.BackendPrimaryOnly):
 		d.fillSlot(m, false, method)
 	case old.switched:
-		// 同址确认只恢复副本读资格。没有替换 slot 内连接，保留新主上的会话。
+		// 确认同一地址时只恢复副本读资格。未替换 slot 内的连接，保留新主库上的会话。
 		next := *old
 		next.switched = false
 		slot.state.Store(&next)
@@ -288,7 +289,7 @@ func (d *Router) applyCoreSlot(m *models.Slot, method forwardMethod, updated map
 	return nil
 }
 
-// 仅对实际变化的地址触发排空。部分批次携带更高代际时，把同组其他 slot 标为
+// 仅对实际变化的地址触发排空。部分批次携带更高配置版本时，把同组其他 slot 标为
 // 等待核对，保持原来的锁、转发方式及 Core 水位，直到收到各自的确认。
 func (d *Router) finishMasterUpdate(updated map[int]string) {
 	if len(d.masters) == 0 && len(updated) == 0 {

@@ -225,7 +225,7 @@ func (t *Transport) RoundTrip(r *http.Request) (*http.Response, error) {
 			}
 			continue
 		}
-		// 只在预置池里短暂优先选择已确认的管理主，响应头永远不能扩展受信地址。
+		// 只在预置池里短暂优先选择已确认的 Master，响应头永远不能扩展受信地址。
 		if addr := resp.Header.Get("X-Kibikv-Leader"); name != "" && resp.StatusCode == 200 && slices.Contains(t.Hosts, addr) {
 			epoch, _ := strconv.ParseInt(resp.Header.Get("X-Kibikv-Epoch"), 10, 64)
 			t.mu.Lock()
@@ -257,7 +257,7 @@ func (t *Transport) RoundTrip(r *http.Request) (*http.Response, error) {
 			}
 			continue
 		}
-		// 连接已发出后只允许按操作号核对。即便收到成功响应头，截断的响应体也不能当作终局。
+		// 连接已发出后只允许按操作 ID 核对。即便收到成功响应头，截断的响应体也不能当作最终结果。
 		if !read && resp.StatusCode == http.StatusOK && resp.Header.Get(consoleauth.OperationHeader) == op {
 			b, err := io.ReadAll(io.LimitReader(resp.Body, 65537))
 			resp.Body.Close()
@@ -279,7 +279,7 @@ func (t *Transport) RoundTrip(r *http.Request) (*http.Response, error) {
 		return resp, nil
 	}
 	if unknown {
-		// 让 Console 和命令行都能拿到原操作号，未查到不能当作未执行。
+		// 让 Console 和命令行都能拿到原操作 ID，未查到不能当作未执行。
 		b := fmt.Sprintf(`{"error":"outcome_unknown","operation_id":%q}`, op)
 		h := make(http.Header)
 		h.Set(consoleauth.OperationHeader, op)

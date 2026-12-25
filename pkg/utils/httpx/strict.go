@@ -10,7 +10,7 @@ import (
 )
 
 // DecodeStrictJSON 用于新增的策略接口。拒绝未知字段、重复字段和 null，避免输错
-// 限定字段时将一条窄范围策略意外扩大到整个产品。
+// 限定字段时将一条窄范围策略意外扩大到整个集群。
 func DecodeStrictJSON(b []byte, dst any) error {
 	if !utf8.Valid(b) {
 		return fmt.Errorf("invalid UTF-8")

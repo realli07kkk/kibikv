@@ -50,7 +50,7 @@ consoleApp.component('trafficPanel', {
                     <div><span>键访问</span><strong>{{$ctrl.visits($ctrl.v.totals) | number}}</strong></div>
                     <div><span>缓存命中</span><strong>{{$ctrl.v.totals.cache_hits | number}}</strong></div>
                     <div><span>GET / MGET 空值</span><strong>{{$ctrl.v.totals.nil_reads | number}}</strong></div>
-                    <div><span>归属流量</span><strong>{{$ctrl.size($ctrl.v.totals.input + $ctrl.v.totals.output)}}</strong></div>
+                    <div><span>已按 slot 统计的流量</span><strong>{{$ctrl.size($ctrl.v.totals.input + $ctrl.v.totals.output)}}</strong></div>
                     <div><span>未拆分流量</span><strong>{{$ctrl.size($ctrl.v.totals.unassigned_input + $ctrl.v.totals.unassigned_output)}}</strong></div>
                 </div>
                 <canvas class="traffic-grid" width="1024" height="256" tabindex="0" ng-click="$ctrl.pick($event)" ng-keydown="$ctrl.move($event)"
@@ -238,7 +238,7 @@ consoleApp.component('trafficPanel', {
             schedule.cancel(timer);
             const u = {confirm:true, token:k.source_token, db:k.db, slot:k.slot, id:k.id, capture_id:ctrl.v.capture_id};
             Confirm.open({
-                title: '确认候选键内存？', message: '目标 Proxy 下次命中时将向主节点发起一次 MEMORY USAGE 抽样检查。结果是内存估算，不代表回复长度。',
+                title: '确认候选键内存？', message: '目标 Proxy 下次命中时将向主库发起一次 MEMORY USAGE 抽样检查。结果是内存估算，不代表回复长度。',
                 details: ['DB ' + k.db + ' · Group ' + k.group + ' · slot ' + k.slot, '指纹 ' + k.id], confirmText:'开始检查'
             }).then(() => {
                 if (id !== ticket) return;

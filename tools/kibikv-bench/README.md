@@ -10,7 +10,7 @@
 
 ## 1. 构建与交叉编译（传输到真机）
 
-本模块为独立 `go.mod`，不改动主仓库产品代码与根 `go.mod`/`go.sum`，`CGO_ENABLED=0` 零依赖静态编译：
+本模块为独立 `go.mod`，不改动主仓库代码与根 `go.mod`/`go.sum`，`CGO_ENABLED=0` 零依赖静态编译：
 
 ```bash
 # 本地编译（宿主机架构）
@@ -71,10 +71,10 @@ kibikv-bench --cluster /root/.runtime/realmachine/cluster.json --preflight --out
 
 #### slot 表与角色
 
-- [拓扑解析](internal/cluster/topology.go)按清单顺序选择有 slot 的组，支持非连续 GID、交错分 slot、非等分和零 slot 备用组。配置 Core 时查询 `GET /api/topom/stats/{xauth}`。当前主库取 `group.models[].servers[0].server`，地址必须在本组清单中。已完成的组内切主无需改旧 `role`。新主库不在清单内时，核实后更新清单。
+- [拓扑解析](internal/cluster/topology.go)按清单顺序选择有 slot 的组，支持非连续 GID、交错分 slot、非等分和零 slot 备用组。配置 Core 时查询 `GET /api/topom/stats/{xauth}`。当前主库取 `group.models[].servers[0].server`，地址必须在本组清单中。已完成的组内主库切换无需改旧 `role`。新主库不在清单内时，核实后更新清单。
 - 要求 KibiKV 的 1024 个 slot 各出现一次。拒绝未分配、迁移、锁定、待补发、组提升、PITR、组未同步、Sentinel 主库不一致以及未纳管或待重新初始化的入口。配置了 Core 就必须能读取有效快照，查询失败会中止。控制台分权签名当前未接入，不能用 TLS 替代签名。
 - 不含 Core 的静态清单可在顶层 `slots` 放 1024 条 `{"id":0,"group_id":7}` 形式的映射，或使用 `kibikv-admin --slots-status` 返回的数组（含 `backend_addr_group_id` 和 `backend_addr`）。主库按 `role=master` 或 `primary` 选择，未标角色时用第一台。只有省略 Core 和 `slots` 才按建群脚本的初始连续等分推算，余数归最后一组，证据标为 `manifest.equal`。已重分片的集群须提供实际映射。
-- [入口核对](internal/cases/preflight.go)会在写入前检查目标主库 `INFO replication` 和代理 `PING`。提供 `admin_addr` 时还读取 `/proxy` 对照产品、在线状态及每 slot 的 GID 和主库地址。在 Core 和 Proxy 管理面都可用、代理正在执行 ACL 时核对账号的 DB 绑定。缺少管理端信息时无法确认该入口的本地路由、ACL 绑定或策略计数。
+- [入口核对](internal/cases/preflight.go)会在写入前检查目标主库 `INFO replication` 和代理 `PING`。提供 `admin_addr` 时还读取 `/proxy` 对照集群、在线状态及每 slot 的 GID 和主库地址。在 Core 和 Proxy 管理面都可用、代理正在执行 ACL 时核对账号的 DB 绑定。缺少管理端信息时无法确认该入口的本地路由、ACL 绑定或策略计数。
 - [样本观测](internal/cluster/snapshot.go)在计时窗口外核对路由和进程，窗口内由后端 INFO 轮询检查角色、进程 ID 和持久化。各次读取不能构成原子快照，无法排除两次探测之间发生且已恢复的瞬时变更。测量期间应停止运维变更和其他流量。
 
 #### 认证与传输
@@ -176,7 +176,7 @@ kibikv-bench \
 - [预填充](internal/engine/populate.go)至多 16 个并发写连接。集群模式逐主库核对 `SLOTSINFO` 总数和 `DBSIZE` 及物理 slot 归属，按主库检查探针键。关闭清库时库中可能有额外键，校验数取下限，物理分布包含额外键。仅在独立目标没有 `SLOTSINFO` 时允许回退到按键计算的分布。
 - [多键选取](internal/keyspace/keyspace.go)从前 65536 个编号内的非空 slot 构建索引，按实际归属分组后等距选 slot。多组场景保证每批至少跨两个组，不保证每批覆盖全部组。批量小于 2、键空间不能跨 slot 或无法覆盖有 slot 的组时中止。多键使用确定性轮转，不采用单键的 Zipf 分布。
 - 旧版并行直连可能把读写送到非归属主库，单主库和顺序模式也曾在每个组写入完整键空间。请使用干净测试集群和同一版本工具重测 A/B。顺序结果之和不能解释为并发容量。任何一轮失败或阻塞时保留各轮证据，不生成跨轮显著性结论。
-- 热键与镜像场景需本机验证配置和进程。仅支持回环业务与管理地址，改配置前核对 PID、产品及地址。远端不采集本机同 PID 的 RSS 和 FD。操作系统异常中断或管理面失联时仍须人工核对配置与进程。
+- 热键与镜像场景需本机验证配置和进程。仅支持回环业务与管理地址，改配置前核对 PID、集群及地址。远端不采集本机同 PID 的 RSS 和 FD。操作系统异常中断或管理面失联时仍须人工核对配置与进程。
 - 重启 Proxy 时按 `setup_cluster.py` 的 `coordinator.connection_args` 选择上线方式。单独传入 etcd 地址的集群保留 `--etcd` 和 `--etcd-config`。参数和清单中的文件或地址不一致时，在改配置前阻塞。旧清单缺少该字段时沿用 Core 和可选的 `config_file`。若 `features.proxy_online=true`，每次重启还要等到 `etcd_registration.registered=true`。
 
 ## 5. 关键参数速查

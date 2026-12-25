@@ -8,7 +8,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/proxy/redis"
 )
 
-// 以同一个主从身份共享故障水位。旧连接迟到的错误不会污染换代后的新副本。
+// 同一主库和副本组合共享最近故障时间。旧连接迟到的错误不会影响新副本。
 type replicaHealth struct {
 	failedAt atomic.Int64
 	failures atomic.Uint64
@@ -120,6 +120,6 @@ func (n *replicaCandidate) weight(rule *readRule) int {
 }
 
 func (n *replicaCandidate) accepts(seed uint, weight int) bool {
-	// 与主副本权重、分组轮询的种子分布解耦。地址不同的候选各自分流。
+	// 与主库和副本的读权重、分组轮询的种子分布解耦。地址不同的候选各自分流。
 	return weight >= 100 || weight > 0 && int((uint32(seed)*40503+n.salt)&65535)*100 < weight*65536
 }

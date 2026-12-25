@@ -58,7 +58,7 @@ func (e *Election) ChangeTask(ctx context.Context, t models.Term, s *Snapshot, o
 	})
 }
 
-// 仅归档上一任期的原证据。PITR 维护标记、执行进程、未知结果及业务数据都不随归档改变。
+// 仅归档重新选主前的操作记录。PITR 维护标记、执行进程、未知结果及业务数据都不随归档改变。
 func (e *Election) ReviewOperation(ctx context.Context, t models.Term, s *Snapshot, op models.OperationReceipt, id string, epoch, version int64, valid func() bool) (models.OperationReceipt, error) {
 	if !e.plan.Work.Enabled || op.Action != "recovery/ack" || epoch <= 0 || epoch >= t.Epoch || version <= 0 {
 		return models.OperationReceipt{}, ErrUnsafe
@@ -113,7 +113,7 @@ func (e *Election) updateWork(ctx context.Context, t models.Term, s *Snapshot, v
 		return nil, err
 	}
 	k := workKey(t.ClusterIdentity)
-	// 预留终态与核对空间。提交与旧任务、拓扑和切换的任何并发变化都必须重读。
+	// 预留最终结果与核对空间。提交与旧任务、拓扑和切换的任何并发变化都必须重读。
 	if ticket != nil && !ticket.Delivery && ticket.State == ops.Claimed && len(data) > ops.AdmissionBytes {
 		return nil, ops.ErrWorkFull
 	}
@@ -193,7 +193,7 @@ func (c *Client) EnableWithTasks(p models.ControlPlan, authority string, expecte
 	if !p.Work.Enabled || source == nil {
 		return ErrUnsafe
 	}
-	return c.changeLeaseMode("enable-lease", p, authority, expected, "", source)
+	return c.changeLeaseMode("enable-lease", p, authority, expected, "", source, nil)
 }
 
 func (c *Client) WorkSealed(id models.ClusterIdentity) (bool, error) {
@@ -229,7 +229,7 @@ func (c *Client) CheckWorkSource(id models.ClusterIdentity, authority string, ex
 	return nil
 }
 
-// 换届后即使拓扑尚未恢复也要显式标记上一任期的不确定动作。
+// 重新选主后，即使拓扑尚未恢复，也要标出原 Master 未确认的操作。
 // 此路径只收紧状态，不派发工作，也不改变任何拓扑、维护标记或业务数据。
 func (e *Election) RecoverWork(ctx context.Context, t models.Term, s *Snapshot, valid func() bool) (bool, error) {
 	if !e.plan.Work.Enabled || s == nil || t != s.term || t.ClusterIdentity != e.plan.ClusterIdentity || valid == nil {

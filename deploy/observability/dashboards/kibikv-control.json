@@ -91,7 +91,7 @@
       {
         "name": "product",
         "type": "query",
-        "label": "产品",
+        "label": "集群",
         "datasource": {
           "type": "prometheus",
           "uid": "$ds"
@@ -569,7 +569,7 @@
     },
     {
       "title": "租约剩余时间",
-      "description": "按有效续租回执和本地时间估算的剩余秒数。结合注册状态判断，不能当成远端实时查询。\n\nkibikv_coordinator_lease_ttl_seconds · Gauge · s",
+      "description": "按有效续租确认和本地时间估算的剩余秒数。结合注册状态判断，不能当成远端实时查询。\n\nkibikv_coordinator_lease_ttl_seconds · Gauge · s",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -1771,7 +1771,7 @@
     },
     {
       "title": "共享 Core 集群在线状态",
-      "description": "按节点清单中的合法集群身份采样。持久模式运行中或租约模式本机管理主就绪为 1，备机、启动失败或停止为 0。进程退出后缺测。单机模式不产生此指标。\n\nkibikv_core_cluster_online · Gauge · 1",
+      "description": "按节点清单中的合法集群身份采样。持久模式运行中或租约模式本机 Master 就绪为 1，备节点、启动失败或停止为 0。进程退出后缺测。单机模式不产生此指标。\n\nkibikv_core_cluster_online · Gauge · 1",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1881,8 +1881,8 @@
       "collapsed": true,
       "panels": [
         {
-          "title": "管理主就绪",
-          "description": "本节点持有已确认的 Ready 任期时为 1。按集群跨节点求和，正常为 1。备机为 0，缺测另查进程。\n\nkibikv_core_leader_ready · Gauge · 1",
+          "title": "Master 就绪",
+          "description": "本节点已确认是 Master 且状态为 Ready 时为 1。按集群跨节点求和，正常为 1。备节点为 0，缺测另查进程。\n\nkibikv_core_leader_ready · Gauge · 1",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -1903,7 +1903,7 @@
                     },
                     "1": {
                       "color": "green",
-                      "text": "本机主管就绪",
+                      "text": "本机 Master 就绪",
                       "index": 1
                     }
                   }
@@ -1987,8 +1987,8 @@
           }
         },
         {
-          "title": "元数据写入就绪",
-          "description": "管理主就绪且显式开放空分组增删时为 1。不能据此放行后端操作。\n\nkibikv_core_metadata_write_ready · Gauge · 1",
+          "title": "空分组增删是否可用",
+          "description": "Master 就绪且启用空分组增删时为 1。只允许新建空分组或删除没有 slot 引用的空分组。不能据此判断业务写入或后端操作是否可用。\n\nkibikv_core_metadata_write_ready · Gauge · 1",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2004,12 +2004,12 @@
                   "options": {
                     "0": {
                       "color": "blue",
-                      "text": "关闭",
+                      "text": "暂不可用",
                       "index": 0
                     },
                     "1": {
                       "color": "green",
-                      "text": "允许空组写入",
+                      "text": "允许增删空分组",
                       "index": 1
                     }
                   }
@@ -2093,8 +2093,8 @@
           }
         },
         {
-          "title": "内置巡检样本年龄",
-          "description": "最近一次完整巡检距今的秒数。仅启用内置巡检且当前任期已有样本时提供。\n\nkibikv_core_failover_sample_age_seconds · Gauge · s",
+          "title": "距上次内置巡检的时间",
+          "description": "最近一次完整巡检距今的秒数。仅在启用内置巡检且 Master 本次接管后已有样本时提供。\n\nkibikv_core_failover_sample_age_seconds · Gauge · s",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2177,7 +2177,7 @@
         },
         {
           "title": "内置巡检样本失效",
-          "description": "任期内未取得样本或样本年龄超过两轮周期与 5 秒的较大值为 1。关闭和待机不报。\n\nkibikv_core_failover_sample_stale · Gauge · 1",
+          "description": "Master 本次接管后尚无样本，或样本距今超过两轮巡检周期与 5 秒中的较大值时为 1。未启用巡检或节点为备节点时不上报。\n\nkibikv_core_failover_sample_stale · Gauge · 1",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2193,12 +2193,12 @@
                   "options": {
                     "0": {
                       "color": "green",
-                      "text": "新鲜",
+                      "text": "巡检结果有效",
                       "index": 0
                     },
                     "1": {
                       "color": "red",
-                      "text": "缺测或过期",
+                      "text": "缺失或过期",
                       "index": 1
                     }
                   }
@@ -2283,7 +2283,7 @@
         },
         {
           "title": "入口排空未确认",
-          "description": "排空超时或紧急冻结回执未齐为 1。不能据此释放连接或重放业务。\n\nkibikv_core_failover_drain_pending · Gauge · 1",
+          "description": "排空超时或紧急暂停转发的确认不全为 1。不能据此释放连接或重放业务。\n\nkibikv_core_failover_drain_pending · Gauge · 1",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2299,7 +2299,7 @@
                   "options": {
                     "0": {
                       "color": "green",
-                      "text": "无未决",
+                      "text": "无待确认项",
                       "index": 0
                     },
                     "1": {
@@ -2388,8 +2388,8 @@
           }
         },
         {
-          "title": "旧主隔离待核对",
-          "description": "隔离结果未知、已隔离尚未确认升主或持续隔离证明失效时为 1。\n\nkibikv_core_failover_fenced_pending · Gauge · 1",
+          "title": "原主库隔离待核对",
+          "description": "隔离结果未知、已隔离尚未确认副本提升结果或持续隔离证明失效时为 1。\n\nkibikv_core_failover_fenced_pending · Gauge · 1",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2405,7 +2405,7 @@
                   "options": {
                     "0": {
                       "color": "green",
-                      "text": "无未决",
+                      "text": "无待确认项",
                       "index": 0
                     },
                     "1": {
@@ -2741,7 +2741,7 @@
         },
         {
           "title": "共享任务待调度",
-          "description": "开启共享任务后当前任期最近一次采样的排队定义数，包括尚未到期的计划。待机不报。\n\nkibikv_core_tasks_queued · Gauge · 1",
+          "description": "开启共享任务后，Master 最近一次采样的排队任务数，包括尚未到期的计划。备节点不报。\n\nkibikv_core_tasks_queued · Gauge · 1",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2824,7 +2824,7 @@
         },
         {
           "title": "共享任务执行中",
-          "description": "已领取或已提交但还没有终态的任务数，不含通知。\n\nkibikv_core_tasks_running · Gauge · 1",
+          "description": "已领取或已提交但尚未结束的任务数，不含通知。\n\nkibikv_core_tasks_running · Gauge · 1",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2906,8 +2906,8 @@
           }
         },
         {
-          "title": "共享窗口待核对",
-          "description": "可能已经执行、结果待核对的窗口数。请查原节点与执行证据。\n\nkibikv_core_tasks_review · Gauge · 1",
+          "title": "待核对的共享任务执行记录",
+          "description": "可能已执行但结果尚未确认的任务执行次数。请在原执行节点核对执行记录。\n\nkibikv_core_tasks_review · Gauge · 1",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -3196,7 +3196,7 @@
         },
         {
           "title": "接管受阻",
-          "description": "本地任期存在未通过的恢复核对时为 1。原因见授权状态接口。\n\nkibikv_core_recovery_blocked · Gauge · 1",
+          "description": "本节点接管时仍有恢复检查未通过则为 1。可在 Core 高可用页查看原因。\n\nkibikv_core_recovery_blocked · Gauge · 1",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -3407,8 +3407,8 @@
           }
         },
         {
-          "title": "续租确认年龄",
-          "description": "从最后一次成功续租的请求发出到采样的秒数。未确认或无本地任期时缺测。\n\nkibikv_core_lease_ack_age_seconds · Gauge · s",
+          "title": "距上次续租确认的时间",
+          "description": "从最后一次成功续租的请求发出到采样的秒数。尚未确认或本机为备节点时缺测。\n\nkibikv_core_lease_ack_age_seconds · Gauge · s",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -3490,8 +3490,8 @@
           }
         },
         {
-          "title": "权属核对年龄",
-          "description": "从最后一次成功线性核对的请求发出到采样的秒数。未确认或无本地任期时缺测。\n\nkibikv_core_ownership_age_seconds · Gauge · s",
+          "title": "距上次确认 Master 身份的时间",
+          "description": "从最近一次成功确认 Master 身份的请求发出到采样的秒数。尚未确认或本机为备节点时缺测。\n\nkibikv_core_ownership_age_seconds · Gauge · s",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -3573,8 +3573,8 @@
           }
         },
         {
-          "title": "管理进展年龄",
-          "description": "自任期开始或最后一次完成串行自检、有效恢复步骤以来的秒数。备机缺测。\n\nkibikv_core_progress_age_seconds · Gauge · s",
+          "title": "距上次自检或恢复进展的时间",
+          "description": "从最近一次完成自检或恢复步骤到采样的秒数。首次检查前从开始接管时算起。备节点缺测。\n\nkibikv_core_progress_age_seconds · Gauge · s",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -3656,8 +3656,8 @@
           }
         },
         {
-          "title": "竞选尝试",
-          "description": "本节点通过容量检查后发起的竞选次数，含失败和竞争落败。\n\nkibikv_core_election_attempts_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "title": "选主尝试次数",
+          "description": "本节点通过容量检查后参与选主的次数，包括请求失败和其他节点成为 Master 的情况。\n\nkibikv_core_election_attempts_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -3779,8 +3779,8 @@
           }
         },
         {
-          "title": "任期结束",
-          "description": "本地任期完成清理的次数，含主动让位和停机。\n\nkibikv_core_leadership_losses_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "title": "本节点退出 Master 的次数",
+          "description": "本节点停止作为 Master 运行并完成清理的次数，包括手动切换和停机。\n\nkibikv_core_leadership_losses_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -3902,8 +3902,8 @@
           }
         },
         {
-          "title": "管理请求转发",
-          "description": "转给已核对管理主的尝试次数。仅首个接入节点记录。\n\nkibikv_core_forward_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "title": "转发到 Master 的请求",
+          "description": "转给已确认的 Master 的尝试次数。仅首个接入节点记录。\n\nkibikv_core_forward_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -4026,7 +4026,7 @@
         },
         {
           "title": "写入结果未知",
-          "description": "本地提交或节点转发未取得明确结果的次数。按操作号查证，不能按失败重发。\n\nkibikv_core_write_outcome_unknown_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "description": "本地提交或节点转发未取得明确结果的次数。按操作 ID 查证，不能按失败重发。\n\nkibikv_core_write_outcome_unknown_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -4148,8 +4148,8 @@
           }
         },
         {
-          "title": "本地接管耗时",
-          "description": "从本机开始竞选到该任期首次就绪的秒数。未就绪的任期不计，不包含旧租约到期等待。\n\nkibikv_core_takeover_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+          "title": "Master 接管耗时",
+          "description": "从本节点开始参与选主到成为 Master 并首次就绪的秒数。仅统计成功就绪的样本，不含等待旧租约过期的时间。\n\nkibikv_core_takeover_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -4257,8 +4257,8 @@
           }
         },
         {
-          "title": "本地接管耗时 · 样本数",
-          "description": "从本机开始竞选到该任期首次就绪的秒数。未就绪的任期不计，不包含旧租约到期等待。\n\nkibikv_core_takeover_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
+          "title": "Master 接管耗时 · 样本数",
+          "description": "从本节点开始参与选主到成为 Master 并首次就绪的秒数。仅统计成功就绪的样本，不含等待旧租约过期的时间。\n\nkibikv_core_takeover_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -6295,7 +6295,7 @@
         },
         {
           "title": "所有权核验失败",
-          "description": "Core 核对同一代际锁时读取失败、记录缺失或持有者不符的次数。\n\nkibikv_coordinator_lock_check_failures_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "description": "Core 核对同一版本的拓扑锁时读取失败、记录缺失或持有者不符的次数。\n\nkibikv_coordinator_lock_check_failures_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -6538,7 +6538,7 @@
         },
         {
           "title": "租约剩余时间",
-          "description": "按有效续租回执和本地时间估算的剩余秒数。结合注册状态判断，不能当成远端实时查询。\n\nkibikv_coordinator_lease_ttl_seconds · Gauge · s",
+          "description": "按有效续租确认和本地时间估算的剩余秒数。结合注册状态判断，不能当成远端实时查询。\n\nkibikv_coordinator_lease_ttl_seconds · Gauge · s",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -6620,8 +6620,8 @@
           }
         },
         {
-          "title": "续租回执年龄",
-          "description": "距最近一次有效租约续期回执的秒数。尚无回执时缺测。\n\nkibikv_coordinator_keepalive_age_seconds · Gauge · s",
+          "title": "距上次续租确认的时间",
+          "description": "距最近一次有效续租确认的秒数。尚无确认记录时缺测。\n\nkibikv_coordinator_keepalive_age_seconds · Gauge · s",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -6703,7 +6703,7 @@
           }
         },
         {
-          "title": "续租回执",
+          "title": "续租确认",
           "description": "收到 TTL 大于零的有效续租响应总数。长期停止增长时结合剩余时间核对。\n\nkibikv_coordinator_keepalive_responses_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
           "datasource": {

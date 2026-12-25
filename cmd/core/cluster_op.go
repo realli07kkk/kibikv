@@ -1,13 +1,16 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/consoleauth"
@@ -15,6 +18,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/models/etcd"
 	"github.com/realli07kkk/kibikv/pkg/ops"
 	"github.com/realli07kkk/kibikv/pkg/topom"
+	"github.com/realli07kkk/kibikv/pkg/utils/tlsconfig"
 )
 
 // 危险操作单独执行，不随节点启动重放。身份、预期版本及隔离确认全部显式给出。
@@ -25,7 +29,7 @@ type clusterOperation struct {
 	LegacyInterval string `json:"legacy_interval,omitempty"`
 	NoMaintains    bool   `json:"no_maintains,omitempty"`
 	Action         string `json:"action"`
-	Expected       int64  `json:"expected_revision,omitempty"`
+	Expected       int64  `json:"expected_revision"`
 	Isolated       bool   `json:"isolation_confirmed,omitempty"`
 	Kind           string `json:"kind,omitempty"`
 	ResourceID     string `json:"resource_id,omitempty"`
@@ -34,14 +38,40 @@ type clusterOperation struct {
 }
 
 func runClusterOperation(m nodeManifest, cfg *coreConfig) error {
-	var op clusterOperation
-	if err := readJSON(cfg.ClusterOp.Value, &op); err != nil {
+	var input struct {
+		clusterOperation
+		Expected *int64 `json:"expected_revision"`
+	}
+	if err := readJSON(cfg.ClusterOp.Value, &input); err != nil {
 		return err
+	}
+	op := input.clusterOperation
+	if input.Expected != nil {
+		op.Expected = *input.Expected
+	} else if op.Action == "register" {
+		return fmt.Errorf("explicit expected_revision required for registration")
 	}
 	if err := op.Validate(); err != nil {
 		return err
 	}
-	for _, spec := range m.Clusters {
+	specs := m.Clusters
+	if m.ClusterDirectory != "" {
+		found := false
+		for _, s := range specs {
+			if s.ClusterIdentity == op.ClusterIdentity {
+				found = true
+				break
+			}
+		}
+		if !found {
+			s, err := m.catalogSpec(op.ClusterIdentity)
+			if err != nil {
+				return err
+			}
+			specs = []clusterSpec{s}
+		}
+	}
+	for _, spec := range specs {
 		if spec.ClusterIdentity != op.ClusterIdentity || (spec.Mode != models.ManagedPersistent && spec.Mode != models.ManagedLease) {
 			continue
 		}
@@ -120,6 +150,69 @@ func runClusterOperation(m nodeManifest, cfg *coreConfig) error {
 			}
 			return json.NewEncoder(os.Stdout).Encode(src)
 		}
+		if spec.dynamic && (op.Action == "register" || op.Action == "preflight") {
+			config, err := spec.config(m.StateDir, m.AdminAddr)
+			if err != nil {
+				return err
+			}
+			etcdID, _ := client.InitialEndpointVersions()
+			plan, _, authority, err := m.plan(spec, config, etcdID)
+			if err != nil {
+				return err
+			}
+			entries, revision, err := client.Catalog(context.Background())
+			if err != nil {
+				return err
+			}
+			for _, e := range entries {
+				if (e.Name == spec.Name || e.ID == spec.ID) && (e.ClusterIdentity != spec.ClusterIdentity || e.Authority != authority) {
+					return fmt.Errorf("cluster name, identity or authority already reserved")
+				}
+			}
+			if spec.EtcdConfig != "" {
+				args := cfg.CoordinatorArg
+				args.ConfigFile, args.HasConfigFile = spec.EtcdConfig, true
+				conn, err := args.Build(strings.Join(base.Endpoints, ","))
+				if err != nil {
+					return err
+				}
+				scoped, err := etcd.New(conn)
+				if err != nil {
+					return err
+				}
+				clusterID, _ := scoped.InitialEndpointVersions()
+				scoped.Close()
+				if clusterID != etcdID {
+					return fmt.Errorf("cluster etcd identity mismatch")
+				}
+			}
+			if op.Action == "preflight" {
+				entries = slices.DeleteFunc(entries, func(e etcd.CatalogEntry) bool { return e.ClusterIdentity == spec.ClusterIdentity })
+			}
+			if _, err = m.catalogBudget(entries, &spec); err != nil {
+				return err
+			}
+			transport, err := tlsconfig.ProxyClient(spec.ProxyCA, spec.ProxyCert, spec.ProxyKey)
+			if err != nil {
+				return err
+			}
+			if op.Action == "preflight" {
+				b, err := json.Marshal(plan)
+				if err != nil {
+					return err
+				}
+				d := demand(spec)
+				return json.NewEncoder(os.Stdout).Encode(map[string]any{"cluster": spec.ClusterIdentity, "directory_revision": revision, "servers": d.Servers, "proxies": d.Proxies, "candidates": len(m.Nodes), "plan_digest": fmt.Sprintf("%x", sha256.Sum256(b))})
+			}
+			if !op.Isolated || op.Expected < 0 {
+				return fmt.Errorf("registration requires isolation and a nonnegative expected revision")
+			}
+			t, _, err := topom.NewManaged(registrationClient{client, op.Expected}, config, topom.ManagedOptions{ClusterIdentity: spec.ClusterIdentity, Resources: spec.Resources, AdminAddr: m.AdminAddr, ProxyTLS: transport})
+			if err != nil {
+				return err
+			}
+			return t.Close()
+		}
 		if !op.Isolated || op.Expected <= 0 {
 			return fmt.Errorf("isolation confirmation and expected revision required")
 		}
@@ -140,6 +233,17 @@ func runClusterOperation(m nodeManifest, cfg *coreConfig) error {
 			if _, err := newBudget(m, m.Nodes[m.NodeID]); err != nil {
 				return err
 			}
+			var admission *etcd.CatalogAdmission
+			if op.Action == "enable-lease" && spec.dynamic {
+				entries, revision, err := client.Catalog(context.Background())
+				if err != nil {
+					return err
+				}
+				if _, err = m.catalogBudget(entries, &spec); err != nil {
+					return err
+				}
+				admission = &etcd.CatalogAdmission{Revision: revision, Placement: m.placement(spec)}
+			}
 			if op.Action == "enable-lease" && plan.Work.Enabled {
 				sealed, err := client.WorkSealed(spec.ClusterIdentity)
 				if err != nil {
@@ -154,6 +258,9 @@ func runClusterOperation(m nodeManifest, cfg *coreConfig) error {
 						if op.SourceNode != m.NodeID || op.QueueDigest != src.Digest {
 							return fmt.Errorf("preview and confirm this node's task queue first")
 						}
+						if admission != nil {
+							return client.EnableCatalog(plan, authority, op.Expected, src, *admission)
+						}
 						return client.EnableWithTasks(plan, authority, op.Expected, src)
 					}
 				}
@@ -161,7 +268,12 @@ func runClusterOperation(m nodeManifest, cfg *coreConfig) error {
 					return fmt.Errorf("task source missing or already sealed")
 				}
 			}
+			if admission != nil {
+				return client.EnableCatalog(plan, authority, op.Expected, nil, *admission)
+			}
 			return client.ChangeLeaseMode(op.Action, plan, authority, op.Expected, op.DrainID)
+		case "detach":
+			return client.DetachCluster(op.ClusterIdentity, op.Expected)
 		case "handoff-legacy":
 			return client.HandoffCluster(op.ClusterIdentity, op.Expected)
 		case "reenroll":
@@ -178,6 +290,15 @@ func runClusterOperation(m nodeManifest, cfg *coreConfig) error {
 		}
 	}
 	return fmt.Errorf("unknown operation, cluster or resource")
+}
+
+type registrationClient struct {
+	*etcd.Client
+	expected int64
+}
+
+func (r registrationClient) PrepareCluster(id models.ClusterIdentity, authority string, resources []models.Resource, verify func(models.Resource) error) error {
+	return r.RegisterCluster(id, authority, resources, verify, r.expected)
 }
 
 // 只转换旧参数，不把旧的自动执行权限带入新部署。频率与断链上限从此独立。

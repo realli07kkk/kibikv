@@ -27,12 +27,14 @@ import (
 // pinned by the parser tests.
 const coreUsage = `
 Usage:
-	kibikv-core [--ncpu=N] [--config=CONF] [--log=FILE] [--log-level=LEVEL] [--host-admin=ADDR] [--pidfile=FILE] [--etcd=URL[,URL...]] [--etcd-config=FILE] [--product_name=NAME] [--product_auth=AUTH]
+	kibikv-core [--ncpu=N] [--config=CONF] [--log=FILE] [--log-level=LEVEL] [--host-admin=ADDR] [--pidfile=FILE] [--etcd=URL[,URL...]] [--etcd-config=FILE] [--cluster-name=NAME] [--cluster-auth=AUTH]
 	kibikv-core --clusters=FILE [--cluster-op=FILE] (--etcd=URL[,URL...] | --etcd-config=FILE)
  kibikv-core  --default-config
 	kibikv-core  --version
 
 Options:
+    --cluster-name=NAME         cluster name (legacy --product_name).
+    --cluster-auth=AUTH         cluster credential (legacy --product_auth). Prefer a protected file.
  --clusters=FILE             shared Core with per-cluster lock mode, strict JSON manifest.
  --cluster-op=FILE           run one offline cluster operation and exit.
 	--ncpu=N                    set runtime.GOMAXPROCS to N, default is runtime.NumCPU().
@@ -215,7 +217,7 @@ func credentialState(v string) string {
 	return "<set>"
 }
 
-// logLockHolder reports which instance holds the product lock. It is a
+// logLockHolder reports which instance holds the cluster lock. It is a
 // best-effort diagnostic: a failed read must never turn the conflict into
 // anything else, and only the lock holder fields are logged.
 func logLockHolder(store *models.Store, err error) {

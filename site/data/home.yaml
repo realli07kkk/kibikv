@@ -53,7 +53,7 @@ cards:
       url: docs/deployment/
     - name: 集群运维
       icon: fa-solid fa-layer-group
-      desc: 管理主副本、切换主库，按容量和流量规划 slot 迁移。
+      desc: 维护主库与副本，执行主库切换，按容量和流量规划 slot 迁移。
       url: docs/operations/
     - name: 排查慢请求
       icon: fa-solid fa-chart-line

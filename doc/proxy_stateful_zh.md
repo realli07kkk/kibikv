@@ -46,7 +46,7 @@ XREAD BLOCK 5000 STREAMS {stream}:A {stream}:B $ $
 
 - 同一客户端先等前序命令完成，再向独享连接发送一次原始命令。等待期间暂停本会话后续命令。Reactor 额外限制并行等待数，不占普通慢路径 worker。触及上限返回 BUSY。
 - 前序请求排空、建连与发送共享 5 秒预算。超时参数最大为 2147483647 秒。正值由主库执行超时，Proxy 另留 5 秒接收裕量。0 允许持续等待，等待期间暂停独享空闲回收。单次回复解码预算 64 MiB（含结构开销），嵌套最多 32 层。大结果应限制 COUNT 并控制单个元素大小。
-- 客户端 TCP 关闭、会话终止、ACL 变化、目标 slot 更新、切主及关机将撤销等待。slot 迁移在等待旧请求退出前先断开该 slot 专用连接。若命令已投递但未取得完整回复，包括超过预算或断线，返回 `ERR blocking command interrupted, outcome unknown`（客户端已经断开时无法送达）。应用应核查队列或消费组状态，Proxy 不重放。正常等待超时保留后端空回复。
+- 客户端 TCP 关闭、会话终止、ACL 变化、目标 slot 更新、主库切换及关机将撤销等待。slot 迁移在等待旧请求退出前先断开该 slot 专用连接。若命令已投递但未取得完整回复，包括超过预算或断线，返回 `ERR blocking command interrupted, outcome unknown`（客户端已经断开时无法送达）。应用应核查队列或消费组状态，Proxy 不重放。正常等待超时保留后端空回复。
 
 ## 发布订阅
 
@@ -111,7 +111,7 @@ HELLO 2
 
 - `session_reset_enabled=true` 允许无参 RESET。遵循内核 NO_AUTH 语义，已有 ACL 身份时进行权限校验。先等同会话前序请求完成，关闭事务、订阅和跟踪，撤销专属连接、清除账号、DB、名称、最近写入时间与 RESP3 状态。保留连接 ID、客户端库名和版本、限流与连接保护记录。响应 `+RESET`。已发送的操作仍可能生效；同一连接处于阻塞中时先从其他会话解除等待。
 - `client_unblock_enabled=true` 还需启用 `client_extensions_enabled` 以及 `blocking_commands_enabled`、`wait_enabled`、`waitaof_enabled` 中的至少一项。后端服务账号要有 INFO SERVER 和 CLIENT ID 权限，使用原独享连接记录 run_id 与后端 ID，再以实际业务账号执行命令。启用前核对权限，否则阻塞或保留写连接初始化失败。
-- `CLIENT UNBLOCK id [TIMEOUT|ERROR]` 仅在当前 Proxy 的活动独享等待中查找会话 ID。命中后按目标 slot 和代际复核，另用一条独享控制连接以调用者身份发送，仍受配额限制。无效或已结束的等待返回 0。成功返回 1，原调用得到对应命令的超时回复或 `UNBLOCKED`。不接受用户直接指定内核 client id 或地址，不跨 Proxy，断线后不重放。
+- `CLIENT UNBLOCK id [TIMEOUT|ERROR]` 仅在当前 Proxy 的活动独享等待中查找会话 ID。命中后按目标 slot 和配置版本复核，另用一条独享控制连接以调用者身份发送，仍受配额限制。无效或已结束的等待返回 0。成功返回 1，原调用得到对应命令的超时回复或 `UNBLOCKED`。不接受用户直接指定内核 client id 或地址，不跨 Proxy，断线后不重放。
 
 ## 复制和落盘确认
 

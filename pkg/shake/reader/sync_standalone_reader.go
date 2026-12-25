@@ -816,7 +816,7 @@ func (r *syncStandaloneReader) sendReplconfAck() {
 	}
 }
 
-// SetCutoverOffset 保留停止时逐分片采样的目标位置，供终态核对。
+// SetCutoverOffset 保留停止时逐分片采样的目标位置，供最终状态核对。
 func (r *syncStandaloneReader) SetCutoverOffset(offset int64) {
 	r.updateStat(func(s *syncStandaloneReaderStat) { s.CutoverOffset = &offset })
 }

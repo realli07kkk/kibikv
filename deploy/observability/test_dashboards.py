@@ -40,8 +40,8 @@ class DashboardTest(unittest.TestCase):
             if name != "kibikv_monitor_":
                 self.assertEqual(fixed[name], {"Gauge": "Gauge", "Counter": "Sum"}.get(call, "Histogram"), name)
         kinds = {m.name: m.kind for m in self.catalog.values()}
-        self.assertEqual(Counter(kinds.values()), {"Sum": 88, "Gauge": 259, "Histogram": 16})
-        self.assertEqual(len(fixed), 151)
+        self.assertEqual(Counter(kinds.values()), {"Sum": 89, "Gauge": 261, "Histogram": 16})
+        self.assertEqual(len(fixed), 154)
         summary = g.DICTIONARY.read_text(encoding="utf-8")
         self.assertIn(f"覆盖 {len(kinds)} 个 OTLP 指标名", summary)
         self.assertIn(f"{len(fixed)} 个由 Go 组件直接上报", summary)
@@ -55,6 +55,13 @@ class DashboardTest(unittest.TestCase):
                 self.assertIn('"' + m.key + '"', code)
             self.assertIn(m.unit, g.UNITS)
             self.assertTrue(m.desc.endswith("。"), m.name)
+
+    def test_node_directory_without_cluster_label(self):
+        for key in ("loaded_clusters", "pending_clusters", "sync_errors_total"):
+            metric = self.catalog["core_catalog_" + key]
+            self.assertEqual(metric.board(), "runtime")
+            self.assertNotIn("kibikv.product", g.selector(metric, metric.services()[0]))
+            self.assertNotIn("kibikv.product", next(demo.labels(metric)))
 
     def test_core_readiness_colors(self):
         for key in ("core_leader_ready", "core_metadata_write_ready", "core_cluster_online"):

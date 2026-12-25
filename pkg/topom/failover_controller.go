@@ -31,7 +31,7 @@ type FailoverStatus struct {
 	Times           map[string]int64   `json:"times_ms,omitempty"`
 }
 
-// 每个任期单独构造，在该任期的管理串行区执行。观察结果不能跨届作为授权。
+// 每次选出 Master 后单独构造，在该节点串行执行。重新选主后不得沿用先前的巡检结果授权。
 type FailoverController struct {
 	sample   atomic.Pointer[failoverSample]
 	metrics  *FailoverMetrics
@@ -67,7 +67,7 @@ func (c *FailoverController) publish(t models.Term, f *models.Failover, list []F
 	c.status.Store(v)
 }
 
-// 定向复探不占拓扑锁，同时最多八条新连接。使用单独的 INFO 连接，迟到结果不会回填下一任期。
+// 再次探测异常节点不占拓扑锁，同时最多八条新连接。使用单独的 INFO 连接，重新选主后丢弃旧请求的迟到结果。
 type groupProbe struct {
 	servers []string
 	health  map[string]*ServerHealth
@@ -212,7 +212,7 @@ func (c *FailoverController) preflight(ctx stdcontext.Context, t models.Term, s 
 type AdvancePromotion func(*models.Group) (int64, error)
 
 // Step 只接受已核对的快照。一次最多开启一个组动作，其余组保留本轮判定。
-// 任期尚在 recovering 时只取证，普通巡检即使外部连接异常也不能直接提升。
+// Master 仍处于 recovering 时只取证，普通巡检即使外部连接异常也不能直接提升。
 func (c *FailoverController) Step(ctx stdcontext.Context, v *LeaseView, t models.Term, f *models.Failover, valid func() bool, advance AdvancePromotion) string {
 	if c.mode == models.FailoverOff && f == nil {
 		return ""
@@ -337,7 +337,7 @@ func (c *FailoverController) Step(ctx stdcontext.Context, v *LeaseView, t models
 	return ""
 }
 
-// 在所有入口使用同一短截止。确认到每一台的启动身份，禁止跳过失联地址。
+// 在所有入口使用同一短截止。逐台确认进程启动标识，禁止跳过失联地址。
 func (c *FailoverController) routes(ctx stdcontext.Context, t models.Term, s *Topom, snap *topoSnapshot, f *models.Failover, action string, valid func() bool) bool {
 	if len(f.Entries) == 0 || len(f.Entries) != len(snap.proxy) {
 		return false

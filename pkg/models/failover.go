@@ -156,7 +156,7 @@ func (f *Failover) Allows(action string) bool {
 	return false
 }
 
-// 首次提交新路由摘要必须匹配冻结时的旧摘要。同一任期不能任意重复改写。
+// 首次提交新路由摘要必须匹配冻结时的旧摘要。选主版本不变时不能任意重复改写。
 func (f *Failover) OriginalEntry(p *Proxy) bool {
 	return slices.ContainsFunc(f.Entries, func(e FailoverEntry) bool {
 		return e.Token == p.Token && e.Boot == p.StartTime && e.Epoch == p.AdmissionEpoch && e.Digest == p.AdmissionDigest

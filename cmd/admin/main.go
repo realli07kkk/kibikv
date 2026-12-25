@@ -31,7 +31,7 @@ Usage:
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH]  --fillslots=FILE [--locked]
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH]  --reset-stats
 	kibikv-admin [-v] --proxy=ADDR [--auth=AUTH]  --forcegc
-	kibikv-admin [-v] --core=ADDR[,ADDR...] --cluster=NAME (--leadership|--operation=ID|--step-down --record-epoch=N --confirm)
+	kibikv-admin [-v] --core=ADDR[,ADDR...] --cluster=NAME (--leadership|--operation=ID|--switch-master --record-epoch=N --confirm)
 	kibikv-admin [-v] --core=ADDR[,ADDR...] --cluster=NAME (--tasks|--task-change=FILE|--task-audit|--task-check=ID)
  kibikv-admin [-v] --core=ADDR                [config|model|stats|slots|group|proxy|recovery]
 	kibikv-admin [-v] --core=ADDR                 --recovery-ack=ID --record-epoch=N --record-version=N --confirm
@@ -85,16 +85,21 @@ Usage:
 	kibikv-admin [-v] --core-list                                (--etcd=URL[,URL...]|--etcd-config=FILE)
 
 Examples:
+	kibikv-admin --etcd-config=etcd.toml --cluster=demo --show-lock
+	kibikv-admin --etcd-config=etcd.toml --cluster=demo --remove-lock --expected-revision=417 --confirm
+
+Legacy spelling:
 	kibikv-admin --etcd-config=etcd.toml --product=demo --show-lock
 	kibikv-admin --etcd-config=etcd.toml --product=demo --remove-lock --expected-revision=417 --confirm
 
 Options:
 	--core=ADDR                     connect to the Core management API
-    --cluster=NAME                  select a managed cluster with --core=ADDR[,ADDR...]
-    --leadership                    inspect the node and its current leader
-    --step-down                     release leadership with --record-epoch=N --confirm
+    --cluster=NAME                  select a managed cluster with --core or a cluster for offline checks
+    --leadership                    inspect this node and the current Core Master
+    --switch-master                 trigger a new Core Master election with --record-epoch=N --confirm
+    --step-down                     legacy alias of --switch-master
     --operation=UUID                query a managed operation for this caller
-	--core-list                     print product names and Core addresses for Console
+	--core-list                     print cluster names and Core addresses for Console
 	--deployment-preflight=PROFILE  offline checks for development, staging or production
 	--probe=MODE                    list canaries offline (keys) or explicitly read via Proxy (sample, metrics)
 	--cluster-plan=FILE             offline topology checks, add --core for read-only online comparison
@@ -107,7 +112,7 @@ Options:
 	-g ID, --gid=ID
 	--etcd=URL[,URL...]         etcd endpoints; takes precedence over --etcd-config
 	--etcd-config=FILE          etcd connection file (endpoints, credentials, TLS)
-	--product=NAME              product for metadata access or expected name for offline checks
+	--product=NAME              legacy alias of --cluster for metadata access or preflight
 	--expected-revision=REV     create_revision of the lock --remove-lock may delete
 	--confirm                   confirm a destructive command
 	--server=ADDR

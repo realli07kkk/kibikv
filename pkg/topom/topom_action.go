@@ -353,7 +353,7 @@ func (m *slotActionMigration) run(db *int) (bool, error) {
 		defer m.s.action.redisp.PutClient(c)
 	}
 
-	// 后端不识别任期。进场和长批次间隔复核持锁者，避免每批都访问协调器。
+	// 后端不识别 Core 的锁版本。进场和长批次间隔复核持锁者，避免每批都访问协调器。
 	var checked time.Time
 	for m.s.IsOnline() {
 		if time.Since(checked) >= time.Second {

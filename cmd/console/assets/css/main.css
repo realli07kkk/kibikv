@@ -3467,6 +3467,19 @@ textarea.form-control {
 }
 
 /* 诊断视图的数值保持等宽，窄屏仅在表格内横向滚动。 */
+.ha-facts, .ha-columns { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ha-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ha-facts > div { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.ha-facts strong { font-size: 22px; font-variant-numeric: tabular-nums; }
+.ha-page :is(p, .ha-line span, .ha-facts span) { color: var(--text-tertiary); font-size: 13px; }
+.ha-page .ha-ok { color: var(--success-text); font-weight: 600; }
+.ha-line { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: space-between; overflow-wrap: anywhere; }
+.ha-columns > .card { align-content: start; }
+@media (max-width: 1120px) {
+    .ha-columns { grid-template-columns: minmax(0, 1fr); }
+    .ha-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 .diag-stack { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .diag-stack .card-header { flex-wrap: wrap; }
 .diag-stack .card-header p { color: var(--text-tertiary); font-size: 12px; margin: 4px 0 0; }

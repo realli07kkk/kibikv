@@ -1,7 +1,7 @@
 {
   "uid": "kibikv-recovery",
   "title": "KibiKV 14 · 备份与恢复",
-  "description": "分开看各组文件、同一候选集和隔离目标的实际恢复。切换产品查看目标记录。",
+  "description": "分开看各组文件、同一候选集和隔离目标的实际恢复。切换集群查看目标记录。",
   "schemaVersion": 39,
   "editable": true,
   "tags": [
@@ -82,7 +82,7 @@
       {
         "name": "product",
         "type": "query",
-        "label": "产品",
+        "label": "集群",
         "datasource": {
           "type": "prometheus",
           "uid": "$ds"
@@ -201,7 +201,7 @@
     },
     {
       "title": "时限内组数",
-      "description": "各组最近成功文件中生成时间已知、未超过本产品时效阈值的组数，可能来自不同备份集。\n\nkibikv_monitor_backup_fresh_groups · Gauge · 1 · scope=cluster",
+      "description": "各组最近成功文件中生成时间已知、未超过本集群时效阈值的组数，可能来自不同备份集。\n\nkibikv_monitor_backup_fresh_groups · Gauge · 1 · scope=cluster",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -445,7 +445,7 @@
                 },
                 "1": {
                   "color": "green",
-                  "text": "已回读",
+                  "text": "已读取校验",
                   "index": 1
                 }
               }
@@ -698,7 +698,7 @@
     },
     {
       "title": "时限内组数",
-      "description": "各组最近成功文件中生成时间已知、未超过本产品时效阈值的组数，可能来自不同备份集。\n\nkibikv_monitor_backup_fresh_groups · Gauge · 1 · scope=cluster",
+      "description": "各组最近成功文件中生成时间已知、未超过本集群时效阈值的组数，可能来自不同备份集。\n\nkibikv_monitor_backup_fresh_groups · Gauge · 1 · scope=cluster",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1606,7 +1606,7 @@
                     },
                     "1": {
                       "color": "green",
-                      "text": "已回读",
+                      "text": "已读取校验",
                       "index": 1
                     }
                   }

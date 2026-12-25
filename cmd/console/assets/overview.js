@@ -759,7 +759,7 @@ consoleApp.component('overviewPage', {
                     },
                     {
                         key: 'memory',
-                        title: 'Master 内存',
+                        title: '主库内存',
                         value: memory.value,
                         unit: memory.unit,
                         caption: ClusterStore.coverage(ctrl.cluster, 'memory'),
@@ -812,9 +812,9 @@ consoleApp.component('overviewPage', {
                 });
                 (ctrl.cluster.groups || []).forEach(function (group) {
                     var name = group.name || ('Group-' + group.id);
-                    var description = 'Redis 主从拓扑与复制状态';
+                    var description = 'Redis 复制拓扑与复制状态';
                     if (group.isPromoting) {
-                        description = '正在切换 Master，请关注拓扑变化';
+                        description = '正在切换分组主库，请关注拓扑变化';
                     } else if (group.out_of_sync) {
                         description = '配置等待同步，请检查 Group 状态';
                     }
@@ -830,7 +830,7 @@ consoleApp.component('overviewPage', {
                         icon: 'database',
                         description: description,
                         metrics: [
-                            bytesMetric('Master 内存', group.memory),
+                            bytesMetric('主库内存', group.memory),
                             numberMetric('Keys', group.keys, '个')
                         ],
                         searchText: [name, group.id, 'Group', statusLabel(group.status), description]
@@ -839,7 +839,7 @@ consoleApp.component('overviewPage', {
                 });
                 (ctrl.cluster.sentinels || []).forEach(function (sentinel) {
                     var name = sentinel.name || sentinel.server || '未命名 Sentinel';
-                    var description = sentinel.runidError || '监控 Master 状态与副本拓扑';
+                    var description = sentinel.runidError || '监控主库状态与副本拓扑';
                     resources.push({
                         key: 'sentinel:' + (sentinel.server || name),
                         type: 'sentinel',
@@ -851,8 +851,8 @@ consoleApp.component('overviewPage', {
                         icon: 'shield',
                         description: description,
                         metrics: [
-                            numberMetric('监控 Master', sentinel.masters, '个'),
-                            numberMetric('异常 Master', sentinel.mastersDown, '个')
+                            numberMetric('监控的主库数', sentinel.masters, '个'),
+                            numberMetric('异常主库数', sentinel.mastersDown, '个')
                         ],
                         searchText: [name, sentinel.server, 'Sentinel', statusLabel(sentinel.status), description]
                             .join(' ').toLowerCase()

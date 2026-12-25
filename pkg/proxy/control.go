@@ -16,7 +16,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
-// 一个受管进程从冷启动开始拒绝所有旧管理写。唯一允许写的入口显式安装任期，
+// 一个受管进程从冷启动开始拒绝所有旧管理写。唯一允许写的入口显式设置选主版本，
 // 在同一串行区核验整份稳定路由和运行身份。未分类的新旧路由默认拒绝。
 type controlGate struct {
 	mu        sync.Mutex
@@ -87,7 +87,7 @@ func (c *ApiClient) controlRequest(ctx context.Context, msg controlMessage, key 
 	if ack.Admission != msg.Admission || ack.Applied != digest || !key.ValidAttestation(ack.Proof, "receipt-v1", digest) {
 		return "", fmt.Errorf("invalid Proxy admission receipt")
 	}
-	// 持久回执比较同一任期的配置意图。阶段切换会改变完整消息签名，但不会改变配置摘要。
+	// 持久回执比较同一选主版本下的配置意图。阶段切换会改变完整消息签名，但不会改变配置摘要。
 	return msg.Config.digest(), nil
 }
 
@@ -189,7 +189,7 @@ func (p *Proxy) admit(ctx context.Context, msg controlMessage) (admissionReceipt
 }
 
 // 新进程在全部检查完成前不开放业务。已在线进程只核对稳定事实，不能以管理
-// 换届为由退回旧路由、改主或重新启动。错误不会把部分预检结果变成成功回执。
+// 重新选主为由退回旧路由、改主或重新启动。错误不会把部分预检结果变成成功回执。
 func (p *Proxy) installStable(c *StableConfig, verify func() error) error {
 	if p.IsOnline() {
 		actual := p.Slots()

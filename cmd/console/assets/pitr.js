@@ -7,7 +7,7 @@ consoleApp.component('recoveryPage', {
     template: `
         <div class="recovery-page">
             <page-header title="PITR 数据闪回"
-                description="按 Unix 秒截断 Group Master 的 AOF，跟踪闪回和副本重同步进度。">
+                description="按 Unix 秒截断分组主库的 AOF，跟踪闪回和副本重同步进度。">
                 <button type="button" class="button button-primary" ng-click="$ctrl.newTask()"
                     ng-disabled="$ctrl.disabled || $ctrl.initialLoading || $ctrl.submitting || $ctrl.actionSubmitting || $ctrl.confirming">
                     <ui-icon name="plus" size="16"></ui-icon>
@@ -29,7 +29,7 @@ consoleApp.component('recoveryPage', {
                     <div class="card-header">
                         <div>
                             <h2 class="card-title">任务摘要</h2>
-                            <p>统计当前集群的全部闪回任务；非终态任务每 2 秒自动更新。</p>
+                            <p>统计当前集群的全部闪回任务；尚未结束的任务每 2 秒自动更新。</p>
                         </div>
                         <span class="form-hint" ng-if="$ctrl.lastUpdated">更新于 {{$ctrl.dateText($ctrl.lastUpdated, true)}}</span>
                     </div>
@@ -99,7 +99,7 @@ consoleApp.component('recoveryPage', {
                         on-row-action="$ctrl.rowAction(row, action)"></kibikv-data-table>
 
                     <empty-state ng-if="!$ctrl.jobs.length" icon="history" title="还没有数据闪回任务"
-                        description="新建任务前，请确认目标为当前集群的 Group Master，并准备好外部进程恢复机制。"
+                        description="新建任务前，请确认目标为当前集群的分组主库，并准备好外部进程恢复机制。"
                         action-label="新建闪回任务" on-action="$ctrl.newTask()"></empty-state>
                     <empty-state ng-if="$ctrl.jobs.length && !$ctrl.filteredRows.length"
                         icon="search" title="没有匹配的任务" description="请调整 Job ID、Server、State 关键词或状态筛选条件。"
@@ -174,20 +174,20 @@ consoleApp.component('recoveryPage', {
             </resource-drawer>
 
             <resource-drawer open="$ctrl.editorOpen" title="'新建 PITR 数据闪回任务'"
-                subtitle="'目标必须是当前集群的 Group Master；提交前需要危险操作确认'"
+                subtitle="'目标必须是当前集群的分组主库；提交前请核实操作风险'"
                 width="720" submitting="$ctrl.submitting"
                 submit-disabled="$ctrl.submitting || $ctrl.confirming" submit-label="创建闪回任务"
                 show-submit="true" error="$ctrl.drawerError"
                 on-close="$ctrl.closeEditor()" on-submit="$ctrl.submitCreate()">
                 <div class="form-grid">
                     <div class="form-group form-group--full">
-                        <label class="form-label" for="pitr-master-options">从当前集群选择 Group Master（可选）</label>
+                        <label class="form-label" for="pitr-master-options">从当前集群选择分组主库（可选）</label>
                         <select id="pitr-master-options" class="form-control" ng-model="$ctrl.selectedMaster"
                             ng-options="master.address as master.label for master in $ctrl.masterOptions"
                             ng-change="$ctrl.useSelectedMaster()" ng-disabled="$ctrl.submitting">
-                            <option value="">选择 Master 地址，或在下方手动输入</option>
+                            <option value="">选择主库地址，或在下方手动输入</option>
                         </select>
-                        <p class="form-hint" ng-if="!$ctrl.masterOptions.length">当前尚未取得 Group Master 地址，仍可手动输入。</p>
+                        <p class="form-hint" ng-if="!$ctrl.masterOptions.length">当前尚未取得分组主库地址，仍可手动输入。</p>
                     </div>
 
                     <div class="form-group form-group--full" ng-class="{'has-error': $ctrl.fieldErrors.serverAddr}">
@@ -195,7 +195,7 @@ consoleApp.component('recoveryPage', {
                         <input id="pitr-server-addr" class="form-control" type="text"
                             ng-model="$ctrl.editor.serverAddr" ng-change="$ctrl.editServerAddress()"
                             ng-disabled="$ctrl.submitting" placeholder="host:port" autocomplete="off" spellcheck="false" required>
-                        <p class="form-hint">server_addr；后端会校验它是否属于当前 product，且必须为 Group Master。</p>
+                        <p class="form-hint">目标地址（server_addr）必须属于当前集群，且对应分组主库。</p>
                         <p class="form-error" ng-if="$ctrl.fieldErrors.serverAddr" role="alert">{{$ctrl.fieldErrors.serverAddr}}</p>
                     </div>
 
@@ -217,7 +217,7 @@ consoleApp.component('recoveryPage', {
                     <div class="inline-alert inline-alert--warning">
                         <ui-icon name="alert" size="18"></ui-icon>
                         <div>
-                            <strong>该任务会停止目标 Master 并截断 AOF</strong>
+                            <strong>该任务会停止目标分组的主库并截断 AOF</strong>
                             <p>执行过程会发送 SHUTDOWN NOSAVE，备份 Manifest 与最后 segment，并调用 valkey-check-aof 截断 AOF。Core 不直接启动 Redis；必须确保外部进程管理器能够恢复实例（可配合已配置的 pitr_restart_command），随后由 Core 等待加载并重同步副本。</p>
                         </div>
                     </div>
@@ -397,9 +397,9 @@ consoleApp.component('recoveryPage', {
                 var id = row && row.id;
                 return [
                     {name: 'detail', label: '详情', icon: 'eye', title: '查看任务详情'},
-                    {name: 'cancel', label: '取消', icon: 'stop', title: isActive(row && row.state) ? '取消非终态任务' : '仅非终态任务可取消', danger: true,
+                    {name: 'cancel', label: '取消', icon: 'stop', title: isActive(row && row.state) ? '取消尚未结束的任务' : '仅尚未结束的任务可取消', danger: true,
                         disabled: function () { return busy || !id || !isActive(row.state); }},
-                    {name: 'remove', label: '删除', icon: 'trash', title: isTerminal(row && row.state) ? '删除终态任务及其快照' : '仅终态任务可删除', danger: true,
+                    {name: 'remove', label: '删除', icon: 'trash', title: isTerminal(row && row.state) ? '删除已结束的任务及其快照' : '仅已结束的任务可删除', danger: true,
                         disabled: function () { return busy || !id || !isTerminal(row.state); }}
                 ];
             }
@@ -431,8 +431,8 @@ consoleApp.component('recoveryPage', {
                     }
                 });
                 ctrl.metrics = [
-                    {key: 'total', title: '任务总数', value: ctrl.jobs.length, caption: '当前 product 的全部 PITR 任务', icon: 'history'},
-                    {key: 'running', title: '运行中', value: running, caption: '所有非终态任务', icon: 'activity', theme: running ? 'primary' : 'neutral'},
+                    {key: 'total', title: '任务总数', value: ctrl.jobs.length, caption: '当前集群的全部 PITR 任务', icon: 'history'},
+                    {key: 'running', title: '运行中', value: running, caption: '所有尚未结束的任务', icon: 'activity', theme: running ? 'primary' : 'neutral'},
                     {key: 'succeeded', title: '成功', value: succeeded, caption: '已完成闪回', icon: 'check'},
                     {key: 'unsuccessful', title: '失败或取消', value: unsuccessful, caption: '包含失败与取消', icon: 'alert'}
                 ];
@@ -959,7 +959,7 @@ consoleApp.component('recoveryPage', {
                 ctrl.fieldErrors = {};
                 ctrl.drawerError = '';
                 if (!serverAddr) {
-                    ctrl.fieldErrors.serverAddr = '请输入 server_addr，或从当前集群选择 Group Master';
+                    ctrl.fieldErrors.serverAddr = '请输入 server_addr，或从当前集群选择分组主库';
                 }
                 if (timestamp === null) {
                     ctrl.fieldErrors.truncateTs = '请输入 0 到 ' + Format.number(maxSafeInteger) + ' 之间的非负安全整数（Unix 秒）';
@@ -986,12 +986,13 @@ consoleApp.component('recoveryPage', {
                     return;
                 }
                 var localTime = unixSecondsDate(value.truncateTs);
+                const target = ctrl.masterOptions.find(option => option.address === value.serverAddr);
                 return confirmOperation({
                     title: '确认创建 PITR 数据闪回任务？',
                     record:{kind:'pitr',product:ctrl.product,source:{truncate_ts:Number(value.truncateTs)}},
-                    message: '此危险操作会向目标 Master 发送 SHUTDOWN NOSAVE 并截断 AOF。必须已由外部进程管理器接管实例恢复；取消或失败也可能需要人工检查服务与快照。',
+                    message: '将向目标分组的主库发送 SHUTDOWN NOSAVE，停止主库并截断 AOF。必须已由外部进程管理器接管实例恢复。取消或失败后也可能需要人工检查服务与快照。',
                     details: [
-                        'server_addr: ' + value.serverAddr,
+                        '目标主库 ' + (target ? target.label : value.serverAddr + '（分组待确认）'),
                         'truncate_ts: ' + value.truncateTs,
                         '本地时间（' + ctrl.timezone + '）' + localTime,
                         '将执行 SHUTDOWN、AOF 截断，并等待外部恢复与副本重同步。'
@@ -1066,7 +1067,7 @@ consoleApp.component('recoveryPage', {
                 }
                 var id = String(row.id);
                 if (kind === 'cancel' && !isActive(row.state)) {
-                    Toast.info('仅非终态 PITR 任务可以取消');
+                    Toast.info('仅尚未结束的 PITR 任务可以取消');
                     return;
                 }
                 if (kind === 'remove' && !isTerminal(row.state)) {
@@ -1078,7 +1079,7 @@ consoleApp.component('recoveryPage', {
                     title: cancelling ? '确认取消 PITR 任务？' : '确认删除 PITR 任务？',
                     message: cancelling ?
                         '取消不会自动恢复已经 SHUTDOWN 的实例。若任务已进入截断阶段，请根据步骤错误和快照目录检查 AOF 与服务状态。' :
-                        '删除会移除该终态任务记录，并由后端清理其快照目录、释放该 Server 的 PITR 锁。此操作不可撤销。',
+                        '删除会移除这条已结束的任务记录，并由后端清理其快照目录、释放该 Server 的 PITR 锁。此操作不可撤销。',
                     details: [
                         'job_id: ' + id,
                         'server_addr: ' + display(row.server_addr),
@@ -1094,12 +1095,12 @@ consoleApp.component('recoveryPage', {
                         return;
                     }
                     if (cancelling && !isActive(latest.state)) {
-                        Toast.info('任务已进入终态，无需取消');
+                        Toast.info('任务已结束，无需取消');
                         loadJobs({background: true});
                         return;
                     }
                     if (!cancelling && !isTerminal(latest.state)) {
-                        Toast.info('任务尚未进入终态，不能删除');
+                        Toast.info('任务尚未结束，不能删除');
                         loadJobs({background: true});
                         return;
                     }

@@ -31,6 +31,20 @@ type clusterPlan struct {
 		Group int  `json:"group"`
 	} `json:"slots"`
 }
+
+// 输出始终按清单版本选择一个名称字段，不向严格旧读端追加字段。
+func (p clusterPlan) MarshalJSON() ([]byte, error) {
+	type plan clusterPlan
+	if p.Schema != 2 {
+		return json.Marshal(plan(p))
+	}
+	return json.Marshal(struct {
+		plan
+		Product     string `json:"product,omitempty"`
+		ClusterName string `json:"cluster_name"`
+	}{plan: plan(p), ClusterName: p.Product})
+}
+
 type planHost struct {
 	Dashboard int    `json:"dashboard,omitempty"`
 	FE        int    `json:"fe,omitempty"`
@@ -106,7 +120,24 @@ func readClusterPlan(path string) (clusterPlan, bool) {
 	defer f.Close()
 	const limit = 1 << 20
 	b, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil || len(b) > limit || httpx.DecodeStrictJSON(b, &p) != nil {
+	var input struct {
+		clusterPlan
+		Product     *string `json:"product"`
+		ClusterName *string `json:"cluster_name"`
+	}
+	if err != nil || len(b) > limit || httpx.DecodeStrictJSON(b, &input) != nil {
+		return clusterPlan{}, false
+	}
+	p = input.clusterPlan
+	switch {
+	case (p.Schema == 0 || p.Schema == 1) && input.ClusterName == nil:
+		// 保留旧版分层解析，缺省身份交给 validate 输出 plan.identity。
+		if input.Product != nil {
+			p.Product = *input.Product
+		}
+	case p.Schema == 2 && input.Product == nil && input.ClusterName != nil:
+		p.Product = *input.ClusterName
+	default:
 		return clusterPlan{}, false
 	}
 	for i := range p.Hosts {
@@ -131,7 +162,7 @@ func (p clusterPlan) validate(r *planReport) planLayout {
 	l := planLayout{proxies: map[string]string{}, groups: map[int]map[string]string{}}
 	strict := p.Purpose == "ha" || p.Purpose == "secure" || p.Purpose == "observed"
 	recovery := p.Purpose == "restore"
-	r.check(p.Schema == 1 && models.ValidateProduct(p.Product) == nil && p.Product != "", "plan.identity", "核对 schema=1 和产品名")
+	r.check((p.Schema == 1 || p.Schema == 2) && models.ValidateClusterName(p.Product) == nil && p.Product != "", "plan.identity", "核对 schema 和集群名")
 	r.check(strict || recovery || p.Purpose == "development" || p.Purpose == "demo", "plan.purpose", "选择受支持的用途")
 	r.check(len(p.Hosts) > 0 && len(p.Hosts) <= 512 && len(p.Slots) <= models.MaxSlotNum, "plan.size", "清单需要 1–512 台主机，slot 区间最多 1024 条")
 	if !r.Passed {
@@ -161,7 +192,7 @@ func (p clusterPlan) validate(r *planReport) planLayout {
 			return a
 		}
 		if h.Core != 0 {
-			r.check(l.core == "", key+".core", "同一产品只能有一个活动 Core")
+			r.check(l.core == "", key+".core", "此拓扑清单只允许声明一个 Core 核对地址")
 			l.core = addr(h.Core)
 		}
 		if h.Console != 0 {
@@ -187,7 +218,7 @@ func (p clusterPlan) validate(r *planReport) planLayout {
 			a := addr(node.Port)
 			gid := node.Group
 			if gid <= 0 || gid > models.MaxGroupId || node.Role != "primary" && node.Role != "replica" {
-				r.note("error", key+".server", "检查 Group ID 和 primary / replica 角色")
+				r.note("error", key+".server", "检查 Group ID 和主库 / 副本角色")
 				continue
 			}
 			if l.groups[gid] == nil {
@@ -289,7 +320,7 @@ func (l *planLayout) compare(p clusterPlan, v *topom.RecoveryView, r *planReport
 	c := v.Placement
 	r.Observed = v.Sampled
 	r.check(v.Sampled > 0 && v.Owner && !v.Changed, "live.owner", "未确认 Core 持锁、采样期间发生变化或样本缺失，请稍后重新核对")
-	r.check(p.Product == c.Product && c.Dashboard == l.core, "live.identity", "产品名或 Core 公告地址与清单不符")
+	r.check(p.Product == c.Product && c.Dashboard == l.core, "live.identity", "集群名或 Core 公告地址与清单不符")
 	r.check(!v.Uncertain && !v.OperationsUncertain && len(v.Review) == 0 && v.Journal.PendingCount() == 0, "live.journal", "存在未确认的操作或路由下发，请查看恢复核对页")
 	r.check(v.PendingSlots == 0 && len(v.Slots) == 0, "live.pending", "仍有 slot 操作或待确认的分配")
 	if len(c.Owners) != len(l.owners) {
@@ -327,7 +358,7 @@ func (l *planLayout) compare(p clusterPlan, v *topom.RecoveryView, r *planReport
 		r.check(ok && px.Token != "" && !seen[a[0]] && a[1] != "" && l.proxies[a[0]] == a[1], key, "入口地址、管理地址或身份与清单不符")
 		seen[a[0]] = true
 		cmp := px.Comparison
-		r.check(px.State == "matched" && px.Serving && px.Accepting && !px.Legacy && !px.Draining && !px.ReinitRequired && px.Boot != "" && px.Start != "" && px.Start == px.ExpectedStart && cmp.Expected != "" && cmp.Expected == cmp.Effective && len(cmp.Different) == 0 && len(cmp.Evidence) == 0, key+".routes", "核对入口进程、接流状态、实际路由与主库证据")
+		r.check(px.State == "matched" && px.Serving && px.Accepting && !px.Legacy && !px.Draining && !px.ReinitRequired && px.Boot != "" && px.Start != "" && px.Start == px.ExpectedStart && cmp.Expected != "" && cmp.Expected == cmp.Effective && len(cmp.Different) == 0 && len(cmp.Evidence) == 0, key+".routes", "核对入口进程、接流状态、实际路由及主库状态")
 	}
 	r.check(len(v.Groups) == len(l.groups), "live.groups", "Group 数量与清单不符")
 	found := map[int]bool{}
@@ -366,7 +397,7 @@ func (l *planLayout) compare(p clusterPlan, v *topom.RecoveryView, r *planReport
 func runClusterPlan(cfg *adminConfig, w io.Writer) int {
 	r := &planReport{Phase: "offline", Passed: true, Findings: []deploymentFinding{}, Manual: []string{
 		"核对真实故障域、资源余量、监听权限、etcd 成员与备份、Console 登录和管理边界",
-		"按目标环境验证持久化、备份回读、恢复隔离和业务验收",
+		"按目标环境验证持久化、备份读取校验、恢复隔离和业务验收",
 	}}
 	p, ok := readClusterPlan(cfg.ClusterPlan.Value)
 	if !ok {
@@ -380,10 +411,10 @@ func runClusterPlan(cfg *adminConfig, w io.Writer) int {
 			r.Manual = append(r.Manual, "核对各 Sentinel 进程、监控主库和仲裁状态")
 		}
 		if p.Purpose == "observed" {
-			r.Manual = append(r.Manual, "核对采集新鲜度、看板和告警通知回执")
+			r.Manual = append(r.Manual, "检查采集结果是否过期、看板是否正常，并核实告警通知结果")
 		}
 		if p.Purpose == "restore" {
-			r.Manual = append(r.Manual, "独立产品、独立 etcd、空库、目标写入隔离和精确确认仍需恢复预检")
+			r.Manual = append(r.Manual, "独立集群、独立 etcd、空库、目标写入隔离和精确确认仍需恢复预检")
 		}
 		if cfg.Core.Provided && r.Passed {
 			r.Phase = "online"
@@ -418,7 +449,7 @@ func inspectCluster(p clusterPlan, l *planLayout, r *planReport) {
 	c.SetXAuth(p.Product)
 	v, err := c.InspectPlacement()
 	if err != nil {
-		r.note("error", "live.recovery", "只读采样失败，请检查地址、身份、产品、版本或核对任务是否繁忙")
+		r.note("error", "live.recovery", "只读采样失败，请检查地址、身份、集群、版本或核对任务是否繁忙")
 		return
 	}
 	l.compare(p, v, r)

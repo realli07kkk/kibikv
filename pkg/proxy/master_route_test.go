@@ -40,7 +40,7 @@ func TestMasterRouteRejectRollback(t *testing.T) {
 	m.DispatchEpoch++
 	mustNoError(t, d.FillSlot(m))
 	if !d.HasSwitched() || d.GetSlot(2).BackendAddr != b || d.GetSlot(2).DispatchEpoch != 11 {
-		t.Error("新任期携带旧主覆盖了本地主库")
+		t.Error("重新选主后，旧主库地址覆盖了本地记录")
 	}
 	m.DispatchSeq++
 	m.Locked = true
@@ -70,7 +70,7 @@ func TestMasterRouteEpochBothSides(t *testing.T) {
 		}
 	}
 	check()
-	// 重建后的监控也可能先返回历史主库。低代和同代冲突都不能移动地址。
+	// 重建后的监控也可能先返回历史主库。Sentinel 配置版本更低或同一版本报告不同地址时，都不能改变主库地址。
 	mustNoError(t, d.observeMasters(map[int]string{1: a, 2: c}, map[int]int64{1: 7, 2: 9}))
 	check()
 	m.DispatchSeq++
@@ -91,7 +91,7 @@ func TestMasterRouteEpochBothSides(t *testing.T) {
 	if d.HasSwitched() || d.masterRoutes()[1].Since != 0 || d.masterRoutes()[2].Since != 0 {
 		t.Fatalf("未收敛 %v", d.masterRoutes())
 	}
-	// 已核对后仍拒绝迟到的旧主；更高的选举代际才允许再次换主。
+	// 核对后仍拒绝迟到的原主库地址。只有更高的 Sentinel 配置版本才允许再次切换主库。
 	other.DispatchSeq++
 	other.BackendAddr, other.BackendMaster = a, proof
 	mustNoError(t, d.FillSlot(other))

@@ -85,6 +85,9 @@ func (m nodeManifest) plan(spec clusterSpec, c *topom.Config, id uint64) (models
 	p = models.ControlPlan{Failover: h.FailoverPolicy, ClusterIdentity: spec.ClusterIdentity, Protocol: models.LeaseProtocol, EtcdID: id, Nodes: m.Nodes,
 		Fingerprint:    key.Attest("control-plan-v1", string(data), c.ProductAuth, c.BackendAuthUsername, c.BackendAuthPassword),
 		MetadataWrites: h.Writes, TTL: h.TTL, Deadline: h.Deadline, Retry: h.Retry, DrainTimeout: h.Drain}
+	if spec.dynamic {
+		p.Fingerprint = key.Attest("catalog-plan-v1", p.Fingerprint)
+	}
 	if h.SharedTasks {
 		if !c.TasksEnabled {
 			return p, root, "", fmt.Errorf("shared_tasks requires tasks_enabled")
@@ -131,6 +134,9 @@ type admissionBudget struct {
 }
 
 func demand(s clusterSpec) capacity {
+	if s.charge != nil {
+		return *s.charge
+	}
 	n := capacity{Clusters: 1}
 	for _, r := range s.Resources {
 		if r.Kind == "server" {
@@ -168,7 +174,7 @@ func newBudget(m nodeManifest, addr string) (*admissionBudget, error) {
 			specs = append(specs, s)
 		}
 	}
-	if len(specs) == 0 {
+	if len(specs) == 0 && m.ClusterDirectory == "" {
 		return b, nil
 	}
 	if len(m.Nodes) < 2 || m.Nodes[m.NodeID] != addr || b.limit.Clusters < 1 || b.limit.Servers < 1 || b.limit.Proxies < 1 || b.limit.Recoveries < 1 {
@@ -176,7 +182,8 @@ func newBudget(m nodeManifest, addr string) (*admissionBudget, error) {
 	}
 	nodes := slices.Sorted(maps.Keys(m.Nodes))
 	slices.SortFunc(specs, func(a, b clusterSpec) int {
-		if d := len(b.Resources) - len(a.Resources); d != 0 {
+		x, y := demand(a), demand(b)
+		if d := y.Servers + y.Proxies - x.Servers - x.Proxies; d != 0 {
 			return d
 		}
 		return compareName(a.ID, b.ID)
@@ -222,6 +229,11 @@ func newBudget(m nodeManifest, addr string) (*admissionBudget, error) {
 		}
 	}
 	return b, nil
+}
+func (b *admissionBudget) prefers(id, node string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.preferred[id] == node
 }
 func (b *admissionBudget) reserve(v capacity) bool {
 	b.mu.Lock()

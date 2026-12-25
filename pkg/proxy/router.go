@@ -546,7 +546,7 @@ func (s *Router) FillSlot(m *models.Slot) error {
 // another batch.
 //
 // Validation is two-level (doc/performance_10x_optimization_design_zh.md §5 D4):
-//   - Level 1 在应用前检查整个批次。低任期或混合任期均整批拒绝。
+//   - Level 1 在应用前检查整个批次。选主版本过期或批内版本不一致时整批拒绝。
 //   - Level 2 (per slot, same tenure): a lower DispatchSeq is rejected for
 //     that slot as stale_seq, an equal pair is idempotent when the normalized
 //     routing payload matches and a dispatch_conflict otherwise, and a higher

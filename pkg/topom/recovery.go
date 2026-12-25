@@ -39,7 +39,7 @@ type RecoveryView struct {
 }
 
 // ClusterPlacement 只在集群清单核对时按需返回。保持与本次 Recovery 同一份拓扑，
-// 避免分两次请求混用切主或迁移 slot 前后的映射。
+// 避免分两次请求混用主库切换或迁移 slot 前后的映射。
 type ClusterPlacement struct {
 	Product         string               `json:"product"`
 	Dashboard       string               `json:"dashboard"`
@@ -324,7 +324,7 @@ type RecoveryAck struct {
 	Version int64  `json:"version"`
 }
 
-// 仅归档旧任期遗留的操作证据，保留原任期和 outcome。它不影响路由、实际进程、队列执行和组维护锁。
+// 仅归档上次接管前的操作记录，保留原锁版本和 outcome。它不影响路由、实际进程、队列执行和组维护锁。
 func (s *Topom) acknowledgeOperation(ctx stdcontext.Context, ack RecoveryAck) error {
 	if err := s.confirmOwnershipContext(ctx); err != nil {
 		return err

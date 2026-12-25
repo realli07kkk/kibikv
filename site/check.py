@@ -188,7 +188,8 @@ def check_guides(out, results, bundle):
     for source in (bundle, results[BASE + managed + "index.md"],
                    (out / managed / "index.html").read_text(encoding="utf-8")):
         for name in ("failover_mode", "failover_max_replica_down", "import-ha", "primary_still_linked",
-                     "shared_tasks", "preview-tasks", "task-change", "task-audit", "task-check", "origin_only"):
+                     "shared_tasks", "preview-tasks", "task-change", "task-audit", "task-check", "origin_only",
+                     "cluster_directory", "directory_key_file", "register", "detach", "切换 Master", "--switch-master"):
             if name not in source:
                 raise SystemExit(f"缺少共享 Core 运维说明 {name}")
     for route in routes:
@@ -218,9 +219,98 @@ def check_walkthroughs(out, results):
                 raise SystemExit(f"{path} 缺少操作前判断 {heading}")
 
 
+# 保留原有诊断字符串检查，其他 Go 源文件只读取注释。按词法跳过字符串、原始字符串和字符。
+GO_MESSAGES = {
+    "pkg/topom/health_report.go", "pkg/topom/report_metrics.go", "pkg/topom/rollout.go", "cmd/admin/probe.go",
+}
+GO_TOKENS = re.compile(
+    r'`[^`]*`|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|(?P<comment>//[^\n]*|/\*[\s\S]*?\*/)'
+)
+OLD_TERMS = re.compile(
+    r"管理主(?!库|机)|让位|任期|换届|部署代次|选举代际|启动身份|开写和回退|排空号|动态纳管|退管|摘流|手顺|主副本"
+    r"|产品(?:名|选择器|角色|列表|筛选)|按产品|当前产品|当前 product\b|Group Master|Logical Master|HA real master"
+    r"|未决升主|取消未发送窗口|已隔离原执行节点，确认归档|上次切换原因|新鲜巡检|(?<!恢)复探"
+    r"|主节点|从节点|从库|主从|接管记录|接管视图|恢复核对|异主|同址|异址|同代(?:重报|异址|冲突|主库)"
+    r"|(?:提升|路由|凭据|slot|显式提升[^，。]*推进)\s*部署版本号"
+    r"|同一选主版本(?:内重报|的主库确认)|下发的选主版本已过期"
+    r"|(?i:(?:label|title)\s*:\s*['\"](?:avg (?:slaves|sentinels)|masters down|observed (?:slaves|sentinels)|masters)['\"])"
+)
+# 仅豁免引擎复制关系的具体表述，不跳过所在行的其他词或其他文件中的角色名称。
+ENGINE_WORDING = {
+    "doc/FAQ_zh.md": ("主从异步复制",),
+    "doc/data_migration_zh.md": ("含主从", "单机或主从", "独立主从"),
+    "doc/valkey_kibikv_server_zh.md": ("互为主从",),
+}
+
+
+def terminology_sources(manuscripts):
+    root = SITE.parent
+    assets = root / "cmd/console/assets"
+    # 现行专题与示例检查共用工程索引的分界，不对 doc/ 全目录递归。
+    yield from example_sources(manuscripts)
+    yield from (root / "doc/shared").glob("*.md")
+    yield from (SITE / "data").glob("*.yaml")
+    yield from assets.glob("*.js")
+    for name in ("doc/README.md", "doc/validation/README.md", "doc/validation/script_coverage_zh.md",
+                 "deploy/observability/grafana.md", "cmd/console/assets/index.html", "pkg/alert/guides.json",
+                 "config/core.toml", "config/proxy.toml", "extern/README.md", *GO_MESSAGES):
+        yield root / name
+    for name in ("dashboards.py", "rules.py", "timeline.py"):
+        yield root / "deploy/observability" / name
+    # 同时覆盖独立工具、测试和未提交的文件，无需 Git 或编译对应平台的 Go 包。
+    for folder, dirs, names in os.walk(root):
+        base = Path(folder)
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in {
+            "bin", "extern", "third_party", "vendor", "node_modules", "public", "tmp", "doc",
+        }]
+        for name in names:
+            if (name.endswith(".go") or name == "README.md") and not (base / name).is_symlink():
+                yield base / name
+
+
+def go_comments(source):
+    line, start = 1, 0
+    for match in GO_TOKENS.finditer(source):
+        if match["comment"] is None:
+            continue
+        line += source.count("\n", start, match.start())
+        start = match.start()
+        yield from enumerate(match["comment"].split("\n"), line)
+
+
+def terminology_issues(path, source):
+    if path.endswith(".go") and path not in GO_MESSAGES:
+        lines = go_comments(source)
+    else:
+        lines = enumerate(source.splitlines(), 1)
+    history = {"doc/README.md": "## 历史背景", "doc/documentation_review_zh.md": "## Review 记录",
+               "doc/validation/README.md": "## 真机环境记录"}.get(path)
+    skip = False
+    for number, line in lines:
+        if history and line.startswith("## "):
+            skip = line.rstrip() == history
+        if skip:
+            continue
+        for phrase in ENGINE_WORDING.get(path, ()):
+            line = line.replace(phrase, " ")
+        for match in OLD_TERMS.finditer(line):
+            yield number, match[0]
+
+
+def check_terminology(manuscripts):
+    errors = []
+    for path in sorted(set(terminology_sources(manuscripts))):
+        name = path.relative_to(SITE.parent).as_posix()
+        for number, term in terminology_issues(name, path.read_text(encoding="utf-8")):
+            errors.append(f"{name}:{number} 请按 doc/terminology_zh.md 核对「{term}」")
+    if errors:
+        raise SystemExit("\n".join(errors))
+
+
 def check(out):
     # 从稿件目录推导页面集合，避免另写一份可能过期的路由清单。
     manuscripts = list((SITE / "content/docs").rglob("*.md"))
+    check_terminology(manuscripts)
     check_examples(example_sources(manuscripts))
     readme = (SITE / "README.md").read_text(encoding="utf-8")
     check_set("站点目录", set(re.findall(r"\]\((content/docs/[^)]+\.md)\)", readme)),

@@ -22,7 +22,7 @@ consoleApp.component('valkeyParameters',{
         <div class="diag-controls" ng-if="$ctrl.view">
             <label class="form-label">引擎参数<select class="form-control" ng-model="$ctrl.key" ng-options="k as k group by $ctrl.view.definitions[k].category for k in $ctrl.keys" ng-change="$ctrl.pick()"></select></label>
             <label class="form-label">Group 筛选<select class="form-control" ng-model="$ctrl.group" ng-options="g for g in $ctrl.groups" ng-change="$ctrl.filter()"><option value="">本页全部</option></select></label>
-            <label class="form-label">角色筛选<select class="form-control" ng-model="$ctrl.role" ng-change="$ctrl.filter()"><option value="">主从节点</option><option value="primary">主节点</option><option value="replica">从节点</option></select></label>
+            <label class="form-label">角色筛选<select class="form-control" ng-model="$ctrl.role" ng-change="$ctrl.filter()"><option value="">主库和副本</option><option value="primary">主库</option><option value="replica">副本</option></select></label>
             <label><input type="checkbox" ng-model="$ctrl.only" ng-change="$ctrl.filter()"> 仅看未达目标</label>
         </div>
         <p class="form-hint" ng-if="$ctrl.key">默认值 {{$ctrl.print($ctrl.view.definitions[$ctrl.key].default)}} {{$ctrl.view.definitions[$ctrl.key].unit}} · {{$ctrl.view.definitions[$ctrl.key].type}}。范围来自节点，内核可能按编译选项拒绝变更。</p>
@@ -30,7 +30,7 @@ consoleApp.component('valkeyParameters',{
             <thead><tr><th>Group / 节点</th><th>版本 / 角色</th><th>运行值</th><th>目标值</th><th>范围 / 标记</th><th>状态</th></tr></thead>
             <tbody><tr ng-repeat="n in $ctrl.visible">
                 <td><label><input type="checkbox" ng-if="$ctrl.admin" ng-model="$ctrl.selected[n.address]" ng-disabled="$ctrl.busy || n.status!=='ok'"> G{{n.group}} · {{n.address}}</label></td>
-                <td>{{n.version}} · {{n.role==='primary'?'主':'从'}}</td><td>{{$ctrl.print(n.current[$ctrl.key])}}</td><td>{{$ctrl.print(n.target[$ctrl.key])}}</td>
+                <td>{{n.version}} · {{n.role==='primary'?'主库':'副本'}}</td><td>{{$ctrl.print(n.current[$ctrl.key])}}</td><td>{{$ctrl.print(n.target[$ctrl.key])}}</td>
                 <td>{{$ctrl.limits(n.metadata[$ctrl.key])}}</td><td>{{n.drift.includes($ctrl.key)?'未达目标':$ctrl.status[n.status]||n.status}}</td>
             </tr></tbody>
         </table><p ng-if="!$ctrl.visible.length">本页没有匹配节点。</p></div>

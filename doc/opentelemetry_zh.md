@@ -45,10 +45,10 @@ Core 和 Console 更名后，`service.name` 为 `kibikv-core` 和 `kibikv-consol
 ### 协调器与故障切换
 
 - [etcd](../pkg/models/etcd/metrics.go) 的一元 RPC 在挂接观察器后记录耗时分布和失败码，启动早期的请求可能已计入原始总数。Proxy 的[注册与续租](../pkg/proxy/etcdonline/registry.go)单独记录注册状态、估计 TTL、有效回执及其年龄、续租异常退出、重试和补登记。Core 的锁值表示最近一次获取或[所有权检查](../pkg/topom/route_dispatch.go)已确认，检查失败或释放时为 0。没有额外轮询锁。
-- [HA 轮询](../cmd/ha/telemetry.go)的 `source=ha` 从首次疑似主库异常计到定向复探确认，恢复或主库变化后丢弃旧起点。选举耗时只含本地候选选择，未选出候选时 `success=false`。禁用自动维护时不执行这两步。
-- [Core](../pkg/topom/telemetry_ha.go) 对每台已配置 Sentinel 增加一个[独立只读订阅](../pkg/utils/redis/sentinel_metrics.go)，仅在启用指标时建立。按单台、单组配对 `+sdown` 到 `+odown`，以及 `+try-failover` 到 `+elected-leader` 或 `-failover-abort-not-elected`。解除下线只清理检测起点，换连接或切主才清空整组。不同观察者可能同时记录同一次事件，缺少一端时没有样本。订阅失败单独计数，不阻塞已有切主通知。
-- [主库地址核对](../pkg/internal/masterprobe/probe.go)在 Proxy 和 Core 分别计时。只统计需要解析别名的轮次，按结果累计去重地址数。监控已替换或相关组在提交前变化时另计过期批次。Proxy 的[别名复核](../pkg/proxy/master_alias.go)复用相同的探测指标，另报仍待复核的组数和同代际校正地址的累计次数。重试用尽但身份仍未明时保留计数。确认异主和组移除也会降低待复核数，只有实际校正地址才增加收敛次数。只记录固定类别，不包含地址、组号、凭据和 run_id。见[地址字典](shared/otel_metrics_zh.md#主库地址核对)。
-- 路由收敛计时覆盖普通提升、计划切主和 Sentinel 接管最终一次下发调用到代理回执或错误。按 `source=promotion|ha_deferred|ha_retained|planned|sentinel` 和 `success` 分开。带[已确认停服入口](runtime_and_recovery_zh.md#ha-提升与入口停服)的 HA 发布单列为 `ha_deferred`，成功只证明本轮必要入口完成下发，没有受影响的代理或 slot 时不计时。`ha_retained` 仅表示在发升主命令前保留原主、重新发布路由的尝试，不计为切主。Sentinel 路径按组和代际关联本进程实际观测到的主库地址变化，跳过同地址的首次同步。重启前遗留的路由补发缺少本地起点，不计入该样本。各段时间不代表实际故障发生到业务完全恢复的时长。
+- [HA 轮询](../cmd/ha/telemetry.go)的 `source=ha` 从首次疑似主库异常计到针对异常节点再次探测确认，恢复或主库变化后丢弃旧起点。选举耗时只含本地候选选择，未选出候选时 `success=false`。禁用自动维护时不执行这两步。
+- [Core](../pkg/topom/telemetry_ha.go) 对每台已配置 Sentinel 增加一个[独立只读订阅](../pkg/utils/redis/sentinel_metrics.go)，仅在启用指标时建立。按单台、单组配对 `+sdown` 到 `+odown`，以及 `+try-failover` 到 `+elected-leader` 或 `-failover-abort-not-elected`。解除下线只清理检测起点，换连接或主库切换才清空整组。不同观察者可能同时记录同一次事件，缺少一端时没有样本。订阅失败单独计数，不阻塞已有主库切换通知。
+- [主库地址核对](../pkg/internal/masterprobe/probe.go)在 Proxy 和 Core 分别计时。只统计需要解析别名的轮次，按结果累计去重地址数。监控已替换或相关组在提交前变化时另计过期批次。Proxy 的[别名复核](../pkg/proxy/master_alias.go)复用相同的探测指标，另报仍待复核的组数和同一 Sentinel 配置版本下实际校正主库地址的累计次数。重试用尽但身份仍未明时保留计数。确认是不同主库进程、组被移除也会降低待复核数，只有实际校正地址才增加收敛次数。只记录固定类别，不包含地址、组号、凭据和 run_id。见[地址字典](shared/otel_metrics_zh.md#主库地址核对)。
+- 路由收敛计时覆盖普通提升、主库计划切换和 Sentinel 接管最终一次下发调用到代理确认或错误。按 `source=promotion|ha_deferred|ha_retained|planned|sentinel` 和 `success` 分开。带[已确认停服入口](runtime_and_recovery_zh.md#ha-提升与入口停服)的 HA 发布单列为 `ha_deferred`，成功只证明本轮必要入口完成下发，没有受影响的代理或 slot 时不计时。`ha_retained` 仅表示在发升主命令前保留原主库、重新发布路由的尝试，不计为主库切换。Sentinel 路径按组和配置版本关联本进程实际观测到的主库地址变化，跳过同地址的首次同步。重启前遗留的路由补发缺少本地起点，不计入该样本。各段时间不代表实际故障发生到业务完全恢复的时长。
 
 ### 自身可观测性
 
@@ -58,13 +58,13 @@ Core 和 Console 更名后，`service.name` 为 `kibikv-core` 和 `kibikv-consol
 
 ## 共享 Core 的采集边界
 
-[共享任务](../cmd/core/work.go)按集群上报队列、执行、待核对和未确认通知四个 Gauge，累计领取、提交、终结和容量拒绝只用 `result` 区分。观察当前任期取最新采样，累计值按进程计算增量。禁止用任务号、文件、URL 或请求号作标签。控制面看板和 `--otel` 告警覆盖待核对、通知积压及容量拒绝。
+[共享任务](../cmd/core/work.go)按集群上报队列、执行、待核对和未确认通知四个 Gauge，累计领取、提交、终结和容量拒绝只用 `result` 区分。查看当前 Master 时取最新采样，累计值按进程计算增量。禁止用任务号、文件、URL 或请求号作标签。控制面看板和 `--otel` 告警覆盖待核对、通知积压及容量拒绝。
 
-[内置巡检](../pkg/topom/failover_metrics.go)按本机集群保留累计量，按活动任期重建样本和故障确认起点。观察时以 Core 来源查看健康、代理和复制节点数量，独立 HA 的进程指标单独展示。健康样本缺失时不补节点零值。管理接管和数据切主耗时分开。新增巡检失效、排空未决、隔离待核对与旧身份拒绝告警，具体判据见[指标字典](shared/otel_metrics_zh.md)。
+[内置巡检](../pkg/topom/failover_metrics.go)按本机集群保留累计量，每次重新选主后重置巡检样本和故障确认起点。观察时以 Core 来源查看健康、代理和复制节点数量，独立 HA 的进程指标单独展示。健康样本缺失时不补节点零值。管理接管和数据主库切换耗时分开。新增巡检失效、排空待确认、隔离待核对与旧身份拒绝告警，具体判断条件见[指标字典](shared/otel_metrics_zh.md)。
 
-[共享 Core](managed_core_zh.md) 由节点上报 `kibikv_core_cluster_online`，按清单中的集群 ID 和名称区分启动失败、停止与运行。进程时长、goroutine、CPU 和内存只在节点采集。每个集群的独立导出器沿用节点实例 ID，附带集群身份、代次和兼容名称。看板变量同时检索进程时长与该在线指标，使无 Proxy 样本的共享集群也能被选择。租约模式下，健康备机的在线和就绪值均为 0。按集群聚合 `kibikv_core_leader_ready`，持续无主时结合进程缺测、容量、受限恢复、租约、权属和管理进展年龄区分根因。只读管理主的元数据写入就绪值为 0。详见[多节点指标](shared/otel_metrics_zh.md#多节点-core-选主与接管)和[故障注入](../cmd/core/election_integration_test.go)。测试见 [provider_test.go](../pkg/telemetry/provider_test.go) 与 [node_integration_test.go](../cmd/core/node_integration_test.go)。
+[共享 Core](managed_core_zh.md) 由节点上报 `kibikv_core_cluster_online`，按清单中的集群 ID 和名称区分启动失败、停止与运行。进程时长、goroutine、CPU 和内存只在节点采集。每个集群的独立导出器沿用节点实例 ID，附带集群身份、部署版本号和兼容名称。看板变量同时检索进程时长与该在线指标，使无 Proxy 样本的共享集群也能被选择。租约模式下，健康备节点的在线和就绪值均为 0。按集群聚合 `kibikv_core_leader_ready`，持续没有就绪的 Master 时，先排查进程缺测、容量和恢复阻塞，再比较距上次续租、确认 Master 身份和控制器自检的时间。动态目录按进程统计，在运行时看板核对已载入数、待载入数和同步失败增量，无需按集群筛选。只读 Master 的空分组增删可用值为 0。详见[多节点指标](shared/otel_metrics_zh.md#多节点-core-选主与接管)和[故障注入](../cmd/core/election_integration_test.go)。测试见 [provider_test.go](../pkg/telemetry/provider_test.go) 与 [node_integration_test.go](../cmd/core/node_integration_test.go)。
 
-[独立告警规则](../deploy/observability/rules.py)的 `--otel` 使用清单样本兼容共享 Core 的进程心跳。租约模式按集群聚合近期就绪、容量和阻塞采样。全体缺测时用采集中断规则识别，单个备机的零值不触发无主告警。
+[独立告警规则](../deploy/observability/rules.py)的 `--otel` 使用清单样本兼容共享 Core 的进程心跳。租约模式按集群聚合近期就绪、容量和阻塞采样。全体缺测时用采集中断规则识别，单个备节点的零值不触发缺少 Master 的告警。
 
 ## 指标字典与 Grafana
 
@@ -74,7 +74,7 @@ Core 和 Console 更名后，`service.name` 为 `kibikv-core` 和 `kibikv-consol
 
 [看板生成器](../deploy/observability/dashboards.py)解析表格，为每个 scope 分开生成查询，按服务拆分跨组件指标。承载分组的三级标题也用于看板折叠行。固定指标表有额外属性列，快照表的范围列对应 `scope`。范围和标签使用顿号分隔，指标名及单位用行内代码。
 
-布局参考 Pigsty 的 Redis 总览、集群和实例分层，以及稳定 UID、变量联动和主题导航。KibiKV 直接查询原生 OTLP 数据，保留产品、采集进程、资源与阶段等维度。无需部署 Pigsty 的 exporter、记录规则或外部面板插件。[导入与维护](../deploy/observability/README.md#grafana-看板)说明生成、离线校验和独立演示方式。
+布局参考 Pigsty 的 Redis 总览、集群和实例分层，以及稳定 UID、变量联动和主题导航。KibiKV 直接查询原生 OTLP 数据，保留集群、采集进程、资源与阶段等维度。无需部署 Pigsty 的 exporter、记录规则或外部面板插件。[导入与维护](../deploy/observability/README.md#grafana-看板)说明生成、离线校验和独立演示方式。
 
 累计值与每秒速率分轴显示。直方图在查询中同时使用桶、计数和总和，分位数按时间窗口计算，累计均值保留短任务的单次读数。Grafana 变量保留 `service.instance.id` 以区分重启，避免把不同来源的数值拼在一起。
 
@@ -99,7 +99,7 @@ Core 和 Console 更名后，`service.name` 为 `kibikv-core` 和 `kibikv-consol
 
 - [Core](../pkg/topom/telemetry.go)在启用告警引擎时读取外发队列与本进程计数。投递失败按通知记录计数，部分失败也计一次。每种已启用的出口保留最近成功或失败时间，供[监控链路](../site/content/docs/monitoring/coverage.md)核对，避免用成功发送代替接收端回读。
 - [备份采样](../pkg/topom/backups.go)区分逐组文件覆盖、当前拓扑可供预检的候选、时间差、回读与目标侧恢复。只增加集群级字段，备份 ID、组地址、任务号和对象位置不会成为新标签。无候选不报年龄，无执行证据不报成功率。详见[灾备说明](backup_zh.md#灾备就绪度与恢复历史)。
-- [外部模板](../deploy/observability/external.py)通过独立的主机、etcd 与业务探测标签生成专题 13 和 15，不进入 OTLP 计数。专题 14 归集原生备份与恢复指标。业务和入口下钻保留产品、时间和单个资源。告警趋势定位由模板生成器生成稳定 UID 和面板号，当字段转移到新专题时同步检查 [panels_gen.json](../pkg/alert/panels_gen.json)。
+- [外部模板](../deploy/observability/external.py)通过独立的主机、etcd 与业务探测标签生成专题 13 和 15，不进入 OTLP 计数。专题 14 归集原生备份与恢复指标。业务和入口下钻保留集群、时间和单个资源。告警趋势定位由模板生成器生成稳定 UID 和面板号，当字段转移到新专题时同步检查 [panels_gen.json](../pkg/alert/panels_gen.json)。
 - 本次在 macOS 临时 Grafana 和 VictoriaMetrics 使用隔离合成数据核对 16 张看板、679 个查询目标和 50 个变量查询，另外核对正常、局部异常和无数据的规则表达式。独立构造缺字段、超时未观测、读失败、成功、过期、未来时间、重复或矛盾来源、非法值，逐目标确认缺测告警不重复且不被计入读失败。未接入真实主机 exporter、外部规则引擎或生产通知服务。下列历史记录保留原有版本范围。
 
 ## 验证
@@ -110,11 +110,11 @@ go test -mod=readonly -race -count=1 ./pkg/telemetry ./pkg/proxy ./pkg/topom ./p
 
 [测试接收器](../internal/oteltest/receiver.go)在回环端口解码 OTLP/HTTP protobuf。测试覆盖关闭与逐信号开关、请求脱敏、日志与 span 关联、计数重置、快照预算、请求队列、接收器停滞、历史开关隔离及 Admin 异常退出。Mac 的 Reactor 测试使用便携轮询器。
 
-2026-12-22 在 Apple Silicon Mac 做功能联调，使用内存协调器、临时 KibiKV Server、Proxy 和 Core 实例以及独立 Console、HA、Admin 与 Shake 进程。两种协议经本机 Collector 写入 VictoriaMetrics、VictoriaLogs、VictoriaTraces。按实例 ID 核对三种信号，检查 GET 阶段、Server 内存、Console 到 Core 的父子 span、HA 就绪数和 16 条迁移写入。同日追加原生 etcd 的注册续租、RPC 和 Core 锁状态检查，在 VictoriaMetrics 回读结果。[切主用例](../pkg/topom/telemetry_ha_test.go)另用三个本机 Sentinel 执行计划切换和临时主库停机后的自动切换，从测试接收器核对选举和最终路由计时，切换后通过 Proxy 读取原数据。自动切换的一次实测收到三个故障确认、一个成功选举和一次成功路由下发。
+2026-12-22 在 Apple Silicon Mac 做功能联调，使用内存协调器、临时 KibiKV Server、Proxy 和 Core 实例以及独立 Console、HA、Admin 与 Shake 进程。两种协议经本机 Collector 写入 VictoriaMetrics、VictoriaLogs、VictoriaTraces。按实例 ID 核对三种信号，检查 GET 阶段、Server 内存、Console 到 Core 的父子 span、HA 就绪数和 16 条迁移写入。同日追加原生 etcd 的注册续租、RPC 和 Core 锁状态检查，在 VictoriaMetrics 回读结果。[主库切换用例](../pkg/topom/telemetry_ha_test.go)另用三个本机 Sentinel 执行计划切换和临时主库停机后的自动切换，从测试接收器核对选举和最终路由计时，切换后通过 Proxy 读取原数据。自动切换的一次实测收到三个故障确认、一个成功选举和一次成功路由下发。
 
 与接入前的 `e16f98d6` 对照，同一帧的旧 Prometheus 数据和 OTLP 记录按资源与字段核对。9 类资源覆盖 202 个不同字段、275 个资源类型与字段组合，含专门触发或构造的样本。首帧 94 个、连续采样后 130 个、启用诊断并产生请求后 137 个。加上六个组件共用和独有的 118 个固定名称，合计 320 个名称，分为 230 个 Gauge、76 个累计单调 Sum 和 14 个 Histogram。按名称去重，不含直方图展开的桶或属性组合。以上为引入主库地址核对指标前的统计，现行数量见[共享字典](shared/otel_metrics_zh.md)。这些数据描述当时版本的可导出范围，不能据此推断任一运行实例会同时产生全部指标。
 
-配套模板在本机 Grafana 13.4.0 通过文件预置加载。2026-12-22 用独立 Collector 将合成 OTLP 数据写入临时 VictoriaMetrics，核对全部资源组合及直方图三类查询。另在原生验收环境使用独立演示数据源回读 13 张看板、609 条面板查询及 42 条变量查询，检查浏览器中的产品筛选、跨页跳转和折叠分组。这些验证确认模板和查询可用，不能证明线上已发生所有故障。
+配套模板在本机 Grafana 13.4.0 通过文件预置加载。2026-12-22 用独立 Collector 将合成 OTLP 数据写入临时 VictoriaMetrics，核对全部资源组合及直方图三类查询。另在原生验收环境使用独立演示数据源回读 13 张看板、609 条面板查询及 42 条变量查询，检查浏览器中的集群筛选、跨页跳转和折叠分组。这些验证确认模板和查询可用，不能证明线上已发生所有故障。
 
 本机检查未覆盖生产负载、远端 TLS、多机网络故障或 Linux epoll。
 

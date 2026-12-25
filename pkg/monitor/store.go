@@ -1,4 +1,4 @@
-// Package monitor 提供单产品、有界、按时间检索的本地历史。
+// Package monitor 提供单集群、有界、按时间检索的本地历史。
 // 一次采集写一份独立压缩快照。读磁盘、压缩和查询不持有拓扑锁。
 package monitor
 

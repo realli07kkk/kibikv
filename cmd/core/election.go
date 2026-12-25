@@ -56,7 +56,7 @@ type tenure struct {
 	cancel          context.CancelCauseFunc
 	born            time.Time
 	view            atomic.Pointer[etcd.LeadershipView]
-	// gate 串行化所有管理变更和恢复。监督器、续租和线性权属核对从不获取 gate。
+	// gate 串行化所有管理变更和恢复。监督器、续租和对 Master 身份的线性一致读校验从不获取 gate。
 	gate                            chan struct{}
 	top                             *topom.LeaseView
 	lastLease, lastKV, lastProgress atomic.Int64
@@ -65,6 +65,7 @@ type tenure struct {
 	blocker                         atomic.Value
 	observing                       bool
 	recoveryDone                    sync.Once
+	recoveryTime                    atomic.Int64
 }
 
 func (n *CoreNode) startElection(client *etcd.Client, connection *etcd.Config, spec clusterSpec, config *topom.Config, opts topom.ManagedOptions) (*clusterElection, error) {
@@ -92,6 +93,9 @@ func (n *CoreNode) startElection(client *etcd.Client, connection *etcd.Config, s
 		return nil, err
 	}
 	data, err := business.Election(p, auth)
+	if err == nil && spec.dynamic && (ctrl.DirectoryRevision() != spec.revision || data.DirectoryRevision() != spec.revision) {
+		err = etcd.ErrControlChanged
+	}
 	if err != nil {
 		business.Close()
 		return nil, err
@@ -146,13 +150,13 @@ func (c *clusterElection) run() {
 			continue
 		}
 		delay := time.Duration(rand.Int64N(int64(period / 8)))
-		if c.n.budget.preferred[c.plan.ID] != c.n.manifest.NodeID {
+		if !c.n.budget.prefers(c.plan.ID, c.n.manifest.NodeID) {
 			delay += period / 3
 		}
 		if !pause(c.ctx, delay) {
 			return
 		}
-		// 恢复前同时确认数据连接可用，避免仅续租通道健康的故障候选反复取权。
+		// 恢复前同时确认数据连接可用，避免只有续租连接可用的节点反复成为 Master。
 		ctx, cancel = context.WithTimeout(c.ctx, time.Second)
 		candidate, err := c.data.Observe(ctx)
 		cancel()
@@ -287,7 +291,7 @@ func (t *tenure) supervise() {
 	period := c.plan.Interval()
 	var workers sync.WaitGroup
 	defer t.recovered()
-	// 独立周期、独立截止。旧请求晚到时先检查是否已经超过本届截止。
+	// 独立周期、独立截止。旧请求晚到时先检查是否已经超过当前 Master 的续租或自检时限。
 	for _, lease := range []bool{true, false} {
 		workers.Go(func() {
 			for t.ctx.Err() == nil {
@@ -327,7 +331,7 @@ func (t *tenure) supervise() {
 		case <-ticker.C:
 		}
 	}
-	// 先撤销续租和写入资格，清理慢不影响其他集群。该实例未清干净禁止重新竞选。
+	// 先撤销续租和写入资格，清理慢不影响其他集群。该实例未清干净不得重新参与选主。
 	c.status.Store("demoting")
 	workers.Wait()
 	t.gate <- struct{}{}
@@ -414,7 +418,7 @@ func (t *tenure) inspect() {
 		if errors.Is(err, etcd.ErrNotLeader) || errors.Is(err, etcd.ErrNoProgress) || errors.Is(err, etcd.ErrControlChanged) {
 			t.cancel(err)
 		} else if errors.Is(err, etcd.ErrUnsafe) && t.valid() {
-			// 已确认的持久故障可持续诊断。反复换届无法修复损坏的归属或超限快照。
+			// 已确认的持久故障可持续诊断。反复选主无法修复损坏的归属或超限快照。
 			t.blocker.Store("snapshot_or_binding_invalid")
 			if v.Term.Phase != models.RecoveryOnly && !t.publish(v, models.RecoveryOnly) {
 				return
@@ -472,7 +476,7 @@ func (t *tenure) inspect() {
 		}
 	}
 	if blocker == "" {
-		// 未完成复探时维持受限阶段，避免失联入口反复触发阶段切换。
+		// 未完成再次探测时维持受限阶段，避免失联入口反复触发阶段切换。
 		prepare := func() (models.Term, bool) {
 			if v.Term.Phase == models.RecoveryOnly {
 				if !t.valid() || !t.publish(v, models.Recovering) {
@@ -505,7 +509,9 @@ func (t *tenure) inspect() {
 		return
 	}
 	if desired == models.Ready && !t.observing {
-		c.takeovers.Observe(time.Since(t.born))
+		elapsed := time.Since(t.born)
+		t.recoveryTime.Store(int64(elapsed))
+		c.takeovers.Observe(elapsed)
 		t.top.Observe()
 		t.observing = true
 	}

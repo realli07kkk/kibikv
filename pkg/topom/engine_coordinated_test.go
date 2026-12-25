@@ -62,7 +62,7 @@ func TestCoordinatedFailureValkey(t *testing.T) {
 		}
 		return results
 	}
-	// 禁止覆盖别的维护任务，即便一个主节点已准备好也不能先向它发送暂停。
+	// 禁止覆盖别的维护任务，即便一个主库已准备好也不能先向它发送暂停。
 	b.do("CLIENT", "PAUSE", 2400, "WRITE")
 	run()
 	mi, _ := a.c.Info()

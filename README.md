@@ -25,7 +25,7 @@ The name combines **Kibi**, the binary prefix for 2¹⁰ or 1024, and **KV**, sh
 
 ![A tagged key maps to slot 136. The proxy looks up Group 1 without contacting etcd.](doc/pictures/architecture.png)
 
-For `GET cart:{42}`, the proxy computes `CRC32("42") % 1024` and looks up slot 136. A second key such as `orders:{42}` travels with it during tag-aware migration. The group boundaries in the diagram are an example. The Core publishes the actual map. External etcd 3.7.x stores topology, configuration and the product lock. The server groups hold the keys.
+For `GET cart:{42}`, the proxy computes `CRC32("42") % 1024` and looks up slot 136. A second key such as `orders:{42}` travels with it during tag-aware migration. The group boundaries in the diagram are an example. The Core publishes the actual map. External etcd 3.7.x stores topology, configuration and the cluster lock. The server groups hold the keys.
 
 | Component | Role |
 | --- | --- |
@@ -41,7 +41,7 @@ For `GET cart:{42}`, the proxy computes `CRC32("42") % 1024` and looks up slot 1
 ## What operators can do
 
 - **Scale and recover** by reviewing a [balance plan](doc/smart_balance_zh.md), migrating slots and tracking replication health. Configure replicas and a failover strategy before relying on high availability.
-- **Control access and traffic** with [ACLs](doc/kibikv_acl_zh.md), product roles and TLS. Apply [rate limits](doc/proxy_qps_rate_limit_zh.md) by source, account, command, key, slot or group. Tune [read routing](doc/read_routing_zh.md), [hot-key caching](doc/proxy_hot_key_cache_zh.md) and [command mirroring](doc/proxy_mirror_zh.md) independently.
+- **Control access and traffic** with [ACLs](doc/kibikv_acl_zh.md), cluster roles and TLS. Apply [rate limits](doc/proxy_qps_rate_limit_zh.md) by source, account, command, key, slot or group. Tune [read routing](doc/read_routing_zh.md), [hot-key caching](doc/proxy_hot_key_cache_zh.md) and [command mirroring](doc/proxy_mirror_zh.md) independently.
 - **Investigate incidents** with [live diagnostics](doc/online_diagnostics_zh.md) to inspect latency, hot keys and sessions. Compare [historical metrics](doc/history_monitoring_zh.md), review [alerts](doc/alerts_zh.md) and track [tasks](doc/tasks_zh.md) and audit events.
 - **Manage data** across clusters. [Migrate and verify keys](doc/data_migration_zh.md), [analyze RDB files](doc/rdb_analysis_zh.md) and [archive existing snapshots](doc/backup_zh.md) locally or to compatible S3 storage with read-back verification. [Point-in-time recovery](doc/pitr_flashback_zh.md) uses timestamped AOF files on one server. Group archives do not constitute a synchronized cluster snapshot.
 
@@ -90,7 +90,7 @@ The default client protocol is RESP2. Check the [command matrix](doc/unsupported
 
 The cluster controller is now `kibikv-core`. The web UI and API gateway run in `kibikv-console`. Use `config/core.toml`, `--core` and `--core-list` for new deployments. Packages include compatibility links for `kibikv-dashboard` and `kibikv-fe`. Upgrade Console and its `assets/` directory together.
 
-For a same-generation upgrade, keep your `product_name`, etcd endpoints, `/codis3/{product}/` metadata, credentials, data files and work directories. Old `codis-*` commands are available as compatibility links. New sample configs specify `kibikv-demo`. Omitting the product in an existing config still selects `codis-demo`.
+For a same-generation upgrade, keep your `product_name`, etcd endpoints, `/codis3/{product}/` metadata, credentials, data files and work directories. Old `codis-*` commands are available as compatibility links. New sample configs specify `kibikv-demo`. Omitting the cluster name in an existing config still selects `codis-demo`.
 
 The Go import path is now `github.com/realli07kkk/kibikv`. See the [upgrade and rollback checklist](doc/kibikv_rename_migration_zh.md) before switching. Legacy ZooKeeper, Consul, filesystem and Jodis deployments need a separate [coordinator migration assessment](doc/etcd_3_7_release_notes_zh.md).
 

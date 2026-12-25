@@ -16,11 +16,11 @@ proxy_qps_limit = 0
 - `proxy_qps_limit > 0`：限制当前单个 proxy 进程每秒接受的普通请求数量。
 - `proxy_qps_limit < 0`：proxy 配置校验失败。
 
-该阈值是 per-proxy 语义。假设同一个 product 下有 3 个 proxy，并设置 `proxy_qps_limit = 10000`，则每个 proxy 各自最多接受约 10000 QPS，整体上限约为 30000 QPS，不是 3 个 proxy 共享 10000 QPS。
+该阈值是 per-proxy 语义。假设同一个集群下有 3 个 proxy，并设置 `proxy_qps_limit = 10000`，则每个 proxy 各自最多接受约 10000 QPS，整体上限约为 30000 QPS，不是 3 个 proxy 共享 10000 QPS。
 
 ## Core 管理
 
-proxy 本地配置只决定启动时的初始运行态。proxy 加入 core 管理后，可以通过 kibikv-console 页面中的 `Proxy QPS Limit` 区域修改 product 级目标配置。core/topom 会把目标配置写入 coordinator：
+proxy 本地配置只决定启动时的初始运行态。proxy 加入 core 管理后，可以通过 kibikv-console 页面中的 `Proxy QPS Limit` 区域修改集群级目标配置。core/topom 会把目标配置写入 coordinator：
 
 ```text
 /codis3/{product}/proxy_qps_limit
@@ -73,7 +73,7 @@ core/topom 下发配置时会调用单个 proxy 的 admin API：
 PUT /api/proxy/qps-limit/:xauth
 ```
 
-该接口只负责修改当前 proxy 进程运行态，不写 coordinator。运维应优先通过 kibikv-console 或 core/topom API 修改 product 级配置，避免单 proxy 临时值在下一次 core sync 或 reinit 后被覆盖。
+该接口只负责修改当前 proxy 进程运行态，不写 coordinator。运维应优先通过 kibikv-console 或 core/topom API 修改集群级配置，避免单 proxy 临时值在下一次 core sync 或 reinit 后被覆盖。
 
 业务客户端的 Redis 协议 `CONFIG` 命令仍不开放。当前版本不支持通过业务 Redis 连接执行 `CONFIG SET proxy_qps_limit ...` 修改限流阈值。
 

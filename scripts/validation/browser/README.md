@@ -121,15 +121,15 @@ ACL/QPS/PITR/RDB 状态。
 | `KIBIKV_PRODUCT` | KibiKV product 名。 | `cluster.product`，否则 `kibikv-validation` |
 | `KIBIKV_CORE_ADDR` | 直连 API 使用的 core `host:port`。 | `cluster.core.addr`，否则 `127.0.0.1:18080` |
 | `KIBIKV_XAUTH` | Core xauth token。 | product 匹配时为 `cluster.xauth`，否则 `sha256("Codis-XAuth-[<product>]")` 前 32 位 hex |
-| `KIBIKV_RDB_FILE` | upload 用例使用的本地 RDB 文件。相对路径按当前工作目录解析。 | 第一个 Group Master 的 `<dir>/<dbfilename>`；文件不存在时执行一次 `valkey-cli SAVE`；都拿不到时回退到仓库样本 `fixtures/sample.rdb` |
-| `KIBIKV_PITR_MASTER` | PITR 的目标 `host:port`。 | `cluster.json` 中第一个 `aof: true` 的 Group Master |
+| `KIBIKV_RDB_FILE` | upload 用例使用的本地 RDB 文件。相对路径按当前工作目录解析。 | 第一个 分组主库 的 `<dir>/<dbfilename>`；文件不存在时执行一次 `valkey-cli SAVE`；都拿不到时回退到仓库样本 `fixtures/sample.rdb` |
+| `KIBIKV_PITR_MASTER` | PITR 的目标 `host:port`。 | `cluster.json` 中第一个 `aof: true` 的 分组主库 |
 | `KIBIKV_EXPECT_PITR` | 未提供功能清单时，设为 `0` 要求闪回页显示未启用且禁止新建。三机取值见 [Linux SOP](../../../doc/validation/linux_validation_sop_zh.md#本地-runner-执行)。 | 优先使用清单中的 `features.pitr`，否则默认检查任务摘要 |
 | `KIBIKV_REDIS_CLI` | `valkey-cli` 二进制覆盖（本地默认不变）。 | `<repo>/bin/valkey-cli`（兼容旧的 `REDIS_CLI`） |
 | `KIBIKV_REMOTE` | 显式置 `1` 强制远端模式（`@serverOnly` 用例 skip），本次 Chromium 进程直连，避免系统代理返回错误页。 | 清单顶层 `listen == "0.0.0.0"` 时也跳过服务器专用项，浏览器网络设置仍遵循系统 |
 
 也接受 `KIBIKV_REPO` 作为仓库根覆盖；未设置时仓库取自 `cluster.json` 或
 `helpers.js` 所在位置。`loadContext()` 还会暴露 `repo` 和 `rdbMaster`
-（持有默认 `<dir>/<dbfilename>` RDB 文件的 Group Master），供 RDB spec 使用。
+（持有默认 `<dir>/<dbfilename>` RDB 文件的 分组主库），供 RDB spec 使用。
 
 `KIBIKV_CONSOLE_URL` 是 `playwright.config.js` 中 `use.baseURL` 唯一使用的值。
 helpers 始终用 `KIBIKV_CLUSTER`／上述变量拼绝对 URL，因此只给 cluster 也能
@@ -287,7 +287,7 @@ workspace 偏好跨用例泄漏）：
 * `console-smoke.spec.js` 是只读的；ACL/QPS/PITR/RDB/数据迁移 spec 可重复执行，
   因为 `afterAll` 会复位 ACL（移除 `browser-test`）、QPS（`0`）、PITR 任务
   （移除）、RDB 任务（移除）和数据迁移任务（移除 + 删除 KibiKV 侧测试 key）。
-* PITR spec 的成功用例会真实重启目标 Group Master（这是产品行为）。如果
+* PITR spec 的成功用例会真实重启目标 分组主库（这是产品行为）。如果
   还排了 Python 的 `run_pitr.py` 或 `run_qps_limit.py`，顺序执行，并让每个
   套件先完成自己的复位阶段。
 

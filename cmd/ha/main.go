@@ -369,7 +369,7 @@ func (hc *HealthyChecker) LogGroupStats() {
 	}
 }
 
-// 缺样只触发复探。拓扑过渡中、复探失败或前后成员不一致时保留原状。
+// 缺样只触发再次探测。拓扑过渡中、再次探测失败或前后成员不一致时保留原状。
 func (hc *HealthyChecker) probeSuspectedGroups(client *topom.ApiClient) {
 	hc.health = nil
 	var gids []int
@@ -472,7 +472,7 @@ func (hc *HealthyChecker) masterFaulty(g *topom.GroupHealth) bool {
 }
 
 // 健康检查不能证明一个实例已经隔离，故障节点仍由 Core 纳管。
-// 只在同一轮复探明确确认主库故障及副本身份后执行自动升主。
+// 只在同一轮再次探测明确确认主库故障及副本身份后执行自动升主。
 func (hc *HealthyChecker) Maintains(client *topom.ApiClient, maxdown int) {
 	if hc.timing != nil {
 		hc.timing.suspect(hc, time.Now())

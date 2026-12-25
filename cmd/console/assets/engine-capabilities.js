@@ -19,7 +19,7 @@ consoleApp.component('engineCapabilities', {
                         placeholder="留空检查全部" ng-disabled="$ctrl.busy" ng-change="$ctrl.reset()">
                 </label>
                 <button type="submit" class="button button-primary" ng-disabled="$ctrl.busy || query.$invalid">开始检查</button>
-                <span class="form-hint">每页最多 32 个节点。差异对照本次范围内首个持有 Server 的组的逻辑主库。</span>
+                <span class="form-hint">每页最多 32 个节点。差异对照本次范围内首个持有 Server 的组的拓扑中的主库。</span>
             </form>
             <p role="status" ng-if="$ctrl.busy">正在核对已登记节点…</p>
             <p class="inline-alert inline-alert--error" role="alert" ng-if="$ctrl.error">{{$ctrl.error}}</p>

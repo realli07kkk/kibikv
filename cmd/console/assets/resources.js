@@ -178,7 +178,7 @@
                 (groups || (state && state.groups) || []).forEach(function (group) {
                     if (group.haState === 'CONFLICT' || (state.sentinels.length && group.haState === 'UNKNOWN')) {
                         var logical = group.servers.length ? group.servers[0].server : '无';
-                        conflicts.push('Group-' + group.id + ' · Logical Master ' + logical + ' · HA Master ' +
+                        conflicts.push('Group-' + group.id + ' · 拓扑中的主库 ' + logical + ' · Sentinel 报告的主库 ' +
                             (group.haMaster || '未知') + (group.haWarning ? '（组外）' : ''));
                     }
                 });
@@ -442,14 +442,14 @@
                     emptyDescription: '创建 Proxy 后可在这里检查连接、QPS 与运行状态。', detailPage: 'proxy-detail', collection: 'proxies'
                 },
                 group: {
-                    title: 'Group 与 Server', description: '查看 Redis 主从拓扑、内存与 HA 状态，并管理 Group 同步。', createLabel: '创建 Group',
+                    title: 'Group 与 Server', description: '查看 Redis 复制拓扑、内存与 HA 状态，并管理 Group 同步。', createLabel: '创建 Group',
                     searchPlaceholder: '搜索 Group、Server 地址或数据中心', emptyTitle: '还没有 Group',
                     emptyDescription: '先创建一个空 Group，再添加 Redis Server。', detailPage: 'group-detail', collection: 'groups'
                 },
                 sentinel: {
-                    title: 'Sentinel 高可用', description: '检查 Sentinel 监控覆盖率、主节点状态与拓扑一致性。', createLabel: '添加 Sentinel',
+                    title: 'Sentinel 高可用', description: '检查 Sentinel 监控覆盖率、主库状态与拓扑一致性。', createLabel: '添加 Sentinel',
                     searchPlaceholder: '搜索 Sentinel 地址或异常信息', emptyTitle: '还没有 Sentinel',
-                    emptyDescription: '添加 Sentinel 后可监控 Group 主节点并检查 HA 状态。', detailPage: 'sentinel-detail', collection: 'sentinels'
+                    emptyDescription: '添加 Sentinel 后可监控 Group 主库并检查 HA 状态。', detailPage: 'sentinel-detail', collection: 'sentinels'
                 }
             };
 
@@ -542,7 +542,7 @@
                     return [
                         {key: 'name', label: 'Group', type: 'link', sortable: true, width: 115},
                         {key: 'status', label: '状态', type: 'status', sortable: true, width: 100},
-                        {key: 'masterDisplay', label: 'Logical Master', sortable: true, width: 160},
+                        {key: 'masterDisplay', label: '拓扑中的主库', sortable: true, width: 160},
                         {key: 'serverCount', label: 'Servers', type: 'number', sortable: true, optional: true, width: 85},
                         {key: 'memory', label: 'Memory', type: 'bytes', sortable: true, width: 105},
                         {key: 'keys', label: 'Keys', type: 'number', sortable: true, width: 105},
@@ -567,10 +567,10 @@
                     return [
                         {key: 'name', label: 'Sentinel', type: 'link', sortable: true, width: 180},
                         {key: 'status', label: '状态', type: 'status', sortable: true, width: 100},
-                        {key: 'masters', label: 'Masters', type: 'number', sortable: true, width: 90},
-                        {key: 'mastersDown', label: 'Down', type: 'number', sortable: true, width: 80},
-                        {key: 'averageSlaves', label: 'Avg Slaves', type: 'number', sortable: true, optional: true, width: 105},
-                        {key: 'averageSentinels', label: 'Avg Sentinels', type: 'number', sortable: true, optional: true, width: 120},
+                        {key: 'masters', label: '监控的主库数', type: 'number', sortable: true, width: 90},
+                        {key: 'mastersDown', label: '异常主库数', type: 'number', sortable: true, width: 80},
+                        {key: 'averageSlaves', label: '平均副本数', type: 'number', sortable: true, optional: true, width: 105},
+                        {key: 'averageSentinels', label: '平均 Sentinel 数', type: 'number', sortable: true, optional: true, width: 120},
                         {key: 'runidError', label: 'runidError', sortable: true, optional: true, width: 190},
                         {key: 'syncState', label: 'out_of_sync', type: 'status', sortable: true, width: 120},
                         {key: 'actions', label: '操作', type: 'actions', width: 180, actions: function (row) {
@@ -660,18 +660,18 @@
                         var serverCount = ctrl.rows.reduce(function (sum, row) { return sum + row.serverCount; }, 0);
                         ctrl.metrics = [
                             {key: 'total', title: 'Group 总数', value: ctrl.rows.length, caption: '包含空 Group', icon: 'database'},
-                            {key: 'servers', title: 'Redis Server', value: serverCount, caption: '全部 Master 与 Replica', icon: 'server'},
-                            {key: 'memory', title: 'Master Memory', value: present(ctrl.cluster.totals.memory) ? Format.bytes(ctrl.cluster.totals.memory) : '—',
+                            {key: 'servers', title: 'Redis Server', value: serverCount, caption: '全部主库和副本', icon: 'server'},
+                            {key: 'memory', title: '主库内存', value: present(ctrl.cluster.totals.memory) ? Format.bytes(ctrl.cluster.totals.memory) : '—',
                                 caption: ClusterStore.coverage(ctrl.cluster, 'memory'), icon: 'analysis', theme: 'primary'},
-                            {key: 'keys', title: 'Master Keys', value: ctrl.cluster.totals.keys, caption: ClusterStore.coverage(ctrl.cluster, 'keys'), icon: 'grid'}
+                            {key: 'keys', title: '主库键数', value: ctrl.cluster.totals.keys, caption: ClusterStore.coverage(ctrl.cluster, 'keys'), icon: 'grid'}
                         ];
                     } else {
                         var downValues = ctrl.rows.map(function (row) { return row.mastersDown; }).filter(present);
                         ctrl.metrics = [
                             {key: 'total', title: 'Sentinel 总数', value: ctrl.rows.length, caption: '已注册 Sentinel Server', icon: 'shield'},
                             {key: 'healthy', title: '健康节点', value: ctrl.rows.filter(function (row) { return row.status === 'HEALTHY'; }).length,
-                                caption: '无 down master 或 runid 异常', icon: 'check'},
-                            {key: 'down', title: 'Down Masters', value: downValues.length ? downValues.reduce(function (a, b) { return a + b; }, 0) : null,
+                                caption: '主库状态和 runid 正常', icon: 'check'},
+                            {key: 'down', title: '异常主库数', value: downValues.length ? downValues.reduce(function (a, b) { return a + b; }, 0) : null,
                                 caption: 'Sentinel 观测值汇总', icon: 'alert'},
                             {key: 'sync', title: 'HA 配置同步', value: ctrl.cluster.sentinelOutOfSync ? 'OUT_OF_SYNC' : 'IN_SYNC',
                                 caption: 'Core Sentinel model', icon: 'refresh', status: ctrl.cluster.sentinelOutOfSync ? 'OUT_OF_SYNC' : 'OK'}
@@ -760,7 +760,7 @@
                     if (kind === 'group') {
                         return [
                             {key: 'gid', label: 'gid', value: row.id},
-                            {key: 'master', label: 'logical master', value: row.masterDisplay},
+                            {key: 'master', label: '拓扑中的主库', value: row.masterDisplay},
                             {key: 'servers', label: 'Server 数', value: row.serverCount},
                             {key: 'memory', label: 'memory', value: present(row.memory) ? Format.bytes(row.memory) : '—'},
                             {key: 'keys', label: 'keys', value: present(row.keys) ? Format.number(row.keys) : '—'},
@@ -771,10 +771,10 @@
                     }
                     return [
                         {key: 'server', label: 'server_addr', value: row.server},
-                        {key: 'masters', label: 'masters', value: present(row.masters) ? Format.number(row.masters) : '—'},
-                        {key: 'down', label: 'masters down', value: present(row.mastersDown) ? Format.number(row.mastersDown) : '—'},
-                        {key: 'slaves', label: 'avg slaves', value: present(row.averageSlaves) ? Format.number(row.averageSlaves, 2) : '—'},
-                        {key: 'sentinels', label: 'avg sentinels', value: present(row.averageSentinels) ? Format.number(row.averageSentinels, 2) : '—'},
+                        {key: 'masters', label: '监控的主库数', value: present(row.masters) ? Format.number(row.masters) : '—'},
+                        {key: 'down', label: '异常主库数', value: present(row.mastersDown) ? Format.number(row.mastersDown) : '—'},
+                        {key: 'slaves', label: '平均副本数', value: present(row.averageSlaves) ? Format.number(row.averageSlaves, 2) : '—'},
+                        {key: 'sentinels', label: '平均 Sentinel 数', value: present(row.averageSentinels) ? Format.number(row.averageSentinels, 2) : '—'},
                         {key: 'runid', label: 'runidError', value: row.runidError || '—'},
                         {key: 'sync', label: 'out_of_sync', value: ctrl.cluster.sentinelOutOfSync ? 'true' : 'false'}
                     ];
@@ -895,7 +895,7 @@
                     ResourceActions.confirmAndRun(ctrl, ctrl.product, {
                         title: 'Reinit and Start Proxy？',
                         message: conflicts.length ?
-                            '检测到 HA 主节点冲突或未知。继续 Reinit 可能按错误拓扑恢复 Proxy 流量，请先修复冲突；坚持继续即表示接受风险。' :
+                            '检测到 Sentinel 报告的主库与拓扑冲突或尚未确认。继续 Reinit 可能按错误拓扑恢复 Proxy 流量，请先修复冲突；坚持继续即表示接受风险。' :
                             '将重新初始化并启动 Proxy ' + row.token + '，现有连接可能受到影响。',
                         details: ['Token: ' + row.token].concat(conflicts),
                         confirmText: conflicts.length ? '了解风险，仍要 Reinit' : '确认 Reinit', danger: conflicts.length > 0
@@ -911,8 +911,8 @@
                     ResourceActions.confirmAndRun(ctrl, ctrl.product, {
                         title: 'Resync Group-' + row.id + '？',
                         message: conflicts.length ?
-                            'HA 主节点冲突或未知。继续将按 Core logical 拓扑重新同步，可能覆盖真实主从关系。' :
-                            '将按 Core 中的 logical 拓扑重新同步 Group-' + row.id + '。',
+                            'Sentinel 报告的主库与拓扑冲突或尚未确认。继续将按 Core 的拓扑重新同步，可能覆盖真实复制关系。' :
+                            '将按 Core 的拓扑重新同步 Group-' + row.id + '。',
                         details: conflicts.length ? conflicts : row.masterDisplay,
                         confirmText: conflicts.length ? '了解风险，仍要 Resync' : '确认 Resync', danger: conflicts.length > 0
                     }, {
@@ -926,7 +926,7 @@
                     var conflicts = ResourceActions.haConflicts(ctrl.cluster);
                     ResourceActions.confirmAndRun(ctrl, ctrl.product, {
                         title: 'Resync All Groups？',
-                        message: conflicts.length ? '至少一个 Group 的 HA 主节点冲突或未知；全量 Resync 可能覆盖真实主从关系。' : '将重新同步当前集群全部 Group 的 logical 拓扑。',
+                        message: conflicts.length ? '至少一个 Group 的 Sentinel 报告的主库与拓扑冲突或尚未确认；全量 Resync 可能覆盖真实复制关系。' : '将重新同步当前集群全部 Group 的拓扑。',
                         details: conflicts.length ? conflicts : ctrl.rows.map(function (row) { return row.name; }).join(', '),
                         confirmText: conflicts.length ? '了解风险，仍要全部 Resync' : '确认全部 Resync', danger: conflicts.length > 0
                     }, {
@@ -940,7 +940,7 @@
                     var conflicts = ResourceActions.haConflicts(ctrl.cluster);
                     ResourceActions.confirmAndRun(ctrl, ctrl.product, {
                         title: 'Resync All Sentinels？',
-                        message: conflicts.length ? 'HA 主节点冲突或未知。继续全量同步可能把错误拓扑写入 Sentinel，请先修复冲突。' : '将按 Core 当前拓扑重新同步全部 Sentinel。',
+                        message: conflicts.length ? 'Sentinel 报告的主库与拓扑冲突或尚未确认。继续全量同步可能把错误拓扑写入 Sentinel，请先修复冲突。' : '将按 Core 当前拓扑重新同步全部 Sentinel。',
                         details: ctrl.rows.map(function (row) { return row.server; }).concat(conflicts),
                         confirmText: conflicts.length ? '了解风险，仍要同步全部 Sentinel' : '确认全部同步', danger: conflicts.length > 0
                     }, {
@@ -1023,7 +1023,7 @@
                     ResourceActions.confirmCurrent(ctrl, product, {
                         title: '批量' + (removing ? '移除' : action === 'resync' ? ' Resync' : ' Reinit') + ' ' + confirmed.length + ' 项？',
                         message: removing ? (kind === 'proxy' ? '将关闭所列 Proxy 并中断现有连接。' : '移除所列 Sentinel 会降低监控覆盖。') :
-                            (conflicts.length ? '存在 HA 冲突或主节点未知，继续可能覆盖真实主从关系。' : '请核对以下全部目标。'),
+                            (conflicts.length ? '存在 主库冲突或尚未确认，继续可能覆盖真实复制关系。' : '请核对以下全部目标。'),
                         details: targets.concat(conflicts), danger: removing || !!conflicts.length,
                         cancelText: '取消整批', confirmText: '确认执行 ' + confirmed.length + ' 项'
                     }).then(function (ok) {

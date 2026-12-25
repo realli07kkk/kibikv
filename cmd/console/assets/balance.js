@@ -12,14 +12,14 @@ consoleApp.component('balancePanel',{
         <form name="options" ng-submit="options.$valid && $ctrl.preview()" class="diag-stack">
             <div class="diag-controls">
                 <label class="form-label">均衡依据<select class="form-control" aria-label="均衡依据" ng-model="$ctrl.q.mode" ng-change="$ctrl.clear()">
-                    <option value="qps">键访问 QPS</option><option value="bandwidth">可归属流量</option><option value="weighted">按规格加权 slot 数</option>
+                    <option value="qps">键访问 QPS</option><option value="bandwidth">可按 slot 统计的流量</option><option value="weighted">按规格加权 slot 数</option>
                     <option value="capacity">内存容量</option><option value="composite">综合负载与迁移成本</option>
                 </select></label>
                 <label class="form-label">单轮 slot 数上限<input type="number" class="form-control" required min="1" max="64" ng-model="$ctrl.q.limit" ng-change="$ctrl.clear()"></label>
                 <label class="form-label">Group 权重<input class="form-control" maxlength="4096" ng-model="$ctrl.q.weights" placeholder="1:2,2:1" ng-change="$ctrl.clear()"></label>
                 <button type="submit" class="button button-primary" ng-disabled="$ctrl.busy||options.$invalid">计算建议</button>
             </div>
-            <p class="form-hint">权重按 Group 编号和相对规格填写，用英文逗号分隔。键访问按每个键计数，流量只含可归属的协议字节。优先减少加权偏差，不拆分单个 slot。</p>
+            <p class="form-hint">权重按 Group 编号和相对规格填写，用英文逗号分隔。键访问按每个键计数，流量只统计能确定所属 slot 的协议字节。优先减少加权偏差，不拆分单个 slot。</p>
         </form>
         <p ng-if="$ctrl.queued" class="inline-alert inline-alert--info" role="status">已提交 {{$ctrl.queued}} 个 slot。请在下方迁移任务列表核对实际进展。</p>
         <div class="diag-controls">
@@ -44,7 +44,7 @@ consoleApp.component('balancePanel',{
             <p ng-if="$ctrl.view.status!=='ready'" role="status" class="inline-alert inline-alert--warning">{{$ctrl.status[$ctrl.view.status]}}</p>
             <div class="diag-outcomes" ng-if="$ctrl.view.capture">
                 <span>响应 <b>{{$ctrl.view.responded}} / {{$ctrl.view.proxies}} 台</b></span><span>窗口 <b>{{$ctrl.view.seconds|number:1}} 秒</b></span>
-                <span>未归属流量 <b>{{$ctrl.size($ctrl.view.unassigned_bps)}} / 秒</b></span>
+                <span>无法按 slot 统计的流量 <b>{{$ctrl.size($ctrl.view.unassigned_bps)}} / 秒</b></span>
             </div>
             <div class="diag-scroll" ng-if="$ctrl.view.evidence.length">
                 <table class="diag-table" aria-label="slot 容量依据">
@@ -54,7 +54,7 @@ consoleApp.component('balancePanel',{
                         <td>{{r.snapshot_at?(r.snapshot_at*1000|date:'yyyy-MM-dd HH:mm:ss'):'—'}}</td><td>{{$ctrl.evidence[r.state]||r.state}}</td>
                     </tr></tbody>
                 </table>
-                <p class="form-hint">读取当前主节点已有的完整远端 RDB 分析，按主节点数据集内存校准。不同组快照时间可能不同，迁移量仅为内存估算。</p>
+                <p class="form-hint">读取当前主库已有的完整远端 RDB 分析，按主库数据集内存校准。不同组快照时间可能不同，迁移量仅为内存估算。</p>
             </div>
             <div class="diag-stack" ng-if="$ctrl.plan">
                 <div class="diag-outcomes"><span>建议迁移 slot <b>{{$ctrl.plan.moves.length}}</b></span>
@@ -68,7 +68,7 @@ consoleApp.component('balancePanel',{
                 </p>
                 <div class="diag-scroll">
                     <table class="diag-table" aria-label="预计负载变动">
-                        <thead><tr><th>Group</th><th>权重</th><th>{{$ctrl.plan.mode==='composite'?'目标内存':'目标值'}}</th><th>slot 数</th><th ng-if="$ctrl.plan.has_capacity">预计内存</th><th ng-if="$ctrl.traffic()">键访问 / 秒</th><th ng-if="$ctrl.traffic()">可归属流量 / 秒</th></tr></thead>
+                        <thead><tr><th>Group</th><th>权重</th><th>{{$ctrl.plan.mode==='composite'?'目标内存':'目标值'}}</th><th>slot 数</th><th ng-if="$ctrl.plan.has_capacity">预计内存</th><th ng-if="$ctrl.traffic()">键访问 / 秒</th><th ng-if="$ctrl.traffic()">可按 slot 统计的流量 / 秒</th></tr></thead>
                         <tbody><tr ng-repeat="g in $ctrl.plan.groups">
                             <td>{{g.id}}</td><td>{{g.weight}}</td><td>{{$ctrl.target(g.target)}}</td>
                             <td>{{g.before.slots}} → {{g.after.slots}}</td>
@@ -81,7 +81,7 @@ consoleApp.component('balancePanel',{
                 <p ng-if="!$ctrl.plan.moves.length">在当前约束下没有进一步降低偏差的单个 slot 移动。</p>
                 <div class="diag-scroll" ng-if="$ctrl.plan.moves.length">
                     <table class="diag-table" aria-label="建议迁移明细">
-                        <thead><tr><th>顺序</th><th>slot</th><th>来源 → 目标</th><th ng-if="$ctrl.plan.has_capacity">预计迁移</th><th ng-if="$ctrl.traffic()">键访问 / 秒</th><th ng-if="$ctrl.traffic()">可归属流量 / 秒</th></tr></thead>
+                        <thead><tr><th>顺序</th><th>slot</th><th>来源 → 目标</th><th ng-if="$ctrl.plan.has_capacity">预计迁移</th><th ng-if="$ctrl.traffic()">键访问 / 秒</th><th ng-if="$ctrl.traffic()">可按 slot 统计的流量 / 秒</th></tr></thead>
                         <tbody><tr ng-repeat="m in $ctrl.plan.moves">
                             <td>{{$index+1}}</td><td>{{m.slot}}</td><td>{{m.from}} → {{m.to}}</td><td ng-if="$ctrl.plan.has_capacity">{{$ctrl.size(m.memory_bytes)}}</td>
                             <td ng-if="$ctrl.traffic()">{{m.qps|number:1}}</td><td ng-if="$ctrl.traffic()">{{$ctrl.size(m.bytes_per_second)}}</td>
@@ -102,9 +102,9 @@ consoleApp.component('balancePanel',{
         c.size=n=>Format.bytes(Math.round(n));
         c.traffic=()=>['qps','bandwidth','composite'].includes(c.plan?.mode);
         c.target=n=>['bandwidth','capacity','composite'].includes(c.plan.mode)?c.size(n):n.toFixed(2);
-        c.evidence={stats:'缺少可信主节点采样',ready:'通过',age:'快照过旧或时间未知',restart:'主节点已重启',missing:'缺少当前主节点完整远端分析',
+        c.evidence={stats:'缺少可信主库采样',ready:'通过',age:'快照过旧或时间未知',restart:'主库已重启',missing:'缺少当前主库完整远端分析',
             keys_drift:'键数变化过大',memory_drift:'内存变化过大',ownership:'存在跨组 slot',dataset:'数据集大小未知',inconsistent:'统计不一致'};
-        c.status={sizes_required:'需要补齐下列容量依据。请在 RDB 数据分析中拉取主节点已有快照。',incomplete:'缺少完整流量样本。请到在线诊断开启全部 Proxy 的同批流量采集，并核对采样覆盖与拓扑。',warming:'采集窗口不足 10 秒，稍后重新计算。',empty:'该窗口没有相应负载。',topology:'请核对全部 slot 已分配、至少两个有效 Group、成员同步及维护状态。'};
+        c.status={sizes_required:'需要补齐下列容量依据。请在 RDB 数据分析中拉取主库已有快照。',incomplete:'缺少完整流量样本。请到在线诊断开启全部 Proxy 的同批流量采集，并核对采样覆盖与拓扑。',warming:'采集窗口不足 10 秒，稍后重新计算。',empty:'该窗口没有相应负载。',topology:'请核对全部 slot 已分配、至少两个有效 Group、成员同步及维护状态。'};
         c.clear=()=>{epoch++;c.checking=false;c.effect=null;c.queued=0;c.view=c.plan=null;c.busy=false;c.error='';};
         c.preview=()=>{
             c.clear();
@@ -122,7 +122,7 @@ consoleApp.component('balancePanel',{
                 if(id===epoch){c.view=v;c.plan=v.plan;}
             }).catch(e=>{if(id===epoch)c.error=Api.errorMessage(e);}).finally(()=>{if(id===epoch)c.busy=false;});
         };
-        c.effects={missing:'当前进程没有已提交的智能计划。',moving:'正在迁移',changed:'拓扑或动作不匹配，需人工核对。',ready:'已完成',stats:'等待最新主节点样本。',sampling:'请重新开启同批流量诊断并采集至少 10 秒。'};
+        c.effects={missing:'当前进程没有已提交的智能计划。',moving:'正在迁移',changed:'拓扑或动作不匹配，需人工核对。',ready:'已完成',stats:'等待最新的主库样本。',sampling:'请重新开启同批流量诊断并采集至少 10 秒。'};
         c.checkEffect=()=>{
             c.checking=true;c.error='';
             const id=epoch;

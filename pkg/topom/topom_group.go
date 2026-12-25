@@ -552,7 +552,7 @@ func (s *Topom) promoteServer(gid int, addr, resumeState string, guard *promotio
 				}
 			}
 		}
-		// prepared 仍会锁住所有相关 slot。角色确认之前不发布新的主节点顺序。
+		// prepared 仍会锁住所有相关 slot。角色确认之前不发布新的主库和副本顺序。
 		if err := s.ensureGroupMaster(g.Servers[index].Addr, g.Promoting.RunID); err != nil {
 			return err
 		}
@@ -815,7 +815,7 @@ func (s *Topom) SyncRemoveAction(addr string) error {
 	return s.storeUpdateGroup(g)
 }
 
-// 持有新任期的锁且后台任务尚未启动。旧任期的 syncing 可能已经执行过
+// 已重新取得锁且后台任务尚未启动。接管前的 syncing 可能已经执行过
 // SLAVEOF，保留原上游与复制历史供核对，不能自动重发或推断执行成功。
 func (s *Topom) failInterruptedSyncActions(ctx *context) error {
 	for _, g := range ctx.group {
@@ -899,7 +899,7 @@ type syncGeneration struct {
 }
 
 // 同组其它副本入队和 ResyncGroup 都会更新组版本，但不改变已经准备好的复制方向。
-// 在准备、执行和补记终态时按同一动作和上游复核。相同地址取消重建也会获得新序号。
+// 在准备、执行和补记最终状态时按同一动作和上游复核。相同地址取消重建也会获得新序号。
 func (s *Topom) syncIdentity(g *models.Group, index int) syncGeneration {
 	// 副本读开关和机房标签只影响路由，不能让同一复制动作的执行或结果补记失效。
 	target := g.Servers[index]

@@ -34,7 +34,7 @@ var (
 	ErrInvalidWork  = errors.New("invalid shared task or record")
 )
 
-// 一个集群一个有限状态快照。只在调用方读到的私有副本上转移，提交必须比较任期和原版本。
+// 一个集群一个有限状态快照。只在调用方读到的私有副本上转移，提交必须比较选主版本和原记录版本。
 type Shared struct {
 	models.ClusterIdentity
 	Definitions map[string]*Definition `json:"definitions"`
@@ -287,7 +287,7 @@ func (s *Shared) Busy() bool {
 	return false
 }
 
-// 只清理超过保护期的已确认终态。未决及人工归档记录保留原结果，不重置触发水位。
+// 只清理超过保护期的已确认且已结束的记录。结果未知及人工归档记录保留原结果，不重置上次触发时间。
 func (s *Shared) prune(now int64) {
 	for k, r := range s.Runs {
 		if !r.Pending() && r.Updated <= now-keepSeconds && r.Outcome != Unknown && (r.Notification == nil || r.Notification.State == Confirmed) {
@@ -355,7 +355,7 @@ func (s *Shared) Apply(t models.Term, user, request string, x SharedChange, now 
 		}
 		switch d.State {
 		case Running:
-			// 只有旧任期仍处于发送前的窗口可以撤销。提交和取消比较同一个工作版本。
+			// 只能撤销原 Master 已领取但尚未发送的窗口。提交和取消比较同一个工作版本。
 			r := s.Runs[(Run{ID: d.ID, At: d.Last}).Key()]
 			if r == nil || r.State != Claimed || r.Outcome != NotSent || r.Epoch >= t.Epoch || r.Definition != d.Revision || r.Digest != d.Digest() {
 				return ErrWorkConflict

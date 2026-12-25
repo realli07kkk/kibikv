@@ -7,7 +7,7 @@ import (
 )
 
 // 每个字节代表一次旧通知、Sentinel 选举或经物理确认的人工提升。
-// 按已接受的最高代际维护独立参考值，检查过期选举和跨提升代次的通知。
+// 以已接受的最高 Sentinel 配置版本为独立参考值，检查过期选举和跨主库提升版本的通知。
 func FuzzMasterElectionOrder(f *testing.F) {
 	f.Add([]byte{0, 1, 2, 1, 3, 0x82, 4, 0x42, 7})
 	f.Add([]byte{0xff, 0x7f, 0x1, 0xfe, 0x80, 0x7d})

@@ -6,7 +6,7 @@ consoleApp.component('capacityPanel',{
     <section class="card diag-stack" aria-label="容量分析">
         <header class="card-header">
             <div><h2 class="card-title">容量趋势与扩缩容评估</h2>
-                <p>按主节点计算。模拟移除 Group 后，数据量保持不变，剩余节点承担全部数据。这里只做估算，不会执行迁移。</p>
+                <p>按主库计算。模拟移除 Group 后，数据量保持不变，剩余节点承担全部数据。这里只做估算，不会执行迁移。</p>
             </div>
         </header>
         <form name="options" class="diag-controls" ng-submit="options.$valid && $ctrl.load()">
@@ -28,7 +28,7 @@ consoleApp.component('capacityPanel',{
                 {{$ctrl.view.remove?'移除 Group '+$ctrl.view.remove+' 后':'当前拓扑'}} · 目标 {{$ctrl.view.target_percent}}% · {{$ctrl.risks[$ctrl.view.risk]}}
             </div>
             <div class="diag-outcomes">
-                <span>主节点覆盖 <b>{{$ctrl.view.complete}} / {{$ctrl.view.groups.length}}</b></span>
+                <span>主库覆盖 <b>{{$ctrl.view.complete}} / {{$ctrl.view.groups.length}}</b></span>
                 <span>当前需增加 <b>{{$ctrl.size($ctrl.view.current_gap_bytes)}}</b></span>
                 <span>{{$ctrl.view.days}} 天后预计需增加 <b>{{$ctrl.size($ctrl.view.forecast_gap_bytes)}}</b></span>
                 <span>保留容量 <b>{{$ctrl.size($ctrl.view.remaining_bytes)}}</b></span>
@@ -53,7 +53,7 @@ consoleApp.component('capacityPanel',{
             <p class="form-hint">点击 Group 查看已用内存曲线。连续 6 个样本、跨度至少 30 分钟且 R² ≥ 0.6 时给出预测。下降趋势按零增长预算。— 表示缺少数据或没有可推算的耗尽时间。</p>
             <h3 ng-if="$ctrl.lines.length" aria-live="polite">{{$ctrl.lines[0].name}}</h3>
             <trend-chart ng-if="$ctrl.lines.length" series="$ctrl.lines" height="210"></trend-chart>
-            <h3>高流量 slot · 按可归属字节速率排序</h3>
+            <h3>高流量 slot · 按计入各 slot 的每秒字节数排序</h3>
             <p ng-if="$ctrl.view.traffic!=='ready'">流量样本{{$ctrl.labels[$ctrl.view.traffic]}}。请核对历史或告警采集，以及各 Proxy 流量诊断批次。</p>
             <div class="diag-scroll" ng-if="$ctrl.view.traffic==='ready'">
                 <table class="diag-table" aria-label="高流量 slot">
@@ -66,7 +66,7 @@ consoleApp.component('capacityPanel',{
     controller:['Api','Format',function(Api,Format){
         const c=this;
         let version=0;
-        c.labels={missing:'缺失',gap:'采样间断',generation:'主节点进程变化或无法确认',stale:'已过期',limit:'容量上限变化',evicted:'发生淘汰',
+        c.labels={missing:'缺失',gap:'采样间断',generation:'主库进程变化或无法确认',stale:'已过期',limit:'容量上限变化',evicted:'发生淘汰',
             topology:'拓扑变化',role:'角色异常',unlimited:'上限未知',partial:'覆盖不完整',insufficient:'样本不足',volatile:'波动大',growing:'增长',
             declining:'下降',stable:'稳定',disabled:'历史未开启',starting:'等待采集',read_error:'读取失败',storage_error:'存储异常'};
         c.risks={unknown:'容量不完整，无法计算',exhausted:'剩余总容量不足',shortfall:'当前占用已超目标',topology:'拓扑变更中，暂缓评估',

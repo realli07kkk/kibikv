@@ -82,7 +82,7 @@
       {
         "name": "product",
         "type": "query",
-        "label": "产品",
+        "label": "集群",
         "datasource": {
           "type": "prometheus",
           "uid": "$ds"
@@ -2419,7 +2419,7 @@
       "panels": [
         {
           "title": "共享后端连接数",
-          "description": "代理默认主副本连接池及用户池的连接对象数，包括建连中或断线等待的对象。\n\nkibikv_monitor_backend_connections · Gauge · 1 · scope=proxy",
+          "description": "代理默认的主库、副本和用户连接池的连接对象数，包括建连中或断线等待的对象。\n\nkibikv_monitor_backend_connections · Gauge · 1 · scope=proxy",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",

@@ -1,10 +1,10 @@
 # PITR 数据闪回
 
-本页的执行流程适用于单机。租约管理只展示旧任期证据，组的维护标记仍存在时禁止归档。详见[共享 Core 运维接管](managed_core_zh.md#第四阶段运维接管)。
+本页的执行流程适用于单机。租约管理只展示接管前的操作记录，组的维护标记仍存在时禁止归档。详见[共享 Core 运维接管](managed_core_zh.md#第四阶段运维接管)。
 
 Core 支持编排单台 KibiKV Server（Valkey 9.2.2）的 AOF 时间点截断恢复（PITR / 数据闪回）：把 keyspace 恢复到指定 unix 秒时间点，用于误删、误改、误 `FLUSH` 后的快速回滚。该能力默认关闭，复用 Valkey 原生的 `aof-timestamp-enabled` 和 `valkey-check-aof --truncate-to-timestamp`，不修改 Valkey C 源码。
 
-涉及实际修改的步骤会写入[接管记录](runtime_and_recovery_zh.md)。原任务详情、PID 校验、快照及执行仍在本机。重启后先比对组内 `pitr_job_id` 和原目录，禁止凭进度直接重放截断。维护尚未解除时，旧任期的接管记录不能单独确认关闭。
+涉及实际修改的步骤会写入[操作记录](runtime_and_recovery_zh.md)。原任务详情、PID 校验、快照及执行仍在本机。重启后先比对组内 `pitr_job_id` 和原目录，禁止凭进度直接重放截断。维护尚未解除时，接管前的记录不能单独确认关闭。
 
 ## 配置
 
@@ -27,7 +27,7 @@ aof-timestamp-enabled yes
 
 配置含义：
 
-- `pitr_enabled`：PITR 总开关，默认 `false`。为 `false` 时所有 `/pitr/*` 接口都返回 `pitr is disabled`，不创建任何 job。修改后需要重启 Core。[控制台](../cmd/console/assets/pitr.js) 先读产品概览，明确关闭时显示“PITR 未启用”、禁用新建并跳过列表请求。未提供开关的旧版本仍按任务接口应答展示。
+- `pitr_enabled`：PITR 总开关，默认 `false`。为 `false` 时所有 `/pitr/*` 接口都返回 `pitr is disabled`，不创建任何 job。修改后需要重启 Core。[控制台](../cmd/console/assets/pitr.js) 先读集群概览，明确关闭时显示“PITR 未启用”、禁用新建并跳过列表请求。未提供开关的旧版本仍按任务接口应答展示。
 - `pitr_redis_check_aof_bin`：core 主机上的 `valkey-check-aof` 路径，相对路径会转成绝对路径。create 阶段会检查文件存在且可执行，缺失或不可执行时同步拒绝，不会等到停服后才失败。
 - `pitr_max_concurrent_jobs`：core 进程内同时运行的 PITR job 上限，小于等于 0 时按 1 处理。不同 server 的 job 可并行。
 - `pitr_job_timeout`：restart 轮询和 `INFO` 中 `loading` 等待的单步超时预算，小于等于 0 时按 30 分钟处理。
@@ -38,7 +38,7 @@ aof-timestamp-enabled yes
 
 | 条件 | 要求 | 不满足时 |
 | --- | --- | --- |
-| 目标 server | 必须是当前 product 中某个 group 的 master（`Servers[0]`），且已存在于 topom model。 | job 在异步 `validating` 阶段进入 `failed`，此时尚未向目标发送 Redis 命令。 |
+| 目标 server | 必须是当前集群中某个 group 的 master（`Servers[0]`），且已存在于 topom model。 | job 在异步 `validating` 阶段进入 `failed`，此时尚未向目标发送 Redis 命令。 |
 | AOF | `appendonly yes`。 | prereq 失败，server 未被触碰。 |
 | 时间戳 | `aof-timestamp-enabled yes`，AOF 中存在 `#TS:` 注释。 | prereq 失败，server 未被触碰。 |
 | 时间范围 | `truncate_ts` 落在最后一个 AOF segment 的 `#TS:` 范围内。 | feasibility 失败，server 仍在线。 |
@@ -51,7 +51,7 @@ aof-timestamp-enabled yes
 
 ## 恢复流程
 
-Core 在内存中保存任务详情、步骤记录和单实例任务锁。validate、prereq 和 feasibility 只读检查期间，业务 slot 保持原路由。预检通过后，进入 shutdown 时重新核对组成员和版本，才将 `pitr_job_id` 持久化到目标组并向 Proxy 下发 slot 锁。维护期间不允许切主、slot 迁移、调整组成员或创建复制同步任务。存在 Sentinel、切主、同步、slot 迁移或待补发路由冲突时拒绝进入维护。
+Core 在内存中保存任务详情、步骤记录和单实例任务锁。validate、prereq 和 feasibility 只读检查期间，业务 slot 保持原路由。预检通过后，进入 shutdown 时重新核对组成员和版本，才将 `pitr_job_id` 持久化到目标组并向 Proxy 下发 slot 锁。维护期间不允许主库切换、slot 迁移、调整组成员或创建复制同步任务。存在 Sentinel、主库切换、同步、slot 迁移或待补发路由冲突时拒绝进入维护。
 
 恢复操作要求 Core 和目标主库在同一主机、同一 PID 命名空间。仅挂载共享存储无法确认目标进程退出。开始前请暂停进程管理器的自动重启，确认有权核对主库 PID，并保存任务 ID。
 
@@ -59,7 +59,7 @@ Core 在内存中保存任务详情、步骤记录和单实例任务锁。valida
 
 | 入口 | 用法 |
 | --- | --- |
-| KibiKV Console | `PITR 数据闪回` 页面，`cmd/console/assets/pitr.js` 提供 create/list/cancel/remove 和非终态 job 轮询。 |
+| KibiKV Console | `PITR 数据闪回` 页面，`cmd/console/assets/pitr.js` 提供 create/list/cancel/remove 和尚未结束 job 轮询。 |
 | kibikv-admin | 均需 `--core=ADDR`：`--pitr-create --server=ADDR --truncate-ts=TS`、`--pitr-list`、`--pitr-get --job=ID`、`--pitr-cancel --job=ID`、`--pitr-remove --job=ID`。 |
 | REST API | `PUT /api/topom/pitr/create/:xauth`、`GET /api/topom/pitr/jobs/:xauth`、`GET /api/topom/pitr/:xauth/:id`、`PUT /api/topom/pitr/cancel/:xauth/:id`、`PUT /api/topom/pitr/remove/:xauth/:id`。 |
 
@@ -67,7 +67,7 @@ Core 在内存中保存任务详情、步骤记录和单实例任务锁。valida
 
 | 步骤（state） | 动作 | 关键检查 / 失败后果 |
 | --- | --- | --- |
-| validate（`validating`） | 对已创建的 job 检查目标是否属于当前 product 且为 master。 | 失败即 `failed`，此时尚未向目标发送 Redis 命令。 |
+| validate（`validating`） | 对已创建的 job 检查目标是否属于当前集群且为 master。 | 失败即 `failed`，此时尚未向目标发送 Redis 命令。 |
 | prereq（`checking_prereq`） | `CONFIG GET appendonly / aof-timestamp-enabled / dir / appendfilename / appenddirname`。 | 两个开关必须为 `yes`；只读这 5 个键，不读 port/bind。失败时 server 未被触碰。 |
 | feasibility（`checking_feasibility`） | 排除 manifest 历史段，定位最后一个活动段。按 RESP 帧长度跳过业务值，只识别命令边界的 `#TS:`，拒绝残缺的帧和未结束的事务。检查时间范围及可用空间。 | `truncate_ts` 必须在范围内；失败时 server 仍在线，绝大多数截断错误在停服前被拦截。 |
 | shutdown（`shutting_down`） | 锁定 slot 后复核 AOF 配置、活动段、时间范围及主库身份。文件发生变化时重扫。读取本机 PID 后发送 `SHUTDOWN NOSAVE`。 | 明确拒绝、超时或不能确认原 PID 已消失且端口拒绝连接时中止。快照和截断前再次核对进程、组版本和活动段。截断前还需确认 manifest 与快照内容一致。 |
@@ -75,11 +75,11 @@ Core 在内存中保存任务详情、步骤记录和单实例任务锁。valida
 | truncate（`truncating`） | 执行 `valkey-check-aof --truncate-to-timestamp <ts> <manifest>`（不附加 `--fix`）；退出后重扫 AOF 目录做 pre/post stat diff。 | 非 0 退出 → `failed` 并给出从 snapshot 恢复的指引；最后一个文件以外的文件变化 → 归“不确定”类 `failed`（model drift）。 |
 | restart（`restarting`） | 可选执行 `pitr_restart_command`，随后始终轮询 `INFO`。 | 不 fork valkey-server；轮询超时 → `failed`。 |
 | wait-load（`waiting_load`） | 轮询 `INFO` 中的 `loading` 字段，直到它不再为 1。 | 超时 → `failed`；此时 AOF 已被正确截断，server 可能仍在 loading 或未起来。 |
-| resync（`resyncing_replicas`） | 逐台核对组成员、主从角色后执行 `SLAVEOF`。 | 拓扑漂移、角色不明时中止。单个副本重挂命令失败记为 warning，恢复业务前仍需检查复制进度。 |
+| resync（`resyncing_replicas`） | 逐台核对组成员、主库和副本的角色后执行 `SLAVEOF`。 | 拓扑漂移、角色不明时中止。单个副本重挂命令失败记为 warning，恢复业务前仍需检查复制进度。 |
 
 创建请求先同步检查 `xauth`、功能开关、请求字段、工具路径、并发上限和同 server 锁。收到 job ID 后需继续查询状态，目标校验与恢复都在异步步骤执行。
 
-终态为 `succeeded`、`failed`、`cancelled`。步骤报错时记为 `failed`，在步骤之间取消时记为 `cancelled`。成功路径要求目标 master 重新加载截断后的 AOF，最后向副本发送重新指向 master 的命令。
+最终状态为 `succeeded`、`failed`、`cancelled`。步骤报错时记为 `failed`，在步骤之间取消时记为 `cancelled`。成功路径要求目标 master 重新加载截断后的 AOF，最后向副本发送重新指向 master 的命令。
 
 ## 行为边界
 
@@ -106,7 +106,7 @@ Core 在内存中保存任务详情、步骤记录和单实例任务锁。valida
 | 第一个副作用步骤之前 | `cancelled` | 仍在线，AOF 未动。 |
 | truncate 执行中 | `failed`（AOF 状态不确定） | 已停服，保留 snapshot。 |
 | 其它有副作用步骤执行中或之后 | 可能是 `cancelled` 或 `failed`，取决于该步骤是否已记录失败 | 可能已停服、处于 loading 或仍在线；必须看 `steps`、`error` 和 `snapshot_dir`。 |
-| 已到终态后再 cancel | no-op，返回 `OK` | 不变。 |
+| 已到最终状态后再 cancel | no-op，返回 `OK` | 不变。 |
 
 cancel 只是停止后续步骤并终止 `valkey-check-aof` 子进程的信号，不是回滚。取消后必须查看 `steps`、`error` 和 `snapshot_dir`，确认 AOF 与服务状态，必要时从 snapshot 回退后再启动；不要假设 cancel 后 server 一定还在线。
 
@@ -119,7 +119,7 @@ cancel 只是停止后续步骤并终止 `valkey-check-aof` 子进程的信号�
 | truncate | 可能已被 `ftruncate` 改坏 | 已停服 | 按 job error 的指引把 snapshot 中的 manifest 和最后 segment 拷回 AOF 目录，再启动；不要直接重启加载不确定的 AOF。 |
 | restart / wait-load | 已正确截断 | 可能 loading 或未启动 | 手动确认并启动；AOF 数据正确，可清理 job。 |
 
-**锁与 Remove**　进入维护后，即使任务失败或被取消，组仍保持 slot 锁。先核对主库、AOF 和副本状态，需要留存的快照先另行备份。终态任务用 `--pitr-remove --job=ID` 解除维护，同时清理本进程记录的快照目录。运行中任务应先取消并等待终态。Core 重启后，从组的 `pitr_job_id` 取回原任务 ID，确认旧进程已停止、数据已恢复后使用相同命令解锁。此时任务列表为空，遗留快照需要人工核对和清理。
+**锁与 Remove**　进入维护后，即使任务失败或被取消，组仍保持 slot 锁。先核对主库、AOF 和副本状态，需要留存的快照先另行备份。已结束的任务用 `--pitr-remove --job=ID` 解除维护，同时清理本进程记录的快照目录。运行中任务应先取消并等待最终状态。Core 重启后，从组的 `pitr_job_id` 取回原任务 ID，确认旧进程已停止、数据已恢复后使用相同命令解锁。此时任务列表为空，遗留快照需要人工核对和清理。
 
 **监控要点**：轮询 `GET /api/topom/pitr/jobs/:xauth` 或 Console 任务列表，关注 `state`、`steps[].status`、`steps[].error`、`snapshot_dir`、`restart_kicked`。`state=failed`、`aof model drift detected`、`snapshot` 相关错误需要立即告警。core 日志会记录 server、ts、bin 路径、退出码、snapshot 目录和耗时，不记录 AOF 内容或 `requirepass`。
 
@@ -129,9 +129,9 @@ cancel 只是停止后续步骤并终止 `valkey-check-aof` 子进程的信号�
 
 ## 已知限制
 
-- **S16：副本重同步未闭环**。`stepResync` 发送 `SLAVEOF` 后即进入收尾，同步进度与数据一致性需按运维手顺核对。
-- **取消边界**。`validate`、`prereq`、`feasibility` 和 `shutdown` 尝试写维护标记前的只读检查，如果任务已取消且错误链为 `context.Canceled`，终态为 `cancelled`。真实错误优先。截断工具启动后若取消导致结果不确定，按 `failed` 处理，保留快照、停服和维护锁。不能从任务已取消推断 AOF 没有变化。见 `TestPitrCancellationBoundary`、`TestPitrErrorPrecedenceOverCancel` 和 `TestPitrCancelDuringTruncatePreservesEvidence`。
-- **cancel 跨 step 的终态**。cancel 在 step 之间会终止为 `cancelled`；如果 cancel 落在会响应 ctx 的步骤中（如 truncate/restart/wait-load），该步骤以错误结束，job 为 `failed`；如果当前步骤正常完成，`runSteps` 会在下一步前以 `cancelled` 终止。如果 API 长时间停在某个非终态且 `steps` 中没有 failed，应按状态机未收尾处理。cancel 不是回滚。
+- **S16：副本重同步未闭环**。`stepResync` 发送 `SLAVEOF` 后即进入收尾，同步进度与数据一致性需按运维步骤核对。
+- **取消边界**。`validate`、`prereq`、`feasibility` 和 `shutdown` 尝试写维护标记前的只读检查，如果任务已取消且错误链为 `context.Canceled`，最终状态为 `cancelled`。真实错误优先。截断工具启动后若取消导致结果不确定，按 `failed` 处理，保留快照、停服和维护锁。不能从任务已取消推断 AOF 没有变化。见 `TestPitrCancellationBoundary`、`TestPitrErrorPrecedenceOverCancel` 和 `TestPitrCancelDuringTruncatePreservesEvidence`。
+- **cancel 跨 step 的最终状态**。cancel 在 step 之间会终止为 `cancelled`；如果 cancel 落在会响应 ctx 的步骤中（如 truncate/restart/wait-load），该步骤以错误结束，job 为 `failed`；如果当前步骤正常完成，`runSteps` 会在下一步前以 `cancelled` 终止。如果 API 长时间停在某个尚未结束且 `steps` 中没有 failed，应按状态机未收尾处理。cancel 不是回滚。
 - **`--fix` 与 `--truncate-to-timestamp` 互斥**。Valkey 9.2.1 的 `valkey-check-aof` 不能同时接受这两个参数；同时传 `--fix` 会打印 usage 并退出，不会截断。实现只传 `--truncate-to-timestamp`，运维手工排障时也不要把两者合并。
 - **停机确认**依赖系统进程状态及监听端口。PID 重用、权限不足或进程自动重启都会阻止继续。
 - **snapshot 模型依赖 `valkey-check-aof` 的写入面**。当前只快照 manifest 和最后一个 segment，前提是工具只对最后一个文件就地 `ftruncate`、不改更早文件、不重写 manifest。当前实现见 [valkey-check-aof.c](../extern/valkey-9.2.1/src/valkey-check-aof.c) 中的 `last_file` 检查，升级 Valkey 时需重新核对。pre/post stat diff 会在非最后文件发生变化时把 job 判为“不确定”失败并告警。
@@ -141,7 +141,7 @@ cancel 只是停止后续步骤并终止 `valkey-check-aof` 子进程的信号�
 
 ## 真机验证脚本
 
-[ENV-05 补验](validation/env05_linux_regression_zh.md#闪回与恢复)的 12 项 API 检查全部通过。S17 在两个独立产品中分别阻停在检查器操作前和真实截断落盘后、返回结果前。均保留失败证据、停服及 512 个 slot 锁定，重复请求被拒绝。未在系统调用内部精确注入。异机 Core 读回旧维护记录，仍需人工核实文件和上游，不会续跑原进程任务。
+[ENV-05 补验](validation/env05_linux_regression_zh.md#闪回与恢复)的 12 项 API 检查全部通过。S17 在两个独立集群中分别阻停在检查器操作前和真实截断落盘后、返回结果前。均保留失败证据、停服及 512 个 slot 锁定，重复请求被拒绝。未在系统调用内部精确注入。异机 Core 读回旧维护记录，仍需人工核实文件和上游，不会续跑原进程任务。
 
 [接管用例](../scripts/validation/operations/recovery.py) `ops-recovery` 在隔离主库拒绝关机后重启 Core，核对组维护标记、slot 锁、任务归档前置条件及恢复点两侧的数据。只有显式 Remove 可以解除维护，归档保留原操作结果。
 

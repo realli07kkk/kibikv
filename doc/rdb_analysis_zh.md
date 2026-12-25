@@ -7,11 +7,11 @@ KibiKV Core 支持在浏览器中启动 RDB 文件分析任务，用于查看 RD
 ## 使用方式
 
 1. 启动 `kibikv-core` 和 `kibikv-console`。
-2. 在 Console 页面左侧选择 KibiKV product。
+2. 在 Console 页面左侧选择 KibiKV 集群。
 3. 在 `RDB Analysis` 区域选择一种输入：
    - `Upload`：从浏览器上传一个 RDB 文件。
    - `Workspace`：填写 core 主机上 `rdb_analysis_workspace` 目录内的相对路径。
-   - `Remote Server`：从当前 product 内某个 KibiKV Server（Valkey 9.2.2）拉取该 server 本机已有的 RDB（见下文“远程拉取”）。
+   - `Remote Server`：从当前集群内某个 KibiKV Server（Valkey 9.2.2）拉取该 server 本机已有的 RDB（见下文“远程拉取”）。
 4. 设置 `TopN`、`Depth`、`Sep`、`Regex` 和是否包含已过期 key。
 5. 启动任务后，页面会轮询 core API 并展示进度和分析结果。
 
@@ -32,7 +32,7 @@ rdb_analysis_compare_max_size = "2gb"
 
 ## 远程拉取
 
-`Remote Server` 通过 [KibiKV Server 的 RDB HTTP 导出接口](valkey_kibikv_server_zh.md)拉取快照。core 向当前 product 内目标节点的服务端口发送 `GET /codis/rdb/latest`，将响应体直接交给后台解析任务。
+`Remote Server` 通过 [KibiKV Server 的 RDB HTTP 导出接口](valkey_kibikv_server_zh.md)拉取快照。core 向当前集群内目标节点的服务端口发送 `GET /codis/rdb/latest`，将响应体直接交给后台解析任务。
 
 ```toml
 rdb_analysis_remote_fetch_enabled = false
@@ -49,7 +49,7 @@ rdb_analysis_remote_fetch_max_concurrent = 1
 
 远程拉取的边界：
 
-- `server_addr` 必须精确匹配当前 product 拓扑中的 server 地址，不接受任意 URL、scheme、path 或跨 product 目标。
+- `server_addr` 必须精确匹配当前集群拓扑中的 server 地址，不接受任意 URL、scheme、path 或跨集群目标。
 - 目标 server 必须已开启 RDB HTTP 导出并配置了同样的密钥；导出返回 `403` 表示密钥不匹配或缺失，`404` 表示导出未开启或没有有效的 `dbfilename` 文件。
 - core 不跟随 redirect，避免把 `X-Codis-RDB-Auth` 发给其他 host；失败、取消或删除时关闭输入流并释放拉取名额。
 - 不执行 `SAVE`、`BGSAVE`，也不使用 `scp`、`rsync`、tus 或断点续传；需要新快照时先在 KibiKV Server 侧完成备份流程。
@@ -95,11 +95,11 @@ rdb_analysis_remote_fetch_max_concurrent = 1
 
 ## 多 Group 联合分析
 
-在「RDB 数据分析 → 多 Group 联合分析」选择已成功的任务。默认选取各组最近一次分析的当前主节点，允许手工选用从库、历史拓扑、上传或工作区文件。远端文件按原始来源限定所属组。手工归属不会获得主库认证。「补充组号」仅在页面增加一行，支持分析历史或离线文件。
+在「RDB 数据分析 → 多 Group 联合分析」选择已成功的任务。默认选取各组最近一次分析的当前主库，允许手工选用副本、历史拓扑、上传或工作区文件。远端文件按原始来源限定所属组。手工归属不会获得主库认证。「补充组号」仅在页面增加一行，支持分析历史或离线文件。
 
-开启已有远端导出并配置拉取后，可确认逐组读取当前主节点。浏览器按顺序启动、轮询，每个任务都遵守原有并发和大小限制。停止或离开页面会停止后续拉取，当前任务允许完成。失败时只选中本轮已完成的组。保留数应覆盖全部目标组及希望保留的旧任务，其他操作同时创建任务可能导致旧任务被淘汰。
+开启已有远端导出并配置拉取后，可确认逐组读取当前主库。浏览器按顺序启动、轮询，每个任务都遵守原有并发和大小限制。停止或离开页面会停止后续拉取，当前任务允许完成。失败时只选中本轮已完成的组。保留数应覆盖全部目标组及希望保留的旧任务，其他操作同时创建任务可能导致旧任务被淘汰。
 
-- `GET /api/topom/rdb-analysis/catalog/{xauth}` 列出当前进程任务摘要、拓扑组及主节点。管理分权开启时仅 DBA 和管理员可用。
+- `GET /api/topom/rdb-analysis/catalog/{xauth}` 列出当前进程任务摘要、拓扑组及主库。管理分权开启时仅 DBA 和管理员可用。
 - `POST /api/topom/rdb-analysis/aggregate/{xauth}` 例 `{"jobs":[{"group":1,"job":"任务一 ID"},{"group":2,"job":"任务二 ID"}]}`。组和任务都不能重复。正则、是否包含过期键、前缀分隔符和深度必须一致。结果可从浏览器导出为 JSON，包含键名和来源，须按敏感数据保护。
 - 报告列出每组文件生成、开始分析时间和缺失组。任一文件生成时间未知或明显在未来时，时间差为未知。`all_primaries` 仅标识本次所选远端任务的来源和拓扑覆盖。各文件独立生成，可能存在迁移中的重复键或遗漏，不能据此推断全局一致。
 - 集群大键和前缀内存排名取所选组最小的 TopN，最多 100 条。汇总前保留每份文件预算内的前缀统计。联合计算最多累计 65,536 个前缀、16 MiB 名称，同时只允许一个报告计算。遇到省略显示截断提示。同一键可归入多层前缀。

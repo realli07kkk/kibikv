@@ -168,7 +168,7 @@ func runProbe(cfg *adminConfig, w, diag io.Writer) int {
 	report := &planReport{Passed: true}
 	l := p.validate(report)
 	if !ok || !report.Passed || len(l.proxies) == 0 || len(p.Product) > 128 {
-		fmt.Fprintln(diag, "请检查清单、入口和产品名长度（最多 128 字节），隔离恢复目标禁止业务探测")
+		fmt.Fprintln(diag, "请检查清单、入口和集群名称长度（最多 128 字节），隔离恢复目标禁止业务探测")
 		return 2
 	}
 	u := l.canaries(p)

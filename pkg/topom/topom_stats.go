@@ -242,8 +242,8 @@ func newRedisStatsFromInfo(m map[string]string) *RedisStats {
 	}
 }
 
-// 周期采集与复探按发起时间合并，避免慢 CONFIG 或同批其他节点拖晚发布。
-// 复探没有 CONFIG。只补同一实例缺少的 maxmemory，不修改已发布的快照。
+// 周期采集与再次探测按发起时间合并，避免慢 CONFIG 或同批其他节点拖晚发布。
+// 再次探测没有 CONFIG。只补同一实例缺少的 maxmemory，不修改已发布的快照。
 func mergeRedisStats(prev, sample *RedisStats) *RedisStats {
 	if prev == nil {
 		return sample
@@ -375,7 +375,7 @@ func (s *Topom) RefreshRedisStats(timeout time.Duration) (*sync2.Future, error) 
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		cur := s.topo.Load()
-		// 旧批次只合并同一成员的更新样本，不能清掉采集中途新加入成员的复探结果。
+		// 旧批次只合并同一成员的更新样本，不能清掉采集中途新加入成员的再次探测结果。
 		// 组成员退役由 retireStats 处理，另清理已移除的 Sentinel。
 		for addr := range s.stats.servers {
 			if cur.members[addr] == nil && !slices.Contains(cur.sentinel.Servers, addr) {
@@ -630,7 +630,7 @@ func (s *Topom) health(ctx stdcontext.Context, gids []int, probe bool) (*Health,
 		return buildHealth(snap, s.readStatsView()), nil
 	}
 	addrs := healthProbeAddrs(snap.newContext(), gids)
-	// 只计定向复探调用方实际等待的时间。后台迟到的统计合并不重复计算。
+	// 再次探测异常节点时，只统计调用方实际等待的时间。后台迟到的统计合并不重复计算。
 	started := time.Now()
 	results := s.collectProbeStats(ctx, addrs)
 	received := time.Now()
@@ -758,7 +758,7 @@ func (s *Topom) collectProbeStats(ctx stdcontext.Context, addrs []string) map[st
 	return results
 }
 
-// 正常情况下同步发布。长写操作占用 mu 时，复探返回自身核对过的样本，
+// 正常情况下同步发布。长写操作占用 mu 时，再次探测返回自身核对过的样本，
 // 共享视图按采样时间异步合并。等待发布最多四批，占满只跳过缓存写回。
 func (s *Topom) submitProbeStats(ctx stdcontext.Context, snap *topoSnapshot, results map[string]*RedisStats) error {
 	if s.mu.TryLock() {
@@ -815,7 +815,7 @@ func (s *Topom) mergeProbeStats(snap *topoSnapshot, results map[string]*RedisSta
 		return err
 	}
 	for addr, stats := range results {
-		// 本次请求仍返回亲自复探的结果，不能把周期采样标成 Probe。
+		// 本次请求只返回本次探测的结果，不能把周期采样标成 Probe。
 		s.stats.servers[addr] = mergeRedisStats(s.stats.servers[addr], stats)
 	}
 	s.publishStatsView()
@@ -830,7 +830,7 @@ func (s *Topom) probeRedisStats(req *statsRequest, addr string) (*RedisStats, er
 	if err := req.ctx.Err(); err != nil {
 		return nil, err
 	}
-	// 复探连接不入池。握手和 INFO 必须共享同一个总预算。
+	// 再次探测连接不入池。握手和 INFO 必须共享同一个总预算。
 	c, err := redis.NewClientWithContext(req.ctx, addr, s.config.BackendAuthIdentity(), req.budget)
 	if err != nil {
 		return nil, err

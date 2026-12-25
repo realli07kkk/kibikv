@@ -38,7 +38,7 @@ func (w *Shared) Report(t models.Term, limit int) *SharedReport {
 	return v
 }
 
-// 只输出接管所需的判据。没有原主机与进程证据时绝不把异机 PID 当作本机进程。
+// 只输出接管时需要检查的信息。没有原主机与进程记录时绝不把异机 PID 当作本机进程。
 type Restriction struct {
 	ID         string `json:"id"`
 	Reason     string `json:"reason"`

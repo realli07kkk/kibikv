@@ -23,7 +23,7 @@ func waitForCutover(s *Spec, src nodes, r reader.Reader) error {
 	deadline := time.Now().Add(12 * time.Second)
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
-	// 先固定所有源的位置，再等待。读副本时仍需追到对应主节点的停写位置。
+	// 先固定所有源的位置，再等待。读副本时仍需追到对应主库的停写位置。
 	ends := make([]int64, len(readers))
 	for i, rd := range readers {
 		p := rd.(replicationProgress)

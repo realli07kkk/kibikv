@@ -276,3 +276,33 @@ func TestAdminCoreOptions(t *testing.T) {
 		}
 	}
 }
+
+func TestClusterPlanSchemaTwo(t *testing.T) {
+	raw, err := os.ReadFile("../../deploy/plans/demo.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "v2.json")
+	read := func(b string) (clusterPlan, bool) {
+		if err := os.WriteFile(out, []byte(b), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return readClusterPlan(out)
+	}
+	v2 := strings.NewReplacer(`"schema": 1`, `"schema": 2`, `"product"`, `"cluster_name"`).Replace(string(raw))
+	p, ok := read(v2)
+	r := &planReport{Passed: true}
+	p.validate(r)
+	if !ok || !r.Passed || p.Product != "kibikv-demo" || p.Schema != 2 {
+		t.Fatal("schema 2 mismatch")
+	}
+	encoded, err := json.Marshal(p)
+	if err != nil || bytes.Contains(encoded, []byte(`"product"`)) || !bytes.Contains(encoded, []byte(`"cluster_name"`)) {
+		t.Fatal("wrong plan output")
+	}
+	for _, test := range []string{strings.Replace(v2, "cluster_name", "product", 1), strings.Replace(v2, `"schema": 2`, `"schema": 1`, 1), strings.Replace(v2, "{", `{"product":"",`, 1)} {
+		if _, ok := read(test); ok {
+			t.Fatal("mixed plan accepted")
+		}
+	}
+}

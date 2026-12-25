@@ -10,9 +10,9 @@ type MasterCandidate struct {
 	Evidence MasterEvidence `json:"evidence"`
 }
 
-// MasterEvidence 只描述组主库。Epoch 来自 Sentinel 的 config-epoch，允许为 0。
-// Generation 仅在明确移除监控且物理升主已核实后推进，保留旧选举的下界。
-// 两者均与 Core 的下发任期和序号无关。零值兼容不传证据的旧版本。
+// MasterEvidence 只描述组主库。Epoch 是 Sentinel 配置版本（config-epoch），允许为 0。
+// Generation 是分组的主库提升版本。核实显式提升后递增，保留已接受的 Sentinel 配置版本。
+// 两者与集群部署版本号、Core 选主版本和下发序号无关。零值兼容不传证据的旧版本。
 type MasterEvidence struct {
 	Source     string `json:"source"`
 	Epoch      int64  `json:"epoch"`
@@ -31,7 +31,7 @@ func (e MasterEvidence) Promotion() MasterEvidence {
 	return MasterEvidence{Source: MasterPromotion, Epoch: e.Epoch, Generation: e.Generation + 1}
 }
 
-// 同代际冲突或监控重建后迟到的旧报告均不得移动主库。
+// 同一配置版本冲突或监控重建后迟到的旧报告均不得移动主库。
 func (e MasterEvidence) Supersedes(old MasterEvidence) bool {
 	if !e.Valid() || e.Source == "" {
 		return false
@@ -46,7 +46,7 @@ func (e MasterEvidence) Supersedes(old MasterEvidence) bool {
 }
 
 // ValidMasterState 接受没有选举字段的历史记录。待应用的候选必须仍属于该组，
-// 且来自同一提升代次内的更新选举。恢复时不能据损坏的记录向另一地址切主。
+// 且来自同一主库提升版本下更高的 Sentinel 配置版本。恢复时不能据损坏的记录将主库切换到另一地址。
 func (g *Group) ValidMasterState() bool {
 	if !g.Master.Valid() || g.MasterPending && (g.Master.Source == "" || len(g.Servers) == 0) {
 		return false

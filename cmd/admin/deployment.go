@@ -128,9 +128,9 @@ func deploymentSecret(value string) bool {
 }
 
 func (r *deploymentReport) common(c *adminConfig, admin, product, auth, backend string, peer tlsconfig.Outbound) {
-	r.require(development, models.ValidateProduct(product) == nil && (!c.Product.Provided || c.Product.Value == product), "product_name", "产品名必须合法且与 --product 一致")
-	// 旧产品名也是 etcd 隔离键，不能为了通过检查而更换命名空间。
-	r.require(staging, c.Product.Provided || product != "kibikv-demo" && product != compat.ImplicitProduct, "product_name.demo", "新建产品请设置实际产品名，存量产品请用 --product 核对原名")
+	r.require(development, models.ValidateProduct(product) == nil && (!c.Product.Provided || c.Product.Value == product), "product_name", "集群名必须合法且与 --cluster 一致")
+	// 旧集群名也是 etcd 隔离键，不能为了通过检查而更换命名空间。
+	r.require(staging, c.Product.Provided || product != "kibikv-demo" && product != compat.ImplicitProduct, "product_name.demo", "新建集群请设置实际集群名，存量集群请用 --cluster 核对原名")
 	addr, err := netip.ParseAddrPort(admin)
 	ip := addr.Addr().Unmap()
 	r.require(staging, err == nil && addr.Port() != 0 && ip.Zone() == "" && (ip.IsPrivate() || ip.IsLoopback()), "admin_addr", "管理端应绑定明确的私网或回环 IP 和非零端口")
@@ -138,7 +138,7 @@ func (r *deploymentReport) common(c *adminConfig, admin, product, auth, backend 
 		prefix, _ := netip.ParsePrefix(c.AdminCIDR.Value)
 		r.require(development, prefix.Contains(ip), "admin_cidr", "管理端监听地址不在指定网段")
 	}
-	r.require(staging, deploymentSecret(auth), "product_auth", "应设置非示例产品凭据")
+	r.require(staging, deploymentSecret(auth), "product_auth", "应设置非示例集群凭据")
 	r.require(staging, deploymentSecret(backend), "backend_auth", "后端服务身份需要有效口令")
 	r.require(staging, peer.BackendTLS().Enabled(), "backend_tls", "请配置后端 TLS 信任根")
 	r.require(development, peer.Prepare() == nil, "outbound_tls", "请核对后端和 Sentinel 的 CA、证书、私钥权限与有效期")

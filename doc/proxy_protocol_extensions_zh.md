@@ -42,7 +42,7 @@ KibiKV Proxy 通过 `Session.handleRequest` 分流连接查询、slot 路由查�
 | `name` | 当前客户端设置的名称 | 初始为空 |
 | `lib-name` / `lib-ver` | 客户端上报信息 | 仅设置后输出，不可作为可信身份 |
 | `age` / `idle` | session 创建时间、最近一次命令时间 | 单位为秒 |
-| `flags` | 普通会话 `N`，订阅 `P`，事务 `x`，阻塞 `b`，跟踪 `t`，广播另加 `B` | 不标记后端主从角色 |
+| `flags` | 普通会话 `N`，订阅 `P`，事务 `x`，阻塞 `b`，跟踪 `t`，广播另加 `B` | 不标记后端主库和副本的角色 |
 | `db` | session 当前 db | 受 ACL DB 绑定影响 |
 | `cmd` | 最近一次命令名 | 尚未执行过命令时为 `NULL` |
 | `user` | ACL 用户名；无 ACL 身份且已授权时为 `default` | 尚未通过认证的 session 输出空字符串 |
@@ -139,7 +139,7 @@ SCAN 0 MATCH order:* COUNT 200 TYPE string
 | `host:port` | proxy 对客户端的监听地址 |
 | `bus-port` | TCP 端口 + 10000；端口解析失败填 `0`。proxy 不监听 cluster bus，该字段只为格式完整 |
 | `flags` | 当前 proxy 为 `myself,master`，其他为 `master` |
-| `master` | 固定 `-`，proxy 之间没有主从关系 |
+| `master` | 固定 `-`，proxy 之间没有复制关系 |
 | `ping` / `pong` / `epoch` | 固定 `0 0 0` |
 | `link` | 固定 `connected` |
 | `slot-range` | `all` 模式按 `16384 / N` 均分，前 `16384 % N` 个节点多 1 个 slot；N=3 时为 `0-5461`、`5462-10922`、`10923-16383` |
@@ -167,7 +167,7 @@ sentinel_discovery_enabled = false
 - INFO 的 `cluster_state:ok` 只说明发现视图覆盖完整，`online` 来自在线列表或自身回退，无法证明存储健康。epoch 和 bus 消息数均为 0。后端健康请用 Core 诊断。在线记录没有区分 TLS 模式，禁止在同一 all 列表混用明文和 TLS 入口。
 - `CLUSTER KEYSLOT key` 使用 CRC16 低 14 位。仅在第一对花括号内有内容时使用标签，空标签使用完整键。真实路由仍使用 CRC32 及 1024 个 slot，真实迁移单元按原有 tag 规则判断，SDK 逻辑上的同一 slot 不能代替该判断。
 - `READONLY`、`READWRITE` 完成连接握手并返回 OK。逻辑拓扑没有副本，握手不切换后端会话状态，业务读路径仍由 Proxy 的路由策略决定。其余 CLUSTER 管理操作继续拒绝。
-- `sentinel_discovery_enabled` 可单独开启。响应 `SENTINEL get-master-addr-by-name <product_name>` 及 `get-primary-addr-by-name` 别名，二者共用子命令管控规则，精确匹配返回当前 Proxy 主机和端口，未知产品返回空数组（null）。没有 Sentinel 订阅、选主或故障转移。统一 ACL 下该命令与 SLOTSMAPPING 一样校验 CLUSTER SLOTS 权限，其他发现命令逐条检查原命令。
+- `sentinel_discovery_enabled` 可单独开启。响应 `SENTINEL get-master-addr-by-name <product_name>` 及 `get-primary-addr-by-name` 别名，二者共用子命令管控规则，精确匹配返回当前 Proxy 主机和端口，未知集群返回空数组（null）。没有 Sentinel 订阅、选主或故障转移。统一 ACL 下该命令与 SLOTSMAPPING 一样校验 CLUSTER SLOTS 权限，其他发现命令逐条检查原命令。
 - 两个开关默认关闭。回退时请先让客户端停止依赖新增的发现方式，清空客户端缓存的代理清单，再关闭对应开关。
 
 ## 跨 slot 只读运算与 TOUCH
@@ -220,7 +220,7 @@ FCALL reserve 2 item:{25} stock:{25} 3
 ```
 
 - 调用格式为 `FCALL[_RO] function numkeys [key ...] [arg ...]`。函数名最多 1024 字节。所有声明键必须在同一迁移单元，数量为 0 时固定到 slot 0。只走稳定主库，不向副本或镜像投递。迁移中、slot 锁定或要求只读副本时返回 TRYAGAIN。函数内部的动态访问由函数提供者保证，不允许依赖未声明的跨单元键。
-- 按后端真实业务身份及 DB 执行。FCALL 会保守清除当前 DB 的本地热键缓存，FCALL_RO 由后端检查只读约束。可以使用 `@script`、`FCALL`、`FCALL_RO`、`FUNCTION|LIST`、`FUNCTION|STATS` 做动态管控。调用报错或断线不自动重试。扩容、恢复、切主后须重新核对函数部署，否则可能返回 Function not found。
+- 按后端真实业务身份及 DB 执行。FCALL 会保守清除当前 DB 的本地热键缓存，FCALL_RO 由后端检查只读约束。可以使用 `@script`、`FCALL`、`FCALL_RO`、`FUNCTION|LIST`、`FUNCTION|STATS` 做动态管控。调用报错或断线不自动重试。扩容、恢复、主库切换后须重新核对函数部署，否则可能返回 Function not found。
 - `FUNCTION LIST [LIBRARYNAME pattern] [ON primary-addr]` 和 `FUNCTION STATS [ON primary-addr]` 仅接受当前持有 slot 的主库地址，超过 512 字节的地址或模式被拒绝。省略 ON 时，按稳定的完整拓扑去重主库，只有所查元数据一致才返回一份结果。列表比较库名、引擎和函数描述等公开字段，不能证明实现代码相同。STATS 比较各引擎的库数与函数数，展示采样时运行最久的一项，清空其中含其他请求参数的 command 数组。统计不是跨节点原子快照。
 - 查询共用 5 秒网络预算与 8 MiB 解码预算。元数据不一致时返回 TRYAGAIN，可使用 ON 逐台定位。拒绝 WITHCODE、LOAD、DUMP、RESTORE、DELETE、FLUSH、KILL 等操作。回滚时关闭两个开关并重启，已部署的库保持原状。
 
@@ -289,7 +289,7 @@ python3 scripts/validation/proxy/check_commands.py --strict commandstats.txt
 
 [Proxy 功能脚本](../scripts/validation/proxy/run_proxy_functions.py)在单机双 Proxy 集群上执行 10 项检查。基础路径包括 `CLUSTER NODES` 三种兼容模式、默认禁用的发现子命令、`CLIENT LIST` 与 `CLIENT INFO`、Stream 单键和多键路由、热键缓存及 AUTH 防暴破。
 
-- `proxy-discovery` 打开 Cluster 和 Sentinel 发现，按节点 ID、地址和逻辑 slot 交叉核对 NODES、SLOTS 和 SHARDS，检查 INFO、KEYSLOT、读写模式与 Sentinel 主节点查询。在线记录由[集群脚本](../scripts/validation/cluster/run_cluster_functions.py)核对。
+- `proxy-discovery` 打开 Cluster 和 Sentinel 发现，按节点 ID、地址和逻辑 slot 交叉核对 NODES、SLOTS 和 SHARDS，检查 INFO、KEYSLOT、读写模式与 Sentinel 主库查询。在线记录由[集群脚本](../scripts/validation/cluster/run_cluster_functions.py)核对。
 - `proxy-global-queries` 按实际 slot 表挑选两个不同主库，检查同标签 MSETEX、跨 slot 拒绝且无部分写入、DBSIZE、SCAN 和 INFO AGGREGATE，并直连主库核对分布。
 - `proxy-stateful` 覆盖[有状态会话](proxy_stateful_zh.md#真机验证脚本)。以上开关只在对应场景中临时启用，不能据此推断默认开放或所有 SDK 兼容。
 

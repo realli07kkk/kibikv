@@ -4,7 +4,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。客户端连接 KibiKV 
 
 ![KibiKV 请求路由和控制面](pictures/architecture.png)
 
-单机入口管理一个集群。[共享 Core](managed_core_zh.md) 通过节点级监听管理多个独立集群，集群的授权、拓扑和资源独立。持久模式使用独立持久锁，租约模式按集群选主并核对稳定拓扑后接管。活动任期可开启[内置故障巡检](managed_core_zh.md#第三阶段数据面高可用)。可另启[共享任务](managed_core_zh.md#第四阶段运维接管)，由当前管理主领取窗口，外部动作与结果确认分开。独立隔离执行端仅在本地演练提供，按集群绑定，不共享主机凭据。
+单机入口管理一个集群。共享租约节点支持[在线添加集群](managed_core_zh.md#第五阶段在线添加集群与值班视图)，本地文件提供私有配置，etcd 同版目录与控制计划决定候选资格。[节点目录循环](../cmd/core/catalog.go)按快照和 Watch 独立更新路由。[共享 Core](managed_core_zh.md) 通过节点级监听管理多个独立集群，集群的授权、拓扑和资源独立。持久模式使用独立持久锁，租约模式按集群选主并核对稳定拓扑后接管。Master 可开启[内置故障巡检](managed_core_zh.md#第三阶段数据面高可用)。可另启[共享任务](managed_core_zh.md#第四阶段运维接管)，由当前 Master 领取任务，外部动作与结果确认分开。独立隔离执行端仅在本地演练提供，按集群绑定，不共享主机凭据。
 
 ## 术语
 
@@ -22,15 +22,15 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。客户端连接 KibiKV 
 | Cluster 客户端发现 | 默认关闭。NODES、可选的 SLOTS、SHARDS、INFO 复用等价 Proxy 快照，KEYSLOT 使用 CRC16，内部仍按 1024 slot 和 CRC32 路由 | `pkg/proxy/cluster_nodes.go`、`cluster_discovery.go` |
 | [Stream](proxy_protocol_extensions_zh.md) | 单流、XGROUP / XINFO 和同一迁移单元 XREAD / XREADGROUP 的受控子集。阻塞读需另行启用 | `pkg/proxy/stream_commands.go` |
 | [RDB 归档](backup_zh.md) | 收集已有的分组 RDB，记录 slot 表，按需上传到 S3 兼容存储并读回校验 | `pkg/topom/backups.go`、`pkg/backup/manager.go`、`pkg/backup/s3.go` |
-| RDB Analysis / Remote RDB fetch | Core 进程内的离线 RDB 文件分析，输出 DB/type/prefix 聚合、big keys、hot keys 与 flamegraph；输入来自上传、受控 workspace 路径，或 Core 从当前 product 内 kibikv-server 的 RDB HTTP export 受控拉取。不在 proxy 请求路径中执行 | `pkg/topom/topom_rdb_analysis.go`、`pkg/topom/topom_rdb_analysis_remote_fetch.go` |
+| RDB Analysis / Remote RDB fetch | Core 进程内的离线 RDB 文件分析，输出 DB/type/prefix 聚合、big keys、hot keys 与 flamegraph；输入来自上传、受控 workspace 路径，或 Core 从当前集群内 kibikv-server 的 RDB HTTP export 受控拉取。不在 proxy 请求路径中执行 | `pkg/topom/topom_rdb_analysis.go`、`pkg/topom/topom_rdb_analysis_remote_fetch.go` |
 | RDB HTTP export | kibikv-server（Valkey 9.2.2）上默认关闭的本机 RDB 导出入口：复用监听端口，只接受 `GET /codis/rdb/latest` 与 `X-Codis-RDB-Auth` header，只导出 `VALKEY081` 文件头的最新 RDB，不调用 `SAVE`/`BGSAVE` | `extern/valkey-9.2.1/src/codis_rdb_export.c` |
 | PITR / 数据闪回 | 默认关闭的 Core 进程内单 kibikv-server（Valkey 9.2.2）AOF 时间点截断恢复编排，复用原生 `aof-timestamp-enabled` 与 `valkey-check-aof --truncate-to-timestamp`，不修改 Valkey C 源码 | `pkg/topom/topom_pitr.go`、`pkg/topom/topom_pitr_run.go` |
-| 数据集成 / 数据迁移 | Core 的数据迁移控制台：每个任务由 Core 拉起一个 `kibikv-shake` 子进程执行内嵌 RedisShake v4.8.0 内核，支持 standalone / Redis Cluster / KibiKV 静态拓扑之间的 `sync` / `scan` / `rdb` 迁移；任务文件在本机，跨任期核对所需的有限记录写入 etcd | `pkg/topom/topom_data_migration.go`、`pkg/migration`、`pkg/shake`、`cmd/shake` |
+| 数据集成 / 数据迁移 | Core 的数据迁移控制台：每个任务由 Core 拉起一个 `kibikv-shake` 子进程执行内嵌 RedisShake v4.8.0 内核，支持 standalone / Redis Cluster / KibiKV 静态拓扑之间的 `sync` / `scan` / `rdb` 迁移；任务文件在本机，接管后核对所需的记录写入 etcd | `pkg/topom/topom_data_migration.go`、`pkg/migration`、`pkg/shake`、`cmd/shake` |
 
 ## 系统定位
 
 - 业务请求由 Proxy 转发到 Valkey。代理只在本地保存路由副本、会话、缓存和限流状态。控制面元数据在 etcd 中，历史监控、告警、审计、任务和备份可在各自配置的目录落盘。
-- Core（Topom）持有拓扑锁，负责常规拓扑变更、迁移动作、ACL 和 QPS limit 目标配置。同一 product 同一时刻只有一个活动 Core。Admin 的锁恢复和元数据导入是直接访问 coordinator 的运维入口，见 [使用教程](tutorial_zh.md)。
+- Core（Topom）持有拓扑锁，负责常规拓扑变更、迁移动作、ACL 和 QPS limit 目标配置。同一套 Core 可以管理多个集群。多节点模式按集群选主，每个集群同一时刻最多有一个 Master。Admin 的锁恢复和元数据导入是直接访问 coordinator 的运维入口，见 [使用教程](tutorial_zh.md)。
 - 代理可以输出部分 Cluster 发现信息。真实分片使用 CRC32 和 1024 个 slot，不实现集群总线、gossip 或 `MOVED` / `ASK` 路由。KibiKV Server 使用 `codis-enabled yes`，要求 `cluster-enabled no`。
 
 ## 组件与交互
@@ -60,7 +60,7 @@ flowchart LR
 | kibikv-core | `cmd/core/main.go` | 拓扑管理、slot action、配置管理面、RDB Analysis、PITR 与数据迁移任务管理。读写 etcd 并持有持久拓扑锁 |
 | kibikv-server | `extern/valkey-9.2.1` | 后端存储（Valkey 9.2.2）；透明分片模式下按 1024 slot 组织 keyspace 并支持迁移命令，不依赖 coordinator。 |
 | kibikv-shake | `cmd/shake/main.go` | 单个 RedisShake 迁移任务的执行进程，直连源端与目标端 |
-| kibikv-console / kibikv-admin / kibikv-ha | `cmd/console/main.go`、`cmd/admin/main.go`、`cmd/ha/main.go` | 控制台与网关、元数据和锁管理、故障复探与受保护的副本提升 |
+| kibikv-console / kibikv-admin / kibikv-ha | `cmd/console/main.go`、`cmd/admin/main.go`、`cmd/ha/main.go` | 控制台与网关、元数据和锁管理、故障复查与受保护的副本提升 |
 | kibikv-bench | `tools/kibikv-bench/cmd/kibikv-bench` | 独立的压测客户端，记录负载、覆盖率与采样证据 |
 | coordinator / 在线注册 | `pkg/models/etcd`、`pkg/models/store.go`、`pkg/proxy/etcdonline`、`pkg/proxy/online.go` | 保存 `/codis3/{product}` 元数据、持久或租约拓扑锁与 `/codis3/{product}/online-proxies/{token}` 带 lease 的在线记录 |
 
@@ -76,15 +76,15 @@ flowchart LR
 
 ### KibiKV Core / Topom
 
-- 租约模式由 [clusterElection](../cmd/core/election.go) 监督，[LeaseView](../pkg/topom/lease_view.go) 复用只读拓扑，[任期事务](../pkg/models/etcd/term_store.go)保护有限元数据写。[原生多地址客户端](../pkg/coreclient/transport.go)只负责管理接入。下述完整后台流程适用于持久模式。
+- 租约模式由 [clusterElection](../cmd/core/election.go) 监督，[LeaseView](../pkg/topom/lease_view.go) 复用只读拓扑，[校验选主版本的事务](../pkg/models/etcd/term_store.go)保护有限元数据写。[原生多地址客户端](../pkg/coreclient/transport.go)只负责管理接入。下述完整后台流程适用于持久模式。
 
 - `topom.New` 载入 store 与 cache，`Topom.Start` 启动周期任务：刷新 Redis/proxy stats、处理 slot action、观察 sentinel；启动时通过 `Store.AcquireLock` 用事务（锁键与恢复标记均不存在）抢占不带 lease 的 `/codis3/{product}/topom` 持久锁，同一集群同时只能有一个 active Core；锁值含每进程随机的 `owner_id`，正常停止按本次 `create_revision` 释放，异常退出留下的锁由运维用 Admin 查/解锁流程处理。
 - [slot 表回读](../pkg/models/store.go)区分全量前缀快照、单个 slot 和少量 slot 的精确回读。[路由生成](../pkg/topom/context.go)在单次下发内复用稳定组的副本排序，不跨 Proxy 共享优先级。[按块持有的 slot 表](../pkg/topom/context_test.go)允许独立修改每个 slot，跨块遇到同组时仍沿用本次已算出的顺序。
 - 下发：`ReinitProxy` 向 proxy 填充 slot、启动 proxy 并设置 sentinel；局部 slot 变更由 `resyncSlotMappings` 并发调用所有 proxy 的 `FillSlots`。
-- [健康采样](../pkg/topom/topom_stats.go)按单节点采集发起时间记录 `sampled_at` 和 `unixtime`。旧批次只合并仍在原拓扑身份下的样本，不覆盖新状态或移除新成员的结果。定向复探每个节点用独立连接，握手和 `INFO` 共用 200 ms 预算，网络超时和外层计时器到期均记为超时。只有本次复探的结果标记 `probe`，共享快照可保留更新的周期采样。补齐缺失的 `maxmemory` 不刷新角色和采样时间。见[乱序发布与取消测试](../pkg/topom/topom_stats_probe_test.go)。
+- [健康采样](../pkg/topom/topom_stats.go)按单节点采集发起时间记录 `sampled_at` 和 `unixtime`。旧批次只合并仍在原拓扑身份下的样本，不覆盖新状态或移除新成员的结果。针对异常节点再次探测每个节点用独立连接，握手和 `INFO` 共用 200 ms 预算，网络超时和外层计时器到期均记为超时。只有本次再次探测的结果标记 `probe`，共享快照可保留更新的周期采样。补齐缺失的 `maxmemory` 不刷新角色和采样时间。见[乱序发布与取消测试](../pkg/topom/topom_stats_probe_test.go)。
 - 迁移：`SlotCreateAction*` 在 slot mapping 上写 action，`ProcessSlotAction` 与 `newSlotActionExecutor` 把状态从 pending 推进到 preparing/prepared/migrating/finished，实际搬迁调用 Redis 侧 `SLOTSMGRT*`。
-- `newApiServer` 注册拓扑、ACL、QPS limit、热 key 缓存失效、RDB Analysis、PITR 和数据迁移路由。stats 和 slots 分别有带 `xauth` 的 API 和直接读取路由，具体路由见 [topom_api.go](../pkg/topom/topom_api.go)。RDB Analysis 和 PITR job 保存在进程内。数据迁移尽力将脱敏快照写入本地 `jobs.json`，重启时把已落盘的非终态任务标记为 `failed`。
-- 数据迁移控制台：`DataMigrationManager` 为每个任务在 `data_migration_workspace/products/p-<hex>/jobs/<id>/` 写 `spec.json`，拉起 `kibikv-shake --spec <job>/spec.json` 子进程（工作目录为任务目录），轮询 spec 指定的 loopback `status_port` 上的 RedisShake 原生状态 JSON（直接 `GET /`），读取 `shake.log`/`console.log`，用 SIGTERM → 15s → SIGKILL 停止；Core 关闭时对非终态任务并行停止，所有 worker 共用一个 5s 宽限（超时 SIGKILL 后再最多等 5s），关闭耗时与任务数无关。worker 每 5 秒检查 `parent_pid`，父进程消失后自行停止，避免孤儿进程。`/api/topom/data-migration/*` 提供 create/list/get/stop/remove/log 与 KibiKV 拓扑预览。
+- `newApiServer` 注册拓扑、ACL、QPS limit、热 key 缓存失效、RDB Analysis、PITR 和数据迁移路由。stats 和 slots 分别有带 `xauth` 的 API 和直接读取路由，具体路由见 [topom_api.go](../pkg/topom/topom_api.go)。RDB Analysis 和 PITR job 保存在进程内。数据迁移尽力将脱敏快照写入本地 `jobs.json`，重启时把已落盘的尚未结束的任务标记为 `failed`。
+- 数据迁移控制台：`DataMigrationManager` 为每个任务在 `data_migration_workspace/products/p-<hex>/jobs/<id>/` 写 `spec.json`，拉起 `kibikv-shake --spec <job>/spec.json` 子进程（工作目录为任务目录），轮询 spec 指定的 loopback `status_port` 上的 RedisShake 原生状态 JSON（直接 `GET /`），读取 `shake.log`/`console.log`，用 SIGTERM → 15s → SIGKILL 停止；Core 关闭时对尚未结束的任务并行停止，所有 worker 共用一个 5s 宽限（超时 SIGKILL 后再最多等 5s），关闭耗时与任务数无关。worker 每 5 秒检查 `parent_pid`，父进程消失后自行停止，避免孤儿进程。`/api/topom/data-migration/*` 提供 create/list/get/stop/remove/log 与 KibiKV 拓扑预览。
 
 ### KibiKV Server（内嵌 Valkey 9.2.2）
 
@@ -97,14 +97,14 @@ flowchart LR
 ### 运维入口：kibikv-console / kibikv-admin / kibikv-ha
 
 - [部署前离线检查](build_and_release_zh.md#部署前离线检查)只读取本机的组件和身份配置。Admin 在初始化遥测、管理客户端和协调器之前完成该分支，与在线的 `--etcd-preflight` 分开。
-- `kibikv-console` 的 `StaticLoader` 读取 Core 列表文件，`DynamicLoader` 通过 coordinator 发现 Core。`ReverseProxy` 按 product 转发管理请求，包括 ACL、QPS Limit、RDB Analysis、PITR 和数据迁移。
+- `kibikv-console` 的 `StaticLoader` 读取 Core 列表文件，`DynamicLoader` 通过 coordinator 发现 Core。`ReverseProxy` 按集群转发管理请求，包括 ACL、QPS Limit、RDB Analysis、PITR 和数据迁移。
 - `kibikv-admin` 的常规管理命令通过 proxy 或 Core API 执行。直接访问元数据的 `--core-list`、`--config-dump`、`--config-restore`（带 `--confirm`）、`--show-lock`、`--remove-lock`（带 `--expected-revision` 与 `--confirm`）要求至少给出一个共享参数（`--etcd`/`--etcd-config`）；`--config-convert` 是纯文件转换。
-- `kibikv-ha` 周期读取 Core 的 `Health`，仅在定向复探确认故障后请求升主。Core 在持有组写入权限时复核候选实例、复制历史和旧主状态。[已确认停服的 Proxy](runtime_and_recovery_zh.md#ha-提升与入口停服)可以延后补发路由。无法核实的入口仍须应答。HA 不会自动删除 Proxy、删除副本或直接连接后端关机。
-- Core 与 Proxy 的 Sentinel 监控在多数成员响应后，逐组比较本轮最高 `config-epoch`。同代际地址冲突或低于本次监控已见代际的组不发布，其他组独立处理。此处多数指响应数，不要求多数成员同时报告最新代际。监控会话重建后重新采集。Core 把已接受代际保存在组记录中，Proxy 在任一 slot 仍引用该组时保留进程内的代际下界。普通重同步即使序号更高，也不能覆盖冲突的新主。对同一选举的地址分歧，Proxy 只在本轮确认两端属于同一进程后才校正地址。持锁应用前复核监控实例，防止旧订阅的迟到结果撤销新路由。见[路由顺序和接管](runtime_and_recovery_zh.md)、[Sentinel.MastersWithEpoch](../pkg/utils/redis/sentinel.go) 与[切换指南](../site/content/docs/operations/ha.md)。
-- 同步任务在发送复制指令前核对动作身份和复制方向，slot 迁移从准入到末批完成期间预留源组与目标组。切主状态持久化，Core 每 5 秒按原候选重试。Proxy 等待锁定 slot 超过 3 秒返回 `TRYAGAIN`，不会自行解锁。切主、PITR、未补发的 slot 和待重新纳管的 Proxy 都会阻止 Shake 使用不稳定的自动拓扑。
+- `kibikv-ha` 周期读取 Core 的 `Health`，仅在针对异常节点再次探测确认故障后请求升主。Core 在持有组写入权限时复核候选实例、复制历史和原主库状态。[已确认停服的 Proxy](runtime_and_recovery_zh.md#ha-提升与入口停服)可以延后补发路由。无法核实的入口仍须应答。HA 不会自动删除 Proxy、删除副本或直接连接后端关机。
+- Core 与 Proxy 的 Sentinel 监控在多数成员响应后，逐组比较本轮最高 `config-epoch`。同一配置版本地址冲突或低于本次监控已见配置版本的组不发布，其他组独立处理。此处多数指响应数，不要求多数成员同时报告最新配置版本。监控会话重建后重新采集。Core 把已接受配置版本保存在组记录中，Proxy 在任一 slot 仍引用该组时保留进程内的最低配置版本。普通重同步即使序号更高，也不能覆盖冲突的新主库。对同一选举的地址分歧，Proxy 只在本轮确认两端属于同一进程后才校正地址。持锁应用前复核监控实例，防止旧订阅的迟到结果撤销新路由。见[路由顺序和接管](runtime_and_recovery_zh.md)、[Sentinel.MastersWithEpoch](../pkg/utils/redis/sentinel.go) 与[切换指南](../site/content/docs/operations/ha.md)。
+- 同步任务在发送复制指令前核对动作身份和复制方向，slot 迁移从准入到末批完成期间预留源组与目标组。主库切换状态持久化，Core 每 5 秒按原候选重试。Proxy 等待锁定 slot 超过 3 秒返回 `TRYAGAIN`，不会自行解锁。主库切换、PITR、未补发的 slot 和待重新接入的 Proxy 都会阻止 Shake 使用不稳定的自动拓扑。
 - [SetMaster](../pkg/utils/redis/client.go) 先确认 `MULTI`，再将复制身份、`SLAVEOF`、配置落盘和清理普通连接一起入队。每条都确认 `QUEUED` 后才发送 `EXEC`，逐项检查结果，异常时丢弃连接。执行期出错可能已有部分变更生效。升主和同步动作仍要回读真实角色或上游。
-- [复制调度器](../pkg/topom/topom_action.go) 按原序选择当前可执行组的 `pending` 动作。执行及补记终态时复核组内准备序号、目标成员、位置、主库地址和主库证据。同组其他节点排队、重发相同路由或调整副本读策略不使动作失效。目标节点以地址和复制动作内容识别，副本读开关与机房标签不参与比较。准备或结束时遇到存储异常，只回读并按原动作身份补记结果。新任期启动后台调度前，将旧任期的 `syncing` 记为 `synced_failed`，保留复制身份信息，避免重复发送变更。保存失败时放弃本次接管，回归见 [sync_recovery_test.go](../pkg/topom/sync_recovery_test.go)。
-- Console 通过 etcd 发现产品时，一轮读取共享 5 秒预算。批读遇到超时或权限错误时保留上次快照并退避，最长 30 秒。其他批读错误只对至多 4 个产品逐个补查，部分失败保留原地址，不推进游标。
+- [复制调度器](../pkg/topom/topom_action.go) 按原序选择当前可执行组的 `pending` 动作。执行及补记最终状态时复核组内准备序号、目标成员、位置、主库地址和主库证据。同组其他节点排队、重发相同路由或调整副本读策略不使动作失效。目标节点以地址和复制动作内容识别，副本读开关与机房标签不参与比较。准备或结束时遇到存储异常，只回读并按原动作身份补记结果。Core 接管后、启动后台调度前，将接管前的 `syncing` 记为 `synced_failed`，保留复制身份信息，避免重复发送变更。保存失败时放弃本次接管，回归见 [sync_recovery_test.go](../pkg/topom/sync_recovery_test.go)。
+- Console 通过 etcd 发现集群时，一轮读取共享 5 秒预算。批读遇到超时或权限错误时保留上次快照并退避，最长 30 秒。其他批读错误只对至多 4 个集群逐个补查，部分失败保留原地址，不推进游标。
 
 ### 构建与发布层
 
@@ -125,13 +125,13 @@ flowchart LR
 | `/codis3/{product}/create-some` | 源组、目标组、数量及原始 slot 编号 | 固定按数量建迁移任务的失败重试范围 |
 | `/codis3/{product}/slots/slot-XXXX` | `models.SlotMapping` | Core；`Action` 记录迁移状态与 target group |
 | `/codis3/{product}/group/group-XXXX` | `models.Group` / `GroupServer` | Core；master 为 group 内第一台 |
-| `/codis3/{product}/route-journal`、`/codis3/{product}/operations` | [逐入口回执](../pkg/route/journal.go)和[最小操作记录](../pkg/ops/evidence.go) | 受 Core 任期和版本保护，接管时按[核对流程](runtime_and_recovery_zh.md)读取 |
+| `/codis3/{product}/route-journal`、`/codis3/{product}/operations` | [逐个 Proxy 的确认结果](../pkg/route/journal.go)和[最小操作记录](../pkg/ops/evidence.go) | 写入时校验 Core 锁版本和记录版本，接管时按[核对流程](runtime_and_recovery_zh.md)读取 |
 | `/codis3/{product}/proxy/proxy-{token}`、`/codis3/{product}/sentinel` | `models.Proxy` / `models.Sentinel` | Core 注册、状态维护与 sentinel 配置同步 |
 | `/codis3/{product}/acl` | `models.ACL` | Core 提交的 ACL 目标 revision，只存 password hash |
 | `/codis3/{product}/proxy_qps_limit` | `models.ProxyQPSLimit` | Core 提交的 QPS limit 目标 revision |
 | `/codis3/{product}/online-proxies/{token}` | `models.OnlineRecord` | 开启 `etcd_register_online` 的 proxy 自身创建并续约的在线记录（`token`、`addr`），绑定独立 lease，TTL 固定 30s |
 
-- 新线只有 `pkg/models/etcd` 一个后端，由各组件入口按 D2（组件内构造）创建客户端并注入，`pkg/models` 与 `pkg/topom` 不导入该包；旧的 `models.NewClient` 工厂与 `pkg/models/{fs,zk,consul}` 已删除，`models.Client` 收窄为 `Create/Update/Delete/Read/List/Close`，`Store` 在其上加 product 命名空间与缓存失效，路径 helper 集中在 `pkg/models/store.go`（`LockPath`、`SlotPath`、`GroupPath`、`ProxyPath`、`SentinelPath`、`ACLPath`、`ProxyQPSLimitPath`、`OnlineProxyPath`）。
+- 新线只有 `pkg/models/etcd` 一个后端，由各组件入口按 D2（组件内构造）创建客户端并注入，`pkg/models` 与 `pkg/topom` 不导入该包；旧的 `models.NewClient` 工厂与 `pkg/models/{fs,zk,consul}` 已删除，`models.Client` 收窄为 `Create/Update/Delete/Read/List/Close`，`Store` 在其上加集群命名空间与缓存失效，路径 helper 集中在 `pkg/models/store.go`（`LockPath`、`SlotPath`、`GroupPath`、`ProxyPath`、`SentinelPath`、`ACLPath`、`ProxyQPSLimitPath`、`OnlineProxyPath`）。
 - 锁与在线记录是追加在 `Store` 与 `etcd` 客户端上的可选接口：`Store.AcquireLock`/`ReleaseLock`/`ShowLock`/`RemoveLock` 用版本为 0 的比较事务抢锁、按 `create_revision` 释放或删除，应答未知时线性一致回读；`pkg/proxy/etcdonline` 用 concurrency lease 原语（`GrantLease`/`KeepAlive`/`RevokeLease`/`PutWithLeaseIfAbsent`）维护在线记录，`pkg/proxy/online.go` 只暴露 `OnlineRegistry`/`OnlineLister` 接口，`pkg/proxy` 不导入 etcd 包。
 - [ACL 模型](../pkg/models/acl.go)保存修订、启用状态、角色、用户、权限规则、DB 绑定、密码摘要和更新时间，不保存客户端明文密码。QPS 只持久化目标值及其版本和更新时间，令牌在各 Proxy 内存中计量。
 
@@ -141,7 +141,7 @@ flowchart LR
 
 ### proxy 进程内状态
 
-- `Proxy` 持有身份认证 token、`models.Proxy`、两个 listener、router、HA sentinel monitor、可选的在线注册器（`etcd_register_online` 且 token 已知后才构造）、默认关闭的 brute-force guard 和活动 session registry；`Router` 持有 1024 个 `Slot`、主从后端连接池、online/closed 状态、`ACLSnapshot`、按 ACL revision 绑定的 user-bound backend pools、默认关闭的 `HotKeyCache`、broadcast reporter 与 cluster nodes provider（`self` 模式保存本 proxy 快照，`all` 模式周期读取 `/codis3/{product}/online-proxies` 前缀并过滤坏 JSON、空地址、非 online、重复 token/addr 后生成 `0-16383` 伪节点，命令路径只读内存快照）。
+- `Proxy` 持有身份认证 token、`models.Proxy`、两个 listener、router、HA sentinel monitor、可选的在线注册器（`etcd_register_online` 且 token 已知后才构造）、默认关闭的 brute-force guard 和活动 session registry；`Router` 持有 1024 个 `Slot`、主库和副本后端连接池、online/closed 状态、`ACLSnapshot`、按 ACL revision 绑定的 user-bound backend pools、默认关闭的 `HotKeyCache`、broadcast reporter 与 cluster nodes provider（`self` 模式保存本 proxy 快照，`all` 模式周期读取 `/codis3/{product}/online-proxies` 前缀并过滤坏 JSON、空地址、非 online、重复 token/addr 后生成 `0-16383` 伪节点，命令路径只读内存快照）。
 - ACL snapshot 采用 copy-on-write：新 revision 安装时关闭旧 user pools，把旧 revision 的已认证 session 标记 stale，下一条非 `AUTH` 命令返回重新认证要求；session identity 保存 username、credential hash、短期 password、revision 和可选 ForcedDB，只用于 backend reconnect。
 - `HotKeyCache` 以 `database + raw Redis key bytes` 为条目 key，保存 copied bulk bytes、slot id、expire time、LRU 元素与统计；读 miss 回填前校验 slot version 与 cache 全局失效 version，防止旧响应被重新写回。broadcast reporter 只保存 source proxy token、Core admin addr、xauth、HTTP timeout 与有界事件队列，队列内只有 DB+raw key bytes。
 - `QPSLimiter` 保存 applied revision、limit、tokens、last_refill、accepted、rejected，调低 limit 时 clamp 当前 burst；brute-force guard 以规范化客户端 IP 为 key 保存 `failures`、`lastFailureAt`、`lockedUntil` 和聚合统计，状态表有固定 tracked IP 上限。
@@ -161,12 +161,12 @@ flowchart LR
 | QPS limit 目标值 | coordinator | Core 保存目标值后下发 online proxy |
 | 业务数据 | KibiKV Server | 持久化和复制由 Valkey 承担，业务键不进入 etcd |
 | 版本化治理策略 | etcd | Core 发布和补发。单个 Proxy 执行已生效规则并独立计量 |
-| 监控历史、备份集和任务定义与历史 | Core 侧按产品隔离的本地文件 | 换机需另行转移。S3 归档仅含已上传的备份文件及清单。发布和滚动升级还会登记接管记录 |
+| 监控历史、备份集和任务定义与历史 | Core 侧按集群隔离的本地文件 | 换机需另行转移。S3 归档仅含已上传的备份文件及清单。发布和滚动升级还会登记操作记录 |
 | hot key cache 条目 | 单个 proxy | TTL 收敛，或经 Core 广播删除 |
 | QPS token bucket、accepted/rejected、brute-force 计数 | 单个 proxy | 仅通过 proxy stats 上报 revision/limit；重启清空计数与锁定 |
 | RDB analysis job、PITR job 与 per-server lock | Core | 任务详情与进程内锁在重启时丢失。只读预检通过后，组上的 `pitr_job_id` 写入 coordinator，需使用原 ID 显式 Remove |
-| 迁移任务详情 | Core 内存及本机 `products/p-<hex>/` | `jobs/<id>/` 保存含凭据的 `spec.json`（0600）和日志。重启从脱敏的 `jobs.json` 恢复已保存的历史，非终态任务标为 `failed` |
-| 发布、滚动升级、迁移和 PITR 的[接管记录](runtime_and_recovery_zh.md#运维记录) | etcd 的 `/codis3/{product}/operations` | 保存目标摘要、任期、阶段及有限回执。切换 Core 后先隔离旧进程，再核对实际结果。记录不含任务正文，不提供跨进程续跑 |
+| 迁移任务详情 | Core 内存及本机 `products/p-<hex>/` | `jobs/<id>/` 保存含凭据的 `spec.json`（0600）和日志。重启从脱敏的 `jobs.json` 恢复已保存的历史，尚未结束的任务标为 `failed` |
+| 发布、滚动升级、迁移和 PITR 的[操作记录](runtime_and_recovery_zh.md#运维记录) | etcd 的 `/codis3/{product}/operations` | 保存目标摘要、锁版本、阶段及有限回执。切换 Core 后先隔离旧进程，再核对实际结果。记录不含任务正文，不提供跨进程续跑 |
 
 ## 代码地图
 
@@ -175,7 +175,7 @@ flowchart LR
 | 路径 | 符号 / 关键内容 |
 |---|---|
 | `cmd/admin/deployment.go` | `runDeploymentPreflight` 按组件加载本机配置，分级检查身份、管理网、文件、资源上限和备份策略 |
-| `cmd/proxy/main.go`、`cmd/core/main.go` | `main`：proxy 解析参数与配置并按 `--core`、`--etcd`、`--fillslots` 三种自动上线方式之一启动（全部省略则等待手动纳管）；Core 创建 etcd client、`topom.New` 并在启动时抢占持久拓扑锁（冲突退避、拒绝退出、未知回读） |
+| `cmd/proxy/main.go`、`cmd/core/main.go` | `main`：proxy 解析参数与配置并按 `--core`、`--etcd`、`--fillslots` 三种自动上线方式之一启动（全部省略则等待手动接入）；Core 创建 etcd client、`topom.New` 并在启动时抢占持久拓扑锁（冲突退避、拒绝退出、未知回读） |
 | `cmd/admin/main.go`、`cmd/admin/proxy.go`、`cmd/admin/core.go`、`cmd/admin/pitr.go`、`cmd/admin/rdb_analysis_remote_fetch.go` | CLI 参数分发、proxy/core 操作、ACL view 读取与提交（dry-run redaction）、`--pitr-*`、`--rdb-analysis-remote-fetch`、`--show-lock`/`--remove-lock --expected-revision` |
 | `cmd/console/main.go`、`cmd/console/assets/{index.html,acl.js,qps-limit.js,rdb-analysis.js,pitr.js,data-migration.js}`、`cmd/ha/main.go`、`cmd/internal/coordinator/args.go` | `StaticLoader`/`DynamicLoader`/`ReverseProxy` 与 Console 各配置区域（动态来源首刷 3×2s、拒绝即退出）；`main`、`HealthyChecker.Maintains` 巡检；`Args`/`Flags`（`--etcd`/`--etcd-config`、旧参数按名称拒绝并提示旧线 SHA、地址优先级解析）与 `DeprecatedCoordinatorSHA` |
 | `cmd/shake/main.go`、`cmd/shake/args.go` | `kibikv-shake` 二进制：`--spec=FILE`、`--version`；首次中断时 sync 检查源分片位置并等待目标确认，一次性任务中断返回非零，第二次 SIGINT 强制退出 |
@@ -202,7 +202,7 @@ flowchart LR
 |---|---|
 | `pkg/topom/topom.go`、`topom_api.go`、`topom_cache.go`、`topom_stats.go` | `Topom`、`New`、`Start`、`runPeriodic`、`Stats`、`Overview`；`newApiServer`、`verifyXAuth`；`refillCache`、`storeUpdateSlotMapping`/`ACL`/`ProxyQPSLimit`；`RedisStats`、`RefreshRedisStats` |
 | `pkg/topom/topom_action.go`、`topom_slots.go` | `ProcessSlotAction`、`processSlotAction`、`ProcessSyncAction`；`SlotCreateAction`、`SlotCreateActionSome`、`SlotCreateActionRange`、`SlotActionPrepareFilter`、`SlotActionComplete`、`newSlotActionExecutor`、`SlotsRebalance` |
-| `pkg/topom/topom_group.go`、`topom_proxy.go`、`topom_sentinel.go` | group/server 增删与主从 promotion；`CreateProxy`、`OnlineProxy`、`ReinitProxy`、`resyncSlotMappings`；sentinel 配置同步与 master 切换 |
+| `pkg/topom/topom_group.go`、`topom_proxy.go`、`topom_sentinel.go` | group/server 增删与主库切换（将副本提升为主库）；`CreateProxy`、`OnlineProxy`、`ReinitProxy`、`resyncSlotMappings`；sentinel 配置同步与 master 切换 |
 | `pkg/topom/topom_acl.go`、`topom_acl_api.go`、`topom_qps_limit.go`、`topom_hot_key_cache.go` | `ACLView`、`ACLUpdateRequest`、Redis `ACL SETUSER` 同步与 proxy snapshot fan-out；`ProxyQPSLimitView`、revision 写入、proxy fan-out 与 `sync_status`；hot key cache 失效 fan-out |
 | `pkg/topom/topom_rdb_analysis.go`、`topom_rdb_analysis_api.go`、`topom_rdb_analysis_remote_fetch.go`、`topom_pitr.go`、`topom_pitr_run.go`、`topom_pitr_api.go`、`topom_pitr_disk.go` | `RDBAnalysisManager`、`RDBAnalysisJob`、`RDBAnalysisOptions`、`rdbAnalysisSnapshot`、`rdbAnalysisFlameBuilder`；`RDBAnalysisUpload`/`Start`/`RemoteFetch`/`Get`/`Cancel`/`Remove`、`startRDBAnalysisRemoteFetch`、`fetchRemoteRDB`；`PitrManager`、`PitrJob`、`PitrStep`、`pitrServerLock`、9 步状态机（validate/prereq/feasibility/shutdown/snapshot/truncate/restart/wait-load/resync）、`PitrCreate` 等 handler、bin preflight 与 free disk 辅助 |
 | `pkg/topom/topom_data_migration.go`、`topom_data_migration_api.go`、`config.go` | `DataMigrationManager`、进程内 job registry、并发上限、worker 生命周期监管、状态轮询与日志读取、`jobs.json` 持久化；data-migration HTTP handler 与 `ApiClient` 方法；`data_migration_*` 配置项 |
@@ -264,16 +264,16 @@ flowchart LR
 
 ### 数据面与迁移
 
-- 实际路由固定 1024 个 slot。改变 slot 数会影响模型、路由、迁移和已有元数据。`product_name` 同时参与命名空间、鉴权和产品隔离，见 `pkg/models/store.go` 的 `ValidateProduct`。
+- 实际路由固定 1024 个 slot。改变 slot 数会影响模型、路由、迁移和已有元数据。`product_name` 同时参与命名空间、鉴权和集群隔离，见 `pkg/models/store.go` 的 `ValidateProduct`。
 - [集群内 slot 迁移](valkey_kibikv_server_zh.md)要求目标端确认后再删除源键。半异步交接中断时须检查待确认记录和原目标。仅承诺同代 Valkey 9.2 节点间的 slot 迁移协议。
-- [跨集群迁移](data_migration_zh.md)由 worker 直连数据节点。Core 在启动前核实持有者并登记意图，执行期间复查当前产品拓扑。手填分片由运维核对。同一 worker 的增量断流可有限重连，跨进程不能从检查点续写。
+- [跨集群迁移](data_migration_zh.md)由 worker 直连数据节点。Core 在启动前核实持有者并登记意图，执行期间复查当前集群拓扑。手填分片由运维核对。同一 worker 的增量断流可有限重连，跨进程不能从检查点续写。
 
 ### 配置管理与运维语义
 
-- 每个集群只允许一个管理主。租约模式等待自动接管并核对恢复门禁。持久模式异常退出会留下持久锁。先隔离旧持有者，按[元数据恢复](../site/content/docs/operations/metadata.md)核对创建版本，再做[接管核对](runtime_and_recovery_zh.md)。
+- 每个集群只允许一个 Master。租约模式等待自动接管并核对恢复前的检查条件。持久模式异常退出会留下持久锁。先隔离旧持有者，按[元数据恢复](../site/content/docs/operations/metadata.md)核对创建版本，再做[接管核对](runtime_and_recovery_zh.md)。
 - [统一 ACL](kibikv_acl_zh.md)管理业务用户、角色与频道规则。Valkey 执行授权，Proxy 负责身份与 DB 绑定。跨节点发布可能部分成功，须分别核对后端和各 Proxy。
 - [流量治理](proxy_qps_rate_limit_zh.md)、[缓存](proxy_hot_key_cache_zh.md)、[认证保护](proxy_session_auth_bruteforce_zh.md)与[镜像](proxy_mirror_zh.md)在各 Proxy 独立执行。限额和缓存状态按实例解释。
-- [RDB 分析](rdb_analysis_zh.md)读取已有文件，主动生成和归档见[备份](backup_zh.md)。[PITR](pitr_flashback_zh.md)依赖同机进程及文件，解除组维护与确认接管记录是两项独立操作。
+- [RDB 分析](rdb_analysis_zh.md)读取已有文件，主动生成和归档见[备份](backup_zh.md)。[PITR](pitr_flashback_zh.md)依赖同机进程及文件，解除组维护与核对操作记录是两项独立操作。
 
 完整限制见[能力边界](capability_boundaries_zh.md)，实测版本和遗留场景见[验证索引](validation/README.md)。
 
@@ -281,7 +281,7 @@ flowchart LR
 
 `pkg/models/etcd` 是新线唯一的 coordinator 实现，基于 `go.etcd.io/etcd/client/v3 v3.7.4`，只使用 KibiKV 实际调用的操作：
 
-- KV：`Create` 用 `Txn` 比较 `Version(key)==0` 后写入，`Update` 为单键 upsert，`Delete` 精确删键（键已缺失视为达成目标）；`List` 用带尾斜杠的前缀查询，返回去重、排序的直接子路径，支持 Console 在 `/codis3` 枚举 product；超时、拒绝访问与失去 quorum 都返回错误，不会被翻译成空集群。
+- KV：`Create` 用 `Txn` 比较 `Version(key)==0` 后写入，`Update` 为单键 upsert，`Delete` 精确删键（键已缺失视为达成目标）；`List` 用带尾斜杠的前缀查询，返回去重、排序的直接子路径，支持 Console 在 `/codis3` 枚举集群；超时、拒绝访问与失去 quorum 都返回错误，不会被翻译成空集群。
 - 持久锁：比较锁键版本为 0 的 `Txn` 抢占（值含 `owner_id`），按本次 `create_revision` 释放或删除；应答未知时用新 context 做线性一致回读，读不到 quorum 时绝不解释成锁空闲。
 - 在线记录：lease `Grant`/`KeepAlive`/`Revoke`，`PutWithLeaseIfAbsent` 绑定 lease，`RangeWithPrefix` 一致读在线列表；首次 lease 续约等待为 `dial_timeout + 1s`。
 - 连接：`Config` 负责地址优先级、TLS 文件、密码脱敏与错误分类（`Rejected`/`ResultUnknown`）；组件入口（`cmd/internal/coordinator`）负责解析 CLI 并构造客户端，`pkg/models`、`pkg/topom`、`pkg/proxy` 不导入该包。
@@ -302,13 +302,13 @@ flowchart LR
 
 ## 真机验证脚本
 
-[集群验证脚本](../scripts/validation/cluster/run_cluster_functions.py)通过真实 slot 迁移队列搬移 32 个 slot。它先核对源端和目标端，再在负载下验证读回值，最后直连每个主从检查静态键、动态键和范围外键。自建 etcd 还会核对在线记录、租约和所有 Proxy 的发现视图。
+[集群验证脚本](../scripts/validation/cluster/run_cluster_functions.py)通过真实 slot 迁移队列搬移 32 个 slot。它先核对源端和目标端，再在负载下验证读回值，最后直连每个主库和副本检查静态键、动态键和范围外键。自建 etcd 还会核对在线记录、租约和所有 Proxy 的发现视图。
 
 [HA 验证脚本](../scripts/validation/ha/run_ha.py)只适用于一次性验证集群。它先确认没有其他 HA 进程、拓扑同步且有副本，再核对副本读到了故障前的写入。只有本轮启动的 HA 已发现 Core 才会终止目标主库。脚本只停止本轮 HA，并将退出时的恢复失败计入结果。运行方法见[脚本索引](../scripts/validation/README.md)。
 
-[ENV-05 三机故障复验](validation/env05_linux_regression_zh.md#高可用与恢复)核对了进程停止、数据机和控制机软关机、退出回执丢失、管理链路分区、提升途中换任和硬断电。同机 Proxy 确认停服时，HA 可在存活入口完成自动提升。硬断电后缺少回执且断链超出候选上限时，受影响组保持 slot 锁，经核对后人工恢复。旧主不会自动删除或回挂。ENV-03 的旧版处置和耗时只对应当时实现。
+[ENV-05 三机故障复验](validation/env05_linux_regression_zh.md#高可用与恢复)核对了进程停止、数据机和控制机软关机、退出确认丢失、管理链路分区、提升途中换任和硬断电。同机 Proxy 确认停服时，HA 可在存活入口完成自动提升。硬断电后缺少回执且断链超出候选上限时，受影响组保持 slot 锁，经核对后人工恢复。原主库不会自动删除或回挂。ENV-03 的旧版处置和耗时只对应当时实现。
 
-后续[三机分区恢复](validation/env05_linux_regression_zh.md#分区恢复与高可用)核对了原复制链在提交命令前自行恢复的分支。Core 必须重新确认全部副本和入口，满足条件后保留原主并结束本次提升。发送边界与重试顺序见 [HA 提升与入口停服](runtime_and_recovery_zh.md#ha-提升与入口停服)。
+后续[三机分区恢复](validation/env05_linux_regression_zh.md#分区恢复与高可用)核对了原复制链在提交命令前自行恢复的分支。Core 必须重新确认全部副本和入口，满足条件后保留原主库并结束本次提升。发送边界与重试顺序见 [HA 提升与入口停服](runtime_and_recovery_zh.md#ha-提升与入口停服)。
 
 [三成员 etcd A6](validation/env05_linux_regression_zh.md#协调器)已单独核对 leader 切换、peer 隔离、多数派丢失与恢复、正常退出。单机脚本的协调器和两组数据服务同机运行，不能替代三机故障证据。
 

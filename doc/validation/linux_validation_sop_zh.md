@@ -6,14 +6,14 @@
 | --- | --- |
 | 常规功能回归 | [开机前](#开机前) → [准备环境](#准备环境) → [单机验证](#单机验证) → [就绪核对](#就绪核对) → [远端浏览器](#远端浏览器) → [收尾](#收尾) → [报告](#报告) |
 | 指定三机、跨机复制或 slot 迁移、整机故障、etcd 多数派 | 开机前 → 准备环境 → [三机部署](#三机部署) → 就绪核对 → [三机验证](#三机验证) → 按范围验证浏览器 → 收尾 → 报告 |
-| 同时要求功能全量与三机专项 | 为两条路径分别分配 `RUN_ID`、独立产品与清单。可先在 host1 完成单机回归并拆除，再建三机。分别列结果，不能把 host1 本地用例算作跨机验证。 |
+| 同时要求功能全量与三机专项 | 为两条路径分别分配 `RUN_ID`、独立集群与清单。可先在 host1 完成单机回归并拆除，再建三机。分别列结果，不能把 host1 本地用例算作跨机验证。 |
 
 ## 开机前
 
 1. **锁定范围。** 记录任务、待测 commit、工作树差异、用例及通过条件、需重启或停写的对象、故障窗口、恢复方法、保留或释放要求。只用授权的一次性验证环境，不接生产或共享业务集群。资源创建、开公网入口、故障注入、销毁均以本轮授权为限。
 2. **选定拓扑。** 常规默认 1 台。跨机或用户指定三机时用 3 台独立主机。默认 Ubuntu 22.04 LTS、`linux/amd64`、每台 4 vCPU / 8 GiB，三机同规格、同可用区、同私网。创建或复用前列出主机角色、区域、端口、入站来源、磁盘和数据目录。用户明确授权的偏离须在开机前写明差异、原因和受影响的验收项。条件不足先修复原拓扑，仍不可用记 `blocked`。
 3. **划清边界。** [套件](../../scripts/validation/suite/run_suite.py)和[建群脚本](../../scripts/validation/env/setup_cluster.py)只编排单机。`--etcd-config` / `--etcd-endpoints` 只改变共用集群的协调器。三机逐台管理，禁止伪造 `cluster.json` 让脚本操作远端 PID、回环端口或文件。
-4. **建立台账。** 从[环境记录](README.md#真机环境记录)分配未占用的 `ENV-xx`（含候选编号，不复用 ENV-04），核对保留环境的真实状态。每次执行生成新的 `RUN_ID`，重跑关联上次编号和问题 ID。记录开始 UTC、操作者、资产归属及费用资源清单。已有同轮环境续跑时核对角色、进程、目录、etcd cluster ID 和产品归属，跳过所有初始化动作。
+4. **建立台账。** 从[环境记录](README.md#真机环境记录)分配未占用的 `ENV-xx`（含候选编号，不复用 ENV-04），核对保留环境的真实状态。每次执行生成新的 `RUN_ID`，重跑关联上次编号和问题 ID。记录开始 UTC、操作者、资产归属及费用资源清单。已有同轮环境续跑时核对角色、进程、目录、etcd cluster ID 和集群归属，跳过所有初始化动作。
 
 ## 准备环境
 
@@ -76,7 +76,7 @@ python3 -B -m unittest -b scripts/validation/*/test_*.py
 
 ### 独立运维验证
 
-`operations` 默认覆盖控制台分权、审计、准入及路由、变更与回滚、计划切换、迁移续传、协调备份与隔离恢复、PITR 失败后的接管核对、诊断、监控及入口双向 TLS。`tls` 另验加密后端、外连信任与证书重载、外部端点迁移。两步按组串行自建回环集群和本地单成员 etcd，按需增加 Sentinel、镜像、迁移端点、空恢复目标。即使传 `--cluster` 或 `--keep-cluster` 也不复用或保留这些产品。
+`operations` 默认覆盖控制台分权、审计、准入及路由、变更与回滚、计划切换、迁移续传、协调备份与隔离恢复、PITR 失败后的接管核对、诊断、监控及入口双向 TLS。`tls` 另验加密后端、外连信任与证书重载、外部端点迁移。两步按组串行自建回环集群和本地单成员 etcd，按需增加 Sentinel、镜像、迁移端点、空恢复目标。即使传 `--cluster` 或 `--keep-cluster` 也不复用或保留这些集群。
 
 完整功能回归按以下示例同时选择两步。按范围准备 TLS 内核，先核对内嵌源码与 HEAD 一致。若有待测补丁，使用带补丁的干净源码副本，记录摘要，不能静默改测 HEAD。独立目录构建，避免覆盖默认内核。
 
@@ -90,7 +90,7 @@ export KIBIKV_TEST_TLS_SERVER="$TLS_DIR/src/valkey-server"
 sha256sum "$KIBIKV_TEST_TLS_SERVER" >"$OUT/tls.sha256"
 ```
 
-只复测这两步时先 `make build-all`，再用 `python3 -B scripts/validation/suite/run_suite.py --only operations --only tls --etcd-bin "$ETCD_BIN"`。单项可用 `python3 -B scripts/validation/operations/run_operations.py --only ops-restore --only ops-archive`。独立脚本无筛选时选取两个分组的全部用例，使用 `--profile operations` 或 `--profile tls` 可按组选择。用 `--help` 查看实际用例 ID，断言边界见[对照表](script_coverage_zh.md)。本机 S3 小对象接收器、通知 Webhook 和摘流钩子只能证明对应本地链路。
+只复测这两步时先 `make build-all`，再用 `python3 -B scripts/validation/suite/run_suite.py --only operations --only tls --etcd-bin "$ETCD_BIN"`。单项可用 `python3 -B scripts/validation/operations/run_operations.py --only ops-restore --only ops-archive`。独立脚本无筛选时选取两个分组的全部用例，使用 `--profile operations` 或 `--profile tls` 可按组选择。用 `--help` 查看实际用例 ID，断言边界见[对照表](script_coverage_zh.md)。本机 S3 小对象接收器、通知 Webhook 和移除流量入口的钩子只能证明对应本地链路。
 
 ### 执行套件
 
@@ -104,7 +104,7 @@ suite=(python3 -B scripts/validation/suite/run_suite.py
 "${suite[@]}" --list | tee "$OUT/plan.txt"
 ```
 
-确认计划只包含下表中选定的步骤，构建、清理和产品均符合预期。预览和实跑生成的内部 ID 不同。
+确认计划只包含下表中选定的步骤，构建、清理和集群均符合预期。预览和实跑生成的内部 ID 不同。
 
 ```bash
 rc=0
@@ -132,12 +132,12 @@ PY
 | 阶段，按执行顺序 | 通过条件与需抄入报告的证据 |
 | --- | --- |
 | `env-host → build → gate → security` | 主机信息完整。`make build-all`、产物版本与默认配置、CLI、`make gotest`、同步与半异步迁移、Go 与前端审计逐项检查。单列 Go 顶层测试跳过理由和审计例外。 |
-| `operations → tls` | 按选中清单核对全部 ID、拒绝原因、实际读回与清理记录。`ops-recovery` 须确认新任期可核对旧记录、维护保护与版本拒绝生效、归档未重放任务，主库进程与前后探针保持不变。确认隔离产品已回收。 |
+| `operations → tls` | 按选中清单核对全部 ID、拒绝原因、实际读回与清理记录。`ops-recovery` 须确认接管后可核对旧记录、维护保护与版本拒绝生效、归档未重放任务，主库进程与前后探针保持不变。确认隔离集群已回收。 |
 | `setup → env-cluster` | 对照下方就绪表复核 `setup-<id>.json`、`env-cluster-<id>.json` 的身份、锁、租约和探针。 |
-| `valkey → cluster → proxy` | 内核 A0–A8、入组拒绝、拓扑、真实单 slot 与范围迁移、再均衡、Proxy 摘除与重入。迁移键及范围外对照键核对主从。`proxy-stateful` 的 `data.engines` 应含 `legacy` 和 `reactor`，核实无回退。 |
+| `valkey → cluster → proxy` | 内核 A0–A8、入组拒绝、拓扑、真实单 slot 与范围迁移、再均衡、Proxy 摘除与重入。迁移键及范围外对照键核对主库和副本。`proxy-stateful` 的 `data.engines` 应含 `legacy` 和 `reactor`，核实无回退。 |
 | `acl → qps → mirror` | 全新 ACL 修订，验证权限、撤权和重推。限流回执与主库实际增量一致，镜像异常隔离，恢复原配置。 |
-| `pitr → rdb → migration` | PITR 会停主、截断 AOF，验证重启、主从及解锁。RDB 核对多组与历史差异。迁移核对端点、终态逐键结果、差异反例及任务清理。 |
-| `ha → teardown` | 先确认无其他 HA、复制追平、组已同步和探针已复制。验证主库进程故障、升主、错误窗口、旧主保留及人工恢复。最后核实拆除。 |
+| `pitr → rdb → migration` | PITR 会停主、截断 AOF，验证重启、主库和副本及解锁。RDB 核对多组与历史差异。迁移核对端点、终态逐键结果、差异反例及任务清理。 |
+| `ha → teardown` | 先确认无其他 HA、复制追平、组已同步和探针已复制。验证主库进程故障、提升副本、错误窗口、原主库保留及人工恢复。最后核实拆除。 |
 
 - `--stop-on-failure` 只在 `failed` 后停止后续业务步骤，`blocked` 仍可能继续。套件会对自建集群收尾。检查 `pre_steps` 中 HA 前的按需 `--resync-group --all`。中断或超时时独立运维脚本最多获得 120 秒清理时间，仍须检查残留。
 - `--fast --only <步骤>` 适合定位，复用现有产物须先比对摘要。`--fast` 会裁剪构建和 gate，不能代替完整回归。`--with-gotest` 只为 build 增加一次重复测试，默认 gate 已执行。
@@ -173,10 +173,10 @@ PY
 | 节点 | 角色和私网端口 | 就绪与互斥检查 |
 | --- | --- | --- |
 | H1、H2、H3 | 各运行一个同版本 Core，TCP 18080 对三台私网节点及指定管理客户端开放。H2 和 H3 的 Proxy 管理口允许三台 Core | 各节点 `/health/live` 与 `/health/ready` 可用。集群清单和策略一致，节点 ID、状态目录独立，均无独立 HA 服务及自动拉起 |
-| 各受管集群 | 入口原生列出三个 Core 地址。各自保留原等价的组与入口角色 | `--leadership`、etcd 锁和各节点集群探针相符，同一集群只有一个管理主。在观察模式复探故障、确认无角色变更，其他集群持续读写 |
-| 独立隔离环境 | 另行批准独占故障域、带外平台和受限复入通道，不复用本表共址数据机断电 | 记录旧写连接、旁路、重启闭锁、全入口排空、授权代次、失证冻结、复制继承和新路由读回。平台未准入时停止在观察验证 |
+| 各受管集群 | 入口原生列出三个 Core 地址。各自保留原等价的组与入口角色 | `--leadership`、etcd 锁和各节点集群探针相符，同一集群只有一个 Master。在观察模式再次探测异常节点、确认无角色变更，其他集群持续读写 |
+| 独立隔离环境 | 另行批准独占故障域、带外平台和原主库受限接入通道，不复用本表共址数据机断电 | 记录旧写连接、旁路、禁止自动重启、全入口排空、授权版本号、失证冻结、复制继承和新路由读回。平台未准入时停止在观察验证 |
 
-分别记录进程故障、整机故障、租约与数据主故障的结果。用故障注入、原任期停写、新任期创建、受限接管、旧主隔离、候选复核、角色确认、路由确认及业务写读恢复的实际时刻区分耗时。自动升主未准入时不得按常规单机 HA 或本机模拟签收。
+分别记录进程故障、整机故障、租约与数据主故障的结果。用故障注入、原 Master 停写、新 Master 获得锁、受限接管、原主库隔离、候选复核、角色确认、路由确认及业务写读恢复的实际时刻区分耗时。自动提升副本未准入时不得按常规单机 HA 或本机模拟签收。
 
 ### 一、协调器
 
@@ -203,8 +203,8 @@ etcd_args=(--name "$ROLE" --data-dir "$D/etcd" --auth-token simple
 ```
 
 2. 在各机用 `"$ETCD_BIN" "${etcd_args[@]}"` 的展开结果配置 unit 并启动。示例沿用隔离私网 HTTP + simple token + RBAC。启用认证前建好管理员和角色账号，核对权限再启用。需要加密的环境按既定 CA、证书和 HTTPS 配置执行，禁止降级。每角色独立 `$C/etcd-<角色>.toml`，顶层 `endpoints` 为三个完整 client URL 组成的 TOML 字符串数组。`username` 和 `password` 成对写入，权限 `0600`。使用 mTLS 时配 `ca_file`、`cert_file` 和 `key_file`。
-3. Core 读写 `/codis3/<product>/`，动态 Console 读取 `/codis3/` 发现信息，Admin 授予预检与查锁所需权限。各 Proxy 读取本产品 `online-proxies/` 前缀，读写自身 `online-proxies/<token>` 键。可在纳管后从 `--list-proxy` 核对 token 再完成精确授权，等后台注册成功。etcdctl 另用有检查权限的身份，凭据由受限环境注入。传给 Admin 的 `etcd-admin.toml` 与当前集群一致，避免同时设置其他预检身份。
-4. host1 验证成员、端点和新产品命名空间。要求三成员健康、同一 cluster ID、唯一 leader、版本符合计划，且 `namespace_keys=0`。已有键、权限错误、结果未知均停止新建。不要关闭空前缀检查或自行删锁。
+3. Core 读写 `/codis3/<product>/`，动态 Console 读取 `/codis3/` 发现信息，Admin 授予预检与查锁所需权限。各 Proxy 读取本集群 `online-proxies/` 前缀，读写自身 `online-proxies/<token>` 键。可在纳管后从 `--list-proxy` 核对 token 再完成精确授权，等后台注册成功。etcdctl 另用有检查权限的身份，凭据由受限环境注入。传给 Admin 的 `etcd-admin.toml` 与当前集群一致，避免同时设置其他预检身份。
+4. host1 验证成员、端点和新集群命名空间。要求三成员健康、同一 cluster ID、唯一 leader、版本符合计划，且 `namespace_keys=0`。已有键、权限错误、结果未知均停止新建。不要关闭空前缀检查或自行删锁。
 
 ```bash
 ec=(etcdctl --endpoints="$endpoints")
@@ -231,7 +231,7 @@ bin/kibikv-admin --etcd-config="$C/etcd-admin.toml" --show-lock \
 
 ### 三、初始化拓扑
 
-在 host1 对空产品执行一次。每组先主后从，`--slots-assign` 仅用于空 slot 初始化。命令结果不明时先回读，避免重复提交。
+在 host1 对空集群执行一次。每组先主后从，`--slots-assign` 仅用于空 slot 初始化。命令结果不明时先回读，避免重复提交。
 
 ```bash
 admin --create-group --gid=1
@@ -268,14 +268,14 @@ bin/kibikv-console --listen="$H1:8080" --assets-dir="$ROOT/bin/assets" --etcd-co
 
 ## 就绪核对
 
-单机由脚本实时检查，Agent 按清单和子报告复核。三机在每次变更前后保存一组快照，使用不同阶段名。**任何一项未收敛，停止依赖该状态的操作。** 轮询须有截止时间，超时留存最后一次观测与日志，不用固定等待替代判据。
+单机由脚本实时检查，Agent 按清单和子报告复核。三机在每次变更前后保存一组快照，使用不同阶段名。**任何一项未收敛，停止依赖该状态的操作。** 轮询须有截止时间，超时留存最后一次观测与日志，不用固定等待替代判断条件。
 
 | 检查 | 就绪条件 | 证据 |
 | --- | --- | --- |
-| 身份与锁 | 版本、实际监听、通告地址、产品和拓扑符合计划。首次部署前缀为空。唯一 Core 持有当前产品的锁 | 单机建群清单中的 `coordinator.namespace_keys_before` 和环境报告中的 `runtime_config.coordinator.topom_lock`。三机保存成员表、端点状态、`--show-lock` |
+| 身份与锁 | 版本、实际监听、通告地址、集群和拓扑符合计划。首次部署前缀为空。唯一 Core 持有当前集群的锁 | 单机建群清单中的 `coordinator.namespace_keys_before` 和环境报告中的 `runtime_config.coordinator.topom_lock`。三机保存成员表、端点状态、`--show-lock` |
 | 组与 slot | 两组各一主一副本，顺序、上游和复制链路正确，无 `out_of_sync`，同步动作为空或 `synced`。1024 个不重复 ID 完整覆盖 0–1023，初始各组 512 个，无锁、无残留迁移 | `--group-status`、`admin stats`、`--slots-status` 的 `backend_addr_group_id`、`backend_addr`、`locked`、`migrate_from`，四节点 `INFO replication` |
 | 双 Proxy | 两台均 `online=true`，两条不同 token 和地址的在线记录带有效租约。各自 `CLUSTER NODES` 列出两个已连接节点，只有本机标 `myself`。SDK 逻辑 slot 0–16383 无缺口或重叠，与 1024 个业务 slot 分开核对 | 单机 `registry.views`、`registry.leases`。三机保存 `--proxy-status`、各管理端 `/proxy/stats`、在线键与租约 |
-| 业务与 Console | 每个 Proxy 各写读两个分属不同组的临时键，直连对应主从核实值，删除探针。Console `/list` 包含本轮产品 | 单机 `status=ready`、4 条 `routing_checks` 和建群日志。三机保存每次探针的时间、入口、slot、落点与读回值 |
+| 业务与 Console | 每个 Proxy 各写读两个分属不同组的临时键，直连对应主库和副本核实值，删除探针。Console `/list` 包含本轮集群 | 单机 `status=ready`、4 条 `routing_checks` 和建群日志。三机保存每次探针的时间、入口、slot、落点与读回值 |
 
 三机在 host1 保存基线。以下 `phase` 每轮更换，采样包括各主机的 `ss -ltnp`、unit 实况和日志。对照上表，不能只检查命令能否返回。
 
@@ -327,27 +327,27 @@ done >"$phase/routing.txt" 2>&1
 
 ## 三机验证
 
-在已通过就绪核对的环境执行选定项。三机没有一键编排器。按场景留存 `before / during / recovered` 三组证据，附每条操作的主机、UTC、退出码、回执和下一步判据。一次只引入计划内的一个变量，恢复初始布局并重新验收后再继续。
+在已通过就绪核对的环境执行选定项。三机没有一键编排器。按场景留存 `before / during / recovered` 三组证据，附每条操作的主机、UTC、退出码、回执和下一步判断条件。一次只引入计划内的一个变量，恢复初始布局并重新验收后再继续。
 
-| 场景 | 操作与判据 |
+| 场景 | 操作与判断条件 |
 | --- | --- |
 | 跨机复制 | 按上表对照两组的实际落点，在另一 Proxy 读回同值。故障前确认探针已在目标副本可读。分别记录复制 ID、偏移、全量同步状态和恢复后读回值。 |
-| 跨机 slot 迁移 | 以 `sop:$RUN_ID:{42}` 为例，先实测 slot 136 当前属于组 1，另置组 2 对照键。写完保留未改动的基准键，再执行 `admin --slot-action --create --sid=136 --gid=2`。等待动作清空、锁释放、归属为组 2 且连续稳定至少 1.5 秒，按需 `admin --resync-group --all`。两 Proxy 读值不变，目标主从有键、源主从无键、对照键不变。用同一命令改为 `--gid=1` 迁回，重新核验并只删除本轮测试键。禁止用 `--slots-assign` 代替带数据 slot 迁移。 |
-| 数据节点故障 | 只在授权窗口操作。确认可隔离旧主，记录停止对象。事先调整目标 unit 重启策略，避免干扰观察窗口，无 Sentinel 时在 host1 单独运行 `bin/kibikv-ha --core="$H1:18080"`，确认已发现目标。先从存活入口探测两个组，再按计划停止一个主库进程或隔离一台数据主机，两种结果分开记。验证存活 etcd 多数派、受影响组的副本提升、另一组的读写、客户端换入口和旧主隔离。 |
+| 跨机 slot 迁移 | 以 `sop:$RUN_ID:{42}` 为例，先实测 slot 136 当前属于组 1，另置组 2 对照键。写完保留未改动的基准键，再执行 `admin --slot-action --create --sid=136 --gid=2`。等待动作清空、锁释放、归属为组 2 且连续稳定至少 1.5 秒，按需 `admin --resync-group --all`。两 Proxy 读值不变，目标主库和副本有键、源主库和副本无键、对照键不变。用同一命令改为 `--gid=1` 迁回，重新核验并只删除本轮测试键。禁止用 `--slots-assign` 代替带数据 slot 迁移。 |
+| 数据节点故障 | 只在授权窗口操作。确认可隔离原主库，记录停止对象。事先调整目标 unit 重启策略，避免干扰观察窗口，无 Sentinel 时在 host1 单独运行 `bin/kibikv-ha --core="$H1:18080"`，确认已发现目标。先从存活入口探测两个组，再按计划停止一个主库进程或隔离一台数据主机，两种结果分开记。验证存活 etcd 多数派、受影响组的副本提升、另一组的读写、客户端换入口和原主库隔离。 |
 | host1 整机故障 | 先让 host2 独立运行两入口探针并就地留证，确认恢复通道不依赖 host1。验证剩余两个 etcd 成员、已有 Proxy 路由、数据读写。单实例 Core、Console、HA 会随 host1 中断。恢复后先核实锁归属再恢复服务，取回 host2 时间线。 |
 | etcd 三成员 A6 | 只在明确要求时逐项执行。① leader 切换，核对新 leader 与原锁。② 隔离一个成员的 peer 流量，保留客户端通路，观察多数派、在线租约及两入口读写。③ 失去多数派后恢复，核对依赖存储的操作有界失败、未出现第二个锁持有者、恢复后 owner 与创建修订符合预期。④ 正常退出放在最后，核对 Proxy 在线键撤销和 Core 锁释放。四项分别判定，单成员结果不能代替。 |
 
 故障前确认可回滚，按场景设定收敛期限。观察到双主风险、归属不明、意外影响或无法取证时停止注入并隔离风险。记录最后一次成功、首个错误、选主、首次恢复和持续稳定的时间，以及失败、超时、错值和未确认写入。断连期间不能仅凭 Core 缓存读成功判定 etcd 健康。
 
-**恢复顺序。** 先撤销本轮隔离，恢复协调器多数派。控制旧主不能独立接收写入，确认当前权威主库和数据差异，再恢复其他成员。当前 HA 会保留旧主，不能假定自动回挂。停本轮 HA，按已确认拓扑恢复副本关系并追平。需要切回时走经确认的计划切换，结果未知先读回。恢复 unit 原策略、两组位置和入口，重做就绪核对。未恢复的差异列入问题，不能开始下一个破坏性场景。
+**恢复顺序。** 先撤销本轮隔离，恢复协调器多数派。控制原主库不能独立接收写入，确认当前权威主库和数据差异，再恢复其他成员。当前 HA 会保留原主库，不能假定自动回挂。停本轮 HA，按已确认拓扑恢复副本关系并追平。需要切回时走经确认的计划切换，结果未知先读回。恢复 unit 原策略、两组位置和入口，重做就绪核对。未恢复的差异列入问题，不能开始下一个破坏性场景。
 
 ## 远端浏览器
 
 **优先使用本机 Ego Lite（`ego-browser`）直连 Linux 的 Console 和 Core。** Playwright 仅作备用。ECS 不安装或启动浏览器，不做 SSH 端口转发。服务器端工具只用于构建、准备测试数据和核对结果。确认实际出口 IPv4，按授权仅对该 `/32` 临时开放 TCP 8080、18080，记录规则 ID 与撤销人。不能安全直连时记 `blocked`，不得改用开放全网或离线页面代签。
 
-### host1 准备一次性产品
+### host1 准备一次性集群
 
-**三机跳过本节，直接使用已部署的 host1，转到[本地 runner 执行](#本地-runner-执行)。** 常规回归使用单独的全新产品。先确认端口空闲、主机防火墙和安全组默认拒绝其余外部入站。`--listen 0.0.0.0` 同时作用于 **Core、Console、Proxy 管理和业务端**，`--bind 127.0.0.1` 只约束 Server。不要放行随机 Proxy 端口。`--keep-cluster` 无法改变原回环监听。
+**三机跳过本节，直接使用已部署的 host1，转到[本地 runner 执行](#本地-runner-执行)。** 常规回归使用单独的全新集群。先确认端口空闲、主机防火墙和安全组默认拒绝其余外部入站。`--listen 0.0.0.0` 同时作用于 **Core、Console、Proxy 管理和业务端**，`--bind 127.0.0.1` 只约束 Server。不要放行随机 Proxy 端口。`--keep-cluster` 无法改变原回环监听。
 
 ```bash
 python3 -B scripts/validation/env/setup_cluster.py --product "$PRODUCT-console" \
@@ -379,23 +379,23 @@ PY
 
 使用同版源码。默认流程不需要安装 Playwright 或另行下载 Chromium。按[准备环境](#准备环境)设置相同的 `RUN_ID` 和本地 `ROLE=runner`，设置 `EIP` 为本轮 host1 的可直连地址。清除其他 `KIBIKV_*`、`CODIS_*` 覆盖。按部署方式设置 `TOPOLOGY`，不要从文件是否存在猜测拓扑。
 
-- 单机设 `TOPOLOGY=single`，将上一步 `browser-input.json` 安全复制到**本地** `$OUT`。本轮会改变 ACL、QPS 和任务状态，禁止同产品并发跑 Python 场景。
+- 单机设 `TOPOLOGY=single`，将上一步 `browser-input.json` 安全复制到**本地** `$OUT`。本轮会改变 ACL、QPS 和任务状态，禁止同集群并发跑 Python 场景。
 - 三机设 `TOPOLOGY=three`，使用现有 `$PRODUCT`，仅做 `console-smoke.spec.js` 页面冒烟。该结果不能计作全套联调。
 
-先对两种工具做相同的身份检查。单机预期产品是 `$PRODUCT-console`，三机是 `$PRODUCT`。本地访问 Console 的 `/list` 和 Core 的 `/api/topom/model`，前者必须包含预期产品，后者的 `product_name` 要与它相同。单机还要对照脱敏清单。不要把临时账号、密钥或原始清单交给页面。若出现 503，分别保留静态资源和业务请求的状态、来源、正文类型及页面提示，脱敏后再与 ECS 回环响应对照。
+先对两种工具做相同的身份检查。单机预期集群是 `$PRODUCT-console`，三机是 `$PRODUCT`。本地访问 Console 的 `/list` 和 Core 的 `/api/topom/model`，前者必须包含预期集群，后者的 `product_name` 要与它相同。单机还要对照脱敏清单。不要把临时账号、密钥或原始清单交给页面。若出现 503，分别保留静态资源和业务请求的状态、来源、正文类型及页面提示，脱敏后再与 ECS 回环响应对照。
 
 #### 首选 Ego Lite
 
 1. 本机使用 `ego-browser` 技能。先运行 `ego-browser skill`，读完当前版本指引，再按指引使用 `ego-browser nodejs`。同一任务复用同一任务空间及页面。不要在其中导入 Playwright。以实际页面快照、可用元素和网络结果判断下一步，不自动重放结果未知的写请求。
-2. 以[用例清单](../../scripts/validation/browser/README.md)为准，按场景复现操作和断言。先核对资产、路由和产品，再检查操作前状态、点击反馈、请求结果、独立读回和复位。三机仅验五页冒烟时，PITR 关闭应显示未启用、禁止新建且无任务查询。离线 Mock、远端直连和附带服务器夹具的结果分开。
-3. 七个 `@serverOnly` 用例需额外准备数据。仅在本轮单机临时产品上，用受限命令在 host1 读写测试键、准备 RDB 和临时迁移源。按清单核对端口及产品，上传仅传本轮样本。无需向公网开放 Redis、etcd 或源端。PITR、ACL、限流等写操作逐项复位。没有夹具时如实记跳过或阻塞，不能用 API 成功抵扣页面断言。
+2. 以[用例清单](../../scripts/validation/browser/README.md)为准，按场景复现操作和断言。先核对资产、路由和集群，再检查操作前状态、点击反馈、请求结果、独立读回和复位。三机仅验五页冒烟时，PITR 关闭应显示未启用、禁止新建且无任务查询。离线 Mock、远端直连和附带服务器夹具的结果分开。
+3. 七个 `@serverOnly` 用例需额外准备数据。仅在本轮单机临时集群上，用受限命令在 host1 读写测试键、准备 RDB 和临时迁移源。按清单核对端口及集群，上传仅传本轮样本。无需向公网开放 Redis、etcd 或源端。PITR、ACL、限流等写操作逐项复位。没有夹具时如实记跳过或阻塞，不能用 API 成功抵扣页面断言。
 4. 按用例在 `$OUT/ego/` 留存运行编号、工具、场景、预期、实际、时间、状态、证据位置与清理结果。重试保留首次现场。检查失败先排查页面、服务和网络，禁止换工具掩盖失败。验证结束按技能指引在新一轮调用 `task.finish({ keep: [] })` 收尾，保留用户自己的页面。接管情形遵从技能指引。
 
 #### 备用 Playwright
 
 仅在 Ego Lite 不可用、无法完成必要步骤或用户明确指定时使用，记录原因和涉及用例。`run_suite.py --with-browser` 和 `--only browser` 显式选择 Playwright，不能用这两个选项启动 Ego Lite。用户限定工具时遵守指定范围。先核对先前操作是否已经生效，并恢复测试前提。只补缺少的用例，避免重复写入。Ego Lite 已完成的项目不再计数。
 
-以下命令只用于备用路径，需开发机 Node.js 20+、npm 和仓库锁定版本。`KIBIKV_REMOTE=1` 仅作用于本次备用测试进程，不更改系统代理。显式指定远端地址，测试辅助函数按产品计算 xauth。
+以下命令只用于备用路径，需开发机 Node.js 20+、npm 和仓库锁定版本。`KIBIKV_REMOTE=1` 仅作用于本次备用测试进程，不更改系统代理。显式指定远端地址，测试辅助函数按集群计算 xauth。
 
 ```bash
 : "${EIP:?}" "${TOPOLOGY:?}"
@@ -445,9 +445,9 @@ test "$rc" -eq 0
 
 **成功、失败、阻塞或中断都执行。** 先记录异常和现场，再处理本轮资源。无法证明归属的进程、目录、锁和云资源不动，报告具体遗留与责任人。
 
-1. **保存证据。** 主机和 runner 各自保留 UTC 时间线、实际命令与退出码、版本、拓扑、测试前后状态和问题现场。套件的 `--output` / `--markdown` 仅指定汇总文件。读取 `suite.json` 的 `run_id`、`steps[].evidence` 和 `steps[].log`，从 `.runtime/realmachine/` 收齐同轮 `<step>-<id>.json`、日志及子报告引用的文件。自动拆除已删除的组件日志注明不可用。不要把 `--list` 的 ID、历史报告或其他产品的结果混入。
+1. **保存证据。** 主机和 runner 各自保留 UTC 时间线、实际命令与退出码、版本、拓扑、测试前后状态和问题现场。套件的 `--output` / `--markdown` 仅指定汇总文件。读取 `suite.json` 的 `run_id`、`steps[].evidence` 和 `steps[].log`，从 `.runtime/realmachine/` 收齐同轮 `<step>-<id>.json`、日志及子报告引用的文件。自动拆除已删除的组件日志注明不可用。不要把 `--list` 的 ID、历史报告或其他集群的结果混入。
 2. **关闭入口。** 远端浏览器完成或中断后立即按 ID 撤销本次添加的规则，核实不再可达。恢复临时网络和重启策略。保留主机不等于保留公网入口。
-3. **拆除单机。** 自动拆除时复核 `teardown-<id>.json`，勿二次拆除。手动建群、选择保留后需释放或失败中断时，核对清单与工作目录标记、产品和 PID 身份。浏览器集群在 host1 用下方命令。保留的套件产品改用 `setup-<id>.json`，另指定输出名。清单不完整时先查组件日志和逐个进程，禁止按名称批量终止。独立运维环境另查 `notes`、`kibikv-ops-*` 私有目录、端口及额外进程。
+3. **拆除单机。** 自动拆除时复核 `teardown-<id>.json`，勿二次拆除。手动建群、选择保留后需释放或失败中断时，核对清单与工作目录标记、集群和 PID 身份。浏览器集群在 host1 用下方命令。保留的套件集群改用 `setup-<id>.json`，另指定输出名。清单不完整时先查组件日志和逐个进程，禁止按名称批量终止。独立运维环境另查 `notes`、`kibikv-ops-*` 私有目录、端口及额外进程。
 
 ```bash
 python3 -B scripts/validation/env/teardown_cluster.py --cluster "$OUT/console.cluster.json" \
@@ -464,7 +464,7 @@ python3 -B scripts/validation/env/teardown_cluster.py --cluster "$OUT/console.cl
 ### 判定口径
 
 - 套件退出码 `0 / 1 / 2` 对应 `passed / failed / blocked`。先对照计划、退出码、`status`、`error`、`pre_steps`、`steps[]` 与 `notes`，再核对 `totals`。建群、证据或拆除可能失败，即使 `totals.failed=0`。报告缺失、过期、相互矛盾或清理失败均不能签通过。
-- 场景脚本可能因跳过返回 2。默认 build 未额外选择 `gotest`、gate 复用 `build-all`、远端 `@serverOnly` 均按实际原因逐项记录。PITR 的 `pitr-cancel-in-truncate`（S17）需要在独立产品核对两个取消窗口，未执行时不得按固定例外放行。裁剪步骤、未选依赖和固定跳过不计通过。计划内项目因缺少环境未执行记 `blocked`。套件因前序失败跳过的项目写明依赖。
+- 场景脚本可能因跳过返回 2。默认 build 未额外选择 `gotest`、gate 复用 `build-all`、远端 `@serverOnly` 均按实际原因逐项记录。PITR 的 `pitr-cancel-in-truncate`（S17）需要在独立集群核对两个取消窗口，未执行时不得按固定例外放行。裁剪步骤、未选依赖和固定跳过不计通过。计划内项目因缺少环境未执行记 `blocked`。套件因前序失败跳过的项目写明依赖。
 - 计数分开列 **套件用例、Go 顶层测试、浏览器离线、浏览器远端、三机手工场景**。同一用例重跑不累加。`cases[].status` 按四种状态计数，gate 中 `id=gotest` 的 `data.top_level_tests` 另列。记录实际使用的 Ego Lite 或 Playwright，工具切换列原因，按相同场景和用例 ID 去重。Ego Lite 逐项记录真实状态，备用 Playwright 逐文件分组，保留 `expected / unexpected / flaky / skipped`，复核跳过原因。脚本清单覆盖率不代表当前 Linux 实测。
 - 总结论按本轮事先约定范围判定。必验项失败、证据失真或清理失败记**失败**。无失败但有必验项无法开展记**阻塞**，列出已完成部分。主要路径通过但有未接受缺口为**部分通过**。全部必验项有直接证据、例外有明确接受依据且收尾符合约定，方可写**通过**。无 Linux 实测写**未验证**。已有风险即使符合审计例外也单列。结论仅适用于执行时的版本、补丁和拓扑。
 
@@ -483,14 +483,14 @@ python3 -B scripts/validation/env/teardown_cluster.py --cluster "$OUT/console.cl
 - 资源状态　<已销毁/已停机保留/运行中保留/清理异常，保留期限>
 
 ## 环境与部署
-| 角色 | 系统/内核/架构 | CPU/内存/磁盘 | 组件、监听与通告端口 | 组、主从、slot | 配置与产物摘要 | 环境证据 |
+| 角色 | 系统/内核/架构 | CPU/内存/磁盘 | 组件、监听与通告端口 | 组、主库和副本、slot | 配置与产物摘要 | 环境证据 |
 | --- | --- | --- | --- | --- | --- | --- |
 | <hostN> | ... | ... | ... | ... | ... | ... |
 
 - 区域与网络　<区域、可用区、私网、入口来源、隔离与变更范围>
 - 工具链　<Go、编译器、Python/redis-py、Ego Lite 与 ego-browser、备用时的 Node/npm 和 Playwright/Chromium、审计工具>
 - 组件　<Valkey 版本、构建方式、TLS、etcd 来源/版本/SHA256/成员与鉴权模式>
-- 产品与清单　<产品别名、RUN_ID、suite.run_id、单机清单或三机 unit 清单路径>
+- 集群与清单　<集群别名、RUN_ID、suite.run_id、单机清单或三机 unit 清单路径>
 - 就绪核对　<成员与锁、拓扑、复制、租约、两端发现、路由、Console 对应证据>
 
 ## 执行与结果
@@ -518,4 +518,4 @@ python3 -B scripts/validation/env/teardown_cluster.py --cluster "$OUT/console.cl
 
 1. 本地私有报告存 `.runtime/linux-validation/<RUN_ID>/REPORT.md`，同目录按角色保存原始证据。回传前检查敏感信息，严禁把整个 `.runtime/` 加入 Git。
 2. 按模板把脱敏报告追加到[回归记录](functional_regression_zh.md#6-验证记录长期追加)的下一编号，标题用 `### 6.<序号> <ENV-xx> · <RUN_ID>`，内部标题用四级。在[进度索引](README.md)登记 ENV、版本、拓扑、各能力结论、遗留和资源状态并链接本轮报告。已有专项记录仅在需要更多实测细节时补充，避免重复粘贴同一报告。历史轮次不改写。
-3. **只有本文维护 Linux 执行规则、部署表、验收判据和报告模板。** 实现变化时先比对当前源码、命令 `--help`、套件 `--list` 与样例报告，再更新本文。脚本目录维护接口和开发说明，[覆盖表](script_coverage_zh.md)维护用例与能力的映射，索引与历次报告只登记事实。
+3. **只有本文维护 Linux 执行规则、部署表、验收条件和报告模板。** 实现变化时先比对当前源码、命令 `--help`、套件 `--list` 与样例报告，再更新本文。脚本目录维护接口和开发说明，[覆盖表](script_coverage_zh.md)维护用例与能力的映射，索引与历次报告只登记事实。

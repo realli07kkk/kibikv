@@ -92,7 +92,7 @@ restart)
     "$0" start
     ;;
 remove-lock)
-    # 产品、协调地址、revision 和确认参数均显式传入，交给 admin 校验。
+    # 集群、协调地址、revision 和确认参数均显式传入，交给 admin 校验。
     shift
     exec "$KIBIKV_ADMIN_TOOL_BIN" -v --remove-lock "$@"
     ;;

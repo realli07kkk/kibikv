@@ -53,7 +53,7 @@ func newApiServer(t *Topom) http.Handler {
 	)
 }
 
-// 产品管理接口在同一处注册。权限契约测试用实际的 HTTP 方法和路径逐项核对身份。
+// 集群管理接口在同一处注册。权限契约测试用实际的 HTTP 方法和路径逐项核对身份。
 type consoleRoutes interface {
 	Get(string, http.HandlerFunc)
 	Put(string, http.HandlerFunc)
@@ -955,7 +955,7 @@ func (s *apiServer) ResyncSentinels(w http.ResponseWriter, req *http.Request) {
 	s.writeJSON(w, "OK")
 }
 
-// 只向当前产品中角色相符的地址发起查询，不能把业务凭据发给 Sentinel。
+// 只向当前集群中角色相符的地址发起查询，不能把业务凭据发给 Sentinel。
 func (s *apiServer) infoTarget(req *http.Request, sentinel bool) (string, error) {
 	addr, err := s.parseAddr(req)
 	if err != nil {

@@ -31,7 +31,7 @@ type Sentinel struct {
 	LogFunc func(format string, args ...any)
 	ErrFunc func(err error, format string, args ...any)
 
-	// 只在本次监控内比较代际，重新创建监控时重新建立基线。
+	// 只在本次监控内比较配置版本，重新创建监控时重新建立基线。
 	observedMu sync.Mutex
 	observed   map[int]masterObservation
 }
@@ -399,7 +399,7 @@ func (s *Sentinel) Masters(sentinels []string, timeout time.Duration) (map[int]s
 	return masters, err
 }
 
-// MastersWithEpoch 从同一轮已通过多数响应与冲突检查的结果中返回地址和代际。
+// MastersWithEpoch 从同一轮已通过多数响应与冲突检查的结果中返回地址和配置版本。
 // 不能在返回地址后再查询下一轮可能已经覆盖的 observed。
 func (s *Sentinel) MastersWithEpoch(sentinels []string, timeout time.Duration) (map[int]string, map[int]int64, error) {
 	cntx, cancel := context.WithTimeout(s.Context, timeout)
@@ -442,7 +442,7 @@ collect:
 				case !ok || prev.epoch < master.Epoch:
 					current[gid] = masterObservation{epoch: master.Epoch, addr: master.Addr}
 				case prev.epoch == master.Epoch && prev.addr != master.Addr:
-					// 同代际主地址冲突，不能由响应到达顺序决定路由。
+					// 同一配置版本主地址冲突，不能由响应到达顺序决定路由。
 					current[gid] = masterObservation{epoch: master.Epoch}
 				}
 			}
@@ -466,7 +466,7 @@ collect:
 	return accepted, epochs, nil
 }
 
-// 仅达到多数响应的轮次可推进代际。缺少新主报告时不重发历史地址，
+// 仅达到多数响应的轮次可推进配置版本。缺少新主报告时不重发历史地址，
 // 以免覆盖 Core 的更新。一个组的旧报告不能阻塞其他组恢复。
 func (s *Sentinel) acceptMasters(current map[int]masterObservation) map[int]string {
 	masters := make(map[int]string)

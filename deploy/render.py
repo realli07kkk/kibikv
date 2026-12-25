@@ -22,7 +22,7 @@ def generate(path, name, content):
     file = os.path.join(path, name)
     print("Generate: {}".format(os.path.abspath(file)))
     if name.endswith(".toml"):
-        # 示例也可能含产品口令。先写私有临时文件，再替换旧配置。
+        # 示例也可能含集群口令。先写私有临时文件，再替换旧配置。
         fd, tmp = tempfile.mkstemp(dir=path)
         try:
             with os.fdopen(fd, "w") as out:

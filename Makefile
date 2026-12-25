@@ -362,7 +362,7 @@ gotest: kibikv-deps
 test-managed-ha: kibikv-deps
 	@test -x "$(KIBIKV_ETCD_SERVER_BINARY)" && test -x "$(KIBIKV_TEST_KIBIKV_SERVER)" || { echo "Set KIBIKV_ETCD_SERVER_BINARY and KIBIKV_TEST_KIBIKV_SERVER to executable paths"; exit 1; }
 	@case "$$(go env GOOS)" in darwin|linux) ;; *) echo "Local isolation tests require Unix sockets and signals"; exit 1;; esac
-	KIBIKV_ETCD_SERVER_BINARY="$(abspath $(KIBIKV_ETCD_SERVER_BINARY))" KIBIKV_TEST_KIBIKV_SERVER="$(abspath $(KIBIKV_TEST_KIBIKV_SERVER))" go test -race -count=1 -run '^Test(Shared|Failover|LeaseProbesAndTelemetry|ManagedMigration)' ./cmd/core ./pkg/ops ./pkg/backup ./pkg/alert ./pkg/failover ./pkg/models/etcd ./pkg/topom ./pkg/proxy
+	KIBIKV_ETCD_SERVER_BINARY="$(abspath $(KIBIKV_ETCD_SERVER_BINARY))" KIBIKV_TEST_KIBIKV_SERVER="$(abspath $(KIBIKV_TEST_KIBIKV_SERVER))" go test -race -count=1 -run '^Test(Catalog|Shared|Failover|LeaseProbesAndTelemetry|ManagedMigration)' ./cmd/core ./pkg/ops ./pkg/backup ./pkg/alert ./pkg/failover ./pkg/models/etcd ./pkg/topom ./pkg/proxy
 	python3 -B -m unittest discover -s deploy -p test_render.py
 
 .PHONY: test-valkey-slots

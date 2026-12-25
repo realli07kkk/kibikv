@@ -837,7 +837,7 @@ consoleApp.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeo
         const cases={
             'hotspot':['warning','热点','hot_slot','slot 34','采样窗口内读取 52,000 次','对照相邻 slot 的访问量和键指纹。'],
             'lag':['warning','复制','replica_lag','Group 2','复制链路在线，副本落后 64 MiB','核对上游、复制历史与连续位点，暂停故障提升。'],
-            'failover':['critical','高可用','sentinel_mismatch','Group 1','Sentinel 和 Core 主节点不同','先隔离旧主并核对真实角色。'],
+            'failover':['critical','高可用','sentinel_mismatch','Group 1','Sentinel 报告的主库与拓扑不符','先隔离原主库并核对真实角色。'],
             'proxy-down':['unknown','入口','missing_sample',state.proxies[0]?.proxy_addr,'管理端连接被拒绝','从应用网络核对业务端口。'],
             'rebalance':['notice','slot 迁移','slots_migrating','slot','迁移中 8 个，等待中 12 个','核对当前批次后再生成新计划。'],
             'backup-stale':['warning','备份','backup_stale','备份目录','最早快照超过 36 小时','重新生成并验证快照。'],
@@ -2380,8 +2380,8 @@ consoleApp.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeo
                     signals:{metrics:{attempts:120,failures:1,queued:0,dropped:0,last_success:Math.floor(Date.now()/1000)-5}}},
                 coverage:{proxies:2,proxy_samples:1,servers:4,server_samples:4,groups:2,primary_samples:2,latency:1,assigned:1024,pending:0,fresh_seconds:10,snapshot_state:'ready'},
                 findings:[
-                    {level:'warning',area:'容量',code:'memory_pressure',resource:'Group 2 · 10.0.0.1:6379',evidence:'主节点内存 88.5%',advice:'核对增长趋势与淘汰量，评估扩容空间。'},
-                    {level:'unknown',area:'采集',code:'missing_sample',resource:'Proxy 10.0.0.2:19000',evidence:'样本距今 27 秒，新鲜度上限 10 秒',advice:'检查 Core 周期采集与主机时钟。'}
+                    {level:'warning',area:'容量',code:'memory_pressure',resource:'Group 2 · 10.0.0.1:6379',evidence:'主库内存 88.5%',advice:'核对增长趋势与淘汰量，评估扩容空间。'},
+                    {level:'unknown',area:'采集',code:'missing_sample',resource:'Proxy 10.0.0.2:19000',evidence:'样本距今 27 秒，样本最长有效时间 10 秒',advice:'检查 Core 周期采集与主机时钟。'}
                 ]
             })],
             ['GET', '/api/topom/stats/{xauth}', function () { return buildStats(state); }],
@@ -2824,7 +2824,7 @@ consoleApp.component('mockWalkthrough', {
         </aside>
         <resource-drawer open="$ctrl.open" title="'选择演练场景'" subtitle="'Mock · 仅浏览器内数据'"
             show-submit="false" width="680" on-close="$ctrl.onClose()">
-            <p class="form-hint">选择后重新载入当前产品的示例。页面内未保存的操作会清空，不会接入真实集群。</p>
+            <p class="form-hint">选择后重新载入当前集群的示例。页面内未保存的操作会清空，不会接入真实集群。</p>
             <nav class="walkthrough-options" aria-label="演练场景">
                 <button type="button" ng-repeat="item in $ctrl.scenes track by item.name" ng-click="$ctrl.use(item)"
                     ng-attr-aria-current="{{item.name===$ctrl.current.name?'true':undefined}}">
@@ -2838,7 +2838,7 @@ consoleApp.component('mockWalkthrough', {
             ['healthy','健康基线','overview/monitor','先检查监控链路，再查看实时概览。','4 个入口和 6 个存储节点有有效样本，1024 个 slot 均已分配。'],
             ['hotspot','单个 slot 热点','diagnostics/traffic','打开 slot 视图和热键列表，比较第 34 个 slot 与相邻 slot。','读流量集中在同一 slot。查看键指纹，避免立即迁移整个组。'],
             ['lag','副本积压','diagnostics/report','从健康报告定位 Group 2，再核对上游连接。','复制链路仍连通，但副本落后 64 MiB。不要仅凭在线状态提升。'],
-            ['failover','主库视图冲突','groups','比对 Group 1 的逻辑主库和 Sentinel 观察到的主库。','候选地址与原主不同，保留现场并暂停再次切换。'],
+            ['failover','主库视图冲突','groups','比对 Group 1 的拓扑中的主库和 Sentinel 观察到的主库。','候选地址与原主库不同，保留现场并暂停再次切换。'],
             ['proxy-down','入口失联','proxies','按状态找到失联的第一个 Proxy，核对剩余入口。','只有一台管理端不可达，业务端是否中断仍需独立探测。'],
             ['rebalance','slot 迁移积压','slots','比较执行中和等待中的 slot，检查迁移方向。','有 8 个迁移中和 12 个等待中的 slot。先确认当前批次。'],
             ['backup-stale','备份过期','analysis/backup','打开灾备就绪度，查看完整候选集与最早快照。','文件齐全，最早快照超过时效阈值。应补充新快照并回读。'],

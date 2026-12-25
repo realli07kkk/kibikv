@@ -100,7 +100,7 @@
       {
         "name": "product",
         "type": "query",
-        "label": "产品",
+        "label": "集群",
         "datasource": {
           "type": "prometheus",
           "uid": "$ds"
@@ -2888,7 +2888,7 @@
       "panels": [
         {
           "title": "后端连接对象",
-          "description": "默认主副本池及用户连接池中已创建的后端连接对象数，含暂未就绪的对象。\n\nkibikv_proxy_backend_connections · Gauge · 1",
+          "description": "默认的主库、副本和用户连接池中已创建的后端连接对象数，含暂未就绪的对象。\n\nkibikv_proxy_backend_connections · Gauge · 1",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",

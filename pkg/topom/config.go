@@ -49,7 +49,7 @@ coordinator_name = "etcd"
 coordinator_addr = "http://127.0.0.1:2379"
 
 # Set KibiKV Product Name/Auth.
-# Omitted product_name keeps the legacy product identity. Keep your existing name on upgrades.
+# Omitted product_name keeps the legacy cluster identity. Keep your existing name on upgrades.
 product_name = "kibikv-demo"
 product_auth = ""
 
@@ -82,7 +82,7 @@ console_gateway_key_file = ""
 # practical range. One collection never times out sooner than 1s.
 stats_refresh_period = "1s"
 
-# 可选的本地监控历史。关闭时不创建目录，启用时按产品隔离。
+# 可选的本地监控历史。关闭时不创建目录，启用时按集群隔离。
 # 最近 6 小时保留原采集粒度，之后每 5 分钟保留一个样本及事件时刻。
 history_enabled = false
 history_directory = "data/history"
@@ -97,7 +97,7 @@ tasks_parallel = 2
 # 仅受控部署启用，指向本机管理员维护的 JSON 发布清单。需要任务中心及控制台分权。
 proxy_rollout_file = ""
 
-# 仅受信管理员管理 Valkey Lua 库。补齐只面向新组的首个主节点，不替换冲突库。
+# 仅受信管理员管理 Valkey Lua 库。补齐只面向新组的首个主库，不替换冲突库。
 function_management_enabled = false
 function_backfill_enabled = false
 
@@ -111,7 +111,7 @@ docs_base_url = ""
 console_base_url = ""
 grafana_base_url = ""
 
-# 本地异步审计，按产品和节点隔离。单文件 1 至 16 MiB。
+# 本地异步审计，按集群和节点隔离。单文件 1 至 16 MiB。
 audit_enabled = false
 audit_directory = "data/audit"
 audit_file_bytes = "4mb"
@@ -132,7 +132,7 @@ rdb_analysis_remote_fetch_auth = ""
 rdb_analysis_remote_fetch_timeout = "30m"
 rdb_analysis_remote_fetch_max_concurrent = 1
 
-# 单机按 <组号>/dump.rdb 读已有文件或使用远端 RDB 导出。共享任务只读绝对源目录下 <集群ID>/<代次>/<组号>/dump.rdb。
+# 单机按 <组号>/dump.rdb 读已有文件或使用远端 RDB 导出。共享任务只读绝对源目录下 <集群ID>/<部署版本号>/<组号>/dump.rdb。
 backup_enabled = false
 backup_directory = "data/backups"
 backup_source_directory = ""
@@ -186,7 +186,7 @@ data_migration_shake_bin = "bin/kibikv-shake"
 data_migration_max_concurrent_jobs = 2
 data_migration_max_jobs_retained = 50
 # 外部端点勾选 TLS 时用此 PEM 文件或 system 验证服务端，留空延续旧行为。
-# 仅用于手填的单机、Cluster 和 KibiKV 分片，不向外部发送产品客户端证书。
+# 仅用于手填的单机、Cluster 和 KibiKV 分片，不向外部发送集群客户端证书。
 data_migration_external_tls_ca_file = ""
 
 # Set arguments for data migration (only accept 'sync' & 'semi-async').
@@ -315,7 +315,7 @@ func NewDefaultConfig() *Config {
 	if _, err := toml.Decode(DefaultConfig, c); err != nil {
 		log.PanicErrorf(err, "decode toml failed")
 	}
-	// 未显式配置产品名的存量进程仍须连接原集群。
+	// 未显式配置集群名的存量进程仍须连接原集群。
 	c.ProductName = compat.ImplicitProduct
 	if err := c.Validate(); err != nil {
 		log.PanicErrorf(err, "validate config failed")
@@ -337,9 +337,20 @@ func (c *Config) loadFile(path string, strict bool) error {
 	if err != nil {
 		return errors.New("invalid config file: file is not readable")
 	}
-	md, err := toml.Decode(string(blob), c)
+	input := struct {
+		*Config
+		compat.ClusterAliases
+		RestoreCluster string `toml:"backup_restore_source_cluster"`
+	}{Config: c}
+	md, err := toml.Decode(string(blob), &input)
 	if err != nil {
 		return tomlDecodeError(err)
+	}
+	if err := input.ClusterAliases.Apply(md, &c.ProductName, &c.ProductAuth); err != nil {
+		return err
+	}
+	if err := compat.ConfigAlias(md, &c.BackupRestoreSourceProduct, "backup_restore_source_product", input.RestoreCluster, "backup_restore_source_cluster"); err != nil {
+		return err
 	}
 	c.coordinatorAuthSet = md.IsDefined("coordinator_auth")
 	if strict && len(md.Undecoded()) > 0 {

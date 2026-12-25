@@ -12,7 +12,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
-// Digest 同时支持部分 slot、slot 锁和 slot 迁移。证据与任期另行核验，不改变旧的滚动升级摘要。
+// Digest 同时支持部分 slot、slot 锁和 slot 迁移。证据与选主版本另行核验，不改变旧的滚动升级摘要。
 func Digest(slots []*models.Slot, primaryOnly bool) string {
 	h := sha256.New()
 	enc := json.NewEncoder(h)

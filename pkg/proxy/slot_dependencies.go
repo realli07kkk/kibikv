@@ -2,7 +2,7 @@ package proxy
 
 import "math/bits"
 
-// 局部操作只核对自己所用 slot 的代次。快照替换时递增，即使主库 A→B→A 也不能沿用旧事务。
+// 局部操作只核对涉及的 slot 路由版本。替换对应的路由状态时递增，即使主库 A→B→A 也不能沿用旧事务。
 func (d *Router) localPrimary(id int) (string, uint64, bool) {
 	if id < 0 || id >= len(d.slots) {
 		return "", 0, false

@@ -538,7 +538,7 @@ func (c *ApiClient) FillSlots(slots ...*models.Slot) error {
 	return c.ApiPutJsonWithTimeout(url, slots, nil, c.timeout)
 }
 
-// ApplySlots 请求带任期与实际路由摘要的回执。旧 Proxy 原有的 "OK" 可明确识别。
+// ApplySlots 请求带选主版本与实际路由摘要的回执。旧 Proxy 原有的 "OK" 可明确识别。
 func (c *ApiClient) ApplySlots(slots []*models.Slot) (*route.Receipt, error) {
 	u := c.encodeURL("/api/proxy/fillslots/%s", c.xauth) + "?receipt=1"
 	var receipt route.Receipt

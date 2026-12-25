@@ -215,7 +215,7 @@ func (s *Topom) writeFunctions(ctx stdcontext.Context, q functionRequest) (*func
 	if q.Expected == nil || len(q.Nodes) == 0 || len(q.Nodes) > 256 {
 		return nil, fmt.Errorf("expected revision and 1 to 256 primary checks required")
 	}
-	// 与加组、切主和隔离恢复共用拓扑锁，不在 s.mu 内等待引擎回复。
+	// 与加组、主库切换和隔离恢复共用拓扑锁，不在 s.mu 内等待引擎回复。
 	if !s.topoWriteMu.TryLock() {
 		return nil, fmt.Errorf("topology write busy")
 	}
@@ -338,7 +338,7 @@ func (s *Topom) writeFunctions(ctx stdcontext.Context, q functionRequest) (*func
 	return result, nil
 }
 
-// 仅在首个主节点正式登记前补齐缺库。副本由复制链路同步，禁止直接写。
+// 仅在首个主库正式登记前补齐缺库。副本由复制链路同步，禁止直接写。
 // 调用方持有 topoWriteMu，扩容与发布之间不存在写入窗口。
 func (s *Topom) backfillFunctions(n engineNode) error {
 	_, plans, err := s.functionPlans()

@@ -44,7 +44,7 @@ ZooKeeper、Consul、filesystem 后端的最后支持基线是提交 `c635ade042
 
 ### 如何把现有 Redis 或 Codis 的数据迁入新集群？
 
-在 Console 的 `数据集成 / 数据迁移`页创建任务，或调用 Core API。支持 standalone、Redis Cluster 和 KibiKV 静态拓扑间的 `sync`、`scan` 和 `rdb`。Core 启动 `kibikv-shake` worker，worker 直连源端和目标端。任务停止后按运维手顺核对退出状态和目标数据，再切流。 [数据迁移控制台](data_migration_zh.md)
+在 Console 的 `数据集成 / 数据迁移`页创建任务，或调用 Core API。支持 standalone、Redis Cluster 和 KibiKV 静态拓扑间的 `sync`、`scan` 和 `rdb`。Core 启动 `kibikv-shake` worker，worker 直连源端和目标端。任务停止后按运维步骤核对退出状态和目标数据，再切流。 [数据迁移控制台](data_migration_zh.md)
 
 ### Core 中 Ops 一直是 0？
 
@@ -52,7 +52,9 @@ ZooKeeper、Consul、filesystem 后端的最后支持基线是提交 `c635ade042
 
 ### 为什么 Core 启动报另一个实例持有锁？
 
-拓扑锁是 `/codis3/{product}/topom` 的持久锁（不附 lease），同一 product 同一时刻只允许一个 Core 持有。出现冲突时日志会打印持有者的 `admin_addr`、`owner_id` 和 `create_revision`，Core 每 2 秒退避重试（约 16 次后放弃）。先确认那个地址上的 Core 是否还在运行：还在运行就正常停掉它，锁会在停止时按本次 revision 释放；如果进程已不存在（例如直接被 kill），进入下一问。
+以下说明适用于单节点持久模式。多节点模式请按[共享 Core 指南](../site/content/docs/operations/managed-core/)检查选主状态，不要手动解锁。
+
+拓扑锁是 `/codis3/{product}/topom` 的持久锁（不附 lease），同一集群同一时刻只允许一个 Core 持有。出现冲突时日志会打印持有者的 `admin_addr`、`owner_id` 和 `create_revision`，Core 每 2 秒退避重试（约 16 次后放弃）。先确认那个地址上的 Core 是否还在运行：还在运行就正常停掉它，锁会在停止时按本次 revision 释放；如果进程已不存在（例如直接被 kill），进入下一问。
 
 ### 异常退出后如何解锁？
 
@@ -73,7 +75,7 @@ kibikv-admin --etcd-config=etcd.toml --product=kibikv-demo --remove-lock --expec
 
 ### 一个 proxy 崩溃后多久会从 CLUSTER NODES 里消失？
 
-正常退出时 Proxy 主动撤销租约。崩溃后则等待 30 秒 TTL 的租约过期。在线键消失后，`all` 模式下的其他 Proxy 在下一次成功刷新后移除旧地址。若 etcd 持续读取失败，旧快照可能一直保留。摘流时要[逐入口核验](../site/content/docs/operations/discovery.md#多个-proxy-互相发现)，不能按固定时长判断完成。详见[发现机制](proxy_protocol_extensions_zh.md#cluster-nodes)和[旧版 Jodis](zookeeper_sdk_migration_zh.md)。
+正常退出时 Proxy 主动撤销租约。崩溃后则等待 30 秒 TTL 的租约过期。在线键消失后，`all` 模式下的其他 Proxy 在下一次成功刷新后移除旧地址。若 etcd 持续读取失败，旧快照可能一直保留。将 Proxy 从流量入口移除时要[逐入口核验](../site/content/docs/operations/discovery.md#多个-proxy-互相发现)，不能按固定时长判断完成。详见[发现机制](proxy_protocol_extensions_zh.md#cluster-nodes)和[旧版 Jodis](zookeeper_sdk_migration_zh.md)。
 
 ### 编译或版本信息异常怎么办？
 

@@ -85,7 +85,7 @@ func (b *reportBuilder) snapshot(snap *topoSnapshot, f *monitor.Frame, enabled b
 	b.Coverage.SnapshotAt = f.At
 	if f.At > b.At+1 || b.At-f.At > int64(maxAge.Seconds()) {
 		b.Coverage.SnapshotState = "stale"
-		b.add("unknown", "采集", "old_snapshot", "Core", "监控快照超出新鲜度上限", "核对历史采集周期和最近一次成功的采样时间。")
+		b.add("unknown", "采集", "old_snapshot", "Core", "监控快照已过期", "核对历史采集周期和最近一次成功的采样时间。")
 		return
 	}
 	if f.Topology == "" || f.Topology != b.Topology {
@@ -120,7 +120,7 @@ func (b *reportBuilder) snapshot(snap *topoSnapshot, f *monitor.Frame, enabled b
 			}
 		case strings.HasPrefix(key, "server/"):
 			if row["primary"] == 1 && row["evictions_per_second"] > 0 {
-				b.add("warning", "容量", "evictions", key, fmt.Sprintf("近期主节点淘汰 %.2f 键/秒", row["evictions_per_second"]), "结合使用量、命中率和大对象分析，核实淘汰是否符合业务预期。")
+				b.add("warning", "容量", "evictions", key, fmt.Sprintf("近期主库淘汰 %.2f 键/秒", row["evictions_per_second"]), "结合使用量、命中率和大对象分析，核实淘汰是否符合业务预期。")
 			}
 		case strings.HasPrefix(key, "migration/") && row["failed"] > 0:
 			b.add("warning", "变更", "migration_failed", key, "最近快照显示迁移任务失败", "核对任务日志和目标端已有数据，评估重试前的校验范围。")

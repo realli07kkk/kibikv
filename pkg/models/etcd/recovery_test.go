@@ -266,7 +266,7 @@ func TestIntegrationConcurrentRestoreAndCorruptLock(t *testing.T) {
 	checkCoordinator(t, store.RemoveLock(rev))
 }
 
-// 同一任期并发修改和接管后的迟到写分别由 MVCC 与锁创建 revision 拒绝。
+// 同一节点持锁期间的并发修改和接管后的迟到写分别由 MVCC 与锁创建 revision 拒绝。
 // 两个接管键必须同时保留业务版本单调性。
 func TestIntegrationRecoveryRecordsFenced(t *testing.T) {
 	srv := startEtcd(t, "http")
@@ -301,7 +301,7 @@ func TestIntegrationRecoveryRecordsFenced(t *testing.T) {
 	b.BindCore(product, second.CreateRevision)
 	for _, k := range keys {
 		if err := a.Update(k, v2); Classify(err) != KindRejected {
-			t.Fatalf("旧任期提交 %s %v", k, err)
+			t.Fatalf("使用过期锁版本提交 %s %v", k, err)
 		}
 		checkCoordinator(t, b.Update(k, v2))
 		got, err := a.Read(k, true)

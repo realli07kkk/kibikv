@@ -44,15 +44,15 @@ ZooKeeper、Consul、filesystem coordinator 与 Jodis 发现机制的最后支�
 | 组件 | 作用 |
 | --- | --- |
 | [KibiKV Server](valkey_kibikv_server_zh.md) | 定制 Valkey 9.2.2，提供 1024 个 slot、数据持久化、复制和迁移协议 |
-| KibiKV Proxy | 接受 Redis 协议请求并路由到分片。一个产品可以有多个 Proxy |
-| KibiKV Core | 持有产品锁，维护拓扑、配置、slot 迁移和运维任务。每个产品只能有一个活动实例 |
+| KibiKV Proxy | 接受 Redis 协议请求并路由到分片。一个集群可以有多个 Proxy |
+| KibiKV Core | 持有集群锁，维护拓扑、配置、slot 迁移和运维任务。每个集群只能有一个活动实例 |
 | KibiKV Admin | 通过命令行访问管理接口、检查和恢复元数据 |
 | KibiKV HA | 健康巡检和受保护的副本提升。启用 Sentinel 时由 Sentinel 负责选举 |
 | [KibiKV Console](../cmd/console/assets/README.md) | 由 `kibikv-console` 提供，按静态清单或 etcd 动态发现 Core |
 | KibiKV Shake | 由 Core 启动的[数据迁移](data_migration_zh.md)进程 |
 | [KibiKV Bench](../tools/kibikv-bench/README.md) | 独立压测工具 |
 
-外部 etcd 3.7.x 按产品名隔离元数据。业务键只存放在 Valkey 组中。
+外部 etcd 3.7.x 按集群名隔离元数据。业务键只存放在 Valkey 组中。
 
 ## 0. 下载与编译
 
@@ -76,13 +76,13 @@ etcd --version
 # 预期：etcd Version: 3.7.x
 ```
 
-本例仅用于隔离的本机环境。先确认地址指向专用的测试 etcd，再用新产品名检查命名空间。只有输出中的 `namespace_keys` 为 0 时才继续。
+本例仅用于隔离的本机环境。先确认地址指向专用的测试 etcd，再用新集群名检查命名空间。只有输出中的 `namespace_keys` 为 0 时才继续。
 
 ```bash
 ./bin/kibikv-admin --etcd=http://127.0.0.1:2379 --etcd-preflight --product=kibikv-demo
 ```
 
-前缀非空时换一个 product 名，不要复用已有命名空间。这个检查只供部署人员确认所选 product，并发 Core 之间始终由拓扑锁排他（见 2.2 与 2.6 节）。
+前缀非空时换一个集群名，不要复用已有命名空间。这个检查只供部署人员确认所选集群，并发 Core 之间始终由拓扑锁排他（见 2.2 与 2.6 节）。
 
 ### 1.2 连接文件与组件启动
 
@@ -135,7 +135,7 @@ proxy_pid=$!
 console_pid=$!
 ```
 
-`--core` 让 proxy 通过 Core 上线，`--etcd-config` 只提供 etcd 连接选项，两者可以同用：proxy 上线拿到 token 后在后台做在线注册，etcd 不可达不会阻塞上线。`kibikv-console` 走动态来源，扫描 `/codis3` 下的 product 并读取其中的 `topom` 得到 Core 地址。
+`--core` 让 proxy 通过 Core 上线，`--etcd-config` 只提供 etcd 连接选项，两者可以同用：proxy 上线拿到 token 后在后台做在线注册，etcd 不可达不会阻塞上线。`kibikv-console` 走动态来源，扫描 `/codis3` 下的集群并读取其中的 `topom` 得到 Core 地址。
 
 `config/valkey.conf` 由 `make` 生成，包含 `codis-enabled yes`。kibikv-server 的标准输出写入示例中的 `$demo_dir/redis-*.log`。使用 `admin/kibikv-server-admin.sh start` 时，当前默认配置的标准输出写到 `log/kibikv-server.out`，脚本的 stop 路径仍依赖 `/tmp/valkey_6379.pid`，要使用该路径需显式配置服务端的 `pidfile`。
 
@@ -152,7 +152,7 @@ done
 
 未看到 `READY` 时先检查 `$demo_dir` 下的日志和端口占用，确认就绪再建群。
 
-### 1.3 建群：两个 group、分配 slot、纳管 proxy
+### 1.3 建群：两个 group、分配 slot、接入 proxy
 
 打开 `http://127.0.0.1:9090/`，选择 `kibikv-demo`，确认 `Proxy 实例`页的 proxy 已上线。在 `Group 与 Server`页创建 Group 1 并添加 `127.0.0.1:6379`，创建 Group 2 并添加 `127.0.0.1:6479`，再到 `slot 分片`页点击`自动 Rebalance`，检查预览并确认。也可以在 core 和 Redis 就绪后用命令行完成相同步骤。
 
@@ -167,7 +167,7 @@ done
 
 确认 Rebalance 后，Core 在后台处理 slot action。在 Console 的 `slot 分片`页等待 1024 个 slot 都分配到两个 group（各 512 个）、迁移动作结束。使用命令行时，可运行 `./bin/kibikv-admin --core=127.0.0.1:18080 --slots-status`，未分配 slot 的 `backend_addr_group_id` 可能省略。请确认每个 slot 的 `backend_addr_group_id` 为 1 或 2，且没有 `locked: true`。proxy 需要短暂时间应用新的 slot 映射，立即读写报错时等一两秒重试。
 
-在业务端口检查 `cart:{42}` 和 `cart:{0}`。它们分别落到第 136 和 801 号 slot。干净的双组示例分配后，两个 slot 分属不同组。预期两次 SET 都返回 OK，两次 GET 都返回 ok。可从各组主节点直连读取，确认只有归属组保存对应的键。
+在业务端口检查 `cart:{42}` 和 `cart:{0}`。它们分别落到第 136 和 801 号 slot。干净的双组示例分配后，两个 slot 分属不同组。预期两次 SET 都返回 OK，两次 GET 都返回 ok。可从各组主库直连读取，确认只有归属组保存对应的键。
 
 ```bash
 ./bin/valkey-cli -h 127.0.0.1 -p 19000 SLOTSHASHKEY 'cart:{42}' 'cart:{0}'
@@ -229,7 +229,7 @@ cert_file = "tls/client.pem"
 key_file = "tls/client-key.pem"
 ```
 
-按角色授予 etcd 权限。Core 需要读写本 product 的持久元数据，包括锁和恢复标记。Proxy 开启在线注册时，对自身精确键 `/codis3/{product}/online-proxies/{token}` 授予 **READWRITE**，条件创建和回读都需要读权限。`all` 还需读取本 product 的 `online-proxies/` 前缀。选用 `--etcd` 自动上线还需读取本 product 的 `topom`。动态 Console 需要跨 product 读取 `/codis3/`，严格隔离时用静态 Console。Admin 按操作授权，恢复要求读写目标 product 前缀。
+按角色授予 etcd 权限。Core 需要读写本集群的持久元数据，包括锁和恢复标记。Proxy 开启在线注册时，对自身精确键 `/codis3/{product}/online-proxies/{token}` 授予 **READWRITE**，条件创建和回读都需要读权限。`all` 还需读取本集群的 `online-proxies/` 前缀。选用 `--etcd` 自动上线还需读取本集群的 `topom`。动态 Console 需要跨集群读取 `/codis3/`，严格隔离时用静态 Console。Admin 按操作授权，恢复要求读写目标集群前缀。
 
 HTTP 和 HTTPS 都会在 `dial_timeout` 内并行调用各端点的 `Status`。已响应端点的 cluster ID 冲突时启动失败。暂时不可用的端点先隔离，后台确认属于同一集群后再加入。连接成功后由真实的抢锁、发现或查询操作验证角色权限。仅注册的 Proxy 在后台执行连接和重试。
 
@@ -250,13 +250,13 @@ Core 始终使用 etcd：`coordinator_name` 默认且只接受 `"etcd"`，`coord
 ./bin/kibikv-core --config=config/core.toml
 ```
 
-Core 启动时抢占本 product 的持久锁 `/codis3/{product}/topom`（不附 lease，值含每进程随机的 `owner_id`），取得锁并完成拓扑加载后才开放管理写入和后台任务。初始化失败会尝试按本次 revision 释放锁并退出。冲突时记录持有者的 `admin_addr`/`owner_id`/`create_revision` 并每 2 秒退避重试（约 16 次后放弃）；权限或鉴权被拒绝时立即退出；结果未知时重试回读锁，不会把读不到解释成锁空闲。正常停止时按本次持有的 revision 释放锁，异常退出则保留锁，需要人工恢复（见 2.6 与 [FAQ](FAQ_zh.md)）。Core 不再提供 `--remove-lock`。
+Core 启动时抢占本集群的持久锁 `/codis3/{product}/topom`（不附 lease，值含每进程随机的 `owner_id`），取得锁并完成拓扑加载后才开放管理写入和后台任务。初始化失败会尝试按本次 revision 释放锁并退出。冲突时记录持有者的 `admin_addr`/`owner_id`/`create_revision` 并每 2 秒退避重试（约 16 次后放弃）；权限或鉴权被拒绝时立即退出；结果未知时重试回读锁，不会把读不到解释成锁空闲。正常停止时按本次持有的 revision 释放锁，异常退出则保留锁，需要人工恢复（见 2.6 与 [FAQ](FAQ_zh.md)）。Core 不再提供 `--remove-lock`。
 
 `product_name` 和 `product_auth` 要在 core 与 proxy 上匹配。客户端单密码使用 proxy 的 `session_auth`。后端 Valkey 服务身份由 `backend_auth_username` / `backend_auth_password` 配置，两者都为空时回退到 `product_auth`。多账号认证见 [KibiKV ACL 管理](kibikv_acl_zh.md)。
 
 ### 2.3 KibiKV Proxy
 
-`admin_addr` 是管理 HTTP 地址，默认端口 11080。`proxy_addr` 是业务 Redis 协议地址，默认端口 19000。启动时可用 `--core=ADDR` 通过 Core 自动上线，也可用 `--etcd`（经 etcd 中发布的 Core 地址）、`--fillslots=FILE`，三者至多一个；全部省略时等待 Core 在 Console 的 `Proxy 实例`页手动纳管。完成 slot 同步和上线后，proxy 才开始正常路由业务请求。
+`admin_addr` 是管理 HTTP 地址，默认端口 11080。`proxy_addr` 是业务 Redis 协议地址，默认端口 19000。启动时可用 `--core=ADDR` 通过 Core 自动上线，也可用 `--etcd`（经 etcd 中发布的 Core 地址）、`--fillslots=FILE`，三者至多一个；全部省略时等待 Core 在 Console 的 `Proxy 实例`页手动接入。完成 slot 同步和上线后，proxy 才开始正常路由业务请求。
 
 ```bash
 ./bin/kibikv-admin --core=127.0.0.1:18080 --create-proxy --addr=127.0.0.1:11080
@@ -264,7 +264,7 @@ Core 启动时抢占本 product 的持久锁 `/codis3/{product}/topom`（不附 
 
 客户端读缓冲和超时使用 `session_recv_bufsize`（`128kb`）与 `session_recv_timeout`（`30m`），写缓冲和超时使用 `session_send_bufsize`（`64kb`）与 `session_send_timeout`（`30s`）。`session_max_pipeline` 默认 `10000`，`session_keepalive_period` 默认 `75s`。
 
-TOML 新增 `etcd_register_online`（默认 `false`）：proxy 被 Core 纳管、拿到 token 后在后台惰性建连并注册在线记录，失败只退避重试，不影响业务上线。`cluster_nodes_compat` 仍为 `disabled`/`self`/`all`，`all` 需要开启注册；`cluster_nodes_refresh_period` 保留（默认 `30s`）。在线记录与 `CLUSTER NODES` 语义见第 3 节。
+TOML 新增 `etcd_register_online`（默认 `false`）：proxy 被 Core 管理、拿到 token 后在后台惰性建连并注册在线记录，失败只退避重试，不影响业务上线。`cluster_nodes_compat` 仍为 `disabled`/`self`/`all`，`all` 需要开启注册；`cluster_nodes_refresh_period` 保留（默认 `30s`）。在线记录与 `CLUSTER NODES` 语义见第 3 节。
 
 ### 2.4 KibiKV Server
 
@@ -276,7 +276,7 @@ TOML 新增 `etcd_register_online`（默认 `false`）：proxy 被 Core 纳管�
 
 ### 2.5 KibiKV Console（可选组件）
 
-`--listen` 必填。Core 列表来源二选一：静态文件 `--core-list=FILE`，或动态 etcd 来源（给出 `--etcd` 或 `--etcd-config` 任一即选中，二者同用算同一种来源）。动态来源扫描 `/codis3` 下的 product 并读取各自的 `topom` 得到 Core 地址，因此 Console 账号需要这些读权限。
+`--listen` 必填。Core 列表来源二选一：静态文件 `--core-list=FILE`，或动态 etcd 来源（给出 `--etcd` 或 `--etcd-config` 任一即选中，二者同用算同一种来源）。动态来源扫描 `/codis3` 下的集群并读取各自的 `topom` 得到 Core 地址，因此 Console 账号需要这些读权限。
 
 ```bash
 ./bin/kibikv-admin --core-list --etcd-config=etcd.toml > kibikv.json
@@ -289,12 +289,12 @@ TOML 新增 `etcd_register_online`（默认 `false`）：proxy 被 Core 纳管�
 
 正常的拓扑操作通过 core API 完成，用法不变。直接访问元数据的命令要求至少给出一个共享参数（`--etcd` 或 `--etcd-config`），`--config-convert` 除外：
 
-- `--show-lock --product=NAME`：输出该 product 拓扑锁的 JSON（至少含 `product`、`admin_addr`、`owner_id`、`create_revision`，另有 `mod_revision` 与 `lease`）；无锁时输出 `null` 并成功退出。
+- `--show-lock --product=NAME`：输出该集群拓扑锁的 JSON（至少含 `product`、`admin_addr`、`owner_id`、`create_revision`，另有 `mod_revision` 与 `lease`）；无锁时输出 `null` 并成功退出。
 - `--remove-lock --product=NAME --expected-revision=N --confirm`：只按输入 revision 在事务中删除该锁。缺 revision、revision 非正、缺 `--confirm` 都失败；锁不存在、revision 不匹配、结果未知或请求被拒绝均以非零退出，且文案互相区分；回读发现替代锁时一律保留。
-- `--core-list`：列出 `/codis3` 下各 product 的 Core 地址，可重定向成静态 Console 列表；`--config-dump`：导出本 product 元数据，只输出 Codis 3.x 格式，旧的 `-1`（读 Codis 1.x/ZK 树）已移除。
-- `--etcd-preflight --product=NAME` 核实所有端点，打印 cluster ID、各节点版本和命名空间键数。首次建群需确认 `namespace_keys` 为 0。省略 product 只检查端点。
+- `--core-list`：列出 `/codis3` 下各集群的 Core 地址，可重定向成静态 Console 列表；`--config-dump`：导出本集群元数据，只输出 Codis 3.x 格式，旧的 `-1`（读 Codis 1.x/ZK 树）已移除。
+- `--etcd-preflight --product=NAME` 核实所有端点，打印 cluster ID、各节点版本和命名空间键数。首次建群需确认 `namespace_keys` 为 0。省略集群只检查端点。
 - `--config-restore=FILE --product=NAME --confirm` 从导出文件恢复组、slot 和代理，允许无 action 的未分配 slot。省略 `--confirm` 只校验并打印。导出在同一只读事务完成，不含业务数据、ACL、QPS、Sentinel 或在线租约。
-- 恢复前停用目标 product 的旧组件并确认命名空间为空。多批恢复时 `restore` 标记会阻止新版 Core 启动和 Admin 导出。中断后用**相同文件、相同目标**再次执行原命令。不要手删进度键，旧版 Core 不识别此标记。
+- 恢复前停用目标集群的旧组件并确认命名空间为空。多批恢复时 `restore` 标记会阻止新版 Core 启动和 Admin 导出。中断后用**相同文件、相同目标**再次执行原命令。不要手删进度键，旧版 Core 不识别此标记。
 - `--config-convert FILE`：纯文件格式转换，不连接后端。
 
 异常退出后的拓扑锁需要人工恢复。先隔离原进程与自动拉起机制（确认它不会再启动），再查锁，最后按观察到的 revision 解锁：
@@ -312,11 +312,11 @@ TOML 新增 `etcd_register_online`（默认 `false`）：proxy 被 Core 纳管�
 
 ## 3. Proxy 高可用与在线发现
 
-可以为同一个 product 部署多个 proxy，由 Core 通过管理 API 保证它们的状态同步。
+可以为同一个集群部署多个 proxy，由 Core 通过管理 API 保证它们的状态同步。
 
 ### 3.1 在线注册
 
-开启 `etcd_register_online = true` 后，proxy 在被纳管（token 已知）且上线之后，后台惰性建立 etcd 连接并维护在线记录：
+开启 `etcd_register_online = true` 后，proxy 在接入 Core（token 已知）且上线之后，后台惰性建立 etcd 连接并维护在线记录：
 
 - 键为 `/codis3/{product}/online-proxies/{token}`，值为包含 `token` 与 `addr`（客户端访问的 proxy 地址）的 JSON；
 - 每个在线实例申请独立 lease，TTL 固定 30 秒，不另设调优参数；重试同一轮注册时复用该 lease，用版本为 0 的条件事务把键绑定到 lease；
@@ -334,7 +334,7 @@ TOML 新增 `etcd_register_online`（默认 `false`）：proxy 被 Core 纳管�
 |---|---|---|
 | `disabled` | 沿用禁用响应，无发现连接 | 发布自身，其余 proxy 可发现它；本机仍禁用此命令 |
 | `self` | 只返回自身，无发现连接 | 发布自身，本机仍只返回自身 |
-| `all` | 配置校验失败，提示启用注册 | 发布自身，轮询同 product 的在线列表并生成响应 |
+| `all` | 配置校验失败，提示启用注册 | 发布自身，轮询同集群的在线列表并生成响应 |
 
 ### 3.3 旧线说明（仅 ≤ `c635ade0424a1448fb251f32b88d64ca7cf9a555`）
 
@@ -344,11 +344,11 @@ Jodis 是旧线的 proxy 发现机制：客户端通过 ZooKeeper（或在 Consu
 
 配置 Sentinel 时，由 Sentinel 负责选举。Core 使用后端认证配置向 Sentinel 设置 `auth-user` 和 `auth-pass`。请确认监控账号能读取复制信息并执行故障转移。`kibikv-ha` 不会同时选主，也不需要从 Core 获取后端密码。
 
-使用 `kibikv-ha` 时，缺样只触发复探。自动升主要求目标为旧主的副本，断链时长不超过 10 个巡检周期（最少 1 秒），并且未在加载或全量同步。其他副本仍与旧主连通、复制历史无法比较、复探失败或组处于维护状态时，停止本轮切换。旧主和暂时不可达的实例仍留在拓扑中，需要人工确认隔离、修复或下线。
+使用 `kibikv-ha` 时，缺样只触发再次探测。自动升主要求目标为原主库的副本，断链时长不超过 10 个巡检周期（最少 1 秒），并且未在加载或全量同步。其他副本仍与原主库连通、复制历史无法比较、再次探测失败或组处于维护状态时，停止本轮切换。原主库和暂时不可达的实例仍留在拓扑中，需要人工确认隔离、修复或下线。
 
-自动切主后，Core 为其余副本安排同步任务。下发前再次核实新主身份、旧上游和复制历史。旧主保留给人工核对，不自动挂到新主。请检查同步结果及偏移量，确认追平后再开启副本读。手动切主时仍需检查其它实例并按需创建 sync action。
+自动主库切换后，Core 为其余副本安排同步任务。下发前再次核实新主库身份、旧上游和复制历史。原主库保留给人工核对，不自动挂到新主库。请检查同步结果及偏移量，确认追平后再开启副本读。手动切换主库时仍需检查其它实例并按需创建 sync action。
 
-从旧 HA 行为升级时，先暂停 slot 迁移、自动升主和 PITR，确认没有待确认的批次。更新所有 kibikv-server 和 Proxy，再更新 Core、Console 和 kibikv-ha 后恢复操作。旧 HA 仍会发起删除，新 HA 不会使用旧 Core 缺少复探标记的样本。存在维护或受阻迁移标记时不要降级到不识别它们的版本。同代改名请单独按照[升级清单](kibikv_rename_migration_zh.md)操作。
+从旧 HA 行为升级时，先暂停 slot 迁移、自动升主和 PITR，确认没有待确认的批次。更新所有 kibikv-server 和 Proxy，再更新 Core、Console 和 kibikv-ha 后恢复操作。旧 HA 仍会发起删除，新 HA 不会使用旧 Core 缺少再次探测标记的样本。存在维护或受阻迁移标记时不要降级到不识别它们的版本。同代改名请单独按照[升级清单](kibikv_rename_migration_zh.md)操作。
 
 ## 4. 从Codis 2.x 升级（仅旧线）
 

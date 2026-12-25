@@ -92,11 +92,11 @@ consoleApp.component('appShell', {
                 <empty-state ng-if="!$ctrl.loadingProducts && $ctrl.productsError" icon="alert" title="无法获取集群列表"
                     description="{{$ctrl.productsError}}" action-label="重新加载" on-action="$ctrl.loadProducts()"></empty-state>
                 <empty-state ng-if="!$ctrl.loadingProducts && !$ctrl.productsError && !$ctrl.products.length" icon="database" title="还没有可管理的集群"
-                    description="请先在 kibikv-console 的 core-list 或 Coordinator 中注册 Core。" action-label="刷新集群列表" on-action="$ctrl.loadProducts()"></empty-state>
+                    description="请检查 Core 发现地址和当前账号的集群授权。" action-label="刷新集群列表" on-action="$ctrl.loadProducts()"></empty-state>
                 <empty-state ng-if="!$ctrl.loadingProducts && $ctrl.products.length && $ctrl.invalidProduct" icon="alert" title="集群不存在或已移除"
                     description="当前链接中的集群不在可用列表中，请重新选择集群。" action-label="刷新集群列表" on-action="$ctrl.loadProducts()"></empty-state>
 
-                <empty-state ng-if="$ctrl.account && $ctrl.route.product && !$ctrl.invalidProduct && !$ctrl.permits($ctrl.route.page)" icon="lock" title="当前账号无页面权限" description="请切换产品或联系管理员核对授权。" action-label="回到总览" on-action="$ctrl.goHome()"></empty-state>
+                <empty-state ng-if="$ctrl.account && $ctrl.route.product && !$ctrl.invalidProduct && !$ctrl.permits($ctrl.route.page)" icon="lock" title="当前账号无页面权限" description="请切换集群或联系管理员核对授权。" action-label="回到总览" on-action="$ctrl.goHome()"></empty-state>
                 <div class="page-container" ng-if="$ctrl.permits($ctrl.route.page) && $ctrl.products.length && $ctrl.route.product && !$ctrl.productsError && !$ctrl.invalidProduct && !$ctrl.loadingProducts" ng-switch="$ctrl.route.page">
                     <overview-page ng-switch-when="overview" product="$ctrl.route.product" section-id="$ctrl.route.id"></overview-page>
                     <proxies-page ng-switch-when="proxies" product="$ctrl.route.product"></proxies-page>
@@ -106,6 +106,7 @@ consoleApp.component('appShell', {
                     <security-page ng-switch-when="security" product="$ctrl.route.product"></security-page>
                     <diagnostics-page ng-switch-when="diagnostics" product="$ctrl.route.product" section-id="$ctrl.route.id"></diagnostics-page>
                     <parameters-page ng-switch-when="parameters" product="$ctrl.route.product"></parameters-page>
+                    <leadership-page ng-switch-when="leadership" product="$ctrl.route.product"></leadership-page>
                     <tasks-page ng-switch-when="tasks" product="$ctrl.route.product"></tasks-page>
                     <analysis-page ng-switch-when="analysis" product="$ctrl.route.product" section-id="$ctrl.route.id"></analysis-page>
                     <recovery-page ng-switch-when="recovery" product="$ctrl.route.product"></recovery-page>
@@ -137,7 +138,7 @@ consoleApp.component('appShell', {
                         </div>
                     </section>
                     <section><span class="help-index">02</span><div><h3>保留你的工作上下文</h3><p>筛选、分页、侧栏状态和监控布局会保存在当前浏览器。抽屉编辑不会触发路由跳转，也不会打断列表滚动位置。</p></div></section>
-                    <section><span class="help-index">03</span><div><h3>安全的危险操作</h3><p>删除、Promote、重平衡和 PITR 等操作均需二次确认。Rebalance 始终先生成预览，再由你确认执行。</p></div></section>
+                    <section><span class="help-index">03</span><div><h3>高风险操作确认</h3><p>删除、提升为主库、重平衡和 PITR 等操作均需二次确认。Rebalance 始终先生成预览，再由你确认执行。</p></div></section>
                     <section class="shortcut-grid"><h3>键盘操作</h3><p><kbd>Esc</kbd><span>关闭抽屉或对话框</span></p><p><kbd>Tab</kbd><span>在控件之间移动焦点</span></p></section>
                     <div class="mock-tip" ng-if="$ctrl.mock"><ui-icon name="info" size="18"></ui-icon><p>当前使用内置 Mock 数据，所有变更仅保存在页面运行态，不会请求真实 Core。移除地址中的 <code>?mock=1</code> 即可返回真实接口。</p></div>
                 </div>
@@ -157,7 +158,7 @@ consoleApp.component('appShell', {
                 const role=ctrl.role();
                 const name=Router.basePage(page);
                 if (role==='admin') return true;
-                if (role==='auditor') return ['overview','security'].includes(name);
+                if (role==='auditor') return ['overview','security','leadership'].includes(name);
                 if (name==='parameters') return ['operator','dba'].includes(role);
                 if (name==='tasks') return ['operator','dba'].includes(role);
                 if (name==='security') return role==='operator';
@@ -184,7 +185,7 @@ consoleApp.component('appShell', {
             ctrl.topNavigation = [
                 {label: '集群总览', page: 'overview', icon: 'grid', match: ['overview']},
                 {label: '资源管理', page: 'proxies', icon: 'server', match: ['proxies', 'groups', 'slots', 'sentinels', 'proxy-detail', 'group-detail', 'sentinel-detail']},
-                {label: '运维中心', page: 'analysis', icon: 'activity', match: ['analysis', 'recovery', 'security', 'diagnostics', 'tasks', 'parameters']},
+                {label: '运维中心', page: 'analysis', icon: 'activity', match: ['analysis', 'recovery', 'security', 'diagnostics', 'leadership', 'tasks', 'parameters']},
                 {label: '数据集成', page: 'migration', icon: 'link', match: ['migration']}
             ];
             ctrl.menu = [
@@ -199,6 +200,7 @@ consoleApp.component('appShell', {
                     {label: '安全与限流', page: 'security', icon: 'lock'},
                     {label: '在线诊断', page: 'diagnostics', icon: 'activity'},
                     {label: '参数管理', page: 'parameters', icon: 'settings'},
+                    {label: 'Core 高可用', page: 'leadership', icon: 'activity'},
                     {label: '任务中心', page: 'tasks', icon: 'history'},
                     {label: 'RDB 数据分析', page: 'analysis', icon: 'analysis'},
                     {label: 'PITR 数据闪回', page: 'recovery', icon: 'history'}

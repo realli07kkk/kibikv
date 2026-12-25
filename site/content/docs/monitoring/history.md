@@ -17,7 +17,7 @@ description: 比较变更前后的代理和存储组，导出 CSV，配置 OpenT
 | 需求 | 配置或接口 | 验证 |
 | --- | --- | --- |
 | 向 OpenTelemetry Collector 发送指标、日志和链路 | 在目标进程启动时设置下方的 OTLP 环境变量 | 按服务名核对三种信号和最新时间 |
-| Prometheus 抓取产品指标 | Core 管理接口 `GET /api/topom/monitor/metrics/{xauth}` | 查找 `codis_` 前缀以及 `product`、`scope`、`resource` 标签 |
+| Prometheus 抓取集群指标 | Core 管理接口 `GET /api/topom/monitor/metrics/{xauth}` | 查找 `codis_` 前缀以及 `product`、`scope`、`resource` 标签 |
 | 读取一张快照 | `GET /api/topom/monitor/snapshot/{xauth}?at=时间戳` | 时间使用 Unix 秒，核对返回值、事件及诊断信息 |
 | 查询趋势 | `GET /api/topom/monitor/history/{xauth}` | 核对时间范围，按需增加 `format=csv` |
 | 让各 Proxy 主动上报 | 按接收端配置 `metrics_report_server`、`metrics_report_influxdb_server` 或 `metrics_report_statsd_server` | 分别检查 JSON、InfluxDB 或 StatsD 接收端的最新时间和节点标识 |
@@ -73,29 +73,29 @@ env KIBIKV_OTEL_ENABLED=true \
 | 部分节点或整帧缺失 | `kibikv_monitor_collect_duration_seconds`、`kibikv_monitor_collect_failures_total`、`kibikv_monitor_proxy_probe_failures_total` | 先查整帧时效和采集失败，再查 Proxy 探测。个别探测失败时仍可能有新帧 |
 | 数据导出间断 | `kibikv_otel_export_failures_total`、`kibikv_otel_queue_depth`、`kibikv_otel_queue_dropped_total` | 按 `signal` 区分出口。日志和链路统计等待交付的记录，指标按周期直发。指标出口故障时，失败数要等后续上报成功才能查到 |
 
-已有 OTLP 面板升级时，核对过期、淘汰、审计丢弃、切主、重连及 Server 原始累计计数的类型。这些序列现在按单调累计值上报，可对相邻采样求速率。已带 `_per_second` 的字段直接使用。旧 Prometheus 接口和本地历史的字段与数值保持不变。
+已有 OTLP 面板升级时，核对过期、淘汰、审计丢弃、主库切换、重连及 Server 原始累计计数的类型。这些序列现在按单调累计值上报，可对相邻采样求速率。已带 `_per_second` 的字段直接使用。旧 Prometheus 接口和本地历史的字段与数值保持不变。
 
 ### 核对复制动作
 
 在控制面看板查看 `kibikv_dashboard_replication_actions`。`pending` 表示排队，`syncing` 包括已执行但仍在等待记录结果的动作，`synced_failed` 需要核对节点和上游。结合组详情和复制偏移判断，不要只因计数未回落就重新提交。
 
-### 核对切主耗时
+### 核对主库切换耗时
 
-在[主副本切换](../../operations/ha/)前后按 `source` 查三段耗时。
+在[主库切换](../../operations/ha/)前后按 `source` 查三段耗时。
 
-1. `kibikv_ha_failure_detection_duration_seconds` 记录 HA 从疑似到复探确认，或单台 Sentinel 从主观下线到客观下线。计划切换可以没有下线样本。
+1. `kibikv_ha_failure_detection_duration_seconds` 记录 HA 从疑似到再次探测确认，或单台 Sentinel 从主观下线到客观下线。计划切换可以没有下线样本。
 2. `kibikv_ha_election_duration_seconds` 区分 HA 本地副本选择和 Sentinel 选举。按 `success` 分开统计。HA 只巡检时没有候选选择样本。
-3. `kibikv_ha_route_convergence_duration_seconds` 记录 Core 最终下发路由到收到回执或报错的单次耗时。来源为普通提升、带停服入口的 HA 提升、计划切换或 Sentinel 接管。`source=ha_deferred` 且 `success=true` 表示本轮存活入口已确认。恢复流量前仍需检查重启入口的路由。`source=ha_retained` 表示在提交升主命令前恢复原主路由，需按 `success` 核对发布结果，统计切主次数时排除此项。没有代理或受影响的 slot 时不计时。Sentinel 首次同步时主库地址未变化，或 Core 重启后补发旧路由时，不产生切主耗时样本。
+3. `kibikv_ha_route_convergence_duration_seconds` 记录 Core 最终下发路由到收到确认记录或报错的单次耗时。来源为普通提升、带停服入口的 HA 提升、计划切换或 Sentinel 接管。`source=ha_deferred` 且 `success=true` 表示本轮存活入口已确认。恢复流量前仍需检查重启入口的路由。`source=ha_retained` 表示在提交提升副本的命令前恢复原主库路由，需按 `success` 核对发布结果，统计主库切换次数时排除此项。没有代理或受影响的 slot 时不计时。Sentinel 首次同步时主库地址未变化，或 Core 重启后补发旧路由时，不产生主库切换耗时样本。
 
-主库地址不一致时，另查 `kibikv_ha_identity_probe_duration_seconds`，按组件和实例核对 `kibikv_ha_identity_addresses_total` 的各类结果。无需核对地址别名的轮次不会产生探测样本。探测期间状态变化会丢弃过期结果，查看 `kibikv_ha_identity_stale_total`。Proxy 同代际重报和新下发中的复核也会计入探测。下发时发生的复核可能与路由下发计时重叠。
+主库地址不一致时，另查 `kibikv_ha_identity_probe_duration_seconds`，按组件和实例核对 `kibikv_ha_identity_addresses_total` 的各类结果。无需核对地址别名的轮次不会产生探测样本。探测期间状态变化会丢弃过期结果，查看 `kibikv_ha_identity_stale_total`。Sentinel 在同一配置版本下再次报告同一地址或 Core 再次下发路由时，Proxy 进行的别名复核也计入探测。下发时发生的复核可能与路由下发计时重叠。
 
-按 Proxy 实例查看 `kibikv_ha_identity_pending_groups`，持续非零时检查[主库信息不一致](../../operations/ha/#主库信息不一致时)。`kibikv_ha_identity_recovered_total` 增加表示确认别名后实际校正了地址。待复核组数下降还可能来自确认异主或更高代际，仍需核对各 slot 回执。
+按 Proxy 实例查看 `kibikv_ha_identity_pending_groups`，持续非零时检查[主库信息不一致](../../operations/ha/#主库信息不一致时)。`kibikv_ha_identity_recovered_total` 增加表示确认别名后实际校正了地址。待复核组数下降还可能来自确认了不同主库进程，或 Sentinel 报告了更高的配置版本，仍需核对各 slot 路由确认结果。
 
-启用 Core 指标后，每台已登记的 Sentinel 会增加一个只读订阅。订阅权限不足或连接中断时查 `kibikv_ha_subscription_failures_total`。该订阅独立于原有切主通知。多台 Sentinel 可以观测到同一次故障，不能按样本数推算故障次数。业务恢复时间请用客户端成功读写的时间核对。
+启用 Core 指标后，每台已登记的 Sentinel 会增加一个只读订阅。订阅权限不足或连接中断时查 `kibikv_ha_subscription_failures_total`。该订阅独立于原有主库切换通知。多台 Sentinel 可以观测到同一次故障，不能按样本数推算故障次数。业务恢复时间请用客户端成功读写的时间核对。
 
-## 对照入口积压与切主
+## 对照入口积压与主库切换
 
-查看每台 Proxy 的 `pipeline_pending_bytes`、`pipeline_peak_bytes` 及 `acl_backend_connections`，结合[连接预算](../../operations/proxy-tuning/)定位总额拒绝与慢读断连。`master_pending_groups` 记录尚待核对的组数，`master_oldest_pending_seconds` 表示最久等待秒数。持续不为零时按[接管核对](../../operations/recovery/)查组号和冲突地址。
+查看每台 Proxy 的 `pipeline_pending_bytes`、`pipeline_peak_bytes` 及 `acl_backend_connections`，结合[连接预算](../../operations/proxy-tuning/)定位总额拒绝与慢读断连。`master_pending_groups` 记录尚待核对的组数，`master_oldest_pending_seconds` 表示最久等待秒数。持续不为零时按[接管后待核对事项](../../operations/recovery/)查组号和冲突地址。
 
 `exec_invalidated_per_second` 上升时查绑定 slot、身份和命令策略的变化。`exec_unknown_per_second` 表示已发送 EXEC 后无法确认结果，先查业务数据。`wait_lost_per_second` 表示写入确认失去原连接或依赖，`wait_reply_error_per_second` 表示后端拒绝或回包无效。WAIT 正常返回较小的确认数仍要由应用处理。旧节点可能没有这些指标，不能按零处理。
 
@@ -103,4 +103,4 @@ env KIBIKV_OTEL_ENABLED=true \
 
 选择 Server 资源。先核对 `io_threads_active` 和线程处理速率，再判断是否值得增加线程。脚本频繁淘汰时一起看 `evicted_scripts`、`script_evictions_per_second` 和脚本缓存占用。优先连接拒绝持续增加时核对网段和连接预留。
 
-主从都启用复制压缩且有流量时，可以从主节点查看 `repl_compression_saved_percent`，按所有压缩链路的原始字节数加权。负数表示本次累计压缩后更大，空值表示缺少足够数据。修改 `repl-compression` 会重新协商链路，变更前后分段比较。
+主库和副本都启用复制压缩且有流量时，可以从主库查看 `repl_compression_saved_percent`，按所有压缩链路的原始字节数加权。负数表示本次累计压缩后更大，空值表示缺少足够数据。修改 `repl-compression` 会重新协商链路，变更前后分段比较。

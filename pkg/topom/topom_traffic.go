@@ -118,7 +118,7 @@ type TrafficView struct {
 }
 
 func topologyDigest(snap *topoSnapshot) string {
-	// 排除刷新时间和监控数据。包含主从顺序、迁移状态、成员和 slot 归属。
+	// 排除刷新时间和监控数据。包含主库和副本的顺序、迁移状态、成员和 slot 归属。
 	data, _ := json.Marshal(struct {
 		Slots   []*models.SlotMapping
 		Groups  map[int]*models.Group

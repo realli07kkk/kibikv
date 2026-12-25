@@ -46,7 +46,7 @@ const DefaultConfig = `
 ##################################################
 
 # Set KibiKV Product Name/Auth.
-# Omitted product_name keeps the legacy product identity. Keep your existing name on upgrades.
+# Omitted product_name keeps the legacy cluster identity. Keep your existing name on upgrades.
 product_name = "kibikv-demo"
 product_auth = ""
 
@@ -247,7 +247,7 @@ proxy_qps_limit = 0
 diagnostics_sample_every = 0
 diagnostics_slow_us = 5000
 
-# 本地异步审计，按产品和节点隔离。单文件 1 至 16 MiB。
+# 本地异步审计，按集群和节点隔离。单文件 1 至 16 MiB。
 audit_enabled = false
 audit_directory = "data/audit"
 audit_file_bytes = "4mb"
@@ -603,7 +603,7 @@ func NewDefaultConfig() *Config {
 	if _, err := toml.Decode(DefaultConfig, c); err != nil {
 		log.PanicErrorf(err, "decode toml failed")
 	}
-	// 未显式配置产品名的存量进程仍须连接原集群。
+	// 未显式配置集群名的存量进程仍须连接原集群。
 	c.ProductName = compat.ImplicitProduct
 	if err := c.Validate(); err != nil {
 		log.PanicErrorf(err, "validate config failed")
@@ -621,9 +621,16 @@ func (c *Config) LoadStrict(path string) error {
 }
 
 func (c *Config) loadFile(path string, strict bool) error {
-	md, err := toml.DecodeFile(path, c)
+	input := struct {
+		*Config
+		compat.ClusterAliases
+	}{Config: c}
+	md, err := toml.DecodeFile(path, &input)
 	if err != nil {
-		return errors.Trace(err)
+		return errors.New("invalid proxy configuration file")
+	}
+	if err := input.ClusterAliases.Apply(md, &c.ProductName, &c.ProductAuth); err != nil {
+		return err
 	}
 	c.deprecatedJodis = c.deprecatedJodis[:0]
 	for _, name := range deprecatedJodisOptions {

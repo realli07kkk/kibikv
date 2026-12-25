@@ -57,7 +57,7 @@ func (s *Session) resetConnection(r *Request, d *Router) error {
 
 const dedicatedUnblock = "unblock"
 
-// 只在显式启用 UNBLOCK 时，先用服务身份读取同一套接字的内核 ID 和进程代际。
+// 只在显式启用 UNBLOCK 时，先用服务身份读取同一套接字的内核 ID 和进程启动标识。
 // 切换到实际业务用户且验证成功后才能发送业务命令，不要求被阻塞的账号具有 INFO 权限。
 func (l *dedicatedConn) setupIdentity(d *Router, r *Request, auth RedisAuthIdentity) bool {
 	w := l.wire

@@ -812,7 +812,7 @@ consoleApp.component('analysisPage', {
                         if (!server.server) { return; }
                         servers.push({
                             address: server.server,
-                            label: 'Group-' + group.id + ' · ' + server.server + (index === 0 ? ' · Master' : ' · Replica')
+                            label: 'Group-' + group.id + ' · ' + server.server + (index === 0 ? ' · 主库' : ' · 副本')
                         });
                     });
                 });

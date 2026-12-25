@@ -39,6 +39,7 @@ Follow **this file → `doc/README.md` → the relevant engineering document →
 
 ### Maintaining the two documentation sets
 
+- Follow the [KibiKV terminology guide](doc/terminology_zh.md) for Console text, CLI help, diagnostics, alerts, dashboards, configuration comments and documentation. Read it before editing user-facing text. Define new terms there first, use them consistently across the affected surfaces, and run `python3 site/check.py`. Preserve protocol identifiers, exported field names and historical design records.
 - Follow the [maintenance rules](doc/README.md#两套文档的维护机制). Keep design, code references, historical behavior, plans and validation evidence in `doc/`. Add current user tasks, console walkthroughs and troubleshooting to [the Chinese user site](site/README.md) under `site/content/docs/`. Preserve existing engineering tutorials and their historical context.
 - For user-facing changes to console actions, policies, administrative commands or operational settings, check the [operations coverage checklist](doc/operations_coverage_zh.md) and update the affected guides and navigation together.
 - For every user-visible change, check **both** sets against the same version of the implementation, configuration and tests. In the same change, update affected behavior, prerequisites, examples, limits, failures and upgrade guidance. If one side needs no edits, explain why in the handoff. Internal-only work need not create a user page.

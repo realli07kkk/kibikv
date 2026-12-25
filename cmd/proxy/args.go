@@ -15,21 +15,22 @@ type proxyConfig struct {
 	DefaultConfig cli.Bool
 	Version       cli.Bool
 
-	NCPU        cli.String
-	MaxNCPU     cli.String
-	Config      cli.String
-	Log         cli.String
-	LogLevel    cli.String
-	HostAdmin   cli.String
-	HostProxy   cli.String
-	Core        cli.String
-	ControlFile cli.String
-	FillSlots   cli.String
-	Ulimit      cli.String
-	Pidfile     cli.String
-	ProductName cli.String
-	ProductAuth cli.String
-	SessionAuth cli.String
+	NCPU         cli.String
+	MaxNCPU      cli.String
+	Config       cli.String
+	Log          cli.String
+	LogLevel     cli.String
+	HostAdmin    cli.String
+	HostProxy    cli.String
+	Core         cli.String
+	ControlFile  cli.String
+	FillSlots    cli.String
+	Ulimit       cli.String
+	Pidfile      cli.String
+	clusterFlags cli.ClusterFlags
+	ProductName  cli.String
+	ProductAuth  cli.String
+	SessionAuth  cli.String
 
 	// Coordinator holds the shared --etcd/--etcd-config options. Etcd is the
 	// parsed result: HasEndpoints selects etcd auto-online, HasConfigFile only
@@ -60,7 +61,8 @@ func newProxyFlagSet(cfg *proxyConfig) *flag.FlagSet {
 	fs.Var(&cfg.FillSlots, "fillslots", "fill slots from file")
 	fs.Var(&cfg.Ulimit, "ulimit", "check the maximum number of open file descriptors")
 	fs.Var(&cfg.Pidfile, "pidfile", "write process id to file")
-	fs.Var(&cfg.ProductName, "product_name", "set product name")
+	cfg.clusterFlags.Bind(fs)
+	fs.Var(&cfg.ProductName, "product_name", "set cluster name (legacy alias for --cluster-name)")
 	fs.Var(&cfg.ProductAuth, "product_auth", "set product auth")
 	fs.Var(&cfg.SessionAuth, "session_auth", "set session auth")
 	cfg.Coordinator.Bind(fs)
@@ -72,6 +74,9 @@ func parseProxyArgs(args []string) (*proxyConfig, bool, error) {
 	parsed, help, err := cli.Parse(newProxyFlagSet(cfg), args, proxyFlagAliases)
 	if help || err != nil {
 		return nil, help, err
+	}
+	if err := cfg.clusterFlags.Apply(&cfg.ProductName, &cfg.ProductAuth); err != nil {
+		return nil, false, err
 	}
 	if len(parsed.Positionals) != 0 {
 		return nil, false, fmt.Errorf("unexpected argument %q", parsed.Positionals[0])

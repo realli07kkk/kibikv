@@ -1,4 +1,4 @@
-"""通过本轮独立集群的 PITR 失败记录验证跨任期接管。"""
+"""通过本轮独立集群的 PITR 失败记录验证重新获取锁后的接管流程。"""
 
 import json
 
@@ -12,7 +12,7 @@ def prepare(lab):
 
 
 def recovery(lab, case):
-    """旧任期的维护保护、版本冲突、确认归档与数据核对。"""
+    """接管前的维护保护、版本冲突、确认归档与数据核对。"""
     master = lab.master()
     run_id = info(master, "server")["run_id"]
     point = prepare_truncate_point(master, lab.product, "recovery")
@@ -68,7 +68,7 @@ def recovery(lab, case):
             equal(command(master, "GET", key), "validation", "PITR marker")
 
     check_data()
-    # 只有原模块能解除组维护。随后才能按原任期和版本归档。
+    # 只有原模块能解除组维护。随后才能按原锁版本和记录版本归档。
     lab.admin("--pitr-remove", "--job=" + job_id)
     equal(verify_maintenance(lab, ""), locked, "restored slots")
     changed = "operation changed or already reviewed"

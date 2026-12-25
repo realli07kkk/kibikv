@@ -7,7 +7,7 @@ consoleApp.constant('PolicySchemas', {
         defaults:{route:'prefer_replica',primary_weight:1,replica_weight:3,soft_lag_bytes:0,max_lag_bytes:1048576,primary_after_write_ms:0},
         fields:[['route','读路由',[['primary_only','强制读主'],['prefer_replica','优先副本'],['replica_only','只读副本'],['weighted','按权重'],['local_dc_first','同机房副本优先']]],
             ['soft_lag_bytes','开始降权差距 (B)'],['max_lag_bytes','最大复制差距 (B)'],['primary_after_write_ms','写后读主窗口 (ms)'],['primary_weight','主库权重'],['replica_weight','副本总权重']],
-        describe:r=>({primary_only:'强制读主',prefer_replica:'优先副本',replica_only:'只读副本',weighted:'主副本权重 '+r.primary_weight+' / '+r.replica_weight,local_dc_first:'同机房副本优先'}[r.route])+' · '+(r.match?.user||'全部账号')+' · '+(r.match?.command||'读命令'),
+        describe:r=>({primary_only:'强制读主',prefer_replica:'优先副本',replica_only:'只读副本',weighted:'主库和副本的读权重 '+r.primary_weight+' / '+r.replica_weight,local_dc_first:'同机房副本优先'}[r.route])+' · '+(r.match?.user||'全部账号')+' · '+(r.match?.command||'读命令'),
         validate:r=>r.route==='replica_only'&&r.primary_after_write_ms?'只读副本与写后读主窗口冲突。':
             r.route==='weighted'&&(!r.primary_weight||!r.replica_weight)?'请设置正权重。':
             r.soft_lag_bytes&&r.soft_lag_bytes>=r.max_lag_bytes?'开始降权差距须小于最大复制差距。':
@@ -181,14 +181,14 @@ consoleApp.component('policyCenter', {
                 </div>
             </section>
             <section class="card" ng-if="$ctrl.view">
-                <header class="card-header"><div><h2 class="card-title">节点回执与计数</h2>
+                <header class="card-header"><div><h2 class="card-title">节点执行结果与计数</h2>
                     <p>已同步 {{$ctrl.ready}} / {{$ctrl.view.proxies.length}} 个节点。命中与拒绝按规则在当前进程内累计。</p></div>
                     <button class="button button-secondary" ng-disabled="$ctrl.busy || $ctrl.draft || !$ctrl.view.revision" ng-click="$ctrl.publish('重新同步', {retry:true})">重新同步</button>
                 </header>
                 <p ng-if="$ctrl.ready!==$ctrl.view.proxies.length" class="inline-alert inline-alert--warning" role="alert">目标版本已保存，部分节点未确认。请检查版本与管理端口后补发。</p>
                 <div class="diag-scroll" ng-if="$ctrl.schema.automatic">
                     <p class="form-hint">等待授权时请核对所有节点在线状态、策略版本、Core 回调地址和失效广播。资格到期或出现广播故障会暂停执行。候选表满时跳过新键。</p>
-                    <table class="diag-table" aria-label="自动缓存节点回执">
+                    <table class="diag-table" aria-label="自动缓存节点执行结果">
                         <thead><tr><th>节点 / 版本</th><th>规则 / 状态</th><th>合格读 / 写</th><th>预计准入</th><th>当前 / 累计准入</th><th>命中</th><th>超大值 / 溢出</th><th>退出</th></tr></thead>
                         <tbody ng-repeat="p in $ctrl.view.proxies track by p.token">
                             <tr ng-repeat="c in p.counters.length ? p.counters : [null]">
@@ -209,7 +209,7 @@ consoleApp.component('policyCenter', {
                     </table>
                 </div>
                 <div ng-if="$ctrl.schema.routing" class="diag-scroll">
-                    <p class="form-hint">命中按客户端请求统计。主副本分布按实际转发命令统计，分片拆分会增加次数。策略更新后重新计数。</p>
+                    <p class="form-hint">命中按客户端请求统计。主库和副本的命令数按实际转发次数统计，分片拆分会增加次数。策略更新后重新计数。</p>
                     <table class="diag-table" aria-label="读流量分布">
                         <thead><tr><th>Proxy / 版本</th><th>规则</th><th>命中</th><th>主库</th><th>副本</th><th>同机房副本</th><th>受降权影响</th><th>回主</th><th>拒绝</th></tr></thead>
                         <tbody ng-repeat="p in $ctrl.view.proxies track by p.token">
@@ -228,7 +228,7 @@ consoleApp.component('policyCenter', {
                         </tbody>
                     </table>
                 </div>
-                <div class="diag-scroll" ng-if="!$ctrl.schema.automatic && !$ctrl.schema.routing"><table class="diag-table" aria-label="策略节点回执">
+                <div class="diag-scroll" ng-if="!$ctrl.schema.automatic && !$ctrl.schema.routing"><table class="diag-table" aria-label="策略节点执行结果">
                     <thead><tr><th>节点</th><th>版本</th><th>状态</th><th>规则</th><th>命中</th><th>观察超限</th><th>拒绝</th><th ng-if="$ctrl.kind==='rate-limit'">观察延迟 / 实际延迟 / 封顶</th>
                         <th ng-if="$ctrl.kind==='connection-limit'">来源记录已满</th></tr></thead>
                     <tbody ng-repeat="p in $ctrl.view.proxies track by p.token">

@@ -3,9 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
-
 	"io"
 	"net/http"
 	"strconv"
@@ -38,7 +39,7 @@ func (n *CoreNode) nodeRequest(w http.ResponseWriter, r *http.Request) bool {
 	case "/health/live", "/health/ready":
 		available := r.URL.Path == "/health/live" || n.routing.Load()
 		if r.URL.Path == "/health/live" {
-			for _, rt := range n.clusters {
+			for _, rt := range n.routes() {
 				rt.mu.RLock()
 				c := rt.election
 				rt.mu.RUnlock()
@@ -58,17 +59,34 @@ func (n *CoreNode) nodeRequest(w http.ResponseWriter, r *http.Request) bool {
 			return true
 		}
 		list := []models.ClusterIdentity{}
-		for _, rt := range n.clusters {
+		view := n.routeView()
+		var root *consoleauth.Key
+		if n.directoryKey != nil && n.directoryKey.CheckDirectory(r, time.Now()) {
+			root = n.directoryKey
+		}
+		for _, rt := range view.loaded {
 			rt.mu.RLock()
 			c := rt.election
 			rt.mu.RUnlock()
 			if c != nil && c.root.CheckDirectory(r, time.Now()) {
+				root = &c.root
 				list = append(list, c.plan.ClusterIdentity)
 			}
 		}
-		if len(list) == 0 {
+		if root == nil {
 			problem(w, 403, "directory_forbidden")
 		} else {
+			// 某个本地清单缺失不影响其他集群发现。只有同一签名域的已授权条目可见。
+			for _, e := range view.pending {
+				if view.loaded[e.Name] != nil {
+					continue
+				}
+				key := root.ForCluster(e.ID, e.Generation)
+				sum := sha256.Sum256(key[:])
+				if e.Authority == hex.EncodeToString(sum[:]) {
+					list = append(list, e.ClusterIdentity)
+				}
+			}
 			reply(w, 200, list)
 		}
 	default:
@@ -77,7 +95,7 @@ func (n *CoreNode) nodeRequest(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 func (n *CoreNode) leaderProbe(w http.ResponseWriter, name string) {
-	if rt := n.clusters[name]; rt != nil {
+	if rt := n.routes()[name]; rt != nil {
 		rt.mu.RLock()
 		defer rt.mu.RUnlock()
 		if rt.election != nil && rt.election.ready() || rt.topom != nil && rt.topom.IsOnline() {
@@ -123,7 +141,8 @@ func (c *clusterElection) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), time.Second)
 	observed, err := c.control.Observe(ctx)
 	cancel()
-	if path == "/api/topom/leadership/"+auth && r.Method == http.MethodGet && hop == "" {
+	overview := path == "/api/topom/leadership/overview/"+auth && r.Method == http.MethodGet
+	if hop == "" && (path == "/api/topom/leadership/"+auth && r.Method == http.MethodGet || overview && (err != nil || observed.Term.Epoch == 0)) {
 		c.leadershipStatus(w, observed, err)
 		return
 	}
@@ -146,6 +165,10 @@ func (c *clusterElection) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if hop != "" && !rpc.ConstantTimeCompareString(hop, c.verifier.Root.Hop(r, leader.NodeID, leader.Epoch)) {
 		problem(w, 409, "invalid_hop")
+		return
+	}
+	if overview {
+		c.leadershipStatus(w, observed, nil)
 		return
 	}
 	t := c.current.Load()
@@ -259,6 +282,9 @@ func safeRead(path, auth string) bool {
 }
 func (c *clusterElection) leadershipStatus(w http.ResponseWriter, v etcd.LeadershipView, err error) {
 	status := map[string]any{"cluster_id": c.plan.ID, "generation": c.plan.Generation, "node_id": c.n.manifest.NodeID, "role": c.status.Load(), "sample_time": time.Now().UTC(), "source": "local", "stale": err != nil, "last_loss": c.loss.Load(), "confirmed": err == nil, "metadata_writes": c.plan.MetadataWrites, "write_ready": false, "leader_ready": false, "candidates": c.plan.Nodes}
+	status["cluster_name"] = c.plan.Name
+	status["directory_revision"] = c.control.DirectoryRevision()
+	status["renew_deadline_ms"] = c.plan.Deadline * 1000
 	status["shared_tasks"] = c.plan.Work.Enabled
 	status["failover_mode"] = c.plan.Failover.EffectiveMode()
 	if err == nil {
@@ -267,6 +293,9 @@ func (c *clusterElection) leadershipStatus(w http.ResponseWriter, v etcd.Leaders
 	}
 	if t := c.current.Load(); t != nil {
 		status["blocked"] = t.blocker.Load()
+		if elapsed := t.recoveryTime.Load(); elapsed > 0 {
+			status["recovery_ms"] = time.Duration(elapsed).Milliseconds()
+		}
 		status["failover"] = t.ha.Status()
 		status["lease_age_ms"] = t.age(&t.lastLease).Milliseconds()
 		status["ownership_age_ms"] = t.age(&t.lastKV).Milliseconds()

@@ -16,7 +16,7 @@ OUTPUT = ROOT / "dashboards"
 ALERT = ROOT.parents[1] / "pkg/alert"
 DS = {"type": "prometheus", "uid": "$ds"}
 SCOPES = {
-    "cluster": "产品", "proxy": "入口", "server": "节点", "group": "存储组",
+    "cluster": "集群", "proxy": "入口", "server": "节点", "group": "存储组",
     "slot": "slot", "command": "命令", "rule": "策略规则", "error": "错误码",
     "migration": "作业",
 }
@@ -25,7 +25,7 @@ BOARDS = {
     "overview": ("全局总览", "先查采集是否有效，再对照流量、错误、主库和容量。点击卡片进入专题。",
                  "cluster ingress server control availability",
                  "monitor_fresh cluster.proxies_online cluster.primaries_online cluster.qps cluster.error_percent cluster.memory_percent"),
-    "cluster": ("集群健康", "按产品比较，集群层仅汇总有效样本。审计取 Core 自身。",
+    "cluster": ("集群健康", "按集群比较，集群层仅汇总有效样本。审计取 Core 自身。",
                 "topology ingress control ha recovery",
                 "cluster.groups cluster.proxies_online cluster.monitor_coverage cluster.replicas_down cluster.slots_unassigned cluster.backup_missing"),
     "topology": ("存储组与 slot", "组的容量取主库。slot 流量来自在线采集，分析热点前先核对采集批次。",
@@ -52,10 +52,10 @@ BOARDS = {
     "control": ("控制面与 etcd", "区分 Core 一元 RPC、锁所有权和 Proxy 在线注册，缺少续租样本时先看注册开关。",
                 "ha runtime cluster infrastructure",
                 "monitor_fresh monitor_age_seconds dashboard_pending_slots coordinator_lock_held coordinator_registered coordinator_lease_ttl_seconds"),
-    "ha": ("高可用与切换", "产品筛选作用于 Core 和 Proxy。内置巡检看 Core，兼容部署看 HA，分开展示以免重复计数。多台 Sentinel 可报告同一故障。",
+    "ha": ("高可用与切换", "集群筛选作用于 Core 和 Proxy。内置巡检看 Core，兼容部署看 HA，分开展示以免重复计数。多台 Sentinel 可报告同一故障。",
            "control topology ingress",
            "ha_health_available ha_proxies_alive ha_servers_ready ha_subscription_failures_total"),
-    "migration": ("数据迁移", "作业按产品和作业 ID 筛选。Shake 没有产品标签，使用独立的进程选择器。",
+    "migration": ("数据迁移", "作业按集群和作业 ID 筛选。Shake 没有集群标签，使用独立的进程选择器。",
                   "topology cluster runtime",
                   "migration.failed migration.stale migration.recovering migration.pending_entries"),
     "runtime": ("进程与遥测", "覆盖全部组件，按服务与进程筛选。短任务可切换到覆盖退出时刻的时间范围。",
@@ -63,7 +63,7 @@ BOARDS = {
                 "process_uptime_seconds process_cpu_cores process_rss_bytes go_goroutines"),
     "infrastructure": ("主机与 etcd", "可选外部采集。先核对主机、成员数和独立采集器，再分析容量、仲裁与刷盘。",
                        "control server storage", ""),
-    "recovery": ("备份与恢复", "分开看各组文件、同一候选集和隔离目标的实际恢复。切换产品查看目标记录。",
+    "recovery": ("备份与恢复", "分开看各组文件、同一候选集和隔离目标的实际恢复。切换集群查看目标记录。",
                  "cluster storage ha",
                  "cluster.backup_groups cluster.backup_fresh_groups cluster.backup_candidate cluster.backup_oldest_seconds cluster.backup_readback cluster.restore_last_success"),
     "availability": ("业务入口可用性", "可选只读探测。验证应用网络经 Proxy 读取每个预期组的专用键，未覆盖写路径。",
@@ -108,6 +108,9 @@ class Metric:
         return f"{self.scope}.{self.key}" if self.scope else self.key
 
     def board(self):
+        # 动态目录按进程统计，即使一个集群尚未载入也要能看到同步失败。
+        if self.key.startswith("core_catalog_"):
+            return "runtime"
         if self.scope:
             if self.scope == "cluster" and self.key.startswith(("backup_", "restore_")):
                 return "recovery"
@@ -178,7 +181,7 @@ def variables(metrics):
     if services & {"core", "proxy"}:
         # 共享 Core 的进程指标没有集群标签，使用节点发布的集群在线状态补齐列表。
         discovery = '{__name__=~"kibikv_process_uptime_seconds|kibikv_core_cluster_online",'
-        variables.append(variable("product", "产品", discovery + '"kibikv.product"!=""}', "kibikv.product"))
+        variables.append(variable("product", "集群", discovery + '"kibikv.product"!=""}', "kibikv.product"))
     if "any" in services:
         variables.append(variable("service", "服务", uptime, "service.name"))
     for service in SOURCES:
@@ -300,22 +303,22 @@ def fields(m, mode, index):
             defaults["custom"]["lineInterpolation"] = "stepAfter"
         if m.key in GOOD | BAD:
             colors = ["red", "green"] if m.key in GOOD else ["green", "red"]
-            # 健康备机、只读演练的 0 值是正常状态，需结合其他节点和配置判断。
+            # 健康备节点、只读演练的 0 值是正常状态，需结合其他节点和配置判断。
             if m.key in {"core_cluster_online", "core_leader_ready", "core_metadata_write_ready"}:
                 colors = ["blue", "green"]
             defaults["thresholds"]["steps"] = [{"color": colors[0], "value": None}, {"color": colors[1], "value": 1}]
             if fixed:
                 defaults["color"] = {"mode": "thresholds"}
-            states = {"backup_candidate": ("无候选", "有候选"), "backup_readback": ("待校验", "已回读"),
+            states = {"backup_candidate": ("无候选", "有候选"), "backup_readback": ("待校验", "已读取校验"),
                       "restore_last_success": ("需复查", "完成"), "probe": ("失败", "一致"),
                       "reach": ("不可达", "可达"), "leader": ("未见", "有主"), "observed": ("未确认", "有结果"),
                       "online": ("离线", "在线"), "link_up": ("断开", "连通"),
-                      "core_leader_ready": ("本机未就绪", "本机主管就绪"),
-                      "core_metadata_write_ready": ("关闭", "允许空组写入"),
+                      "core_leader_ready": ("本机未就绪", "本机 Master 就绪"),
+                      "core_metadata_write_ready": ("暂不可用", "允许增删空分组"),
                       "core_recovery_blocked": ("无阻塞", "接管受阻"),
-                      "core_failover_sample_stale": ("新鲜", "缺测或过期"),
-                      "core_failover_drain_pending": ("无未决", "排空未确认"),
-                      "core_failover_fenced_pending": ("无未决", "隔离待核对"),
+                      "core_failover_sample_stale": ("巡检结果有效", "缺失或过期"),
+                      "core_failover_drain_pending": ("无待确认项", "排空未确认"),
+                      "core_failover_fenced_pending": ("无待确认项", "隔离待核对"),
                       "core_capacity_exhausted": ("有余量或未竞争", "容量不足"),
                       "core_cluster_online": ("未接管或停止", "运行中"), "monitor_fresh": ("无有效帧", "有效"), "slot_data_stable": ("未就绪", "稳定"),
                       "coordinator_lock_held": ("未确认", "持有"), "coordinator_registered": ("未登记", "已登记"),
@@ -422,11 +425,11 @@ def external_layout(slug, layout):
     result = variables([])
     if slug == "infrastructure":
         src = 'up{job=~"kibikv-node|kibikv-etcd",product!=""}'
-        result.extend([variable("product", "产品", src, "product"),
+        result.extend([variable("product", "集群", src, "product"),
                        variable("host", "主机", src.replace('!=""', '=~"$product"'), "host")])
     else:
         src = 'kibikv_probe_timestamp_seconds{product=~"$product"}'
-        result.extend([variable("product", "产品", 'kibikv_probe_timestamp_seconds{product!=""}', "product"),
+        result.extend([variable("product", "集群", 'kibikv_probe_timestamp_seconds{product!=""}', "product"),
                        variable("proxy", "业务入口", src, "entry"),
                        variable("group", "预期组", src, "group")])
     return result

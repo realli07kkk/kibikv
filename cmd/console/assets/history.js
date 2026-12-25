@@ -95,14 +95,14 @@ consoleApp.component('historyPanel', {
         const labels = {
             qps:'QPS', connections:'连接数', new_connections_per_second:'新建连接 / 秒', used_bytes:'已用内存 (B)', capacity_bytes:'容量 (B)',
             error_percent:'失败率 (%)', memory_percent:'内存使用率 (%)', input_bps:'输入 (B/s)', output_bps:'输出 (B/s)',
-            key_qps:'键访问 / 秒', key_bytes_per_second:'键流量 (B/s)', pipeline_pending:'积压请求', primary:'主节点标记',
+            key_qps:'键访问 / 秒', key_bytes_per_second:'键流量 (B/s)', pipeline_pending:'积压请求', primary:'主库标记',
             lag_bytes:'复制积压 (B)', p99_us:'P99 (µs)', p99_max_us:'最大 P99 (µs)', avg_us:'平均耗时 (µs)',
             cpu_cores:'CPU 核数', cache_hit_percent:'缓存命中率 (%)', cache_resident_bytes:'缓存驻留 (B)', cache_budget_bytes:'缓存预算 (B)',
             cache_saved_requests_per_second:'缓存节省读取 / 秒',cache_served_bytes_per_second:'缓存命中字节 / 秒',cache_budget_rejects_per_second:'缓存预算拒绝 / 秒', matched_per_second:'规则命中 / 秒',
             rejected_per_second:'规则拒绝 / 秒', window_errors:'窗口错误数', pending_entries:'待处理条目',
             rate_reject_percent:'限流拒绝率 (%)', hit_percent:'命中率 (%)', qps_remaining:'剩余请求额度'
         };
-        c.kinds = {cache:'缓存规则', diagnostics:'诊断采样', disconnect:'连接控制', auth_unlock:'手动解锁', offline:'探测失败', recovered:'恢复', restart:'重启', primary:'主节点切换', replication:'复制状态',
+        c.kinds = {cache:'缓存规则', diagnostics:'诊断采样', disconnect:'连接控制', auth_unlock:'手动解锁', offline:'探测失败', recovered:'恢复', restart:'重启', primary:'主库切换', replication:'复制状态',
             policy:'策略版本', acl:'ACL 版本', qps_limit:'限流变更', slot_queue:'slot 迁移队列', migration:'迁移状态'};
         c.label = key => labels[key] || engineLabels[key] || key;
         c.size = Format.bytes;

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/google/uuid"
 	"io"
 	"maps"
 	"net"
@@ -21,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	coordarg "github.com/realli07kkk/kibikv/cmd/internal/coordinator"
 	"github.com/realli07kkk/kibikv/pkg/consoleauth"
 	"github.com/realli07kkk/kibikv/pkg/failover"
@@ -35,20 +35,25 @@ import (
 )
 
 type nodeManifest struct {
-	platform  failover.Platform // 由受信部署绑定，不能通过 JSON 注入隔离命令或跳过准入。
-	NodeID    string            `json:"core_node_id,omitempty"`
-	Nodes     map[string]string `json:"core_nodes,omitempty"`
-	Capacity  capacity          `json:"capacity,omitempty"`
-	AdminAddr string            `json:"admin_addr"`
-	HostAdmin string            `json:"host_admin,omitempty"`
-	StateDir  string            `json:"state_dir"`
-	TLSCert   string            `json:"tls_cert_file,omitempty"`
-	TLSKey    string            `json:"tls_key_file,omitempty"`
-	TLSCA     string            `json:"tls_client_ca_file,omitempty"`
-	Clusters  []clusterSpec     `json:"clusters"`
+	platform         failover.Platform // 由受信部署绑定，不能通过 JSON 注入隔离命令或跳过准入。
+	NodeID           string            `json:"core_node_id,omitempty"`
+	Nodes            map[string]string `json:"core_nodes,omitempty"`
+	Capacity         capacity          `json:"capacity,omitempty"`
+	AdminAddr        string            `json:"admin_addr"`
+	HostAdmin        string            `json:"host_admin,omitempty"`
+	StateDir         string            `json:"state_dir"`
+	TLSCert          string            `json:"tls_cert_file,omitempty"`
+	TLSKey           string            `json:"tls_key_file,omitempty"`
+	TLSCA            string            `json:"tls_client_ca_file,omitempty"`
+	DirectoryKey     string            `json:"directory_key_file,omitempty"`
+	ClusterDirectory string            `json:"cluster_directory,omitempty"`
+	Clusters         []clusterSpec     `json:"clusters"`
 }
 type clusterSpec struct {
-	HA *leaseSettings `json:"core_ha,omitempty"`
+	dynamic  bool
+	revision int64
+	charge   *capacity
+	HA       *leaseSettings `json:"core_ha,omitempty"`
 	models.ClusterIdentity
 	Config     string            `json:"config"`
 	EtcdConfig string            `json:"etcd_config,omitempty"`
@@ -65,6 +70,9 @@ func readJSON(path string, v any) error {
 		return err
 	}
 	defer f.Close()
+	return decodeJSON(f, v)
+}
+func decodeJSON(f io.Reader, v any) error {
 	d := json.NewDecoder(f)
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
@@ -77,8 +85,13 @@ func readJSON(path string, v any) error {
 }
 
 func (m *nodeManifest) validate() error {
-	if m.AdminAddr == "" || !filepath.IsAbs(m.StateDir) || len(m.Clusters) == 0 {
+	if m.AdminAddr == "" || !filepath.IsAbs(m.StateDir) || (len(m.Clusters) == 0 && m.ClusterDirectory == "") {
 		return fmt.Errorf("admin_addr, absolute state_dir and clusters required")
+	}
+	if m.ClusterDirectory != "" {
+		if err := checkCatalogDir(m.ClusterDirectory); err != nil {
+			return err
+		}
 	}
 	names, ids := map[string]bool{}, map[string]bool{}
 	for _, s := range m.Clusters {
@@ -113,7 +126,7 @@ func (s clusterSpec) config(root, addr string) (*topom.Config, error) {
 	}
 	c.AdminAddr = addr
 	c.DataMigrationEnabled = false
-	// 根目录由节点管理员指定。ID 与代次均无法包含路径分隔符，拒绝预置的目录链接。
+	// 根目录由节点管理员指定。ID 与部署版本号均无法包含路径分隔符，拒绝预置的目录链接。
 	dir := root
 	for _, part := range []string{"", s.ID, strconv.FormatUint(s.Generation, 10)} {
 		dir = filepath.Join(dir, part)
@@ -151,18 +164,20 @@ type ClusterRuntime struct {
 }
 
 type CoreNode struct {
-	boot        string
-	budget      *admissionBudget
-	routing     atomic.Bool
-	manifest    nodeManifest
-	coordinator coordarg.Args
-	endpoints   string
-	etcdID      uint64
-	addr        string
-	tls         *tlsconfig.Status
-	listener    net.Listener
-	clusters    map[string]*ClusterRuntime
-	otel        *telemetry.Provider
+	catalog      catalogRuntime
+	directoryKey *consoleauth.Key
+	boot         string
+	budget       *admissionBudget
+	routing      atomic.Bool
+	manifest     nodeManifest
+	coordinator  coordarg.Args
+	endpoints    string
+	etcdID       uint64
+	addr         string
+	tls          *tlsconfig.Status
+	listener     net.Listener
+	clusters     map[string]*ClusterRuntime
+	otel         *telemetry.Provider
 }
 
 func newCoreNode(m nodeManifest, a coordarg.Args) (*CoreNode, error) {
@@ -181,7 +196,12 @@ func newCoreNode(m nodeManifest, a coordarg.Args) (*CoreNode, error) {
 		return nil, err
 	}
 	id, _ := base.InitialEndpointVersions()
-	base.Close()
+	reuse := false
+	defer func() {
+		if !reuse {
+			base.Close()
+		}
+	}()
 	secure, status, err := (tlsconfig.Files{CertFile: m.TLSCert, KeyFile: m.TLSKey, ClientCAFile: m.TLSCA}).Server()
 	if err != nil {
 		return nil, err
@@ -201,11 +221,26 @@ func newCoreNode(m nodeManifest, a coordarg.Args) (*CoreNode, error) {
 		return nil, err
 	}
 	n := &CoreNode{boot: uuid.NewString(), budget: budget, manifest: m, coordinator: a, endpoints: strings.Join(baseCfg.Endpoints, ","), etcdID: id, addr: addr, tls: status, listener: tlsconfig.Listener(l, secure), clusters: map[string]*ClusterRuntime{}}
+	if m.DirectoryKey != "" {
+		key, err := consoleauth.LoadKey(m.DirectoryKey)
+		if err != nil {
+			l.Close()
+			return nil, err
+		}
+		n.directoryKey = &key
+	}
+	if m.ClusterDirectory != "" {
+		n.catalog.client = base
+		reuse = true
+	}
 	for _, s := range m.Clusters {
 		n.clusters[s.Name] = &ClusterRuntime{spec: s}
 	}
 	n.otel, err = telemetry.Open("core", "", n.collect)
 	if err != nil {
+		if n.catalog.client != nil {
+			n.catalog.client.Close()
+		}
 		l.Close()
 		return nil, err
 	}
@@ -213,7 +248,8 @@ func newCoreNode(m nodeManifest, a coordarg.Args) (*CoreNode, error) {
 }
 
 func (n *CoreNode) collect(s *telemetry.Snapshot) {
-	for _, rt := range n.clusters {
+	n.catalog.collect(s)
+	for _, rt := range n.routes() {
 		rt.mu.RLock()
 		var online float64
 		if rt.election != nil {
@@ -343,13 +379,18 @@ func (n *CoreNode) startAll() error {
 	for _, rt := range n.clusters {
 		if rt.election != nil || rt.topom != nil {
 			n.routing.Store(true)
-			return nil
+			break
 		}
 	}
-	return fmt.Errorf("no cluster could start")
+	if n.catalog.client != nil {
+		n.startCatalog()
+	} else if !n.routing.Load() {
+		return fmt.Errorf("no cluster could start")
+	}
+	return nil
 }
 
-// 只按运维信号重试停止或失败的实例。监听、集群集合和身份变更需要重启节点。
+// SIGHUP 重试静态实例并唤醒目录同步。监听、静态集合和候选集变更仍需重启。
 func (n *CoreNode) retryStopped(path string) error {
 	var next nodeManifest
 	if err := readJSON(path, &next); err != nil {
@@ -358,13 +399,19 @@ func (n *CoreNode) retryStopped(path string) error {
 	if err := next.validate(); err != nil {
 		return err
 	}
-	if next.NodeID != n.manifest.NodeID || !maps.Equal(next.Nodes, n.manifest.Nodes) || next.Capacity != n.manifest.Capacity || next.AdminAddr != n.manifest.AdminAddr || next.HostAdmin != n.manifest.HostAdmin || next.StateDir != n.manifest.StateDir || next.TLSCert != n.manifest.TLSCert || next.TLSKey != n.manifest.TLSKey || next.TLSCA != n.manifest.TLSCA || len(next.Clusters) != len(n.clusters) {
+	if next.DirectoryKey != n.manifest.DirectoryKey || next.ClusterDirectory != n.manifest.ClusterDirectory || next.NodeID != n.manifest.NodeID || !maps.Equal(next.Nodes, n.manifest.Nodes) || next.Capacity != n.manifest.Capacity || next.AdminAddr != n.manifest.AdminAddr || next.HostAdmin != n.manifest.HostAdmin || next.StateDir != n.manifest.StateDir || next.TLSCert != n.manifest.TLSCert || next.TLSKey != n.manifest.TLSKey || next.TLSCA != n.manifest.TLSCA || len(next.Clusters) != len(n.clusters) {
 		return fmt.Errorf("node configuration changed, restart required")
 	}
 	for _, s := range next.Clusters {
 		rt := n.clusters[s.Name]
 		if rt == nil || s.ClusterIdentity != rt.spec.ClusterIdentity || s.Mode != rt.spec.Mode {
 			return fmt.Errorf("cluster identity changed")
+		}
+	}
+	if n.catalog.wake != nil {
+		select {
+		case n.catalog.wake <- struct{}{}:
+		default:
 		}
 	}
 	for _, s := range next.Clusters {
@@ -403,8 +450,12 @@ func (n *CoreNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "one explicit signed cluster path required", http.StatusBadRequest)
 		return
 	}
-	rt := n.clusters[name]
+	rt := n.routes()[name]
 	if rt == nil {
+		if n.catalog.unavailable(name) {
+			problem(w, 503, "cluster_configuration_pending")
+			return
+		}
 		http.NotFound(w, r)
 		return
 	}
@@ -425,13 +476,14 @@ func (n *CoreNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (n *CoreNode) close() {
 	n.routing.Store(false)
 	n.listener.Close()
-	for _, rt := range n.clusters {
+	n.catalog.close()
+	for _, rt := range n.routes() {
 		if rt.election != nil {
 			rt.election.cancel()
 		}
 	}
 	var wg sync.WaitGroup
-	for _, rt := range n.clusters {
+	for _, rt := range n.routes() {
 		if rt.election != nil {
 			wg.Go(rt.election.close)
 		}
@@ -490,7 +542,10 @@ func runCoreNode(cfg *coreConfig) error {
 			}
 		case <-ctx.Done():
 			n.routing.Store(false)
-			for _, rt := range n.clusters {
+			if n.catalog.cancel != nil {
+				n.catalog.cancel()
+			}
+			for _, rt := range n.routes() {
 				if rt.election != nil {
 					rt.election.cancel()
 				}

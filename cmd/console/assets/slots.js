@@ -374,7 +374,7 @@ consoleApp.component('slotsPage', {
                     </div>
 
                     <div class="slots-distribution-footer">
-                        <span>{{$ctrl.refreshFeedback || '有非终态 Action 时每 3 秒自动刷新；其余时间不轮询。'}}</span>
+                        <span>{{$ctrl.refreshFeedback || '有尚未结束的迁移操作时每 3 秒自动刷新；其余时间不轮询。'}}</span>
                         <span>最后更新：{{$ctrl.lastUpdateText()}}</span>
                     </div>
                 </section>
@@ -893,7 +893,7 @@ consoleApp.component('slotsPage', {
                         key: 'migrating',
                         title: 'Migrating',
                         value: ctrl.summary.migrating,
-                        caption: ctrl.hasSlotData ? ctrl.summary.pending + ' 个 Pending · ' + ctrl.summary.active + ' 个非终态' : '等待 slot 数据',
+                        caption: ctrl.hasSlotData ? ctrl.summary.pending + ' 个 Pending · ' + ctrl.summary.active + ' 个未结束' : '等待 slot 数据',
                         icon: 'activity',
                         theme: 'neutral'
                     },
@@ -1180,7 +1180,7 @@ consoleApp.component('slotsPage', {
                 if (options.afterMutation) { return '变更后刷新完成 · ' + time; }
                 if (options.manual) { return '手动刷新完成 · ' + time; }
                 if (options.shell) { return 'Shell 刷新完成 · ' + time; }
-                if (options.automatic) { return '非终态 Action 自动刷新完成 · ' + time; }
+                if (options.automatic) { return '已刷新尚未结束的迁移操作 · ' + time; }
                 return '后台刷新完成 · ' + time;
             }
 

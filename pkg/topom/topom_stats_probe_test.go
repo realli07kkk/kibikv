@@ -125,7 +125,7 @@ func TestHealthProbeDoesNotOverwriteNewerSample(t *testing.T) {
 	server := redistest.NewServer(t, statsTestHandler)
 	addr := server.Addr()
 	contextCreateGroup(t, tm, statsTestGroup(1, addr))
-	// 同一地址的复探已超时，整批等待其他节点期间，周期采样确认该节点已恢复。
+	// 对同一地址再次探测已超时，整批等待其他节点期间，周期采样确认该节点已恢复。
 	late := &RedisStats{sampled: time.Now(), Timeout: true}
 	newer := refreshRedisStats(t, tm, addr)
 	if newer.Stats == nil || !newer.sampled.After(late.sampled) {

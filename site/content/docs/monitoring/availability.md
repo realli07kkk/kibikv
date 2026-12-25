@@ -10,7 +10,7 @@ description: 在 Core 之外检查入口、各组验证键、主机和 etcd，�
 
 ## 1. 选择实际业务路径
 
-在与应用相同的网络上准备同版 `kibikv-admin` 和一份已审查的[预期清单](/docs/deployment/plans/)。按实际产品、入口和 slot 表填写。拒绝从不可信来源读取目标地址。先执行离线命令，保护输出目录，清单包含内网地址。
+在与应用相同的网络上准备同版 `kibikv-admin` 和一份已审查的[预期清单](/docs/deployment/plans/)。按实际集群、入口和 slot 表填写。拒绝从不可信来源读取目标地址。先执行离线命令，保护输出目录，清单包含内网地址。
 
 ```sh
 umask 077
@@ -36,7 +36,7 @@ plan=./my-layout.json
 | `timeout` 或 `error` | 查业务网络、证书、身份、限流和目标组。另用清单在线模式核对实际路由 |
 | `unknown` | 未在预算内取得结论。先核对规模、执行时间与采集重叠 |
 
-清单里的组号代表预期。一次正确读回不能证明所有 slot 已收敛、写入也正常或不同入口读到了同一物理主库。
+清单里的组号代表预期。一次正确读回不能证明所有 slot 已收敛、写入也正常或不同入口读到了同一节点实际报告的主库。
 
 ## 2. 接到独立采集器
 
@@ -57,7 +57,7 @@ esac
 exit "$rc"
 ```
 
-让采集账号能读取最终文件。每个产品、入口和组只保留一个来源，建议 30 秒一轮，抓取间隔应明显小于两分钟。主机和入口中的 IPv6 使用规范短写。标签重叠导致同一目标出现多套时序时，规则会报告缺测，先核对采集来源。确认采集端不会重命名 `product`、`entry`、`group`。如果复用主机采集器，避免目标层同名标签遮蔽文本内的产品标签。
+让采集账号能读取最终文件。每个集群、入口和组只保留一个来源，建议 30 秒一轮，抓取间隔应明显小于两分钟。主机和入口中的 IPv6 使用规范短写。标签重叠导致同一目标出现多套时序时，规则会报告缺测，先核对采集来源。确认采集端不会重命名 `product`、`entry`、`group`。如果复用主机采集器，避免目标层同名标签遮蔽文本内的集群标签。
 
 | 外部指标 | 读数 |
 | --- | --- |
@@ -66,13 +66,13 @@ exit "$rc"
 | `kibikv_probe_success` | 一致为 1，明确失败为 0，未执行时缺测 |
 | `kibikv_probe_duration_seconds` | 从建连到结果的秒数。失败时也有耗时，未知时缺测 |
 
-在同一查询数据源额外采集主机和 etcd 后，可打开[主机与 etcd 看板](../grafana/#13-主机与-etcd)。用 `job=kibikv-node` 抓取主机指标，`job=kibikv-etcd` 抓取成员指标，`host` 统一为清单 IP，`product` 对应产品名。主机需提供 CPU、MemAvailable、filefd、文件系统、diskstats、网络与 timex 系列，成员需提供 Leader、提案、WAL 与 peer 直方图。未启用的采集项留空。所有采集端点限授权管理网访问。
+在同一查询数据源额外采集主机和 etcd 后，可打开[主机与 etcd 看板](../grafana/#13-主机与-etcd)。用 `job=kibikv-node` 抓取主机指标，`job=kibikv-etcd` 抓取成员指标，`host` 统一为清单 IP，`product` 对应集群名。主机需提供 CPU、MemAvailable、filefd、文件系统、diskstats、网络与 timex 系列，成员需提供 Leader、提案、WAL 与 peer 直方图。未启用的采集项留空。所有采集端点限授权管理网访问。
 
 ## 3. 在独立环境生成和核对规则
 
-启用 `--otel` 后也会生成内置巡检失效、排空未决、旧主隔离待核对和旧 HA 身份拒绝规则。收到告警先按集群 ID 查看当前管理主的 [巡检状态](../../operations/managed-core/#内置观察)。
+启用 `--otel` 后也会生成内置巡检失效、排空待确认、原主库隔离待核对和旧 HA 身份拒绝规则。收到告警先按集群 ID 查看当前 Master 的 [巡检状态](../../operations/managed-core/#内置观察)。
 
-默认只生成逐入口、逐组缺测、读回失败以及同组所有入口读回失败规则。确认已采集相应数据再加 `--otel`、`--node` 和 `--etcd`。`--otel` 使用原生点号标签。共享 Core 以清单样本辅助判定采集中断。租约模式另按集群检查就绪管理主数量、接管容量和恢复阻塞。先确认各节点均有近期样本，所有节点缺测时优先处理采集告警。磁盘阈值可选，必须按环境计算，配合 `--node --disk-percent=N` 使用。
+默认只生成逐入口、逐组缺测、读回失败以及同组所有入口读回失败规则。确认已采集相应数据再加 `--otel`、`--node` 和 `--etcd`。`--otel` 使用原生点号标签。共享 Core 以清单样本辅助判定采集中断。租约模式另按集群检查就绪 Master 数量、接管容量和恢复阻塞。先确认各节点均有近期样本，所有节点缺测时优先处理采集告警。磁盘阈值可选，必须按环境计算，配合 `--node --disk-percent=N` 使用。
 
 ```sh
 python3 -B deploy/observability/rules.py probe-inventory.json > probe-rules.yaml
@@ -83,7 +83,7 @@ python3 -B deploy/observability/rules.py probe-inventory.json --otel --node --et
 
 - 正常时，确认所有预期组合均有近期数据。观察点停止更新应触发缺测，不要依赖旧的成功值。
 - 单入口失败查[业务连接](/docs/troubleshooting/access/)。同组全部入口失败查[slot 与路由](/docs/troubleshooting/routing/)。缺测目标不会被当作明确读回失败。
-- Core 全部实例无样本、Proxy 全部实例无样本、采集帧不新鲜和外发异常分别判断。在隔离观察点验证通知通道，不与内置告警共用唯一故障点。
-- 观察不到多数 etcd 成员只表示无法确认，先暂停变更，按[管理锁排查](/docs/troubleshooting/control/)核实。不要自动解锁或切主。
+- Core 全部实例无样本、Proxy 全部实例无样本、采集数据已过期和外发异常分别判断。在隔离观察点验证通知通道，不与内置告警共用唯一故障点。
+- 观察不到多数 etcd 成员只表示无法确认，先暂停变更，按[管理锁排查](/docs/troubleshooting/control/)核实。不要自动解锁或切换主库。
 
 需要核算恢复时间时，保留每轮 `--probe=sample` 的整行输出并参阅[恢复目标与演练复盘](/docs/operations/resilience/)。

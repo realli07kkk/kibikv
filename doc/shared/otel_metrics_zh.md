@@ -1,11 +1,11 @@
 ## KibiKV 原生 OpenTelemetry 指标字典
 
-这份字典覆盖 363 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。151 个由 Go 组件直接上报，212 个由 Core 从集群监控帧转换。不同资源可以使用同一个名称，共有 285 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
+这份字典覆盖 366 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。154 个由 Go 组件直接上报，212 个由 Core 从集群监控帧转换。不同资源可以使用同一个名称，共有 285 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
 
 ## 读数约定
 
-- **Gauge**（259 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
-- **Sum**（88 个）是单调累加的累计值。按实例和标签分开计算增量或速率，再按需要聚合。实例重启或手动清零可能重置基线。只有一个样本的短任务请查原值。
+- **Gauge**（261 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
+- **Sum**（89 个）是单调累加的累计值。按实例和标签分开计算增量或速率，再按需要聚合。实例重启或手动清零可能重置基线。只有一个样本的短任务请查原值。
 - **Histogram**（16 个）是以秒计的累计耗时分布。在配套 VictoriaMetrics 中，`_count` 为样本数，`_sum` 为耗时之和，`_bucket` 按 `le` 标记不超过桶边界的样本数。区间均值用同段耗时增量除以样本增量，分位数从桶计算。没有新样本时不应解释为零延迟。
 - **单位**沿用 OTLP 元数据。`1` 表示数量、状态、标识或无量纲比值，`1/s` 表示每秒次数，`{cpu}` 表示核数，`%` 表示百分数。`By` 表示字节，`By/s` 和 `KiBy/s` 分别表示字节每秒和 KiB 每秒。`s`、`us` 表示秒和微秒，`ms/s` 与 `us/s` 表示每秒累计的毫秒和微秒。
 - **资源**用 `service.name` 区分 `kibikv-proxy`、`kibikv-core`、`kibikv-ha`、`kibikv-console`、`kibikv-admin` 和 `kibikv-shake`，另有 `service.instance.id`、`service.version` 和 `kibikv.component`。单机每次初始化生成新实例标识。共享 Core 同一进程共用实例标识，进程指标只上报一次。每个运行集群带 `kibikv.product`、`kibikv.cluster.id` 和 `kibikv.cluster.generation`。节点上报的集群在线状态用数据点属性 `kibikv.product` 和 `cluster_id` 区分集群。表中「通用」指全部六种组件，短任务可能只在退出时上报一次。
@@ -16,11 +16,11 @@
 
 | 属性 | 取值和使用方法 |
 | --- | --- |
-| `scope`、`resource` | `cluster` 为全产品，`proxy` 和 `server` 为节点地址，`group` 和 `slot` 为编号，`command` 为命令名，`rule` 为策略类型和规则 ID，`error` 为错误码，`migration` 为作业 ID。不要跨层相加。 |
+| `scope`、`resource` | `cluster` 为整个集群，`proxy` 和 `server` 为节点地址，`group` 和 `slot` 为编号，`command` 为命令名，`rule` 为策略类型和规则 ID，`error` 为错误码，`migration` 为作业 ID。不要跨层相加。 |
 | `command`、`stage` | 请求采样按命令区分。total 为端到端，route 为路由，queue 为后端排队，roundtrip 为往返，ordered_wait 为等待按序输出，write 为写回。各阶段分位数不能相加。 |
 | `pool`、`phase` | shared 为共享连接，reactor 为事件循环连接，dedicated 为独享连接。connect 表示建连，io 表示读写。 |
 | `reactor`、`queue` | 每个代理内部的循环编号。inbox 为消息，client_ring 为客户端请求环，backend 为后端未完成请求，parked 为等待再次处理输入的客户端。 |
-| `source`、`success` | ha 为独立 HA 轮询，sentinel 为 Sentinel 观察或接管，planned 为计划切换，promotion 为普通提升，ha_deferred 为有已确认停服入口需要补发路由的 HA 提升，ha_retained 为提交升主前恢复原主路由。成功与失败分别为 true 和 false。 |
+| `source`、`success` | ha 为独立 HA 轮询，sentinel 为 Sentinel 观察或接管，planned 为计划切换，promotion 为普通提升，ha_deferred 为有已确认停服入口需要补发路由的 HA 提升，ha_retained 为提交提升副本的请求前恢复原主库路由。成功与失败分别为 true 和 false。 |
 | `signal`、`code` | 导出信号为 metrics、logs、traces。协调器错误码采用 gRPC 状态名。 |
 | `operation`、HTTP 属性 | 管理动作使用固定操作名。HTTP 只保留请求方法、路由模板与状态码。 |
 
@@ -67,35 +67,38 @@
 | `kibikv_dashboard_replication_actions` | 复制动作节点数 | Gauge | `1` | Core | `state` | 按已发布拓扑统计 pending、syncing、synced_failed 三种状态的节点数。无拓扑时缺测，已有拓扑时空状态报零。同步结果待补记时仍计入 syncing，不能据此推断后端命令仍在执行。 |
 | `kibikv_dashboard_deferred_probes_total` | 延后发布探测 | Sum | `1` | Core | — | 探测结果在同步等待预算内未合并，转由后台继续发布的次数。 |
 | `kibikv_dashboard_skipped_probes_total` | 跳过发布探测 | Sum | `1` | Core | — | 拓扑锁忙且后台发布名额已满时仅验证、不合并结果的次数。持续增长时检查控制面争用。 |
-| `kibikv_core_cluster_online` | 共享 Core 集群在线状态 | Gauge | `1` | Core | `cluster_id` | 按节点清单中的合法集群身份采样。持久模式运行中或租约模式本机管理主就绪为 1，备机、启动失败或停止为 0。进程退出后缺测。单机模式不产生此指标。 |
+| `kibikv_core_cluster_online` | 共享 Core 集群在线状态 | Gauge | `1` | Core | `cluster_id` | 按节点清单中的合法集群身份采样。持久模式运行中或租约模式本机 Master 就绪为 1，备节点、启动失败或停止为 0。进程退出后缺测。单机模式不产生此指标。 |
 
 ### 多节点 Core 选主与接管
 
 | 指标名 | 简称 | 类型 | 单位 | 来源 | 额外属性 | 含义与判读 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `kibikv_core_leader_ready` | 管理主就绪 | Gauge | `1` | Core | `cluster_id` | 本节点持有已确认的 Ready 任期时为 1。按集群跨节点求和，正常为 1。备机为 0，缺测另查进程。 |
-| `kibikv_core_metadata_write_ready` | 元数据写入就绪 | Gauge | `1` | Core | `cluster_id` | 管理主就绪且显式开放空分组增删时为 1。不能据此放行后端操作。 |
-| `kibikv_core_failover_sample_age_seconds` | 内置巡检样本年龄 | Gauge | `s` | Core | `cluster_id` | 最近一次完整巡检距今的秒数。仅启用内置巡检且当前任期已有样本时提供。 |
-| `kibikv_core_failover_sample_stale` | 内置巡检样本失效 | Gauge | `1` | Core | `cluster_id` | 任期内未取得样本或样本年龄超过两轮周期与 5 秒的较大值为 1。关闭和待机不报。 |
-| `kibikv_core_failover_drain_pending` | 入口排空未确认 | Gauge | `1` | Core | `cluster_id` | 排空超时或紧急冻结回执未齐为 1。不能据此释放连接或重放业务。 |
-| `kibikv_core_failover_fenced_pending` | 旧主隔离待核对 | Gauge | `1` | Core | `cluster_id` | 隔离结果未知、已隔离尚未确认升主或持续隔离证明失效时为 1。 |
+| `kibikv_core_catalog_loaded_clusters` | 动态集群已载入 | Gauge | `1` | Core | — | 开启动态目录的节点已载入的动态路由数，包含候选，按进程查看。 |
+| `kibikv_core_catalog_pending_clusters` | 动态集群待载入 | Gauge | `1` | Core | — | 本节点最近一次成功同步时，已批准但等待本地配置、校验或旧实例退出的动态集群数。 |
+| `kibikv_core_catalog_sync_errors_total` | 动态目录同步失败 | Sum | `1` | Core | — | 本节点读取或校验目录快照、校验整体容量失败的累计次数。单条配置未就绪另计待载入数。 |
+| `kibikv_core_leader_ready` | Master 就绪 | Gauge | `1` | Core | `cluster_id` | 本节点已确认是 Master 且状态为 Ready 时为 1。按集群跨节点求和，正常为 1。备节点为 0，缺测另查进程。 |
+| `kibikv_core_metadata_write_ready` | 空分组增删是否可用 | Gauge | `1` | Core | `cluster_id` | Master 就绪且启用空分组增删时为 1。只允许新建空分组或删除没有 slot 引用的空分组。不能据此判断业务写入或后端操作是否可用。 |
+| `kibikv_core_failover_sample_age_seconds` | 距上次内置巡检的时间 | Gauge | `s` | Core | `cluster_id` | 最近一次完整巡检距今的秒数。仅在启用内置巡检且 Master 本次接管后已有样本时提供。 |
+| `kibikv_core_failover_sample_stale` | 内置巡检样本失效 | Gauge | `1` | Core | `cluster_id` | Master 本次接管后尚无样本，或样本距今超过两轮巡检周期与 5 秒中的较大值时为 1。未启用巡检或节点为备节点时不上报。 |
+| `kibikv_core_failover_drain_pending` | 入口排空未确认 | Gauge | `1` | Core | `cluster_id` | 排空超时或紧急暂停转发的确认不全为 1。不能据此释放连接或重放业务。 |
+| `kibikv_core_failover_fenced_pending` | 原主库隔离待核对 | Gauge | `1` | Core | `cluster_id` | 隔离结果未知、已隔离尚未确认副本提升结果或持续隔离证明失效时为 1。 |
 | `kibikv_core_failover_decisions_total` | 内置巡检与提升 | Sum | `1` | Core | `cluster_id`、`result` | 本机累计分组评估 observe、阻塞判定 blocked、执行端提交尝试 submitted、完成提交 completed。阻塞可跨轮重复，提交尝试不代表实际送达。 |
 | `kibikv_core_failover_legacy_rejected_total` | 旧 HA 身份拒绝 | Sum | `1` | Core | `cluster_id` | 租约模式拒绝已验签的旧 HA 服务请求次数。无效签名不计。 |
-| `kibikv_core_tasks_queued` | 共享任务待调度 | Gauge | `1` | Core | `cluster_id` | 开启共享任务后当前任期最近一次采样的排队定义数，包括尚未到期的计划。待机不报。 |
-| `kibikv_core_tasks_running` | 共享任务执行中 | Gauge | `1` | Core | `cluster_id` | 已领取或已提交但还没有终态的任务数，不含通知。 |
-| `kibikv_core_tasks_review` | 共享窗口待核对 | Gauge | `1` | Core | `cluster_id` | 可能已经执行、结果待核对的窗口数。请查原节点与执行证据。 |
+| `kibikv_core_tasks_queued` | 共享任务待调度 | Gauge | `1` | Core | `cluster_id` | 开启共享任务后，Master 最近一次采样的排队任务数，包括尚未到期的计划。备节点不报。 |
+| `kibikv_core_tasks_running` | 共享任务执行中 | Gauge | `1` | Core | `cluster_id` | 已领取或已提交但尚未结束的任务数，不含通知。 |
+| `kibikv_core_tasks_review` | 待核对的共享任务执行记录 | Gauge | `1` | Core | `cluster_id` | 可能已执行但结果尚未确认的任务执行次数。请在原执行节点核对执行记录。 |
 | `kibikv_core_task_deliveries_pending` | 任务通知待确认 | Gauge | `1` | Core | `cluster_id` | 排队、发送中及结果未知的通知数。结果未知时不自动重发。 |
 | `kibikv_core_task_transitions_total` | 共享任务状态变更 | Sum | `1` | Core | `cluster_id`、`result` | 本节点累计领取或接续 claimed、提交 submitted、回写结果 finished、容量拒绝 capacity。提交和回写含通知，容量拒绝可能重复计数，不能据此统计业务成功数。 |
-| `kibikv_core_recovery_blocked` | 接管受阻 | Gauge | `1` | Core | `cluster_id` | 本地任期存在未通过的恢复核对时为 1。原因见授权状态接口。 |
+| `kibikv_core_recovery_blocked` | 接管受阻 | Gauge | `1` | Core | `cluster_id` | 本节点接管时仍有恢复检查未通过则为 1。可在 Core 高可用页查看原因。 |
 | `kibikv_core_capacity_exhausted` | 接管容量不足 | Gauge | `1` | Core | `cluster_id` | 本轮因活动集群、资源或并发恢复预算不足而等待时为 1。 |
-| `kibikv_core_lease_ack_age_seconds` | 续租确认年龄 | Gauge | `s` | Core | `cluster_id` | 从最后一次成功续租的请求发出到采样的秒数。未确认或无本地任期时缺测。 |
-| `kibikv_core_ownership_age_seconds` | 权属核对年龄 | Gauge | `s` | Core | `cluster_id` | 从最后一次成功线性核对的请求发出到采样的秒数。未确认或无本地任期时缺测。 |
-| `kibikv_core_progress_age_seconds` | 管理进展年龄 | Gauge | `s` | Core | `cluster_id` | 自任期开始或最后一次完成串行自检、有效恢复步骤以来的秒数。备机缺测。 |
-| `kibikv_core_election_attempts_total` | 竞选尝试 | Sum | `1` | Core | `cluster_id` | 本节点通过容量检查后发起的竞选次数，含失败和竞争落败。 |
-| `kibikv_core_leadership_losses_total` | 任期结束 | Sum | `1` | Core | `cluster_id` | 本地任期完成清理的次数，含主动让位和停机。 |
-| `kibikv_core_forward_total` | 管理请求转发 | Sum | `1` | Core | `cluster_id` | 转给已核对管理主的尝试次数。仅首个接入节点记录。 |
-| `kibikv_core_write_outcome_unknown_total` | 写入结果未知 | Sum | `1` | Core | `cluster_id` | 本地提交或节点转发未取得明确结果的次数。按操作号查证，不能按失败重发。 |
-| `kibikv_core_takeover_duration_seconds` | 本地接管耗时 | Histogram | `s` | Core | `cluster_id` | 从本机开始竞选到该任期首次就绪的秒数。未就绪的任期不计，不包含旧租约到期等待。 |
+| `kibikv_core_lease_ack_age_seconds` | 距上次续租确认的时间 | Gauge | `s` | Core | `cluster_id` | 从最后一次成功续租的请求发出到采样的秒数。尚未确认或本机为备节点时缺测。 |
+| `kibikv_core_ownership_age_seconds` | 距上次确认 Master 身份的时间 | Gauge | `s` | Core | `cluster_id` | 从最近一次成功确认 Master 身份的请求发出到采样的秒数。尚未确认或本机为备节点时缺测。 |
+| `kibikv_core_progress_age_seconds` | 距上次自检或恢复进展的时间 | Gauge | `s` | Core | `cluster_id` | 从最近一次完成自检或恢复步骤到采样的秒数。首次检查前从开始接管时算起。备节点缺测。 |
+| `kibikv_core_election_attempts_total` | 选主尝试次数 | Sum | `1` | Core | `cluster_id` | 本节点通过容量检查后参与选主的次数，包括请求失败和其他节点成为 Master 的情况。 |
+| `kibikv_core_leadership_losses_total` | 本节点退出 Master 的次数 | Sum | `1` | Core | `cluster_id` | 本节点停止作为 Master 运行并完成清理的次数，包括手动切换和停机。 |
+| `kibikv_core_forward_total` | 转发到 Master 的请求 | Sum | `1` | Core | `cluster_id` | 转给已确认的 Master 的尝试次数。仅首个接入节点记录。 |
+| `kibikv_core_write_outcome_unknown_total` | 写入结果未知 | Sum | `1` | Core | `cluster_id` | 本地提交或节点转发未取得明确结果的次数。按操作 ID 查证，不能按失败重发。 |
+| `kibikv_core_takeover_duration_seconds` | Master 接管耗时 | Histogram | `s` | Core | `cluster_id` | 从本节点开始参与选主到成为 Master 并首次就绪的秒数。仅统计成功就绪的样本，不含等待旧租约过期的时间。 |
 
 ### 告警外发
 
@@ -119,43 +122,43 @@
 | `kibikv_coordinator_confirmed_writes_total` | 回读确认写入 | Sum | `1` | Core | — | Core 对不确定写入通过后续核验确认已落地的次数。它只反映可核验路径。 |
 | `kibikv_coordinator_lock_held` | 控制权确认 | Gauge | `1` | Core | — | 最近获取或核对 Core 所有权成功为 1，未取得、校验失败或释放为 0。未额外轮询锁。 |
 | `kibikv_coordinator_lock_acquire_failures_total` | 获取锁失败 | Sum | `1` | Core | — | Core 获取协调器排他锁失败的次数，检查现有持有者和连接状态。 |
-| `kibikv_coordinator_lock_check_failures_total` | 所有权核验失败 | Sum | `1` | Core | — | Core 核对同一代际锁时读取失败、记录缺失或持有者不符的次数。 |
+| `kibikv_coordinator_lock_check_failures_total` | 所有权核验失败 | Sum | `1` | Core | — | Core 核对同一版本的拓扑锁时读取失败、记录缺失或持有者不符的次数。 |
 
 ### Proxy 注册与续租
 
 | 指标名 | 简称 | 类型 | 单位 | 组件 | 额外属性 | 含义与判读 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `kibikv_coordinator_registered` | 在线登记状态 | Gauge | `1` | Proxy | — | 注册客户端最近确认本机在线记录归属时为 1，未确认或续租结束为 0。仅注册功能启用时提供。 |
-| `kibikv_coordinator_lease_ttl_seconds` | 租约剩余时间 | Gauge | `s` | Proxy | — | 按有效续租回执和本地时间估算的剩余秒数。结合注册状态判断，不能当成远端实时查询。 |
-| `kibikv_coordinator_keepalive_age_seconds` | 续租回执年龄 | Gauge | `s` | Proxy | — | 距最近一次有效租约续期回执的秒数。尚无回执时缺测。 |
-| `kibikv_coordinator_keepalive_responses_total` | 续租回执 | Sum | `1` | Proxy | — | 收到 TTL 大于零的有效续租响应总数。长期停止增长时结合剩余时间核对。 |
+| `kibikv_coordinator_lease_ttl_seconds` | 租约剩余时间 | Gauge | `s` | Proxy | — | 按有效续租确认和本地时间估算的剩余秒数。结合注册状态判断，不能当成远端实时查询。 |
+| `kibikv_coordinator_keepalive_age_seconds` | 距上次续租确认的时间 | Gauge | `s` | Proxy | — | 距最近一次有效续租确认的秒数。尚无确认记录时缺测。 |
+| `kibikv_coordinator_keepalive_responses_total` | 续租确认 | Sum | `1` | Proxy | — | 收到 TTL 大于零的有效续租响应总数。长期停止增长时结合剩余时间核对。 |
 | `kibikv_coordinator_keepalive_failures_total` | 续租异常退出 | Sum | `1` | Proxy | — | 建立续租失败、流关闭或登记归属变化等导致续租意外结束的累计次数。排除正常关闭。 |
 | `kibikv_coordinator_registration_retries_total` | 在线登记重试 | Sum | `1` | Proxy | — | 在线登记循环进入重试的次数，可与 RPC 失败码对照。 |
 | `kibikv_coordinator_registration_repairs_total` | 在线记录修复 | Sum | `1` | Proxy | — | 租约仍在但在线键缺失时，补写并确认成功的累计次数。 |
 
-### HA 巡检与切主
+### HA 巡检与主库切换
 
 | 指标名 | 简称 | 类型 | 单位 | 组件 | 额外属性 | 含义与判读 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `kibikv_ha_health_available` | 巡检样本可用 | Gauge | `1` | HA、Core | `cluster_id` | 独立 HA 无集群标签，内置 HA 按活动任期带集群标签，以下四项相同。最近一次 HA 轮询成功取得新鲜健康样本为 1，取不到为 0。为 0 时本轮节点数会缺失。 |
+| `kibikv_ha_health_available` | 巡检样本可用 | Gauge | `1` | HA、Core | `cluster_id` | 独立 HA 无集群标签，内置 HA 由 Master 上报并带集群标签，以下四项相同。最近一次 HA 轮询成功取得有效的健康样本为 1，取不到为 0。为 0 时本轮节点数会缺失。 |
 | `kibikv_ha_proxies` | 受检代理数 | Gauge | `1` | HA、Core | `cluster_id` | HA 轮询样本中按代理标识统计的 Proxy 总数，包含异常和缺测成员。 |
 | `kibikv_ha_proxies_alive` | 正常代理数 | Gauge | `1` | HA、Core | `cluster_id` | HA 把状态判为存活的 Proxy 数。与同轮受检代理数比较。 |
 | `kibikv_ha_servers` | 受检节点数 | Gauge | `1` | HA、Core | `cluster_id` | 轮询结果中按地址计数的存储节点总数，包含主库与副本。 |
 | `kibikv_ha_servers_ready` | 同步就绪节点数 | Gauge | `1` | HA、Core | `cluster_id` | 巡检判为同步就绪的节点数，包括角色正确的主库以及上游匹配且链路正常的副本。 |
-| `kibikv_ha_failure_detection_duration_seconds` | 故障确认耗时 | Histogram | `s` | HA、Core | `source` | 独立 HA 从首次疑似到定向复探确认，内置 core 记录每组首次复探确认故障耗时，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。 |
-| `kibikv_ha_election_duration_seconds` | 候选选择与选举耗时 | Histogram | `s` | HA、Core | `source`、`success` | 独立 HA 和内置 core 记录本地选择副本所用时间，Sentinel 记录发起选举到当选或未当选。按来源和成功标记分开分析。 |
-| `kibikv_ha_route_convergence_duration_seconds` | 路由下发耗时 | Histogram | `s` | Core | `source`、`success` | 内置 core 统计锁定状态的新路由下发与核对。其他来源统计 Core 最终下发变更路由至收到回执或报错的单次耗时，区分普通提升、带停服入口的 HA 提升、计划切主与 Sentinel。ha_deferred 成功表示其余入口已确认，停服入口待补发。ha_retained 计原路由重新下发，无角色变化。没有受影响的 slot 或代理时不计。 |
-| `kibikv_ha_subscription_failures_total` | 选举订阅失败 | Sum | `1` | Core | `source` | Core 独立监听 Sentinel 选举事件失败的次数。上升时检查订阅权限和网络，原有切主通知通道独立。 |
+| `kibikv_ha_failure_detection_duration_seconds` | 故障确认耗时 | Histogram | `s` | HA、Core | `source` | 独立 HA 统计从首次发现异常到再次探测确认故障的时间，内置 core 记录各组首次通过再次探测确认故障的耗时，Sentinel 从主观到客观下线。每台 Sentinel 分别计时，样本数不等于故障次数。 |
+| `kibikv_ha_election_duration_seconds` | 候选选择与选举耗时 | Histogram | `s` | HA、Core | `source`、`success` | 独立 HA 和内置 core 记录本地选择副本所用时间，Sentinel 记录发起选举到结果确认的耗时。按来源和成功标记分开分析。 |
+| `kibikv_ha_route_convergence_duration_seconds` | 路由下发耗时 | Histogram | `s` | Core | `source`、`success` | 内置 core 统计锁定状态的新路由下发与核对。其他来源统计 Core 最终下发变更路由至得到确认或报错的单次耗时，区分普通提升、带停服入口的 HA 提升、主库计划切换与 Sentinel。ha_deferred 成功表示其余入口已确认，停服入口待补发。ha_retained 计原路由重新下发，无角色变化。没有受影响的 slot 或代理时不计。 |
+| `kibikv_ha_subscription_failures_total` | 选举订阅失败 | Sum | `1` | Core | `source` | Core 独立监听 Sentinel 选举事件失败的次数。上升时检查订阅权限和网络，原有主库切换通知通道独立。 |
 
 ### 主库地址核对
 
 | 指标名 | 简称 | 类型 | 单位 | 组件 | 额外属性 | 含义与判读 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `kibikv_ha_identity_probe_duration_seconds` | 地址核对耗时 | Histogram | `s` | Core、Proxy | — | 每轮主库别名探测耗时，含 Proxy 同代重报和下发复核。包括排队、连接、认证和 INFO，截止或取消也计入。无需探测时无新样本，不含获取拓扑锁和路由提交。 |
+| `kibikv_ha_identity_probe_duration_seconds` | 地址核对耗时 | Histogram | `s` | Core、Proxy | — | 每轮主库别名探测耗时，包括 Proxy 在 Sentinel 配置版本不变且再次报告同一地址时的复核，以及接收 Core 路由下发时的复核。包括排队、连接、认证和 INFO，截止或取消也计入。无需探测时无新样本，不含获取拓扑锁和路由提交。 |
 | `kibikv_ha_identity_addresses_total` | 核对地址数 | Sum | `1` | Core、Proxy | `result` | 每轮按地址去重。ok 取得非空 run_id，failed 表示请求失败或缺少标识，timeout 表示探测超时，canceled 表示执行中取消，skipped 表示截止或取消前未开始。取得标识不代表两个地址相同。 |
-| `kibikv_ha_identity_stale_total` | 过期核对批次 | Sum | `1` | Core、Proxy | — | 监控实例失效、下发任期过期或相关组状态变化，导致至少一组结果作废的探测批次。每轮最多一次，进程关闭不计。持续增加时核对拓扑变更与订阅重建记录。 |
-| `kibikv_ha_identity_pending_groups` | 待复核组数 | Gauge | `1` | Proxy | — | 采用选举地址后仍未核实旧地址身份的组数，包含已用尽重试次数的组。确认同址或异主、Core 接受当前地址、选举更新或组退出时移除。与等待下发确认的 slot 数不同。 |
-| `kibikv_ha_identity_recovered_total` | 别名收敛次数 | Sum | `1` | Proxy | — | 同代际重报或 Core 下发经核对确认同一进程并实际校正主地址的累计组次，每组每次变更只计一次。首次直接识别、异主、失效结果和同址下发不计。 |
+| `kibikv_ha_identity_stale_total` | 过期核对批次 | Sum | `1` | Core、Proxy | — | 因监控实例失效、Proxy 拒绝缺少版本或版本过旧的路由下发请求、相关分组状态变化等原因，导致至少一组探测结果作废的批次数。每轮最多一次，进程关闭不计。持续增加时核对拓扑变更与订阅重建记录。 |
+| `kibikv_ha_identity_pending_groups` | 待复核组数 | Gauge | `1` | Proxy | — | 采用选举地址后仍未核实旧地址身份的组数，包含已用尽重试次数的组。确认是同一进程或不同主库进程、Core 接受当前地址、选举更新或组退出时移除。与等待下发确认的 slot 数不同。 |
+| `kibikv_ha_identity_recovered_total` | 别名收敛次数 | Sum | `1` | Proxy | — | Sentinel 在同一配置版本下再次报告地址或 Core 下发路由后，Proxy 确认两个地址指向同一进程并实际校正主库地址的累计组次，每组每次变更只计一次。首次直接识别、确认是不同主库进程、探测结果失效和重复下发同一地址不计。 |
 
 ### Shake 迁移进程
 
@@ -201,7 +204,7 @@
 
 | 指标名 | 简称 | 类型 | 单位 | 组件 | 额外属性 | 含义与判读 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `kibikv_proxy_backend_connections` | 后端连接对象 | Gauge | `1` | Proxy | — | 默认主副本池及用户连接池中已创建的后端连接对象数，含暂未就绪的对象。 |
+| `kibikv_proxy_backend_connections` | 后端连接对象 | Gauge | `1` | Proxy | — | 默认的主库、副本和用户连接池中已创建的后端连接对象数，含暂未就绪的对象。 |
 | `kibikv_proxy_backend_ready` | 就绪后端连接 | Gauge | `1` | Proxy | — | 共享连接池中连接状态为已连接的对象数。与同口径连接对象总数比较。 |
 | `kibikv_proxy_backend_connect_duration_seconds` | 后端建连耗时 | Histogram | `s` | Proxy | `pool` | 记录每次拨号尝试到返回的耗时。共享池和 Reactor 含协议准备，独享连接计至 TCP 或 TLS 建立。 |
 | `kibikv_proxy_backend_connect_failures_total` | 后端建连失败 | Sum | `1` | Proxy | `pool` | 每种连接池在建连计时范围内返回错误的次数。失败建连也计入耗时分布。 |
@@ -271,10 +274,10 @@
 | 指标名 | 简称 | 类型 | 单位 | 范围 | 含义与判读 |
 | --- | --- | --- | --- | --- | --- |
 | `kibikv_monitor_proxies` | 已登记代理数 | Gauge | `1` | `cluster` | 当前拓扑中的 Proxy 总数，包含离线入口。 |
-| `kibikv_monitor_proxies_online` | 在线代理数 | Gauge | `1` | `cluster` | 基础统计显示在线且未关闭的 Proxy 数。扩展探测失败时可能使用仍新鲜的基础统计。 |
+| `kibikv_monitor_proxies_online` | 在线代理数 | Gauge | `1` | `cluster` | 基础统计显示在线且未关闭的 Proxy 数。扩展探测失败时可能使用仍在有效期内的基础统计。 |
 | `kibikv_monitor_monitor_coverage` | 扩展采集覆盖 | Gauge | `1` | `cluster` | 这一帧取得完整扩展统计且在线的 Proxy 数。与在线代理数比较，原值是台数。 |
 | `kibikv_monitor_groups` | 存储组数 | Gauge | `1` | `cluster` | 当前拓扑登记的组数，含没有成员的组。 |
-| `kibikv_monitor_primaries_online` | 主库有效数 | Gauge | `1` | `cluster` | 各组第一台节点有新鲜且无错误 INFO 样本的组数。表示信息可用，不验证写权限。 |
+| `kibikv_monitor_primaries_online` | 主库有效数 | Gauge | `1` | `cluster` | 各组第一台节点有未过期且无错误 INFO 样本的组数。表示信息可用，不验证写权限。 |
 | `kibikv_monitor_replicas_down` | 异常副本数 | Gauge | `1` | `cluster` | 未取得有效样本，或已报告上游链路且状态不是 up 的副本数。 |
 | `kibikv_monitor_groups_with_capacity` | 有容量上限的组数 | Gauge | `1` | `cluster` | 当前有有效主库信息且内存上限大于零的组数。少于总组数时集群内存使用率缺测。 |
 | `kibikv_monitor_ha_switches` | 主库地址变化 | Sum | `1` | `cluster` | Core 连续观察到组内第一台节点地址发生变化的累计次数，含手动提升。首次建立基线不计。 |
@@ -285,7 +288,7 @@
 | `kibikv_monitor_replicas` | 组内副本数 | Gauge | `1` | `group` | 当前组除第一台节点以外的成员数。 |
 | `kibikv_monitor_replicas_online` | 正常副本数 | Gauge | `1` | `group` | 获取到有效信息且上游链路状态为 up 的组内副本数。 |
 | `kibikv_monitor_promoting` | 正在提升 | Gauge | `1` | `group` | 该组处于提升或计划切换流程时为 1，空闲为 0。 |
-| `kibikv_monitor_sentinel_mismatch` | 主库认知不一致 | Gauge | `1` | `group` | 已观察到的 Sentinel 主地址不同于 Core 逻辑主库时为 1，一致为 0。没有可比较的地址时缺测。 |
+| `kibikv_monitor_sentinel_mismatch` | 主库认知不一致 | Gauge | `1` | `group` | 已观察到的 Sentinel 主地址不同于 Core 拓扑中的主库时为 1，一致为 0。没有可比较的地址时缺测。 |
 | `kibikv_monitor_master_pending_groups` | 路由待核对组数 | Gauge | `1` | `proxy` | 当前代理上已发现主库偏离、仍要确认路由的组数。 |
 | `kibikv_monitor_master_oldest_pending_seconds` | 最久路由等待 | Gauge | `s` | `proxy` | 所有待核对组中从首次偏离至本帧的最大秒数。无待核对组时为 0，跨机时钟误差会影响读数。 |
 
@@ -329,7 +332,7 @@
 
 | 指标名 | 简称 | 类型 | 单位 | 范围 | 含义与判读 |
 | --- | --- | --- | --- | --- | --- |
-| `kibikv_monitor_backend_connections` | 共享后端连接数 | Gauge | `1` | `proxy` | 代理默认主副本连接池及用户池的连接对象数，包括建连中或断线等待的对象。 |
+| `kibikv_monitor_backend_connections` | 共享后端连接数 | Gauge | `1` | `proxy` | 代理默认的主库、副本和用户连接池的连接对象数，包括建连中或断线等待的对象。 |
 | `kibikv_monitor_backend_ready` | 就绪连接数 | Gauge | `1` | `proxy` | 采样时已连接的共享后端对象数。结合连接对象总数判断可用余量。 |
 | `kibikv_monitor_pipeline_pending` | 在途命令 | Gauge | `1` | `cluster`、`proxy` | 活跃会话中尚未完成的操作数之和，集群只汇总有扩展统计的代理。 |
 | `kibikv_monitor_pipeline_max` | 单会话最大积压 | Gauge | `1` | `proxy` | 当前代理所有活跃会话中最大的未完成命令数。用来识别积压是否集中于个别连接。 |
@@ -432,7 +435,7 @@
 | 指标名 | 简称 | 类型 | 单位 | 范围 | 含义与判读 |
 | --- | --- | --- | --- | --- | --- |
 | `kibikv_monitor_backup_groups` | 应备份组 | Gauge | `1` | `cluster` | 当前拓扑中的组数，拓扑缺失时不能将零解读为全部覆盖。 |
-| `kibikv_monitor_backup_fresh_groups` | 时限内组数 | Gauge | `1` | `cluster` | 各组最近成功文件中生成时间已知、未超过本产品时效阈值的组数，可能来自不同备份集。 |
+| `kibikv_monitor_backup_fresh_groups` | 时限内组数 | Gauge | `1` | `cluster` | 各组最近成功文件中生成时间已知、未超过本集群时效阈值的组数，可能来自不同备份集。 |
 | `kibikv_monitor_backup_missing` | 缺少备份 | Gauge | `1` | `cluster` | 备份视图标为缺少备份的对象数量，启用备份并有管理器视图时可见。 |
 | `kibikv_monitor_backup_stale` | 过期或未知备份 | Gauge | `1` | `cluster` | 备份视图中过期与时效未知的对象数之和。缺少备份单独统计。 |
 | `kibikv_monitor_backup_unavailable` | 备份视图不可用 | Gauge | `1` | `cluster` | 已启用备份但管理器缺失或视图不可用时为 1，可用为 0。未开启备份时缺测。 |
@@ -456,7 +459,7 @@
 | 指标名 | 简称 | 类型 | 单位 | 范围 | 含义与判读 |
 | --- | --- | --- | --- | --- | --- |
 | `kibikv_monitor_failed` | 作业异常 | Gauge | `1` | `migration` | 作业失败，或停止时有错误、样本过期、退出码非零之一为 1，其他状态为 0。 |
-| `kibikv_monitor_stale` | 作业统计过期 | Gauge | `1` | `migration` | 非终态作业的状态样本已过期为 1。过期时不继续上报吞吐、进度和积压。 |
+| `kibikv_monitor_stale` | 作业统计过期 | Gauge | `1` | `migration` | 尚未结束的作业的状态样本已过期为 1。过期时不继续上报吞吐、进度和积压。 |
 | `kibikv_monitor_recovering` | 恢复中分片 | Gauge | `1` | `migration` | 当前处于恢复过程的读取分片数量。大于零时应等待恢复后再判断追平。 |
 | `kibikv_monitor_reconnect_attempts` | 迁移重连尝试 | Sum | `1` | `migration` | 作业各读取分片累计重连尝试次数之和，含未恢复成功的尝试。 |
 | `kibikv_monitor_reconnects` | 迁移重连成功 | Sum | `1` | `migration` | 作业各读取分片已完成重连的累计次数之和。 |
@@ -485,7 +488,7 @@
 | `kibikv_monitor_replica_offset` | 副本复制偏移 | Gauge | `By` | `server` | 副本上报的 slave_repl_offset 字节位置。先确认上游及复制历史再与主库比较。 |
 | `kibikv_monitor_link_up` | 上游链路状态 | Gauge | `1` | `server` | 副本报告上游链路 up 时为 1，其他已报告状态为 0。没有上游状态时缺测。 |
 | `kibikv_monitor_last_io_seconds` | 距上游通信时长 | Gauge | `s` | `group`、`server` | 副本报告距上次与主库通信的秒数，组取有效副本中最大值。负值省略。 |
-| `kibikv_monitor_lag_bytes` | 复制或迁移积压 | Gauge | `By` | `cluster`、`group`、`server`、`migration` | 节点取可比较的主副本偏移差，组和集群取有效副本最大差距。迁移作业取非终态各分片已接收与已应用或已发送 AOF 偏移的非负差值之和。 |
+| `kibikv_monitor_lag_bytes` | 复制或迁移积压 | Gauge | `By` | `cluster`、`group`、`server`、`migration` | 节点取可比较的主库与副本的复制偏移量之差，组和集群取有效副本最大差距。迁移作业取尚未结束的各分片已接收与已应用或已发送 AOF 偏移的非负差值之和。 |
 | `kibikv_monitor_repl_backlog_size` | 复制积压缓冲上限 | Gauge | `By` | `server` | 节点配置的复制 backlog 字节容量，决定可保留的增量历史规模。 |
 | `kibikv_monitor_repl_backlog_histlen` | 复制历史字节数 | Gauge | `By` | `server` | 复制 backlog 当前有效的历史数据字节数。可用于判断部分重同步可利用的历史范围。 |
 | `kibikv_monitor_repl_compressed_links` | 压缩复制链路数 | Gauge | `1` | `server` | 当前已协商复制压缩且具备有效计数的副本链路数。没有压缩链路时省略。 |

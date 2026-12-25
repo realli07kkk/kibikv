@@ -2,7 +2,7 @@
 
 `make kibikv-server` 使用定制 Valkey 9.2.2 构建 `bin/kibikv-server`。启用 `codis-enabled yes` 后，引擎沿用 Codis 的 1024 个 slot 的分片协议。以下配置名、错误文本和 C 标识符与实际引擎保持一致。详见[改名兼容约定](kibikv_rename_migration_zh.md)。
 
-**隔离演练专用**　`kibikv-control-grant` 默认关闭，只允许启动时指定绝对路径并同时启用 Codis、私有 Unix 套接字。启用后 INFO 显示 `kibikv_control_protocol:1`。旧管理、迁移、角色和配置写被限制。专用 ACL 身份 `kibikv-fence` 通过本机连接单独提交升主，执行点验证短期许可、进程、连接、复制历史、偏移和断链窗口后消费，事务预先整体拒绝。私有目录必须由可信执行者独占。此协议不能代替旧主业务隔离。既有 Linux 验收不涵盖它。见[隔离演练](managed_core_zh.md#第三阶段数据面高可用)。
+**隔离演练专用**　`kibikv-control-grant` 默认关闭，只允许启动时指定绝对路径并同时启用 Codis、私有 Unix 套接字。启用后 INFO 显示 `kibikv_control_protocol:1`。旧管理、迁移、角色和配置写被限制。专用 ACL 身份 `kibikv-fence` 通过本机连接单独提交升主，执行点验证短期许可、进程、连接、复制历史、偏移和断链窗口后消费，事务预先整体拒绝。私有目录必须由可信执行者独占。此协议不能代替原主库业务隔离。既有 Linux 验收不涵盖它。见[隔离演练](managed_core_zh.md#第三阶段数据面高可用)。
 
 来源：决策与不变量见 [Valkey 9.2 实施契约](valkey9_codis_server_contract_zh.md)（D1–D15、§4、§7、附录 A/B），实际落地与偏差见 [实施记录](valkey9_implementation_record_zh.md)。Redis 8 内嵌引擎已停用，原有实现见[历史文档](redis8_codis_server_zh.md)。
 
@@ -31,9 +31,9 @@
 
 [能力检查](../pkg/topom/engine_capabilities.go)要求 valkey_version 为 9.2.2，进程标识有效、未处于加载状态，透明分片已开、原生 Cluster 和 forkless 已关，DB 数符合期望。对照[内嵌命令清单](../pkg/proxy/command_manifest.go)排除两个代理扩展和 26 个 Sentinel 专用项，批量执行 `COMMAND INFO` 逐项核对 450 个数据节点命令及子命令的名称和 arity。`COMMAND LIST` 可能在命令改名后仍报告原名，因此只在巡检时用来统计额外项。还会读取 CONFIG INFO、CONFIG GET，要求[参数中心](parameters_zh.md#valkey-在线参数)的 38 个设置可以识别和读回。动态设置允许灰度取值。没有执行写命令或验证业务账号所有 ACL。
 
-[检查接口](../pkg/topom/engine_capabilities_api.go)为 `GET /api/topom/group/capabilities/{xauth}?group=0&offset=0`，分权时限制 DBA、Admin 或签名管理 CLI。只解析登记节点，group 为 0 时检查全部，组内以逻辑主库对照，跨组以首个非空组的逻辑主库对照。按组号和成员序号分页，下一页传 next 为 offset 和上页 topology。每页最多展示 32 个节点，翻页重读对照主库，单次最多并发 4 个节点，总预算 8 秒。分页检查拓扑变化，不冻结配置或服务器进程。
+[检查接口](../pkg/topom/engine_capabilities_api.go)为 `GET /api/topom/group/capabilities/{xauth}?group=0&offset=0`，分权时限制 DBA、Admin 或签名管理 CLI。只解析登记节点，group 为 0 时检查全部，组内以拓扑中的主库对照，跨组以首个非空组的拓扑中的主库对照。按组号和成员序号分页，下一页传 next 为 offset 和上页 topology。每页最多展示 32 个节点，翻页重读对照主库，单次最多并发 4 个节点，总预算 8 秒。分页检查拓扑变化，不冻结配置或服务器进程。
 
-静态基线差异列为 incompatible，节点未连通或 INFO 失败为 unavailable。命令标志、键位置、ACL 分类、key_specs 等元数据签名及受管设置与对照库的差异列为 different，单独的对照差异不阻止准入。签名只在内存比较，报告只输出已知的命令或参数名。缺失对照时不可推断全产品一致。升级前先检查命令契约、参数范围和版本头，重新验证后再切换严格基线。操作见[节点兼容性](../site/content/docs/operations/server.md#检查内核兼容性)。
+静态基线差异列为 incompatible，节点未连通或 INFO 失败为 unavailable。命令标志、键位置、ACL 分类、key_specs 等元数据签名及受管设置与对照库的差异列为 different，单独的对照差异不阻止准入。签名只在内存比较，报告只输出已知的命令或参数名。缺失对照时不可推断全集群一致。升级前先检查命令契约、参数范围和版本头，重新验证后再切换严格基线。操作见[节点兼容性](../site/content/docs/operations/server.md#检查内核兼容性)。
 
 ## 配置面
 
@@ -154,7 +154,7 @@ SLOTSRESTORE key ttlms serialized-value [...] -> +OK
 - 错误文案：目标拒连或超时报 `-IOERR error or timeout writing to target` / `-IOERR error or timeout reading from target`（Valkey 的 `connBlockingConnect` 在首次写时才报错，与上游 `MIGRATE` 一致）；握手失败报 `error on slotsrestore, auth failed` / `select failed` / `migration failed`。任何失败都关闭对应缓存 socket 并返回错误，**不删源端数据**。
 - slot 迁移时，空字符串 key 仍进入转发流程。半异步模式按整组 tag 判断归属，首个 key 缺失时还要检查源端同 tag 的现存 key 和待确认记录。已删除或已过期的待确认键也保留组归属。
 - [Core slot 迁移执行器](../pkg/topom/topom_action.go)在准备和续跑时要求有效目标主库。仅未分配的 slot 允许缺少源组。搬迁前拒绝两端地址相同或已知 `run_id` 相同的任务。`finished` 补发只依赖目标主库。单轮内复用源连接，暂停或拓扑变化使执行器退出后，从 DB 0 重新扫描。两种 slot 迁移方式均核对 `SELECT` 的 OK、两个非负批次计数和 `INFO keyspace` 中的 Keyspace 分区、DB 号与键数，保留 `keys=0` 行。异常时不按空库收尾。回归见[多库 slot 迁移与恢复](../pkg/topom/migration_recovery_test.go)。
-- 目标切主后，如果源端要求重试原目标，Core 持久化 `action.blocked`（slot 编号、DB、当前目标和错误）与 `action.original_target`，跳过该 slot 并继续调度其它 slot。先核对两端数据、复制历史以及原地址对应的实例。只有安全恢复原目标后才允许继续重试，不能直接向新主补删。旧源端未返回原地址时，人工核对并恢复原目标后，通过 `--slot-action --disabled=1` 暂停、再以 `--slot-action --disabled=0` 启用，触发一次复查。源端保护仍然有效。
+- 目标主库切换后，如果源端要求重试原目标，Core 持久化 `action.blocked`（slot 编号、DB、当前目标和错误）与 `action.original_target`，跳过该 slot 并继续调度其它 slot。先核对两端数据、复制历史以及原地址对应的实例。只有安全恢复原目标后才允许继续重试，不能直接向新主库补删。旧源端未返回原地址时，人工核对并恢复原目标后，通过 `--slot-action --disabled=1` 暂停、再以 `--slot-action --disabled=0` 启用，触发一次复查。源端保护仍然有效。
 - `SLOTSMGRT-EXEC-WRAPPER` 返回 `[status, reply]`。`-1` 表示命令或权限检查失败，`0` 表示可转发给目标端，`1` 表示写入命中迁移围栏，`2` 表示已在源端执行。由内层命令决定传播内容，`SPOP` 和脚本产生的实际写入只传播一次。
 
 ### `SLOTSRESTORE` 的批量 TTL 与传播顺序
@@ -184,7 +184,7 @@ SLOTSMGRT-ASYNC-STATUS                                                   -> 18 �
 - 在线迁移对存在的键只发送 `object`，目标校验后覆盖旧值。离线 `-DUMP` 仍输出 `delete` + `object`。同一批次对每个 tag CRC32 只展开一次，跨事件遍历用安全迭代器。
 - **确认与重试**。全部 ACK 到齐后源端才删除本批键并传播 `DEL`，随后更新等待者的复制偏移量，供 `WAIT` 使用。握手完成后、每个在线对象进入发送缓冲前登记原目标和键。断连、超时、错误回复、取消或源端暂停复制不撤销待确认记录。握手失败、尚未发送的键及离线导出不产生新记录。成功后与源端删除在同一执行单元撤销记录。
 - **待确认的键仍由源端回答**。恢复记录逐键保存，额外按完整标签 CRC32 计数。逐键重试时，只有最后一个同标签待确认键完成后才解除这条标签保护。删除或过期后，wrapper 的 `GET` 返回 `[2, nil]`。向原 `host:port` 重试异步迁移时，按源端现状补发 `object` 或 `delete`，收到全部 ACK 后才清除记录。目标地址变化或对同一 slot 切换为同步迁移会报错。即使该 DB 已为空，`INFO keyspace` 也会保留 `keys=0` 的行，供 Core 继续调度。
-- **恢复与升级**。RDB 用 `codis-pending` AUX 字段保存待确认键。复制和 AOF 用仅供内部重放的 `SLOTSRESTORE-ASYNC pending` 更新记录。主从都升级后再开启迁移。回退旧版本前先完成重试并重写 AOF。发送前登记会增加源端 AOF 和复制字节，`appendfsync always` 也可能增加同步等待。已落盘、已进入快照或已复制到被提升副本的记录可在未收到断连通知时恢复。快照过旧、异步刷盘丢失、候选复制滞后或目标自身丢失数据时仍需人工核对，不能据此保证零丢失。
+- **恢复与升级**。RDB 用 `codis-pending` AUX 字段保存待确认键。复制和 AOF 用仅供内部重放的 `SLOTSRESTORE-ASYNC pending` 更新记录。主库和副本都升级后再开启迁移。回退旧版本前先完成重试并重写 AOF。发送前登记会增加源端 AOF 和复制字节，`appendfsync always` 也可能增加同步等待。已落盘、已进入快照或已复制到被提升副本的记录可在未收到断连通知时恢复。快照过旧、异步刷盘丢失、候选复制滞后或目标自身丢失数据时仍需人工核对，不能据此保证零丢失。
 - **写围栏**。路由键或内层命令声明的任一键命中本批键或同 tag CRC32 时，写命令及可能写入的 Lua 脚本返回 status `1`，只读命令及无关写入可以继续。`SWAPDB` 拒绝交换有在途批次或待确认记录的库。清库、切换主库、全量同步替换数据集时会断开旧连接，迟到的 ACK 无法删除新库数据。
 - 四条在线 `SLOTSMGRT*-ASYNC` 和 `SLOTSMGRT-ASYNC-FENCE` 不能在 `MULTI` 中排队，也不能在禁止阻塞的执行环境中启动。
 - **回包类型**：发起者（`CLIENT_SLOTSMGRT_ASYNC_INITIATOR`）收 `[migrated]` 或 `[migrated, remaining]`，`SLOTSMGRT-ASYNC-FENCE` 等待者收 `+OK`，已断开的等待者在 `freeClient()` 时先解链、不再回包（`notifySlotsmgrtAsyncClient()`）。

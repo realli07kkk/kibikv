@@ -1,18 +1,18 @@
 ---
 title: 用一套 Core 管理多个集群
 linkTitle: 共享 Core
-description: 登记集群与资源，配置多节点选主、原生多地址接入、共享任务与归档，核对权限与回退步骤。
+description: 登记集群与资源，配置多节点选主、在线添加集群、原生多地址接入、共享任务与归档，核对权限与回退步骤。
 weight: 271
 ---
 
 一套 Core 可以同时管理订单和支付等独立数据集群。每个集群可以有自己的 Group 1、slot 0 和同名 ACL 用户。管理入口使用相同的地址，调用时必须指定集群路径。
 
-**前五节介绍持久模式**，进程退出后需要人工接管。需要多节点自动接管管理入口时，先完成登记，再看[多节点演练](#6-多节点-core-演练)。需要 Sentinel、HA 自动切主、主动备份、PITR、RDB 分析、外部迁移任务或 Proxy 滚动发布的集群，先保留单机模式。现有部署不加 `--clusters` 时沿用原配置。
+**前五节介绍持久模式**，进程退出后需要人工接管。需要多节点自动接管管理入口时，先完成登记，再看[多节点演练](#6-多节点-core-演练)。需要 Sentinel、HA 自动主库切换、主动备份、PITR、RDB 分析、外部迁移任务或 Proxy 滚动发布的集群，先保留单机模式。现有部署不加 `--clusters` 时沿用原配置。
 
 ## 1. 准备两个集群
 
 1. 在管理网部署同版本的 Core、Admin、Proxy 和 Console。准备[etcd 连接文件](/docs/deployment/)和[Console 登录目录](/docs/security/)。共享实例需要管理自己的 `/codis3/<名称>/` 及 `/kibikv/control/v1/` 下的集群、资源和别名记录。只授权受信任的管理进程。不要把 etcd 写权限发给 Console 用户。
-2. 为每个逻辑集群分配唯一的小写 UUID 和正整数 `generation`。保存清单、根密钥和授权记录。名称要与原有 `product_name` 一致。改名字、替换根密钥或增大代次都不能直接接手现有记录。
+2. 为每个逻辑集群分配唯一的小写 UUID 和正整数 `generation`。保存清单、根密钥和授权记录。名称要与原有 `product_name` 一致。改名字、替换根密钥或增大部署版本号都不能直接接手现有记录。
 3. 每个集群独立准备一个 TOML。新环境可以只写下列字段。示例在同一台机器上演练，实际部署请使用私有路径和独立的强凭据。两个集群共用 Console 时使用同一 `gateway.key`，每个集群的服务密钥另外派生。
 
 ```toml
@@ -25,7 +25,7 @@ console_gateway_key_file = "/etc/kibikv/console/gateway.key"
 
 ## 2. 配置共享节点
 
-把清单保存为 `/etc/kibikv/node.json`。以下是两套空拓扑。使用绝对路径，`state_dir` 应为专用私有目录，权限 0700。文件按 ID、代次及类型分开存放。用自己的 UUID 替换示例值。
+把清单保存为 `/etc/kibikv/node.json`。以下是两套空拓扑。使用绝对路径，`state_dir` 应为专用私有目录，权限 0700。文件按 ID、部署版本号及类型分开存放。用自己的 UUID 替换示例值。
 
 ```json
 {
@@ -63,7 +63,7 @@ console_gateway_key_file = "/etc/kibikv/console/gateway.key"
 ]
 ```
 
-Proxy 的管理地址写进 `address`，业务地址必须列入 `aliases`。补全 DNS、IP 等所有等价入口，每个资源最多 16 个别名。清单只允许后续纳管，还需执行加入操作。兼容单机与其他 etcd 环境不参与共享资源仲裁，务必隔离其网络和凭据。
+Proxy 的管理地址写进 `address`，业务地址必须列入 `aliases`。补全 DNS、IP 等所有等价入口，每个资源最多 16 个别名。清单只允许后续接入，还需执行加入操作。兼容单机与其他 etcd 环境不参与共享资源仲裁，务必隔离其网络和凭据。
 
 ## 3. 签发服务密钥并连接
 
@@ -101,7 +101,7 @@ Proxy 可以使用同样的 `--core=主机:端口/clusters/名称` 或从 etcd �
 
 ## 4. 停止、核对和恢复单个集群
 
-用本集群的 Admin 执行 `--core="$CORE" --shutdown` 只停止该集群。其他集群应仍可查询和变更。向共享进程发送 `SIGHUP` 将尝试启动清单里**全部已停止和失败的实例**。正在运行的集群保持原配置。改动监听、根目录或集群集合需安排整个节点重启。
+用本集群的 Admin 执行 `--core="$CORE" --shutdown` 只停止该集群。其他集群应仍可查询和变更。向共享进程发送 `SIGHUP` 将尝试启动清单里**全部已停止和失败的实例**。正在运行的集群保持原配置。改动监听、根目录或静态集合需安排整个节点重启。租约集群可按[在线添加集群](#7-在线添加集群)独立增减。
 
 创建独立的 `op.json`，按目标集群填写身份。查询命令不会启动管理入口。
 
@@ -117,7 +117,7 @@ Proxy 可以使用同样的 `--core=主机:端口/clusters/名称` 或从 etcd �
 
 | 现象 | 操作 |
 | --- | --- |
-| 单个集群返回 503 | 检查该集群的 TOML、凭据、资源启动身份和目录。修复后再发 SIGHUP。全部集群启动失败时需重新启动节点 |
+| 单个集群返回 503 | 检查该集群的 TOML、凭据、资源的进程启动标识和目录。修复后再发 SIGHUP。全部集群启动失败时需重新启动节点 |
 | 仍有持久锁 | 先隔离旧进程及自动拉起，逐集群按[元数据与锁恢复](../metadata/)核对持有者和创建版本。删除孤锁不会撤销共享管理身份 |
 | 已移除成员仍不可加入别的集群 | 检查是否仍为 Releasing 或 Reserved。先确认旧入口、在途任务、复制和凭据已隔离，核对拓扑确实不再使用该成员，再停该集群并显式释放 |
 | Server 或 Proxy 重启后身份不符 | 核对同一安装实例及原地址和 token，先隔离旧实例并停该集群，修改清单的 `boot_id`，执行 `refresh-boot` 后重新启动。核对 Proxy 已重新初始化，必要时执行 `--reinit-proxy` |
@@ -132,21 +132,21 @@ Proxy 可以使用同样的 `--core=主机:端口/clusters/名称` 或从 etcd �
 | 动作 | 预期版本 | 执行后核对 |
 | --- | --- | --- |
 | `release` | 绑定项 revision，另填 `kind` 和 `resource_id` | 保留原资源清单直到执行成功。原绑定已消失后再从清单移除 |
-| `refresh-boot` | 绑定项 revision，另填 `kind` 和 `resource_id` | 新启动身份与现场一致，其他安装信息不变 |
-| `handoff-legacy` | 目录 revision | 只有消除未决绑定后才能进入 LegacySingle / Transferred。若停在 Draining，复核并处置未决绑定，再按新版本重试 |
+| `refresh-boot` | 绑定项 revision，另填 `kind` 和 `resource_id` | 新进程启动标识与现场一致，其他安装信息不变 |
+| `handoff-legacy` | 目录 revision | 只有消除尚未处理的绑定后才能进入 LegacySingle / Transferred。若停在 Draining，复核并处置尚未处理的绑定，再按新版本重试 |
 | `reenroll` | 目录 revision | 从 Transferred 或 Draining 返回 Pending。再次核验完整清单后才可恢复共享管理 |
 
 交回单机前先停止共享实例，避免任何自动拉起。交接完成后使用支持管理标记的新版单机 Core，恢复对应的单机凭据、地址和经核对的权限。复核旧本地任务是否安全，必要时指定空工作目录。已绑定资源保留共享排他记录，交回单机后禁止将其直接分配给其他集群。不要直接回滚到忽略管理标记的旧程序。
 
 ## 6. 多节点 Core 演练
 
-使用同一份集群清单启动多个候选节点。每台都能接收请求，每个集群只允许一台主管。Core 故障时只接管失去管理主的集群。停用独立的 `kibikv-ha`、自动拉起和 Sentinel，回收旧 HA 服务密钥。可按集群开启[内置观察](#内置观察)。后端主库故障时保持受限，需人工核对。
+使用同一份集群清单启动多个候选节点。每台都能接收请求，每个集群在同一时刻最多有一个 Master，其他节点作为备节点参与选主。Core 故障时只接管失去 Master 的集群。停用独立的 `kibikv-ha`、自动拉起和 Sentinel，回收旧 HA 服务密钥。可按集群开启[内置观察](#内置观察)。后端主库故障时保持受限，需人工核对。
 
 ### 先从持久模式准备
 
-1. 完成前五节的登记、身份核验和备份。先在隔离环境建立稳定拓扑，完成复制和路由同步。已纳管 Proxy 的集群需要完整的 1024 个 slot 记录及有效分配。清理未决迁移、提升、维护与 ACL 下发，停止所有旧执行者、旧 Core 和自动拉起。核对 status 中 `mode=ManagedPersistent`、`state=Active`、`lock_revision=0`，所有绑定均为 Bound。
-2. 按第 3 节签发当前版本的密钥。每个 Proxy 只分发所在集群的 `codis-proxy.key` 和 `proxy-control.key`。前者用于回调，后者用于核验管理消息。etcd 核对使用独立只读凭据，需能读取本集群的目录、管理记录、控制配置、恢复标记及运行锁。启用在线注册时还需原有在线登记权限。Core 需要本集群和控制目录的事务、Watch、租约及回执权限。
-3. 对已有入口，先隔离旧进程与流量，用原 token、管理和业务地址以 `--core-ha` 启动新 Proxy。此时等待管理主准入。通过管理接口核对新的 `start_time` 和 `control_protocol`，执行第 5 节的 `refresh-boot` 更新原绑定。禁止通过 `--fillslots` 或旧管理接口旁路上线。停用 `hot_key_cache_broadcast_enabled`。空拓扑演练跳过这一步。
+1. 完成前五节的登记、身份核验和备份。先在隔离环境建立稳定拓扑，完成复制和路由同步。已接入 Proxy 的集群需要完整的 1024 个 slot 记录及有效分配。清理未完成的迁移、提升、维护与 ACL 下发，停止所有原执行节点或进程、旧 Core 和自动拉起。核对 status 中 `mode=ManagedPersistent`、`state=Active`、`lock_revision=0`，所有绑定均为 Bound。
+2. 按第 3 节签发当前版本的密钥。每个 Proxy 只分发所在集群的 `codis-proxy.key` 和 `proxy-control.key`。前者用于回调，后者用于核验管理消息。etcd 核对使用独立只读凭据，需能读取本集群的目录、管理记录、控制配置、恢复标记及运行锁。启用在线注册时还需原有在线登记权限。Core 需要本集群和控制目录的事务、Watch、租约及确认记录权限。
+3. 对已有入口，先隔离旧进程与流量，用原 token、管理和业务地址以 `--core-ha` 启动新 Proxy。此时等待 Master 确认 Proxy 可以接入。通过管理接口核对新的 `start_time` 和 `control_protocol`，执行第 5 节的 `refresh-boot` 更新原绑定。禁止通过 `--fillslots` 或旧管理接口旁路上线。停用 `hot_key_cache_broadcast_enabled`。空拓扑演练跳过这一步。
 
 以下示例是订单集群的 `/etc/kibikv/orders-proxy-ha.json`。替换为管理网的地址和真实 ID。示例命令分进程执行，密钥环境变量不要混用。
 
@@ -200,7 +200,7 @@ KIBIKV_CORE_KEY_FILE=/etc/kibikv/orders-keys/codis-proxy.key ./bin/kibikv-proxy 
 
 跨主机部署请配置[管理 TLS](/docs/security/tls/)，确保证书覆盖候选地址。启用 HTTPS 时每台 Core 同时作为节点间客户端，需要设置 `KIBIKV_CORE_TLS_CA_FILE`，双向认证还要提供客户端证书和密钥。Console、Admin 和 Proxy 也需配置信任链。没有前置代理。
 
-如需[共享任务和归档](#共享任务和归档)，先完成该节的队列核对和配置，再执行切换。对每个集群重新执行 status。将下列 `expected_revision` 换成最新**目录版本**，仅在核实旧执行者已隔离后使用 `isolation_confirmed`。保存为 `op.json`，用目标清单执行一次。每个集群都切换完成后再分别启动各节点。
+如需[共享任务和归档](#共享任务和归档)，先完成该节的队列核对和配置，再执行切换。对每个集群重新执行 status。将下列 `expected_revision` 换成最新**目录版本**，仅在核实原执行节点或进程已隔离后使用 `isolation_confirmed`。保存为 `op.json`，用目标清单执行一次。每个集群都切换完成后再分别启动各节点。
 
 ```json
 {"action":"enable-lease","name":"orders","cluster_id":"4d6303e4-6ab5-48bc-9dea-487d3da62571","generation":1,"expected_revision":123,"isolation_confirmed":true}
@@ -213,7 +213,7 @@ KIBIKV_CORE_KEY_FILE=/etc/kibikv/orders-keys/codis-proxy.key ./bin/kibikv-proxy 
 
 ### 内置观察
 
-管理主选举和数据主库切换是两个独立设置。省略 `failover_mode` 时关闭内置观察。要观察订单集群，在启用租约前将以下字段合入各候选清单中订单的 `core_ha` 对象。保留原租约参数。支付集群可继续关闭。已启用租约的集群按[开写和回退](#开写和回退)先切回持久模式，修改清单再重新启用。单改一台节点会导致控制计划不匹配。
+Master 选举和数据主库切换是两个独立设置。省略 `failover_mode` 时关闭内置观察。要观察订单集群，在启用租约前将以下字段合入各候选清单中订单的 `core_ha` 对象。保留原租约参数。支付集群可继续关闭。已启用租约的集群按[启用空分组增删与回退](#启用空分组增删与回退)先切回持久模式，修改清单再重新启用。单改一台节点会导致控制计划不匹配。
 
 ```json
 {
@@ -230,11 +230,11 @@ KIBIKV_CORE_KEY_FILE=/etc/kibikv/orders-keys/codis-proxy.key ./bin/kibikv-proxy 
 {"action":"import-ha","name":"orders","cluster_id":"4d6303e4-6ab5-48bc-9dea-487d3da62571","generation":1,"legacy_interval":"5","no_maintains":true}
 ```
 
-预览只输出建议字段，不改清单或 etcd。原周期为 5 秒时，断链上限换算为 50 秒。即使原服务允许自动操作，预览也只启用观察。首次观察会额外发起只读复探。
+预览只输出建议字段，不改清单或 etcd。原周期为 5 秒时，断链上限换算为 50 秒。即使原服务允许自动操作，预览也只启用观察。首次观察会额外发起只读探测以复核状态。
 
 共享节点可在仓库根目录执行 `python3 deploy/render.py --managed-core /etc/kibikv/ha-node.json --output-dir ./units`。每份清单只生成一份 Core 服务单元。模板使用 `kibikv` 用户和 `/opt/kibikv/bin/kibikv-core`。部署方须在 `/opt/kibikv/etc/节点名/` 准备 `clusters.json`、`etcd.toml` 和 `core.env`，限制文件权限并核对服务用户有权读取及写入私有状态目录。模板不复制凭据，不安装服务。
 
-**当前发行入口不接受生产 `auto`。** 出现 `auto requires an independently admitted external fencing platform` 时，先核对清单和选主状态。按上述步骤回到 `off` 或 `observe`。不要以断链、旧主不可达或停止 Proxy 代替独立的禁写和重启闭锁。
+**当前发行入口不接受生产 `auto`。** 出现 `auto requires an independently admitted external fencing platform` 时，先核对清单和选主状态。按上述步骤回到 `off` 或 `observe`。不要以断链、原主库不可达或停止 Proxy 代替独立隔离。必须确保原主库无法写入，且重启后仍不能自行恢复写入。
 
 ### 连接和核对
 
@@ -244,7 +244,7 @@ CORES=core-a:18080,core-b:18080,core-c:18080
 ./bin/kibikv-admin --core="$CORES" --cluster=orders --list-group
 ```
 
-查看 `--leadership` 返回的 `leader.node_id`。如果接入的是备机，请用该管理主的地址再查本机 `failover`。核对 `mode=observe`、`epoch` 和持续更新的 `sampled_at`。`groups` 显示逐组原因。`healthy` 表示本轮主库正常，`candidate` 只表示找到候选，`primary_still_linked` 表示副本仍看得到原主，`replica_too_old` 表示超过准许窗口。主库异常时先核对[切换故障](../../troubleshooting/failover/)。确认没有提升动作、原主角色未被修改，其他集群仍可用。
+查看 `--leadership` 返回的 `leader.node_id`。如果接入的是备节点，请用当前 Master 的地址再查本机 `failover`。核对 `mode=observe`、`epoch` 和持续更新的 `sampled_at`。`groups` 显示逐组原因。`healthy` 表示本轮主库正常，`candidate` 只表示找到候选，`primary_still_linked` 表示副本仍看得到原主库，`replica_too_old` 表示超过准许窗口。主库异常时先核对[切换故障](../../troubleshooting/failover/)。确认没有提升动作、原主库角色未被修改，其他集群仍可用。
 
 Admin 仍使用订单集群的 `codis-admin.key`。在 Console 主机上以同一地址表启动登录模式，保持原登录目录单实例读写，并给账号显式授权。`--core-endpoints` 与 `--core-list`、etcd 发现互斥。
 
@@ -252,33 +252,41 @@ Admin 仍使用订单集群的 `codis-admin.key`。在 Console 主机上以同�
 ./bin/kibikv-console --listen=127.0.0.1:8080 --console-auth-dir=/etc/kibikv/console --core-endpoints="$CORES"
 ```
 
-- 检查各节点 `GET /health/live` 和 `GET /health/ready`。备机也可返回 200。对同一个集群逐台访问 `GET /clusters/orders/health/leader`，稳定时应只有一台返回 200。始终无主管时检查容量、etcd、多节点配置和 `blocked`。查看[控制面指标](../../monitoring/grafana/#09-控制面与-etcd)。
-- 用单个地址分别执行 `--leadership`。核对 `confirmed`、`leader.node_id`、`leader.epoch` 和 `leader.phase`。`leader_ready` 和 `write_ready` 描述当前查询节点的本地资格。`recovery_only` 时先解决配置、复制、未决动作或入口不可达问题。旧停服回执不能代替当前核验。
-- 演练让位前记录目标 `epoch`，用实际值替换下面的 `EPOCH`。核对新任期递增、其他集群任期不变、Proxy 原连接仍可读。新进程上线还应检查 Proxy 管理模型的启动身份及实际业务探针。不要用 `--shutdown` 或人工解锁来让位。
+- 检查各节点 `GET /health/live` 和 `GET /health/ready`。备节点也可返回 200。对同一个集群逐台访问 `GET /clusters/orders/health/leader`，稳定时应只有一台返回 200。始终没有 Master 时检查容量、etcd、多节点配置和 `blocked`。查看[控制面指标](../../monitoring/grafana/#09-控制面与-etcd)。
+- 用单个地址分别执行 `--leadership`。核对 `confirmed`、`leader.node_id`、`leader.epoch` 和 `leader.phase`。`leader_ready` 和 `write_ready` 分别表示当前查询节点是否已作为 Master 就绪、是否允许增删空分组。`recovery_only` 时先解决配置、复制、结果待确认的操作或入口不可达问题。原停服确认不能代替当前核验。
+- 切换 Master 前，用 `leader.epoch` 的当前值替换下方的 `EPOCH`。切换后，确认该集群的选主版本已变大，其他集群的选主版本保持不变，且 Proxy 原连接仍能读取数据。新进程上线还应检查 Proxy 管理模型的进程启动标识及实际业务探针。不要用 `--shutdown` 或人工解锁来切换 Master。
 
 ```sh
-./bin/kibikv-admin --core="$CORES" --cluster=orders --step-down --record-epoch="$EPOCH" --confirm
+./bin/kibikv-admin --core="$CORES" --cluster=orders --switch-master --record-epoch="$EPOCH" --confirm
 ./bin/kibikv-admin --core="$CORES" --cluster=orders --operation="$OPERATION_ID"
 ```
 
-第二条命令使用原调用身份和响应中的操作号。写结果未知时只查询原号，禁止直接换号重发。返回 404、409 或 503 时核对身份、冲突及存储可用性，查不到记录不能证明从未执行。
+第一条命令触发重新选主，重新选出的 Master 可能仍是原节点。旧参数 `--step-down` 仍可使用。第二条命令使用原调用身份和响应中的操作 ID。写入结果未知时只查询原操作 ID，禁止改用新 ID 重发。返回 404、409 或 503 时核对身份、冲突及存储可用性，查不到记录不能证明从未执行。
+
+### 在 Console 核对高可用
+
+选择明确授权的集群，打开「运维工具 → Core 高可用」。核对集群 ID、部署版本号、当前 Master、选主版本和采样时间。选主版本对应 `leader.epoch`。每次重新选出 Master 后它都会增大，即使节点没变。节点列表中的地址来自配置，在线状态要另查探针。接管耗时从开始选主算到首次就绪。“空分组增删”可用时，仅允许新建空分组或删除没有 slot 引用的空分组。请单独确认业务写入和其他操作的状态。“本节点上次退出 Master 的原因”仅记录该节点本次启动后的情况，无法据此判断全局切换历史。
+
+- **切换 Master** 仅供集群管理员演练。先核对其他候选可接管、etcd 正常、业务已安排变更窗口。核对确认框中的当前 Master 和选主版本。确认后等待页面显示「Master 就绪」且选主版本变大。切换期间管理写入可能短暂中断，数据面主库不会随之更换。结果不明先查原号和状态。
+- Master 尚未确认、正在恢复或续租即将超时时先暂停变更。查看「接管后待核对事项」和[执行记录](../tasks/#多节点共享队列)。管理员先隔离原执行节点，核实目标状态和维护锁，再选择「核对并归档」。归档不会重新发送操作，也不会解除维护锁。审计员及集群管理员可看到最近的共享操作。出现历史截断提示时，按节点和选主版本补查外部留存。
+- 没有授权或未启用共享任务时，页面不会提供相应操作。单机与持久模式按各自恢复流程处理。
 
 ### 共享任务和归档
 
-每个集群单独决定是否启用。使用第 3 节签发的本集群 Admin 密钥，按上面的 `CORES` 地址列表连接。管理员和 Admin 命令行可写任务，运维与 DBA 可查看任务，审计员可读审计索引。此流程不需要打开 `metadata_writes` 或生产自动升主。
+每个集群单独决定是否启用。使用第 3 节签发的本集群 Admin 密钥，按上面的 `CORES` 地址列表连接。管理员和 Admin 命令行可写任务，运维与 DBA 可查看任务，审计员可读审计索引。此流程不需要打开 `metadata_writes` 或生产环境自动切换主库。
 
-**启用前**，停止旧调度器、隔离可能拉起它的服务，备份工作目录并清点各节点任务。已在租约模式的集群须按[开写和回退](#开写和回退)先回到持久模式。给各候选的订单集群 TOML 设置 `tasks_enabled = true`，用 `tasks_parallel` 控制本集群并发数，范围为 1 到 8。将 `"shared_tasks": true` 合入所有候选上此集群的 `core_ha`。不启用时租约节点不调度本地队列。
+**启用前**，停止旧调度器、隔离可能拉起它的服务，备份工作目录并清点各节点任务。已在租约模式的集群须按[启用空分组增删与回退](#启用空分组增删与回退)先回到持久模式。给各候选的订单集群 TOML 设置 `tasks_enabled = true`，用 `tasks_parallel` 控制本集群并发数，范围为 1 到 8。将 `"shared_tasks": true` 合入所有候选上此集群的 `core_ha`。不启用时租约节点不调度本地队列。
 
 1. 如有旧队列，选定唯一原节点，用目标清单、最新目录版本和下方 `op.json` 运行前面的 `--cluster-op=op.json` 命令。`preview-tasks` 仅读取摘要和数量。先在原节点核实实际定义、所有执行结果和目标身份。
 2. 检查 `source_node`、`count`、`excluded` 和 `digest`。确认后把 `source_node` 与 `queue_digest` 两个字段加入前面 `enable-lease` 的 JSON，后者填写完整 `digest`。从同一节点启用。所有候选都无旧队列时可直接执行原启用命令。不得通过换节点、删除文件或跳过核对来处理异常。
-3. 仅能导入同一集群、同一部署代次且未执行过的排队只读任务。已到期的任务在启用后可立即运行。运行中、需核对、尝试过的排队项和未结束的观测会阻止导入。旧版本缺少归属证明时，保留原目录，先在原环境核清，再使用空的私有目录手工重建确认安全的定义。持久模式加载无归属队列、告警目录或共享归档目录校验失败时也要核清原件，不能复制其他部署的证明。
-4. 启动后核对 `--leadership` 的 `shared_tasks`、管理主任期及 `--tasks` 的 `imported`。成功启用后，回退仍封存原队列。重新启用沿用共享状态，无需再次提交来源信息。
+3. 仅能导入同一集群、同一部署版本号且未执行过的排队只读任务。已到期的任务在启用后可立即运行。运行中、需核对、尝试过的排队项和未结束的观测会阻止导入。旧版本缺少归属证明时，保留原目录，先在原环境核实，再使用空的私有目录手工重建确认安全的定义。持久模式加载无归属队列、告警目录或共享归档目录校验失败时也要核实原件，不能复制其他部署的证明。
+4. 启动后核对 `--leadership` 的 `shared_tasks`、选主版本及 `--tasks` 的 `imported`。成功启用后，回退仍封存原队列。重新启用沿用共享状态，无需再次提交来源信息。
 
 ```json
 {"action":"preview-tasks","name":"orders","cluster_id":"4d6303e4-6ab5-48bc-9dea-487d3da62571","generation":1,"expected_revision":123}
 ```
 
-**创建任务**，把以下内容保存为 `task.json`。此例在管理主就绪后执行一次健康检查。任务 ID 使用 8 至 64 位字母、数字、下划线或短横线。
+**创建任务**，把以下内容保存为 `task.json`。此例在 Master 就绪后执行一次健康检查。任务 ID 使用 8 至 64 位字母、数字、下划线或短横线。
 
 ```json
 {"action":"create","id":"health-01","spec":{"kind":"health"}}
@@ -291,32 +299,65 @@ Admin 仍使用订单集群的 `codis-admin.key`。在 Console 主机上以同�
 ./bin/kibikv-admin --core="$CORES" --cluster=orders recovery
 ```
 
-- `definitions` 给出定义和下一次时间。`windows` 给出计划秒、版本、原节点、任期和结果。写入只返回操作回执，`committed` 表示定义已提交。用 `--tasks` 再核对窗口的 `state` 与 `outcome`。健康检查执行成功时仍需查看 `result` 中的健康等级。
-- `spec.kind` 还支持 `rebalance-preview`、`proxy-probe` 和 `backup-collect`。探测需要 `spec.targets`，填写本集群已注册的 Proxy token 数组。窗口里的 `targets` 保留当时的顺序，`confirmed_targets` 只统计从头连续确认的目标，其余需检查。禁止配置自动重试、策略补发、滚动升级、清库或任意命令。
-- 指定 `spec.at` 为未来 30 天内的 Unix 秒。周期任务另在最外层设置 `"interval_seconds": 3600, "missed": "skip"`，可选 `until` 为截止秒。普通任务间隔 60 秒至 30 天，归档至少 300 秒。错过完整周期后 `skip` 跳过，`once` 只补最近一个窗口。换届后只有明确未发送的工作可继续。
-- 用 `replace` 和当前任务 `version` 修改尚未到期的排队定义，提供完整新定义和未来生效时间。停止后续窗口用 `{"action":"cancel","id":"health-01","version":1}`，以最新版本替换示例值。排队计划和**旧任期**仍为 `claimed / not_sent` 的窗口允许按任务版本取消。撤销后核对 `canceled / not_sent`，再尝试排空。已提交或结果未知的窗口不得强制取消。
-- 可选通知需要在各节点配置相同的已启用 Webhook，设置 `alerts_enabled = true` 并将 `core_ha.task_channel` 指向该渠道名。创建时另加 `"notify":true`。发送状态单独看 `notification.state`，投递结果看 `notification.outcome`。超时、非成功响应或失权后可能为 `unknown`，请向接收端核对，不会自动重发。
+- `definitions` 给出定义和下一次时间。`windows` 给出计划时间、执行记录版本、原执行节点、选主版本和执行结果。写入只返回操作确认记录，`committed` 表示定义已提交。用 `--tasks` 再核对执行记录的 `state` 与 `outcome`。健康检查执行成功时仍需查看 `result` 中的健康等级。
+- `spec.kind` 还支持 `rebalance-preview`、`proxy-probe` 和 `backup-collect`。探测需要 `spec.targets`，填写本集群已注册的 Proxy token 数组。执行记录里的 `targets` 保留当时的顺序，`confirmed_targets` 只统计从头连续确认的目标，其余需检查。禁止配置自动重试、策略补发、滚动升级、清库或任意命令。
+- 指定 `spec.at` 为未来 30 天内的 Unix 秒。周期任务另在最外层设置 `"interval_seconds": 3600, "missed": "skip"`，可选 `until` 为截止秒。普通任务间隔 60 秒至 30 天，归档至少 300 秒。错过完整周期后 `skip` 跳过，`once` 只补最近一次错过的任务。重新选主后，只有确认未发送的任务可以继续。
+- 用 `replace` 和当前任务 `version` 修改尚未到期的排队定义，提供完整新定义和未来生效时间。停止后续调度用 `{"action":"cancel","id":"health-01","version":1}`，以最新版本替换示例值。可以按任务版本取消排队计划。重新选主前已领取的任务，只有仍为 `claimed / not_sent` 时才能取消。撤销后核对 `canceled / not_sent`，再尝试排空。已提交或结果未知的任务不得强制取消。
+- 可选通知需要在各节点配置相同的已启用 Webhook，设置 `alerts_enabled = true` 并将 `core_ha.task_channel` 指向该渠道名。创建时另加 `"notify":true`。发送状态单独看 `notification.state`，投递结果看 `notification.outcome`。通知超时、接收端返回失败或发送节点失去 Master 身份时，结果可能为 `unknown`，请向接收端核对，不会自动重发。
 
-**归档已有 RDB** 时，各节点 TOML 另设 `backup_enabled = true` 和绝对路径 `backup_source_directory`，准备 `<源目录>/<cluster_id>/<generation>/<组号>/dump.rdb`。只允许收集已有文件。需要主动快照、协调暂停、AOF 重写、S3 或恢复时沿用单机流程。`backup_interval` 非零会登记 `scheduled-backup`，首次启用后可立即归档。重新启用已取消或人工归档的计划时，从下一个周期开始，不重放旧窗口。各节点独立预留配额和私有目录，收集前确认文件新鲜度和对应组。此操作不保证跨组同一时间点。
+**归档已有 RDB** 时，各节点 TOML 另设 `backup_enabled = true` 和绝对路径 `backup_source_directory`，准备 `<源目录>/<cluster_id>/<generation>/<组号>/dump.rdb`。只允许收集已有文件。需要主动快照、协调暂停、AOF 重写、S3 或恢复时沿用单机流程。`backup_interval` 非零会登记 `scheduled-backup`，首次启用后可立即归档。重新启用已取消或人工归档的计划时，从下一个周期开始，不重新执行旧任务。各节点独立预留配额和私有目录，收集前确认文件是否过期和对应组。此操作不保证跨组同一时间点。
 
-归档成功后从 `windows[].artifact` 取归档号，执行 `./bin/kibikv-admin --core="$CORES" --cluster=orders --task-check="$ARCHIVE_ID"`。`verified` 表示本次清单和所有文件校验通过，`verified_at_completion` 只表示完成时已核对。`verification_required` 和 `unverified` 需要核对原机、文件及摘要。`origin_only` 表示只在原节点保有文件，新管理主不会代读或自动恢复。请及时另存清单和证据，共享窗口不是长期文件目录。
+归档成功后从 `windows[].artifact` 取归档号，执行 `./bin/kibikv-admin --core="$CORES" --cluster=orders --task-check="$ARCHIVE_ID"`。`verified` 表示本次清单和所有文件校验通过，`verified_at_completion` 只表示完成时已核对。`verification_required` 和 `unverified` 需要核对原机、文件及摘要。`origin_only` 表示只在原节点保有文件，新 Master 不会代读或自动恢复。请及时另存清单和核验结果，共享任务执行记录不是长期文件目录。
 
-**失权后核对** 时，先看 `recovery` 的 `restrictions`、`operations` 和 `groups`。`evidence_only` 表示只读取协调器记录，`maintenance_slots` 列出该维护组持有的 slot，入口和成员的 `unknown` 不能当作在线确认。核对原节点、启动身份和目标回执。Shake 需核对真实进程与目标写入，发布需逐个核对版本，PITR 维护未解除时禁止归档。旧记录按[接管核对](../recovery/)操作。归档不杀进程、不解除维护、不重放命令。
+**Master 切换后**，先看 `recovery` 的 `restrictions`、`operations` 和 `groups`。`evidence_only` 表示只读取协调器记录，`maintenance_slots` 列出该维护组持有的 slot，入口和成员的 `unknown` 不能当作在线确认。核对原执行节点、进程启动标识和目标端执行结果。Shake 需核对真实进程与目标写入，发布需逐个核对版本，PITR 维护未解除时禁止归档。旧记录按[接管后待核对事项](../recovery/)操作。归档不杀进程、不解除维护、不重放命令。
 
-对共享窗口或通知，确认原执行者已隔离、外部结果和影响范围均已人工核清后，才可使用下列 `--task-change` 文件。用实际 `scheduled_at` 和窗口 `version` 替换示例。归档后仍保留原未知结果。任务本身待核对时归档会关闭后续计划。
+归档共享任务执行记录或通知前，先确认原执行节点或进程已隔离，再核实实际结果和影响范围。完成这些检查后，才可使用下列 `--task-change` 文件。用实际 `scheduled_at` 和执行记录的 `version` 替换示例。归档后仍保留原未知结果。任务本身待核对时，归档会停止后续调度。若仅通知结果未知，只归档该通知。
 
 ```json
 {"action":"ack","id":"health-01","scheduled_at":1800000000,"version":3,"isolation_confirmed":true}
 ```
 
-`--task-audit` 只保留最近 256 条事件，`truncated` 表示早期事件已移出。按任期和原节点补查本地审计、监控与告警。回执接近容量上限时，系统优先给取消、人工核对和让位保留空间。遇到 `task_capacity_exhausted`，检查未决、通知、排队定义和记录容量，禁止删协调器键。已确认窗口在一小时后可能被清理。请求回执至少保留七天，清理后旧操作号仍拒绝执行。缺少回执、过期、请求冲突和存储不可用都要先核对原任务。
+`--task-audit` 只保留最近 256 条事件，`truncated` 表示早期事件已移出。按选主版本和原节点补查本地审计、监控与告警。请求确认记录接近容量上限时，系统优先给取消、人工核对和切换 Master 保留空间。遇到 `task_capacity_exhausted`，检查结果未知的任务、通知、排队定义和记录容量，禁止删协调器键。结果已确认的执行记录在一小时后可能被清理。请求确认记录至少保留七天，清理后旧操作 ID 仍拒绝执行。缺少确认记录、过期、请求冲突和存储不可用都要先核对原任务。
 
-### 开写和回退
+### 启用空分组增删与回退
 
-启用共享任务后，先取消所有排队计划，等待执行与通知结束，逐项处理未知窗口。仍有占用时 `drain-lease` 会被拒绝。回到持久模式应关闭共享归档配置，保留封存的旧队列。
+启用共享任务后，先取消所有排队计划，等待执行与通知结束，逐项处理结果未知的执行记录。仍有占用时 `drain-lease` 会被拒绝。回到持久模式应关闭共享归档配置，保留封存的旧队列。
 
 只读演练通过后，如需空组维护，可按下述流程先回到持久模式，再将所有候选清单中该集群的 `metadata_writes` 改为 `true` 并重新执行 `enable-lease`。该开关只支持 `--create-group` 和 `--remove-group`，要求组为空且无 slot 引用。普通控制器、后端角色变更、slot 迁移和旧任务都不会自动恢复。需要这些操作时请退回对应的持久管理流程。
 
-1. 停止变更并核对所有未决操作和旧执行者。保留原租约清单，使用 `--cluster-op` 和最新目录版本执行 `drain-lease`。沿用迁入示例的身份与确认字段，另加本次生成的唯一 `drain_id`，取规范 UUID。确认 status 进入 Draining，等待 `lock_revision=0`。
-2. 按同一 `drain_id` 和新的目录版本，选择 `abort-drain` 恢复租约模式，或 `disable-lease` 回到持久模式。两者只能成功一个。执行中断先查 status，不创建第二个排空号。现有候选在目录变化后会停止竞争，按目标配置重新启动。调整整套候选或清单需求时，须对受影响的集群统一安排窗口。
+1. 停止变更并核对所有结果待确认的操作和原执行节点或进程。保留原租约清单，使用 `--cluster-op` 和最新目录版本执行 `drain-lease`。沿用迁入示例的身份与确认字段，另加本次生成的唯一 `drain_id`，取规范 UUID。确认 status 进入 Draining，等待 `lock_revision=0`。
+2. 按同一 `drain_id` 和新的目录版本，选择 `abort-drain` 恢复租约模式，或 `disable-lease` 回到持久模式。两者只能成功一个。执行中断先查 status，不创建第二个排空操作 ID。静态候选在目录变化后会停止竞争，按目标配置重新启动。动态候选按第 7 节检查自动收敛。调整整套候选或清单需求时，须对受影响的集群统一安排维护窗口。
 3. 回到持久管理时先确认所有旧候选均已隔离。Proxy 如需恢复普通管理，使用原固定身份与原模式重新启动，核对启动时间，按第 5 节刷新绑定后再启动持久 Core 并重新初始化入口。核对路由、权限和实际读写后才恢复流量。禁止删除目录、抢删租约锁或混用两套管理进程。
+
+## 7. 在线添加集群
+
+这条路径适用于已升级的租约节点。所有候选共同管理同一份目录，Master 按集群独立选出。首次启用功能要更新每台节点的根清单并重启。其后增减动态集群不需重启其他集群。保留第 6 节的候选地址、容量、TLS 和本机私有状态目录。
+
+### 准备目录
+
+1. 每台节点在根清单增加 `"cluster_directory":"/etc/kibikv/clusters.d"`。使用绝对路径，目录权限 0700。原有静态 `clusters` 保持不变，纯动态环境可写 `"clusters":[]`。给节点的 etcd 账号授予 `/kibikv/control/v1/clusters/` 前缀读和 Watch 权限。仅授权管理员可变更目录。
+2. 建议同时指定 `directory_key_file`，指向本信任域的 Console 网关密钥文件。这样最后一个集群退出后仍能验签并返回空列表。没有可验签的密钥时会拒绝发现，Console 可能保留上次列表。
+3. 给新集群生成独立 UUID。每台候选准备 `<UUID>.json`，文件权限 0600，不使用链接。内容是第 6 节配置完成的**单个** `ManagedLease` 集群对象，须包含 `cluster_id`、`name`、`generation`、`mode`、`core_ha`、`config` 和 `resources`。一个 ID 只能选择静态或动态一种入口。TOML 和密钥单独保管，各节点必须核对一致的身份、资源与控制策略。禁止将客户端密钥上传到 etcd。
+
+### 预检和登记
+
+以下示例中的 UUID、名称和部署版本号须与本地文件完全一致。将一次操作保存到受保护的 `op.json`，在相应节点上使用本机清单执行。操作文件不由服务进程定时执行。
+
+```json
+{"action":"preflight","name":"orders","cluster_id":"4d6303e4-6ab5-48bc-9dea-487d3da62571","generation":1}
+```
+
+```sh
+./bin/kibikv-core --clusters=/etc/kibikv/ha-node.json --etcd-config=/etc/kibikv/etcd.toml --cluster-op=op.json
+```
+
+1. 逐节点运行 `preflight`，核对身份、资源需求与候选容量。各节点的 `plan_digest` 必须一致。预检不修改共享目录，不能代替资源现场核验。旧集群先停止并隔离旧管理者、关闭自动拉起，确认没有旧锁、恢复标记或结果待确认的操作。空拓扑也要核实原名称未被占用。
+2. 由一名管理员将 `action` 改为 `register`。首次显式补充 `"expected_revision":0`，确认隔离后再加 `"isolation_confirmed":true`。失败先用 `status` 检查。若处于 Pending，排除资源身份问题后按当前 `revision` 重试。登记成功进入持久模式 Active，不启动 Master。
+3. 用 `status` 取得该条记录的 `revision`，按第 6 节执行 `enable-lease`。不要将预检返回的整个目录读版本填作单条记录版本。启用时再次检查单机故障后的容量。遇到并发冲突，重新核对状态、资源和预算，禁止强制覆盖。
+4. 观察各候选自动载入，给账号按 UUID 授权并重新登录。打开「Core 高可用」，核对 Master 和目录版本，再确认其他集群的选主版本未变化。某节点待载入时，检查本地文件、凭据和策略差异，修正后可发 SIGHUP 提前重读。目录短时不可用或删除本地文件均不会停止管理。按实例查看[指标字典](/docs/monitoring/metrics/)中的 `kibikv_core_catalog_pending_clusters` 和 `kibikv_core_catalog_sync_errors_total`。
+
+### 更新、停止管理和恢复
+
+- 更新单个集群的控制策略前，先用旧清单执行上节的 `drain-lease`，保持排空操作 ID，等待无锁。取消计划用 `abort-drain`。继续变更用 `disable-lease`。所有候选替换目标文件并重新预检，再按当前版本启用。原地改动已载入文件不会热换凭据。
+- 停止管理时同样先排空、停用租约并确认所有原执行节点或进程退出，再用最新 `revision` 和隔离确认执行 `detach`。以 `status` 返回 Detached、原路由撤下且其余集群仍可用为准。保留原清单、审计、数据和资源归属。停止管理后不会开放旧单机写权限。
+- 恢复时核对原角色授权与服务密钥，按原身份依次执行 `reenroll`、`register`、`enable-lease`。每步重查目录版本。禁止复用已停止管理的集群名称、直接改部署版本号或删除控制记录。

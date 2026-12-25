@@ -51,7 +51,7 @@ go build -tags cgo_jemalloc -o bin/kibikv-proxy ./cmd/proxy
 
 根模块为 `github.com/realli07kkk/kibikv`，独立压测模块为 `github.com/realli07kkk/kibikv/tools/kibikv-bench`。`version` 注入 `github.com/realli07kkk/kibikv/pkg/utils` 的版本与编译时间，独立工具通过自己的 Makefile 注入 `main.GitCommit`。
 
-[用户文档站](../site/README.md)在 `site/` 内单独锁定 Hugo Module 和 OINK。根目录 `make`、`make gotest` 与产品发行包不依赖 Hugo，也不生成站点。修改用户可见行为时按[两套文档的维护机制](README.md#两套文档的维护机制)检查工程文档和用户指南。修改站点或共享输入后，在仓库根执行 `python3 site/check.py`。站点单独构建，发布时只交付新生成的静态目录。
+[用户文档站](../site/README.md)在 `site/` 内单独锁定 Hugo Module 和 OINK。根目录 `make`、`make gotest` 与 KibiKV 发行包不依赖 Hugo，也不生成站点。修改用户可见行为时按[两套文档的维护机制](README.md#两套文档的维护机制)检查工程文档和用户指南。修改站点或共享输入后，在仓库根执行 `python3 site/check.py`。站点单独构建，发布时只交付新生成的静态目录。
 
 依赖从 `go.mod` / `go.sum` 解析。模块声明 `go 1.26.1`，推荐工具链由 `toolchain go1.27.5` 指定。旧的 `vendor/` 与 `Godeps/` 路径已退休。
 
@@ -142,11 +142,11 @@ make build-no-redis-platform TARGET_OS=darwin TARGET_ARCH=arm64
 
 [`kibikv-admin --deployment-preflight`](../cmd/admin/deployment.go) 是独立的本机命令。用法、档位和排障见[用户指南](../site/content/docs/deployment/preflight.md)。仅接受一份 Core 或 Proxy 配置。命令分派早于遥测与管理客户端初始化。报告只输出固定检查名、等级和处理提示，避免把 TOML 原文、文件路径、凭据和 SDK 错误写入日志。
 
-组件沿用各自的默认值与 `Validate`。开发档保留额外字段兼容性，预发和生产档通过 `LoadStrict` 拒绝未识别字段。etcd 沿用 [Args.Build](../cmd/internal/coordinator/args.go) 的实际启动优先级。检查 TLS、密钥和 S3 设置时复用运行时加载器，不拨号、不运行备份或外部工具。存量产品不要改名，遇到示例名称时通过 `--product` 明确核对命名空间。命令不会推断启动时另行覆盖的参数，实际使用的产品、目录、凭据和环境应与检查一致。
+组件沿用各自的默认值与 `Validate`。开发档保留额外字段兼容性，预发和生产档通过 `LoadStrict` 拒绝未识别字段。etcd 沿用 [Args.Build](../cmd/internal/coordinator/args.go) 的实际启动优先级。检查 TLS、密钥和 S3 设置时复用运行时加载器，不拨号、不运行备份或外部工具。存量集群不要改名，遇到示例名称时通过 `--product` 明确核对命名空间。命令不会推断启动时另行覆盖的参数，实际使用的集群、目录、凭据和环境应与检查一致。
 
 ### Ansible 角色
 
-[默认变量](../ansible/group_vars/all) 按角色独立选择档位。开发档继续渲染旧模板。其他档位由操作者在控制端提供完整 TOML，在目标端预置身份、证书、连接文件和数据目录。以下示例只列文件位置，实际监听地址和产品名还要与清单一致。
+[默认变量](../ansible/group_vars/all) 按角色独立选择档位。开发档继续渲染旧模板。其他档位由操作者在控制端提供完整 TOML，在目标端预置身份、证书、连接文件和数据目录。以下示例只列文件位置，实际监听地址和集群名还要与清单一致。
 
 ```yaml
 product_name: orders
@@ -170,9 +170,9 @@ Core 管理脚本的手工 `remove-lock` 传入连接文件时，会先执行在
 
 ### systemd 示例
 
-两套产品目录保留原渲染入口，共用 [render.py](../deploy/render.py)。产品 JSON 可设置 `deployment_profile`。开发档输出权限为 0600 的 TOML。其他档位拒绝非空 `product_auth`，只生成单元和运维脚本，引用独立提供的 `*.protected.toml`、`*.env` 与需要的 `etcd.toml`。启动前同一进程环境中的 `ExecStartPre` 使用与 `ExecStart` 一致的路径。systemd 重启时旧进程可能已停止，替换前仍需单独执行候选配置预检。给管理脚本另配管理工具的子密钥与 TLS 身份。
+两套集群目录保留原渲染入口，共用 [render.py](../deploy/render.py)。集群 JSON 可设置 `deployment_profile`。开发档输出权限为 0600 的 TOML。其他档位拒绝非空 `product_auth`，只生成单元和运维脚本，引用独立提供的 `*.protected.toml`、`*.env` 与需要的 `etcd.toml`。启动前同一进程环境中的 `ExecStartPre` 使用与 `ExecStart` 一致的路径。systemd 重启时旧进程可能已停止，替换前仍需单独执行候选配置预检。给管理脚本另配管理工具的子密钥与 TLS 身份。
 
-预发和生产档中，两个命令始终传入实例目录下的 `--etcd-config` 路径。Core 需要该文件。Proxy 注册只看 `proxy.protected.toml` 的 `etcd_register_online`，产品 JSON 的同名字段只用于生成开发档配置。按 [Proxy 启动分支](../cmd/proxy/main.go)，单独指定连接文件不会启用注册或发现。Proxy 未注册且未通过 `--etcd` 发现 Core 时，预检和启动都不读取该文件。切换注册状态前重新预检。
+预发和生产档中，两个命令始终传入实例目录下的 `--etcd-config` 路径。Core 需要该文件。Proxy 注册只看 `proxy.protected.toml` 的 `etcd_register_online`，集群 JSON 的同名字段只用于生成开发档配置。按 [Proxy 启动分支](../cmd/proxy/main.go)，单独指定连接文件不会启用注册或发现。Proxy 未注册且未通过 `--etcd` 发现 Core 时，预检和启动都不读取该文件。切换注册状态前重新预检。
 
 检查入口为 `go test -mod=readonly ./cmd/admin -run '^TestDeployment'` 和 `python3 -B -m unittest deploy.test_render`。[渲染测试](../deploy/test_render.py)用 Go 构建临时 Admin，以 OpenSSL 生成测试证书，交叉验证 JSON 和受保护 TOML 的四种注册组合及缺少连接文件时的结果。在已安装 Jinja2 的 Ansible 环境执行 `python3 -B ansible/test_preflight.py`，用替身程序检查脚本的退出顺序和参数。以上两种部署入口均只覆盖 Core 与 Proxy。主机隔离、Console 登录、Server 与 Sentinel、etcd 多数派、文件系统挂载和实际恢复能力另行核对。
 
@@ -197,7 +197,7 @@ Core 管理脚本的手工 `remove-lock` 传入连接文件时，会先执行在
 
 ## 真机验证脚本
 
-[ENV-05 Linux amd64](validation/env05_linux_regression_zh.md#验证基线与计数)的宿主构建、默认配置和 CLI 契约通过。首轮 `gate/gotest` 的并发 slot 迁移用例未达到最低切换次数，修正测试协调后完整门禁通过。[依赖审计](validation/env05_linux_regression_zh.md#传输加密与依赖)保留 AngularJS high 例外。[后续补验](validation/env05_linux_regression_zh.md#部署与观测)覆盖 Linux amd64 发行包、arm64 无内核交叉包、Ansible、systemd 模板和两版 Proxy 滚动回退。arm64 原生运行和完整交叉构建仍需对应工具链。发布 Sentinel 模板去除样例主库时同时忽略指令大小写，防止遗留未定义主库的参数。
+[ENV-05 Linux amd64](validation/env05_linux_regression_zh.md#验证基线与计数)的宿主构建、默认配置和 CLI 契约通过。首轮 `gate/gotest` 的并发 slot 迁移用例未达到最低切换次数，修正测试协调后完整检查通过。[依赖审计](validation/env05_linux_regression_zh.md#传输加密与依赖)保留 AngularJS high 例外。[后续补验](validation/env05_linux_regression_zh.md#部署与观测)覆盖 Linux amd64 发行包、arm64 无内核交叉包、Ansible、systemd 模板和两版 Proxy 滚动回退。arm64 原生运行和完整交叉构建仍需对应工具链。发布 Sentinel 模板去除样例主库时同时忽略指令大小写，防止遗留未定义主库的参数。
 
 [`../scripts/validation/build/run_build_contract.py`](../scripts/validation/build/run_build_contract.py) 校验本文提到的构建目标与 CLI 契约，共 8 个 case：`build-all`（`make build-all`）、`binaries-version`（每个产物 `--version`，并断言 `kibikv-server` 是 Valkey 9.2.2、产物名是 `valkey-cli` / `valkey-check-aof`）、`default-config-core` / `default-config-proxy`（`--default-config` 输出与 `config/core.toml`、`config/proxy.toml` 逐行一致）、`help-no-legacy-coordinator`（各组件 `--help` 不出现旧 coordinator 选项 token）、`legacy-option-rejected`（`--filesystem` / `--zookeeper` 在解析阶段被拒并给出旧线 SHA）、`platform-no-redis-host`（host 平台 `make build-no-redis-platform` 的产物清单）、`gotest`（可选，需 `--with-gotest`）。它只做 host 平台：跨平台产物仍依赖目标工具链（`ALLOW_CROSS_FULL_BUILD=1` + `PLATFORM_CC_<os>_<arch>`），不覆盖运行期行为、性能与交叉 C 工具链构建。
 

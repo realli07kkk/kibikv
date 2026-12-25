@@ -171,6 +171,7 @@ consoleApp.factory('Router', ['$window', '$rootScope', '$timeout', function ($wi
         diagnostics: true,
         parameters: true,
         tasks: true,
+        leadership: true,
         analysis: true,
         recovery: true,
         migration: true,
@@ -189,7 +190,7 @@ consoleApp.factory('Router', ['$window', '$rootScope', '$timeout', function ($wi
 
     function productName(raw) {
         const name = decode(raw);
-        // 只兼容旧的演示链接，真实产品名参与 XAuth，不能改写。
+        // 只兼容旧的演示链接，真实集群名参与 XAuth，不能改写。
         return new URLSearchParams($window.location.search).get('mock') === '1' &&
             /^codis-(demo|order|cache)$/.test(name) ? name.replace(/^codis-/, 'kibikv-') : name;
     }
@@ -316,6 +317,16 @@ consoleApp.factory('Api', ['$http', '$window', '$injector', '$q', '$rootScope', 
         }
         if (response.missingProduct) { return '集群已移除或尚未注册，请刷新集群列表'; }
         if (response.discoveryFailed) { return '无法确认集群路由或访问权限，请刷新集群列表'; }
+        const raw = response.data;
+        const error = typeof raw === 'string' ? raw.trim() : raw?.Cause || raw?.cause || raw?.message || raw?.error;
+        if (error === 'unknown product') { return '找不到该集群，请刷新集群列表'; }
+        if (error === 'invalid product or role') { return '集群名称或角色无效'; }
+        if (error === 'invalid product_name') { return '集群名称无效'; }
+        if (error === 'missing xauth, please check product name & auth' || error === 'invalid xauth, please check product name & auth') {
+            return '认证失败，请核对集群名称和认证配置';
+        }
+        if (error === 'scope_blocked') { return '当前集群的管理操作受限，请查看 Core 高可用页'; }
+        if (error === 'epoch_mismatch') { return '切换请求未通过校验，请刷新并确认当前 Master 和选主版本'; }
         if (response.status === 403) {
             return '当前账号没有此集群或这项操作的权限';
         }
@@ -571,7 +582,7 @@ consoleApp.factory('ClusterStore', ['Api', '$q', '$rootScope', function (Api, $q
                 }
                 if (normalized.status === 'HEALTHY' && !normalized.masterHealthy) {
                     normalized.status = 'WARNING';
-                    normalized.observation.reason = '复制关系或主从连接异常';
+                    normalized.observation.reason = '复制关系或连接异常';
                 }
                 escalate(group, normalized.status);
                 group.servers.push(normalized);
@@ -696,7 +707,7 @@ consoleApp.factory('ClusterStore', ['Api', '$q', '$rootScope', function (Api, $q
         var rows = isProxy ? target.proxies : target.groups;
         var count = rows.filter(function (item) { return item[key] != null; }).length;
         return (!count ? '尚未采集 ' : count < rows.length ? '部分采样 ' : '已采集 ') + count + '/' + rows.length +
-            (isProxy ? ' 个 Proxy' : ' 个 Group 的 Master');
+            (isProxy ? ' 个 Proxy' : ' 个分组的主库');
     }
 
     function recordHistory(target) {
@@ -747,8 +758,8 @@ consoleApp.factory('ClusterStore', ['Api', '$q', '$rootScope', function (Api, $q
             if (group.out_of_sync || (target.sentinels.length && group.haState !== 'OK')) {
                 var warnings = [];
                 if (group.out_of_sync) { warnings.push('拓扑未同步'); }
-                if (group.haState === 'CONFLICT') { warnings.push('HA 主节点冲突 · ' + group.haMaster); }
-                if (target.sentinels.length && !group.haMaster) { warnings.push('HA 主节点未知'); }
+                if (group.haState === 'CONFLICT') { warnings.push('Sentinel 报告的主库与拓扑冲突 · ' + group.haMaster); }
+                if (target.sentinels.length && !group.haMaster) { warnings.push('尚未确认 Sentinel 报告的主库'); }
                 target.issues.push({type: 'group', id: group.id, name: group.name, status: 'WARNING', description: warnings.join(' · ')});
             }
             group.servers.forEach(function (server) {

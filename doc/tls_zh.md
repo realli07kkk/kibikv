@@ -61,26 +61,26 @@ Core 启用 TLS 后，在调用它的 **Console、kibikv-admin、kibikv-ha、kib
 
 | 前缀 | 进程与适用范围 |
 | --- | --- |
-| `backend_tls` | Proxy 共享转发、ACL 身份池、内存采样、事务、阻塞、订阅、全局查询等独享连接。Core 组准入、状态、运维、ACL、切主、slot 迁移 RPC、HTTPS 快照导出、current 迁移端点。HA 继续调用 Core。 |
+| `backend_tls` | Proxy 共享转发、ACL 身份池、内存采样、事务、阻塞、订阅、全局查询等独享连接。Core 组准入、状态、运维、ACL、主库切换、slot 迁移 RPC、HTTPS 快照导出、current 迁移端点。HA 继续调用 Core。 |
 | `sentinel_tls` | Core 与 Proxy 的 Sentinel 管理、轮询和事件订阅。Sentinel 自身监控主库的连接按其本机配置。 |
 | `mirror_tls` | 仅 Proxy 的命令镜像。独立于业务与主库证书，防回环检查在握手前执行。 |
 
-- Proxy 开启后端 TLS 也强制使用 legacy，避免 reactor 直接访问 TCP 描述符。启用前统一同一产品所有主副本的端口、证书和公告地址。不同端点不共享私钥。外连文件路径在配置输出中隐藏。
+- Proxy 开启后端 TLS 也强制使用 legacy，避免 reactor 直接访问 TCP 描述符。启用前统一同一集群所有主库和副本的端口、证书和公告地址。不同端点不共享私钥。外连文件路径在配置输出中隐藏。
 - 内核按[构建说明](build_and_release_zh.md)启用 `BUILD_TLS=yes`，服务端的 `tls-port`、`tls-ca-cert-file`、`tls-cert-file` 和 `tls-key-file` 独立配置。跨节点复制及 Sentinel 监控使用 `tls-replication yes`，透明分片的同步和异步 slot 迁移通过 `connTypeOfCluster()`，对应 `tls-cluster yes`，仍保持 `cluster-enabled no`。切换时也要处理原有连接和明文端口，不能只切换 Core。
-- 迁移工作进程使用[受信端点格式](../pkg/migration/endpoint_tls.go)，手填的外部端点可以用 `data_migration_external_tls_ca_file` 指定独立的 PEM 信任库或 `system`。仅对显式启用 TLS 的端点生效，不向外部发送产品的客户端证书。详见[数据迁移](data_migration_zh.md)。用 `KIBIKV_TEST_TLS_SERVER=/absolute/path/to/kibikv-server go test ./pkg/topom -run '^TestValkeyBackendTLS'` 对启用 OpenSSL 的本地临时内核执行双向 TLS、镜像、RDB、slot 迁移、复制与 Sentinel 回归。
+- 迁移工作进程使用[受信端点格式](../pkg/migration/endpoint_tls.go)，手填的外部端点可以用 `data_migration_external_tls_ca_file` 指定独立的 PEM 信任库或 `system`。仅对显式启用 TLS 的端点生效，不向外部发送集群的客户端证书。详见[数据迁移](data_migration_zh.md)。用 `KIBIKV_TEST_TLS_SERVER=/absolute/path/to/kibikv-server go test ./pkg/topom -run '^TestValkeyBackendTLS'` 对启用 OpenSSL 的本地临时内核执行双向 TLS、镜像、RDB、slot 迁移、复制与 Sentinel 回归。
 
 ## 外连证书预检与重载
 
 在「安全与限流 → TLS 证书」按进程检查已载入的信任库摘要或 `system`、客户端叶证书摘要与有效期。[Core 接口](../pkg/topom/peer_tls.go)使用 `GET /api/topom/parameters/tls/{xauth}`，加 `?proxy=<token>` 只访问已登记的 [Proxy](../pkg/proxy/peer_tls.go)。分权沿用参数接口，只允许管理员或受信 CLI 发起 PUT。旧版 Proxy 无法重载，先升级。
 
 1. 节点管理员在既定路径替换 PEM 文件。相同路径 PUT `{"action":"probe","scope":"backend","before":"<generation>"}`，可选 `sentinel`，Proxy 另有 `mirror`。不接收路径或地址。服务端只读候选文件，按当前实际目标去重后逐台验证，每次最多 512 个，8 路并发，每台最多 3 秒，共 10 秒。独立新连接发送无凭据 PING，PONG、NOAUTH 或 NOPERM 可证明对端接受 TLS 连接。此检查不验证业务账号权限。
-2. 对照 `candidate` 的信任库和客户端证书、`probes` 的服务端证书和协议。仅 `ready=true` 时，5 分钟内 PUT `{"action":"reload","scope":"backend","before":"<generation>","checked_at":<预检秒时间>,"proof":"<预检摘要>","confirm":"RELOAD"}`。必须再次完成握手，验证当前代际、候选文件和目标及证书摘要，再原子更新该进程的一种外连身份。只有 `applied=true` 才算确认，失联时重新读取。实现见[加载和校验](../pkg/utils/tlsconfig/rotation.go)。
+2. 对照 `candidate` 的信任库和客户端证书、`probes` 的服务端证书和协议。仅 `ready=true` 时，5 分钟内 PUT `{"action":"reload","scope":"backend","before":"<generation>","checked_at":<预检秒时间>,"proof":"<预检摘要>","confirm":"RELOAD"}`。必须再次完成握手，验证当前配置版本、候选文件和目标及证书摘要，再原子更新该进程的一种外连身份。只有 `applied=true` 才算确认，失联时重新读取。实现见[加载和校验](../pkg/utils/tlsconfig/rotation.go)。
 3. 不断开已建立连接。要淘汰旧连接需另行安排滚动重连。系统根更新、启停 TLS、路径变更、入口或管理证书替换仍按重启流程。独立迁移进程按任务文件中的路径自行打开证书，不随本次内存更新。预检失败后若磁盘内容已更改，先恢复文件再重启。
 
 ## 真机验证脚本
 
 [ENV-05 后置复验](validation/env05_linux_regression_zh.md#传输加密与依赖)在 Linux 单机通过入口双向认证、加密后端、外连证书重载及外部端点迁移。`tls-migration` 检查两个端点、错误 CA 拒绝和迁移键读回，详见[数据迁移](data_migration_zh.md#真机验证脚本)。[后续三机](validation/env05_linux_regression_zh.md#加密传输与三成员换证)另验 etcd 3.7.4 两类端口 mTLS、RBAC、拒绝未受信连接和同一 CA 逐成员更换叶证书，核对多数派读写及两个业务入口。未演练 CA 根替换。
 
-入口部分需要 openssl，验证 Console、Core、Proxy 管理与业务端双向认证，重启轮换后比对指纹。另两项需将 `KIBIKV_TEST_TLS_SERVER` 指向同版 `BUILD_TLS=yes` 内核。检查复制、镜像、HTTPS 导出、slot 迁移、Sentinel 发现，以及错误 CA、无效证明和旧代际拒绝。热重载后重新握手确认新身份。
+入口部分需要 openssl，验证 Console、Core、Proxy 管理与业务端双向认证，重启轮换后比对指纹。另两项需将 `KIBIKV_TEST_TLS_SERVER` 指向同版 `BUILD_TLS=yes` 内核。检查复制、镜像、HTTPS 导出、slot 迁移、Sentinel 发现，以及错误 CA、无效证明和旧配置版本拒绝。热重载后重新握手确认新身份。
 
 [联调用例](validation/script_coverage_zh.md)包括 `ops-ingress-tls`、`tls-backend`、`tls-reload`。

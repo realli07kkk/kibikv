@@ -157,7 +157,7 @@ func (s *Topom) waitingForStoppedProxies(ctx *context, op *route.Dispatch) bool 
 	return true
 }
 
-// 仅阻止仍在集群中的入口报告的主库冲突。常规重同步和更高代际的
+// 仅阻止仍在集群中的入口报告的主库冲突。常规重同步和更高配置版本的
 // Sentinel 观察使用独立的核对入口，不能被自己的保护条件挡住。
 func (s *Topom) masterConflict(gid int) bool {
 	j := s.routeJournal.Load()

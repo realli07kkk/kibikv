@@ -15,7 +15,7 @@ linkTitle: 连接配额与 Pipeline
 
 ## 共享 ACL 连接
 
-`acl_backend_max_connections`、`acl_backend_max_per_user` 和 `acl_backend_max_per_node` 分别限制一台 Proxy、一个用户名和一个后端地址占用的 ACL 业务共享连接。0 表示该项不限。额度跨 DB、主副池和协议，重连占原名额。混用 RESP2 和 RESP3 可能占两个名额。服务账号的普通连接与上面的独享连接池另算。
+`acl_backend_max_connections`、`acl_backend_max_per_user` 和 `acl_backend_max_per_node` 分别限制一台 Proxy、一个用户名和一个后端地址占用的 ACL 业务共享连接。0 表示该项不限。额度跨 DB、主库和副本连接池和协议，重连占原名额。混用 RESP2 和 RESP3 可能占两个名额。服务账号的普通连接与上面的独享连接池另算。
 
 先在管理网执行 `./bin/kibikv-admin --proxy=127.0.0.1:11080 stats`，按实际管理地址和认证参数调整。查看 `acl_pool.active`、`rejected`、`evicted` 和 `reconnects` 的变化。`last_used_unix` 是这台 Proxy 最近一次释放 ACL 共享连接引用的 Unix 时间戳，单位为秒。重连尝试和空闲回收速率同时升高时，复核超时时长与业务访问间隔。出现 `BUSY ACL backend connection limit reached` 时，核对并行度、活跃用户和 DB，检查单个节点是否先耗尽。`acl_backend_idle_timeout` 从最后一次使用结束后计算，0 关闭空闲回收，正值至少 1 秒。不要让短超时造成反复握手。
 
@@ -24,11 +24,11 @@ linkTitle: 连接配额与 Pipeline
 | 现象 | 先核对 | 小范围验证 |
 | --- | --- | --- |
 | 大批 Pipeline 后停顿 | 客户端批大小、`session_max_pipeline`、读回复速度 | 先减小批次并及时消费回复，观察积压与耗时 |
-| 许多请求集中到一个后端 | `backend_max_pipeline`、主副本并行连接数、慢命令 | 对照[条件追踪](/docs/monitoring/trace/)，排除单键热点再调整 `backend_primary_parallel` 或 `backend_replica_parallel` |
+| 许多请求集中到一个后端 | `backend_max_pipeline`、主库和副本并行连接数、慢命令 | 对照[条件追踪](/docs/monitoring/trace/)，排除单键热点再调整 `backend_primary_parallel` 或 `backend_replica_parallel` |
 | 回复写出慢或连接超时 | `session_send_timeout`、客户端网络、回复大小 | 区分大回复、慢消费者和 `backend_recv_timeout`，核对写请求实际结果 |
 | 内存随连接增长 | 连接数、两端收发缓冲、缓存预算、堆外内存 | 同看进程驻留内存与 GC。`proxy_memory_limit` 是 Go 软限制，不能代替整进程预算 |
 
-先看[参数管理](../parameters/)中哪些项允许在线调整。需改启动配置时只选一台，摘流后重启并核实实际值，再恢复少量流量。比较延迟、吞吐、错误和内存，恶化时恢复原配置。入口新建连接过多另用[IP 连接保护](../connection-limit/)。
+先看[参数管理](../parameters/)中哪些项允许在线调整。需改启动配置时只选一台，将 Proxy 从流量入口移除后重启并核实实际值，再恢复少量流量。比较延迟、吞吐、错误和内存，恶化时恢复原配置。入口新建连接过多另用[IP 连接保护](../connection-limit/)。
 
 共享后端连接迟迟未恢复时，核对 `AUTH`、`SELECT` 的回复是否为 `+OK`。出现 `MASTERDOWN` 或 `LOADING` 后，检查服务身份能否读取完整的 `INFO`。需要 `loading=0`，主库应明确报告角色，副本需报告 `master_link_status=up`。缺失或异常的探测结果不会让连接恢复为可用。
 
@@ -44,7 +44,7 @@ linkTitle: 连接配额与 Pipeline
 
 Proxy、Core 和 Console 可显式使用 `--ncpu=auto`，让 Go 按运行时策略处理 CPU。核对环境中的 `GOMAXPROCS` 是否已显式设置。Proxy 的自动模式不能和 `--max-ncpu` 同用，省略或使用数字保留原行为。
 
-`proxy_memory_mode = "runtime"` 会将 Proxy 的实际堆占位和堆外额度置零。`proxy_memory_limit` 为正时设置 Go 内存软限制，为 0 时保留当前限制，包括 `GOMEMLIMIT`。先为其他进程、内核和运行时以外的内存留余量。摘流并重启一台，对照相同并发下的 GC、RSS、P99 和断开数，确认后再推广。需要回退时恢复原启动参数和配置。
+`proxy_memory_mode = "runtime"` 会将 Proxy 的实际堆占位和堆外额度置零。`proxy_memory_limit` 为正时设置 Go 内存软限制，为 0 时保留当前限制，包括 `GOMEMLIMIT`。先为其他进程、内核和运行时以外的内存留余量。将一台 Proxy 从流量入口移除并重启，对照相同并发下的 GC、RSS、P99 和断开数，确认后再推广。需要回退时恢复原启动参数和配置。
 
 ## 评估请求转发优化
 

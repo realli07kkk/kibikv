@@ -51,7 +51,7 @@ func TestOTelSentinelElectionAndRoutes(t *testing.T) {
 
 func TestOTelSentinelAutomaticSwitch(t *testing.T) {
 	recv, s, p, nodes, members := otelSentinelCluster(t)
-	// 等到三台 Sentinel 已互相发现，且 Core 已确认主从身份。
+	// 等到三台 Sentinel 已互相发现，且 Core 已确认主库和副本的角色。
 	waitPlan(t, s, failoverRequest{Group: 1, Action: "check"})
 	for _, member := range members {
 		member.do("SENTINEL", "SET", s.sentinelName(1), "down-after-milliseconds", 2000)
@@ -117,7 +117,7 @@ func checkOTelSwitch(t *testing.T, s *Topom, p *proxy.Proxy, recv *oteltest.Rece
 				extra += pt.Count
 			}
 		}
-		// 同地址的首次代际同步不能多产生一次路由收敛。
+		// 地址不变时，首次同步 Sentinel 配置版本不能额外增加一次路由收敛计数。
 		if count != 1 || extra != 0 {
 			t.Errorf("%s source %s, successful samples=%d, other sources=%d", name, want, count, extra)
 		}

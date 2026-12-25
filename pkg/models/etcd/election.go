@@ -24,13 +24,13 @@ var (
 
 func controlKey(name string) string { return models.ProductDir(name) + "/core-ha/config" }
 
-// ChangeLeaseMode 是唯一改变锁协议的入口。排空先使所有正常任期不可用，
-// 已有锁由旧持有者撤销或自然过期。完成和中止都须检查同一排空号和版本。
+// ChangeLeaseMode 是唯一改变锁协议的入口。排空先阻止原 Master 继续写入，
+// 已有锁由旧持有者撤销或自然过期。完成和中止都须检查同一排空操作 ID 和目录版本。
 func (c *Client) ChangeLeaseMode(action string, p models.ControlPlan, authority string, expected int64, drain string) error {
-	return c.changeLeaseMode(action, p, authority, expected, drain, nil)
+	return c.changeLeaseMode(action, p, authority, expected, drain, nil, nil)
 }
 
-func (c *Client) changeLeaseMode(action string, p models.ControlPlan, authority string, expected int64, drain string, source *ops.TaskImport) error {
+func (c *Client) changeLeaseMode(action string, p models.ControlPlan, authority string, expected int64, drain string, source *ops.TaskImport, admission *CatalogAdmission) error {
 	m, err := c.lookupCluster(p.ClusterIdentity)
 	if err != nil {
 		return err
@@ -58,6 +58,14 @@ func (c *Client) changeLeaseMode(action string, p models.ControlPlan, authority 
 			}
 		}
 		cond = append(cond, absent(key))
+		if admission != nil {
+			if !admission.Placement.valid() || admission.Revision < expected {
+				return ErrControlChanged
+			}
+			// 预算快照之后任何目录登记或变更都要求重新计算，避免并发扩容超卖。
+			cond = append(cond, v3.Compare(v3.ModRevision(directoryKey("")), "<", admission.Revision+1).WithPrefix())
+			next.Placement = &admission.Placement
+		}
 		next.Mode = models.ManagedLease
 	} else {
 		if m.Mode != models.ManagedLease || !validUUID(drain) {
@@ -87,6 +95,7 @@ func (c *Client) changeLeaseMode(action string, p models.ControlPlan, authority 
 			next.State = "Active"
 			if action == "disable-lease" {
 				next.Mode = models.ManagedPersistent
+				next.Placement = nil
 			}
 		default:
 			return ErrControlChanged
@@ -180,6 +189,8 @@ func (c *Client) Election(p models.ControlPlan, authority string) (*Election, er
 	return &Election{c: c, m: m, plan: p}, nil
 }
 
+func (e *Election) DirectoryRevision() int64 { return e.m.revision }
+
 func (e *Election) base() []v3.Cmp {
 	return append(e.m.fence(), absent(restorePath(e.plan.Name)), sameRevision(controlKey(e.plan.Name), e.m.revision))
 }
@@ -208,7 +219,7 @@ type LeadershipView struct {
 	Revision int64
 }
 
-// Observe 只返回线性一致的权属。Watch 仅唤醒下一次 Observe。
+// Observe 以线性一致读确认 Master 和选主版本。Watch 仅唤醒下一次 Observe。
 func (e *Election) Observe(ctx context.Context) (LeadershipView, error) {
 	var view LeadershipView
 	start := e.high.Load()

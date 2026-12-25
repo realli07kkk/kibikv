@@ -299,7 +299,7 @@ func TestSentinelVoterReadiness(t *testing.T) {
 	}
 }
 
-// 只暂停 Core 的订阅。主从复制、Sentinel 选举和 Proxy 监听都走真实进程及 TCP。
+// 只暂停 Core 的订阅。主库与副本之间的复制、Sentinel 选举和 Proxy 监听都走真实进程及 TCP。
 func TestSentinelElectionRoutesValkey(t *testing.T) {
 	s, nodes := failoverFixture(t, 1)
 	cfg := proxy.NewDefaultConfig()

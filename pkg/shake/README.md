@@ -55,7 +55,7 @@ RedisShake 的运行模型是“一个进程一个任务”：
 
 ## KibiKV 相关的组合层
 
-KibiKV 使用固定的 1024 个 slot。Proxy 的全局 `SCAN` 和可选的 Cluster 发现接口无法提供复制流。迁移需要直连真实分片，迁移协议沿用 `kind="codis"` 和 `codis_scope`。选择当前产品为源端或目标端时，core 在创建任务时从 topom 快照导出 Group Master 地址与 1024 slot 归属写入 spec，
+KibiKV 使用固定的 1024 个 slot。Proxy 的全局 `SCAN` 和可选的 Cluster 发现接口无法提供复制流。迁移需要直连真实分片，迁移协议沿用 `kind="codis"` 和 `codis_scope`。选择当前集群为源端或目标端时，core 在创建任务时从 topom 快照导出 分组主库 地址与 1024 slot 归属写入 spec，
 由 `pkg/migration` 用本目录的 `reader` / `writer` 组合出静态拓扑的
 `StaticClusterReader` / `StaticClusterWriter`：每个分片一个 standalone reader，
 写入按 KibiKV 的 `crc32(hashTagOrKey) % 1024`（与 `pkg/proxy.Hash` 同一实现）路由，

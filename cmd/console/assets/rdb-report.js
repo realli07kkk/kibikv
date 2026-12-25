@@ -5,7 +5,7 @@ consoleApp.component('rdbReport',{
     template:`
     <section class="panel diag-stack" aria-label="联合分析快照选择">
         <header class="card-header">
-            <div><h2 class="card-title">选择快照</h2><p>每组选择一次成功的分析。默认选中最近分析的当前主节点，上传和工作区任务须自行指定所属组。</p></div>
+            <div><h2 class="card-title">选择快照</h2><p>每组选择一次成功的分析。默认选中最近分析的当前主库，上传和工作区任务须自行指定所属组。</p></div>
             <div class="card-actions">
                 <button class="button button-secondary" ng-disabled="$ctrl.busy" ng-click="$ctrl.reload()">刷新目录</button>
                 <button class="button button-secondary" ng-if="$ctrl.catalog.remote" ng-disabled="$ctrl.busy||!$ctrl.canCollect" ng-click="$ctrl.collect()">逐组拉取主库快照</button>
@@ -15,7 +15,7 @@ consoleApp.component('rdbReport',{
         <p class="inline-alert inline-alert--error" role="alert" ng-if="$ctrl.error">{{$ctrl.error}}</p>
         <p class="form-hint" ng-if="$ctrl.catalog">当前进程最多保留 {{$ctrl.catalog.retained}} 个任务。各组的正则、过期键设置、分隔符和前缀深度需相同。
             <span ng-if="!$ctrl.catalog.remote">远端拉取未开启，可使用已上传或工作区分析。</span>
-            <span ng-if="$ctrl.catalog.remote&&!$ctrl.canCollect">批量拉取需要有主节点且任务保留数足够。</span>
+            <span ng-if="$ctrl.catalog.remote&&!$ctrl.canCollect">批量拉取需要有主库且任务保留数足够。</span>
         </p>
         <div class="diag-controls" ng-if="$ctrl.catalog.index_budget">
             <label class="form-hint" ng-if="$ctrl.catalog.remote"><input type="checkbox" ng-model="$ctrl.index" ng-disabled="$ctrl.busy"> 逐组拉取时建立对比索引</label>
@@ -54,7 +54,7 @@ consoleApp.component('rdbReport',{
             <span>Key 总数 <b>{{$ctrl.view.keys | number}}</b></span>
             <span>估算内存 <b>{{$ctrl.size($ctrl.view.size)}}</b></span>
             <span>快照时间差 <b>{{$ctrl.view.skew_seconds==null?'未知':$ctrl.view.skew_seconds+' 秒'}}</b></span>
-            <span>{{$ctrl.view.all_primaries?'覆盖全部当前主节点':'仅汇总所选文件'}}</span>
+            <span>{{$ctrl.view.all_primaries?'覆盖全部当前主库':'仅汇总所选文件'}}</span>
         </div>
         <p ng-if="$ctrl.view.missing.length" role="status" class="inline-alert inline-alert--warning">缺少 Group {{$ctrl.view.missing.join('、')}}</p>
         <p ng-if="$ctrl.view.external.length" role="status" class="form-hint">拓扑外 Group {{$ctrl.view.external.join('、')}}</p>
@@ -84,7 +84,7 @@ consoleApp.component('rdbReport',{
         const c=this;
         let epoch=0;
         c.indexState={ready:'可用',disabled:'已禁用',limit:'预算不足',unavailable:'不可用'};
-        c.origins={primary:'当前主节点',manual:'手工指定',changed:'拓扑已变',replica:'副本'};
+        c.origins={primary:'当前主库',manual:'手工指定',changed:'拓扑已变',replica:'副本'};
         c.tabs={big_keys:'大 Key 排名',ttl:'TTL 分布',longest:'最长子元素',prefixes:'前缀内存',types:'类型分布'};
         c.buckets={persistent:'永不过期',expired:'已过期','1h':'1 小时内','1d':'1 小时至 1 天','7d':'1 至 7 天','30d':'7 至 30 天',later:'超过 30 天'};
         c.size=Format.bytes;
@@ -143,7 +143,7 @@ consoleApp.component('rdbReport',{
                 }
                 return api('PUT','remote-fetch/{xauth}',{server_addr:g.primary,options:{top_n:20,compare:!!c.index}}).then(v=>poll(v.id));
             }
-            return Confirm.open({title:'逐组拉取已有 RDB？',message:'将按顺序分析 '+groups.length+' 个主节点的已有文件。可能淘汰旧任务。切换页面会停止后续拉取，已开始的任务继续运行。',details:groups.map(g=>'Group '+g.id+' · '+g.primary),confirmText:'开始拉取'})
+            return Confirm.open({title:'逐组拉取已有 RDB？',message:'将按顺序分析 '+groups.length+' 个主库的已有文件。可能淘汰旧任务。切换页面会停止后续拉取，已开始的任务继续运行。',details:groups.map(g=>'Group '+g.id+' · '+g.primary),confirmText:'开始拉取'})
                 .then(()=>{if(id===epoch){c.view=null;return next(0);}},()=>{if(id===epoch)c.busy=false;})
                 .catch(e=>{if(id===epoch)return c.reload(wanted,'批量拉取已停止。'+Api.errorMessage(e));});
         };

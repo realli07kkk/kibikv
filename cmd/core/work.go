@@ -59,7 +59,7 @@ func (c *clusterElection) collectWork(s *telemetry.Snapshot, attrs []attribute.K
 }
 
 // 所有控制面写入经过同一 gate。文件、HTTP 和探测在 gate 外运行。
-// 失权先取消上下文，等本届工作协程退出之后再关闭视图。
+// 失去 Master 身份时先取消上下文，等工作协程退出后再关闭视图。
 func (t *tenure) runWork() {
 	limit := t.controller.plan.Work.Parallel
 	slots := make(chan struct{}, limit)

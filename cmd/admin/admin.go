@@ -69,13 +69,13 @@ func (t *cmdAdmin) newTopomClient() models.Client {
 
 func (t *cmdAdmin) newTopomStore() *models.Store {
 	if err := models.ValidateProduct(t.product); err != nil {
-		log.PanicErrorf(err, "invalid product name")
+		log.PanicErrorf(err, "invalid cluster name")
 	}
 	client := t.newTopomClient()
 	return models.NewStore(client, t.product)
 }
 
-// lockInfoJSON is the machine readable view of the product lock. The field
+// lockInfoJSON is the machine readable view of the cluster lock. The field
 // order matches the operator contract.
 type lockInfoJSON struct {
 	Product        string `json:"product"`

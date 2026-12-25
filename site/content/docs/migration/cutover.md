@@ -12,7 +12,7 @@ description: 检查每个分片的确认位置，完成最终校验，分批切�
 
 ## 2. 正常结束 sync
 
-核对每个分片，确认状态新鲜，`stale` 不为真，`recovering`、`extra_keys`、`pending_entries` 和 `aof_lag_bytes` 均为零，`consistent = true`。手动停止任务后逐项检查。
+核对每个分片，确认状态未过期，`stale` 不为真，`recovering`、`extra_keys`、`pending_entries` 和 `aof_lag_bytes` 均为零，`consistent = true`。手动停止任务后逐项检查。
 
 - 状态为 `stopped`，`exit_code = 0`，没有 `error`，状态没有过期。
 - 每个 reader 的 `aof_applied_offset` 均达到自己的 `cutover_offset`。

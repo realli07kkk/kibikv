@@ -130,14 +130,14 @@
                             <div class="card-actions" ng-if="$ctrl.resource.promoting.planned">
                                 <button class="button button-secondary" type="button" ng-click="$ctrl.reviewFailover(false)" ng-disabled="$ctrl.busy()">核对切换结果</button>
                                 <button class="button button-secondary" type="button" ng-if="!$ctrl.resource.promoting.planned.resolved"
-                                    ng-click="$ctrl.reviewFailover(true)" ng-disabled="$ctrl.busy()">核实并保留原主</button>
+                                    ng-click="$ctrl.reviewFailover(true)" ng-disabled="$ctrl.busy()">核实并保留原主库</button>
                             </div>
                         </div>
                         <dl class="key-value-grid" ng-if="$ctrl.resource.promoting.planned">
-                            <div class="key-value-item"><dt>原主</dt><dd>{{$ctrl.resource.promoting.planned.source}}</dd></div>
+                            <div class="key-value-item"><dt>原主库</dt><dd>{{$ctrl.resource.promoting.planned.source}}</dd></div>
                             <div class="key-value-item"><dt>目标</dt><dd>{{$ctrl.resource.promoting.planned.resolved || $ctrl.resource.promoting.planned.target || '由 Sentinel 选举'}}</dd></div>
                             <div class="key-value-item"><dt>进度</dt><dd>{{$ctrl.resource.promoting.planned.resolved ? '路由待确认' : $ctrl.resource.promoting.planned.submitted ? '已记录发送意图，待核实角色' : '锁定中，尚未发起'}}</dd></div>
-                            <div class="key-value-item" ng-if="$ctrl.resource.promoting.planned.hold_until"><dt>最早可核对保留原主</dt><dd>{{$ctrl.resource.promoting.planned.hold_until * 1000 | date:'yyyy-MM-dd HH:mm:ss'}}</dd></div>
+                            <div class="key-value-item" ng-if="$ctrl.resource.promoting.planned.hold_until"><dt>最早可核对保留原主库</dt><dd>{{$ctrl.resource.promoting.planned.hold_until * 1000 | date:'yyyy-MM-dd HH:mm:ss'}}</dd></div>
                         </dl>
                         <change-record kind="failover" product="$ctrl.product" identity="$ctrl.resource.id"
                             source="{id:$ctrl.resource.id,servers:$ctrl.resource.servers,promoting:$ctrl.resource.promoting,haState:$ctrl.resource.haState,receipt:$ctrl.failoverReceipt}"></change-record>
@@ -146,7 +146,7 @@
 
                     <section class="panel" ng-if="$ctrl.kind === 'group'">
                         <div class="card-header">
-                            <div><h2 class="card-title">Group Servers</h2><p>Logical master 位于第一位；全部 Server 操作均可在此完成。</p></div>
+                            <div><h2 class="card-title">Group Servers</h2><p>列表首位是拓扑中的主库。请在此管理组内节点。</p></div>
                             <div class="card-actions">
                                 <button class="button button-secondary" type="button" ng-click="$ctrl.replicaAll(1)" ng-disabled="$ctrl.busy()">全部启用 Replica Group</button>
                                 <button class="button button-secondary" type="button" ng-click="$ctrl.replicaAll(0)" ng-disabled="$ctrl.busy()">全部停用 Replica Group</button>
@@ -156,13 +156,13 @@
                             description="添加 Redis Server 后，可在这里检查复制、HA 与同步状态。" action-label="添加 Server" on-action="$ctrl.openAddServer()"></empty-state>
                         <div class="data-table-scroll" ng-if="$ctrl.resource.servers.length">
                             <table class="result-table">
-                                <thead><tr><th>Server</th><th>状态</th><th>角色 / Master</th><th>Memory</th><th>Max Memory</th><th>Keys</th><th>HA</th><th>Sync Action</th><th>Replica Group</th><th>操作</th></tr></thead>
+                                <thead><tr><th>Server</th><th>状态</th><th>角色 / 复制源</th><th>Memory</th><th>Max Memory</th><th>Keys</th><th>HA</th><th>Sync Action</th><th>Replica Group</th><th>操作</th></tr></thead>
                                 <tbody>
                                     <tr ng-repeat="server in $ctrl.resource.servers track by server.server">
                                         <td><strong>{{server.server}}</strong><br><small>{{server.datacenter || '—'}}</small><br><small class="server-engine" ng-if="server.engine">{{server.engine}}</small></td>
                                         <td><status-tag status="server.status"></status-tag>
                                             <small ng-if="server.observation.reason">{{server.observation.reason}} · {{(server.observation.sampledAt | date:'HH:mm:ss') || '未上报'}}</small><small ng-if="server.isPromoting">PROMOTING</small></td>
-                                        <td>{{server.isPrimary ? 'Logical Master' : 'Replica'}}<br><small>{{server.master}}</small></td>
+                                        <td>{{server.isPrimary ? '拓扑中的主库' : '副本'}}<br><small>{{server.master}}</small></td>
                                         <td>{{$ctrl.bytes(server.memory)}}</td>
                                         <td>{{server.maxMemory === 0 ? 'INF.' : $ctrl.bytes(server.maxMemory)}}</td>
                                         <td>{{$ctrl.number(server.keys)}}</td>
@@ -174,7 +174,7 @@
                                                 <button class="table-action" type="button" ng-if="!$ctrl.cluster.sentinels.length && server.canPromote"
                                                     ng-click="$ctrl.previewFailover($index)" ng-disabled="$ctrl.busy()">计划切换检查</button>
                                                 <button class="table-action" type="button" ng-click="$ctrl.promoteServer(server)"
-                                                    ng-disabled="$ctrl.busy() || !server.canPromote" title="Promote 为 Logical Master">Promote</button>
+                                                    ng-disabled="$ctrl.busy() || !server.canPromote" title="将此副本提升为主库">提升为主库</button>
                                                 <button class="table-action" type="button" ng-click="$ctrl.toggleReplica(server)" ng-disabled="$ctrl.busy()">
                                                     {{server.replica_group ? '停用 Replica' : '启用 Replica'}}
                                                 </button>
@@ -182,7 +182,7 @@
                                                     {{server.actionState === 'pending' ? 'Remove Sync Action' : 'Create Sync Action'}}
                                                 </button>
                                                 <button class="table-action table-action--danger" type="button" ng-click="$ctrl.removeServer(server)"
-                                                    ng-disabled="$ctrl.busy() || !server.canRemove" title="{{server.canRemove ? 'Remove Server' : '有 Replica 时不可移除 Master，或 Promote 进行中'}}">Remove</button>
+                                                    ng-disabled="$ctrl.busy() || !server.canRemove" title="{{server.canRemove ? 'Remove Server' : '有副本时不能移除主库，切换期间也不能移除节点'}}">Remove</button>
                                             </div>
                                         </td>
                                     </tr>
@@ -333,8 +333,8 @@
                     {key: 'sessions', title: '活跃连接', unit: 'connections', subtitle: 'sessions.alive'},
                     {key: 'fails', title: '失败命令', unit: 'commands', subtitle: 'ops.fails'}
                 ] : (kind === 'group' ? [
-                    {key: 'memory', title: 'Master Memory', unit: 'B', subtitle: 'Master used_memory'},
-                    {key: 'keys', title: 'Master Keys', unit: 'keys', subtitle: '全部 DB keys 汇总'}
+                    {key: 'memory', title: '主库内存', unit: 'B', subtitle: '主库 used_memory'},
+                    {key: 'keys', title: '主库键数', unit: 'keys', subtitle: '全部 DB keys 汇总'}
                 ] : []);
                 ctrl.visibleCharts = [];
                 ctrl.overviewChart = {key: '', title: '趋势', unit: '', series: []};
@@ -456,29 +456,29 @@
                             {key: 'status', label: 'Status', value: resource.status}
                         ];
                         ctrl.basicFields = [
-                            {key: 'master', label: 'Logical Master', value: resource.servers.length ? resource.servers[0].server : '—'},
-                            {key: 'version', label: 'Master 版本', value: resource.servers.length && resource.servers[0].engine ? resource.servers[0].engine : '—'},
+                            {key: 'master', label: '拓扑中的主库', value: resource.servers.length ? resource.servers[0].server : '—'},
+                            {key: 'version', label: '主库版本', value: resource.servers.length && resource.servers[0].engine ? resource.servers[0].engine : '—'},
                             {key: 'servers', label: 'Server 数', value: Format.number(resource.servers.length)},
-                            {key: 'memory', label: 'Master Memory', value: present(resource.memory) ? Format.bytes(resource.memory) : '—'},
-                            {key: 'keys', label: 'Master Keys', value: present(resource.keys) ? Format.number(resource.keys) : '—'},
+                            {key: 'memory', label: '主库内存', value: present(resource.memory) ? Format.bytes(resource.memory) : '—'},
+                            {key: 'keys', label: '主库键数', value: present(resource.keys) ? Format.number(resource.keys) : '—'},
                             {key: 'out', label: 'out_of_sync', value: resource.out_of_sync ? 'true' : 'false'},
                             {key: 'promoting', label: 'promoting', value: resource.isPromoting ? 'true (index=' + resource.promotingIndex + ')' : 'false'},
-                            {key: 'ha', label: 'HA real master', value: realMaster(resource) || '—'},
+                            {key: 'ha', label: 'Sentinel 报告的主库', value: realMaster(resource) || '—'},
                             {key: 'warning', label: 'haWarning', value: resource.haWarning || '—'}
                         ];
                     } else {
                         ctrl.identityFields = [
                             {key: 'server', label: 'server_addr', value: resource.server},
-                            {key: 'product', label: 'Product', value: ctrl.product},
+                            {key: 'product', label: '集群', value: ctrl.product},
                             {key: 'status', label: 'Status', value: resource.status}
                         ];
                         ctrl.basicFields = [
-                            {key: 'masters', label: 'masters', value: present(resource.masters) ? Format.number(resource.masters) : '—'},
-                            {key: 'down', label: 'masters down', value: present(resource.mastersDown) ? Format.number(resource.mastersDown) : '—'},
-                            {key: 'slaves', label: 'avg slaves', value: present(resource.averageSlaves) ? Format.number(resource.averageSlaves, 2) : '—'},
-                            {key: 'sentinels', label: 'avg sentinels', value: present(resource.averageSentinels) ? Format.number(resource.averageSentinels, 2) : '—'},
-                            {key: 'total-slaves', label: 'observed slaves', value: present(resource.slaves) ? Format.number(resource.slaves) : '—'},
-                            {key: 'total-sentinels', label: 'observed sentinels', value: present(resource.sentinels) ? Format.number(resource.sentinels) : '—'},
+                            {key: 'masters', label: '监控的主库数', value: present(resource.masters) ? Format.number(resource.masters) : '—'},
+                            {key: 'down', label: '异常主库数', value: present(resource.mastersDown) ? Format.number(resource.mastersDown) : '—'},
+                            {key: 'slaves', label: '平均副本数', value: present(resource.averageSlaves) ? Format.number(resource.averageSlaves, 2) : '—'},
+                            {key: 'sentinels', label: '平均 Sentinel 数', value: present(resource.averageSentinels) ? Format.number(resource.averageSentinels, 2) : '—'},
+                            {key: 'total-slaves', label: '副本数合计', value: present(resource.slaves) ? Format.number(resource.slaves) : '—'},
+                            {key: 'total-sentinels', label: 'Sentinel 数合计', value: present(resource.sentinels) ? Format.number(resource.sentinels) : '—'},
                             {key: 'runid', label: 'runidError', value: resource.runidError || '—'},
                             {key: 'out', label: 'out_of_sync', value: ctrl.cluster.sentinelOutOfSync ? 'true' : 'false'}
                         ];
@@ -498,18 +498,18 @@
                         ];
                     } else if (kind === 'group') {
                         ctrl.metrics = [
-                            {key: 'memory', title: 'Master Memory', value: present(resource.memory) ? Format.bytes(resource.memory) : '—', caption: 'used_memory', icon: 'database', theme: 'primary'},
-                            {key: 'keys', title: 'Master Keys', value: resource.keys, caption: '全部 DB keys', icon: 'grid'},
-                            {key: 'servers', title: 'Server 数', value: resource.servers.length, caption: 'Logical Master + Replicas', icon: 'server'},
+                            {key: 'memory', title: '主库内存', value: present(resource.memory) ? Format.bytes(resource.memory) : '—', caption: 'used_memory', icon: 'database', theme: 'primary'},
+                            {key: 'keys', title: '主库键数', value: resource.keys, caption: '全部 DB keys', icon: 'grid'},
+                            {key: 'servers', title: 'Server 数', value: resource.servers.length, caption: '拓扑中的主库和副本', icon: 'server'},
                             {key: 'sync', title: '拓扑状态', value: resource.out_of_sync ? 'OUT_OF_SYNC' : 'IN_SYNC', caption: 'Group out_of_sync', icon: 'refresh',
                                 status: resource.out_of_sync ? 'OUT_OF_SYNC' : 'OK'}
                         ];
                     } else {
                         ctrl.metrics = [
-                            {key: 'masters', title: 'Masters', value: resource.masters, caption: '当前 Sentinel 观测', icon: 'database', theme: 'primary'},
-                            {key: 'down', title: 'Down Masters', value: resource.mastersDown, caption: 'status != ok', icon: 'alert'},
-                            {key: 'slaves', title: 'Avg Slaves', value: resource.averageSlaves, caption: '每个 Master 平均副本数', icon: 'server'},
-                            {key: 'sentinels', title: 'Avg Sentinels', value: resource.averageSentinels, caption: '每个 Master 平均 Sentinel 数', icon: 'shield'}
+                            {key: 'masters', title: '监控的主库数', value: resource.masters, caption: '当前 Sentinel 观测', icon: 'database', theme: 'primary'},
+                            {key: 'down', title: '异常主库数', value: resource.mastersDown, caption: 'status != ok', icon: 'alert'},
+                            {key: 'slaves', title: '平均副本数', value: resource.averageSlaves, caption: '每个主库的平均副本数', icon: 'server'},
+                            {key: 'sentinels', title: '平均 Sentinel 数', value: resource.averageSentinels, caption: '每个主库的平均 Sentinel 数', icon: 'shield'}
                         ];
                     }
                 }
@@ -684,7 +684,7 @@
                     return group.haMaster || '';
                 }
                 ctrl.haLabel = function (server) {
-                    return {master: 'HA MASTER', 'real-master': 'REAL MASTER', 'not-master': 'NOT MASTER', replica: 'REPLICA', unknown: 'UNKNOWN'}[server.haStatus] || 'UNKNOWN';
+                    return {master: '主库一致', 'real-master': 'Sentinel 报告的主库', 'not-master': '仅拓扑标为主库', replica: '副本', unknown: '未确认'}[server.haStatus] || '未确认';
                 };
                 ctrl.haTone = function (server) {
                     return server.haStatus === 'real-master' || server.haStatus === 'not-master' ? 'WARNING' :
@@ -705,7 +705,7 @@
                     var conflicts = ResourceActions.haConflicts(ctrl.cluster);
                     ResourceActions.confirmAndRun(ctrl, ctrl.product, {
                         title: 'Reinit and Start Proxy？',
-                        message: conflicts.length ? 'HA 主节点冲突或未知。继续 Reinit 可能按错误拓扑恢复流量，请先修复冲突。' : '将重新初始化并启动该 Proxy，现有连接可能受到影响。',
+                        message: conflicts.length ? 'Sentinel 报告的主库与拓扑冲突或尚未确认。继续 Reinit 可能按错误拓扑恢复流量，请先修复冲突。' : '将重新初始化并启动该 Proxy，现有连接可能受到影响。',
                         details: ['Token: ' + ctrl.resource.token].concat(conflicts),
                         confirmText: conflicts.length ? '了解风险，仍要 Reinit' : '确认 Reinit', danger: conflicts.length > 0
                     }, {
@@ -718,8 +718,8 @@
                     var conflicts = ResourceActions.haConflicts(ctrl.cluster, [ctrl.resource]);
                     ResourceActions.confirmAndRun(ctrl, ctrl.product, {
                         title: 'Resync Group-' + ctrl.resource.id + '？',
-                        message: conflicts.length ? 'HA 主节点冲突或未知；继续可能按 logical 拓扑覆盖真实主从关系。' : '将按 Core logical 拓扑重新同步该 Group。',
-                        details: conflicts.length ? conflicts : (realMaster(ctrl.resource) || '未观测到 HA 主节点'),
+                        message: conflicts.length ? 'Sentinel 报告的主库与拓扑冲突或尚未确认；继续可能按 Core 的拓扑覆盖真实复制关系。' : '将按 Core 的拓扑重新同步该 Group。',
+                        details: conflicts.length ? conflicts : (realMaster(ctrl.resource) || '尚未取得 Sentinel 报告的主库'),
                         confirmText: conflicts.length ? '了解风险，仍要 Resync' : '确认 Resync', danger: conflicts.length > 0
                     }, {
                         path: '/api/topom/group/resync/{xauth}/' + Api.segment(ctrl.resource.id),
@@ -731,7 +731,7 @@
                     var conflicts = ResourceActions.haConflicts(ctrl.cluster);
                     ResourceActions.confirmAndRun(ctrl, ctrl.product, {
                         title: 'Resync All Sentinels？',
-                        message: conflicts.length ? 'HA 主节点冲突或未知；继续可能将错误拓扑同步到全部 Sentinel。' : '将按 Core 当前拓扑重新同步全部 Sentinel。',
+                        message: conflicts.length ? 'Sentinel 报告的主库与拓扑冲突或尚未确认；继续可能将错误拓扑同步到全部 Sentinel。' : '将按 Core 当前拓扑重新同步全部 Sentinel。',
                         details: conflicts.length ? conflicts : '全部 Sentinel',
                         confirmText: conflicts.length ? '了解风险，仍要全部同步' : '确认全部同步', danger: conflicts.length > 0
                     }, {
@@ -797,9 +797,9 @@
                     var conflict = server.haStatus === 'real-master';
                     ResourceActions.confirmAndRun(ctrl, ctrl.product, {
                         title: 'Remove Server ' + server.server + '？',
-                        message: conflict ? '该 Server 是 Sentinel 观测到的 HA real master，但不是 logical master。移除它会丢失真实主节点并可能造成服务中断。' : '将从 Group-' + ctrl.resource.id + ' 移除此 Server；请确认复制与流量已不再依赖它。',
+                        message: conflict ? 'Sentinel 报告的主库是 ' + server.server + '，拓扑中的主库是 ' + ctrl.resource.servers[0].server + '。移除前者可能造成服务中断。' : '将从 Group-' + ctrl.resource.id + ' 移除此 Server；请确认复制与流量已不再依赖它。',
                         details: conflict ? {gid: ctrl.resource.id, server: server.server, logical_master: ctrl.resource.servers[0].server, ha_real_master: server.server} : server.server,
-                        confirmText: conflict ? '了解风险，仍要移除 Real Master' : '确认移除 Server', danger: true
+                        confirmText: conflict ? '了解风险，仍要移除此主库' : '确认移除 Server', danger: true
                     }, {
                         path: '/api/topom/group/del/{xauth}/' + Api.segment(ctrl.resource.id) + '/' + Api.segment(server.server),
                         action: 'Remove Server ' + server.server, target: target(), successMessage: 'Server 已从 ' + target() + ' 移除', onSuccess: afterMutation
@@ -820,10 +820,10 @@
                         if (v.status === 'ready' && onResult) { return onResult(v); }
                         const states = {
                             accepted: '已受理，待核对实际角色和路由。稍后刷新。',
-                            unconfirmed: '命令回执未确认，请保持停写，核对结果。不要重新提交。',
+                            unconfirmed: '命令执行结果未知，请保持停写，核对结果。不要重新提交。',
                             pending: '已有计划切换待核对，请保持停写。',
                             switched: '主库及 Proxy 路由已核对，请检查其余副本和业务样本。',
-                            kept: '已核实原主并重新发布路由。'
+                            kept: '已核实原主库并重新发布路由。'
                         };
                         ctrl.failoverReceipt = v.status;
                         ctrl.failoverMessage = states[v.status] || '请刷新并核对切换状态。';
@@ -844,8 +844,8 @@
                             record:{kind:'failover',product:ctrl.product,source:{group:plan.group,mode:plan.mode,replicas:plan.replicas,
                                 slots:plan.slots,proxies:plan.proxies,status:plan.status}},
                             title: '确认计划切换 Group-' + plan.group + '？',
-                            message: '请确认业务已停写。锁定 slot 后发起切换，收到回执后仍需核对实际角色和路由。检查结果 90 秒内有效。',
-                            details: {'原主':plan.source, '目标':destination, '副本数':plan.replicas, '复制偏移':plan.offset, 'slot 数':plan.slots, 'Proxy 数':plan.proxies},
+                            message: '请确认业务已停写。锁定 slot 后发起切换，收到响应后仍需核对实际角色和路由。检查结果 90 秒内有效。',
+                            details: {'原主库':plan.source, '目标':destination, '副本数':plan.replicas, '复制偏移':plan.offset, 'slot 数':plan.slots, 'Proxy 数':plan.proxies},
                             confirmText: '确认停写并切换', danger:true
                         }).then(function (ok) {
                             if (ok) { callFailover({action:'start', ticket:plan.ticket, confirm:'FAILOVER'}); }
@@ -857,8 +857,8 @@
                     if (!pending || ctrl.busy()) { return; }
                     if (!keep) { callFailover({action:'verify',id:pending.id}); return; }
                     ResourceActions.confirmCurrent(ctrl, ctrl.product, {
-                        title: '核实并保留原主？',
-                        message: '仅当选举已结束、原主和全部副本仍在原复制历史上才恢复原路由。此操作不能中断进行中的切换。',
+                        title: '核实并保留原主库？',
+                        message: '仅当选举已结束、原主库和全部副本仍在原复制历史上才恢复原路由。此操作不能中断进行中的切换。',
                         details:pending.source, confirmText:'核实并恢复原路由', danger:true
                     }).then(function (ok) {
                         if (ok) { callFailover({action:'keep',id:pending.id,confirm:'KEEP'}); }
@@ -869,13 +869,13 @@
                     var currentRealMaster = realMaster(ctrl.resource);
                     var conflict = !!currentRealMaster && currentRealMaster !== server.server;
                     ResourceActions.confirmAndRun(ctrl, ctrl.product, {
-                        title: 'Promote Server ' + server.server + '？',
-                        message: conflict ? '当前 HA real master 是 ' + currentRealMaster + '，与待 Promote 节点不同。继续会改变 logical master，可能与 Sentinel 拓扑冲突并影响流量。' : '将把此 Server Promote 为 Group-' + ctrl.resource.id + ' 的 logical master，请确认复制状态正常。',
+                        title: '确认将 ' + server.server + ' 提升为主库？',
+                        message: conflict ? 'Sentinel 报告的主库是 ' + currentRealMaster + '，拓扑中的主库是 ' + ctrl.resource.servers[0].server + '。提升所选副本可能与 Sentinel 的记录冲突并影响流量。' : '将此副本提升为分组 ' + ctrl.resource.id + ' 的主库，请确认复制状态正常。',
                         details: conflict ? {gid: ctrl.resource.id, logical_master: ctrl.resource.servers[0].server, ha_real_master: currentRealMaster, promote: server.server} : server.server,
-                        confirmText: conflict ? '了解冲突，仍要 Promote' : '确认 Promote', danger: conflict
+                        confirmText: conflict ? '了解冲突，仍要提升为主库' : '确认提升为主库', danger: conflict
                     }, {
                         path: '/api/topom/group/promote/{xauth}/' + Api.segment(ctrl.resource.id) + '/' + Api.segment(server.server),
-                        action: 'Promote Server ' + server.server, target: target(), successMessage: 'Server Promote 请求已完成', onSuccess: afterMutation
+                        action: '提升为主库 ' + server.server, target: target(), successMessage: '提升主库的请求已完成', onSuccess: afterMutation
                     });
                 };
                 ctrl.toggleReplica = function (server) {
@@ -911,7 +911,7 @@
                     var remove = server.actionState === 'pending';
                     ResourceActions.confirmAndRun(ctrl, ctrl.product, {
                         title: remove ? 'Remove Sync Action？' : 'Create Sync Action？',
-                        message: remove ? '将移除 ' + server.server + ' 当前 pending 的同步 Action。' : '将为 ' + server.server + ' 创建主从同步 Action，请确认目标拓扑正确。',
+                        message: remove ? '将移除 ' + server.server + ' 当前 pending 的同步 Action。' : '将为 ' + server.server + ' 创建复制同步任务，请确认目标拓扑正确。',
                         confirmText: remove ? '确认移除 Action' : '确认创建 Action', danger: remove
                     }, {
                         path: '/api/topom/group/action/' + (remove ? 'remove' : 'create') + '/{xauth}/' + Api.segment(server.server),

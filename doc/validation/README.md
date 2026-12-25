@@ -16,8 +16,8 @@
 | 数据面与协议 | 逐命令逐客户端的完整兼容矩阵 | 两次各 29 项协议回归，14 条命令在迁移中与真实内核对照 56/56。另验跨机缓存失效、自动缓存灰度撤销、Tracking 失效、断连和 ACL 切换 | [数据面与迁移](env05_linux_regression_zh.md#数据面与迁移) |
 | 安全 | 更换信任根、生产证书管理和上轮 AngularJS high 例外 | 三成员双端口 mTLS、RBAC、滚动叶证书轮换通过。已验策略拒绝与回滚、配额、精确解锁。AUTH 饱和仅构造内部计数表 | [TLS](env05_linux_regression_zh.md#加密传输与三成员换证) · [上次审计](env05_linux_regression_zh.md#传输加密与依赖) |
 | 观测 | 生产存储、保留期、对外通知和容量上限 | 真实 Collector 两协议、三类信号、采集中断恢复，真实 InfluxDB 与 StatsD，跨机 Webhook 成功和失败回执 | [部署与观测](env05_linux_regression_zh.md#部署与观测) |
-| 运维 | 云负载均衡、其他版本组合与持续流量下的综合均衡 | 已验真实 HAProxy 摘流与两版 Proxy 前滚回退、第三组增删、带键 slot 迁移、元数据空产品恢复和防覆盖 | [部署与观测](env05_linux_regression_zh.md#部署与观测) · [数据面](env05_linux_regression_zh.md#数据面与迁移) |
-| 备份和接管 | 真实云桶权限与容灾时限、截断系统调用内部时点 | 定时归档和 S3 兼容模拟服务分片通过，另验异机文件恢复。PITR 两个取消窗口和异机旧任期审阅通过，不支持自动续跑旧进程任务 | [闪回与恢复](env05_linux_regression_zh.md#闪回与恢复) |
+| 运维 | 云负载均衡、其他版本组合与持续流量下的综合均衡 | 已验在 HAProxy 上移除流量入口与两版 Proxy 前滚回退、第三组增删、带键 slot 迁移、元数据空产品恢复和防覆盖 | [部署与观测](env05_linux_regression_zh.md#部署与观测) · [数据面](env05_linux_regression_zh.md#数据面与迁移) |
+| 备份和接管 | 真实云桶权限与容灾时限、截断系统调用内部时点 | 定时归档和 S3 兼容模拟服务分片通过，另验异机文件恢复。PITR 两个取消窗口和换机后核对旧记录通过，不支持自动续跑旧进程任务 | [闪回与恢复](env05_linux_regression_zh.md#闪回与恢复) |
 | 网络与高可用 | 跨网段、跨可用区及更复杂组合故障 | 同子网已验私网 TCP 双向隔离、恢复保留原主、多候选、全部入口失联保护以及发布模板跨机 Sentinel。前轮硬断电超出断链保护时人工恢复 | [分区恢复](env05_linux_regression_zh.md#分区恢复与高可用) · [硬断电](env05_linux_regression_zh.md#高可用与恢复) |
 | 控制台 | 静态资源间歇性公网 503 和早期中断的完整根因 | 已修复业务拒绝 800 的中间节点兼容。ego-browser 服务器夹具 7/7。前轮离线 84、单机 10、三机 5 项各自记录 | [控制台补验](env05_linux_regression_zh.md#控制台七项补验) |
 | 性能 | Valkey 9.2.2 吞吐与 P50/P99 基线、阈值判定 | 已指定随机键空间，需在同一拓扑和负载下复测 | [压测指南](../../site/content/docs/operations/benchmark.md) · [历史局部结果](performance_10x_zh.md#13-执行记录) |

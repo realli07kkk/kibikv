@@ -8,24 +8,24 @@ Core 用各 Proxy 中最早和最晚的时间判断采样窗口是否对齐。�
 
 从「在线诊断 → 健康诊断报告」生成，或请求 `GET /api/topom/diagnostics/report/{xauth}`。报告只读 Core 已发布的拓扑、最近的节点样本、告警和采集状态。不会主动探测后端、启用采样、修改路由或执行建议。页面按等级、地址、Group 或脱敏指纹筛选，导出 JSON 始终包含该次报告的全部可见记录及省略数量。
 
-- `coverage` 显示注册节点数、样本覆盖、有效 slot、延迟样本与监控快照状态。采样新鲜度上限为 10 秒与三倍采集周期中的较大值。未采集和过期记为证据不足。本轮探测失败会单列，不能凭此直接决定切主。
+- `coverage` 显示注册节点数、样本覆盖、有效 slot、延迟样本与监控快照状态。采样最长有效时间为 10 秒与三倍采集周期中的较大值。未采集和过期记为证据不足。本轮探测失败会单列，不能凭此直接决定主库切换。
 - `totals` 统计高风险、需关注、证据不足和提示。`findings` 按以上顺序最多列出 128 条，每条包含资源、依据、固定分类码和建议。`omitted` 为省略条数。仅有提示时总体显示已检查范围内未见异常。
-- 优先检查未分配 slot、节点在线状态、主从角色、复制源、待同步 ACL 或策略、slot 迁移队列、证书过期和审计缺口。主节点内存占比达到 85% 提示关注，95% 为高风险。无有效容量上限时不计算百分比。仅同一复制 ID 的偏移差达到 16 MiB 才提示积压。请求至少采到 100 条且 P99 达到 20 ms 时提示检查耗时阶段。
-- 开启[历史监控](history_monitoring_zh.md)或告警后，还可使用最近一次扩展快照。快照超过三倍周期与 15 秒的较大值或拓扑摘要不一致时跳过。包括增量错误率和限流拒绝率达到 1%、主节点发生淘汰、广播和业务审计异常等线索。仅在 slot 数据稳定时引用各采样节点自己的热点记录，注明窗口、采样率、DB 和 slot。最大响应超过 64 KiB 只提示核查回复大小。
+- 优先检查未分配 slot、节点在线状态、主库和副本的角色、复制源、待同步 ACL 或策略、slot 迁移队列、证书过期和审计缺口。主库内存占比达到 85% 提示关注，95% 为高风险。无有效容量上限时不计算百分比。仅同一复制 ID 的偏移差达到 16 MiB 才提示积压。请求至少采到 100 条且 P99 达到 20 ms 时提示检查耗时阶段。
+- 开启[历史监控](history_monitoring_zh.md)或告警后，还可使用最近一次扩展快照。快照超过三倍周期与 15 秒的较大值或拓扑摘要不一致时跳过。包括增量错误率和限流拒绝率达到 1%、主库发生淘汰、广播和业务审计异常等线索。仅在 slot 数据稳定时引用各采样节点自己的热点记录，注明窗口、采样率、DB 和 slot。最大响应超过 64 KiB 只提示核查回复大小。
 - 以上阈值用于初筛，业务告警需要单独配置。可选采样关闭时仍能检查拓扑与实时指标。实现见 [实时检查](../pkg/topom/health_report.go) 和 [扩展指标](../pkg/topom/report_metrics.go)。
 
 ## slot 归属巡检与异步批次
 
-[巡检实现](../pkg/topom/slot_inspection.go) 在 DBA 或管理员的显式请求中运行。健康报告读取相同拓扑下五分钟内的最多 1024 条异常摘要，按 DB 和组分别更新。只报告发现的非归属键和确认失败的本地索引，没有结果不代表全库核对通过。
+[巡检实现](../pkg/topom/slot_inspection.go) 在 DBA 或管理员的显式请求中运行。健康报告读取相同拓扑下五分钟内的最多 1024 条异常摘要，按 DB 和组分别更新。只报告发现的不属于本分组的键和确认失败的本地索引，没有结果不代表全库核对通过。
 
 - `PUT /api/topom/slots/inspect/{xauth}` 接受 `{"db":0,"group":1,"check_index":true}`。省略 group 查询全部组，每页 64 组，最多并行 8 台，6 秒预算。下一页传原 db、topology 和上一页 next 作为 after。拓扑变化时重新检查。只连接登记主库，校验角色和加载状态，执行 SELECT、SLOTSINFO、SLOTSMGRT-ASYNC-STATUS。只有指定单组并启用 check_index 才追加全量 SLOTSCHECK。错误只返回分类，未完成或跳过的检查不能按零键处理。
-- 按稳定 slot 表统计非归属键，不传输键值。每个主库最多展示 128 个错位 slot，其余计入 omitted。迁移、未分配、切主和维护中的 slot 不作归属结论。不同组采样时间有偏差，不能作为自动修复依据。
+- 按稳定 slot 表统计不属于本分组的键，不传输键值。每个主库最多展示 128 个错位 slot，其余计入 omitted。迁移、未分配、主库切换和维护中的 slot 不作归属结论。不同组采样时间有偏差，不能作为自动修复依据。
 - `PUT /api/topom/slots/async/{xauth}` 传入 db、group、action（fence 或 cancel）、topology、run_id、target、last_use_ms 和 confirm=true。操作按源 DB 进行，last_use_ms 取自异步连接。再次检查主库和迁移状态。取消和手工恢复 Action 互斥，且要求手工停用 Action。状态复核和引擎命令之间不具备跨进程原子性，需先排除直连工具并发控制。同一 DB 只有一个异步连接。超时不重试。
 - 两个接口只向管理面开放，沿用 slots 的鉴权、分权和管理审计。控制台入口见[slot 归属与异步批次](../site/content/docs/operations/slots.md#检查-slot-归属与异步批次)。
 
 ## Valkey 内核诊断
 
-`GET /api/topom/diagnostics/valkey/{xauth}?group=1&index=0&command=get&event=command` 默认选择首台登记节点，`group` 与 `index` 必须成对指定。使用 Core 服务身份在同一条连接读取 INFO 和四项 LATENCY 结果，共用 4 秒预算。只有主从角色符合拓扑时才读取。逐项返回状态。实现见 [延迟查询](../pkg/topom/engine_latency.go) 和 [指标提取](../pkg/topom/engine_metrics.go)。
+`GET /api/topom/diagnostics/valkey/{xauth}?group=1&index=0&command=get&event=command` 默认选择首台登记节点，`group` 与 `index` 必须成对指定。使用 Core 服务身份在同一条连接读取 INFO 和四项 LATENCY 结果，共用 4 秒预算。只有主库和副本的角色符合拓扑时才读取。逐项返回状态。实现见 [延迟查询](../pkg/topom/engine_latency.go) 和 [指标提取](../pkg/topom/engine_metrics.go)。
 
 - HISTOGRAM 按一个命令查询，容器命令可能包含子命令。每次至多 64 条直方图，每条最多 128 个桶，上界单位微秒，次数为累积值。结果不是 Proxy 采样窗口内的分布。
 - LATEST 只显示内置事件。9.2.2 的后两项分别是累计耗时和计数，缺失时不推算。HISTORY 最多 160 个样本，同一秒取峰值。两者耗时均为毫秒。
@@ -117,7 +117,7 @@ Valkey 默认 `hotkeys-top-k=0`。Core 通过 `CONFIG GET` 读取 top-k、采样
 
 ## Server 命令日志
 
-在「在线诊断 → Server 日志」按需读取各组主节点和副本。慢命令以微秒表示后端执行时间，不包含 Proxy 排队和网络等待。大请求与大回复以字节计，一次命令可能涉及多个键，不能用它推断单键内存占用。
+在「在线诊断 → Server 日志」按需读取各组主库和副本。慢命令以微秒表示后端执行时间，不包含 Proxy 排队和网络等待。大请求与大回复以字节计，一次命令可能涉及多个键，不能用它推断单键内存占用。
 
 `GET /api/topom/diagnostics/server-logs/{xauth}` 使用以下查询参数。
 
@@ -137,11 +137,11 @@ Valkey 默认 `hotkeys-top-k=0`。Core 通过 `CONFIG GET` 读取 top-k、采样
 
 「热点与流量」下的整条命令排行在原采样窗口内，按请求、回复两种 RESP 字节数分别保留候选，每 10 秒每个分片各保留至多 16 条，聚合最多各 32 条。接口为 `large_requests` 和 `large_replies`。多键请求的 `slot=-1`，只显示键数。单键表另列 `max_request`、`max_reply`，仅含能归属该键的部分。两种排名均受采样与局部保留上限影响。
 
-选中 Proxy 采样候选点击「确认内存」。页面向 `PUT /api/topom/diagnostics/traffic/memory/{xauth}` 提交 `confirm=true`、本轮 `capture_id`、候选 `id`、`db`、`slot` 和 `token`（取候选的 `source_token`）。没有明文键输入。Core 选择有样本的一个节点、校验拓扑和主节点。Proxy 只接受本轮当前候选堆中存在的条目。每个代理仅保留最近一次检查，发布间隔至少 5 秒。同时最多等待一个候选。
+选中 Proxy 采样候选点击「确认内存」。页面向 `PUT /api/topom/diagnostics/traffic/memory/{xauth}` 提交 `confirm=true`、本轮 `capture_id`、候选 `id`、`db`、`slot` 和 `token`（取候选的 `source_token`）。没有明文键输入。Core 选择有样本的一个节点、校验拓扑和主库。Proxy 只接受本轮当前候选堆中存在的条目。每个代理仅保留最近一次检查，发布间隔至少 5 秒。同时最多等待一个候选。
 
-代理在 30 秒内且采集未结束时，下一次命中相同 DB、slot 及指纹的请求会触发检查。只临时复制最多 4096 字节的键供一次后台查询，完成后清除，不将其加入统计和管理结果。业务请求失败时不会发起探测。ACL 模式沿用命中请求身份及其 DB 约束，其他情况用现有后端身份，在独立连接上选择对应 DB 后查询主节点 `MEMORY USAGE key SAMPLES 5`。不改变权限和后端配置。
+代理在 30 秒内且采集未结束时，下一次命中相同 DB、slot 及指纹的请求会触发检查。只临时复制最多 4096 字节的键供一次后台查询，完成后清除，不将其加入统计和管理结果。业务请求失败时不会发起探测。ACL 模式沿用命中请求身份及其 DB 约束，其他情况用现有后端身份，在独立连接上选择对应 DB 后查询主库 `MEMORY USAGE key SAMPLES 5`。不改变权限和后端配置。
 
-在流量接口的 `proxies[].memory` 查看状态。仅 `ok` 时 `bytes` 有效，表示此次抽样的内存估计值，非整批大小或精确历史值。无访问或键过长可能过期，键已删除显示 missing。采集重启、slot 迁移或主从变化后需重新确认。遇到未支持、权限不足或网络问题时仍可查阅 Proxy 流量。见 [候选确认](../pkg/proxy/traffic_memory.go)、[排行](../pkg/proxy/traffic_large.go) 和 [管理入口](../pkg/topom/topom_traffic_memory.go)。
+在流量接口的 `proxies[].memory` 查看状态。仅 `ok` 时 `bytes` 有效，表示此次抽样的内存估计值，非整批大小或精确历史值。无访问或键过长可能过期，键已删除显示 missing。采集重启、slot 迁移或主库切换后需重新确认。遇到未支持、权限不足或网络问题时仍可查阅 Proxy 流量。见 [候选确认](../pkg/proxy/traffic_memory.go)、[排行](../pkg/proxy/traffic_large.go) 和 [管理入口](../pkg/topom/topom_traffic_memory.go)。
 
 ## 异常命令与错误码
 
@@ -169,4 +169,4 @@ Valkey 默认 `hotkeys-top-k=0`。Core 通过 `CONFIG GET` 读取 top-k、采样
 
 [MonitorStatus](../pkg/topom/monitor_status.go)在健康视图内汇总 Core 采样、历史写入、告警评估和本进程的信号出口。[告警摘要](../pkg/alert/summary.go)仅含计数、状态和时间。快照统计和事件计数只从同拓扑、时效合格的当前帧提取。缺少监控帧不补历史均值。直接启用 OTLP 但没有历史与告警时，还需从接收端独立读回。
 
-[监控链路](../cmd/console/assets/monitor-status.js)以只读方式复用现有健康报告。总览的自动和手动刷新共用 `monitor:refresh`，请求在途时跳过重复触发，请求失败或覆盖数据不完整时保留同一产品的上次样本和时间，切换产品时清空旧结果。[诊断包](../cmd/console/assets/health-report.js)在浏览器内按明确字段和标量类型选择，只提取版本号、修订片段、数量、开关、采样统计和固定枚举。采集帧、告警存储与通知状态只接受已知值，缺少或类型不符的字段不展开。不扩展任意响应、事件详情、发现对象和动态标签。预览和下载使用同一份文本，刷新或换产品后清空。完整报告仍有资源标识，不适合直接对外分享。参见[用户巡检页](../site/content/docs/monitoring/health.md)。
+[监控链路](../cmd/console/assets/monitor-status.js)以只读方式复用现有健康报告。总览的自动和手动刷新共用 `monitor:refresh`，请求在途时跳过重复触发，请求失败或覆盖数据不完整时保留同一集群的上次样本和时间，切换集群时清空旧结果。[诊断包](../cmd/console/assets/health-report.js)在浏览器内按明确字段和标量类型选择，只提取版本号、修订片段、数量、开关、采样统计和固定枚举。采集帧、告警存储与通知状态只接受已知值，缺少或类型不符的字段不展开。不扩展任意响应、事件详情、发现对象和动态标签。预览和下载使用同一份文本，刷新或换集群后清空。完整报告仍有资源标识，不适合直接对外分享。参见[用户巡检页](../site/content/docs/monitoring/health.md)。

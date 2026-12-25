@@ -105,7 +105,7 @@ func (f *haFixture) ready(t *testing.T, i int, after int64) models.Term {
 		if err == nil {
 			last = v.Term
 			if last.Phase == models.Ready && last.Epoch > after {
-				// etcd 发布 Ready 早于管理主读回和本地开放。验收同时要求进程探针通过。
+				// etcd 发布 Ready 早于 Master 读回和本地开放。验收同时要求进程探针通过。
 				probe, stop := context.WithTimeout(ctx, time.Second)
 				req, err := http.NewRequestWithContext(probe, "GET", "http://"+f.manifest.Nodes[last.NodeID]+"/clusters/"+last.Name+"/health/leader", nil)
 				mustNode(t, err)
@@ -270,7 +270,7 @@ func TestLeaseIndependentWatchdogs(t *testing.T) {
 	if stalled.ready() || disconnected.ready() || !idle.ready() {
 		t.Fatalf("admission: stalled=%t progress_age=%s checking=%t, disconnected=%t kv_age=%s, idle=%t", stalled.ready(), stalled.age(&stalled.lastProgress), stalled.checkPending.Load(), disconnected.ready(), disconnected.age(&disconnected.lastKV), idle.ready())
 	}
-	// 两个集群在故障发生后都必须收到新的真实续租确认。不能等另一个集群退位后再要求它继续续租。
+	// 两个集群在故障发生后都必须收到新的真实续租确认。不能等另一个集群切换后再要求它继续续租。
 	for i, v := range active[:2] {
 		if v.lastLease.Load() <= previousLease[i] || !v.leaseOK.Load() {
 			t.Fatalf("no independent renewal for %s after fault", terms[i].Name)
@@ -287,7 +287,7 @@ func TestLeaseIndependentWatchdogs(t *testing.T) {
 			t.Fatal("stale worker regained permission")
 		}
 	}
-	// 等协调器自然删除原租约锁。即使后来有新的候选者，也不能复用旧任期。
+	// 等协调器自然删除原租约锁。即使后来同一节点再次成为 Master，也不能复用原选主版本。
 	for until := time.Now().Add(9 * time.Second); time.Now().Before(until); time.Sleep(100 * time.Millisecond) {
 		expired := 0
 		for i, term := range terms[:2] {
@@ -361,6 +361,8 @@ func TestLeaseLateProgressCannotRevive(t *testing.T) {
 
 func TestLeaseProbesAndTelemetry(t *testing.T) {
 	f := newHA(t, 2, func(_ *haFixture, s *clusterSpec) { s.HA.Mode = models.FailoverObserve; s.HA.SharedTasks = true })
+	f.manifest.ClusterDirectory = t.TempDir()
+	mustNode(t, os.Chmod(f.manifest.ClusterDirectory, 0700))
 	recv := oteltest.Start(t)
 	n, err := newCoreNode(f.manifest, f.a)
 	mustNode(t, err)
@@ -418,6 +420,15 @@ func TestLeaseProbesAndTelemetry(t *testing.T) {
 		}
 	}
 	n.otel.Close()
+	for _, name := range []string{"loaded_clusters", "pending_clusters"} {
+		pts := recv.Metrics["kibikv_core_catalog_"+name].GetGauge().GetDataPoints()
+		if len(pts) != 1 || pts[0].GetAsDouble() != 0 {
+			t.Fatal("node catalog gauge", name, pts)
+		}
+	}
+	if pts := recv.Metrics["kibikv_core_catalog_sync_errors_total"].GetSum().GetDataPoints(); len(pts) != 1 || pts[0].GetAsInt() != 0 {
+		t.Fatal("catalog sync errors", pts)
+	}
 	for k, want := range map[string]float64{"leader_ready": 2, "metadata_write_ready": 1, "recovery_blocked": 0, "capacity_exhausted": 0, "failover_sample_stale": 0, "failover_fenced_pending": 0, "failover_drain_pending": 0, "tasks_queued": 0, "tasks_running": 0, "tasks_review": 0, "task_deliveries_pending": 0} {
 		points := recv.Metrics["kibikv_core_"+k].GetGauge().GetDataPoints()
 		var got float64
@@ -475,7 +486,7 @@ func TestLeaseReplicationRecovery(t *testing.T) {
 		t.Fatal(body)
 	}
 	f.request(t, 0, "a", "PUT", "/api/topom/group/create/"+auth+"/10", operationID(t), "", 503)
-	// 仅测试夹具手工修复两台临时 Server 的复制关系。Core 只能复探，不能替用户决定角色。
+	// 仅测试夹具手工修复两台临时 Server 的复制关系。Core 只能再次探测，不能替用户决定角色。
 	replica, err := redis.NewClient(s.Resources[1].Address, "backend-"+s.Name, 2*time.Second)
 	mustNode(t, err)
 	defer replica.Close()

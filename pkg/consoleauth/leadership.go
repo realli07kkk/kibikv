@@ -18,7 +18,7 @@ const (
 	DirectoryHeader = "X-Kibikv-Directory"
 )
 
-// 每个用途单独派生。内部单跳证明绑定原签名、接收者和任期。
+// 每个用途单独派生。内部单跳证明绑定原签名、接收节点和选主版本。
 func (k Key) Attest(purpose string, fields ...string) string {
 	return base64.RawURLEncoding.EncodeToString(k.Derive(purpose).sign(fields...))
 }

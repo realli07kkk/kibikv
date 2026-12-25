@@ -624,7 +624,7 @@ func TestCoreListFallsBackOnBatchError(t *testing.T) {
 	}
 }
 
-// 导出的稳定组可以携带新代际，缺少原组回执的未决选举绝不能在新环境启动。
+// 导出稳定组时可保留主库版本信息。原组尚未确认的选举结果不能在新环境生效。
 func TestConfigRestoreRequiresConfirmedMaster(t *testing.T) {
 	g := &models.Group{Id: 1, Servers: []*models.GroupServer{{Addr: "primary"}, {Addr: "replica"}}}
 	if err := checkRestoreMaster(g); err != nil {

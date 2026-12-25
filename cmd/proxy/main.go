@@ -34,11 +34,13 @@ import (
 // by the parser tests.
 const proxyUsage = `
 Usage:
-	kibikv-proxy [--ncpu=N [--max-ncpu=MAX]] [--config=CONF] [--log=FILE] [--log-level=LEVEL] [--host-admin=ADDR] [--host-proxy=ADDR] [--core=ADDR|--core-ha=FILE|--etcd=URL[,URL...]|--fillslots=FILE] [--etcd-config=FILE] [--ulimit=NLIMIT] [--pidfile=FILE] [--product_name=NAME] [--product_auth=AUTH] [--session_auth=AUTH]
+	kibikv-proxy [--ncpu=N [--max-ncpu=MAX]] [--config=CONF] [--log=FILE] [--log-level=LEVEL] [--host-admin=ADDR] [--host-proxy=ADDR] [--core=ADDR|--core-ha=FILE|--etcd=URL[,URL...]|--fillslots=FILE] [--etcd-config=FILE] [--ulimit=NLIMIT] [--pidfile=FILE] [--cluster-name=NAME] [--cluster-auth=AUTH] [--session_auth=AUTH]
 	kibikv-proxy  --default-config
 	kibikv-proxy  --version
 
 Options:
+    --cluster-name=NAME         cluster name (legacy --product_name).
+    --cluster-auth=AUTH         cluster credential (legacy --product_auth). Prefer a protected file.
 	--ncpu=N                    set runtime.GOMAXPROCS to N, default is runtime.NumCPU().
                                 Use --ncpu=auto to keep the Go runtime CPU policy.
     --max-ncpu=MAX              upper bound for numeric --ncpu only.
@@ -59,7 +61,7 @@ exclusive; when all of them are omitted the proxy waits for Core to
 add it manually.
 
 Online registration (TOML etcd_register_online = true) publishes the proxy's
-online record and reads the online peers of the product. It needs connection
+online record and reads the online peers of the cluster. It needs connection
 options, which come from --etcd, --etcd-config or the built-in default; a proxy
 that only registers may pass --etcd-config alone. The connection is resolved
 in the background when the proxy is onboarded: a missing or broken coordinator
@@ -359,7 +361,7 @@ func AutoOnlineWithCore(p *proxy.Proxy, core string) {
 }
 
 // AutoOnlineWithCoordinator brings the proxy online through the core
-// address published in the product's topom. The etcd client is created here so
+// address published in the cluster's topom. The etcd client is created here so
 // its lifetime covers the whole retry loop.
 func AutoOnlineWithCoordinator(p *proxy.Proxy, etcdArgs coordarg.Args) {
 	client, err := etcdArgs.NewClient("")
@@ -373,7 +375,7 @@ func AutoOnlineWithCoordinator(p *proxy.Proxy, etcdArgs coordarg.Args) {
 		}
 		t, err := models.LoadTopom(client, p.Config().ProductName, true)
 		if err != nil {
-			log.WarnErrorf(err, "load & decode topom of product %s failed", p.Config().ProductName)
+			log.WarnErrorf(err, "load & decode topom of cluster %s failed", p.Config().ProductName)
 		} else if t != nil && OnlineProxy(p, t.AdminAddr) {
 			return
 		}
@@ -422,7 +424,7 @@ func OnlineProxy(p *proxy.Proxy, core string) bool {
 		return false
 	}
 	if t.ProductName != p.Config().ProductName {
-		log.Panicf("unexcepted product name, got model =\n%s", t.Encode())
+		log.Panicf("cluster name mismatch, got model =\n%s", t.Encode())
 	}
 	client.SetXAuth(p.Config().ProductName)
 

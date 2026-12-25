@@ -17,7 +17,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/utils/redis"
 )
 
-// LeaseView 只能看本届固定版本的快照。它没有抢锁、持久修改或运行旧控制器的能力。
+// LeaseView 只能读取当前 Master 持锁期间的固定版本快照。它没有抢锁、持久修改或运行旧控制器的能力。
 type LeaseSnapshot interface {
 	models.Client
 	models.PrefixReader
@@ -160,8 +160,8 @@ func (v *LeaseView) Refresh(snap LeaseSnapshot, term models.Term) error {
 	return nil
 }
 
-// 仅复探运行身份、复制和稳定拓扑，绝不执行 REPLICAOF 或迁移。每个入口必须先
-// 安装任期再签收完整配置。入口无响应、旧进程或旧停服证明一律不能替代回执。
+// 仅再次探测运行身份、复制和稳定拓扑，绝不执行 REPLICAOF 或迁移。每个入口必须先
+// 设置选主版本再签收完整配置。入口无响应、旧进程或旧停服证明一律不能替代回执。
 func (v *LeaseView) Reconcile(parent stdcontext.Context, t models.Term, valid func() bool, progress func(), beforeApply func() (models.Term, bool), record func(*models.Proxy, string) error) error {
 	s := v.topom
 	snap, err := s.readTopoSnapshot()
@@ -173,7 +173,7 @@ func (v *LeaseView) Reconcile(parent stdcontext.Context, t models.Term, valid fu
 	for _, g := range snap.group {
 		var replicationID string
 		for i, srv := range g.Servers {
-			// 未经复入核验的旧主及其他原副本均不参与新路由。
+			// 尚未通过重新加入检查的原主库及其他原副本均不参与新路由。
 			if g.Failover != nil && g.Failover.Phase == models.Completed && i > 0 {
 				continue
 			}
@@ -283,7 +283,7 @@ func (v *LeaseView) Reconcile(parent stdcontext.Context, t models.Term, valid fu
 	return nil
 }
 
-// 只在通过恢复门禁的任期运行只读采样，不启动自动收敛、任务或迁移后台逻辑。
+// 仅在 Master 通过恢复检查后运行只读采样，不启动自动收敛、任务或迁移后台逻辑。
 func (v *LeaseView) Observe() {
 	s := v.topom
 	s.mu.Lock()
@@ -293,7 +293,7 @@ func (v *LeaseView) Observe() {
 	}
 }
 
-// 仅转接已有的无副作用执行器。逐台探测前重新检查任期，旧策略发布与部署脚本
+// 仅转接已有的无副作用执行器。逐台探测前重新确认 Master 身份，旧策略发布与部署脚本
 // 不走此入口。归档读取固定的本机来源，写入独占目录，最后核对拓扑与每份文件。
 func (v *LeaseView) RunShared(ctx stdcontext.Context, x ops.Ticket, permit func() bool) ops.Completion {
 	s := v.topom

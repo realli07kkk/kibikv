@@ -38,7 +38,7 @@ consoleApp.component('migrationPage', {
                     <div class="card-header">
                         <div>
                             <h2 class="card-title">任务摘要</h2>
-                            <p>统计当前集群的全部数据迁移任务；存在非终态任务时每 2 秒自动刷新。</p>
+                            <p>统计当前集群的全部数据迁移任务；存在尚未结束的任务时每 2 秒自动刷新。</p>
                         </div>
                         <span class="form-hint" ng-if="$ctrl.lastUpdated">更新于 {{$ctrl.dateText($ctrl.lastUpdated, true)}}</span>
                     </div>
@@ -308,8 +308,8 @@ consoleApp.component('migrationPage', {
                                     ng-change="$ctrl.sideChanged('source')" ng-disabled="$ctrl.submitting">
                                 手动指定
                             </label>
-                            <p class="form-hint" ng-if="$ctrl.editor.source.topologyScope === 'current'">当前集群：自动读取 Group Master 与 slot 拓扑，使用 Core 的后端认证。</p>
-                            <p class="form-hint" ng-if="$ctrl.editor.source.topologyScope === 'manual'">每行一个源端 Group Master：host:port。</p>
+                            <p class="form-hint" ng-if="$ctrl.editor.source.topologyScope === 'current'">当前集群：自动读取分组主库与 slot 拓扑，使用 Core 的后端认证。</p>
+                            <p class="form-hint" ng-if="$ctrl.editor.source.topologyScope === 'manual'">每行一个源端分组主库：host:port。</p>
                         </div>
                         <div class="form-group form-group--full"
                             ng-if="$ctrl.editor.source.kind === 'codis' && $ctrl.editor.source.topologyScope === 'manual'"
@@ -382,8 +382,8 @@ consoleApp.component('migrationPage', {
                                     ng-change="$ctrl.sideChanged('target')" ng-disabled="$ctrl.submitting">
                                 手动指定
                             </label>
-                            <p class="form-hint" ng-if="$ctrl.editor.target.topologyScope === 'current'">当前集群：自动读取 Group Master 与 slot 拓扑，使用 Core 的后端认证。</p>
-                            <p class="form-hint" ng-if="$ctrl.editor.target.topologyScope === 'manual'">每行一个 Group Master 及 slot 范围：host:port slot_start-slot_end；所有范围必须覆盖 0-1023。</p>
+                            <p class="form-hint" ng-if="$ctrl.editor.target.topologyScope === 'current'">当前集群：自动读取分组主库与 slot 拓扑，使用 Core 的后端认证。</p>
+                            <p class="form-hint" ng-if="$ctrl.editor.target.topologyScope === 'manual'">每行一个分组主库及 slot 范围：host:port slot_start-slot_end；所有范围必须覆盖 0-1023。</p>
                         </div>
                         <div class="form-group form-group--full"
                             ng-if="$ctrl.editor.target.kind === 'codis' && $ctrl.editor.target.topologyScope === 'manual'"
@@ -496,7 +496,7 @@ consoleApp.component('migrationPage', {
                             <label class="form-label" for="migration-reconnect">源端断线重连次数 · 每分片</label>
                             <select id="migration-reconnect" class="form-control" ng-model="$ctrl.editor.reconnect"
                                 ng-disabled="$ctrl.submitting || !$ctrl.supportsReconnect()" ng-options="v as (v ? v + ' 次' : '关闭') for v in [0,1,2,3,4,5]"></select>
-                            <p class="form-hint" ng-if="!$ctrl.supportsReconnect()">当前组合不启用重连。两端需固定主节点，关闭优先副本。</p>
+                            <p class="form-hint" ng-if="!$ctrl.supportsReconnect()">当前组合不启用重连。两端需固定主库，关闭优先副本。</p>
                             <p class="form-hint" ng-if="$ctrl.supportsReconnect()">只在增量同步期间从已确认的命令边界续读。无法确认写入、实例变更或进程退出后需人工核对。</p>
                         </div>
                         <div class="form-group form-group--full">
@@ -786,9 +786,9 @@ consoleApp.component('migrationPage', {
                 var id = row && row.id;
                 return [
                     {name: 'detail', label: '详情', icon: 'eye', title: '查看任务详情'},
-                    {name: 'stop', label: '停止', icon: 'stop', title: isActive(row && row.state) ? '停止非终态任务' : '仅非终态任务可停止', danger: true,
+                    {name: 'stop', label: '停止', icon: 'stop', title: isActive(row && row.state) ? '停止尚未结束的任务' : '仅尚未结束的任务可停止', danger: true,
                         disabled: function () { return busyNow || !id || !isActive(row.state); }},
-                    {name: 'remove', label: '删除', icon: 'trash', title: isTerminal(row && row.state) ? '删除终态任务记录' : '仅终态任务可删除', danger: true,
+                    {name: 'remove', label: '删除', icon: 'trash', title: isTerminal(row && row.state) ? '删除已结束的任务记录' : '仅已结束的任务可删除', danger: true,
                         disabled: function () { return busyNow || !id || !isTerminal(row.state); }}
                 ];
             }
@@ -1999,7 +1999,7 @@ consoleApp.component('migrationPage', {
                 var id = String(row.id);
                 var stopping = kind === 'stop';
                 if (stopping && !isActive(row.state)) {
-                    Toast.info('仅非终态数据迁移任务可以停止');
+                    Toast.info('仅尚未结束的数据迁移任务可以停止');
                     return;
                 }
                 if (!stopping && !isTerminal(row.state)) {
@@ -2010,7 +2010,7 @@ consoleApp.component('migrationPage', {
                     title: stopping ? '确认停止数据迁移任务？' : '确认删除数据迁移任务？',
                     message: stopping ?
                         '停止会终止 RedisShake Worker，目标端已写入的数据不会回滚；请在停止后核对退出码与数据完整性。' :
-                        '删除会移除该终态任务记录及其工作目录中的日志文件，此操作不可撤销。',
+                        '删除会移除这条已结束的任务记录及其工作目录中的日志文件，此操作不可撤销。',
                     details: [
                         '任务 ID: ' + id,
                         '名称: ' + display(row.name),
@@ -2028,12 +2028,12 @@ consoleApp.component('migrationPage', {
                         return;
                     }
                     if (stopping && !isActive(latest.state)) {
-                        Toast.info('任务已进入终态，无需停止');
+                        Toast.info('任务已结束，无需停止');
                         loadJobs({background: true});
                         return;
                     }
                     if (!stopping && !isTerminal(latest.state)) {
-                        Toast.info('任务尚未进入终态，不能删除');
+                        Toast.info('任务尚未结束，不能删除');
                         loadJobs({background: true});
                         return;
                     }

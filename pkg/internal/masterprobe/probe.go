@@ -1,4 +1,4 @@
-// Package masterprobe 只核对地址别名，不判定主库、选举代际或拓扑归属。
+// Package masterprobe 只核对地址别名，不判定主库、Sentinel 配置版本或拓扑归属。
 package masterprobe
 
 import (

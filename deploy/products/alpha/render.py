@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-# 保留原产品目录入口，所有产品使用同一套服务模板和预检规则。
+# 保留原集群目录入口，所有集群使用同一套服务模板和预检规则。
 from pathlib import Path
 import runpy
 

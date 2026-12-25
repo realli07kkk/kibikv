@@ -7,7 +7,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/utils/log"
 )
 
-// jobs.json 仍是本机详细记录。协调器只接收脱敏后的目标指纹、进程和有限的进度证据。
+// jobs.json 仍是本机详细记录。协调器只接收脱敏后的目标指纹、进程和有限的进度记录。
 // worker 的终止只证明进程已退出，不能证明所有数据已经写到目标或允许切流。
 func (m *DataMigrationManager) recordWorker(j *DataMigrationJob, reason string) error {
 	if m.topom == nil {

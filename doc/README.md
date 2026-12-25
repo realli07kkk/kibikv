@@ -6,6 +6,8 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 
 ## 两套文档的维护机制
 
+修改界面、命令帮助、诊断、告警、看板、配置注释和文档前，先查阅[术语规范](terminology_zh.md)。新增概念时先在规范中明确含义和推荐名称，再同步各处用词。
+
 | 内容 | 在哪里维护 | 另一边如何使用 |
 | --- | --- | --- |
 | 架构、设计取舍、代码锚点、实施记录、历史兼容、真机计划与证据 | 仅在 `doc/`，面向维护者和开发 Agent | 对外只说明当前可用行为、适用版本和限制。验收状态以[真机索引](validation/README.md)为准 |
@@ -17,7 +19,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 1. **判断读者是否受影响。** 改命令、开关、默认值、返回错误、权限、控制台入口、部署或升级步骤时，在同一变更里检查两边。纯内部重构只更新受影响的工程说明。只改用户措辞时检查事实，不要求工程页跟着改写。
 2. **检查指标影响。** 新增功能、调整行为或修复缺陷时，即使没改埋点，也要按[指标检查清单](opentelemetry_zh.md#变更时的指标检查)核对[指标字典](shared/otel_metrics_zh.md)是否仍符合实际统计口径，评估新路径和失败场景是否需要新增指标。在同一变更中补齐受影响的埋点、测试、字典、看板和用户说明。
 3. **先改事实来源。** 配置改组件的 `DefaultConfig`，按[构建说明](build_and_release_zh.md)刷新示例并检查差异。站点只取 [defaults.html](../site/layouts/_shortcodes/defaults.html) 列出的布尔、数值和通过格式检查的非敏感字段。共同限制、接口和默认值只维护一次，用户示例明确标注自选值。发现历史文档与当前实现冲突时保留历史版本标识，修正现行说明。
-4. **按用途补齐上下文。** 工程页说明实现、约束和回归依据，用户页说明前置条件、操作、成功判据、失败处置和兼容影响。例如改镜像触发条件时核对[工程手册](proxy_mirror_zh.md)、[能力边界](capability_boundaries_zh.md)与[影子流量指南](../site/content/docs/operations/mirror.md)。设计稿和真机记录仍保留原时间与版本。
+4. **按用途补齐上下文。** 工程页说明实现、约束和回归依据，用户页说明前置条件、操作、成功条件、失败处置和兼容影响。例如改镜像触发条件时核对[工程手册](proxy_mirror_zh.md)、[能力边界](capability_boundaries_zh.md)与[影子流量指南](../site/content/docs/operations/mirror.md)。设计稿和真机记录仍保留原时间与版本。
 5. **维护入口。** 工程文档和共享片段新增、移动或删除时同步更新本索引或子索引。用户页在所属栏目的 `_index.md` 下按 `weight` 排序，维护标题、摘要、前后链接。增删、移动页面或栏目时同步[站点目录](../site/README.md)。涉及首页入口时核对 `site/data/home.yaml` 和首页 Markdown。变更控制台、管理命令、治理策略或运维开关时，按[运维覆盖清单](operations_coverage_zh.md)检查[运维首页](../site/content/docs/operations/_index.md)与[控制台导航](../site/content/docs/console/_index.md)。
 6. **验证并交代结果。** 复测受影响的示例。站点或共享输入有变更时，执行 `python3 site/check.py`，预览并用中文搜索相关词。核对网页、搜索、单页 Markdown、`llms.txt`、`navigation.json`、`docs/llms-full.txt`。交付说明两边改了什么，只有一边需要改时写明原因，列出未验证的行为。系统性的漂移核对按[文档 Review 记录](documentation_review_zh.md#核对方法)执行，历次结果与待修复项也在该页登记。
 
@@ -37,7 +39,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 
 ## 架构与能力边界
 
-- [runtime_and_recovery_zh.md](runtime_and_recovery_zh.md) 主库顺序与选举、slot 依赖、资源预算、路由回执和任务接管核对。
+- [runtime_and_recovery_zh.md](runtime_and_recovery_zh.md) 主库顺序与选举、slot 依赖、资源预算、路由确认结果和任务接管核对。
 - [architecture_zh.md](architecture_zh.md)：系统架构总览（组件交互、数据与状态、代码地图、已知约束）
 - [capability_boundaries_zh.md](capability_boundaries_zh.md)：各能力域的明确边界（支持什么、不做什么）
 - [etcd_3_7_release_notes_zh.md](etcd_3_7_release_notes_zh.md) 协调器切换的版本分界、兼容性和旧线入口。实施材料见[历史背景](#历史背景)。
@@ -51,7 +53,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 ## Proxy 能力
 
 - [proxy_stateful_zh.md](proxy_stateful_zh.md) Proxy 独享后端连接、身份与 DB 绑定、配额限制、回收、阻塞命令、发布订阅、同标签事务、RESP3 协商及占用诊断。
-- [read_routing_zh.md](read_routing_zh.md) 按账号、命令与键分配主副本读流量，说明样本时效、严格副本与写后读主窗口。
+- [read_routing_zh.md](read_routing_zh.md) 按账号、命令与键分配主库和副本的读流量，说明样本时效、严格副本与写后读主窗口。
 - [协议扩展](proxy_protocol_extensions_zh.md) 涵盖客户端会话、发现、全局查询、脚本与函数、同标签写入、跨 slot 运算和命令预检。
 - [proxy_hot_key_cache_zh.md](proxy_hot_key_cache_zh.md) 热键缓存、按 DB 灰度的临时规则、自动热点准入和退出、驻留字节预算、条目清理与命中统计。
 - [proxy_qps_rate_limit_zh.md](proxy_qps_rate_limit_zh.md) 单 Proxy QPS、多维请求和带宽限流、IP 连接保护、地址组与准入、高危命令及策略版本管理。
@@ -60,34 +62,34 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 
 ## 管理与运维
 
-- [managed_core_zh.md](managed_core_zh.md) 共享 Core 的持久管理、分集群租约选主、接管限制、原生多地址、内置巡检、共享任务、RDB 归档、旧操作核对、隔离演练和回退。
+- [managed_core_zh.md](managed_core_zh.md) 共享 Core 的持久管理、分集群租约选主、接管限制、原生多地址、内置巡检、共享任务、在线添加集群、Console 高可用视图、RDB 归档、历史操作核对、隔离演练和回退。
 
 - [console_operations_zh.md](console_operations_zh.md) 控制台演练数据、当前页面帮助和统一变更记录的采集、脱敏与验收边界。
 - [cluster_plans_zh.md](cluster_plans_zh.md) 场景清单、离线拓扑检查与单次只读核对的依据、失败条件和人工边界。
 
 - [operations_coverage_zh.md](operations_coverage_zh.md) 按控制台、管理命令和配置任务查工程依据与用户指南。
-- [backup_zh.md](backup_zh.md) RDB 主动快照与归档、AOF 重写、定时窗口、S3 兼容上传与读回校验、下载、恢复检查与独立空产品恢复。
-- [planned_failover_zh.md](planned_failover_zh.md) 计划切主、Sentinel 协调选举、slot 锁和重启后的结果复核。
+- [backup_zh.md](backup_zh.md) RDB 主动快照与归档、AOF 重写、定时窗口、S3 兼容上传与读回校验、下载、恢复检查与独立空集群恢复。
+- [planned_failover_zh.md](planned_failover_zh.md) 主库计划切换、Sentinel 协调选举、slot 锁和重启后的结果复核。
 - [smart_balance_zh.md](smart_balance_zh.md) 按访问、流量、权重、容量或综合成本规划，校验 RDB 依据和一次性提交，按延迟调速并对比执行效果。
 - [capacity_zh.md](capacity_zh.md) Group 容量排行、连续窗口增长预测、缩容模拟与热点 slot。
 - [tasks_zh.md](tasks_zh.md) 运维队列、定时调度、结果通知、状态汇总与重启核对。
 - [parameters_zh.md](parameters_zh.md) 参数目录、跨节点对比、动态参数组、模板、Valkey 函数库发布与补齐、版本差异与回滚。
 - [tls_zh.md](tls_zh.md) Proxy、Core、Console 入口、Valkey 后端、Sentinel、镜像 TLS、双向认证及证书轮换。
-- [console_roles_zh.md](console_roles_zh.md) 控制台登录、产品角色、管理路由权限核对、内部服务签名及账号审计。
+- [console_roles_zh.md](console_roles_zh.md) 控制台登录、集群角色、管理路由权限核对、内部服务签名及账号审计。
 - [audit_zh.md](audit_zh.md) 管理变更和业务请求审计、临时过滤、文件轮转、缺口与检索导出。
 - [alerts_zh.md](alerts_zh.md) 告警规则、抑制与恢复、通知渠道配置、本地存储和处理历史。
 - [history_monitoring_zh.md](history_monitoring_zh.md) 历史趋势、资源对比、诊断快照、事件、CSV 导出和 Prometheus 抓取。
 - [opentelemetry_zh.md](opentelemetry_zh.md) 六个 Go 组件的原生 OTLP 信号、指标字典、Grafana 模板维护、采样和数据边界、故障行为与本机联调。
 - [online_diagnostics_zh.md](online_diagnostics_zh.md) 实例健康报告、在线延迟分布、慢请求、slot 热力图、热键、业务流量、客户端会话及节点采样边界。
 - [kibikv_acl_zh.md](kibikv_acl_zh.md) KibiKV 统一 ACL 管理、revision 同步、DB 绑定与运维恢复。
-- [pitr_flashback_zh.md](pitr_flashback_zh.md)：PITR 数据闪回（AOF 时间点恢复、9 步状态机、切换手顺与运维须知）
+- [pitr_flashback_zh.md](pitr_flashback_zh.md)：PITR 数据闪回（AOF 时间点恢复、9 步状态机、切换步骤与运维须知）
 - [data_migration_zh.md](data_migration_zh.md)：数据集成控制台 / 数据迁移（内嵌 RedisShake 内核、三种源/目标、只读预检、逐键校验、任务状态与安全边界）
 
 ## 构建与验证
 
 - [build_and_release_zh.md](build_and_release_zh.md) 根模块及独立压测模块、八个组件、Proxy 的 jemalloc 绑定、Valkey 工具、许可打包、多平台构建和[部署前离线检查](build_and_release_zh.md#部署前离线检查)。
 - [Mac 原生观测环境](../deploy/observability/README.md) 下载、启动和停止本地 Collector、Victoria 三个后端与 Grafana，验证 OTLP 读写并区分在线存储与 S3 归档。
-- [Linux 真机功能验证 SOP](validation/linux_validation_sop_zh.md) 单机与三机部署、就绪判据、执行、故障恢复、回收和[报告模板](validation/linux_validation_sop_zh.md#标准报告模板)的唯一维护入口。
+- [Linux 真机功能验证 SOP](validation/linux_validation_sop_zh.md) 单机与三机部署、就绪条件、执行、故障恢复、回收和[报告模板](validation/linux_validation_sop_zh.md#标准报告模板)的唯一维护入口。
 - [文档 Review 记录](documentation_review_zh.md) 按轮次登记文档漂移核对的 commit、范围、通过项、待修复项与未覆盖项，附可复用的[核对方法](documentation_review_zh.md#核对方法)。
 
 ## 真机验证
