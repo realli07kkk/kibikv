@@ -77,6 +77,8 @@ flowchart LR
 - 路由后的[请求成本](proxy_qps_rate_limit_zh.md#后端工作量与入口计费)由 `pkg/proxy/request_cost.go` 记录。后端交接与回复归还独立于前端 QPS 和字节计费。
 - 默认关闭的本地能力：Hot key cache、QPS limit、brute-force guard、`CLUSTER NODES` 兼容、ACL 多账号，均只影响单个 proxy 进程；观测面是 `/api/proxy/...` 的 stats/model/slots API 与 JSON、InfluxDB、StatsD 上报。
 
+[计划退出和停服确认](runtime_and_recovery_zh.md#计划退出与停服确认)沿用集群维护、滚动排空和原号回执。[节点关闭](../cmd/core/shutdown.go)禁止目录恢复就绪，[入口关闭](../pkg/proxy/shutdown.go)在等待路由锁前中断后端 I/O。
+
 ### KibiKV Core / Topom
 
 - 租约模式由 [clusterElection](../cmd/core/election.go) 监督，[LeaseView](../pkg/topom/lease_view.go) 复用只读拓扑，[校验选主版本的事务](../pkg/models/etcd/term_store.go)保护有限元数据写。[原生多地址客户端](../pkg/coreclient/transport.go)只负责管理接入。下述完整后台流程适用于持久模式。

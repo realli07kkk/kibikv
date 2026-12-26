@@ -831,6 +831,9 @@ func (s *Topom) failInterruptedSyncActions(ctx *context) error {
 			log.Warnf("server-[%s] interrupted replication change, verify role and upstream", server.Addr)
 		}
 		if next != nil {
+			if s.closedFlag.Load() {
+				return ErrClosedTopom
+			}
 			if err := s.storeUpdateGroup(next); err != nil {
 				return err
 			}

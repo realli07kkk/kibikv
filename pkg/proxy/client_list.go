@@ -21,6 +21,7 @@ type clientSessionRegistry struct {
 
 	total    int64
 	sessions map[int64]*Session
+	drained  chan struct{} // 非空时永久停止注册，最后一个会话注销时关闭。
 }
 
 // ID 在进程内仍唯一。连接上限、查询、策略和排空都属于单个 Router。
@@ -43,6 +44,9 @@ func (r *clientSessionRegistry) register(s *Session, maxClients int) error {
 	r.Lock()
 	defer r.Unlock()
 	r.total++
+	if r.drained != nil {
+		return ErrClosedProxy
+	}
 	if s.owner != nil && s.owner.sessions.drain.active(time.Now()) {
 		return errProxyDraining
 	}
@@ -80,6 +84,9 @@ func (r *clientSessionRegistry) unregister(s *Session) {
 		return
 	}
 	delete(r.sessions, s.Id)
+	if r.drained != nil && len(r.sessions) == 0 {
+		close(r.drained)
+	}
 	if s.owner != nil {
 		sessions.alive.Decr()
 		s.owner.sessions.closedIn += s.flow.io.In.Load()

@@ -79,7 +79,10 @@ func loadRollout(path string) (rolloutManifest, error) {
 }
 
 // 输出可能包含运维凭据。既不捕获输出，也不传递 Core 的环境和文件描述符。
-func (s *Topom) rolloutHook(ctx stdcontext.Context, m rolloutManifest, phase, token, boot string) error {
+func (s *Topom) rolloutHookChecked(ctx stdcontext.Context, m rolloutManifest, phase, token, boot string, check func(stdcontext.Context) bool) error {
+	if phase != "prepare" && check == nil {
+		return fmt.Errorf("missing rollout confirmation")
+	}
 	switch phase {
 	case "prepare", "withdraw", "install", "restore":
 	default:
@@ -102,6 +105,18 @@ func (s *Topom) rolloutHook(ctx stdcontext.Context, m rolloutManifest, phase, to
 		if err := s.recordTaskStep(ctx, ops.Rollout, token, phase, rolloutHash(boot, m.SHA256), false); err != nil {
 			return err
 		}
+	}
+	// 记录意向、最终排空检查都可能跨过选主版本变更或总截止时间。不能用早先的确认继续发令。
+	if check != nil {
+		if !check(ctx) || ctx.Err() != nil {
+			return fmt.Errorf("deployment condition changed")
+		}
+		if cur, err := loadRollout(s.config.ProxyRolloutFile); err != nil || cur != m {
+			return fmt.Errorf("rollout interrupted or changed")
+		}
+	}
+	if ctx.Err() != nil || !s.IsOnline() || s.confirmOwnershipContext(ctx) != nil || ctx.Err() != nil {
+		return fmt.Errorf("deployment condition changed")
 	}
 	if cmd.Run() != nil || ctx.Err() != nil || !s.IsOnline() || s.confirmOwnershipContext(ctx) != nil {
 		return fmt.Errorf("deployment not confirmed")

@@ -342,7 +342,14 @@ func (e *Election) campaign(ctx context.Context, node, boot string, reserved *Re
 }
 
 func (e *Election) revoke(id v3.LeaseID) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	e.revokeContext(context.Background(), id)
+}
+
+func (e *Election) revokeContext(parent context.Context, id v3.LeaseID) {
+	if parent.Err() != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(parent, time.Second)
 	defer cancel()
 	_, _ = e.c.client.Revoke(ctx, id)
 }
@@ -387,10 +394,16 @@ func (e *Election) Publish(ctx context.Context, v LeadershipView, phase string) 
 
 // Release 不接受通用删锁入口。只释放与最后确认阶段完全相同的锁。
 func (e *Election) Release(ctx context.Context, t models.Term) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if t.ClusterIdentity != e.plan.ClusterIdentity {
 		return ErrNotLeader
 	}
 	if err := e.c.CheckTerm(ctx, t); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	r, err := e.c.client.Txn(ctx).If(e.fence(t)...).Then(v3.OpDelete(models.LockPath(e.plan.Name)), exitRecord(t, "released")).Commit()
@@ -400,7 +413,8 @@ func (e *Election) Release(ctx context.Context, t models.Term) error {
 	if !r.Succeeded {
 		return ErrNotLeader
 	}
-	e.revoke(v3.LeaseID(t.Lease))
+	// 已提交的删锁与退出记录不因剩余时间不足而回退，撤租最多使用原请求余量。
+	e.revokeContext(ctx, v3.LeaseID(t.Lease))
 	return nil
 }
 

@@ -233,3 +233,46 @@ func TestLeaseLostCampaignReply(t *testing.T) {
 		t.Fatal("abandoned grant retained")
 	}
 }
+
+type releaseLeaseObserver struct {
+	v3.Lease
+	deadline time.Time
+	calls    int
+}
+
+func (l *releaseLeaseObserver) Revoke(ctx context.Context, id v3.LeaseID) (*v3.LeaseRevokeResponse, error) {
+	l.deadline, _ = ctx.Deadline()
+	l.calls++
+	return l.Lease.Revoke(ctx, id)
+}
+
+type releaseTxnObserver struct {
+	v3.KV
+	calls int
+}
+
+func (o *releaseTxnObserver) Txn(ctx context.Context) v3.Txn {
+	o.calls++
+	return o.KV.Txn(ctx)
+}
+func TestSharedReleaseRemainingBudget(t *testing.T) {
+	c := managedTestClients(t)()
+	e, _ := leaseFixture(t, c)
+	a := workLeader(t, e, "a", models.Ready)
+	lease := &releaseLeaseObserver{Lease: c.client.Lease}
+	tx := &releaseTxnObserver{KV: c.client.KV}
+	c.client.Lease, c.client.KV = lease, tx
+	defer func() { c.client.Lease, c.client.KV = lease.Lease, tx.KV }()
+	expired, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+	if err := e.Release(expired, a); !errors.Is(err, context.DeadlineExceeded) || tx.calls != 0 || lease.calls != 0 {
+		t.Errorf("ran expired release: %v, tx=%d, revoke=%d", err, tx.calls, lease.calls)
+	}
+	bound := time.Now().Add(800 * time.Millisecond)
+	ctx, stop := context.WithDeadline(t.Context(), bound)
+	defer stop()
+	checked(t, e.Release(ctx, a))
+	if lease.calls != 1 || lease.deadline.IsZero() || lease.deadline.After(bound) {
+		t.Fatal("lease revoke received a fresh deadline", lease.calls, lease.deadline.Sub(bound))
+	}
+}

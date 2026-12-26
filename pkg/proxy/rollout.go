@@ -33,6 +33,15 @@ type Drain struct {
 	Release bool   `json:"release,omitempty"`
 }
 
+// Proof 仅用于核对当前排空归属。读回的摘要不能用作续期或解除凭据。
+func (d Drain) Proof() string {
+	if d.Boot == "" || !leaseID.MatchString(d.Lease) {
+		return ""
+	}
+	digest := sha256.Sum256([]byte(d.Boot + "\x00" + d.Lease))
+	return hex.EncodeToString(digest[:])
+}
+
 type RolloutStatus struct {
 	// 仅在显式申请接管核对时回传同一轮使用的实际路由。
 	Slots          []*models.Slot           `json:"slots,omitempty"`
@@ -57,6 +66,12 @@ type RolloutStatus struct {
 	InFlight       int64                    `json:"in_flight"`
 	Draining       bool                     `json:"draining"`
 	Expires        int64                    `json:"expires,omitempty"`
+	ReplyBytes     int64                    `json:"reply_bytes,omitempty"`
+	Blocked        int                      `json:"blocked,omitempty"`
+	DrainProof     string                   `json:"drain_proof,omitempty"`
+	PendingBytes   int64                    `json:"pending_bytes,omitempty"`
+	Dedicated      int                      `json:"dedicated,omitempty"`
+	Waiting        int                      `json:"waiting,omitempty"`
 }
 
 // 只在启用升级的进程启动时计算一次。运行时磁盘上的路径可能已指向下一版本。
@@ -87,21 +102,37 @@ func (p *Proxy) drain(d *Drain, now time.Time) (RolloutStatus, error) {
 	v := RolloutStatus{Token: p.model.Token, Boot: m.boot, Start: p.model.StartTime, Artifact: p.artifactSHA, Version: utils.Version}
 	m.registry.Lock()
 	defer m.registry.Unlock()
+	if now.IsZero() {
+		now = time.Now()
+	}
+	if m.registry.drained != nil {
+		return v, ErrClosedProxy
+	}
 	if d != nil {
-		if v.Artifact == "" || d.Boot != m.boot || !leaseID.MatchString(d.Lease) ||
-			m.drain.active(now) && m.drain.id != d.Lease {
+		_, retired := m.retiredDrains[d.Proof()]
+		if retired || v.Artifact == "" || d.Boot != m.boot || !leaseID.MatchString(d.Lease) ||
+			m.drain.active(now) && m.drain.id != d.Lease ||
+			d.Release && m.drain.id != d.Lease ||
+			!d.Release && m.drain.id == d.Lease && !m.drain.active(now) {
 			return v, errors.New("unsupported, changed or busy proxy")
 		}
 		if d.Release {
-			m.drain = drainLease{}
+			m.drain.until = time.Time{} // 迟到的同号续期不得重建已解除的排空。
 		} else {
 			// 编排中断时不永久封住入口。从负载均衡中移除 Proxy仍由部署程序单独管理。
+			if m.drain.id != "" && m.drain.id != d.Lease {
+				if m.retiredDrains == nil {
+					m.retiredDrains = make(map[string]struct{})
+				}
+				m.retiredDrains[Drain{Boot: m.boot, Lease: m.drain.id}.Proof()] = struct{}{}
+			}
 			m.drain = drainLease{d.Lease, now.Add(3 * time.Minute)}
 		}
 	}
 	if m.drain.active(now) {
 		v.Draining = true
 		v.Expires = m.drain.until.Unix()
+		v.DrainProof = Drain{Boot: m.boot, Lease: m.drain.id}.Proof()
 	}
 	v.Clients = len(m.registry.sessions)
 	return v, nil
@@ -123,7 +154,7 @@ func (a *apiServer) Rollout(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	p := a.proxy
-	v, err := p.drain(d, time.Now())
+	v, err := p.drain(d, time.Time{})
 	if err != nil {
 		a.writeError(w, err)
 		return
@@ -138,6 +169,13 @@ func (a *apiServer) Rollout(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet && r.URL.Query().Get("slots") == "1" {
 		v.Slots = slots
 	}
+	// 获取路由与策略时可能被阻塞。必须核对仍是同一份排空，再读取剩余工作。
+	last, err := p.drain(nil, time.Time{})
+	if err != nil || last.DrainProof != v.DrainProof {
+		a.writeError(w, errors.New("drain ownership changed"))
+		return
+	}
+	v.Clients, v.Expires = last.Clients, last.Expires
 	v.Accepting = stats.Online && !stats.Closed && !v.Draining
 	v.Alive = !stats.Closed
 	v.NeedsReconcile = v.Routes == "" || stats.Sentinels.Switched
@@ -153,9 +191,9 @@ func (a *apiServer) Rollout(w http.ResponseWriter, r *http.Request) {
 	v.ACLEnabled = *stats.ACLAuthEnabled
 	v.Policies = stats.Policies
 	v.QPS = stats.QPSLimit
-	for i := range p.router.slots {
-		v.InFlight += p.router.slots[i].inflightTotal()
-	}
+	work := p.router.remainingWork()
+	v.ReplyBytes, v.Blocked = work.ReplyBytes, work.Blocked
+	v.InFlight, v.PendingBytes, v.Dedicated, v.Waiting = work.InFlight, work.PendingBytes, work.Dedicated, work.Waiting
 	a.writeJSON(w, v)
 }
 

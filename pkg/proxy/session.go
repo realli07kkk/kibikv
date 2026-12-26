@@ -89,8 +89,9 @@ type Session struct {
 	seedBase uint64
 	seedSeq  atomic.Uint64
 
-	quit bool
-	exit sync.Once
+	quit           bool
+	exit           sync.Once
+	legacyHalfDone atomic.Bool
 
 	stats struct {
 		// table holds the op counters of the commands in opTable, one fixed
@@ -250,6 +251,10 @@ func (s *Session) Start(d *Router) {
 		incrSessions()
 
 		if err := d.sessions.registry.register(s, s.maxClients()); err != nil {
+			if err == ErrClosedProxy {
+				s.CloseWithError(err)
+				return
+			}
 			go func() {
 				if d.handshakes == nil {
 					s.Conn.Encode(redis.NewErrorf("%s", clientRejectMessage(err)), true)
@@ -289,12 +294,13 @@ func (s *Session) Start(d *Router) {
 		s.Conn.BeginReader()
 
 		go func() {
-			defer d.sessions.registry.unregister(s)
+			defer s.finishLegacy(d)
 			defer utils.Recover("session writer")
 			s.loopWriter(tasks, d)
 		}()
 
 		go func() {
+			defer s.finishLegacy(d)
 			defer utils.Recover("session reader")
 			defer tasks.Close()
 			// If the writer already left, nobody will drain the queue any
@@ -310,6 +316,13 @@ func (s *Session) Start(d *Router) {
 			s.loopReader(tasks, d)
 		}()
 	})
+}
+
+// 任一侧都可能先结束。读端仍在派发时，写端退出不代表连接可以从排空清单中删除。
+func (s *Session) finishLegacy(d *Router) {
+	if s.legacyHalfDone.Swap(true) {
+		d.sessions.registry.unregister(s)
+	}
 }
 
 // loopReader cuts one command frame at a time out of the client stream.

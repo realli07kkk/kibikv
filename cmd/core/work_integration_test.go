@@ -468,7 +468,10 @@ func TestSharedCatalogIdentity(t *testing.T) {
 	}
 }
 
-func TestSharedWebhookInterrupted(t *testing.T) {
+func TestSharedWebhookInterrupted(t *testing.T)     { testInterruptedDelivery(t, false) }
+func TestSharedHandoffExitDuringDrain(t *testing.T) { testInterruptedDelivery(t, true) }
+
+func testInterruptedDelivery(t *testing.T, planned bool) {
 	// 接收端已收到实际通知，回执尚未送达时令 Master 异常退出。
 	var sent atomic.Int32
 	received := make(chan struct{}, 2)
@@ -502,8 +505,37 @@ func TestSharedWebhookInterrupted(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("no notification")
 	}
+	var handoff models.OperationReceipt
+	if planned {
+		// 通知已发送，此时交回只能登记为等待。进程直接退出，接班者只核对原记录。
+		step := operationID(t)
+		resp := f.request(t, 0, leader.NodeID, "PUT", "/api/topom/leadership/step-down/"+rpc.NewXAuth(leader.Name), step, fmt.Sprintf(`{"expected_epoch":%d,"confirm":true}`, leader.Epoch), 503)
+		if !strings.Contains(resp, "handoff_waiting") {
+			t.Fatal("missing pending handoff")
+		}
+		query := f.request(t, 0, leader.NodeID, "GET", "/api/v1/operations/"+step, "", "", 200)
+		mustNode(t, json.Unmarshal([]byte(query), &handoff))
+		if handoff.State != "waiting" || handoff.ID != step || handoff.Epoch != leader.Epoch || handoff.Revision <= 0 {
+			t.Fatal("wrong pending operation")
+		}
+	}
 	mustNode(t, nodes[leader.NodeID].Process.Kill())
 	after := f.ready(t, 0, leader.Epoch)
+	if planned {
+		var revision int64
+		for range 2 {
+			query := f.request(t, 0, after.NodeID, "GET", "/api/v1/operations/"+handoff.ID, "", "", 200)
+			var final models.OperationReceipt
+			mustNode(t, json.Unmarshal([]byte(query), &final))
+			if final.ID != handoff.ID || final.State != "committed" || final.Epoch != handoff.Epoch || final.Revision <= handoff.Revision || final.Digest != handoff.Digest || revision > 0 && revision != final.Revision {
+				t.Fatal("replayed or misattributed completion")
+			}
+			revision = final.Revision
+		}
+		if f.ready(t, 0, 0) != after {
+			t.Fatal("successor released its own lock")
+		}
+	}
 	f.request(t, 0, after.NodeID, "PUT", path, op, body, 200)
 	w := awaitTask(t, f.elections[0], func(w *ops.Shared) bool {
 		for _, r := range w.Runs {

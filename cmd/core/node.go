@@ -208,28 +208,32 @@ type ClusterRuntime struct {
 	spec          clusterSpec
 	mu            sync.RWMutex
 	topom         *topom.Topom
+	starting      *topom.Topom // 只供停止时撤销准入，不能向外发布。
 	handler       http.Handler
 	err           error
 }
 
 type CoreNode struct {
-	rebalancing  atomic.Bool
-	peers        candidateCache
-	plans        placementCache
-	catalog      catalogRuntime
-	directoryKey *consoleauth.Key
-	boot         string
-	budget       *admissionBudget
-	routing      atomic.Bool
-	manifest     nodeManifest
-	coordinator  coordarg.Args
-	endpoints    string
-	etcdID       uint64
-	addr         string
-	tls          *tlsconfig.Status
-	listener     net.Listener
-	clusters     map[string]*ClusterRuntime
-	otel         *telemetry.Provider
+	rebalancing             atomic.Bool
+	peers                   candidateCache
+	plans                   placementCache
+	catalog                 catalogRuntime
+	directoryKey            *consoleauth.Key
+	boot                    string
+	budget                  *admissionBudget
+	routing                 atomic.Bool
+	shutdownOnce, closeOnce sync.Once
+	shutdownAt              time.Time
+	shutdownStep            func(string)
+	manifest                nodeManifest
+	coordinator             coordarg.Args
+	endpoints               string
+	etcdID                  uint64
+	addr                    string
+	tls                     *tlsconfig.Status
+	listener                net.Listener
+	clusters                map[string]*ClusterRuntime
+	otel                    *telemetry.Provider
 }
 
 func newCoreNode(m nodeManifest, a coordarg.Args) (*CoreNode, error) {
@@ -321,6 +325,9 @@ func (n *CoreNode) collect(s *telemetry.Snapshot) {
 }
 
 func (n *CoreNode) start(rt *ClusterRuntime, spec clusterSpec) error {
+	if n.stopping() {
+		return context.Canceled
+	}
 	c, err := spec.config(n.manifest.StateDir, n.addr)
 	if err != nil {
 		return err
@@ -377,6 +384,15 @@ func (n *CoreNode) start(rt *ClusterRuntime, spec clusterSpec) error {
 			}
 		}
 		rt.mu.Lock()
+		if n.stopping() {
+			rt.mu.Unlock()
+			if ctrl != nil {
+				ctrl.close()
+			} else {
+				client.Close()
+			}
+			return context.Canceled
+		}
 		prev := rt.stoppedReader
 		rt.stoppedReader = reader
 		if prev != nil {
@@ -419,11 +435,25 @@ func (n *CoreNode) start(rt *ClusterRuntime, spec clusterSpec) error {
 		client.Close()
 		return err
 	}
-	if err := t.Start(true); err != nil {
-		t.Close()
-		return err
-	}
 	rt.mu.Lock()
+	if n.stopping() {
+		rt.mu.Unlock()
+		t.Close()
+		return context.Canceled
+	}
+	rt.starting = t
+	rt.mu.Unlock()
+	err = t.Start(true)
+	rt.mu.Lock()
+	rt.starting = nil
+	if err != nil || n.stopping() {
+		rt.mu.Unlock()
+		t.Close()
+		if err != nil {
+			return err
+		}
+		return context.Canceled
+	}
 	rt.topom, rt.handler, rt.err = t, h, nil
 	rt.mu.Unlock()
 	return nil
@@ -445,7 +475,7 @@ func (n *CoreNode) startAll() error {
 	wg.Wait()
 	for _, rt := range n.clusters {
 		if rt.election != nil || rt.topom != nil {
-			n.routing.Store(true)
+			n.enableRouting()
 			break
 		}
 	}
@@ -454,12 +484,18 @@ func (n *CoreNode) startAll() error {
 	} else if !n.routing.Load() {
 		return fmt.Errorf("no cluster could start")
 	}
+	if n.stopping() {
+		return context.Canceled
+	}
 	n.startCandidateSampling()
 	return nil
 }
 
 // SIGHUP 重试静态实例并唤醒目录同步。监听、静态集合和候选集变更仍需重启。
 func (n *CoreNode) retryStopped(path string) error {
+	if n.stopping() {
+		return context.Canceled
+	}
 	var next nodeManifest
 	if err := readJSON(path, &next); err != nil {
 		return err
@@ -504,6 +540,10 @@ func (n *CoreNode) retryStopped(path string) error {
 }
 
 func (n *CoreNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if n.stopping() && r.URL.Path != "/health/live" {
+		problem(w, http.StatusServiceUnavailable, "routing_unavailable")
+		return
+	}
 	if n.nodeRequest(w, r) {
 		return
 	}
@@ -559,8 +599,8 @@ func (n *CoreNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.ServeHTTP(w, r)
 }
 
-func (n *CoreNode) close() {
-	n.routing.Store(false)
+func (n *CoreNode) closeResources() {
+	n.beginShutdown()
 	n.listener.Close()
 	if n.peers.stop != nil {
 		n.peers.stop()
@@ -590,6 +630,7 @@ func (n *CoreNode) close() {
 	}
 	wg.Wait()
 	n.otel.Close()
+	n.stopEvent("resources_closed")
 }
 
 func runCoreNode(cfg *coreConfig) error {
@@ -616,6 +657,10 @@ func runCoreNode(cfg *coreConfig) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// 启动和 SIGHUP 重载也可能等待协调器。先恢复第二次信号的默认处理，
+	// 不等主循环返回就封闭新工作。
+	cancelWatch := context.AfterFunc(ctx, func() { stop(); n.beginShutdown() })
+	defer cancelWatch()
 	reload := make(chan os.Signal, 1)
 	signal.Notify(reload, syscall.SIGHUP)
 	defer signal.Stop(reload)
@@ -624,6 +669,9 @@ func runCoreNode(cfg *coreConfig) error {
 	go func() { done <- srv.Serve(n.listener) }()
 	defer srv.Close()
 	if err := n.startAll(); err != nil {
+		if ctx.Err() != nil {
+			return n.shutdownHTTP(srv)
+		}
 		return err
 	}
 	log.Warnf("managed Core listening on %s", n.addr)
@@ -634,18 +682,8 @@ func runCoreNode(cfg *coreConfig) error {
 				log.WarnErrorf(err, "cannot retry stopped clusters")
 			}
 		case <-ctx.Done():
-			n.routing.Store(false)
-			if n.catalog.cancel != nil {
-				n.catalog.cancel()
-			}
-			for _, rt := range n.routes() {
-				if rt.election != nil {
-					rt.election.cancel()
-				}
-			}
-			shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			return srv.Shutdown(shutdown)
+			stop()
+			return n.shutdownHTTP(srv)
 		case err := <-done:
 			if errors.Is(err, http.ErrServerClosed) {
 				return nil

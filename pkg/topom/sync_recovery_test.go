@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/models/modelstest"
@@ -249,4 +250,53 @@ func TestSyncRecoverySkipsBusyGroup(t *testing.T) {
 	if addr, err := s.SyncActionPrepare(); err != nil || addr != "busy:6379" {
 		t.Fatalf("释放后未按原顺序继续 %q %v", addr, err)
 	}
+}
+
+// 先让条件建锁成功，再延迟返回。停止开始后不得修改遗留复制状态或启动调度。
+type holdInitialLock struct {
+	*modelstest.Client
+	acquired, resume chan struct{}
+}
+
+func (c *holdInitialLock) CreateWithRevision(path string, data []byte) (bool, int64, error) {
+	ok, rev, err := c.Client.CreateWithRevision(path, data)
+	if ok && err == nil {
+		close(c.acquired)
+		<-c.resume
+	}
+	return ok, rev, err
+}
+
+func TestSharedShutdownDuringPersistentStart(t *testing.T) {
+	client := &holdInitialLock{Client: newDiskClient(t), acquired: make(chan struct{}), resume: make(chan struct{})}
+	observer := models.NewStore(newForkClient(t, client.Client), config.ProductName)
+	defer observer.Close()
+	group := statsTestGroup(1, "old-primary:6379")
+	group.Servers[0].Action.State = models.ActionSyncing
+	assert.MustNoError(t, observer.UpdateGroup(group))
+	s, err := New(client, config)
+	assert.MustNoError(t, err)
+	defer s.Close()
+	started := make(chan error, 1)
+	go func() { started <- s.Start(true) }()
+	select {
+	case <-client.acquired:
+	case <-time.After(3 * time.Second):
+		close(client.resume)
+		t.Fatal("never acquired lock")
+	}
+	s.BeginShutdown()
+	close(client.resume)
+	err = <-started
+	if !errors.Is(err, ErrClosedTopom) || s.IsOnline() || s.onlineFlag.Load() || s.tasks.Load() != nil {
+		t.Errorf("shutdown was ignored %v", err)
+	}
+	g, err := observer.LoadGroup(1, true)
+	assert.MustNoError(t, err)
+	if g.Servers[0].Action.State != models.ActionSyncing {
+		t.Fatal("startup wrote after shutdown", g.Servers[0].Action.State)
+	}
+	lock, err := observer.AcquireLock(&models.Topom{})
+	assert.MustNoError(t, err)
+	assert.MustNoError(t, observer.ReleaseLock(lock))
 }

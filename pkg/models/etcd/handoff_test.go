@@ -1,9 +1,11 @@
 package etcd
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/realli07kkk/kibikv/pkg/models"
@@ -30,12 +32,45 @@ func TestSharedHandoff(t *testing.T) {
 			if scenario == "timeout" {
 				e.plan.DrainTimeout = 0
 			}
+			expired, cancel := context.WithDeadline(ctx, time.Now().Add(-time.Second))
+			defer cancel()
+			denied := func() bool { return false }
+			initial := read(a)
+			if _, err := e.Submit(expired, a, initial, op, 0, ok); err == nil {
+				t.Fatal("accepted expired registration")
+			}
+			if _, err := e.Submit(ctx, a, initial, op, 0, denied); err == nil {
+				t.Fatal("registered after losing local authority")
+			}
+			if _, err := e.Receipt(ctx, op.ID, op.Actor, op.Role); !errors.Is(err, ErrNoReceipt) {
+				t.Fatal("unexpected registration", err)
+			}
 			waiting, err := e.Submit(ctx, a, read(a), op, 0, ok)
 			checked(t, err)
 			if waiting.State != "waiting" {
 				t.Fatal(waiting)
 			}
 			pending := read(a)
+			// 重复停止只读旧号。在途时不得接受另一条交回或开始新的外部工作。
+			if again, err := e.Submit(ctx, a, pending, op, 0, ok); err != nil || again.Revision != waiting.Revision || again.State != "waiting" {
+				t.Fatal("duplicate handoff", err)
+			}
+			if _, err := e.Submit(ctx, a, pending, workOp(t, p.ClusterIdentity, "step-down"), 0, ok); !errors.Is(err, ErrUnsafe) {
+				t.Fatal("conflicting handoff admitted", err)
+			}
+			fenceFinish := func(owner models.Term, view *Snapshot) {
+				t.Helper()
+				if result, err := e.FinishHandoff(expired, owner, view, ok); err == nil || result != "" {
+					t.Fatal("expired finalization", result, err)
+				}
+				if result, err := e.FinishHandoff(ctx, owner, view, denied); !errors.Is(err, ErrNotLeader) || result != "" {
+					t.Fatal("finalized after losing authority", result, err)
+				}
+				rec, err := e.Receipt(ctx, op.ID, op.Actor, op.Role)
+				if err != nil || rec.State != "waiting" || rec.Revision != waiting.Revision {
+					t.Fatal("rejected result changed receipt", err)
+				}
+			}
 			if err := e.CheckTask(ctx, a, *submitted); err == nil {
 				t.Fatal("dispatch allowed during drain")
 			}
@@ -43,6 +78,7 @@ func TestSharedHandoff(t *testing.T) {
 				t.Fatal("claim during drain", err)
 			}
 			if scenario == "timeout" {
+				fenceFinish(a, pending)
 				result, err := e.FinishHandoff(ctx, a, pending, ok)
 				checked(t, err)
 				if result != "handoff_timeout" {
@@ -80,6 +116,7 @@ func TestSharedHandoff(t *testing.T) {
 				}
 				_, err = e.RecoverWork(ctx, b, read(b), ok)
 				checked(t, err)
+				fenceFinish(b, read(b))
 				outcome, err := e.FinishHandoff(ctx, b, read(b), ok)
 				checked(t, err)
 				if outcome != "handoff_recovered" {
@@ -92,6 +129,7 @@ func TestSharedHandoff(t *testing.T) {
 				}
 			} else {
 				checked(t, e.FinishTask(ctx, a, pending, *submitted, ops.Completion{State: ops.Failed}, ok))
+				fenceFinish(a, read(a))
 				outcome, err := e.FinishHandoff(ctx, a, read(a), ok)
 				checked(t, err)
 				if outcome != "step_down" {
@@ -105,6 +143,10 @@ func TestSharedHandoff(t *testing.T) {
 			checked(t, err)
 			if rec.State != "committed" || rec.Epoch != a.Epoch {
 				t.Fatal(rec)
+			}
+			again, err := e.Submit(ctx, a, pending, op, 0, ok)
+			if err != nil || again.State != "committed" || again.Revision != rec.Revision {
+				t.Fatal("late request changed terminal state", err)
 			}
 		})
 	}

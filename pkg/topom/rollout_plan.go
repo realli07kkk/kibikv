@@ -19,17 +19,24 @@ import (
 )
 
 type rolloutNode struct {
-	Token       string `json:"token"`
-	Address     string `json:"address"`
-	Status      string `json:"status"`
-	Version     string `json:"version,omitempty"`
-	Artifact    string `json:"artifact,omitempty"`
-	Clients     int    `json:"clients"`
-	InFlight    int64  `json:"in_flight"`
-	boot        string
-	start       string
-	primaryOnly bool
-	registered  bool
+	Token        string `json:"token"`
+	Address      string `json:"address"`
+	Status       string `json:"status"`
+	Version      string `json:"version,omitempty"`
+	Artifact     string `json:"artifact,omitempty"`
+	Clients      int    `json:"clients"`
+	InFlight     int64  `json:"in_flight"`
+	PendingBytes int64  `json:"pending_bytes,omitempty"`
+	Dedicated    int    `json:"dedicated,omitempty"`
+	Waiting      int    `json:"waiting,omitempty"`
+	ReplyBytes   int64  `json:"reply_bytes,omitempty"`
+	Blocked      int    `json:"blocked,omitempty"`
+	drainProof   string
+	expires      int64
+	boot         string
+	start        string
+	primaryOnly  bool
+	registered   bool
 }
 type rolloutPlan struct {
 	Plan      string        `json:"plan_digest"`
@@ -103,7 +110,7 @@ func rolloutStatus(ctx stdcontext.Context, snap *topoSnapshot, p *models.Proxy, 
 	if b, err := hex.DecodeString(v.Artifact); err != nil || len(b) != sha256.Size || !v.Ready {
 		return "offline"
 	}
-	if v.Clients < 0 || v.InFlight < 0 {
+	if v.ReplyBytes < 0 || v.Blocked < 0 || v.Clients < 0 || v.InFlight < 0 || v.PendingBytes < 0 || v.Dedicated < 0 || v.Waiting < 0 || v.Waiting > v.Dedicated {
 		return "unknown"
 	}
 	slots, err := snap.newContext().toSlotSliceWithin(ctx, snap.slots, p)
@@ -145,6 +152,9 @@ func (s *Topom) rolloutProbe(parent stdcontext.Context, snap *topoSnapshot, toke
 		return n
 	}
 	n.Status = rolloutStatus(ctx, snap, p, v)
+	n.PendingBytes, n.Dedicated, n.Waiting = v.PendingBytes, v.Dedicated, v.Waiting
+	n.drainProof, n.expires = v.DrainProof, v.Expires
+	n.ReplyBytes, n.Blocked = v.ReplyBytes, v.Blocked
 	n.boot, n.start, n.primaryOnly, n.registered = v.Boot, v.Start, v.PrimaryOnly, v.Registered
 	n.Artifact, n.Version, n.Clients, n.InFlight = v.Artifact, v.Version, v.Clients, v.InFlight
 	return n

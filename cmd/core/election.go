@@ -127,11 +127,19 @@ func (n *CoreNode) startElection(client *etcd.Client, connection *etcd.Config, s
 	return c, nil
 }
 func (c *clusterElection) beat() { c.heartbeat.Store(time.Now().UnixNano()) }
+func (c *clusterElection) cleanupDeadline() time.Time {
+	start := time.Now()
+	if c.n.stopping() {
+		start = c.n.shutdownAt
+	}
+	return start.Add(time.Duration(c.plan.DrainTimeout+2) * time.Second)
+}
 func (c *clusterElection) close() {
+	deadline := c.cleanupDeadline()
 	c.cancel()
 	select {
 	case <-c.done:
-	case <-time.After(time.Duration(c.plan.DrainTimeout+2) * time.Second):
+	case <-time.After(time.Until(deadline)):
 		log.Warnf("cluster %s cleanup timed out", c.plan.Name)
 	}
 	c.transport.CloseIdleConnections()
@@ -151,7 +159,7 @@ func (c *clusterElection) run() {
 		}
 	}
 	period := c.plan.Interval()
-	for c.ctx.Err() == nil {
+	for c.ctx.Err() == nil && !c.n.stopping() {
 		c.beat()
 		ctx, cancel := context.WithTimeout(c.ctx, time.Second)
 		v, err := c.control.Observe(ctx)
@@ -218,6 +226,9 @@ func (c *clusterElection) run() {
 			if target := plan.Targets[c.plan.ID]; preferred && target != "" && target != c.n.manifest.NodeID {
 				continue
 			}
+		}
+		if c.n.stopping() || c.ctx.Err() != nil {
+			return
 		}
 		if reason := c.n.budget.reserveReason(c.charge, version); reason != placementOK {
 			c.capacityReason.Store(reason)
@@ -286,7 +297,7 @@ func (t *tenure) enter(ctx context.Context) bool {
 	case <-t.ctx.Done():
 		return false
 	case t.gate <- struct{}{}:
-		if t.ctx.Err() == nil && ctx.Err() == nil {
+		if t.ctx.Err() == nil && ctx.Err() == nil && !t.controller.n.stopping() {
 			return true
 		}
 		t.leave()
@@ -321,6 +332,9 @@ func (t *tenure) expired() string {
 	return ""
 }
 func (t *tenure) valid() bool {
+	if t.controller.n.stopping() {
+		return false
+	}
 	if reason := t.expired(); reason != "" {
 		t.cancel(errors.New(reason))
 		return false
@@ -329,7 +343,12 @@ func (t *tenure) valid() bool {
 }
 func (t *tenure) ready() bool {
 	// 直接使用上次成功进展的单调时间。调度器唤醒延迟不能扩大写窗口。
-	return t.valid() && t.age(&t.lastProgress) < 2*t.controller.plan.Interval() && t.progressOK.Load() && t.blocker.Load() == "" && t.view.Load().Term.Phase == models.Ready
+	return t.valid() && t.reportReady()
+}
+
+// 读取状态不能撤销 Master 资格，实际提交仍调用 valid 和原子事务。
+func (t *tenure) reportReady() bool {
+	return !t.controller.n.stopping() && t.ctx.Err() == nil && t.expired() == "" && t.leaseOK.Load() && t.kvOK.Load() && t.age(&t.lastProgress) < 2*t.controller.plan.Interval() && t.progressOK.Load() && t.blocker.Load() == "" && t.view.Load().Term.Phase == models.Ready
 }
 func (t *tenure) recovered() {
 	t.recoveryDone.Do(func() {
@@ -402,9 +421,22 @@ func (t *tenure) supervise() {
 		t.top.Close()
 	}
 	if c.ctx.Err() != nil {
-		ctx, stop := context.WithTimeout(context.Background(), time.Second)
+		// HTTP 可能仍在收尾。等待旧工作、串行通道和资源清理不能延后集群的最终截止。
+		deadline := c.cleanupDeadline()
+		now := time.Now()
+		if !now.Before(deadline) {
+			log.Warnf("cluster %s shutdown release unconfirmed, epoch=%d, cleanup deadline exceeded", c.plan.Name, t.view.Load().Term.Epoch)
+			return
+		}
+		if limit := now.Add(time.Second); limit.Before(deadline) {
+			deadline = limit
+		}
+		ctx, stop := context.WithDeadline(context.Background(), deadline)
 		defer stop()
-		_ = c.control.Release(ctx, t.view.Load().Term)
+		if err := c.control.Release(ctx, t.view.Load().Term); err != nil {
+			// 结果不明时只能核对原任，不替新任发起再次释放。
+			log.Warnf("cluster %s shutdown release unconfirmed, epoch=%d", c.plan.Name, t.view.Load().Term.Epoch)
+		}
 	}
 }
 

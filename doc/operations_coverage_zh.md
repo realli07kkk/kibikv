@@ -62,7 +62,7 @@
 | Valkey 分批变更与回滚 | [内核参数](parameters_zh.md#valkey-在线参数) | [分批变更](../site/content/docs/operations/parameters.md#分批修改-valkey-在线参数) |
 | 参数差异、动态覆盖、模板与回滚 | [参数管理](parameters_zh.md) | [参数组](../site/content/docs/operations/parameters.md) |
 | 定时任务、批量探测、配置补发、通知及待核对 | [任务](tasks_zh.md)、[共享调度](managed_core_zh.md#第四阶段运维接管) | [任务中心](../site/content/docs/operations/tasks.md)、[多节点接管](../site/content/docs/operations/managed-core.md#共享任务和归档) |
-| 同代升级、受控排空与异常处置 | [升级](kibikv_rename_migration_zh.md) · [发布](tasks_zh.md) | [同代升级](../site/content/docs/deployment/upgrade.md) · [滚动升级](../site/content/docs/operations/rollout.md) |
+| 同代升级、受控排空与异常处置 | [计划退出](runtime_and_recovery_zh.md#计划退出与停服确认) · [升级](kibikv_rename_migration_zh.md) · [发布](tasks_zh.md) | [同代升级](../site/content/docs/deployment/upgrade.md) · [滚动升级](../site/content/docs/operations/rollout.md) |
 | 接管后待核对事项、未完成记录与确认归档 | [路由和接管](runtime_and_recovery_zh.md) · [Admin](../cmd/admin/core.go) | [接管后待核对事项](../site/content/docs/operations/recovery.md) |
 | 管理端查询、日志级别、统计重置、拓扑刷新与进程控制 | [Admin](../cmd/admin/main.go) | [命令速查](../site/content/docs/operations/admin.md) |
 

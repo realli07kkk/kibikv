@@ -383,6 +383,10 @@ func (s *Topom) setup(config *Config) error {
 	return nil
 }
 
+// BeginShutdown 在共享节点退出时先撤销新操作与外部发令资格。
+// 不等待拓扑锁或网络，调用者仍须用 Close 释放持久锁、连接与本地资源。
+func (s *Topom) BeginShutdown() { s.closedFlag.Store(true) }
+
 // Close stops the topom. It is idempotent and must not be called from a
 // registered background task. Periodic tasks stop before their Redis pools and
 // coordinator store are closed; concurrent Close callers wait for the same
@@ -396,7 +400,7 @@ func (s *Topom) Close() error {
 		return nil
 	}
 	s.closed = true
-	s.closedFlag.Store(true)
+	s.BeginShutdown()
 	defer close(s.closeDone)
 	defer s.otel.Close()
 	defer s.proxyTransport.CloseIdleConnections()
@@ -487,7 +491,7 @@ var ErrInitialization = errors.New("topology initialization failed after acquiri
 func (s *Topom) Start(routines bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
+	if s.closedFlag.Load() {
 		return ErrClosedTopom
 	}
 	if s.online {
@@ -515,8 +519,13 @@ func (s *Topom) Start(routines bool) error {
 		s.topo.Store(nil)
 	}
 
-	// 即使调用方自行调度后台任务，也需要恢复接管前待同步的 slot。
-	err := s.loadPendingSlots()
+	// 建锁和加载状态可能跨过共享节点的停止边界。只凭刚取得的版本释放本轮锁。
+	var err error
+	if s.closedFlag.Load() {
+		err = ErrClosedTopom
+	} else {
+		err = s.loadPendingSlots()
+	}
 	if err == nil {
 		err = s.loadRouteJournal()
 	}
@@ -536,23 +545,26 @@ func (s *Topom) Start(routines bool) error {
 			err = s.failInterruptedSyncActions(ctx)
 		}
 	}
+	if err == nil && s.closedFlag.Load() {
+		err = ErrClosedTopom
+	}
 	if err != nil {
 		s.topo.Store(nil)
 		releaseErr := s.releaseLock()
 		return errors.Errorf("%w: %w", ErrInitialization, stderrors.Join(err, releaseErr))
 	}
-	if s.config.AlertsEnabled {
+	if s.config.AlertsEnabled && !s.closedFlag.Load() {
 		engine, e := alert.OpenWithLinks(s.config.AlertDirectory, s.config.ProductName, s.config.HistoryPeriod.Duration(), s.config.AlertChannels, s.config.alertLinks())
 		if e != nil {
 			log.Warnf("alert store unavailable, check local storage and configuration")
 		} else {
 			s.alerts.Store(engine)
-			if routines {
+			if routines && !s.closedFlag.Load() {
 				s.bg.Go(func() { engine.Run(s.exit.C) })
 			}
 		}
 	}
-	if s.config.TasksEnabled {
+	if s.config.TasksEnabled && !s.closedFlag.Load() {
 		var q *ops.Queue
 		var e error
 		if s.managed != nil {
@@ -568,8 +580,12 @@ func (s *Topom) Start(routines bool) error {
 			s.tasks.Store(q)
 		}
 	}
-	if s.config.BackupEnabled {
+	if s.config.BackupEnabled && !s.closedFlag.Load() {
 		s.openBackups()
+	}
+	// 文件加载过程中若已停止，由 Close 在后台资源退出后释放锁。
+	if s.closedFlag.Load() {
+		return ErrClosedTopom
 	}
 	s.onlineFlag.Store(true)
 	if !routines {
@@ -631,7 +647,7 @@ func (s *Topom) Start(routines bool) error {
 // must hold s.mu or run before the topom is closed, so no task is added while
 // Close is waiting.
 func (s *Topom) startPeriodic(scope string, period time.Duration, fn func()) {
-	if s.closed {
+	if s.closedFlag.Load() {
 		return
 	}
 	s.bg.Add(1)
@@ -724,7 +740,7 @@ func (s *Topom) Model() *models.Topom {
 var ErrNotOnline = errors.New("topom is not online")
 
 func (s *Topom) newContext() (*context, error) {
-	if s.closed {
+	if s.closedFlag.Load() {
 		return nil, ErrClosedTopom
 	}
 	if s.online {

@@ -55,11 +55,14 @@ type Proxy struct {
 	// ctx is the root context of the proxy. Close cancels it before it closes
 	// the listeners, so every background task can observe shutdown without
 	// polling. exit.C is closed at the same point and kept for select callers.
-	ctx       context.Context
-	cancel    context.CancelFunc
-	bg        sync.WaitGroup
-	closeDone chan struct{}
-	releases  []func()
+	ctx          context.Context
+	cancel       context.CancelFunc
+	bg           sync.WaitGroup
+	closeDone    chan struct{}
+	shutdownOnce sync.Once
+	shutdownAt   time.Time
+	shutdownStep func(string)
+	releases     []func()
 
 	artifactSHA    string
 	config         *Config
@@ -354,7 +357,7 @@ func (s *Proxy) validateMirrorTarget(config *Config) error {
 func (s *Proxy) Start() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
+	if s.closed || s.router.sessions.registry.stopping() {
 		return ErrClosedProxy
 	}
 	if s.online {
@@ -465,9 +468,7 @@ func (s *Proxy) SetModel(m *models.Proxy) {
 func (s *Proxy) Close() error {
 	// FillSlots 可能持有 s.mu 等待旧路由的请求。关停时须先中断后端 I/O，
 	// 否则禁用后端超时后连关闭操作本身也无法取得锁。
-	if s.router != nil {
-		s.router.cancelBackends()
-	}
+	s.beginShutdown()
 	s.mu.Lock()
 	if s.closed {
 		done := s.closeDone
@@ -521,9 +522,20 @@ func (s *Proxy) Close() error {
 	s.mu.Unlock()
 
 	s.bg.Wait()
-	// 仅在监听、在途请求和路由全部关闭后交出凭证。丢失回执时 Core 仍须等全体确认。
-	if reportStop {
-		s.reportStopped(core)
+	s.stopEvent("listeners_closed")
+	// 不能从 Done、在线登记消失或没有活跃路由推断全部会话都已退出。
+	deadline := s.shutdownAt.Add(proxyStopWindow)
+	if !s.confirmDrained(deadline) {
+		s.stopEvent("shutdown_unconfirmed")
+	} else {
+		s.stopEvent("sessions_closed")
+		if reportStop {
+			if s.reportStopped(core, deadline) {
+				s.stopEvent("receipt_confirmed")
+			} else {
+				s.stopEvent("receipt_unconfirmed")
+			}
+		}
 	}
 	s.otel.Close()
 	if s.router != nil {
@@ -533,6 +545,7 @@ func (s *Proxy) Close() error {
 	for _, release := range s.releases {
 		release()
 	}
+	s.stopEvent("resources_closed")
 	return nil
 }
 

@@ -81,6 +81,17 @@ Core 的新下发携带完全相同的 Sentinel 证据但地址不同时，即�
 
 自动提升用 [maxdownSeconds](../cmd/ha/main.go) 从检查间隔计算上限。[PromotionCandidate](../pkg/topom/ha_candidate.go) 要求副本已报告断链，并核对副本的断链计数。云端停机、复制链报断和入口恢复可能发生在不同时刻。超过上限后，即使入口已恢复下发，仍须通过候选复核。参见[三机故障记录](validation/functional_regression_zh.md#615-env-05--三机保护与恢复)。
 
+## 计划退出与停服确认
+
+计划维护先逐个集群走[维护与交回](managed_core_zh.md#选主与-master-切换)，或对单个入口使用[滚动升级](tasks_zh.md#proxy-滚动升级)。不要把发送信号当作已完成这些操作。
+
+- [共享 Core 关闭](../cmd/core/shutdown.go)与[目录发布](../cmd/core/catalog.go)共享短锁。首次停止后不允许再置就绪、发布新候选或接受新管理请求。租约控制器立刻取消，提交与外部动作仍须检查当前选主版本。持久模式同时撤销已发布与正在启动的实例。若停止发生在建锁期间，恢复写入前复查，只按本次建锁版本清理。HTTP 在首次停止后最多等待 10 秒。选主清理按同一起点、该集群原有排空时间再加 2 秒计算。串行工作退出时若集群预算已经耗尽，不再发起释放，记录未确认并等待原租约自然到期。仍有余量时释放和撤租共用剩余时间，最长 1 秒。释放结果未知时按原选主版本查证，不能据此推断新任就绪。
+- [Proxy 关闭](../pkg/proxy/shutdown.go)与[会话注册](../pkg/proxy/client_list.go)共用注册锁，和临时排空分开。先撤销注册资格，在取得主锁前中断后端与独享 I/O。Legacy 中断客户端套接字，读写两端退出后才注销。Reactor 沿用事件循环撤销。关闭监听、路由及后台工作后，再确认会话、slot、管线和独享连接均已归还。
+- 停服通知沿用[当前启动实例的凭据](../pkg/proxy/stop_receipt.go)。从首次关闭起，等会话及主动通知共用 10 秒，通知至多 1 秒。普通 Core 须返回 JSON 字符串 `"OK"`，空包、错值、超时和断流均按未确认记录，不能重新上报。没有剩余时间或仍有未决占用时不发送成功证明。保护引用的屏障、底层清理和外部服务管理器各有生命周期，这些时限不保证强制终止整个进程。第二次终止信号仍可中断收尾。
+- 退出日志按 `phase` 记录经过时间及剩余工作。`shutdown_unconfirmed`、`http_unconfirmed` 与 `receipt_unconfirmed` 分别表示清理、管理请求与凭据结果未确认。后续 `resources_closed` 仅描述本地资源。`kibikv_core_handoff_pending` 仍按集群交回或容量预留计，`kibikv_proxy_pipeline_pending_bytes` 仍表示管线占用。进程终止可能没有最后一轮采集，因此按原号和受控日志核对，未新增把指标缺测解释成退出成功的规则。
+
+[共享任务与关停](../cmd/core/shutdown_test.go)、[Proxy 进程信号](../cmd/proxy/shutdown_test.go)、[Core 进程信号](../cmd/core/shutdown_signal_test.go)与[停服回执换任](../cmd/core/election_proxy_integration_test.go)分别覆盖操作准入、旧连接和原号回读。
+
 ## 资源的持有者
 
 [每个 Router 的会话注册表](../pkg/proxy/client_list.go)管理连接上限、准入、排空、ACL 失效和在线统计。会话 ID 仍在进程内唯一。进程级的 `SessionsAlive()` 和 `SessionsTotal()` 保留总计语义。Go 的 CPU 和内存限制、堆外分配器及旧的命令总计仍有进程作用域。

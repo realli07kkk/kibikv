@@ -29,7 +29,7 @@ func (r StopReceipt) Matches(p *models.Proxy) bool {
 		r.Proof != "" && p.StopDigest == stopDigest(r.Proof)
 }
 
-func (s *Proxy) reportStopped(addr string) {
+func (s *Proxy) reportStopped(addr string, deadline time.Time) bool {
 	url := rpc.EncodeURL(addr, "/api/topom/proxy/stopped/%s", rpc.NewXAuth(s.config.ProductName))
 	r := StopReceipt{Token: s.model.Token, Start: s.model.StartTime, Proof: s.stopProof}
 	if g := s.control; g != nil {
@@ -37,7 +37,18 @@ func (s *Proxy) reportStopped(addr string) {
 		r.Epoch, r.Digest = g.installed.Epoch, g.applied
 		g.mu.Unlock()
 	}
-	if err := rpc.ApiPutJsonWithTimeout(url, &r, nil, time.Second); err != nil {
-		log.WarnErrorf(err, "proxy shutdown receipt unconfirmed")
+	remaining := time.Until(deadline)
+	if remaining <= 0 {
+		return false
 	}
+	var ack string
+	if err := rpc.ApiPutJsonWithTimeout(url, &r, &ack, min(remaining, time.Second)); err != nil {
+		log.WarnErrorf(err, "proxy shutdown receipt unconfirmed")
+		return false
+	}
+	if ack != "OK" {
+		log.Warnf("proxy shutdown receipt invalid")
+		return false
+	}
+	return true
 }

@@ -106,7 +106,7 @@ func (t *tenure) claimTask(minRevision int64) (*ops.Ticket, models.Term, error) 
 	}
 	defer t.leave()
 	term := t.view.Load().Term
-	if !t.ready() || t.top == nil {
+	if !t.ready() || t.draining.Load() || t.top == nil {
 		return nil, term, etcd.ErrNotLeader
 	}
 	snap, err := c.currentSnapshot(ctx, term, minRevision)
@@ -116,7 +116,7 @@ func (t *tenure) claimTask(minRevision int64) (*ops.Ticket, models.Term, error) 
 	if err = t.sampleWork(snap); err != nil {
 		return nil, term, err
 	}
-	if snapBlocked(snap, term) || t.top.Refresh(snap, term) != nil {
+	if snap.Quiescing(term.NodeID) || snapBlocked(snap, term) || t.top.Refresh(snap, term) != nil {
 		return nil, term, etcd.ErrUnsafe
 	}
 	x, err := c.data.ClaimTask(ctx, term, snap, t.ready)

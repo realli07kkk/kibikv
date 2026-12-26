@@ -149,15 +149,27 @@ func (c *catalogRuntime) close() {
 
 func (n *CoreNode) startCatalog() {
 	c := &n.catalog
+	c.publishMu.Lock()
+	if c.stopping.Load() {
+		c.publishMu.Unlock()
+		return
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	c.cancel = cancel
 	c.done = make(chan struct{})
 	c.wake = make(chan struct{}, 1)
 	c.retiring = map[string]<-chan struct{}{}
+	c.publishMu.Unlock()
 	initial := make(chan struct{})
 	go func() {
 		defer close(c.done)
 		first := true
+		// 信号可在 goroutine 第一次获得调度前到达。
+		defer func() {
+			if first {
+				close(initial)
+			}
+		}()
 		for ctx.Err() == nil {
 			rev, err := n.syncCatalog(ctx)
 			if first {
@@ -169,7 +181,7 @@ func (n *CoreNode) startCatalog() {
 					log.WarnErrorf(err, "cluster directory sync failed")
 				}
 			} else if ctx.Err() == nil {
-				n.routing.Store(true)
+				n.enableRouting()
 			}
 			if !pause(ctx, 200*time.Millisecond) {
 				return

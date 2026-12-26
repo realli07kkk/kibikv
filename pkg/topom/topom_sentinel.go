@@ -272,7 +272,7 @@ func (s *Topom) rewatchSentinels(servers []string) {
 		s.ha.monitor = redis.NewSentinelWithAuthIdentity(s.config.ProductName, s.config.BackendAuthIdentity()).WithTLS(s.config.SentinelTLS())
 		s.ha.monitor.LogFunc = log.Warnf
 		s.ha.monitor.ErrFunc = log.WarnErrorf
-		if s.closed {
+		if s.closedFlag.Load() {
 			s.ha.stop()
 			return
 		}
