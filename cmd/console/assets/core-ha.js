@@ -12,7 +12,7 @@ consoleApp.component('leadershipPage', {
             </div>
             <div class="card-actions">
                 <button class="button button-secondary" ng-click="$ctrl.load()" ng-disabled="$ctrl.busy || $ctrl.pending">刷新状态</button>
-                <button class="button button-primary" ng-if="$ctrl.admin && !$ctrl.mock && $ctrl.v.leader_ready && !$ctrl.v.draining" ng-click="$ctrl.switchMaster()" ng-disabled="$ctrl.busy || $ctrl.pending">切换 Master</button>
+                <button class="button button-primary" ng-if="$ctrl.canSwitch()" ng-click="$ctrl.switchMaster()" ng-disabled="$ctrl.busy || $ctrl.pending">切换 Master</button>
             </div>
         </header>
         <p role="alert" class="inline-alert inline-alert--error" ng-if="$ctrl.error">{{$ctrl.error}}</p>
@@ -35,6 +35,39 @@ consoleApp.component('leadershipPage', {
                 <p>相关 slot 共 {{$ctrl.v.blocked_scopes.slots.length||0}} 个 · 相关入口 {{$ctrl.v.blocked_scopes.proxies.length||0}} 个</p>
                 <p ng-if="$ctrl.v.metadata_writes">可通过管理命令增删无关联的空分组。涉及路由及主库的变更仍受限。</p>
             </section>
+            <section class="card diag-stack" ng-if="$ctrl.rows.length">
+                <h2 class="card-title">状态条件</h2>
+                <p ng-if="$ctrl.v.placement_reason">容量试排 · <span title="{{$ctrl.v.placement_reason}}">{{$ctrl.v.placement_message || $ctrl.v.placement_reason}}</span>
+                    <span ng-if="$ctrl.v.placement_target">建议接管节点 {{$ctrl.v.placement_target}}</span>
+                    <span ng-if="$ctrl.v.reservation_reason" title="{{$ctrl.v.reservation_reason}}">{{$ctrl.v.reservation_message || $ctrl.v.reservation_reason}}</span>
+                </p>
+                <p ng-if="$ctrl.v.rebalance_masters && !$ctrl.v.placement_compatible" class="inline-alert inline-alert--warning">暂不能迁出 Master。请核对全部候选节点的版本、启用配置和探测结果。</p>
+                <div class="diag-scroll">
+                    <table class="diag-table" aria-label="状态条件">
+                        <thead><tr><th>检查项</th><th>结论</th><th>核对建议</th><th>依据</th><th>采样 / 最近变化</th></tr></thead>
+                        <tbody><tr ng-repeat="r in $ctrl.rows track by $index">
+                            <td>{{r.label}}<span ng-if="r.type==='proxy_routes'"> · {{r.confirmed}} / {{r.required}}</span></td>
+                            <td ng-class="{'ha-ok':r.status==='true'}">{{r.state}}</td><td title="{{r.reason}}">{{r.advice}}</td>
+                            <td>{{r.origin}}<span ng-if="r.revision"> · {{r.revision}}</span></td>
+                            <td>{{r.sampled_ms ? (r.sampled_ms | date:'HH:mm:ss') : '—'}} / {{r.changed_ms ? (r.changed_ms | date:'MM-dd HH:mm:ss') : '—'}}</td>
+                        </tr></tbody>
+                    </table>
+                </div>
+                <p ng-if="$ctrl.v.applied_revision < $ctrl.v.confirmed_revision">本机视图版本 {{$ctrl.v.applied_revision}}，已确认版本 {{$ctrl.v.confirmed_revision}}。请等待重新核对。</p>
+            </section>
+            <section class="card diag-stack" ng-if="$ctrl.features.length">
+                <h2 class="card-title">能力与准入条件</h2>
+                <p>本页显示当前 Core 的配置。执行时仍会核对参与方和资源，试验能力须按升级说明检查。</p>
+                <div class="diag-scroll">
+                    <table class="diag-table" aria-label="能力与准入条件">
+                        <thead><tr><th>能力</th><th>版本支持</th><th>配置</th><th>运行条件</th></tr></thead>
+                        <tbody><tr ng-repeat="f in $ctrl.features track by $index">
+                            <td title="{{f.name}}">{{f.title}}</td><td>{{f.support}}</td><td>{{f.intent}}</td>
+                            <td title="{{f.reason}}">{{f.check}} · {{f.advice}}</td>
+                        </tr></tbody>
+                    </table>
+                </div>
+            </section>
             <div class="ha-columns">
                 <section class="card diag-stack">
                     <h2 class="card-title">Core 节点</h2>
@@ -44,7 +77,7 @@ consoleApp.component('leadershipPage', {
                             <tbody><tr ng-repeat="(name,addr) in $ctrl.v.candidates">
                                 <td>{{name}}</td><td><code>{{addr}}</code></td>
                                 <td ng-class="{'ha-ok':name===$ctrl.v.leader.node_id}">{{name===$ctrl.v.leader.node_id?'Master':$ctrl.v.leader.epoch?'备节点':'候选节点'}}</td>
-                                <td>{{name===$ctrl.v.maintenance_node?'维护中':$ctrl.v.candidate_ready[name]?'已就绪':'未确认'}}</td>
+                                <td title="{{$ctrl.probes[name].advice}}">{{$ctrl.probes[name].state || ($ctrl.v.candidate_ready[name]?'已就绪':'未确认')}}<span ng-if="name===$ctrl.v.maintenance_node"> · 维护中</span></td>
                             </tr></tbody>
                         </table>
                     </div>
@@ -149,39 +182,87 @@ consoleApp.component('leadershipPage', {
         c.reason=value=>Object.hasOwn(reasons,value)?reasons[value]:value||'本次启动后暂无记录';
         c.ms=v=>Number.isFinite(v)?v+' ms':'—';
         c.summary=()=>!c.v?'等待采样':!c.v.confirmed?'Master 未确认':!c.v.leader?.epoch?'暂无 Master':
-            c.v.draining?'正在排空':c.v.leader_ready?'Master 就绪':c.v.leader.phase==='degraded'?'部分资源受限':c.v.leader.phase==='recovery_only'?'正在恢复，部分操作受限':'接管中';
+            c.v.draining?'正在排空':c.v.leader_ready?(confirmedReady()?'Master 就绪':'接管状态未知'):c.v.leader.phase==='degraded'?'部分资源受限':c.v.leader.phase==='recovery_only'?'正在恢复，部分操作受限':'接管中';
+        const names={master:'Master 身份',takeover:'接管就绪',empty_groups:'空分组增删',proxy_routes:'Proxy 路由确认',candidate:'候选节点'};
+        const sources={etcd:'协调器',controller:'接管检查',proxy_receipt:'入口回执',node_probe:'节点探测'};
+        const states={true:'已满足',false:'未满足',unknown:'未知',disabled:'未启用'};
+        c.present=r=>{
+            const known=Object.hasOwn(states,r.status) && Object.hasOwn(names,r.type);
+            return {...r,label:Object.hasOwn(names,r.type)?names[r.type]:r.type,
+                state:known?states[r.status]:'未知',status:known?r.status:'unknown',
+                origin:Object.hasOwn(sources,r.source)?sources[r.source]:r.source,
+                advice:known && r.message?r.message:'请核对版本和状态 · '+[r.type,r.status,r.reason].filter(Boolean).join(' / ')};
+        };
+        const featureNames={online_slot_moves:'在线 slot 迁移',rebalance_masters:'Master 迁出',shared_tasks:'共享任务',failover_mode:'主库切换'};
+        const checks={disabled:'未启用',blocked:'暂不满足',required:'待核对',observe:'仅观察'};
+        const intents={true:'已启用',false:'未启用',...c.mode};
+        c.feature=f=>{
+            const known=Object.hasOwn(featureNames,f.name) && f.stage==='experimental' && f.supported===true &&
+                Object.hasOwn(checks,f.check) && Object.hasOwn(intents,f.intent);
+            return {name:f.name,title:Object.hasOwn(featureNames,f.name)?featureNames[f.name]:f.name,
+                support:known?'支持 · 试验':f.supported===false?'不支持':'未确认',
+                intent:Object.hasOwn(intents,f.intent)?intents[f.intent]:'未知',check:known?checks[f.check]:'未知',
+                reason:f.reason,advice:known && f.message?f.message:'请核对版本和配置 · '+[f.check,f.reason].filter(Boolean).join(' / ')};
+        };
+        const clear=()=>{c.v=c.recovery=c.audit=null;c.rows=[];c.features=[];c.probes=Object.create(null);c.reviews=0;};
+        const access=()=>{
+            const role=Api.role(c.product);
+            c.admin=role==='admin';c.auditor=role==='auditor';c.tasks=['admin','operator','dba'].includes(role);
+            if(!c.admin)c.recovery=null;
+            if(!c.admin && !c.auditor)c.audit=null;
+            return role;
+        };
+        const confirmedReady=()=>!Array.isArray(c.v.conditions) || ['master','takeover'].every(k=>{
+            const matching=c.rows.filter(r=>r.type===k);
+            return matching.length===1 && matching[0].status==='true';
+        });
+        c.canSwitch=()=>c.admin && !c.mock && c.v?.confirmed && c.v?.leader_ready && !c.v.draining && c.v.leader?.epoch>0 && confirmedReady();
         c.record=r=>c.recovery?.operations?.entries?.[r.id];
         c.goTasks=()=>Router.go(c.product,'tasks');
         c.load=()=>{
-            const id=++seq,product=c.product;
+            const id=++seq,product=c.product,role=access();
+            if(!role){clear();c.error='当前账号没有此集群的权限';c.busy=false;return;}
             c.busy=true;
             const read=path=>Api.request('GET',product,'/api/topom/'+path+'/{xauth}');
             return read('leadership/overview').then(v=>{
                 if(id!==seq)return;
                 if(v?.cluster_name!==product || !v.cluster_id)throw {data:{message:'当前 Core 不支持多节点视图'}};
-                c.v=v;c.error='';c.recovery=c.audit=null;
+                if(role!==Api.role(product)){clear();access();return;}
+                clear();c.v=v;c.error='';
+                if(Array.isArray(v.features))c.features=v.features.filter(Boolean).map(c.feature);
+                for(const item of Array.isArray(v.conditions)?v.conditions:[]){
+                    if(!item || item.cluster_id!==v.cluster_id || item.generation!==v.generation || item.type!=='candidate' && item.epoch!==(v.leader?.epoch||0))continue;
+                    const r=c.present(item);
+                    if(r.type==='candidate')c.probes[r.object]=r;else c.rows.push(r);
+                }
                 if(!v.shared_tasks || !v.confirmed || !v.leader?.epoch)return;
                 const extra=[];
                 if(c.admin)extra.push(read('recovery').then(r=>{
-                    if(id!==seq || r.local_epoch!==v.leader.epoch || !r.owner_confirmed)return;
+                    if(id!==seq || role!==Api.role(product) || r.local_epoch!==v.leader.epoch || !r.owner_confirmed ||
+                        r.cluster_id && r.cluster_id!==v.cluster_id || r.generation && r.generation!==v.generation)return;
                     c.recovery=r;
                     c.reviews=(r.shared_tasks?.windows||[]).filter(w=>w.state==='review'||w.notification?.state==='unknown').length;
                 }));
                 if(c.admin || c.auditor)extra.push(read('audit/operations').then(a=>{
-                    if(id===seq && a.cluster_id===v.cluster_id && a.generation===v.generation)c.audit=a;
+                    if(id===seq && role===Api.role(product) && a.cluster_id===v.cluster_id && a.generation===v.generation)c.audit=a;
                 }));
-                return $q.all(extra).catch(e=>{if(id===seq)c.error='接管或审计记录暂不可用 · '+Api.errorMessage(e);});
+                return $q.all(extra).catch(e=>{if(id===seq){
+                    if(e.status===403 || e.status===401){seq++;clear();access();c.busy=false;}
+                    c.error='接管或审计记录暂不可用 · '+Api.errorMessage(e);
+                }});
             }).catch(e=>{
                 if(id!==seq)return;
-                c.v=c.audit=c.recovery=null;
+                clear();
                 c.error=e.status===404 || Api.isMock()?'此视图需要使用 ManagedLease 的 Core。':Api.errorMessage(e);
             }).finally(()=>{if(id===seq)c.busy=false;});
         };
         c.change=(title,message,details,path,body)=>{
             const id=seq;
+            if(access()!=='admin' || c.mock || c.busy || c.pending || !c.v || c.v.cluster_name!==c.product ||
+                path==='leadership/step-down' && !c.canSwitch())return;
             c.pending=true;c.notice='';
             return Confirm.open({title,message,details,confirmText:path==='recovery/ack'?'我已核实，确认归档':'确认操作',danger:true}).then(()=>{
-                if(id!==seq)return;
+                if(id!==seq || access()!=='admin' || c.v?.cluster_name!==c.product)return;
                 return Api.request('PUT',c.product,'/api/topom/'+path+'/{xauth}',body).then(()=>{
                     if(id===seq)c.notice='操作已受理，请查看当前 Master 和操作记录。';
                 },e=>{if(id===seq)c.notice=Api.errorMessage(e)+'。请先查看当前 Master 和操作记录，避免重复提交。';});
@@ -195,9 +276,7 @@ consoleApp.component('leadershipPage', {
                 [x.id,x.origin_node||'原执行节点未知','原选主版本 '+x.epoch+' · 记录版本 '+x.version],'recovery/ack',{operation_id:x.id,epoch:x.epoch,version:x.version});
         };
         c.$onChanges=()=>{
-            const role=Api.role(c.product);
-            c.admin=role==='admin';c.auditor=role==='auditor';c.tasks=['admin','operator','dba'].includes(role);
-            c.pending=false;c.v=c.recovery=c.audit=null;c.error=c.notice='';c.load();
+            clear();c.pending=false;c.error=c.notice='';c.load();
         };
         const refresh=()=>{if(!c.busy && !c.pending)c.load();};
         const timer=$interval(refresh,5000);

@@ -530,7 +530,39 @@ func TestLeaseProbesAndTelemetry(t *testing.T) {
 			t.Fatal("legacy HA accepted", denied.StatusCode)
 		}
 	}
+	// 只给本轮填充一次普通计划，核对真实 OTLP 的桶、单位和试排次数。
+	n.plans.lookup(t.Context(), capacity{4, 8, 8, 2}, map[string]capacity{"a": {}}, []placementNeed{{ID: "sample", Nodes: []string{"a"}}}, 777, nil, nil)
 	n.otel.Close()
+	products := map[string]string{}
+	for _, spec := range f.manifest.Clusters {
+		products[spec.ID] = spec.Name
+	}
+	recv.CheckAdditions(t, "core", products)
+	for _, key := range []string{"placement_steps", "reconcile_wait_seconds"} {
+		m := recv.Metrics["kibikv_core_catalog_"+key]
+		if m.GetHistogram() == nil || m.GetUnit() != map[string]string{"placement_steps": "1", "reconcile_wait_seconds": "s"}[key] {
+			t.Fatal("node histogram", key, m)
+		}
+		if key == "placement_steps" {
+			var count uint64
+			for _, pt := range m.GetHistogram().GetDataPoints() {
+				count += pt.GetCount()
+			}
+			if count == 0 {
+				t.Fatal("missing search distribution")
+			}
+		}
+	}
+	var unavailable int64
+	for _, pt := range recv.Metrics["kibikv_core_revision_rereads_total"].GetSum().GetDataPoints() {
+		unavailable += pt.GetAsInt()
+	}
+	if unavailable != 2 {
+		t.Fatal("missing rejected revisions", unavailable)
+	}
+	if pts := recv.Metrics["kibikv_core_feature_rejections_total"].GetSum().GetDataPoints(); len(pts) != 16 {
+		t.Fatal("rejection categories", len(pts))
+	}
 	for _, name := range []string{"loaded_clusters", "pending_clusters"} {
 		pts := recv.Metrics["kibikv_core_catalog_"+name].GetGauge().GetDataPoints()
 		if len(pts) != 1 || pts[0].GetAsDouble() != 0 {
@@ -866,5 +898,45 @@ func TestSharedLateCollectionAcrossRestart(t *testing.T) {
 	}
 	if len(points) != 2 || seen[a.ID] != 1 || seen[b.ID] != 1 {
 		t.Fatal("missing or duplicate active metrics", seen)
+	}
+}
+
+func TestLeaseCapacityEventTelemetry(t *testing.T) {
+	f := newHA(t, 1, nil)
+	n, err := newCoreNode(f.manifest, f.a)
+	mustNode(t, err)
+	defer n.close()
+	hold := capacity{Clusters: n.budget.limit.Clusters}
+	if !n.budget.reserve(hold) {
+		t.Fatal("failed to occupy cluster capacity")
+	}
+	n.budget.recovered()
+	mustNode(t, n.startAll())
+	srv := &http.Server{Handler: n}
+	go srv.Serve(n.listener)
+	defer srv.Close()
+	c := n.clusters[f.manifest.Clusters[0].Name].election
+	for until := time.Now().Add(4 * time.Second); c.capacityReason.Load() != placementFull; {
+		if time.Now().After(until) {
+			t.Fatal("candidate never refused for capacity")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// 容量尝试是实时状态，试排步数耗尽是另一次有界搜索，不能混成同一个值。
+	var plans placementCache
+	needs := []placementNeed{{"one", capacity{Clusters: 1}, []string{"a"}, 1}, {"two", capacity{Clusters: 1}, []string{"a"}, 2}}
+	bounded := planPlacement(t.Context(), capacity{Clusters: 4}, map[string]capacity{"a": {}}, needs, 1)
+	if bounded.Reason != placementLimit {
+		t.Fatal(bounded)
+	}
+	plans.observe(bounded)
+	for i, want := range []float64{1, 0, 0} {
+		if i == 1 {
+			n.budget.release(hold)
+			f.ready(t, 0, 0)
+		}
+		// 独立快照分别覆盖搜寻耗尽和实际容量等待。状态以发布点为准。
+		checkCoreGauge(t, nodeSnapshot(t, c.collect), "capacity_exhausted", want)
+		checkCoreCounter(t, nodeSnapshot(t, plans.collect), "catalog_placement_total", map[string]int64{placementLimit: 1, placementFull: 0})
 	}
 }

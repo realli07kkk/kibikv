@@ -138,6 +138,38 @@ async function check() {
     await flush();
     assert.equal(ha.admin,false);
     assert.equal(ha.tasks,false);
+    assert.equal(ha.canSwitch(),false);
+    assert.deepEqual(ha.features,[]);
+    assert.equal(ha.feature({name:'shared_tasks',stage:'experimental',intent:'true',check:'required',supported:true}).check,'待核对');
+    assert.equal(ha.feature({name:'shared_tasks',stage:'experimental',intent:'true',check:'future',supported:true}).check,'未知');
+    assert.equal(ha.rows.length,0); // 旧响应不得虚构持续时间。
+    assert.equal(ha.present({type:'takeover',status:'future',reason:'new_code'}).state,'未知');
+    assert.match(ha.present({type:'takeover',status:'future',reason:'new_code'}).advice,/new_code/);
+    assert.match(apiService.errorMessage({data:{error:'revision_unavailable'}}),/所需版本/);
+    api.role=()=>'admin';
+    let finish;
+    api.request=()=>new Promise(resolve=>{finish=resolve;});
+    const late=ha.load();
+    ha.product='new';
+    const fresh={...overview,cluster_name:'new',cluster_id:'different',generation:2,
+        conditions:[{cluster_id:'id',generation:1,type:'takeover',epoch:5,status:'true'},
+            {cluster_id:'different',generation:2,type:'master',epoch:5,status:'true'},
+            {cluster_id:'different',generation:2,type:'takeover',epoch:5,status:'future'}]};
+    api.request=()=>Promise.resolve(fresh);
+    ha.$onChanges();
+    await flush();
+    finish(overview);
+    await late;
+    assert.equal(ha.v.cluster_id,'different');
+    assert.equal(ha.rows.length,2);
+    assert.equal(ha.summary(),'接管状态未知');
+    assert.equal(ha.canSwitch(),false);
+    api.role=()=>null;
+    ha.load();
+    assert.equal(ha.v,null);
+    assert.deepEqual(ha.rows,[]);
+    assert.equal(ha.audit,null);
+    assert.equal(ha.recovery,null);
     ha.$onDestroy();
 }
 check().catch(e=>{console.error(e);process.exitCode=1;});

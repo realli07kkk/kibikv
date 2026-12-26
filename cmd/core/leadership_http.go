@@ -389,11 +389,14 @@ func (c *clusterElection) leadershipStatus(w http.ResponseWriter, v etcd.Leaders
 		status["lease_age_ms"] = t.age(&t.lastLease).Milliseconds()
 		status["ownership_age_ms"] = t.age(&t.lastKV).Milliseconds()
 		status["progress_age_ms"] = t.age(&t.lastProgress).Milliseconds()
-		if err == nil && v.Term == t.view.Load().Term && t.ready() {
+		if t.reportReady() && v.Term == t.view.Load().Term && t == c.current.Load() {
 			status["leader_ready"] = true
 			status["write_ready"] = t.metadataReady()
 		}
 	}
+	checks := c.conditions(v, err, t, peers, time.Now(), status["leader_ready"] == true, status["write_ready"] == true)
+	status["conditions"] = checks
+	status["features"] = c.featureStatus(status["leader_ready"] == true, status["write_ready"] == true, status["draining"] == true, status["placement_compatible"] == true, checks)
 	reply(w, 200, status)
 }
 

@@ -325,6 +325,8 @@ consoleApp.factory('Api', ['$http', '$window', '$injector', '$q', '$rootScope', 
         if (error === 'missing xauth, please check product name & auth' || error === 'invalid xauth, please check product name & auth') {
             return '认证失败，请核对集群名称和认证配置';
         }
+        if (error === 'revision_unavailable') { return '尚未读到所需版本，请稍后刷新并核对当前 Master（revision_unavailable）'; }
+        if (error === 'directory_uncertain') { return '集群目录尚未确认，请核对管理地址与协调器状态（directory_uncertain）'; }
         if (error === 'scope_blocked') { return '当前集群的管理操作受限，请查看 Core 高可用页'; }
         if (error === 'epoch_mismatch') { return '切换请求未通过校验，请刷新并确认当前 Master 和选主版本'; }
         if (response.status === 403) {

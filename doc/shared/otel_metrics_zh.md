@@ -1,10 +1,10 @@
 ## KibiKV 原生 OpenTelemetry 指标字典
 
-这份字典覆盖 396 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。184 个由 Go 组件直接上报，212 个由 Core 从集群监控帧转换。不同资源可以使用同一个名称，共有 285 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
+这份字典覆盖 397 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。185 个由 Go 组件直接上报，212 个由 Core 从集群监控帧转换。不同资源可以使用同一个名称，共有 285 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
 
 ## 读数约定
 
-- **Gauge**（270 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
+- **Gauge**（271 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
 - **Sum**（102 个）是单调累加的累计值。按实例和标签分开计算增量或速率，再按需要聚合。实例重启或手动清零可能重置基线。只有一个样本的短任务请查原值。
 - **Histogram**（24 个）是累计分布。耗时用秒，步数、命令数用 `1`。在配套 VictoriaMetrics 中，`_count` 为样本数，`_sum` 为观测值之和，`_bucket` 按 `le` 标记不超过桶边界的样本数。区间均值用同段总和增量除以样本增量，分位数从桶计算。没有新样本不能解释为零。计数桶上界为 0、1、2、4、8、16、32、64、128、256、512、1024、4096、16384、65536 及正无穷。
 - **单位**沿用 OTLP 元数据。`1` 表示数量、状态、标识或无量纲比值，`1/s` 表示每秒次数，`{cpu}` 表示核数，`%` 表示百分数。`By` 表示字节，`By/s` 和 `KiBy/s` 分别表示字节每秒和 KiB 每秒。`s`、`us` 表示秒和微秒，`ms/s` 与 `us/s` 表示每秒累计的毫秒和微秒。
@@ -291,6 +291,7 @@
 | `kibikv_core_revision_rereads_total` | 版本下界补读 | Sum | `1` | Core | `cluster_id`、`result` | 当前快照低于要求后按结果计一次。recovered 表示补读满足要求，unavailable 包含已无剩余时间或补读失败。 |
 | `kibikv_core_revision_reread_duration_seconds` | 版本下界补读耗时 | Histogram | `s` | Core | `cluster_id` | 从首次快照返回版本不足到补读结束或放弃的耗时，沿用原截止。 |
 | `kibikv_core_feature_rejections_total` | 能力准入拒绝 | Sum | `1` | Core | `cluster_id`、`reason` | 按拒绝原因累计。candidate_unavailable 统计迁出两端候选核对不足，candidate_restarted 表示目标进程与预留不一致，slot_move_disabled、slot_move_preflight、slot_target_not_empty、slot_peer_unverified 统计迁移准入失败，task_scope_blocked 和 task_conflict 统计任务范围及冲突拒绝。重复检查可多次计，查询状态不增加。 |
+| `kibikv_core_proxy_routes_pending` | 尚缺路由确认的入口 | Gauge | `1` | Core | `cluster_id` | 本任最近一轮应在线数量减已确认数量。仅本任有权、完成身份核对且已开始逐项确认时报告。部分确认仍可见正差额，样本过期、身份冲突、尚未核对或全部停服时缺测。 |
 
 ### Proxy 请求成本
 

@@ -14,6 +14,7 @@
   "core_revision_rereads_total": {"group":"core","kind":"Sum","unit":"1","labels":{"cluster_id":["registered_cluster"],"result":["recovered","unavailable"]},"budget":2},
   "core_revision_reread_duration_seconds": {"group":"core","kind":"Histogram","unit":"s","labels":{"cluster_id":["registered_cluster"]},"budget":23},
   "core_feature_rejections_total": {"group":"core","kind":"Sum","unit":"1","labels":{"cluster_id":["registered_cluster"],"reason":["candidate_unavailable","candidate_restarted","slot_move_disabled","slot_move_preflight","slot_target_not_empty","slot_peer_unverified","task_scope_blocked","task_conflict"]},"budget":8},
+  "core_proxy_routes_pending": {"group":"routes","kind":"Gauge","unit":"1","labels":{"cluster_id":["registered_cluster"]},"budget":1},
   "proxy_work_inflight": {"group":"cost","kind":"Gauge","unit":"1","labels":{},"budget":1},
   "proxy_work_peak": {"group":"cost","kind":"Gauge","unit":"1","labels":{},"budget":1},
   "proxy_work_planned": {"group":"cost","kind":"Histogram","unit":"1","labels":{"path":["local","single","aggregate","split","migration"]},"budget":90},

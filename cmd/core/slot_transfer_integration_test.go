@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -62,6 +63,15 @@ func newTransferLab(t *testing.T, method string, before func(int, context.Contex
 }
 func setupTransferLab(t *testing.T, method string, before func(int, context.Context, models.SlotMovePermit) error, proxyBinary string, acl bool) *transferLab {
 	t.Helper()
+	lab := prepareTransferLab(t, method, before, [2]string{proxyBinary, proxyBinary}, acl)
+	lab.startAt(t, "a", lab.manifest.StateDir)
+	lab.term = lab.ready(t, 0, 0)
+	return lab
+}
+
+// 不在准备期选主，便于同一份归属与入口在两代 Core 间复用。
+func prepareTransferLab(t *testing.T, method string, before func(int, context.Context, models.SlotMovePermit) error, binaries [2]string, acl bool) *transferLab {
+	t.Helper()
 	lab := &transferLab{slot: sharding.Slot([]byte(movingTag))}
 	lab.haFixture = newHA(t, 1, func(f *haFixture, s *clusterSpec) {
 		s.HA.OnlineSlotMoves = true
@@ -103,7 +113,7 @@ func setupTransferLab(t *testing.T, method string, before func(int, context.Cont
 			cfg.ObjectEnabled, cfg.RestoreEnabled = true, true
 			cfg.ClientTrackingEnabled, cfg.PubSubEnabled = true, true
 			var m models.Proxy
-			if proxyBinary != "" {
+			if proxyBinary := binaries[i]; proxyBinary != "" {
 				m = launchTransferEntry(t, f, s, cfg, proxyBinary)
 			} else {
 				c, err := f.a.NewClient("")
@@ -133,8 +143,6 @@ func setupTransferLab(t *testing.T, method string, before func(int, context.Cont
 		slots[(lab.slot+1)%models.MaxSlotNum].GroupId = 2
 		mustNode(t, st.UpdateSlotMappings(slots))
 	})
-	lab.startAt(t, "a", lab.manifest.StateDir)
-	lab.term = lab.ready(t, 0, 0)
 	return lab
 }
 
@@ -701,5 +709,37 @@ func TestManagedMigrationIdentity(t *testing.T) {
 	assertAccess()
 	if moveClient(t, f.dst.Address, "backend-cluster0", 7).Get(ctx, key).Val() != "private" || moveClient(t, f.dst.Address, "backend-cluster0", 0).Exists(ctx, key).Val() != 0 {
 		t.Fatal("lost bound database")
+	}
+}
+
+// 以一次真实迁移的原号轮询对照终结计数。读取回执和重复采样均不得增加提交次数。
+func TestManagedMigrationTerminalMetric(t *testing.T) {
+	f := prepareTransferLab(t, "sync", nil, [2]string{}, false)
+	n, err := newCoreNode(f.manifest, f.a)
+	mustNode(t, err)
+	defer n.close()
+	mustNode(t, n.startAll())
+	srv := &http.Server{Handler: n}
+	go srv.Serve(n.listener)
+	defer srv.Close()
+	f.term = f.ready(t, 0, 0)
+	ctrl := n.clusters[f.term.Name].election
+	check := func(done int64) {
+		r := nodeSnapshot(t, ctrl.collect)
+		checkCoreCounter(t, r, "slot_moves_total", map[string]int64{"committed": done, "aborted": 0, "review": 0})
+	}
+	check(0)
+	op := operationID(t)
+	f.submit(t, op, 1, 2, 200)
+	f.waitState(t, op, models.MoveDone)
+	for until := time.Now().Add(2 * time.Second); ctrl.moves.done.Load() == 0 && time.Now().Before(until); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	for range 2 {
+		f.waitState(t, op, models.MoveDone)
+		check(1)
+	}
+	if got := ctrl.moves.done.Load(); got != 1 {
+		t.Fatal("move counted more than once", got)
 	}
 }

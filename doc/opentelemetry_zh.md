@@ -84,6 +84,8 @@ Console 静态文件命中沿用 `kibikv_http_request_duration_seconds`，按 `h
 
 `kibikv_dashboard_replication_actions` 从 Core 已发布的不可变拓扑读取每种复制动作状态的节点数，独立于监控帧和后端 INFO。动作结果补记成功后计数随拓扑更新，重试不会累加。实现见 [collectReplicationActions](../pkg/topom/telemetry.go)，导出检查见 [TestOTelReplicationActions](../pkg/topom/telemetry_test.go)。
 
+[节点试排](../cmd/core/placement_cache.go)与[普通调度](../cmd/core/reconcile.go)按 Core 进程计量，不带集群维度。目录拒绝过期发布同样按节点核对。补读、入口差额和能力准入按已登记集群拆分，沿用 `cluster_id`。版本、操作号及地址不能成为本次新增维度。计数类直方图通过 [Counts](../pkg/telemetry/measure.go)采集，单位与桶见[共享字典](shared/otel_metrics_zh.md)。累计值在进程重启或同名集群重新建立后按各实例重新计算增量。
+
 ### 变更时的指标检查
 
 [历史基线与查询回放](../deploy/observability/README.md#历史兼容检查)独立核对固定名称与各监控帧范围。兼容检查以 `0f363650` 为同仓改动前参照，未推定公开发布的支持范围。[事件测试](../pkg/telemetry/contract_test.go)直接读取 Producer 的累计值、采集起点和桶，[告警测试](../pkg/alert/contract_test.go)使用旧规则和当前规则分别重放缺测、中断及恢复。旧查询在隔离 VictoriaMetrics 中使用合成样本，不能单独证明应用一定发出目标样本。

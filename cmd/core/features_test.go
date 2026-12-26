@@ -77,6 +77,45 @@ func TestManagedFeatureDependencies(t *testing.T) {
 	}
 }
 
+func TestManagedFeatureRuntime(t *testing.T) {
+	for _, body := range []string{`{"rebalance_masters":false,"rebalance_masters":true}`, `{"rebalance_masters":true,"REBALANCE_MASTERS":true}`} {
+		var m nodeManifest
+		if decodeJSON(strings.NewReader(body), &m) == nil {
+			t.Error("duplicate key", body)
+		}
+	}
+	c := clusterElection{n: &CoreNode{}}
+	for _, f := range c.featureStatus(true, true, false, true, nil) {
+		if !f.Supported || f.Check != "disabled" {
+			t.Fatal(f)
+		}
+	}
+	c.n.manifest.RebalanceMasters = true
+	c.plan.OnlineSlotMoves = true
+	c.plan.Work.Enabled = true
+	c.plan.Failover.Mode = models.FailoverObserve
+	for _, active := range []bool{false, true} {
+		rows := c.featureStatus(true, true, false, active, []condition{{Type: "proxy_routes", Status: map[bool]string{false: "unknown", true: "true"}[active]}})
+		if len(rows) != 4 {
+			t.Fatal(rows)
+		}
+		for _, f := range rows {
+			want := "required"
+			if f.Name == "failover_mode" {
+				want = "observe"
+			} else if !active && f.Name != "shared_tasks" {
+				want = "blocked"
+			}
+			if f.Check != want || f.Stage != "experimental" || f.Reason == "" || f.Message == "" {
+				t.Fatal(f)
+			}
+		}
+	}
+	if f := c.featureStatus(true, true, true, true, nil); f[2].Check != "blocked" {
+		t.Fatal("draining", f)
+	}
+}
+
 func TestManagedRawManifest(t *testing.T) {
 	data, err := os.ReadFile("../../deploy/testdata/managed-manifest.json")
 	if err != nil {

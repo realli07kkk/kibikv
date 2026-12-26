@@ -2390,6 +2390,21 @@ consoleApp.service('MockApi', ['$q', '$timeout', '$window', function ($q, $timeo
                 leader:{node_id:'core-a',epoch:42,phase:scenario==='partial'?'degraded':'ready'},
                 candidates:{'core-a':'10.20.0.1:18080','core-b':'10.20.0.2:18080','core-c':'10.20.0.3:18080'},
                 candidate_ready:{'core-a':true,'core-b':true,'core-c':false},maintenance_node:'core-c',
+                features:[
+                    ['online_slot_moves','true',scenario==='partial'?'blocked':'required',scenario==='partial'?'请核对受限资源和每个入口的路由。':'操作前须重新核对身份、版本和资源。'],
+                    ['rebalance_masters','false','disabled','未启用。'],
+                    ['shared_tasks','true','required','操作前须重新核对身份、版本和资源。'],
+                    ['failover_mode','observe','observe','仅观察，不自动提升副本。']
+                ].map(([name,intent,check,message])=>({name,intent,check,message,supported:true,stage:'experimental'})),
+                conditions:[
+                    ['master','true','etcd','已核对当前 Master 身份。'],
+                    ['takeover',scenario==='partial'?'false':'true','controller',scenario==='partial'?'请先核对受限资源。':'已完成本轮接管核对。'],
+                    ['empty_groups',scenario==='partial'?'unknown':'true','controller',scenario==='partial'?'请单独核对目标分组。':'提交时仍需核对目标分组。'],
+                    ['proxy_routes',scenario==='partial'?'unknown':'true','proxy_receipt',scenario==='partial'?'请检查进程身份和路由回执。':'本轮所有应在线入口均已确认路由。'],
+                    ['candidate','true','node_probe','节点已就绪。','core-a'],['candidate','true','node_probe','节点已就绪。','core-b'],
+                    ['candidate','false','node_probe','节点明确未就绪。','core-c']
+                ].map(([type,status,source,message,object])=>({type,status,source,message,object,cluster_id:'33fa4332-1b9b-4ef9-b2f6-da48227efd23',
+                    generation:1,epoch:42,required:2,confirmed:scenario==='partial'?1:2,sampled_ms:Date.now(),changed_ms:Date.now()-60000})),
                 history:{previous:[{node_id:'core-b',epoch:37,reason:'step_down'},{node_id:'core-c',epoch:30,reason:'maintenance'}]},
                 recovery_ms:340,lease_age_ms:300,renew_deadline_ms:10000,ownership_age_ms:280,progress_age_ms:100,
                 metadata_writes:true,write_ready:scenario!=='partial',failover_mode:'observe',shared_tasks:false,

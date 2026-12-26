@@ -21,6 +21,7 @@ import (
 )
 
 type clusterElection struct {
+	ownerSample       atomic.Pointer[condition]
 	revisions         revisionBarrier
 	dynamic           bool
 	published         chan struct{}
@@ -57,6 +58,7 @@ type clusterElection struct {
 }
 
 type tenure struct {
+	checks          atomic.Pointer[stepConditions]
 	turn            *workTurn
 	applied         atomic.Int64
 	scopes          atomic.Pointer[topom.LeaseScopes]
@@ -165,6 +167,7 @@ func (c *clusterElection) run() {
 		ctx, cancel := context.WithTimeout(c.ctx, time.Second)
 		v, err := c.control.Observe(ctx)
 		cancel()
+		c.recordOwner(v, err, time.Now())
 		if errors.Is(err, etcd.ErrNoProgress) || errors.Is(err, etcd.ErrControlChanged) {
 			c.status.Store("control_changed")
 			return
@@ -270,6 +273,7 @@ func (c *clusterElection) runTenure(v etcd.LeadershipView, start time.Time) {
 	t.blocker.Store("")
 	t.progress()
 	c.current.Store(t)
+	c.recordOwner(v, nil, time.Now())
 	c.status.Store("recovering")
 	t.supervise()
 	if t.recoveryTime.Load() == 0 {
@@ -460,6 +464,9 @@ func (t *tenure) confirm(lease bool) {
 	} else {
 		var actual etcd.LeadershipView
 		actual, err = c.data.Observe(ctx)
+		if t.ctx.Err() == nil && c.current.Load() == t {
+			c.recordOwner(actual, err, time.Now())
+		}
 		if err == nil && !actual.Term.SameOwner(v.Term) {
 			err = etcd.ErrNotLeader
 		}
@@ -580,6 +587,7 @@ func (t *tenure) inspect() {
 		}
 		return
 	}
+	var routes topom.RouteProgress
 	var restricted *topom.LeaseScopes
 	if t.top == nil {
 		t.top, err = topom.NewLeaseView(c.config, c.opts, v.Model, snap)
@@ -649,7 +657,7 @@ func (t *tenure) inspect() {
 				t.progress()
 			}
 		}
-		if err = t.top.Reconcile(ctx, v.Term, valid, checkpoint, prepare, record); err != nil {
+		if err = t.top.ReconcileRoutes(ctx, v.Term, valid, checkpoint, prepare, record, &routes); err != nil {
 			blocker = err.Error()
 		}
 	}
@@ -680,6 +688,7 @@ func (t *tenure) inspect() {
 	}
 	c.status.Store(desired)
 	t.progress()
+	t.recordChecks(routes, blocker, snap.Revision(), time.Now())
 	t.recovered()
 }
 func (t *tenure) publish(v *etcd.LeadershipView, phase string) bool {
@@ -713,6 +722,7 @@ func (c *clusterElection) collect(s *telemetry.Snapshot) {
 		} else if b != "" {
 			blocked = 1
 		}
+		t.collectRoutes(s, attrs, time.Now())
 		s.Gauge("kibikv_core_progress_age_seconds", t.age(&t.lastProgress).Seconds(), attrs...)
 		if t.lastKV.Load() > 0 {
 			s.Gauge("kibikv_core_ownership_age_seconds", t.age(&t.lastKV).Seconds(), attrs...)

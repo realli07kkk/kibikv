@@ -199,13 +199,32 @@ func (v *LeaseView) Refresh(snap LeaseSnapshot, term models.Term) error {
 	return nil
 }
 
+// RouteProgress 只描述本轮已核对的入口，不授予在线、解锁或清源许可。
+type RouteProgress struct {
+	Required, Confirmed, Stopped int
+	Conflict, Checked            bool
+}
+
 // 仅再次探测运行身份、复制和稳定拓扑，绝不执行 REPLICAOF 或迁移。每个入口必须先
 // 设置选主版本再签收完整配置。入口无响应、旧进程或旧停服证明一律不能替代回执。
 func (v *LeaseView) Reconcile(parent stdcontext.Context, t models.Term, valid func() bool, progress func(), beforeApply func() (models.Term, bool), record func(*models.Proxy, string) error) error {
+	return v.ReconcileRoutes(parent, t, valid, progress, beforeApply, record, &RouteProgress{})
+}
+
+// ReconcileRoutes 将计数返回给当前选主版本。调用方不能把部分统计用作所有目标的凭据。
+func (v *LeaseView) ReconcileRoutes(parent stdcontext.Context, t models.Term, valid func() bool, progress func(), beforeApply func() (models.Term, bool), record func(*models.Proxy, string) error, result *RouteProgress) error {
+	*result = RouteProgress{}
 	s := v.topom
 	snap, err := s.readTopoSnapshot()
 	if err != nil {
 		return err
+	}
+	for _, p := range snap.proxy {
+		if p.Stopped != nil && p.StoppedFor(t.ClusterIdentity) {
+			result.Stopped++
+		} else {
+			result.Required++
+		}
 	}
 	servers := make(map[string]*RedisStats)
 	proxies := make(map[string]*ProxyStats)
@@ -264,6 +283,7 @@ func (v *LeaseView) Reconcile(parent stdcontext.Context, t models.Term, valid fu
 		}
 		if p.Stopped != nil {
 			if !p.StoppedFor(t.ClusterIdentity) {
+				result.Conflict = true
 				return fmt.Errorf("proxy_stop_invalid")
 			}
 			continue
@@ -272,6 +292,7 @@ func (v *LeaseView) Reconcile(parent stdcontext.Context, t models.Term, valid fu
 		c.SetTimeout(2 * time.Second)
 		actual, err := c.Model()
 		if err != nil || actual.ControlProtocol != models.LeaseProtocol || !s.managed.resources[p.AdminAddr].MatchesProxy(actual, t.Name) {
+			result.Conflict = err == nil
 			return fmt.Errorf("proxy_unverified")
 		}
 		a := models.Admission{Term: t, Token: p.Token, StartTime: p.StartTime}
@@ -295,6 +316,8 @@ func (v *LeaseView) Reconcile(parent stdcontext.Context, t models.Term, valid fu
 		}
 		t = current
 	}
+	// 只有全部目标的身份及路由都核实并进入逐项确认后，差额才是可采集样本。
+	result.Checked = true
 	for _, target := range targets {
 		if !valid() {
 			return ErrNotOnline
@@ -307,8 +330,10 @@ func (v *LeaseView) Reconcile(parent stdcontext.Context, t models.Term, valid fu
 		sampled := time.Now()
 		stats, err := target.api.StatsSimple()
 		if err != nil || !stats.Online || stats.Closed {
+			result.Conflict = err == nil
 			return fmt.Errorf("proxy_not_online")
 		}
+		result.Confirmed++
 		proxies[target.model.Token] = &ProxyStats{Stats: stats, sampled: sampled, UnixTime: sampled.Unix()}
 		progress()
 	}
