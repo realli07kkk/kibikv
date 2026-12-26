@@ -14,7 +14,7 @@
 | 运维任务 | 联调证据 | 验证范围和缺口 |
 | --- | --- | --- |
 | 受管多入口在线 slot 迁移与结果核对 | [本机多进程联测](../managed_core_zh.md#多入口在线-slot-迁移) | `make test-managed-ha` 覆盖两个独立 Proxy、真实 Admin、同步与半异步、复制期多类业务和发布前证据丢失。Linux 多机断网、断电与部署权限尚未验收。 |
-| 多集群集中管理、身份、资源、选主、节点维护、受限分组、停服证明、多地址、内置巡检和回退 | [共享 Core 本地验证](../managed_core_zh.md#阶段一验证范围)、[内置巡检与隔离](../managed_core_zh.md#本地验证与生产准入) | 本机 Go 集成测试覆盖独立 Topom、真实 etcd 互斥、凭据、两套 Proxy / Server 及[租约与多节点故障](../managed_core_zh.md#第二阶段验证范围)。`make test-managed-ha` 另验本机隔离、受控升主、迟到回执、候选暂停与恢复、无关空分组操作、停服跨选主版本核对和中断保护。Linux 联调套件尚未覆盖。 |
+| 多集群集中管理、身份、资源、选主、节点维护、状态条件、能力准入、受限分组、停服证明、多地址、内置巡检和回退 | [共享 Core 本地验证](../managed_core_zh.md#阶段一验证范围)、[内置巡检与隔离](../managed_core_zh.md#本地验证与生产准入) | 本机 Go 集成测试覆盖独立 Topom、真实 etcd 互斥、凭据、两套 Proxy / Server 及[租约与多节点故障](../managed_core_zh.md#第二阶段验证范围)。`make test-managed-ha` 另验本机隔离、受控升主、迟到回执、候选暂停与恢复、无关空分组操作、停服跨选主版本核对和中断保护。状态条件、能力准入与旧响应兼容见[管理端与浏览器](../issues/0009-conditions.md#证据)和[运行前复核](../issues/0013-feature-gates.md#证据)。Linux 联调套件尚未覆盖。 |
 | Console 登录、集群角色、服务签名 | `ops-console` | 验证 HTTPS 登录、reader 与 operator 的集群权限、修订冲突、会话失效、直接访问拒绝及签名 CLI。 |
 | ACL 摘要、漂移修复和拒绝日志 | `acl-redis-restart-resync` | 模拟重启丢失 ACL 并重新同步。缺摘要巡检、定向修复和拒绝日志。 |
 | 原生角色、成员绑定与频道权限 | `ops-acl-roles` | 四节点核对角色成员，跨 Proxy 订阅与发布，验证越权拒绝、悬空引用拒绝和解绑撤权。 |

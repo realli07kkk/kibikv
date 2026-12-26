@@ -6,6 +6,7 @@ KibiKV 是基于 Valkey 的分布式内存数据平台。项目介绍见[中文�
 
 ## 研发与交接
 
+- **工程改进与验收**　从 [SPEC-0002](specs/0002-engineering-contracts.md) 查 11 项改动、反例、联合场景与[本机复测](specs/0002-engineering-contracts.md#本机复测)，从 [ADR-0004](adr/0004-engineering-boundaries.md) 查借鉴 Kubernetes 的取舍。实施依赖见[路线图](roadmap_zh.md#工程改进提案)。
 - **接续工作**：[研发路线图](roadmap_zh.md)按依赖说明先做什么；[事项索引](issues/README.md)列出在办与归档。共享 Core 从 [KIBI-0001](issues/0001-core-ha.md) 查五阶段提交、三个复现的本机签收、接管增量与未签收范围。
 - **准备变更**：按[规格驱动流程](workflow_zh.md)选择[模板](templates/README.md)。[规格索引](specs/README.md)说明承诺和验收条件，[架构决策索引](adr/README.md)解释取舍。Core 的[原始设计、评审与验收资料](specs/core-ha/README.md)留在工程库内。
 - **检查与阅读**：在仓库根目录运行 `python3 doc/check.py` 核对链接、状态与归档，`python3 doc/portal/portal.py check` 核对[内部阅读站](portal/README.md)。本机预览用 `python3 doc/portal/portal.py serve --port 1414`。阅读站从工程稿生成，不是第三套文档源。
