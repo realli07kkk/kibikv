@@ -3246,6 +3246,939 @@
           }
         },
         {
+          "title": "待领取调度名额",
+          "description": "本节点等待普通任务领取机会的集群与选主版本组合数，包括退避及等待补位的对象。\n\nkibikv_core_catalog_reconcile_queued · Gauge · 1",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_catalog_reconcile_queued{\"service.name\"=~\"$service\",\"service.instance.id\"=~\"$any_id\"}",
+              "legendFormat": "{{service.name}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 37,
+          "gridPos": {
+            "x": 0,
+            "y": 53,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "正在核对任务领取条件",
+          "description": "已获得节点名额且尚未归还的次数，领取后实际执行的任务不占该名额。\n\nkibikv_core_catalog_reconcile_active · Gauge · 1",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_catalog_reconcile_active{\"service.name\"=~\"$service\",\"service.instance.id\"=~\"$any_id\"}",
+              "legendFormat": "{{service.name}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 38,
+          "gridPos": {
+            "x": 12,
+            "y": 53,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "队首已等待时间",
+          "description": "从本轮排队到采样时的秒数，队列为空时为零。\n\nkibikv_core_catalog_reconcile_oldest_seconds · Gauge · s",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_catalog_reconcile_oldest_seconds{\"service.name\"=~\"$service\",\"service.instance.id\"=~\"$any_id\"}",
+              "legendFormat": "{{service.name}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 39,
+          "gridPos": {
+            "x": 0,
+            "y": 62,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "领取调度等待时间",
+          "description": "从本轮排队到分配名额的耗时，含本轮退避。不含执行任务的时间，取消且未取得名额时没有样本。\n\nkibikv_core_catalog_reconcile_wait_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "histogram_quantile(0.95, rate(kibikv_core_catalog_reconcile_wait_seconds_bucket{\"service.name\"=~\"$service\",\"service.instance.id\"=~\"$any_id\"}[$__rate_interval]))",
+              "legendFormat": "P95 · {{service.name}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "histogram_quantile(0.99, rate(kibikv_core_catalog_reconcile_wait_seconds_bucket{\"service.name\"=~\"$service\",\"service.instance.id\"=~\"$any_id\"}[$__rate_interval]))",
+              "legendFormat": "P99 · {{service.name}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "C",
+              "expr": "kibikv_core_catalog_reconcile_wait_seconds_sum{\"service.name\"=~\"$service\",\"service.instance.id\"=~\"$any_id\"} / (kibikv_core_catalog_reconcile_wait_seconds_count{\"service.name\"=~\"$service\",\"service.instance.id\"=~\"$any_id\"} > 0)",
+              "legendFormat": "累计均值 · {{service.name}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 40,
+          "gridPos": {
+            "x": 12,
+            "y": 62,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "领取调度等待时间 · 样本数",
+          "description": "从本轮排队到分配名额的耗时，含本轮退避。不含执行任务的时间，取消且未取得名额时没有样本。\n\nkibikv_core_catalog_reconcile_wait_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_catalog_reconcile_wait_seconds_count{\"service.name\"=~\"$service\",\"service.instance.id\"=~\"$any_id\"}",
+              "legendFormat": "{{service.name}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 41,
+          "gridPos": {
+            "x": 0,
+            "y": 71,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "合并调度唤醒",
+          "description": "同一集群的同一选主版本已排队或正在核对时合并的唤醒累计次数，不合并任务执行记录。\n\nkibikv_core_catalog_reconcile_merged_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_catalog_reconcile_merged_total{\"service.name\"=~\"$service\",\"service.instance.id\"=~\"$any_id\"}",
+              "legendFormat": "累计 · {{service.name}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "rate(kibikv_core_catalog_reconcile_merged_total{\"service.name\"=~\"$service\",\"service.instance.id\"=~\"$any_id\"}[$__rate_interval])",
+              "legendFormat": "每秒 · {{service.name}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 42,
+          "gridPos": {
+            "x": 12,
+            "y": 71,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "调度退避次数",
+          "description": "领取检查失败后进入退避的累计次数，不重发已提交的外部操作。\n\nkibikv_core_catalog_reconcile_retries_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_catalog_reconcile_retries_total{\"service.name\"=~\"$service\",\"service.instance.id\"=~\"$any_id\"}",
+              "legendFormat": "累计 · {{service.name}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "rate(kibikv_core_catalog_reconcile_retries_total{\"service.name\"=~\"$service\",\"service.instance.id\"=~\"$any_id\"}[$__rate_interval])",
+              "legendFormat": "每秒 · {{service.name}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 43,
+          "gridPos": {
+            "x": 0,
+            "y": 80,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "队满待重查",
+          "description": "本轮队满后首次标记待重查对象的累计次数，持续溢出不重复计。\n\nkibikv_core_catalog_reconcile_overflow_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_catalog_reconcile_overflow_total{\"service.name\"=~\"$service\",\"service.instance.id\"=~\"$any_id\"}",
+              "legendFormat": "累计 · {{service.name}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "rate(kibikv_core_catalog_reconcile_overflow_total{\"service.name\"=~\"$service\",\"service.instance.id\"=~\"$any_id\"}[$__rate_interval])",
+              "legendFormat": "每秒 · {{service.name}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 44,
+          "gridPos": {
+            "x": 12,
+            "y": 80,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
+          "title": "队满后取得重查名额",
+          "description": "待重查的集群重新取得名额时计一次，实际读取仍须核对身份和版本。\n\nkibikv_core_catalog_reconcile_rescans_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_core_catalog_reconcile_rescans_total{\"service.name\"=~\"$service\",\"service.instance.id\"=~\"$any_id\"}",
+              "legendFormat": "累计 · {{service.name}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "rate(kibikv_core_catalog_reconcile_rescans_total{\"service.name\"=~\"$service\",\"service.instance.id\"=~\"$any_id\"}[$__rate_interval])",
+              "legendFormat": "每秒 · {{service.name}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 45,
+          "gridPos": {
+            "x": 0,
+            "y": 89,
+            "w": 12,
+            "h": 9
+          }
+        },
+        {
           "title": "目录发布已放弃",
           "description": "准备发布时已取消、版本无效或观察到更高版本的累计次数。旧结果不会覆盖当前目录。\n\nkibikv_core_catalog_stale_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
           "type": "timeseries",
@@ -3360,11 +4293,11 @@
               "instant": false
             }
           ],
-          "id": 37,
+          "id": 46,
           "gridPos": {
-            "x": 0,
-            "y": 53,
-            "w": 24,
+            "x": 12,
+            "y": 89,
+            "w": 12,
             "h": 9
           }
         }

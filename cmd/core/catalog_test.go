@@ -16,6 +16,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/consoleauth"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/models/etcd"
+	"github.com/realli07kkk/kibikv/pkg/ops"
 	"github.com/realli07kkk/kibikv/pkg/utils/rpc"
 )
 
@@ -457,4 +458,154 @@ func TestCatalogPlacementNeedsCompleteView(t *testing.T) {
 	if n.placementComplete(view, entries) {
 		t.Fatal("stale authorization")
 	}
+}
+
+// 联合二。手工推进相同的目录同步函数，让真实 Watch 在多次变更之间超时。
+// 普通名额只有一个且已占用，A 撤销时 B 正在等待溢出后的完整核对。
+func TestSharedCatalogAfterMissedWatch(t *testing.T) {
+	f := newHA(t, 0, nil)
+	m := f.manifest
+	m.ClusterDirectory = t.TempDir()
+	mustNode(t, os.Chmod(m.ClusterDirectory, 0700))
+	m.DirectoryKey = filepath.Join(t.TempDir(), "gateway.key")
+	mustNode(t, f.root.Save(m.DirectoryKey))
+	n, err := newCoreNode(m, f.a)
+	mustNode(t, err)
+	defer n.close()
+	n.catalog.retiring = map[string]<-chan struct{}{}
+	n.catalog.wake = make(chan struct{}, 1)
+	q := &n.claims
+	q.limit, q.capacity = 1, 1
+	held := newWorkTurn()
+	q.offer(held, 1, time.Now())
+	defer func() { q.retire(held, time.Now()) }()
+	server := &http.Server{Handler: n}
+	go server.Serve(n.listener)
+	defer server.Close()
+	eid, _ := f.client.InitialEndpointVersions()
+	var revoke func()
+	for _, name := range []string{"orders", "billing"} {
+		s := nodeSpec(t, f.root, name)
+		s.Mode, s.dynamic = models.ManagedLease, true
+		s.HA = &leaseSettings{SharedTasks: true, TTL: 5, Deadline: 3, Retry: 1, Drain: 4}
+		config, err := s.config(m.StateDir, m.AdminAddr)
+		mustNode(t, err)
+		plan, _, authority, err := m.plan(s, config, eid)
+		mustNode(t, err)
+		init, err := f.a.NewClient("")
+		mustNode(t, err)
+		err = init.RegisterCluster(s.ClusterIdentity, authority, s.Resources, func(models.Resource) error { return nil }, 0)
+		init.Close()
+		mustNode(t, err)
+		status, err := f.client.ClusterStatus(s.ClusterIdentity)
+		mustNode(t, err)
+		_, rev, err := f.client.Catalog(t.Context())
+		mustNode(t, err)
+		mustNode(t, f.client.EnableCatalog(plan, authority, status.Revision, nil, etcd.CatalogAdmission{Revision: rev, Placement: m.placement(s)}))
+		raw, err := json.Marshal(s)
+		mustNode(t, err)
+		mustNode(t, os.WriteFile(filepath.Join(m.ClusterDirectory, s.ID+".json"), raw, 0600))
+		election, err := f.client.Election(plan, authority)
+		mustNode(t, err)
+		f.elections = append(f.elections, election)
+		f.manifest.Clusters = append(f.manifest.Clusters, s)
+		if name == "orders" {
+			revoke = func() {
+				current, err := f.client.ClusterStatus(s.ClusterIdentity)
+				mustNode(t, err)
+				mustNode(t, f.client.ChangeLeaseMode("drain-lease", plan, authority, current.Revision, uuid.NewString()))
+			}
+		}
+	}
+	first, err := n.syncCatalog(t.Context())
+	mustNode(t, err)
+	n.enableRouting()
+	a, b := f.ready(t, 0, 0), f.ready(t, 1, 0)
+	past := n.routeView()
+	old := past.loaded[a.Name].election.current.Load()
+	stable := past.loaded[b.Name].election.current.Load()
+	if old == nil || stable == nil || old.turn == nil || stable.turn == nil {
+		t.Fatal("missing initial owner")
+	}
+	q.offer(old.turn, first, time.Now())
+	q.offer(stable.turn, first, time.Now())
+	if !stable.turn.rescan.Load() || q.overflow.Load() == 0 {
+		t.Fatal("overflow not reached")
+	}
+	watch, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
+	n.catalog.client.WaitCatalog(watch, first)
+	if watch.Err() != context.DeadlineExceeded {
+		cancel()
+		t.Fatal("watch did not time out")
+	}
+	cancel()
+	// B 的候选维护状态连续改变，不能重启管理实例、丢掉已提交的任务或抢占 A 的名额。
+	for _, id := range []string{"billing-01", "billing-02"} {
+		op := uuid.NewString()
+		mustNode(t, f.elections[1].SetMaintenance(t.Context(), "c", op, false))
+		mustNode(t, f.elections[1].SetMaintenance(t.Context(), "c", op, true))
+		f.request(t, 1, "a", "PUT", "/api/topom/tasks/"+rpc.NewXAuth(b.Name), operationID(t), `{"action":"create","id":"`+id+`","spec":{"kind":"health"}}`, 200)
+	}
+	latest, err := f.elections[1].Observe(t.Context())
+	mustNode(t, err)
+	if latest.Revision <= first || latest.Term != b {
+		t.Fatal("missing B updates")
+	}
+	revoke()
+	if _, err = n.syncCatalog(watch); err == nil || n.routes()[b.Name] != past.loaded[b.Name] {
+		t.Fatal("failed full read removed live B")
+	}
+	final, err := n.syncCatalog(t.Context())
+	mustNode(t, err)
+	if final <= first || n.routes()[a.Name] != nil || n.routes()[b.Name] != past.loaded[b.Name] || old.ready() || old.ctx.Err() == nil {
+		t.Fatal("failed to retire A independently")
+	}
+	if n.catalog.publish(t.Context(), first, func() { n.catalog.snapshot.Store(&past) }) || n.catalog.stale.Load() == 0 {
+		t.Fatal("late A republished")
+	}
+	q.offer(old.turn, final, time.Now())
+	if ticket, _, err := old.claimTask(0); err == nil || ticket != nil || old.controller.workStats.sent.Load() != 0 {
+		t.Fatal("retired owner issued work")
+	}
+	q.retire(held, time.Now())
+	work := awaitTask(t, f.elections[1], func(w *ops.Shared) bool {
+		return len(w.Runs) == 2 && w.Definitions["billing-01"].State == ops.Succeeded && w.Definitions["billing-02"].State == ops.Succeeded
+	})
+	entries, _, err := f.client.Catalog(t.Context())
+	mustNode(t, err)
+	end := n.routeView()
+	if end.proof != catalogProof(entries) || end.revision != final || end.loaded[a.Name] != nil || len(work.Runs) != 2 || stable.controller.current.Load() != stable || stable.view.Load().Term != b || q.rescans.Load() == 0 {
+		t.Fatal("directory or queue failed to converge")
+	}
+	for until := time.Now().Add(6 * time.Second); stable.applied.Load() < latest.Revision; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(until) {
+			t.Fatal("B did not apply latest revision")
+		}
+	}
+	// 用同一目录和本地状态重建节点。走正式启动和 Watch，确认不会重放已完成的窗口。
+	server.Close()
+	n.close()
+	restarted, err := newCoreNode(m, f.a)
+	mustNode(t, err)
+	defer restarted.close()
+	srv := &http.Server{Handler: restarted}
+	go srv.Serve(restarted.listener)
+	defer srv.Close()
+	mustNode(t, restarted.startAll())
+	next := f.ready(t, 1, b.Epoch)
+	again := restarted.routeView()
+	if next.Epoch <= b.Epoch || again.loaded[a.Name] != nil || again.loaded[b.Name] == nil || again.revision < final || again.proof != end.proof {
+		t.Fatal("restart missed catalog revision")
+	}
+	recovered, owner := readShared(t, f.elections[1])
+	if owner != next || len(recovered.Runs) != 2 {
+		t.Fatal("lost task windows on restart")
+	}
+	for key, run := range work.Runs {
+		got := recovered.Runs[key]
+		if got == nil || got.Version != run.Version || got.Epoch != run.Epoch || got.State != run.State || got.Outcome != run.Outcome {
+			t.Fatal("changed completed task after restart")
+		}
+	}
+	t.Logf("catalog %d -> %d, stale=%d, B applied=%d >= %d, overflow=%d rescan=%d", first, final, n.catalog.stale.Load(), stable.applied.Load(), latest.Revision, q.overflow.Load(), q.rescans.Load())
 }

@@ -359,6 +359,15 @@ func TestLeaseIndependentWatchdogs(t *testing.T) {
 			t.Fatal("expected active tenure")
 		}
 	}
+	// 占满普通调度名额并压住一个排队项，续租和独立核对不能依靠这个队列。
+	for i := 0; i <= nodeClaims; i++ {
+		turn := newWorkTurn()
+		n.claims.offer(turn, 1, time.Now())
+		defer func() { n.claims.retire(turn, time.Now()) }()
+		if (i < nodeClaims) != (len(turn.grant) == 1) {
+			t.Fatal("ordinary queue not saturated")
+		}
+	}
 	// 分别阻塞实际串行路径、断开数据/KV 客户端。租约客户端和第三个空闲集群保持连通。
 	stalled, disconnected, idle := active[0], active[1], active[2]
 	if !stalled.enter(t.Context()) {

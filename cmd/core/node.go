@@ -217,6 +217,7 @@ type CoreNode struct {
 	rebalancing             atomic.Bool
 	peers                   candidateCache
 	plans                   placementCache
+	claims                  reconcileQueue
 	catalog                 catalogRuntime
 	directoryKey            *consoleauth.Key
 	boot                    string
@@ -306,6 +307,7 @@ func newCoreNode(m nodeManifest, a coordarg.Args) (*CoreNode, error) {
 func (n *CoreNode) collect(s *telemetry.Snapshot) {
 	n.catalog.collect(s)
 	n.plans.collect(s)
+	n.claims.collect(s)
 	for _, rt := range n.routes() {
 		rt.mu.RLock()
 		var online float64

@@ -18,6 +18,7 @@ type workMetrics struct {
 	claimed, sent, finished, refused atomic.Int64
 }
 type workSample struct {
+	revision                          int64
 	queued, running, review, delivery int
 	due                               int64
 }
@@ -28,7 +29,7 @@ func (t *tenure) sampleWork(snap *etcd.Snapshot) error {
 		return err
 	}
 	q, r, u, n := w.Counts()
-	x := &workSample{queued: q, running: r, review: u, delivery: n}
+	x := &workSample{revision: snap.Revision(), queued: q, running: r, review: u, delivery: n}
 	if w.CanTake(time.Now().Unix(), t.view.Load().Term) {
 		x.due = 1
 	}
@@ -67,6 +68,8 @@ func (t *tenure) runWork() {
 	defer tick.Stop()
 	var workers sync.WaitGroup
 	defer workers.Wait()
+	q := &t.controller.n.claims
+	defer func() { q.retire(t.turn, time.Now()) }()
 	for {
 		select {
 		case <-t.ctx.Done():
@@ -76,10 +79,23 @@ func (t *tenure) runWork() {
 				continue
 			}
 			sample := t.work.Load()
-			if sample == nil || sample.due == 0 || sample.due > now.Unix() {
+			if sample != nil && (t.turn.rescan.Load() || sample.due != 0 && sample.due <= now.Unix()) {
+				q.offer(t.turn, sample.revision, now)
+			} else {
+				// 退避到期也必须能推进，哪怕这次样本没有新工作。
+				q.advance(now)
+			}
+		case <-t.turn.grant:
+			if t.ctx.Err() != nil {
+				return
+			}
+			if !t.ready() || t.draining.Load() || len(slots) == limit {
+				q.finish(t.turn, false, time.Now())
 				continue
 			}
-			ticket, term, err := t.claimTask(0)
+			ticket, term, err := t.claimTask(q.lower(t.turn))
+			retry := err != nil && !errors.Is(err, models.ErrResultUnknown) && !errors.Is(err, etcd.ErrNotLeader) && !errors.Is(err, etcd.ErrUnsafe)
+			q.finish(t.turn, retry, time.Now())
 			if err != nil {
 				if errors.Is(err, ops.ErrWorkFull) {
 					t.controller.workStats.refused.Add(1)

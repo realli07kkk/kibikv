@@ -57,6 +57,7 @@ type clusterElection struct {
 }
 
 type tenure struct {
+	turn            *workTurn
 	applied         atomic.Int64
 	scopes          atomic.Pointer[topom.LeaseScopes]
 	work            atomic.Pointer[workSample]
@@ -261,6 +262,9 @@ func (c *clusterElection) run() {
 
 func (c *clusterElection) runTenure(v etcd.LeadershipView, start time.Time) {
 	t := &tenure{ha: topom.NewFailoverController(c.plan.Failover, c.n.manifest.platform, &c.failovers), controller: c, gate: make(chan struct{}, 1), born: start}
+	if c.plan.Work.Enabled {
+		t.turn = newWorkTurn()
+	}
 	t.ctx, t.cancel = context.WithCancelCause(c.ctx)
 	t.view.Store(&v)
 	t.blocker.Store("")
@@ -592,6 +596,8 @@ func (t *tenure) inspect() {
 	if c.plan.Work.Enabled {
 		if err := t.sampleWork(snap); err != nil {
 			blocker = "task_record_invalid"
+		} else if w := t.work.Load(); t.turn != nil && t.ready() && !t.draining.Load() && w.due > 0 && w.due <= time.Now().Unix() {
+			c.n.claims.offer(t.turn, snap.Revision(), time.Now())
 		}
 	}
 	if blocker == "" && t.tryReleaseCapacity(ctx, v, snap) {
