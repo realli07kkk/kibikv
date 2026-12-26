@@ -215,6 +215,7 @@ type ClusterRuntime struct {
 type CoreNode struct {
 	rebalancing  atomic.Bool
 	peers        candidateCache
+	plans        placementCache
 	catalog      catalogRuntime
 	directoryKey *consoleauth.Key
 	boot         string
@@ -300,6 +301,7 @@ func newCoreNode(m nodeManifest, a coordarg.Args) (*CoreNode, error) {
 
 func (n *CoreNode) collect(s *telemetry.Snapshot) {
 	n.catalog.collect(s)
+	n.plans.collect(s)
 	for _, rt := range n.routes() {
 		rt.mu.RLock()
 		var online float64
@@ -452,6 +454,7 @@ func (n *CoreNode) startAll() error {
 	} else if !n.routing.Load() {
 		return fmt.Errorf("no cluster could start")
 	}
+	n.startCandidateSampling()
 	return nil
 }
 
@@ -559,6 +562,10 @@ func (n *CoreNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (n *CoreNode) close() {
 	n.routing.Store(false)
 	n.listener.Close()
+	if n.peers.stop != nil {
+		n.peers.stop()
+		<-n.peers.done
+	}
 	n.catalog.close()
 	for _, rt := range n.routes() {
 		if rt.stoppedReader != nil {

@@ -4,16 +4,29 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
-	"net/http"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/models/etcd"
 )
+
+type placementNeed struct {
+	ID       string
+	Charge   capacity
+	Nodes    []string
+	Revision int64
+}
+
+type placementResult struct {
+	Version string
+	Targets map[string]string
+	Reason  string
+	Steps   int
+}
 
 const (
 	placementBudget      = 10000
@@ -26,70 +39,13 @@ const (
 	placementUnavailable = "candidate_unavailable"
 )
 
-// 探针仅影响竞选顺序。失败表示本节点未确认对方就绪，不是撤销对方租约的依据。
-type candidateSample struct {
-	at    time.Time
-	ready map[string]bool
-}
-type candidateCache struct {
-	mu     sync.Mutex
-	sample candidateSample
-}
-
-func (c *clusterElection) candidateStatus() map[string]bool {
-	n := c.n
-	cache := &n.peers
-	cache.mu.Lock()
-	defer cache.mu.Unlock()
-	if time.Since(cache.sample.at) < time.Second {
-		return cache.sample.ready
-	}
-	ctx, cancel := context.WithTimeout(c.ctx, 350*time.Millisecond)
-	defer cancel()
-	ready := map[string]bool{}
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	for node, addr := range c.plan.Nodes {
-		wg.Go(func() {
-			ok := n.routing.Load()
-			if node != n.manifest.NodeID {
-				scheme := "http://"
-				if n.tls != nil {
-					scheme = "https://"
-				}
-				req, err := http.NewRequestWithContext(ctx, http.MethodGet, scheme+addr+"/health/ready", nil)
-				ok = false
-				if err == nil {
-					if resp, err := c.transport.RoundTrip(req); err == nil {
-						ok = resp.StatusCode == http.StatusOK
-						resp.Body.Close()
-					}
-				}
-			}
-			mu.Lock()
-			ready[node] = ok
-			mu.Unlock()
-		})
-	}
-	wg.Wait()
-	cache.sample = candidateSample{at: time.Now(), ready: ready}
-	return ready
-}
-
-type placementNeed struct {
-	ID       string
-	Charge   capacity
-	Nodes    []string
-	Revision int64
-}
-
-type placementResult struct {
-	Version string
-	Targets map[string]string
-}
-
 // 现任者占用不动。优先可选位置少、需求大的集群。输入版本包括目录、维护范围与实占预算。
 func arrange(limit capacity, used map[string]capacity, waiting []placementNeed) placementResult {
+	return planPlacement(context.Background(), limit, used, waiting, placementBudget)
+}
+
+// 两种试排共享同一套判定。只有遍历完所有可能分支，才能把失败用于迁出。
+func planPlacement(ctx context.Context, limit capacity, used map[string]capacity, waiting []placementNeed, budget int) placementResult {
 	loads := maps.Clone(used)
 	needs := slices.Clone(waiting)
 	for i := range needs {
@@ -111,44 +67,103 @@ func arrange(limit capacity, used map[string]capacity, waiting []placementNeed) 
 	})
 	raw, _ := json.Marshal([]any{limit, loads, needs})
 	result := placementResult{Version: fmt.Sprintf("%x", sha256.Sum256(raw)), Targets: map[string]string{}}
-	attempts := 0
-	var place func(int) bool
-	place = func(i int) bool {
-		if i == len(needs) {
-			return true
+	// 按剩余任务预先计算必要条件，不能只比较总名额。只在所有候选集合
+	// 均相同时跳过负载相同的对称节点，避免把有特定约束的分支一起剪掉。
+	suffix := make([]placementBound, len(needs)+1)
+	symmetric := true
+	for i := len(needs) - 1; i >= 0; i-- {
+		x := needs[i].Charge
+		b := suffix[i+1]
+		if i == len(needs)-1 {
+			b.minServers, b.minProxies = x.Servers, x.Proxies
 		}
-		attempts++
-		if attempts > 10000 {
-			return false
+		b.minServers = min(b.minServers, x.Servers)
+		b.minProxies = min(b.minProxies, x.Proxies)
+		b.total.add(x, 1)
+		suffix[i] = b
+		symmetric = symmetric && slices.Equal(needs[0].Nodes, needs[i].Nodes)
+	}
+	var place func(int) string
+	place = func(i int) string {
+		if ctx.Err() != nil {
+			return placementStale
+		}
+		if i == len(needs) {
+			return placementOK
+		}
+		if result.Steps >= budget {
+			return placementLimit
+		}
+		result.Steps++
+		if !suffix[i].possible(limit, loads, len(needs)-i) {
+			return placementFull
 		}
 		need := needs[i]
 		nodes := slices.Clone(need.Nodes)
 		slices.SortStableFunc(nodes, func(a, b string) int { return loads[a].Clusters - loads[b].Clusters })
+		seen := map[capacity]bool{}
 		for _, node := range nodes {
 			prev := loads[node]
-			if !prev.fits(need.Charge, limit) {
+			if !prev.fits(need.Charge, limit) || symmetric && seen[prev] {
 				continue
+			}
+			if symmetric {
+				seen[prev] = true
 			}
 			next := prev
 			next.add(need.Charge, 1)
 			loads[node] = next
-			if place(i + 1) {
-				result.Targets[need.ID] = node
-				return true
-			}
+			reason := place(i + 1)
 			loads[node] = prev
+			switch reason {
+			case placementOK:
+				result.Targets[need.ID] = node
+				return placementOK
+			case placementFull:
+				continue
+			default:
+				return reason
+			}
 		}
-		return false
+		return placementFull
 	}
-	if !place(0) {
+	result.Reason = place(0)
+	if result.Reason != placementOK {
 		result.Targets = nil
 	}
 	return result
 }
 
+type placementBound struct {
+	total                  capacity
+	minServers, minProxies int
+}
+
+func (b placementBound) possible(limit capacity, loads map[string]capacity, count int) bool {
+	need := b.total
+	for _, load := range loads {
+		// 每个待接管集群固定占一个集群名额。最小需求为零的维度不能用来推算个数。
+		slots := max(0, limit.Clusters-load.Clusters)
+		servers := max(0, limit.Servers-load.Servers)
+		proxies := max(0, limit.Proxies-load.Proxies)
+		need.Clusters -= min(need.Clusters, slots)
+		need.Servers -= min(need.Servers, servers)
+		need.Proxies -= min(need.Proxies, proxies)
+		if b.minServers > 0 {
+			slots = min(slots, servers/b.minServers)
+		}
+		if b.minProxies > 0 {
+			slots = min(slots, proxies/b.minProxies)
+		}
+		count -= min(count, slots)
+	}
+	return count == 0 && need.Clusters == 0 && need.Servers == 0 && need.Proxies == 0
+}
+
 func (c *clusterElection) runtimePlacement() placementResult {
 	n := c.n
-	alive := c.candidateStatus()
+	evidence := c.probeCandidates(c.ctx, false)
+	alive := evidence.readyAt(time.Now())
 	used := make(map[string]capacity)
 	for node, ok := range alive {
 		if ok {
@@ -185,7 +200,8 @@ func (c *clusterElection) runtimePlacement() placementResult {
 		}
 		pending = append(pending, need)
 	}
-	return arrange(n.manifest.Capacity, used, pending)
+	result := n.plans.lookup(c.ctx, n.manifest.Capacity, used, pending, n.budget.generation(), evidence, c.plan.Nodes)
+	return result
 }
 
 // 同时只重新安置一个已就绪的 Master，不能靠先腾空多个节点制造接管空间。
@@ -201,13 +217,17 @@ type resident struct {
 }
 type relocationPlan struct {
 	resident
-	Target  string
-	Version string
-	guards  []etcd.PlacementGuard
+	Target     string
+	TargetBoot string
+	Version    string
+	guards     []etcd.PlacementGuard
 }
 
 func findRelocation(ctx context.Context, limit capacity, used map[string]capacity, active []resident, pending []placementNeed) *relocationPlan {
-	if len(pending) == 0 || len(active) == 0 || arrange(limit, used, pending).Targets != nil {
+	return findRelocationWithBudget(ctx, limit, used, active, pending, placementBudget)
+}
+func findRelocationWithBudget(ctx context.Context, limit capacity, used map[string]capacity, active []resident, pending []placementNeed, budget int) *relocationPlan {
+	if len(pending) == 0 || len(active) == 0 || planPlacement(ctx, limit, used, pending, budget).Reason != placementFull {
 		return nil
 	}
 	// 先迁出负担较小的实例。在开始交回之前，目的地必须能独立承担整个实例。
@@ -235,14 +255,42 @@ func findRelocation(ctx context.Context, limit capacity, used map[string]capacit
 			from.add(r.Charge, -1)
 			to.add(r.Charge, 1)
 			after[r.Node], after[target] = from, to
-			next := arrange(limit, after, pending)
+			next := planPlacement(ctx, limit, after, pending, budget)
+			if next.Reason == placementLimit || ctx.Err() != nil {
+				return nil
+			}
 			if next.Targets != nil {
-				data, _ := json.Marshal([]any{active, next.Version, r.ID, target})
+				data, _ := json.Marshal([]any{"placement-v2", active, next.Version, r.ID, target})
 				return &relocationPlan{resident: r, Target: target, Version: fmt.Sprintf("%x", sha256.Sum256(data))}
 			}
 		}
 	}
 	return nil
+}
+
+// 已发布目录和当前线性一致读都要完整。两端都停留在同一个旧集合并不构成证明。
+func (n *CoreNode) placementComplete(view catalogRoutes, entries []etcd.CatalogEntry) bool {
+	if view.revision <= 0 || len(view.pending) != 0 || view.proof != catalogProof(entries) {
+		return false
+	}
+	base := n.manifest.placement(clusterSpec{})
+	count := 0
+	for _, e := range entries {
+		if e.Placement == nil || e.Placement.Pool != base.Pool {
+			continue
+		}
+		rt := view.loaded[e.Name]
+		if !e.Active || rt == nil || !rt.spec.dynamic || rt.spec.ClusterIdentity != e.ClusterIdentity || rt.spec.revision != e.Revision || n.manifest.placement(rt.spec) != *e.Placement {
+			return false
+		}
+		count++
+	}
+	for _, rt := range view.loaded {
+		if rt.spec.dynamic {
+			count--
+		}
+	}
+	return count == 0
 }
 
 // 观察缓存仅用于触发重新核对。只有两端在各自权限下完整重读所有集群且计划相同才交回。
@@ -254,15 +302,28 @@ func (c *clusterElection) checkedRelocation(parent context.Context) *relocationP
 	ctx, stop := context.WithTimeout(parent, min(time.Second, c.plan.Interval()/2))
 	defer stop()
 	used := map[string]capacity{}
-	for id, ok := range c.candidateStatus() {
+	evidence := c.probeCandidates(ctx, true)
+	if !evidence.canRelocate(c.plan.Nodes, time.Now()) {
+		c.rejected.candidate.Add(1)
+		return nil
+	}
+	for id, ok := range evidence.readyAt(time.Now()) {
 		if ok {
 			used[id] = capacity{}
 		}
 	}
 	var active []resident
 	var guards []etcd.PlacementGuard
+	view := n.routeView()
+	if n.catalog.client != nil {
+		entries, rev, guard, err := n.catalog.client.PlacementCatalog(ctx)
+		if err != nil || rev < view.revision || !n.catalog.observeEntries(entries, rev) || !n.placementComplete(view, entries) {
+			return nil
+		}
+		guards = append(guards, guard)
+	}
 	var pending []placementNeed
-	for _, rt := range n.routes() {
+	for _, rt := range view.loaded {
 		rt.mu.RLock()
 		ctrl := rt.election
 		rt.mu.RUnlock()
@@ -297,6 +358,8 @@ func (c *clusterElection) checkedRelocation(parent context.Context) *relocationP
 	if plan == nil || ctx.Err() != nil {
 		return nil
 	}
+	// 预留只属于目标的当前启动实例。同地址进程替换后不能继承临时租约的本地容量。
+	plan.TargetBoot = evidence[plan.Target].Boot
 	plan.guards = guards
 	return plan
 }
@@ -311,7 +374,7 @@ func (c *clusterElection) tryRelocation(v etcd.LeadershipView) bool {
 		rt.mu.RLock()
 		other := rt.election
 		rt.mu.RUnlock()
-		if other != nil && other.status.Load() == "capacity_exhausted" {
+		if other != nil && other.status.Load() == "capacity_exhausted" && other.capacityReason.Load() == placementFull {
 			blocked = true
 			break
 		}
@@ -327,7 +390,7 @@ func (c *clusterElection) tryRelocation(v etcd.LeadershipView) bool {
 	}()
 	version := n.budget.generation()
 	plan := c.checkedRelocation(c.ctx)
-	if plan == nil || plan.ID != c.plan.ID || plan.Target != n.manifest.NodeID || plan.Epoch != v.Term.Epoch || plan.Mod != v.Term.Mod || plan.Node != v.Term.NodeID {
+	if plan == nil || plan.ID != c.plan.ID || plan.Target != n.manifest.NodeID || plan.TargetBoot != n.boot || plan.Epoch != v.Term.Epoch || plan.Mod != v.Term.Mod || plan.Node != v.Term.NodeID {
 		return false
 	}
 	probe, stop := context.WithTimeout(c.ctx, c.plan.Interval())
@@ -372,12 +435,21 @@ func (t *tenure) tryReleaseCapacity(ctx context.Context, v *etcd.LeadershipView,
 	if plan == nil || plan.ID != v.Term.ID || plan.Epoch != v.Term.Epoch || plan.Mod != v.Term.Mod || plan.Node != v.Term.NodeID || plan.Target != r.Target || plan.Version != r.Version {
 		return false
 	}
+	if plan.TargetBoot != r.Boot {
+		c.rejected.restarted.Add(1)
+		return false
+	}
 	err = c.data.ReleaseTo(ctx, v.Term, s, *r, plan.Version, t.ready, plan.guards...)
+	return t.finishCapacityRelease(err)
+}
+
+// 交回请求已交给协调器。应答不明和失去持锁身份都先撤销本地发令资格。
+func (t *tenure) finishCapacityRelease(err error) bool {
 	if err == nil {
 		t.cancel(fmt.Errorf("capacity_relocation"))
 		return true
 	}
-	if err == models.ErrResultUnknown || err == etcd.ErrNotLeader {
+	if errors.Is(err, models.ErrResultUnknown) || errors.Is(err, etcd.ErrNotLeader) {
 		t.cancel(err)
 		return true
 	}

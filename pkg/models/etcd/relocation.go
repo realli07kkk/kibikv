@@ -112,6 +112,19 @@ type PlacementGuard struct {
 	WorkRevision int64
 }
 
+// PlacementCatalog 对目录做同一版本的完整读取。交回事务需防止在这次读取
+// 之后新增登记。已有集群的撤销由逐项目录版本比较保护。
+func (c *Client) PlacementCatalog(ctx context.Context) ([]CatalogEntry, int64, PlacementGuard, error) {
+	entries, rev, err := c.Catalog(ctx)
+	if err != nil {
+		return nil, 0, PlacementGuard{}, err
+	}
+	guard := PlacementGuard{etcdID: c.clusterID, conditions: []v3.Cmp{
+		v3.Compare(v3.ModRevision(directoryKey("")), "<", rev+1).WithPrefix(),
+	}}
+	return entries, rev, guard, nil
+}
+
 // PlacementGuard 将重排用到的目录、锁、维护和任务观察绑定到最后一次交回。
 // 有些部署只允许各自集群前缀的读取。无法跨集群比较时必须保留原锁。
 func (e *Election) PlacementGuard(ctx context.Context, v LeadershipView) (PlacementGuard, error) {
@@ -174,7 +187,9 @@ func (e *Election) ReleaseTo(ctx context.Context, t models.Term, s *Snapshot, r 
 		if guard.etcdID != e.plan.EtcdID || len(guard.conditions) == 0 {
 			return ErrUnsafe
 		}
-		if guard.name != t.Name {
+		if guard.name == "" {
+			cond = append(cond, guard.conditions...)
+		} else if guard.name != t.Name {
 			cond = append(cond, guard.conditions...)
 			cond = append(cond, absent(relocationKey(guard.name)))
 		}

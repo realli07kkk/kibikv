@@ -684,6 +684,8 @@ func TestSharedFragmentedPlacement(t *testing.T) {
 	hold, err := f.elections[3].Campaign(t.Context(), "c", uuid.NewString())
 	mustNode(t, err)
 	var nodes []*CoreNode
+	var replacement atomic.Bool
+	otherBoot := uuid.NewString()
 	for _, id := range []string{"a", "b"} {
 		m := f.manifest
 		m.NodeID, m.AdminAddr = id, m.Nodes[id]
@@ -692,7 +694,15 @@ func TestSharedFragmentedPlacement(t *testing.T) {
 		n, err := newCoreNode(m, f.a)
 		mustNode(t, err)
 		t.Cleanup(n.close)
-		srv := &http.Server{Handler: n}
+		srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if id == "b" && replacement.Load() && r.URL.Path == "/health/ready" {
+				w.Header().Set(placementHeader, placementProtocol)
+				w.Header().Set(placementBootHeader, otherBoot)
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+			n.ServeHTTP(w, r)
+		})}
 		go srv.Serve(n.listener)
 		t.Cleanup(func() { srv.Close() })
 		mustNode(t, n.startAll())
@@ -707,6 +717,52 @@ func TestSharedFragmentedPlacement(t *testing.T) {
 		mustNode(t, f.elections[i].SetMaintenance(t.Context(), id, key, true))
 	}
 	mustNode(t, f.elections[3].Release(t.Context(), hold.Term))
+	// 第三个候选失联时两端都不能据此证明无解。旧版本即使明确 503，也没有共同的迁出协议。
+	for _, n := range nodes {
+		ctrl := n.clusters[a.Name].election
+		if ctrl.checkedRelocation(t.Context()) != nil {
+			t.Fatal("unreachable candidate allowed relocation")
+		}
+	}
+	listener, err := net.Listen("tcp", f.manifest.Nodes["c"])
+	mustNode(t, err)
+	var upgraded atomic.Bool
+	thirdBoot := uuid.NewString()
+	unavailable := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if upgraded.Load() {
+			w.Header().Set(placementHeader, placementProtocol)
+			w.Header().Set(placementBootHeader, thirdBoot)
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})}
+	go unavailable.Serve(listener)
+	t.Cleanup(func() { unavailable.Close() })
+	for _, n := range nodes {
+		ctrl := n.clusters[a.Name].election
+		if ctrl.checkedRelocation(t.Context()) != nil {
+			t.Fatal("mixed placement protocol allowed relocation")
+		}
+	}
+	current, err := f.elections[0].Observe(t.Context())
+	mustNode(t, err)
+	if !current.Term.SameOwner(a) {
+		t.Fatal("old owner moved without complete proof")
+	}
+	// 目标已登记预留。源侧本轮重读若发现地址相同但进程不同，不能交回。
+	replacement.Store(true)
+	upgraded.Store(true)
+	ctrl := nodes[0].clusters[a.Name].election
+	for until := time.Now().Add(12 * time.Second); ctrl.rejected.restarted.Load() == 0; time.Sleep(30 * time.Millisecond) {
+		if time.Now().After(until) {
+			t.Fatal("unmatched reservation was not checked")
+		}
+	}
+	current, err = f.elections[0].Observe(t.Context())
+	mustNode(t, err)
+	if !current.Term.SameOwner(a) {
+		t.Fatal("different process inherited reservation")
+	}
+	replacement.Store(false)
 	b := f.ready(t, 0, a.Epoch)
 	large := f.ready(t, 3, hold.Term.Epoch)
 	if b.NodeID != "b" || large.NodeID != "a" || !one.SameOwner(f.ready(t, 1, 0)) || !two.SameOwner(f.ready(t, 2, 0)) {

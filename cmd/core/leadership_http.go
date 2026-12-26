@@ -36,6 +36,10 @@ func (n *CoreNode) nodeRequest(w http.ResponseWriter, r *http.Request) bool {
 	}
 	switch r.URL.Path {
 	case "/health/live", "/health/ready":
+		if r.URL.Path == "/health/ready" && n.manifest.RebalanceMasters {
+			w.Header().Set(placementHeader, placementProtocol)
+			w.Header().Set(placementBootHeader, n.boot)
+		}
 		available := r.URL.Path == "/health/live" || n.routing.Load()
 		if r.URL.Path == "/health/live" {
 			for _, rt := range n.routes() {
@@ -327,11 +331,26 @@ func safeRead(path, auth string) bool {
 func (c *clusterElection) leadershipStatus(w http.ResponseWriter, v etcd.LeadershipView, err error) {
 	status := map[string]any{"cluster_id": c.plan.ID, "generation": c.plan.Generation, "node_id": c.n.manifest.NodeID, "role": c.status.Load(), "sample_time": time.Now().UTC(), "source": "local", "stale": err != nil, "last_loss": c.loss.Load(), "confirmed": err == nil, "metadata_writes": c.plan.MetadataWrites, "write_ready": false, "leader_ready": false, "candidates": c.plan.Nodes}
 	status["cluster_name"] = c.plan.Name
-	status["candidate_ready"] = c.candidateStatus()
+	peers := c.n.peers.read()
+	status["candidate_ready"] = peers.readyAt(time.Now())
+	status["rebalance_masters"] = c.n.manifest.RebalanceMasters
+	status["placement_compatible"] = peers.canRelocate(c.plan.Nodes, time.Now())
 	if placement := c.placement.Load(); placement != nil && err == nil && v.Term.Epoch == 0 {
 		status["placement_version"] = placement.Version
 		status["placement_target"] = placement.Targets[c.plan.ID]
 		status["placement_blocked"] = placement.Targets == nil
+		status["placement_reason"] = placement.Reason
+		status["placement_message"] = conditionText[placement.Reason]
+		status["placement_steps"] = placement.Steps
+		if status["role"] == "capacity_exhausted" {
+			if reason, ok := c.capacityReason.Load().(string); ok {
+				status["reservation_reason"] = reason
+				status["reservation_message"] = conditionText[reason]
+				if reason == placementFull {
+					status["reservation_message"] = "本节点剩余容量不足。请核对其他候选和完整试排结果。"
+				}
+			}
+		}
 	}
 	status["directory_revision"] = c.control.DirectoryRevision()
 	status["confirmed_revision"] = c.revisions.confirmed.Load()

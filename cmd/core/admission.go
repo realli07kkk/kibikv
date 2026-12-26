@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -212,51 +213,26 @@ func newBudget(m nodeManifest, addr string) (*admissionBudget, error) {
 		return nil, fmt.Errorf("explicit candidate identity, endpoints and capacity required")
 	}
 	nodes := slices.Sorted(maps.Keys(m.Nodes))
-	slices.SortFunc(specs, func(a, b clusterSpec) int {
-		x, y := demand(a), demand(b)
-		if d := y.Servers + y.Proxies - x.Servers - x.Proxies; d != 0 {
-			return d
-		}
-		return compareName(a.ID, b.ID)
-	})
-	// 先放置大集群。贪心遇到碎片时尝试有限回溯，计算超预算时拒绝承诺 N−1。
 	for _, lost := range append([]string{""}, nodes...) {
-		load := map[string]capacity{}
-		steps := 0
-		var place func(int) bool
-		place = func(i int) bool {
-			if i == len(specs) {
-				return true
-			}
-			steps++
-			if steps > 100000 {
-				return false
-			}
-			s := specs[i]
-			candidates := slices.Clone(nodes)
-			slices.SortStableFunc(candidates, func(a, b string) int { return load[a].Clusters - load[b].Clusters })
-			seen := map[capacity]bool{}
-			for _, node := range candidates {
-				prev := load[node]
-				if node == lost || seen[prev] || !prev.fits(demand(s), b.limit) {
-					continue
-				}
-				seen[prev] = true
-				next := prev
-				next.add(demand(s), 1)
-				load[node] = next
-				if place(i + 1) {
-					if lost == "" {
-						b.preferred[s.ID] = node
-					}
-					return true
-				}
-				load[node] = prev
-			}
-			return false
+		available := slices.DeleteFunc(slices.Clone(nodes), func(node string) bool { return node == lost })
+		loads := make(map[string]capacity, len(available))
+		for _, node := range available {
+			loads[node] = capacity{}
 		}
-		if !place(0) {
+		needs := make([]placementNeed, 0, len(specs))
+		for _, spec := range specs {
+			needs = append(needs, placementNeed{ID: spec.ID, Charge: demand(spec), Nodes: available})
+		}
+		plan := planPlacement(context.Background(), b.limit, loads, needs, admissionSteps)
+		switch plan.Reason {
+		case placementFull:
 			return nil, fmt.Errorf("insufficient N-1 control capacity with %q unavailable", lost)
+		case placementOK:
+			if lost == "" {
+				b.preferred = plan.Targets
+			}
+		default:
+			return nil, fmt.Errorf("N-1 control capacity unconfirmed with %q unavailable: %s (%d steps)", lost, plan.Reason, plan.Steps)
 		}
 	}
 	return b, nil
@@ -277,18 +253,25 @@ func (b *admissionBudget) reserve(v capacity) bool {
 	return b.reserveAt(v, b.generation())
 }
 func (b *admissionBudget) reserveAt(v capacity, version uint64) bool {
+	return b.reserveReason(v, version) == placementOK
+}
+
+func (b *admissionBudget) reserveReason(v capacity, version uint64) string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.revision != version {
-		return false
+		return placementStale
 	}
-	if b.used.Recoveries >= b.limit.Recoveries || !b.used.fits(v, b.limit) {
-		return false
+	if b.used.Recoveries >= b.limit.Recoveries {
+		return placementBusy
+	}
+	if !b.used.fits(v, b.limit) {
+		return placementFull
 	}
 	b.used.add(v, 1)
 	b.used.Recoveries++
 	b.revision++
-	return true
+	return placementOK
 }
 func (b *admissionBudget) recovered() {
 	b.mu.Lock()

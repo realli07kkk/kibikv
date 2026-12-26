@@ -16,7 +16,7 @@ import (
 )
 
 func TestSharedRelocationReservation(t *testing.T) {
-	for _, scenario := range []string{"success", "lease-lost", "busy", "lost-owner", "phase-changed", "pending-changed"} {
+	for _, scenario := range []string{"success", "lost-response", "lease-lost", "busy", "lost-owner", "phase-changed", "pending-changed"} {
 		t.Run(scenario, func(t *testing.T) {
 			c := managedTestClients(t)()
 			e, p := leaseWithWork(t, c, models.WorkPolicy{Enabled: true, Parallel: 1})
@@ -41,6 +41,33 @@ func TestSharedRelocationReservation(t *testing.T) {
 			}
 			if e.ReleaseTo(ctx, a, state, reservation, version, func() bool { return false }) == nil {
 				t.Fatal("expired owner released")
+			}
+			// 目录新增和事务条件超限均不能提前交回。核对预留和源锁原样保留。
+			if scenario == "success" {
+				_, _, guard, err := c.PlacementCatalog(ctx)
+				checked(t, err)
+				many := guard
+				many.conditions = make([]v3.Cmp, 128)
+				for i := range many.conditions {
+					many.conditions[i] = guard.conditions[0]
+				}
+				if err = e.ReleaseTo(ctx, a, state, reservation, version, valid, many); !errors.Is(err, ErrUnsafe) {
+					t.Fatal("oversize transaction", err)
+				}
+				key := directoryKey(uuid.NewString())
+				_, err = c.client.Put(ctx, key, "late-registration")
+				checked(t, err)
+				err = e.ReleaseTo(ctx, a, state, reservation, version, valid, guard)
+				if !errors.Is(err, ErrConflict) {
+					t.Fatal("directory add ignored", err)
+				}
+				_, err = c.client.Delete(ctx, key)
+				checked(t, err)
+				again := snap()
+				old, err := again.Relocation()
+				if err != nil || old == nil || *old != reservation || again.term != a {
+					t.Fatal("unexpected release", err)
+				}
 			}
 			switch scenario {
 			case "phase-changed":
@@ -98,7 +125,25 @@ func TestSharedRelocationReservation(t *testing.T) {
 				workLeader(t, e, "b", models.Ready)
 				return
 			}
-			checked(t, e.ReleaseTo(ctx, a, state, reservation, version, valid))
+			if scenario == "lost-response" {
+				// 仅丢弃持久事务的应答，真实锁、退出记录和原预留保留在 etcd 中。
+				kv := c.client.KV
+				drop := &dropResponses{kv, 1}
+				c.client.KV = drop
+				err = e.ReleaseTo(ctx, a, state, reservation, version, valid)
+				c.client.KV = kv
+				if drop.remaining != 0 || !errors.Is(err, models.ErrResultUnknown) {
+					t.Fatal("wrong lost response classification", err)
+				}
+				if err = c.CheckTerm(ctx, a); err == nil {
+					t.Fatal("old owner can still issue commands")
+				}
+				if _, err = e.Snapshot(ctx, a, 0); err == nil {
+					t.Fatal("old snapshot accepted after release")
+				}
+			} else {
+				checked(t, e.ReleaseTo(ctx, a, state, reservation, version, valid))
+			}
 			if _, err = e.Campaign(ctx, "a", uuid.NewString()); err == nil {
 				t.Fatal("old node bypassed reservation")
 			}

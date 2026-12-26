@@ -46,6 +46,7 @@ type clusterElection struct {
 	status            atomic.Value
 	observed          atomic.Pointer[etcd.LeadershipView]
 	placement         atomic.Pointer[placementResult]
+	capacityReason    atomic.Value
 	loss              atomic.Value
 	heartbeat         atomic.Int64
 	attempts, lost    atomic.Int64
@@ -218,8 +219,9 @@ func (c *clusterElection) run() {
 				continue
 			}
 		}
-		if !c.n.budget.reserveAt(c.charge, version) {
-			if c.n.budget.generation() != version {
+		if reason := c.n.budget.reserveReason(c.charge, version); reason != placementOK {
+			c.capacityReason.Store(reason)
+			if reason == placementStale {
 				continue
 			}
 			c.status.Store("capacity_exhausted")

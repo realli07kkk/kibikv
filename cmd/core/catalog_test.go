@@ -434,3 +434,27 @@ func TestCatalogCancelledStageNeverCampaigns(t *testing.T) {
 		t.Fatal("staged election ran")
 	}
 }
+
+func TestCatalogPlacementNeedsCompleteView(t *testing.T) {
+	n := &CoreNode{manifest: nodeManifest{NodeID: "a", Nodes: map[string]string{"a": "a:1", "b": "b:1"}}}
+	spec := clusterSpec{ClusterIdentity: models.ClusterIdentity{Name: "added", Generation: 1, ID: uuid.NewString()}, dynamic: true, revision: 103}
+	plan := n.manifest.placement(spec)
+	entries := []etcd.CatalogEntry{{ClusterIdentity: spec.ClusterIdentity, Placement: &plan, Active: true, Revision: 103, Authority: "first"}}
+	view := catalogRoutes{revision: 102, loaded: map[string]*ClusterRuntime{}, proof: catalogProof(nil)}
+	if n.placementComplete(view, entries) {
+		t.Fatal("old pool missed new registration")
+	}
+	view.revision = 103
+	view.proof = catalogProof(entries)
+	if n.placementComplete(view, entries) {
+		t.Fatal("approved but not loaded")
+	}
+	view.loaded[spec.Name] = &ClusterRuntime{spec: spec}
+	if !n.placementComplete(view, entries) {
+		t.Fatal("complete view rejected")
+	}
+	entries[0].Authority = "new"
+	if n.placementComplete(view, entries) {
+		t.Fatal("stale authorization")
+	}
+}
