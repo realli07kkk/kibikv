@@ -24,6 +24,12 @@
 - [执行器](managed_ha.py)仅消费新启动的 Go JSON 事件及当前 Python 用例事件。结果默认落在被忽略的 `.runtime/managed-ha/` 下。报告含运行编号、提交、输入和依赖摘要、选例、逐条件结果与异常。没有报告或报告不完整均不得签收。可单独执行 `go test -race -count=1 -json -run '^测试名$' ./包名` 定位，原始输出仅供本机排障，脱敏后再引用。Linux、生产及整项 E 验收独立登记。
 - `python3 -B -m unittest scripts/validation/test_managed_ha.py` 验证异常流。`make check-imports` 单独检查[构建图](imports/main.go)，不需要启动服务。
 
+## 跨版本本机专项
+
+- `make check-compat` 使用[执行器](compatibility.py)和[固定样本](compat/testdata/0f363650.json)。样本由[合成驱动](compat/codec.go)链接生产者提交的 Go 模型导出，正文来自 `produce`，路由摘要来自 `digest`。生产者、方向、对象和预期固定。检查没有更新基线的入口。新增来源时单独评审生产者、样本、读写方向和允许差异。
+- 计划、目录、两种回执、迁移、分组、slot、准入与路由逐字段比较，普通对象忽略排序。唯一有意变化是旧端回写 `drain_id`。对照默认配置、旧别名和地址清单。拒绝未知协议、缺失身份、精度损失、空值误转、顺序变化及未知限制丢失。差异只报方向、路径与类型。执行 `python3 -B -m unittest scripts/validation/test_compatibility.py` 可单验检查器。
+- 两代 Core、Proxy、Admin、Console 在回环网络交错运行，验证迁移、原号与回退。[归档测试](../../pkg/topom/archive_compat_test.go)交换普通与协调备份，分别预检空集群、损坏副本、恢复和读回。私有材料仅在临时目录，任一必选用例漏跑或跳过均失败。单项排障按输出的包和用例定位，在执行器准备的两个版本中复测，保留原来源样本。
+
 ## 目录结构
 
 ```text

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/ops"
+	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
 	v3 "go.etcd.io/etcd/client/v3"
 )
 
@@ -77,7 +78,7 @@ func (c *Client) changeLeaseMode(action string, p models.ControlPlan, authority 
 			return err
 		}
 		var current models.ControlPlan
-		if rev != expected || lease != 0 || json.Unmarshal(data, &current) != nil || !samePlan(current, p) {
+		if rev != expected || lease != 0 || !trustedPlan(data, &current) || !samePlan(current, p) {
 			return ErrControlChanged
 		}
 		cond = append(cond, sameRevision(key, expected))
@@ -156,6 +157,12 @@ func validUUID(s string) bool {
 	v, e := uuid.Parse(s)
 	return e == nil && v != uuid.Nil && v.String() == s
 }
+
+// 读者不能证明理解所有限制时，禁止候选接管及读改写。保留只读状态入口供核对。
+func trustedPlan(data []byte, p *models.ControlPlan) bool {
+	return httpx.DecodeStrictJSONWithMap(data, p, "nodes") == nil && p.ValidatePlan() == nil
+}
+
 func samePlan(a, b models.ControlPlan) bool {
 	return a.ClusterIdentity == b.ClusterIdentity && a.Protocol == b.Protocol && a.EtcdID == b.EtcdID &&
 		a.Work == b.Work && a.Failover == b.Failover && a.Fingerprint == b.Fingerprint && a.MetadataWrites == b.MetadataWrites && a.OnlineSlotMoves == b.OnlineSlotMoves && a.TTL == b.TTL && a.Deadline == b.Deadline &&
@@ -186,7 +193,7 @@ func (c *Client) Election(p models.ControlPlan, authority string) (*Election, er
 		return nil, err
 	}
 	var actual models.ControlPlan
-	if lease != 0 || rev != m.revision || json.Unmarshal(data, &actual) != nil || actual.DrainID != "" || !samePlan(actual, p) {
+	if lease != 0 || rev != m.revision || !trustedPlan(data, &actual) || actual.DrainID != "" || !samePlan(actual, p) {
 		return nil, ErrControlChanged
 	}
 	p.Nodes = maps.Clone(p.Nodes)
@@ -438,7 +445,7 @@ func (c *Client) CheckTerm(ctx context.Context, t models.Term) error {
 	var model models.Topom
 	var p models.ControlPlan
 	if json.Unmarshal(r.Responses[0].GetResponseRange().Kvs[0].Value, &model) != nil || !matchesLock(t, &model) ||
-		json.Unmarshal(r.Responses[1].GetResponseRange().Kvs[0].Value, &p) != nil || p.ClusterIdentity != t.ClusterIdentity || p.DrainID != "" || p.ValidatePlan() != nil || p.EtcdID != t.EtcdID || model.AdminAddr != p.Nodes[t.NodeID]+"/clusters/"+t.Name {
+		!trustedPlan(r.Responses[1].GetResponseRange().Kvs[0].Value, &p) || p.ClusterIdentity != t.ClusterIdentity || p.DrainID != "" || p.EtcdID != t.EtcdID || model.AdminAddr != p.Nodes[t.NodeID]+"/clusters/"+t.Name {
 		return ErrNotLeader
 	}
 	return nil

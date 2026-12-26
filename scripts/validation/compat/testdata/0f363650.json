@@ -1,0 +1,211 @@
+{
+  "producer": "0f3636507a6b1b3737bb3674dffb739651a4cd9d",
+  "route_digest": "66de29876ff973b5142151c47f3c218ca411d8cfaff68eec19c06c667873a7d9",
+  "format": "managed-lease-1",
+  "directions": [
+    "previous/current",
+    "current/previous",
+    "current/previous/current",
+    "current/current"
+  ],
+  "data": {
+    "directory": [
+      {
+        "cluster_id": "00000000-0000-4000-8000-000000000001",
+        "name": "fixture",
+        "generation": 1
+      }
+    ],
+    "group": {
+      "id": 1,
+      "servers": [
+        {
+          "server": "a.test:3",
+          "datacenter": "",
+          "action": {},
+          "replica_group": false
+        },
+        {
+          "server": "b.test:3",
+          "datacenter": "",
+          "action": {},
+          "replica_group": false
+        }
+      ],
+      "promoting": {},
+      "out_of_sync": false
+    },
+    "slot": {
+      "id": 8,
+      "group_id": 1,
+      "action": {}
+    },
+    "plan": {
+      "online_slot_moves": true,
+      "cluster_id": "00000000-0000-4000-8000-000000000001",
+      "name": "fixture",
+      "generation": 1,
+      "protocol": 1,
+      "etcd_id": "37",
+      "nodes": {
+        "a": "a.test:1",
+        "b": "b.test:2"
+      },
+      "fingerprint": "fixture",
+      "metadata_writes": true,
+      "lease_ttl_seconds": 15,
+      "renew_deadline_seconds": 10,
+      "retry_period_seconds": 2,
+      "drain_timeout_seconds": 10
+    },
+    "pending": {
+      "id": "018f70b9-309e-7c51-8e40-5e5ed560092d",
+      "cluster_id": "00000000-0000-4000-8000-000000000001",
+      "name": "fixture",
+      "generation": 1,
+      "actor": "fixture",
+      "role": "admin",
+      "action": "slot-move",
+      "digest": "fixture",
+      "epoch": 9007199254740995,
+      "revision": 9007199254740998,
+      "state": "copying"
+    },
+    "done": {
+      "id": "018f70b9-309e-7c51-8e40-5e5ed560092d",
+      "cluster_id": "00000000-0000-4000-8000-000000000001",
+      "name": "fixture",
+      "generation": 1,
+      "actor": "fixture",
+      "role": "admin",
+      "action": "slot-move",
+      "digest": "fixture",
+      "epoch": 9007199254740995,
+      "revision": 9007199254740999,
+      "state": "committed"
+    },
+    "move": {
+      "term": {
+        "cluster_id": "00000000-0000-4000-8000-000000000001",
+        "name": "fixture",
+        "generation": 1,
+        "protocol": 1,
+        "node_id": "a",
+        "boot_id": "00000000-0000-4000-8000-000000000002",
+        "phase": "ready",
+        "etcd_id": "37",
+        "plan_revision": 9007199254740993,
+        "owner_id": "fixture",
+        "epoch": 9007199254740995,
+        "lease_id": 12,
+        "mod_revision": 9007199254740997
+      },
+      "id": "018f70b9-309e-7c51-8e40-5e5ed560092d",
+      "phase": "copying",
+      "slot": 8,
+      "databases": 16,
+      "method": 0,
+      "from": 1,
+      "to": 2,
+      "source": {
+        "resource_id": "",
+        "kind": "",
+        "address": "",
+        "boot_id": ""
+      },
+      "target": {
+        "resource_id": "",
+        "kind": "",
+        "address": "",
+        "boot_id": ""
+      },
+      "source_master": {
+        "source": "",
+        "epoch": 0
+      },
+      "target_master": {
+        "source": "",
+        "epoch": 0
+      },
+      "entries": [
+        {
+          "token": "entry-a",
+          "boot": "boot-a",
+          "address": "",
+          "before": "",
+          "after": "",
+          "route": {
+            "id": 8,
+            "backend_addr": "a.test:3",
+            "backend_addr_group_id": 1,
+            "dispatch_epoch": 9007199254740995,
+            "dispatch_seq": 1
+          }
+        },
+        {
+          "token": "entry-b",
+          "boot": "boot-b",
+          "address": "",
+          "before": "",
+          "after": "",
+          "route": {
+            "id": 9,
+            "backend_addr": "b.test:3",
+            "backend_addr_group_id": 2,
+            "dispatch_epoch": 9007199254740995,
+            "dispatch_seq": 1
+          }
+        }
+      ],
+      "keys": 0
+    },
+    "admission": {
+      "term": {
+        "cluster_id": "00000000-0000-4000-8000-000000000001",
+        "name": "fixture",
+        "generation": 1,
+        "protocol": 1,
+        "node_id": "a",
+        "boot_id": "00000000-0000-4000-8000-000000000002",
+        "phase": "ready",
+        "etcd_id": "37",
+        "plan_revision": 9007199254740993,
+        "owner_id": "fixture",
+        "epoch": 9007199254740995,
+        "lease_id": 12,
+        "mod_revision": 9007199254740997
+      },
+      "token": "entry-a",
+      "start_time": "boot-a"
+    },
+    "route": {
+      "slots": [
+        {
+          "id": 8,
+          "backend_addr": "a.test:3",
+          "backend_addr_group_id": 1,
+          "dispatch_epoch": 9007199254740995,
+          "dispatch_seq": 1
+        },
+        {
+          "id": 9,
+          "backend_addr": "b.test:3",
+          "backend_addr_group_id": 2,
+          "dispatch_epoch": 9007199254740995,
+          "dispatch_seq": 1
+        }
+      ],
+      "acl": {
+        "revision": 9007199254740993,
+        "enabled": false,
+        "users": null,
+        "updated_at": ""
+      },
+      "qps": {
+        "revision": 9007199254740993,
+        "limit": 10,
+        "updated_at": ""
+      }
+    }
+  }
+}

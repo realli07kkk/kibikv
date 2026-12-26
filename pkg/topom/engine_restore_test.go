@@ -21,6 +21,16 @@ func TestIsolatedRestoreValkey(t *testing.T) { testIsolatedRestore(t, false) }
 func TestCoordinatedRestoreValkey(t *testing.T) { testIsolatedRestore(t, true) }
 
 func testIsolatedRestore(t *testing.T, coordinated bool) {
+	testArchiveExchange(t, coordinated, nil)
+}
+
+type archiveReference struct {
+	ID, Ordinary string
+	Expires      int64
+}
+
+// 版本联调在真实归档完成后交换来源。默认回归仍在同一进程完成采集、预检、恢复和业务读回。
+func testArchiveExchange(t *testing.T, coordinated bool, exchange func(string, archiveReference) (string, archiveReference, bool)) {
 	bin := migrationServerBinary(t)
 	archive := t.TempDir()
 	source := func() *migrationRedis {
@@ -64,7 +74,6 @@ func testIsolatedRestore(t *testing.T, coordinated bool) {
 		return s
 	}
 	origin := product("origin", a, b)
-	fresh := product("recovery", c, d)
 	at := time.Now().Add(time.Hour).UnixMilli()
 	a.do("SET", "{a}binary\x00", "data\xff", "PXAT", at)
 	a.do("XADD", "{a}events", "*", "field", "value")
@@ -133,6 +142,14 @@ func testIsolatedRestore(t *testing.T, coordinated bool) {
 	if d := originView.Readiness; d == nil || d.Point == nil || d.Point.ID != out.ID || d.Point.Coordinated != coordinated || d.Point.Remote || d.Point.Readback != 0 || d.Fresh != 2 {
 		t.Fatalf("incorrect source readiness %+v", d)
 	}
+	if exchange != nil {
+		dir, ref, read := exchange(archive, archiveReference{out.ID, ordinary, at})
+		if !read {
+			return
+		}
+		archive, out.ID, ordinary, at = dir, ref.ID, ref.Ordinary, ref.Expires
+	}
+	fresh := product("recovery", c, d)
 	api := newApiClient(fresh)
 	path := api.encodeURL("/api/topom/rdb-analysis/backups/%s", api.xauth)
 	var view backup.View

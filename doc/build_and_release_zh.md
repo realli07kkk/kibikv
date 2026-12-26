@@ -10,6 +10,10 @@
 
 打包仍检查兼容的独立 HA 二进制。共享节点用 [managed-core 模板](../deploy/templates/managed-core.service.template)，只依赖 Core 和目标机上的受管配置。部署渲染不会签发密钥、切换目录模式或安装服务。
 
+## 跨版本本地回归
+
+沿用上一节的两个临时依赖，执行 `make check-compat`。需要本机可读的完整提交 `0f3636507a6b1b3737bb3674dffb739651a4cd9d`、Go 工具链、模块缓存、Git、tar、Python 3 和回环监听。该组合仅为变更前快照与当前检出的同代回归，不推导其他发行版或生产支持范围。执行器归档固定提交，在临时目录用原产品源码编译两个版本。只有测试驱动共用。[兼容样本与命令](../scripts/validation/README.md#跨版本本机专项)维护对照、失败条件及复测步骤。
+
 `go run -mod=readonly ./scripts/validation/features` 核对能力静态投影。评审登记变更后加 `-write` 更新部署投影，再执行模型测试、部署测试和混合版本检查。能力阶段和默认值不得随生成物自动改变。
 
 ## 常用命令

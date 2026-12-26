@@ -1,0 +1,36 @@
+{
+  "producer": "0f3636507a6b1b3737bb3674dffb739651a4cd9d",
+  "format": "managed-lease-1",
+  "plan": {
+    "online_slot_moves": true,
+    "work": {
+      "enabled": true,
+      "parallel": 2,
+      "archive": true,
+      "backup_interval_seconds": 3600,
+      "notifications": true
+    },
+    "failover": {
+      "failover_mode": "observe",
+      "failover_interval": "3s",
+      "failover_max_replica_down": "20s",
+      "failover_probe_timeout": "50ms",
+      "proxy_drain_timeout": "1s"
+    },
+    "cluster_id": "00000000-0000-4000-8000-000000000001",
+    "name": "fixture",
+    "generation": 1,
+    "protocol": 1,
+    "etcd_id": "37",
+    "nodes": {
+      "a": "a.test:1",
+      "b": "b.test:2"
+    },
+    "fingerprint": "fixture",
+    "metadata_writes": true,
+    "lease_ttl_seconds": 15,
+    "renew_deadline_seconds": 10,
+    "retry_period_seconds": 2,
+    "drain_timeout_seconds": 10
+  }
+}

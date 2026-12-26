@@ -362,6 +362,11 @@ gotest: kibikv-deps
 test-managed-ha: kibikv-deps
 	KIBIKV_ETCD_SERVER_BINARY="$(abspath $(KIBIKV_ETCD_SERVER_BINARY))" KIBIKV_TEST_KIBIKV_SERVER="$(abspath $(KIBIKV_TEST_KIBIKV_SERVER))" python3 -B scripts/validation/managed_ha.py
 
+.PHONY: check-compat
+check-compat:
+	python3 -B -m unittest scripts/validation/test_compatibility.py
+	KIBIKV_ETCD_SERVER_BINARY="$(abspath $(KIBIKV_ETCD_SERVER_BINARY))" KIBIKV_TEST_KIBIKV_SERVER="$(abspath $(KIBIKV_TEST_KIBIKV_SERVER))" python3 -B scripts/validation/compatibility.py
+
 .PHONY: check-imports
 check-imports:
 	go test -mod=readonly ./scripts/validation/imports

@@ -249,7 +249,7 @@ func (c *Client) ReadSlotMove(ctx context.Context, t models.Term, q models.SlotM
 	var m models.SlotMove
 	var p models.ControlPlan
 	if json.Unmarshal(res.Responses[0].GetResponseRange().Kvs[0].Value, &m) != nil || m.ID != q.ID || m.Term != t || m.Phase != q.Phase ||
-		json.Unmarshal(res.Responses[1].GetResponseRange().Kvs[0].Value, &p) != nil || !p.OnlineSlotMoves || !p.MetadataWrites {
+		!trustedPlan(res.Responses[1].GetResponseRange().Kvs[0].Value, &p) || p.ClusterIdentity != t.ClusterIdentity || p.DrainID != "" || p.EtcdID != t.EtcdID || !p.OnlineSlotMoves || !p.MetadataWrites {
 		return nil, ErrUnsafe
 	}
 	// 前缀的版本上界无法发现删除。按不可变参与集合二次读取，防止丢失归属记录后仍然放行。

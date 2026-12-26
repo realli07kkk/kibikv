@@ -52,7 +52,7 @@ func (c *Client) ReadFailover(ctx context.Context, t models.Term, q models.Route
 	var f models.Failover
 	var p models.ControlPlan
 	if json.Unmarshal(r.Responses[0].GetResponseRange().Kvs[0].Value, &f) != nil || f.ClusterIdentity != t.ClusterIdentity || f.OperationID != q.Operation ||
-		json.Unmarshal(r.Responses[1].GetResponseRange().Kvs[0].Value, &p) != nil || p.Failover.Mode != models.FailoverAuto {
+		!trustedPlan(r.Responses[1].GetResponseRange().Kvs[0].Value, &p) || p.ClusterIdentity != t.ClusterIdentity || p.DrainID != "" || p.EtcdID != t.EtcdID || p.Failover.Mode != models.FailoverAuto {
 		return nil, ErrUnsafe
 	}
 	if f.Group < 1 || f.Group > models.MaxGroupId {
