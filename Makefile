@@ -365,6 +365,12 @@ test-managed-ha: kibikv-deps
 	KIBIKV_ETCD_SERVER_BINARY="$(abspath $(KIBIKV_ETCD_SERVER_BINARY))" KIBIKV_TEST_KIBIKV_SERVER="$(abspath $(KIBIKV_TEST_KIBIKV_SERVER))" go test -race -count=1 -run '^Test(Catalog|Shared|Failover|Lease|OperationHandover|OperationPITR|SentinelPrimaryAgreement|SentinelPlannedFailoverValkey|SentinelElectionRoutesValkey|MasterElectionDrainsMigrationBeforePublish|MasterElectionSurvivesReload|ManagedMigration|ManagedConsole|MigrationValkeyMultipleDatabases|MigrationResumesAtDBZeroAfterSourceSwitch|Native|RotatePeerTLS|ShortStopReceipt|ShortBudget|UnknownOnlyQueriesReceipt|AddressPoolRevision)' ./cmd/core ./cmd/console ./pkg/coreclient ./pkg/ops ./pkg/backup ./pkg/alert ./pkg/failover ./pkg/models/etcd ./pkg/topom ./pkg/proxy ./pkg/utils/tlsconfig ./pkg/utils/redis
 	python3 -B -m unittest discover -s deploy -p test_render.py
 
+.PHONY: check-imports
+check-imports:
+	go test -mod=readonly ./scripts/validation/imports
+	go run -mod=readonly ./scripts/validation/imports
+	go run -mod=readonly ./scripts/validation/imports -tags cgo_jemalloc
+
 .PHONY: test-valkey-slots
 test-valkey-slots: kibikv-server
 	cd $(VALKEY9_DIR) && ./runtest --single integration/kibikv-slots --clients 1

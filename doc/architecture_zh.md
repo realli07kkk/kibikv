@@ -172,6 +172,8 @@ flowchart LR
 
 ## 代码地图
 
+[包依赖检查](../scripts/validation/imports/main.go)按 Go 完整包路径检查 `pkg/models` 与 `pkg/proxy`。模型层不经辅助库反向引入 Proxy 主包，二者均不依赖具体 etcd 客户端、注册驱动、Topom、管理命令或部署工具。业务接入点依赖 `models.Client`、`OnlineRegistry`，由 [Proxy 命令入口](../cmd/proxy/main.go) 装配。测试图独立解析，在线集成测试的两条驱动接线不能转入生产。修改驱动或入口前后运行 [构建检查](build_and_release_zh.md#常用命令)。
+
 ### cmd/
 
 | 路径 | 符号 / 关键内容 |

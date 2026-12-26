@@ -10,6 +10,8 @@
 
 ## 常用命令
 
+`make check-imports` 用本机默认构建与 `cgo_jemalloc` 各取一次完整依赖图。先备好模块缓存，Linux 发布标签遵守下文平台探测要求。解析时禁用模块代理和 workspace 替换、禁止改写 `go.mod`。使用 `go run ./scripts/validation/imports -tags 标签` 可复核单一构建。取图时清空 GOFLAGS，发布标签要求实际链接 CGO 绑定。输出含 GOOS、GOARCH、CGO、GOFLAGS、范围、违规最短链和导入位置。缺包、过期的测试例外和不完整构建都返回失败。详见[代码地图](architecture_zh.md#代码地图)。
+
 更新内嵌命令元数据时，先审核 [静态单键清单](../pkg/proxy/internal/commandgen/reviewed.go)，再运行 `go generate -mod=readonly ./pkg/proxy`，核对 `single_key_gen.go` 和命令兼容测试。普通构建使用已提交的生成表。验证分片还需在 `tools/kibikv-bench` 内执行 `go test -mod=readonly ./...`。有新引擎产物时，用 `KIBIKV_TEST_KIBIKV_SERVER` 指定本次构建的绝对路径以运行真实进程测试。参考[故障场景](runtime_and_recovery_zh.md)。
 
 `make` 的默认目标是 `build-all`。本机构建包含 `kibikv-server`、`kibikv-core`、`kibikv-proxy`、`kibikv-admin`、`kibikv-ha`、`kibikv-console`、`kibikv-shake` 和 `kibikv-bench`。完整产物包含兼容命令与许可文件。`make kibikv-dashboard`、`make kibikv-fe` 和已有的 `codis-*` 目标转到对应的新目标，详见[兼容入口和升级说明](kibikv_rename_migration_zh.md)。
