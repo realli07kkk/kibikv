@@ -72,4 +72,4 @@ P2，关联 E03、E08、E10、E32、E38。[Core 停止路径](../../cmd/core/nod
 
 ## 下一步
 
-0016-D 的本机进程、信号、监听、连接、路由和审计用例已通过。待 Linux 真机受控部署核对外部负载均衡摘流和服务管理器停止窗口。执行与记录按[验证 SOP](../validation/linux_validation_sop_zh.md)。
+0016-D 的本机进程、信号、监听、连接、路由和审计用例已通过。待 Linux 真机受控部署核对从负载均衡移除 Proxy 的效果和服务管理器停止窗口。执行与记录见验证 SOP 的[负载均衡与停止时限](../validation/linux_validation_sop_zh.md#负载均衡与停止时限)。

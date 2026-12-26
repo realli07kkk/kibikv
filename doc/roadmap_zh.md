@@ -23,7 +23,7 @@
 | 验证故障交错与退出 | P1 [后台核对](issues/0010-reconcile.md) 依赖计划输入、版本失效和去重规则。P2 [计划退出](issues/0016-shutdown.md) 可先验原流程，再联测队列 | 目录撤销、失权、排空和未知回执交错时不丢核对、不重复执行。联合场景按实际环境分别签收 |
 | 单独评估数据面成本 | P2 [多键请求成本](issues/0015-request-cost.md) 先交付只读计量 | 先证明真实工作量与计量开销，再评审限制。性能与隔离收益只由授权环境签收 |
 
-下一轮可分别安排两项。[KIBI-0016](issues/0016-shutdown.md#下一步) 在受控部署核对外部负载均衡和服务管理器。[KIBI-0015](issues/0015-request-cost.md#下一步) 在获准的隔离环境评估计量开销与可选限额。完整 E 条款、Linux 与生产签收仍在 [KIBI-0001](issues/0001-core-ha.md) 记录。
+Linux 计划见[工程改进专项](validation/linux_validation_sop_zh.md#spec-0002-工程改进专项)。下一轮可分别安排两项。[KIBI-0016](issues/0016-shutdown.md#下一步) 在受控部署核对外部负载均衡和服务管理器。[KIBI-0015](issues/0015-request-cost.md#下一步) 在获准的隔离环境评估计量开销与可选限额。完整 E 条款、Linux 与生产签收仍在 [KIBI-0001](issues/0001-core-ha.md) 记录。
 
 ## 一、三个复现的修复与复核
 

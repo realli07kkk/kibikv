@@ -1,5 +1,7 @@
 # 真机验证进度索引
 
+**SPEC-0002 待验**　[工程改进专项](linux_validation_sop_zh.md#spec-0002-工程改进专项)覆盖 `26bf6f23` 汇总的 11 个事项和五个联合场景。[本机复测](../specs/0002-engineering-contracts.md#本机复测)已有 43 条通过证据，0015-B、0015-D、0016-D 仍待后续验证。本专项尚无 Linux 实测记录。
+
 **共享 Core 待验**　[第五阶段核对](../specs/core-ha/KibiKV-Core-v4.1-stage5-67a224eb.md)对应 `67a224eb` 的本机证据，后续目录、排空、停服与受限接管回归只补充 macOS 本机证据。未签收 Linux 三机、生产自动切换或恢复时限。见 [KIBI-0001](../issues/0001-core-ha.md) 和[路线图](../roadmap_zh.md)。不得沿用 ENV-05 的结果；如需改变三机角色，必须按下方 SOP 先取得明确授权。
 
 **最近一轮 Linux 记录**　[ENV-05 三机补验与修复](env05_linux_regression_zh.md#三机补验与修复)以 `master` 的 `3733bc45` 加工作区变更复验。最终选定步骤 **137 通过、0 失败、0 阻塞、2 项重复步骤跳过**。Linux Go 顶层 2111 通过、14 跳过。ego-browser 服务器场景 7/7。三成员 mTLS 轮换和分区恢复通过。未做压测，未重跑上轮外部安全审计。三台 ECS 及配套资源已[释放并复核](env05_linux_regression_zh.md#云资源释放核验)。

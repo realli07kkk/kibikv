@@ -69,4 +69,4 @@ P2。当前 [QPS 与带宽规则](../../pkg/proxy/rate_policy.go) 面向客户�
 
 ## 下一步
 
-本机仅完成第一步。0015-B 的拒绝试点须先评审限额和拒绝语义。0015-D 待获准在 Linux 隔离环境中按[验证 SOP](../validation/linux_validation_sop_zh.md)对照实测。未作压测，不能据功能样本推断计量开销和隔离收益。
+本机仅完成第一步。0015-B 的拒绝试点须先评审限额和拒绝语义。0015-D 待获准在 Linux 隔离环境中按[验证 SOP 的隔离环境专项](../validation/linux_validation_sop_zh.md#隔离环境专项)对照实测。未作压测，不能据功能样本推断计量开销和隔离收益。
