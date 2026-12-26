@@ -46,9 +46,11 @@ func TestManagedPersistentE46AndHandoff(t *testing.T) {
 	}
 	owner, err := acquire()
 	checked(t, err)
-	if err := managed.PrepareCluster(id, "owner", nil, nil); err == nil {
-		t.Fatal("converted a running single Core")
-	}
+	t.Run("single-lock", func(t *testing.T) {
+		if err := managed.PrepareCluster(id, "owner", nil, nil); err == nil {
+			t.Fatal("converted a running single Core")
+		}
+	})
 	checked(t, old.ReleaseLock(owner))
 	s, o := acquireManaged(t, managed, id)
 	status, err := legacy.ClusterStatus(id)
@@ -62,9 +64,16 @@ func TestManagedPersistentE46AndHandoff(t *testing.T) {
 		t.Fatal("missing persistent lock")
 	}
 	checked(t, managed.Close())
-	if _, err := acquire(); err == nil {
-		t.Fatal("legacy stole orphan lock")
-	}
+	t.Run("orphan", func(t *testing.T) {
+		if _, err := acquire(); err == nil {
+			t.Fatal("legacy stole orphan lock")
+		}
+		info, err := old.ShowLock()
+		checked(t, err)
+		if info == nil || info.CreateRevision != o.CreateRevision || info.Lease != 0 {
+			t.Fatal("persistent owner changed after exit")
+		}
+	})
 	if err := newClient().PrepareCluster(id, "wrong", nil, nil); err == nil {
 		t.Fatal("accepted different control identity")
 	}
@@ -90,9 +99,11 @@ func TestManagedPersistentE46AndHandoff(t *testing.T) {
 	close(start)
 	checked(t, current.ReleaseLock(newOwner))
 	wg.Wait()
-	if _, err := acquire(); err == nil {
-		t.Fatal("empty lock allowed bypass")
-	}
+	t.Run("released", func(t *testing.T) {
+		if _, err := acquire(); err == nil {
+			t.Fatal("empty lock allowed bypass")
+		}
+	})
 	for _, bad := range []models.ClusterIdentity{newIdentity(id.Name), {ID: id.ID, Name: "renamed", Generation: 1}, {ID: id.ID, Name: id.Name, Generation: 2}} {
 		if err := newClient().PrepareCluster(bad, "owner", nil, nil); err == nil {
 			t.Fatal("accepted conflicting identity")
@@ -102,9 +113,11 @@ func TestManagedPersistentE46AndHandoff(t *testing.T) {
 		t.Fatal("stale handoff succeeded")
 	}
 	checked(t, legacy.HandoffCluster(id, status.Revision))
-	if _, err := current.AcquireLock(newIntegrationLockTopom(id.Name, "new")); err == nil {
-		t.Fatal("stale managed client after handoff")
-	}
+	t.Run("handoff", func(t *testing.T) {
+		if _, err := current.AcquireLock(newIntegrationLockTopom(id.Name, "new")); err == nil {
+			t.Fatal("stale managed client after handoff")
+		}
+	})
 	if err := newClient().PrepareCluster(id, "owner", nil, nil); err == nil {
 		t.Fatal("managed auto-reclaim after handoff")
 	}
@@ -114,9 +127,11 @@ func TestManagedPersistentE46AndHandoff(t *testing.T) {
 	transferred, err := legacy.ClusterStatus(id)
 	checked(t, err)
 	checked(t, legacy.ReenrollCluster(id, transferred.Revision))
-	if _, err := acquire(); err == nil {
-		t.Fatal("legacy acquired pending cluster")
-	}
+	t.Run("reenrolled", func(t *testing.T) {
+		if _, err := acquire(); err == nil {
+			t.Fatal("legacy acquired pending cluster")
+		}
+	})
 	s, o = acquireManaged(t, newClient(), id)
 	checked(t, s.ReleaseLock(o))
 }

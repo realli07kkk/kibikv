@@ -4,6 +4,8 @@
 
 ## 共享 Core 的隔离验收
 
+`make check-managed-ha` 枚举当前版本可找到的包和测试，不代替实跑。`make test-managed-ha` 使用[本机清单](../scripts/validation/managed_ha.json)保留已有前缀选例，同时按包、完整名称、必要子测试和部署渲染用例核对本轮结果。缺少、跳过、重复冲突、缓存、执行中断或输入变化均不算通过。[证据及排障](../scripts/validation/README.md#共享-core-本机专项)按本机子条件记账。
+
 在 macOS 或 Linux 完成本机编译后，显式指定两个可执行文件，运行 `KIBIKV_ETCD_SERVER_BINARY=/absolute/path/etcd KIBIKV_TEST_KIBIKV_SERVER="$PWD/bin/kibikv-server" make test-managed-ha`。缺少引擎或 etcd 时目标会失败。该目标运行竞态测试和部署渲染，包含[共享任务接管](managed_core_zh.md#本地验证)、原生多地址 Admin、[独立进程在线 slot 迁移](managed_core_zh.md#多入口在线-slot-迁移)、实际 RDB 文件回读、临时编译的 Shake 中断、Console 控制器、TLS 换根和受限恢复。需提供 Node.js 执行控制器用例。Server 必须从同版源码构建，旧二进制即使显示相同的 Valkey 版本也可能不支持 `kibikv-control-grant`。使用临时目录、回环监听和本轮创建的子进程，不能替代生产断电验收。详见[验证范围](managed_core_zh.md#本地验证与生产准入)。
 
 打包仍检查兼容的独立 HA 二进制。共享节点用 [managed-core 模板](../deploy/templates/managed-core.service.template)，只依赖 Core 和目标机上的受管配置。部署渲染不会签发密钥、切换目录模式或安装服务。

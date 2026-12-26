@@ -17,6 +17,13 @@
 - 脚本只做单机布局：core、console、proxy、kibikv-server、etcd（本地模式时）全部同机，coordinator 统一为 etcd 3.7（也可以用 `--etcd-endpoints` / `--etcd-config` 接外部 etcd）。ENV-01 那种双机布局没有脚本化。
 - 证据是本地 JSON 文件，默认落在 `.runtime/`（已 gitignore）；入库的只有文档，以及文档里引用的证据路径。
 
+## 共享 Core 本机专项
+
+- 按[构建说明](../../doc/build_and_release_zh.md#共享-core-的隔离验收)准备真实二进制并执行。只做选例预检可用 `make check-managed-ha`。直接运行 `python3 -B scripts/validation/managed_ha.py --report 新文件路径` 可指定本轮报告文件，环境变量和 Make 目标一致。拒绝覆盖已有报告。
+- [清单](managed_ha.json)只绑定 E 条款中本机可观察的断言。Go 项为包路径、冒号、完整测试名和必要的子测试路径，部署项为 `deploy` 和测试类方法。`pending` 记录当前未映射的专项。`extra_required` 记录跨模块必验及必须出现的子项，参与判错，不增加 E 覆盖数。新增用例保留前缀外显式映射。变更必选集合要复核条款依据及替代关系。
+- [执行器](managed_ha.py)仅消费新启动的 Go JSON 事件及当前 Python 用例事件。结果默认落在被忽略的 `.runtime/managed-ha/` 下。报告含运行编号、提交、输入和依赖摘要、选例、逐条件结果与异常。没有报告或报告不完整均不得签收。可单独执行 `go test -race -count=1 -json -run '^测试名$' ./包名` 定位，原始输出仅供本机排障，脱敏后再引用。Linux、生产及整项 E 验收独立登记。
+- `python3 -B -m unittest scripts/validation/test_managed_ha.py` 验证异常流。`make check-imports` 单独检查[构建图](imports/main.go)，不需要启动服务。
+
 ## 目录结构
 
 ```text

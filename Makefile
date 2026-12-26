@@ -360,16 +360,17 @@ gotest: kibikv-deps
 
 .PHONY: test-managed-ha
 test-managed-ha: kibikv-deps
-	@test -x "$(KIBIKV_ETCD_SERVER_BINARY)" && test -x "$(KIBIKV_TEST_KIBIKV_SERVER)" || { echo "Set KIBIKV_ETCD_SERVER_BINARY and KIBIKV_TEST_KIBIKV_SERVER to executable paths"; exit 1; }
-	@case "$$(go env GOOS)" in darwin|linux) ;; *) echo "Local isolation tests require Unix sockets and signals"; exit 1;; esac
-	KIBIKV_ETCD_SERVER_BINARY="$(abspath $(KIBIKV_ETCD_SERVER_BINARY))" KIBIKV_TEST_KIBIKV_SERVER="$(abspath $(KIBIKV_TEST_KIBIKV_SERVER))" go test -race -count=1 -run '^Test(Catalog|Shared|Failover|Lease|OperationHandover|OperationPITR|SentinelPrimaryAgreement|SentinelPlannedFailoverValkey|SentinelElectionRoutesValkey|MasterElectionDrainsMigrationBeforePublish|MasterElectionSurvivesReload|ManagedMigration|ManagedConsole|MigrationValkeyMultipleDatabases|MigrationResumesAtDBZeroAfterSourceSwitch|Native|RotatePeerTLS|ShortStopReceipt|ShortBudget|UnknownOnlyQueriesReceipt|AddressPoolRevision)' ./cmd/core ./cmd/console ./pkg/coreclient ./pkg/ops ./pkg/backup ./pkg/alert ./pkg/failover ./pkg/models/etcd ./pkg/topom ./pkg/proxy ./pkg/utils/tlsconfig ./pkg/utils/redis
-	python3 -B -m unittest discover -s deploy -p test_render.py
+	KIBIKV_ETCD_SERVER_BINARY="$(abspath $(KIBIKV_ETCD_SERVER_BINARY))" KIBIKV_TEST_KIBIKV_SERVER="$(abspath $(KIBIKV_TEST_KIBIKV_SERVER))" python3 -B scripts/validation/managed_ha.py
 
 .PHONY: check-imports
 check-imports:
 	go test -mod=readonly ./scripts/validation/imports
 	go run -mod=readonly ./scripts/validation/imports
 	go run -mod=readonly ./scripts/validation/imports -tags cgo_jemalloc
+
+.PHONY: check-managed-ha
+check-managed-ha:
+	python3 -B scripts/validation/managed_ha.py --plan
 
 .PHONY: test-valkey-slots
 test-valkey-slots: kibikv-server
