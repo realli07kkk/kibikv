@@ -861,6 +861,7 @@ func (s *Router) handleRequestGet(r *Request) error {
 		}
 		s.hotKeyCache.served(e)
 		s.hotKeyCache.budget.avoided.Add(1)
+		r.cost.plan(costLocal, 0)
 		r.Resp = e.reply(r.resp3)
 		// Publish the entry's frame to the writer so the hit is written
 		// without walking (or re-encoding) the RESP tree. The reference taken
@@ -953,6 +954,12 @@ func (d *Router) dispatchMGetWithHotKeyCache(r *Request) error {
 			if hit.entry != nil && !d.validCachedHit(hit.token, hit.entry.expireAt) {
 				return d.dispatchMGet(r)
 			}
+		}
+		// 命中已复核。即使缓存回复因字节预算被拒，也不能把这些键记成未派发。
+		if len(missed) == 0 {
+			r.cost.plan(costLocal, 0)
+		} else {
+			r.cost.plan(costSplit, len(missed))
 		}
 		var cachedBytes int64
 		for i, resp := range values {

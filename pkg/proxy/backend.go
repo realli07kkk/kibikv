@@ -101,6 +101,7 @@ func (q *backendQueue) tryEnqueue(r *Request) (uint64, bool) {
 		switch {
 		case dif == 0:
 			if q.enqueuePos.CompareAndSwap(pos, pos+1) {
+				r.acceptCost(q)
 				node.request = r
 				node.sequence.Store(pos + 1)
 				return pos, true
@@ -370,10 +371,7 @@ func (bc *BackendConn) prepareEnqueue(r *Request) {
 		bc.lane.refs.Add(1)
 		r.aclQueued = true
 	}
-	r.backendQueued = true
-	if r.account != nil {
-		r.account.enqueue()
-	}
+	r.backendQueued = r.account == nil || r.account.enqueue()
 	r.latency.enqueue()
 	if r.Batch != nil {
 		r.Batch.Add(1)

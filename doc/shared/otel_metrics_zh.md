@@ -1,12 +1,12 @@
 ## KibiKV 原生 OpenTelemetry 指标字典
 
-这份字典覆盖 373 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。161 个由 Go 组件直接上报，212 个由 Core 从集群监控帧转换。不同资源可以使用同一个名称，共有 285 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
+这份字典覆盖 381 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。169 个由 Go 组件直接上报，212 个由 Core 从集群监控帧转换。不同资源可以使用同一个名称，共有 285 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
 
 ## 读数约定
 
-- **Gauge**（265 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
-- **Sum**（91 个）是单调累加的累计值。按实例和标签分开计算增量或速率，再按需要聚合。实例重启或手动清零可能重置基线。只有一个样本的短任务请查原值。
-- **Histogram**（17 个）是以秒计的累计耗时分布。在配套 VictoriaMetrics 中，`_count` 为样本数，`_sum` 为耗时之和，`_bucket` 按 `le` 标记不超过桶边界的样本数。区间均值用同段耗时增量除以样本增量，分位数从桶计算。没有新样本时不应解释为零延迟。
+- **Gauge**（267 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
+- **Sum**（93 个）是单调累加的累计值。按实例和标签分开计算增量或速率，再按需要聚合。实例重启或手动清零可能重置基线。只有一个样本的短任务请查原值。
+- **Histogram**（21 个）是累计分布。耗时用秒，步数、命令数用 `1`。在配套 VictoriaMetrics 中，`_count` 为样本数，`_sum` 为观测值之和，`_bucket` 按 `le` 标记不超过桶边界的样本数。区间均值用同段总和增量除以样本增量，分位数从桶计算。没有新样本不能解释为零。计数桶上界为 0、1、2、4、8、16、32、64、128、256、512、1024、4096、16384、65536 及正无穷。
 - **单位**沿用 OTLP 元数据。`1` 表示数量、状态、标识或无量纲比值，`1/s` 表示每秒次数，`{cpu}` 表示核数，`%` 表示百分数。`By` 表示字节，`By/s` 和 `KiBy/s` 分别表示字节每秒和 KiB 每秒。`s`、`us` 表示秒和微秒，`ms/s` 与 `us/s` 表示每秒累计的毫秒和微秒。
 - **资源**用 `service.name` 区分 `kibikv-proxy`、`kibikv-core`、`kibikv-ha`、`kibikv-console`、`kibikv-admin` 和 `kibikv-shake`，另有 `service.instance.id`、`service.version` 和 `kibikv.component`。单机每次初始化生成新实例标识。共享 Core 同一进程共用实例标识，进程指标只上报一次。每个运行集群带 `kibikv.product`、`kibikv.cluster.id` 和 `kibikv.cluster.generation`。节点上报的集群在线状态用数据点属性 `kibikv.product` 和 `cluster_id` 区分集群。表中「通用」指全部六种组件，短任务可能只在退出时上报一次。
 - **升级查询**　旧服务名为 `kibikv-dashboard`、`kibikv-fe`。查询跨版本区间时同时选择新旧服务。`kibikv_dashboard_*` 指标由 Core 上报，名称保持不变。
@@ -271,6 +271,21 @@
 | `kibikv_reactor_write_pause_duration_seconds` | 背压持续时间 | Histogram | `s` | Proxy | `reactor` | 进入暂停到恢复读取或关闭会话的耗时。仍在暂停的会话尚未生成耗时样本。 |
 | `kibikv_reactor_write_would_block_total` | 写入暂不可用 | Sum | `1` | Proxy | `reactor` | 非阻塞客户端写操作返回暂时不可写的次数。单个会话可重复触发。 |
 | `kibikv_reactor_slow_disconnects_total` | 慢读超时断连 | Sum | `1` | Proxy | `reactor` | 输出受阻持续达到发送超时，事件循环主动断开慢客户端的累计次数。 |
+
+### Proxy 请求成本
+
+| 指标名 | 中文名 | 类型 | 单位 | 组件 | 额外属性 | 统计口径 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `kibikv_proxy_work_inflight` | 当前在途后端命令 | Gauge | `1` | Proxy | — | 本进程尚未完成的已接手业务帧和迁移辅助帧。逐帧收回或在终止时收回剩余数。 |
+| `kibikv_proxy_work_peak` | 在途后端命令峰值 | Gauge | `1` | Proxy | — | 自进程启动以来同时在途的后端命令最大数，进程重启后重计。 |
+| `kibikv_proxy_work_planned` | 预计后端命令数 | Histogram | `1` | Proxy | `path` | 每条纳入观测的前端命令一个样本。排除缓存命中后按可用聚合组或逐键数估计，迁移辅助帧不计入。 |
+| `kibikv_proxy_work_commands` | 已派发后端命令数 | Histogram | `1` | Proxy | `path` | 每条前端命令被后端发送路径接手的业务帧数，打包仍逐帧计。后端断开时可能未收到或未执行。 |
+| `kibikv_proxy_work_connections` | 使用的后端连接数 | Histogram | `1` | Proxy | `path` | 每条前端命令涉及的后端连接对象去重数，含迁移辅助访问。同一连接对象重连不重复计数。 |
+| `kibikv_proxy_work_duration_seconds` | 后端工作完成耗时 | Histogram | `s` | Proxy | `path` | 从进入路由到派发结束且最后一份后端工作完成或终止。含本地命中和未发出，不含客户端读走回复的等待时间。 |
+| `kibikv_proxy_work_unsent_total` | 未派发后端命令数 | Sum | `1` | Proxy | `path` | 每条前端命令收尾时按预计数超过已接手业务帧数的差额累计。全命中差额为零。 |
+| `kibikv_proxy_work_auxiliary_total` | 迁移辅助命令数 | Sum | `1` | Proxy | `path` | 随前端请求完成累计迁移包装、重试、源端未命中探测及前台触发的转储、恢复、复核和清源辅助帧。直接返回业务结果的包装只计入业务帧。 |
+
+观测通过准入并进入路由的 GET、MGET、EXISTS、MSET、DEL、UNLINK，随 Proxy 指标出口启用。`path` 取 `local`（缓存全部命中）、`single`（单键）、`aggregate`（聚合）、`split`（逐键）或 `migration`（涉及迁移回退）。辅助工作只含前台迁移转发，不计后台搬迁、镜像和身份检查。单个请求的完成直方图在结束时记录，在途量随接手及归还实时改变。限流和字节预算仍按原规则判断。
 
 ## Core 资源快照
 

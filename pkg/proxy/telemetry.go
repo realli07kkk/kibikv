@@ -19,6 +19,7 @@ type proxySample struct {
 }
 
 type proxyTelemetry struct {
+	costs                      requestCosts
 	shared, dedicated, reactor backendMetrics
 	engine                     atomic.Pointer[reactorEngine]
 	rpc                        telemetry.Coordinator
@@ -34,6 +35,7 @@ func (s *Proxy) startTelemetry() error {
 		s.collectTelemetry(m)
 		if v := active.Load(); v != nil {
 			v.collectIO(m)
+			v.costs.collect(m)
 			if _, ok := s.registry().(telemetry.RPCObserver); ok {
 				v.rpc.Collect(m)
 			}

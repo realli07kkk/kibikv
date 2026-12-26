@@ -50,6 +50,8 @@ func TestOTelProxyRequests(t *testing.T) {
 			c.Close()
 			s.Close()
 			recv.Close()
+			recv.CheckAdditions(t, "cost", nil)
+			checkWork(t, recv, costSingle, 1, 1, 1, 1)
 			if recv.Contains("private-") || recv.Contains(backend.Addr()) {
 				t.Fatal("raw request, response or address exported")
 			}

@@ -308,6 +308,7 @@ func (rt *reactor) reactorForward(c *reactorClient, r *Request, idx int, hkey []
 	}
 	if st.backendBC == nil {
 		stripe.inflight.Add(-1)
+		d.beginCost(r).release()
 		return false, ErrSlotIsNotReady
 	}
 	if st.migrateBC != nil || st.method.GetId() != models.ForwardSync ||
@@ -316,6 +317,9 @@ func (rt *reactor) reactorForward(c *reactorClient, r *Request, idx int, hkey []
 		return false, errReactorSlowPath
 	}
 	be := rt.backend(st.backendBC.Addr(), r.Database)
+	if cost := d.beginCost(r); cost != nil {
+		defer cost.release()
+	}
 	r.SlotStripe = stripe
 	r.Batch.Add(1)
 	r.mirrorRouted = true

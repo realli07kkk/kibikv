@@ -71,6 +71,7 @@ func (w *sessionWrites) forward(bc *BackendConn, r *Request) {
 		bc.setResponse(r, fail, nil)
 		return
 	}
+	r.acceptCost(l)
 	budget := dedicatedReplyBudget
 	v, e := l.call(r.Multi, &budget)
 	l.setWaiting(false)

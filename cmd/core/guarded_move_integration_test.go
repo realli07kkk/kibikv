@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/realli07kkk/kibikv/internal/oteltest"
 	"github.com/realli07kkk/kibikv/pkg/consoleauth"
 	"github.com/realli07kkk/kibikv/pkg/failover"
 	"github.com/realli07kkk/kibikv/pkg/models"
@@ -122,9 +123,13 @@ func TestManagedMigrationLive(t *testing.T) {
 				}
 				evidence := models.MasterEvidence{}.Promotion()
 				var entry *proxy.Proxy
+				var receiver *oteltest.Receiver
 				f := newHA(t, 1, func(f *haFixture, s *clusterSpec) {
 					s.HA.TTL = 30
 					var err error
+					if outcome == "commit" {
+						receiver = oteltest.Start(t)
+					}
 					entry, err = proxy.New(cfg, proxy.WithControl(s.ClusterIdentity, f.manifest.Nodes["a"], key, f.client))
 					mustNode(t, err)
 					t.Cleanup(func() { entry.SetTopomAdminAddr(""); entry.Close() })
@@ -420,6 +425,9 @@ func TestManagedMigrationLive(t *testing.T) {
 					}
 					return
 				}
+				if err := user.Get(ctx, "absent{transfer}").Err(); err != goredis.Nil {
+					t.Fatal("missing key", err)
+				}
 				got, err := user.Get(ctx, k).Result()
 				mustNode(t, err)
 				if got != original || (source.Exists(ctx, k).Val() == 1) != (method == models.ForwardSemiAsync) {
@@ -451,6 +459,32 @@ func TestManagedMigrationLive(t *testing.T) {
 				}
 				if user.Get(ctx, k).Val() != "new" || entry.Slots()[slot].BackendMaster != evidence || entry.Slots()[slot].BackendAddr != dst.Address || entry.Slots()[slot].MigrateFrom != "" {
 					t.Fatal("wrong committed route")
+				}
+				// 仅前台两次 GET。同步访问源值执行转储、恢复、确认与清源。
+				// 半异步命中只读源。缺键时另查目标。主动扫尾和提交后的 GET 均不计入迁移。
+				entry.SetTopomAdminAddr("")
+				entry.Close()
+				receiver.Close()
+				want := int64(5)
+				if method == models.ForwardSemiAsync {
+					want = 2
+				}
+				if got := receiver.Sum("kibikv_proxy_work_auxiliary_total"); got != want {
+					t.Fatalf("migration auxiliary=%d want %d", got, want)
+				}
+				for key, want := range map[string]int64{"planned": 2, "commands": 2, "connections": 2 + want} {
+					var found bool
+					for _, p := range receiver.Metrics["kibikv_proxy_work_"+key].GetHistogram().GetDataPoints() {
+						if p.Attributes[0].Value.GetStringValue() == "migration" {
+							found = true
+							if p.Count != 2 || p.GetSum() != float64(want) {
+								t.Fatalf("%s count=%d sum=%v want=%d", key, p.Count, p.GetSum(), want)
+							}
+						}
+					}
+					if !found {
+						t.Fatal("no migration sample", key)
+					}
 				}
 			})
 		}

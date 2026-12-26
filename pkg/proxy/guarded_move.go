@@ -43,6 +43,8 @@ type moveValue struct {
 	Key, Dump string
 	ExpireAt  int64
 	DB        int
+	// 当前前台请求触发的辅助帧。仅同步调用期间存在，不写入批次或摘要。
+	aux *Request
 }
 
 func (v moveValue) digest() string {
@@ -111,6 +113,10 @@ func (m *GuardedMove) connect(ctx context.Context, r models.Resource, db int) (*
 }
 
 func (m *GuardedMove) eval(ctx context.Context, r models.Resource, v moveValue, script string, args ...any) (any, error) {
+	return m.evalRequest(ctx, v.aux, r, v, script, args...)
+}
+
+func (m *GuardedMove) evalRequest(ctx context.Context, request *Request, r models.Resource, v moveValue, script string, args ...any) (any, error) {
 	if v.DB < 0 || v.DB >= m.permit.Databases || int(Hash([]byte(v.Key))%MaxSlotNum) != m.permit.Slot {
 		return nil, failover.ErrDenied
 	}
@@ -121,6 +127,10 @@ func (m *GuardedMove) eval(ctx context.Context, r models.Resource, v moveValue, 
 	defer c.Close()
 	if err = m.verify(ctx); err != nil {
 		return nil, err
+	}
+	if request != nil && request.cost != nil {
+		request.acceptCost(c)
+		defer request.finishCost()
 	}
 	values := []any{moveCheck + script, 1, v.Key, r.BootID}
 	return c.Do("EVAL", append(values, args...)...)
@@ -236,8 +246,11 @@ if redis.call('DUMP',KEYS[1])~=ARGV[2] or redis.call('PEXPIRETIME',KEYS[1])~=ton
 	return nil
 }
 
-func (m *GuardedMove) transfer(ctx context.Context, key string, db int) error {
+func (m *GuardedMove) transfer(ctx context.Context, key string, db int, cost *requestCost) error {
 	v := moveValue{Key: key, DB: db}
+	if cost != nil {
+		v.aux = &Request{cost: cost, costAux: true}
+	}
 	snapshot, err := m.eval(ctx, m.source, v, `
 local data=redis.call('DUMP',KEYS[1])
 if not data then return false end
@@ -288,7 +301,7 @@ func (m *GuardedMove) forward(s *Slot, st *slotState, r *Request, key []byte) (b
 	}
 	v := moveValue{Key: string(key), DB: int(r.Database)}
 	if m.permit.Method == models.ForwardSemiAsync && r.OpStr == "GET" {
-		result, err := m.eval(ctx, m.source, v, "return redis.call('GET',KEYS[1])")
+		result, err := m.evalRequest(ctx, r, m.source, v, "return redis.call('GET',KEYS[1])")
 		if err != nil {
 			m.blocked.Store(true)
 			s.tryBlockMove(m)
@@ -302,8 +315,13 @@ func (m *GuardedMove) forward(s *Slot, st *slotState, r *Request, key []byte) (b
 			r.Resp = resp
 			return false, nil
 		}
+		// 源端未命中后还要访问目标，前一次是迁移探测。
+		if r.cost != nil {
+			r.cost.commands--
+			r.cost.auxiliary++
+		}
 	}
-	if err := m.transfer(ctx, v.Key, v.DB); err != nil || m.verify(ctx) != nil || s.state.Load() != st {
+	if err := m.transfer(ctx, v.Key, v.DB, r.cost); err != nil || m.verify(ctx) != nil || s.state.Load() != st {
 		m.blocked.Store(true)
 		s.tryBlockMove(m)
 		return false, errSlotLocked
@@ -313,9 +331,9 @@ func (m *GuardedMove) forward(s *Slot, st *slotState, r *Request, key []byte) (b
 	var result any
 	var err error
 	if r.OpStr == "GET" {
-		result, err = m.eval(ctx, m.target, v, "return redis.call('GET',KEYS[1])")
+		result, err = m.evalRequest(ctx, r, m.target, v, "return redis.call('GET',KEYS[1])")
 	} else {
-		result, err = m.eval(ctx, m.target, v, "return redis.call('SET',KEYS[1],ARGV[2])", r.Multi[2].Value)
+		result, err = m.evalRequest(ctx, r, m.target, v, "return redis.call('SET',KEYS[1],ARGV[2])", r.Multi[2].Value)
 	}
 	if err != nil {
 		m.blocked.Store(true)
@@ -362,7 +380,7 @@ func (m *GuardedMove) MoveKey(ctx context.Context, key string, db int) error {
 	if m.blocked.Load() {
 		return failover.ErrDenied
 	}
-	if err := m.transfer(ctx, key, db); err != nil {
+	if err := m.transfer(ctx, key, db, nil); err != nil {
 		m.blocked.Store(true)
 		m.proxy.router.slots[m.permit.Slot].tryBlockMove(m)
 		return err

@@ -127,6 +127,9 @@ type Request struct {
 	// internal backend requests).
 	alloc         *requestAlloc
 	account       *pipelineRequest
+	cost          *requestCost
+	costUnits     uint8
+	costAux       bool
 	backendQueued bool
 	borrows       *aclBorrows
 	aclQueued     bool
@@ -229,6 +232,7 @@ func (r *Request) markDone() {
 
 // 已经 markDone。先取走通知责任，Done 之后请求可能马上回池，只能访问队列。
 func (r *Request) finishBackend() {
+	r.finishCost()
 	if r.backendQueued && r.account != nil {
 		r.account.backendDone()
 	}
@@ -273,6 +277,7 @@ func (r *Request) MakeSubRequest(n int) []Request {
 		x := &sub[i]
 		x.Batch = r.Batch
 		x.account = r.account
+		x.cost = r.cost
 		x.borrows = r.borrows
 		x.OpStr = r.OpStr
 		x.OpFlag = r.OpFlag

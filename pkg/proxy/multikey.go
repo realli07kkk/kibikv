@@ -36,6 +36,9 @@ func (d *Router) resolveMultiKey(r *Request, fields int, missed []int) *multiKey
 			return nil
 		}
 	}
+	if r.cost != nil && len(r.Multi) > fields+1 {
+		r.cost.plan(costAggregate, len(plan.groups))
+	}
 	return plan
 }
 

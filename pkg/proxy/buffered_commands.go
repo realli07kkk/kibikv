@@ -142,7 +142,18 @@ func (s *Session) enqueueForwarded(b *bufferedCommands) bool {
 func (s *Session) flushBufferedCommands(d *Router) bool {
 	b := s.bufferedCommands
 	ok := true
+	if d.metrics != nil {
+		for _, r := range b.pending {
+			d.beginCost(r)
+		}
+	}
 	if b.forward(d) {
+		// 先封口再交给客户端。整批试探失败时尚未发送，原命令复用本次计量。
+		if d.metrics != nil {
+			for _, r := range b.pending {
+				r.cost.release()
+			}
+		}
 		ok = s.enqueueForwarded(b)
 		if !ok {
 			for _, r := range b.pending {

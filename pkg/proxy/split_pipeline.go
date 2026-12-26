@@ -116,6 +116,7 @@ func (d *Router) sendDedicated(sub []*Request, allowPeers bool) bool {
 				continue
 			}
 		}
+		r.acceptCost(g.link)
 		flush := i+1 == len(sub) || owner[i] != owner[i+1]
 		if g.link.wire.enc.EncodeMultiBulk(r.Multi, flush) != nil {
 			g.abort(r)

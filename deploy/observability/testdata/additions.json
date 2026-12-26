@@ -1,1 +1,10 @@
-{}
+{
+  "proxy_work_inflight": {"group":"cost","kind":"Gauge","unit":"1","labels":{},"budget":1},
+  "proxy_work_peak": {"group":"cost","kind":"Gauge","unit":"1","labels":{},"budget":1},
+  "proxy_work_planned": {"group":"cost","kind":"Histogram","unit":"1","labels":{"path":["local","single","aggregate","split","migration"]},"budget":90},
+  "proxy_work_commands": {"group":"cost","kind":"Histogram","unit":"1","labels":{"path":["local","single","aggregate","split","migration"]},"budget":90},
+  "proxy_work_connections": {"group":"cost","kind":"Histogram","unit":"1","labels":{"path":["local","single","aggregate","split","migration"]},"budget":90},
+  "proxy_work_duration_seconds": {"group":"cost","kind":"Histogram","unit":"s","labels":{"path":["local","single","aggregate","split","migration"]},"budget":115},
+  "proxy_work_unsent_total": {"group":"cost","kind":"Sum","unit":"1","labels":{"path":["local","single","aggregate","split","migration"]},"budget":5},
+  "proxy_work_auxiliary_total": {"group":"cost","kind":"Sum","unit":"1","labels":{"path":["local","single","aggregate","split","migration"]},"budget":5}
+}

@@ -30,6 +30,8 @@ Core 和 Console 更名后，`service.name` 为 `kibikv-core` 和 `kibikv-consol
 - 采样直方图不能替代总请求计数。请求不携带自定义 Redis 追踪字段，Proxy span 从本进程开始，不会自动连接到应用或 Valkey 内核。没有修改 Valkey 源码。
 - [HTTP 和操作埋点](../pkg/telemetry/operations.go)只使用已注册模板或固定类别。日志包括启动、停止、受限事件和失败摘要，不复制原业务日志、访问审计、键值、令牌、客户端地址、URL 查询串或原始错误。错误日志在可用时附带 trace ID 和 span ID。
 
+[请求成本](proxy_qps_rate_limit_zh.md#后端工作量与入口计费)按准入后的前端请求统计，与日志及链路抽样比例无关。路径只用五个固定值。每个 Proxy 进程在配套存储口径下增加至多 397 条序列（3 × 5 × 18 个计数桶展开序列、5 × 23 个时长展开序列、10 个累计值与 2 个当前或峰值）。[实收测试](../pkg/proxy/request_cost_test.go)同时核对后端与 OTLP，拒绝按键名、地址或请求号展开。
+
 ### Core 的采集口径
 
 [采集入口](../pkg/topom/topom_history.go)复用现有 [Proxy 监控](../pkg/topom/history_proxy.go)和 [Server INFO、拓扑与迁移快照](../pkg/topom/history_servers.go)。只开 OTLP 指标会定期读取 Proxy 监控接口，带来额外管理请求。历史或告警已开启时共用一轮采集。OTLP 独立保存最近一帧的引用，不改变历史接口、告警和本地落盘开关。

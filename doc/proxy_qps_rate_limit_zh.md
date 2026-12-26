@@ -144,6 +144,15 @@ QPS 与输入字节使用独立令牌桶。默认桶容量为一秒额度，可�
 
 实现见 [匹配](../pkg/proxy/policy_match.go)、[准入和输出](../pkg/proxy/rate_policy.go)、[版本下发](../pkg/topom/topom_policy.go) 及 [控制台](../cmd/console/assets/policies.js)。以上功能与原 QPS 真机记录分开验收。
 
+## 后端工作量与入口计费
+
+[请求成本](../pkg/proxy/request_cost.go)随原生指标开启，口径见[共享字典](shared/otel_metrics_zh.md#proxy-请求成本)。命令通过前端准入后才建立观测。缓存全命中、实际分组与逐键回退分别按 0、分组数与未命中项计计划值。预估不是预留，一次多键请求仍只消耗一次前端 QPS 额度。
+
+- [共享队列](../pkg/proxy/backend.go)取得位置后、发布前接手。空闲写端、已选定的独享连接和 Reactor 同样在不可撤销的交接点计入。按对象去重连接，不能由派发数推断已送达或已提交。
+- [拆分打包](../pkg/proxy/shared_split.go)保留各帧引用。首个回复错误后继续收齐，断流释放剩余帧。发布方持有一份引用直至派发结束。最后一个持有者才记录整条请求，按键序返回原结果。
+- [管线输入](../pkg/proxy/pipeline_budget.go)单独管理。前端放弃并释放最后一份输入后，迟到的队列清理不能再次扣减。后端仍持有的帧要等其完成，待读回复不再占用后端额度。见[交接及实收测试](../pkg/proxy/request_cost_test.go)。
+- 没有新增拒绝、额度配置或调度。性能范围与可选限制留给 [KIBI-0015](issues/0015-request-cost.md) 的后续隔离验证。
+
 ## IP 连接保护
 
 「安全与限流 → 治理策略 → IP 连接保护」管理 `connection-limit`，支持上文相同的灰度、定时、补发和回滚机制。与多维限流独立计版本。向 `/api/topom/policies/{xauth}/connection-limit` PUT 以下内容，可在首次发布时观察某个网段中每个 IP 的建连情况。

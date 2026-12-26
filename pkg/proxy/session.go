@@ -1034,6 +1034,9 @@ func (s *Session) handleRequestOp(r *Request, d *Router, opstr string, flag OpFl
 // that used to live in handleRequest; handleRequest wraps it to hook the
 // mirror on the forwarded path only.
 func (s *Session) handleRequestRoute(r *Request, d *Router) error {
+	if cost := d.beginCost(r); cost != nil {
+		defer cost.release()
+	}
 	if r.ACLIdentity != nil {
 		r.borrows = &s.aclBorrows
 		defer s.aclBorrows.release()

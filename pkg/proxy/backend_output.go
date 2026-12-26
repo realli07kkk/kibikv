@@ -70,6 +70,7 @@ func (bc *BackendConn) tryIdleWrite(batch []*Request) bool {
 	// 接手同一缓冲的未写后缀，出错时整组按失去确认处理，禁止重放。
 	for _, r := range batch {
 		bc.prepareEnqueue(r)
+		r.acceptCost(bc.queue)
 	}
 	for _, r := range batch {
 		if w.err = r.encodeBackend(w.conn.Encoder); w.err != nil {

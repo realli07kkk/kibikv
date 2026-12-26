@@ -95,6 +95,7 @@ func (bc *BackendConn) tryPushGroup(group []*Request) bool {
 	for i := len(group) - 1; i >= 0; i-- {
 		r := group[i]
 		bc.prepareEnqueue(r)
+		r.acceptCost(q)
 		offset := pos + uint64(i)
 		node := &q.nodes[offset&q.mask]
 		node.request = r

@@ -143,6 +143,7 @@ func (be *reactorBackend) idle() bool {
 // snapshot account and its batch reference.
 func (be *reactorBackend) push(r *Request, c *reactorClient, slot int) {
 	r.latency.enqueue()
+	r.acceptCost(be)
 	be.pending = append(be.pending, backendPending{req: r, client: c, slot: slot})
 	if be.head > 1024 && be.head*2 >= len(be.pending) {
 		n := copy(be.pending, be.pending[be.head:])

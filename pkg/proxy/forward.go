@@ -51,6 +51,9 @@ func (d *forwardSync) forward(s *Slot, st *slotState, r *Request, hkey []byte) (
 	if r.latency != nil {
 		r.latency.slot = s.id
 	}
+	if r.cost != nil && (st.move != nil || st.migrateBC != nil) {
+		r.cost.path = costMigrating
+	}
 	if st.move != nil {
 		return st.move.forward(s, st, r, hkey)
 	}
@@ -73,7 +76,7 @@ func (d *forwardSync) process(s *Slot, st *slotState, r *Request, hkey []byte) (
 		return nil, errNoReplica
 	}
 	if st.migrateBC != nil && hkey != nil {
-		if err := d.slotsmgrt(s, st, hkey, r.Database, r.Seed16()); err != nil {
+		if err := d.slotsmgrt(s, st, hkey, r.Database, r.Seed16(), r.cost); err != nil {
 			log.Debugf("slot-%04d migrate from = %s to %s failed: hash key = '%s', database = %d, error = %s",
 				s.id, st.migrateBC.Addr(), st.backendBC.Addr(), hkey, r.Database, err)
 			return nil, err
@@ -93,6 +96,9 @@ func (d *forwardSemiAsync) GetId() int {
 func (d *forwardSemiAsync) forward(s *Slot, st *slotState, r *Request, hkey []byte) (bool, error) {
 	if r.latency != nil {
 		r.latency.slot = s.id
+	}
+	if r.cost != nil && (st.move != nil || st.migrateBC != nil) {
+		r.cost.path = costMigrating
 	}
 	if st.move != nil {
 		return st.move.forward(s, st, r, hkey)
@@ -150,7 +156,7 @@ func (d *forwardSemiAsync) process(s *Slot, st *slotState, r *Request, hkey []by
 		return nil, false, errNoReplica
 	}
 	if st.migrateBC != nil && hkey != nil {
-		resp, moved, err := d.slotsmgrtExecWrapperTrace(s, st, hkey, r.Database, r.Seed16(), r.Multi, r.ACLIdentity, r.latency, r.resp3)
+		resp, moved, err := d.slotsmgrtExecWrapperTrace(s, st, hkey, r.Database, r.Seed16(), r.Multi, r.ACLIdentity, r.latency, r.resp3, r.cost)
 		switch {
 		case err != nil:
 			log.Debugf("slot-%04d migrate from = %s to %s failed: hash key = '%s', error = %s",
@@ -176,8 +182,9 @@ func (d *forwardSemiAsync) process(s *Slot, st *slotState, r *Request, hkey []by
 type forwardHelper struct {
 }
 
-func (d *forwardHelper) slotsmgrt(s *Slot, st *slotState, hkey []byte, database int32, seed uint) error {
+func (d *forwardHelper) slotsmgrt(s *Slot, st *slotState, hkey []byte, database int32, seed uint, cost *requestCost) error {
 	m := newRequest()
+	m.cost, m.costAux = cost, true
 	m.Multi = []*redis.Resp{
 		redis.NewBulkBytes(cmdSlotsMgrttagOne),
 		redis.NewBulkBytes(st.backendBC.host),
@@ -189,6 +196,7 @@ func (d *forwardHelper) slotsmgrt(s *Slot, st *slotState, hkey []byte, database 
 	st.migrateBC.BackendConn(database, seed, true).PushBack(m)
 
 	m.Batch.Wait()
+	defer releaseRequest(m)
 
 	if err := m.Err; err != nil {
 		return err
@@ -211,10 +219,10 @@ func (d *forwardHelper) slotsmgrt(s *Slot, st *slotState, hkey []byte, database 
 }
 
 func (d *forwardHelper) slotsmgrtExecWrapper(s *Slot, st *slotState, hkey []byte, database int32, seed uint, multi []*redis.Resp, identity *SessionACLIdentity) (_ *redis.Resp, moved bool, _ error) {
-	return d.slotsmgrtExecWrapperTrace(s, st, hkey, database, seed, multi, identity, nil, false)
+	return d.slotsmgrtExecWrapperTrace(s, st, hkey, database, seed, multi, identity, nil, false, nil)
 }
 
-func (d *forwardHelper) slotsmgrtExecWrapperTrace(s *Slot, st *slotState, hkey []byte, database int32, seed uint, multi []*redis.Resp, identity *SessionACLIdentity, p *latencyProbe, resp3 bool) (_ *redis.Resp, moved bool, _ error) {
+func (d *forwardHelper) slotsmgrtExecWrapperTrace(s *Slot, st *slotState, hkey []byte, database int32, seed uint, multi []*redis.Resp, identity *SessionACLIdentity, p *latencyProbe, resp3 bool, cost *requestCost) (_ *redis.Resp, moved bool, _ error) {
 	if identity != nil {
 		resp, err := aclDryRunOnBackend(st.migrateBC, database, seed, identity.Username, multi)
 		if err != nil || resp != nil {
@@ -222,6 +230,7 @@ func (d *forwardHelper) slotsmgrtExecWrapperTrace(s *Slot, st *slotState, hkey [
 		}
 	}
 	m := newRequest()
+	m.cost, m.costAux = cost, true
 	m.resp3 = resp3
 	m.latency = p.child()
 	m.Multi = make([]*redis.Resp, 0, 2+len(multi))
@@ -234,6 +243,7 @@ func (d *forwardHelper) slotsmgrtExecWrapperTrace(s *Slot, st *slotState, hkey [
 	st.migrateBC.BackendConn(database, seed, true).PushBack(m)
 
 	m.Batch.Wait()
+	defer releaseRequest(m)
 
 	if err := m.Err; err != nil {
 		return nil, false, err
@@ -258,6 +268,11 @@ func (d *forwardHelper) slotsmgrtExecWrapperTrace(s *Slot, st *slotState, hkey [
 		case 1:
 			return nil, false, nil
 		case 2:
+			// 只有返回实际业务回复时，这一条包装命令才代替原命令完成。
+			if cost != nil {
+				cost.auxiliary--
+				cost.commands++
+			}
 			return resp.Array[1], false, nil
 		default:
 			return nil, false, fmt.Errorf("bad slotsmgrt-exec-wrapper resp: [%s] %s",

@@ -6195,6 +6195,1200 @@
         "w": 24,
         "h": 1
       }
+    },
+    {
+      "type": "row",
+      "title": "Proxy 请求成本",
+      "collapsed": true,
+      "panels": [
+        {
+          "title": "当前在途后端命令",
+          "description": "本进程尚未完成的已接手业务帧和迁移辅助帧。逐帧收回或在终止时收回剩余数。\n\nkibikv_proxy_work_inflight · Gauge · 1",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_proxy_work_inflight{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 64,
+          "gridPos": {
+            "x": 0,
+            "y": 73,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "在途后端命令峰值",
+          "description": "自进程启动以来同时在途的后端命令最大数，进程重启后重计。\n\nkibikv_proxy_work_peak · Gauge · 1",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_proxy_work_peak{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 65,
+          "gridPos": {
+            "x": 8,
+            "y": 73,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "预计后端命令数",
+          "description": "每条纳入观测的前端命令一个样本。排除缓存命中后按可用聚合组或逐键数估计，迁移辅助帧不计入。\n\nkibikv_proxy_work_planned · Histogram · 1\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "histogram_quantile(0.95, rate(kibikv_proxy_work_planned_bucket{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"}[$__rate_interval]))",
+              "legendFormat": "P95 · {{kibikv.product}} · {{path}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "histogram_quantile(0.99, rate(kibikv_proxy_work_planned_bucket{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"}[$__rate_interval]))",
+              "legendFormat": "P99 · {{kibikv.product}} · {{path}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "C",
+              "expr": "kibikv_proxy_work_planned_sum{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"} / (kibikv_proxy_work_planned_count{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"} > 0)",
+              "legendFormat": "累计均值 · {{kibikv.product}} · {{path}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 66,
+          "gridPos": {
+            "x": 16,
+            "y": 73,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "预计后端命令数 · 样本数",
+          "description": "每条纳入观测的前端命令一个样本。排除缓存命中后按可用聚合组或逐键数估计，迁移辅助帧不计入。\n\nkibikv_proxy_work_planned · Histogram · 1\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_proxy_work_planned_count{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{path}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 67,
+          "gridPos": {
+            "x": 0,
+            "y": 82,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "已派发后端命令数",
+          "description": "每条前端命令被后端发送路径接手的业务帧数，打包仍逐帧计。后端断开时可能未收到或未执行。\n\nkibikv_proxy_work_commands · Histogram · 1\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "histogram_quantile(0.95, rate(kibikv_proxy_work_commands_bucket{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"}[$__rate_interval]))",
+              "legendFormat": "P95 · {{kibikv.product}} · {{path}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "histogram_quantile(0.99, rate(kibikv_proxy_work_commands_bucket{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"}[$__rate_interval]))",
+              "legendFormat": "P99 · {{kibikv.product}} · {{path}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "C",
+              "expr": "kibikv_proxy_work_commands_sum{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"} / (kibikv_proxy_work_commands_count{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"} > 0)",
+              "legendFormat": "累计均值 · {{kibikv.product}} · {{path}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 68,
+          "gridPos": {
+            "x": 8,
+            "y": 82,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "已派发后端命令数 · 样本数",
+          "description": "每条前端命令被后端发送路径接手的业务帧数，打包仍逐帧计。后端断开时可能未收到或未执行。\n\nkibikv_proxy_work_commands · Histogram · 1\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_proxy_work_commands_count{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{path}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 69,
+          "gridPos": {
+            "x": 16,
+            "y": 82,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "使用的后端连接数",
+          "description": "每条前端命令涉及的后端连接对象去重数，含迁移辅助访问。同一连接对象重连不重复计数。\n\nkibikv_proxy_work_connections · Histogram · 1\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "histogram_quantile(0.95, rate(kibikv_proxy_work_connections_bucket{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"}[$__rate_interval]))",
+              "legendFormat": "P95 · {{kibikv.product}} · {{path}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "histogram_quantile(0.99, rate(kibikv_proxy_work_connections_bucket{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"}[$__rate_interval]))",
+              "legendFormat": "P99 · {{kibikv.product}} · {{path}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "C",
+              "expr": "kibikv_proxy_work_connections_sum{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"} / (kibikv_proxy_work_connections_count{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"} > 0)",
+              "legendFormat": "累计均值 · {{kibikv.product}} · {{path}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 70,
+          "gridPos": {
+            "x": 0,
+            "y": 91,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "使用的后端连接数 · 样本数",
+          "description": "每条前端命令涉及的后端连接对象去重数，含迁移辅助访问。同一连接对象重连不重复计数。\n\nkibikv_proxy_work_connections · Histogram · 1\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_proxy_work_connections_count{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{path}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 71,
+          "gridPos": {
+            "x": 8,
+            "y": 91,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "后端工作完成耗时",
+          "description": "从进入路由到派发结束且最后一份后端工作完成或终止。含本地命中和未发出，不含客户端读走回复的等待时间。\n\nkibikv_proxy_work_duration_seconds · Histogram · s\nP95、P99 按速率窗口计算。累计均值从上报实例统计起点计算。无新样本不补零。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "histogram_quantile(0.95, rate(kibikv_proxy_work_duration_seconds_bucket{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"}[$__rate_interval]))",
+              "legendFormat": "P95 · {{kibikv.product}} · {{path}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "histogram_quantile(0.99, rate(kibikv_proxy_work_duration_seconds_bucket{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"}[$__rate_interval]))",
+              "legendFormat": "P99 · {{kibikv.product}} · {{path}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "C",
+              "expr": "kibikv_proxy_work_duration_seconds_sum{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"} / (kibikv_proxy_work_duration_seconds_count{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"} > 0)",
+              "legendFormat": "累计均值 · {{kibikv.product}} · {{path}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 72,
+          "gridPos": {
+            "x": 16,
+            "y": 91,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "后端工作完成耗时 · 样本数",
+          "description": "从进入路由到派发结束且最后一份后端工作完成或终止。含本地命中和未发出，不含客户端读走回复的等待时间。\n\nkibikv_proxy_work_duration_seconds · Histogram · s\n统计起点以来的样本总数。先看当前窗口内是否有新增样本，再判断分位数。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_proxy_work_duration_seconds_count{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"}",
+              "legendFormat": "{{kibikv.product}} · {{path}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 73,
+          "gridPos": {
+            "x": 0,
+            "y": 100,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "未派发后端命令数",
+          "description": "每条前端命令收尾时按预计数超过已接手业务帧数的差额累计。全命中差额为零。\n\nkibikv_proxy_work_unsent_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_proxy_work_unsent_total{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"}",
+              "legendFormat": "累计 · {{kibikv.product}} · {{path}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "rate(kibikv_proxy_work_unsent_total{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"}[$__rate_interval])",
+              "legendFormat": "每秒 · {{kibikv.product}} · {{path}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 74,
+          "gridPos": {
+            "x": 8,
+            "y": 100,
+            "w": 8,
+            "h": 9
+          }
+        },
+        {
+          "title": "迁移辅助命令数",
+          "description": "随前端请求完成累计迁移包装、重试、源端未命中探测及前台触发的转储、恢复、复核和清源辅助帧。直接返回业务结果的包装只计入业务帧。\n\nkibikv_proxy_work_auxiliary_total · Sum · 1\n实线为累计值，右轴虚线为每秒速率。短任务单点只看累计值。",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "无样本",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "showPoints": "auto",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisLabel": "",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "showLegend": true,
+              "height": 70
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "maxHeight": 480
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "kibikv_proxy_work_auxiliary_total{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"}",
+              "legendFormat": "累计 · {{kibikv.product}} · {{path}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "expr": "rate(kibikv_proxy_work_auxiliary_total{\"service.name\"=\"kibikv-proxy\",\"kibikv.product\"=~\"$product\",\"service.instance.id\"=~\"$proxy_id\"}[$__rate_interval])",
+              "legendFormat": "每秒 · {{kibikv.product}} · {{path}} · {{service.instance.id}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "format": "time_series",
+              "editorMode": "code",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "id": 75,
+          "gridPos": {
+            "x": 16,
+            "y": 100,
+            "w": 8,
+            "h": 9
+          }
+        }
+      ],
+      "id": 63,
+      "gridPos": {
+        "x": 0,
+        "y": 72,
+        "w": 24,
+        "h": 1
+      }
     }
   ]
 }

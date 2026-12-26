@@ -61,8 +61,11 @@ func (g *splitTarget) push(r *Request, batch *sharedBatch) {
 		link := dedicatedTarget{backend: g.bc, count: g.count}
 		link.begin(r, g.extra)
 		defer link.finish()
-		if link.link != nil && link.err == nil && r.encodeSplit(link.link.wire.enc, true) != nil {
-			link.abort(r)
+		if link.link != nil && link.err == nil {
+			r.acceptCost(link.link)
+			if r.encodeSplit(link.link.wire.enc, true) != nil {
+				link.abort(r)
+			}
 		}
 		// 断流已由独享连接处理，不能关闭旁路的共享连接。
 		_ = g.bc.readSplit(r, nil, &link)
@@ -279,6 +282,10 @@ func (bc *BackendConn) consumeSplit(r *Request, dec *redis.Decoder, dedicated *d
 				first, r.splitErrorAt = err, uint8(i)
 			}
 			return err, first
+		}
+		if r.costUnits > 1 {
+			r.costUnits--
+			r.cost.stats.inflight.Add(-1)
 		}
 		if !r.accountResponse(v) && first == nil {
 			first, r.splitErrorAt = errPipelineBytes, uint8(i)

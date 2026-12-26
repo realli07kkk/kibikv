@@ -134,6 +134,7 @@ func (t *trackingState) forward(bc *BackendConn, r *Request) {
 			return
 		}
 	}
+	r.acceptCost(l)
 	v = l.exchange(r.Multi, deadline)
 	if v == nil {
 		l.stop("failed")

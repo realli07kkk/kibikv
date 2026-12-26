@@ -217,9 +217,20 @@ func (r *Request) releasePipeline() {
 	a.session.returnPipeline(input, out)
 }
 
-func (a *pipelineRequest) enqueue() {
-	if a.refs.Add(backendRef) == backendRef {
-		a.session.pipeline.backend.Add(a.input)
+// 前端放弃且最后一份后端引用已归还时，输入额度已释放。
+// 随后发生的迟到交接（包括关闭队列的拒收清理）不能重新取得归还权。
+func (a *pipelineRequest) enqueue() bool {
+	for {
+		refs := a.refs.Load()
+		if refs == abandonedRef {
+			return false
+		}
+		if a.refs.CompareAndSwap(refs, refs+backendRef) {
+			if refs == 0 {
+				a.session.pipeline.backend.Add(a.input)
+			}
+			return true
+		}
 	}
 }
 

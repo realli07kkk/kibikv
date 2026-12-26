@@ -74,6 +74,7 @@ flowchart LR
 - Legacy 对读缓冲内已经到齐的小型流水线按实际连接交接。明文 TCP 的空闲后端写协程可交出写权，允许会话直接尝试一次非阻塞写。前端写协程休眠时可等到首条共享回复就绪再唤醒。各条命令分别准入、计费和按序回复。关闭多键合并后仍逐键执行。[共享连接与背压](runtime_and_recovery_zh.md#共享连接与背压)说明选址回退和响应窗口。
 - [独享连接](proxy_stateful_zh.md)由 `pkg/proxy/dedicated.go` 在单进程内按会话、用户和后端地址跟踪。[完成通知](../pkg/proxy/session_flow.go)保证前序交接。写确认和客户端跟踪只在原连接上连续收发，跨主库先按输入顺序发出，逐连接配对。限时跨 slot 查询使用独立的有界解码链路。撤销后不复用带状态的套接字。
 - 转发与迁移：`Router.dispatchByHashKey` 用 hash key 计算 slot 并调用 `Slot.forward`；迁移中的 slot 由 `forwardSync`/`forwardSemiAsync` 包装，`SLOTSMGRT-EXEC-WRAPPER` 由 `forwardHelper.slotsmgrtExecWrapper` 解析。
+- 路由后的[请求成本](proxy_qps_rate_limit_zh.md#后端工作量与入口计费)由 `pkg/proxy/request_cost.go` 记录。后端交接与回复归还独立于前端 QPS 和字节计费。
 - 默认关闭的本地能力：Hot key cache、QPS limit、brute-force guard、`CLUSTER NODES` 兼容、ACL 多账号，均只影响单个 proxy 进程；观测面是 `/api/proxy/...` 的 stats/model/slots API 与 JSON、InfluxDB、StatsD 上报。
 
 ### KibiKV Core / Topom

@@ -396,3 +396,35 @@ func TestPipelineConcurrentShardAbandon(t *testing.T) {
 		}
 	}
 }
+
+func TestPipelineAbandonDuringEnqueue(t *testing.T) {
+	d := testRouter(t)
+	s := &Session{config: d.config, owner: d}
+	s.initPipeline(d)
+	for round := range 64 {
+		r := newRequest()
+		mustNoError(t, s.pipeline.receive(33))
+		s.trackInput(r, 0)
+		a := r.account
+		start := make(chan struct{})
+		var done sync.WaitGroup
+		for range 4 {
+			done.Go(func() {
+				<-start
+				if a.enqueue() {
+					a.backendDone()
+				}
+			})
+		}
+		done.Go(func() { <-start; s.releaseAbandoned(r) })
+		close(start)
+		done.Wait()
+		if a.enqueue() {
+			t.Fatal("abandoned input was credited again")
+		}
+		releaseRequest(r)
+		if d.pipeline.live.Load() != 0 || s.pipeline.backend.Load() != 0 || s.pipeline.input.Load() != 0 {
+			t.Fatalf("第 %d 轮额度错误 %+v", round, s.metrics(0, 0))
+		}
+	}
+}
