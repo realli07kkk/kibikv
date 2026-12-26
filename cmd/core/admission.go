@@ -11,6 +11,7 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/consoleauth"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/topom"
+	"github.com/realli07kkk/kibikv/pkg/utils/httpx"
 )
 
 type leaseSettings struct {
@@ -23,6 +24,39 @@ type leaseSettings struct {
 	Deadline    int64  `json:"renew_deadline_seconds,omitempty"`
 	Retry       int64  `json:"retry_period_seconds,omitempty"`
 	Drain       int64  `json:"drain_timeout_seconds,omitempty"`
+}
+
+func (h *leaseSettings) UnmarshalJSON(data []byte) error {
+	if err := manifestFields(data); err != nil {
+		return err
+	}
+	type settings leaseSettings
+	return httpx.DecodeStrictJSON(data, (*settings)(h))
+}
+
+func (h *leaseSettings) checkFeatures() error {
+	defaults := models.LeaseDefaults()
+	if h.TTL == 0 {
+		h.TTL = defaults["lease_ttl_seconds"]
+	}
+	if h.Deadline == 0 {
+		h.Deadline = defaults["renew_deadline_seconds"]
+	}
+	if h.Retry == 0 {
+		h.Retry = defaults["retry_period_seconds"]
+	}
+	if h.Drain == 0 {
+		h.Drain = defaults["drain_timeout_seconds"]
+	}
+	timing := models.ControlPlan{TTL: h.TTL, Deadline: h.Deadline, Retry: h.Retry, DrainTimeout: h.Drain}
+	if err := timing.ValidateLeaseTimings(); err != nil {
+		return err
+	}
+	if err := models.ValidateFeatureIntent(h.OnlineSlotMoves, h.Writes, h.SharedTasks, h.TaskChannel, h.FailoverPolicy); err != nil {
+		return err
+	}
+	_, err := h.Timings()
+	return err
 }
 
 type capacity struct {
@@ -40,17 +74,8 @@ func (m nodeManifest) plan(spec clusterSpec, c *topom.Config, id uint64) (models
 	}
 	key := root.ForCluster(spec.ID, spec.Generation)
 	h := *spec.HA
-	if h.TTL == 0 {
-		h.TTL = 15
-	}
-	if h.Deadline == 0 {
-		h.Deadline = 10
-	}
-	if h.Retry == 0 {
-		h.Retry = 2
-	}
-	if h.Drain == 0 {
-		h.Drain = 10
+	if err := h.checkFeatures(); err != nil {
+		return p, root, "", err
 	}
 	resources := slices.Clone(spec.Resources)
 	slices.SortFunc(resources, func(a, b models.Resource) int { return compareName(a.Address, b.Address) })

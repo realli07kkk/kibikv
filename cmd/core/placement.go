@@ -15,6 +15,17 @@ import (
 	"github.com/realli07kkk/kibikv/pkg/models/etcd"
 )
 
+const (
+	placementBudget      = 10000
+	admissionSteps       = 100000
+	placementOK          = "feasible"
+	placementFull        = "insufficient_capacity"
+	placementLimit       = "search_exhausted"
+	placementBusy        = "recovery_busy"
+	placementStale       = "stale_snapshot"
+	placementUnavailable = "candidate_unavailable"
+)
+
 // 探针仅影响竞选顺序。失败表示本节点未确认对方就绪，不是撤销对方租约的依据。
 type candidateSample struct {
 	at    time.Time

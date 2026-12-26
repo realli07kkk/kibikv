@@ -1,0 +1,10 @@
+[
+  ["case","{\"core_node_id\":\"a\",\"admin_addr\":\"a:1\",\"core_nodes\":{\"a\":\"a:1\",\"A\":\"a:2\"},\"clusters\":[{\"name\":\"orders\",\"mode\":\"ManagedLease\",\"core_ha\":{},\"CORE_HA\":{\"failover_mode\":\"auto\"}}]}",false],
+  ["duplicate","{\"core_node_id\":\"a\",\"admin_addr\":\"a:1\",\"core_nodes\":{\"a\":\"a:1\",\"A\":\"a:2\"},\"clusters\":[{\"name\":\"orders\",\"mode\":\"ManagedLease\",\"core_ha\":{},\"core_ha\":{\"shared_tasks\":true}}]}",false],
+  ["nested_alias","{\"core_node_id\":\"a\",\"admin_addr\":\"a:1\",\"core_nodes\":{\"a\":\"a:1\",\"A\":\"a:2\"},\"clusters\":[{\"name\":\"orders\",\"mode\":\"ManagedLease\",\"core_ha\":{\"shared_tasks\":false,\"SHARED_TASKS\":true}}]}",false],
+  ["root_alias","{\"core_node_id\":\"a\",\"admin_addr\":\"a:1\",\"core_nodes\":{\"a\":\"a:1\",\"A\":\"a:2\"},\"REBALANCE_MASTERS\":true,\"clusters\":[{\"name\":\"orders\",\"mode\":\"ManagedLease\",\"core_ha\":{}}]}",false],
+  ["duplicate_root","{\"core_node_id\":\"a\",\"admin_addr\":\"a:1\",\"core_nodes\":{\"a\":\"a:1\",\"A\":\"a:2\"},\"rebalance_masters\":false,\"rebalance_masters\":true,\"clusters\":[{\"name\":\"orders\",\"mode\":\"ManagedLease\",\"core_ha\":{}}]}",false],
+  ["distinct_nodes","{\"core_node_id\":\"a\",\"admin_addr\":\"a:1\",\"core_nodes\":{\"a\":\"a:1\",\"A\":\"a:2\"},\"clusters\":[{\"name\":\"orders\",\"mode\":\"ManagedLease\",\"core_ha\":{}}]}",true],
+  ["fold","{\"rebalance_maſters\":true,\"core_node_id\":\"a\",\"admin_addr\":\"a:1\",\"core_nodes\":{\"a\":\"a:1\",\"A\":\"a:2\"},\"clusters\":[{\"name\":\"orders\",\"mode\":\"ManagedLease\",\"core_ha\":{}}]}",false],
+  ["duplicate_node","{\"core_node_id\":\"a\",\"admin_addr\":\"a:1\",\"core_nodes\":{\"a\":\"a:1\",\"a\":\"a:2\"},\"clusters\":[{\"name\":\"orders\",\"mode\":\"ManagedLease\",\"core_ha\":{}}]}",false]
+]

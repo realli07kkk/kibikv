@@ -4,6 +4,7 @@
 package proxy
 
 import (
+	"context"
 	"encoding/hex"
 	"fmt"
 	"net/http"
@@ -467,6 +468,15 @@ func (c *ApiClient) Model() (*models.Proxy, error) {
 		return nil, err
 	}
 	return model, nil
+}
+
+// ModelContext 用调用方剩余的操作时限核对目标进程。
+func (c *ApiClient) ModelContext(ctx context.Context) (*models.Proxy, error) {
+	var current models.Proxy
+	if err := c.ApiGetJsonWithContext(ctx, c.encodeURL("/api/proxy/model"), &current); err != nil {
+		return nil, err
+	}
+	return &current, nil
 }
 
 func (c *ApiClient) XPing() error {

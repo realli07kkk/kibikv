@@ -8,6 +8,8 @@
 
 打包仍检查兼容的独立 HA 二进制。共享节点用 [managed-core 模板](../deploy/templates/managed-core.service.template)，只依赖 Core 和目标机上的受管配置。部署渲染不会签发密钥、切换目录模式或安装服务。
 
+`go run -mod=readonly ./scripts/validation/features` 核对能力静态投影。评审登记变更后加 `-write` 更新部署投影，再执行模型测试、部署测试和混合版本检查。能力阶段和默认值不得随生成物自动改变。
+
 ## 常用命令
 
 `make check-imports` 用本机默认构建与 `cgo_jemalloc` 各取一次完整依赖图。先备好模块缓存，Linux 发布标签遵守下文平台探测要求。解析时禁用模块代理和 workspace 替换、禁止改写 `go.mod`。使用 `go run ./scripts/validation/imports -tags 标签` 可复核单一构建。取图时清空 GOFLAGS，发布标签要求实际链接 CGO 绑定。输出含 GOOS、GOARCH、CGO、GOFLAGS、范围、违规最短链和导入位置。缺包、过期的测试例外和不完整构建都返回失败。详见[代码地图](architecture_zh.md#代码地图)。

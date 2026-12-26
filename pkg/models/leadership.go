@@ -44,9 +44,21 @@ type WorkPolicy struct {
 	Notifications bool  `json:"notifications,omitempty"`
 }
 
+// LeaseDefaults 只在装配部署清单时使用。持久化的计划必须带有效的时间值。
+func LeaseDefaults() map[string]int64 {
+	return map[string]int64{"lease_ttl_seconds": 15, "renew_deadline_seconds": 10, "retry_period_seconds": 2, "drain_timeout_seconds": 10}
+}
+
+func (p ControlPlan) ValidateLeaseTimings() error {
+	if p.Retry < 1 || p.TTL < 5 || p.TTL > 300 || p.Deadline >= p.TTL || p.Retry > p.Deadline/3 || p.DrainTimeout < 1 || p.DrainTimeout > 300 {
+		return fmt.Errorf("invalid lease timings")
+	}
+	return nil
+}
+
 func (p ControlPlan) ValidatePlan() error {
-	if p.OnlineSlotMoves && (!p.MetadataWrites || p.Failover.EffectiveMode() == FailoverAuto) {
-		return fmt.Errorf("online_slot_moves requires metadata_writes with failover off or observe")
+	if err := ValidateFeatureIntent(p.OnlineSlotMoves, p.MetadataWrites, p.Work.Enabled, "", p.Failover); err != nil {
+		return err
 	}
 	w := p.Work
 	if w != (WorkPolicy{}) && (!w.Enabled || w.Parallel < 1 || w.Parallel > 8 || w.Interval != 0 && (!w.Archive || w.Interval < 300 || w.Interval > 30*86400)) {
@@ -62,8 +74,8 @@ func (p ControlPlan) ValidatePlan() error {
 	if p.Validate() != nil || p.Protocol != LeaseProtocol || p.EtcdID == 0 || p.Fingerprint == "" || len(p.Nodes) < 2 || len(p.Nodes) > 32 {
 		return fmt.Errorf("invalid control plan")
 	}
-	if p.Retry < 1 || p.TTL < 5 || p.TTL > 300 || p.Deadline >= p.TTL || p.Deadline < 3*p.Retry || p.DrainTimeout < 1 || p.DrainTimeout > 300 {
-		return fmt.Errorf("invalid lease timings")
+	if err := p.ValidateLeaseTimings(); err != nil {
+		return err
 	}
 	seen := map[string]bool{}
 	for name, addr := range p.Nodes {

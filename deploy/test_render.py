@@ -87,6 +87,29 @@ class TestDeploymentRender(unittest.TestCase):
                                     "--managed-core", node, "--output-dir", self.root], capture_output=True)
                 self.assertEqual(p.returncode == 0, ok, p.stderr)
 
+    def test_managed_raw_manifest(self):
+        node = self.work / "manifest.json"
+        for name, raw, ok in json.loads((DEPLOY / "testdata/managed-manifest.json").read_text()):
+            with self.subTest(name=name):
+                node.write_text(raw)
+                result = subprocess.run([sys.executable, "-B", self.work / "render.py", "--managed-core",
+                                         node, "--output-dir", self.root / name], capture_output=True)
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+                self.assertEqual((self.root / name).exists(), ok)
+
+    def test_managed_features(self):
+        values = json.loads((DEPLOY / "testdata/managed-features.json").read_text())
+        node = self.work / "manifest.json"
+        for name, level, features, ok in values:
+            with self.subTest(name=name):
+                content = dict(core_node_id="a", core_nodes={"a":"a:1","b":"b:1"}, admin_addr="a:1",
+                               clusters=[dict(name="orders", mode="ManagedLease", core_ha=features)], **level)
+                node.write_text(json.dumps(content))
+                result = subprocess.run([sys.executable, "-B", self.work / "render.py", "--managed-core",
+                                         node, "--output-dir", self.root / name], capture_output=True)
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+                self.assertEqual((self.root / name).exists(), ok)
+
     def test_development(self):
         for product in ("alpha", "beta"):
             self.render(product)

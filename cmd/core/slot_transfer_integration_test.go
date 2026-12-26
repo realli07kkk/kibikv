@@ -247,6 +247,7 @@ func TestManagedMigrationAllEntries(t *testing.T) {
 			if n, err := dst.Exists(ctx, k).Result(); err != nil || n != 0 {
 				t.Fatal("queued data visible", n, err)
 			}
+			f.checkPendingDowngrade(t, op, true)
 			mustNode(t, second.Set(ctx, k, "final\x00\xfe", time.Minute).Err())
 			ttl, err := src.Do(ctx, "PEXPIRETIME", k).Result()
 			mustNode(t, err)

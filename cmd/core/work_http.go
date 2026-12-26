@@ -105,6 +105,7 @@ func (t *tenure) serveWork(w http.ResponseWriter, r *http.Request, id consoleaut
 			return true
 		}
 		if x.Action != "ack" && x.Action != "cancel" && (!t.ready() || snapBlocked(snap, term) || t.top == nil || t.top.Refresh(snap, term) != nil) {
+			c.rejected.task.Add(1)
 			problem(w, 409, "scope_blocked")
 			return true
 		}
@@ -115,6 +116,9 @@ func (t *tenure) serveWork(w http.ResponseWriter, r *http.Request, id consoleaut
 		if errors.Is(err, models.ErrResultUnknown) {
 			c.unknown.Add(1)
 			w.Header().Set("X-Kibikv-Outcome", "unknown")
+		}
+		if errors.Is(err, ops.ErrWorkConflict) {
+			c.rejected.conflict.Add(1)
 		}
 		if errors.Is(err, ops.ErrWorkFull) {
 			c.workStats.refused.Add(1)

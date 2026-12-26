@@ -26,6 +26,7 @@ type clusterElection struct {
 	published         chan struct{}
 	failed, abandoned telemetry.Durations
 	workStats         workMetrics
+	rejected          featureRejections
 	moves             slotMoveMetrics
 	taskChannel       string
 	n                 *CoreNode
@@ -714,6 +715,7 @@ func (c *clusterElection) collect(s *telemetry.Snapshot) {
 	if c.plan.Work.Enabled {
 		c.collectWork(s, attrs)
 	}
+	c.rejected.collect(s, attrs)
 	c.revisions.collect(s, attrs)
 	s.Gauge("kibikv_core_capacity_exhausted", exhausted, attrs...)
 	s.Gauge("kibikv_core_metadata_write_ready", writable, attrs...)

@@ -1,0 +1,96 @@
+[
+  {
+    "name": "online_slot_moves",
+    "scope": "cluster",
+    "stage": "experimental",
+    "since": "17b5fc14",
+    "default": "false",
+    "lease_protocol": 1,
+    "participant_protocol": 1,
+    "requires": [
+      "metadata_writes"
+    ],
+    "deploy_modes": [
+      "off",
+      "observe"
+    ],
+    "reject": "slot_move_preflight",
+    "rollback": "slot_receipts"
+  },
+  {
+    "name": "rebalance_masters",
+    "scope": "node",
+    "stage": "experimental",
+    "since": "f296fbe8",
+    "default": "false",
+    "lease_protocol": 1,
+    "participant_protocol": 2,
+    "requires": [
+      "candidate_protocol"
+    ],
+    "reject": "candidate_unavailable",
+    "rollback": "placement_reservation"
+  },
+  {
+    "name": "shared_tasks",
+    "scope": "cluster",
+    "stage": "experimental",
+    "since": "acaa027e",
+    "default": "false",
+    "lease_protocol": 1,
+    "requires": [
+      "tasks_enabled"
+    ],
+    "reject": "task_conflict",
+    "rollback": "task_ledger"
+  },
+  {
+    "name": "failover_mode",
+    "scope": "cluster",
+    "stage": "experimental",
+    "since": "93af0fad",
+    "default": "off",
+    "lease_protocol": 1,
+    "requires": [
+      "external_fence"
+    ],
+    "deploy_modes": [
+      "off",
+      "observe"
+    ],
+    "reject": "failover_preflight",
+    "rollback": "fence_proof",
+    "durations": [
+      {
+        "name": "failover_interval",
+        "default": "5s",
+        "min_ns": 10000000,
+        "max_ns": 3600000000000
+      },
+      {
+        "name": "failover_probe_timeout",
+        "default": "200ms",
+        "min_ns": 10000000,
+        "max_ns": 5000000000
+      },
+      {
+        "name": "failover_max_replica_down",
+        "default": "50s",
+        "min_ns": 1000000000,
+        "max_ns": 86400000000000
+      },
+      {
+        "name": "proxy_drain_timeout",
+        "default": "1s",
+        "min_ns": 10000000,
+        "max_ns": 30000000000
+      }
+    ],
+    "lease_defaults": {
+      "drain_timeout_seconds": 10,
+      "lease_ttl_seconds": 15,
+      "renew_deadline_seconds": 10,
+      "retry_period_seconds": 2
+    }
+  }
+]

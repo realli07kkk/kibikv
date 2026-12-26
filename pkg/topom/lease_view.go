@@ -398,6 +398,21 @@ func (snap *topoSnapshot) admissionConfig(parent stdcontext.Context, t models.Te
 	return cfg, nil
 }
 
+// 提交前只读核对所有登记入口，包括进程标识和控制协议。不能沿用上轮回执。
+func (s *Topom) verifyMoveEntry(ctx stdcontext.Context, t models.Term, p *models.Proxy) error {
+	if p == nil || p.Stopped != nil || p.SlotMoveProtocol != models.SlotMoveProtocol || p.AdmissionEpoch != t.Epoch || p.ReinitRequired {
+		return fmt.Errorf("slot move requires all admitted entries")
+	}
+	probe, cancel := stdcontext.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	actual, err := s.newProxyClient(p).ModelContext(probe)
+	if err != nil || actual.ControlProtocol != models.LeaseProtocol || actual.SlotMoveProtocol != models.SlotMoveProtocol ||
+		actual.Token != p.Token || actual.StartTime != p.StartTime || !s.managed.resources[p.AdminAddr].MatchesProxy(actual, t.Name) {
+		return fmt.Errorf("slot move requires current entry identity and protocol")
+	}
+	return nil
+}
+
 // PlanSlotMove 只从已核对的拓扑中取得进程、组地址和每个入口的目标路由。
 func (v *LeaseView) PlanSlotMove(ctx stdcontext.Context, t models.Term, id string, slot, from, to int) (models.SlotMove, error) {
 	m := models.SlotMove{Term: t, ID: id, Slot: slot, From: from, To: to}
@@ -425,8 +440,8 @@ func (v *LeaseView) PlanSlotMove(ctx stdcontext.Context, t models.Term, id strin
 	mappings := slices.Clone(snap.slots)
 	mappings[slot] = &models.SlotMapping{Id: slot, GroupId: to}
 	for _, p := range snap.proxy {
-		if p.Stopped != nil || p.SlotMoveProtocol != models.SlotMoveProtocol || p.AdmissionEpoch != t.Epoch || p.ReinitRequired {
-			return m, fmt.Errorf("slot move requires all admitted entries")
+		if err := s.verifyMoveEntry(ctx, t, p); err != nil {
+			return m, err
 		}
 		cfg, err := snap.admissionConfig(ctx, t, p, mappings)
 		if err != nil {

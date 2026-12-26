@@ -38,6 +38,7 @@ func (t *tenure) startSlotMove(w http.ResponseWriter, r *http.Request, id consol
 		return
 	}
 	if !c.plan.OnlineSlotMoves || !c.plan.MetadataWrites {
+		c.rejected.disabledMove.Add(1)
 		problem(w, 409, "slot_move_disabled")
 		return
 	}
@@ -107,14 +108,17 @@ func (t *tenure) startSlotMove(w http.ResponseWriter, r *http.Request, id consol
 	}
 	m, err := t.top.PlanSlotMove(ctx, term, op.ID, *req.Slot, req.From, req.To)
 	if err != nil {
+		c.rejected.move.Add(1)
 		problem(w, 409, "slot_move_preflight")
 		return
 	}
 	m.Databases, err = failover.CheckSlotPeers(ctx, m, c.config.BackendAuthIdentity())
 	if err != nil {
 		if errors.Is(err, failover.ErrOccupiedTarget) {
+			c.rejected.occupied.Add(1)
 			problem(w, 409, "slot_target_not_empty")
 		} else {
+			c.rejected.peer.Add(1)
 			problem(w, 409, "slot_peer_unverified")
 		}
 		return

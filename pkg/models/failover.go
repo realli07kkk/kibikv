@@ -44,6 +44,23 @@ func (p FailoverPolicy) EffectiveMode() string {
 	return p.Mode
 }
 
+// DurationRule 与部署渲染共享时间默认值和边界，数值单位为纳秒。
+type DurationRule struct {
+	Name    string        `json:"name"`
+	Default string        `json:"default"`
+	Min     time.Duration `json:"min_ns"`
+	Max     time.Duration `json:"max_ns"`
+}
+
+func failoverDurations() []DurationRule {
+	return []DurationRule{
+		{"failover_interval", "5s", 10 * time.Millisecond, time.Hour},
+		{"failover_probe_timeout", "200ms", 10 * time.Millisecond, 5 * time.Second},
+		{"failover_max_replica_down", "50s", time.Second, 24 * time.Hour},
+		{"proxy_drain_timeout", "1s", 10 * time.Millisecond, 30 * time.Second},
+	}
+}
+
 func (p FailoverPolicy) Timings() (FailoverTimings, error) {
 	var t FailoverTimings
 	mode := p.EffectiveMode()
@@ -56,32 +73,30 @@ func (p FailoverPolicy) Timings() (FailoverTimings, error) {
 	if mode == FailoverAuto && (p.Fence != ExternalFence || p.Drain == "" || p.MaxDown == "") {
 		return t, fmt.Errorf("auto requires external_fence, explicit failover_max_replica_down and proxy_drain_timeout")
 	}
-	if p.Interval == "" {
-		p.Interval = "5s"
-	}
-	if p.Probe == "" {
-		p.Probe = "200ms"
-	}
-	if p.MaxDown == "" {
-		p.MaxDown = "50s"
-	}
-	if p.Drain == "" {
-		p.Drain = "1s"
-	}
 	var down time.Duration
-	for _, v := range []struct {
-		s        string
-		dst      *time.Duration
-		min, max time.Duration
-	}{
-		{p.Interval, &t.Interval, 10 * time.Millisecond, time.Hour}, {p.Probe, &t.Probe, 10 * time.Millisecond, 5 * time.Second},
-		{p.MaxDown, &down, time.Second, 24 * time.Hour}, {p.Drain, &t.Drain, 10 * time.Millisecond, 30 * time.Second},
-	} {
-		d, err := time.ParseDuration(v.s)
-		if err != nil || d < v.min || d > v.max {
-			return t, fmt.Errorf("invalid failover duration %q", v.s)
+	for _, rule := range failoverDurations() {
+		var raw string
+		var dst *time.Duration
+		switch rule.Name {
+		case "failover_interval":
+			raw, dst = p.Interval, &t.Interval
+		case "failover_probe_timeout":
+			raw, dst = p.Probe, &t.Probe
+		case "failover_max_replica_down":
+			raw, dst = p.MaxDown, &down
+		case "proxy_drain_timeout":
+			raw, dst = p.Drain, &t.Drain
+		default:
+			return t, fmt.Errorf("unknown duration field %s", rule.Name)
 		}
-		*v.dst = d
+		if raw == "" {
+			raw = rule.Default
+		}
+		d, err := time.ParseDuration(raw)
+		if err != nil || d < rule.Min || d > rule.Max {
+			return t, fmt.Errorf("invalid failover duration %q", raw)
+		}
+		*dst = d
 	}
 	if down%time.Second != 0 || t.Probe > t.Interval {
 		return t, fmt.Errorf("expected whole-second replica limit and probe within interval")

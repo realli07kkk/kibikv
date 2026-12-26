@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -63,6 +64,52 @@ type clusterSpec struct {
 	ProxyCA    string            `json:"proxy_tls_ca_file,omitempty"`
 	ProxyCert  string            `json:"proxy_tls_cert_file,omitempty"`
 	ProxyKey   string            `json:"proxy_tls_key_file,omitempty"`
+}
+
+// 清单结构字段用规范的小写拼写，防止部署工具与 encoding/json 对大小写别名
+// 判定不同。只遍历当前对象，不折叠 core_nodes 中区分大小写的节点名。
+func manifestFields(data []byte) error { return checkFields(data, false) }
+func checkFields(data []byte, nodes bool) error {
+	d := json.NewDecoder(bytes.NewReader(data))
+	if token, err := d.Token(); err != nil || token != json.Delim('{') {
+		return fmt.Errorf("expected manifest object")
+	}
+	seen := make(map[string]bool)
+	for d.More() {
+		field, err := d.Token()
+		name, ok := field.(string)
+		if err != nil || !ok || seen[name] || !nodes && strings.IndexFunc(name, func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_') }) >= 0 {
+			return fmt.Errorf("duplicate or noncanonical manifest field")
+		}
+		seen[name] = true
+		var raw json.RawMessage
+		if err := d.Decode(&raw); err != nil {
+			return err
+		}
+		if !nodes && name == "core_nodes" && !bytes.Equal(raw, []byte("null")) {
+			if err := checkFields(raw, true); err != nil {
+				return err
+			}
+		}
+		if !nodes && name == "rebalance_masters" && string(raw) == "null" {
+			return fmt.Errorf("rebalance_masters must be a boolean")
+		}
+	}
+	return nil
+}
+func (m *nodeManifest) UnmarshalJSON(data []byte) error {
+	if err := manifestFields(data); err != nil {
+		return err
+	}
+	type manifest nodeManifest
+	return decodeJSON(bytes.NewReader(data), (*manifest)(m))
+}
+func (s *clusterSpec) UnmarshalJSON(data []byte) error {
+	if err := manifestFields(data); err != nil {
+		return err
+	}
+	type spec clusterSpec
+	return decodeJSON(bytes.NewReader(data), (*spec)(s))
 }
 
 func readJSON(path string, v any) error {

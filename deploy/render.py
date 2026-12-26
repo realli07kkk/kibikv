@@ -240,10 +240,102 @@ class Product:
             p.render()
 
 
+def unique_fields(items):
+    result = {}
+    for name, value in items:
+        if name in result:
+            raise ValueError("duplicate manifest field")
+        result[name] = value
+    return result
+
+
+def managed_features():
+    path = os.path.join(os.path.dirname(__file__), "templates", "managed-features.json")
+    with open(path, encoding="utf-8") as src:
+        raw = json.load(src, object_pairs_hook=unique_fields)
+    rules = {item["name"]: item for item in raw}
+    if len(raw) != len(rules) or set(rules) != {"rebalance_masters", "online_slot_moves", "shared_tasks", "failover_mode"}:
+        raise ValueError("incomplete managed feature rules")
+    return rules
+
+
+# 与 Go 时长语法一致，按段截断不足一纳秒的小数。只接受正时长，范围由静态投影提供。
+DURATION_PART = re.compile(r"([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(ns|us|µs|μs|ms|s|m|h)")
+NANOSECONDS = {"ns": 1, "us": 1000, "µs": 1000, "μs": 1000, "ms": 1000000,
+               "s": 10**9, "m": 60 * 10**9, "h": 3600 * 10**9}
+
+
+def duration_ns(raw):
+    pos, total = int(raw.startswith("+")), 0
+    while pos < len(raw):
+        match = DURATION_PART.match(raw, pos)
+        if not match:
+            raise ValueError("invalid failover duration")
+        number, unit = match.groups()
+        whole, _, fraction = number.partition(".")
+        scale = NANOSECONDS[unit]
+        total += int(whole or "0") * scale
+        if fraction:
+            # 与 Go time.ParseDuration 的小数累积和纳秒取整一致。
+            value, divisor = 0, 1.0
+            for digit in fraction:
+                if value > ((1 << 63) - 1) // 10 or value * 10 + int(digit) > 1 << 63:
+                    break
+                value = value * 10 + int(digit)
+                divisor *= 10
+            total += int(float(value) * (float(scale) / divisor))
+        pos = match.end()
+    return total
+
+
+def check_features(ha, rules):
+    # 只做不依赖私有 TOML、隔离平台、任务账本和在线参与者的检查。
+    flags = ("metadata_writes", "online_slot_moves", "shared_tasks")
+    texts = ("task_channel", "failover_mode", "failover_fence_mode", "failover_interval",
+             "failover_max_replica_down", "failover_probe_timeout", "proxy_drain_timeout")
+    timing = ("lease_ttl_seconds", "renew_deadline_seconds", "retry_period_seconds", "drain_timeout_seconds")
+    if set(ha) - set(flags + texts + timing):
+        raise ValueError("unknown core_ha setting")
+    for names, kind in ((flags, bool), (texts, str), (timing, int)):
+        for key in names:
+            if key in ha and type(ha[key]) is not kind:
+                raise ValueError("invalid core_ha type for " + key)
+    policy = rules["failover_mode"]
+    mode = ha.get("failover_mode") or policy["default"]
+    durations = {}
+    for spec in policy["durations"]:
+        key = spec["name"]
+        value = duration_ns(ha.get(key) or spec["default"])
+        if not spec["min_ns"] <= value <= spec["max_ns"]:
+            raise ValueError("invalid duration for " + key)
+        durations[key] = value
+    if (durations["failover_probe_timeout"] > durations["failover_interval"] or
+            durations["failover_max_replica_down"] % NANOSECONDS["s"]):
+        raise ValueError("expected whole-second replica limit and probe within interval")
+    lease = {key: ha.get(key) or default for key, default in policy["lease_defaults"].items()}
+    if not (5 <= lease["lease_ttl_seconds"] <= 300 and 1 <= lease["drain_timeout_seconds"] <= 300
+            and 1 <= lease["retry_period_seconds"] and 3 * lease["retry_period_seconds"]
+            <= lease["renew_deadline_seconds"] < lease["lease_ttl_seconds"]):
+        raise ValueError("invalid lease timings")
+    if mode not in ("off", "observe") or mode not in rules["failover_mode"]["deploy_modes"]:
+        raise ValueError("managed deployment requires failover off or observe")
+    if ha.get("failover_fence_mode", "") not in ("", "none", "external_fence"):
+        raise ValueError("invalid failover_fence_mode")
+    moves = rules["online_slot_moves"]
+    if ha.get("online_slot_moves") and (mode not in moves["deploy_modes"] or
+                                       not all(ha.get(dep) is True for dep in moves["requires"])):
+        raise ValueError("online_slot_moves requires metadata_writes with failover off or observe")
+    if ha.get("task_channel") and not ha.get("shared_tasks"):
+        raise ValueError("task_channel requires shared_tasks")
+
+
 def render_managed(manifest, output):
     # 每个节点一个单元。身份、证书、凭据和清单仍由部署方在目标机提供。
     with open(manifest, encoding="utf-8") as f:
-        m = json.load(f)
+        m = json.load(f, object_pairs_hook=unique_fields)
+    if not isinstance(m, dict) or any(not re.fullmatch("[a-z0-9_]+", k) for k in m):
+        raise ValueError("noncanonical manifest field")
+    rules = managed_features()
     node = m.get("core_node_id", "")
     clusters = m.get("clusters", [])
     directory = m.get("cluster_directory", "")
@@ -262,14 +354,11 @@ def render_managed(manifest, output):
     if not isinstance(clusters, list) or not (clusters or directory):
         raise ValueError("managed Core requires clusters or cluster_directory")
     for spec in clusters:
-        if (not isinstance(spec, dict) or spec.get("mode") != "ManagedLease"
-                or not isinstance(spec.get("core_ha"), dict)
-                or spec["core_ha"].get("failover_mode", "off") not in ("off", "observe")):
-            raise ValueError("managed deployment requires ManagedLease with off or observe")
-        ha = spec["core_ha"]
-        moves = ha.get("online_slot_moves", False)
-        if not isinstance(moves, bool) or moves and ha.get("metadata_writes") is not True:
-            raise ValueError("online_slot_moves requires metadata_writes")
+        if (not isinstance(spec, dict) or any(not re.fullmatch("[a-z0-9_]+", k) for k in spec) or spec.get("mode") != "ManagedLease"
+                or not isinstance(spec.get("core_ha"), dict)):
+            raise ValueError("managed deployment requires ManagedLease with core_ha")
+        check_features(spec["core_ha"], rules)
+    print("ManagedLease static checks passed. Verify local config, task policies and participants on each Core.")
     unit = readfile(os.path.join(os.path.dirname(__file__), "templates"), "managed-core.service.template")
     generate(output, f"kibikv_core_{node}.service", unit.format(NODE=node))
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -164,6 +165,43 @@ func operationID(t *testing.T) string {
 	u, err := uuid.NewV7()
 	mustNode(t, err)
 	return u.String()
+}
+
+// 已受理的迁移和存在未决投递的共享任务都必须阻止降级。
+// 核实拒绝类型、目录和控制版本，再按原操作号读取同一回执。
+func (f *haFixture) checkPendingDowngrade(t *testing.T, op string, transfer bool) {
+	t.Helper()
+	s := f.manifest.Clusters[0]
+	c, err := s.config(f.manifest.StateDir, f.manifest.AdminAddr)
+	mustNode(t, err)
+	eid, _ := f.client.InitialEndpointVersions()
+	plan, _, authority, err := f.manifest.plan(s, c, eid)
+	mustNode(t, err)
+	read := func() models.OperationReceipt {
+		r, err := f.elections[0].Receipt(t.Context(), op, "alice", consoleauth.Admin)
+		mustNode(t, err)
+		if r.ID != op || r.Revision <= 0 || r.ClusterIdentity != s.ClusterIdentity {
+			t.Fatal("missing original receipt")
+		}
+		return r
+	}
+	original := read()
+	status, err := f.client.ClusterStatus(s.ClusterIdentity)
+	mustNode(t, err)
+	err = f.client.ChangeLeaseMode("drain-lease", plan, authority, status.Revision, uuid.NewString())
+	if transfer {
+		if etcd.Classify(err) != etcd.KindRejected || original.Action != "slot-move" || original.State == models.MoveDone {
+			t.Fatal("active transfer did not block downgrade", err, original.State)
+		}
+	} else if !errors.Is(err, etcd.ErrUnsafe) || original.Action != "tasks/create" {
+		t.Fatal("pending notification did not block downgrade", err)
+	}
+	after, err := f.client.ClusterStatus(s.ClusterIdentity)
+	mustNode(t, err)
+	again := read()
+	if after.Revision != status.Revision || after.State != status.State || after.Mode != status.Mode || again.Revision != original.Revision || again.State != original.State || again.Digest != original.Digest {
+		t.Fatal("rejected downgrade changed ownership or operation")
+	}
 }
 
 func TestLeaseThreeNodesSixClusters(t *testing.T) {
