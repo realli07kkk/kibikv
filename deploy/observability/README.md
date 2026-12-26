@@ -2,6 +2,12 @@
 
 面向 Apple Silicon Mac 的本地功能验证。脚本直接运行五个原生程序，使用 macOS 自带的 curl、bsdtar、ps 和 Python 3.9 以上版本的标准库。首次安装需要访问 GitHub 发布服务和 Grafana 下载站。无需管理员权限、全局安装或常驻系统服务。
 
+## 历史兼容检查
+
+[只读基线](testdata/0f363650.json)来自同仓改动前提交。每行保留作用域、单位、类型、来源、标签、看板及说明与趋势查询的 SHA-256 前 96 位。告警模板源自该提交的 Go 序列化输出。`python3 -B -m unittest discover -s deploy/observability` 执行[契约检查](test_contract.py)，`go test ./pkg/telemetry ./pkg/alert` 核对旧桶、单位、实际事件及告警。例行检查不刷新历史。新枚举和标签先评估序列预算，再更新当前指标字典、生成物和测试。支持范围变更须另行记录版本与评审。
+
+用 `python3 -B deploy/observability/replay.py /本机路径/victoria-metrics-prod` 在临时目录启动回环实例并执行旧查询。按旧指标、新旧指标同时出现、停发新增指标三个时间段导入合成样本，以限定时间窗的原始点数确认导入可见。分别核对旧查询、实例切换和新增路径序列，不读取现有服务的数据。脚本退出时关闭本轮进程，释放临时目录。未安装可执行文件时该项待验。此检查不经过 Collector 或 Grafana，传输和界面另验。
+
 ## 启动与验证
 
 在仓库根目录执行。首次 `start` 自动补齐缺失的程序和 Grafana 签名日志插件。如需提前准备，可单独运行 `python3 deploy/observability/stack.py download`。

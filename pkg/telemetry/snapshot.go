@@ -98,7 +98,7 @@ func (p *producer) Produce(ctx context.Context) ([]metricdata.ScopeMetrics, erro
 
 	out := metricdata.ScopeMetrics{Scope: instrumentation.Scope{Name: scope + "/snapshot"}}
 	for name, points := range s.histograms {
-		out.Metrics = append(out.Metrics, metricdata.Metrics{Name: name, Unit: "s", Data: metricdata.Histogram[float64]{DataPoints: points, Temporality: metricdata.CumulativeTemporality}})
+		out.Metrics = append(out.Metrics, metricdata.Metrics{Name: name, Unit: metricUnit(name), Data: metricdata.Histogram[float64]{DataPoints: points, Temporality: metricdata.CumulativeTemporality}})
 	}
 	for name, points := range s.gauges {
 		out.Metrics = append(out.Metrics, metricdata.Metrics{Name: name, Unit: metricUnit(name), Data: metricdata.Gauge[float64]{DataPoints: points}})

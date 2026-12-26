@@ -31,10 +31,45 @@ func (s *Snapshot) Durations(name string, d *Durations, attrs ...attribute.KeyVa
 	if !s.reserve(attrs) {
 		return
 	}
+	s.addHistogram(name, d.point(s.start, s.now, attrs...))
+}
+
+// Counts 统计单次事件包含的工作量。整数零有独立的桶，避免把未派发和单次派发合并。
+type Counts struct {
+	buckets [len(countBounds) + 1]atomic.Uint64
+	sum     atomic.Uint64
+}
+
+var countBounds = [...]float64{0, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 4096, 16384, 65536}
+
+func (c *Counts) Observe(n int64) {
+	if n < 0 {
+		return
+	}
+	i, _ := slices.BinarySearch(countBounds[:], float64(n))
+	c.buckets[i].Add(1)
+	c.sum.Add(uint64(n))
+}
+
+func (s *Snapshot) Counts(name string, c *Counts, attrs ...attribute.KeyValue) {
+	if !s.reserve(attrs) {
+		return
+	}
+	p := metricdata.HistogramDataPoint[float64]{StartTime: s.start, Time: s.now, Attributes: attribute.NewSet(attrs...), Bounds: countBounds[:], BucketCounts: make([]uint64, len(c.buckets))}
+	for i := range c.buckets {
+		n := c.buckets[i].Load()
+		p.BucketCounts[i] = n
+		p.Count += n
+	}
+	p.Sum = float64(c.sum.Load())
+	s.addHistogram(name, p)
+}
+
+func (s *Snapshot) addHistogram(name string, point metricdata.HistogramDataPoint[float64]) {
 	if s.histograms == nil {
 		s.histograms = make(map[string][]metricdata.HistogramDataPoint[float64])
 	}
-	s.histograms[name] = append(s.histograms[name], d.point(s.start, s.now, attrs...))
+	s.histograms[name] = append(s.histograms[name], point)
 }
 
 func (d *Durations) point(start, now time.Time, attrs ...attribute.KeyValue) metricdata.HistogramDataPoint[float64] {

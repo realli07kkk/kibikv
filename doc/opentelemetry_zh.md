@@ -84,6 +84,8 @@ Console 静态文件命中沿用 `kibikv_http_request_duration_seconds`，按 `h
 
 ### 变更时的指标检查
 
+[历史基线与查询回放](../deploy/observability/README.md#历史兼容检查)独立核对固定名称与各监控帧范围。兼容检查以 `0f363650` 为同仓改动前参照，未推定公开发布的支持范围。[事件测试](../pkg/telemetry/contract_test.go)直接读取 Producer 的累计值、采集起点和桶，[告警测试](../pkg/alert/contract_test.go)使用旧规则和当前规则分别重放缺测、中断及恢复。旧查询在隔离 VictoriaMetrics 中使用合成样本，不能单独证明应用一定发出目标样本。
+
 新增功能、调整行为或修复缺陷时，沿受影响的执行路径检查下面两项。即使没有修改 OTel 代码，也要检查业务统计和监控帧。[Core](../pkg/topom/telemetry.go) 会把帧中的数值字段按 `scope` 转换为 `kibikv_monitor_<字段>`，同一字段新增适用范围也会影响字典和查询。
 
 1. **现有指标的解释还准确吗？** 对照[指标字典](shared/otel_metrics_zh.md)核实统计对象、计数条件、计时起止、单位、标签取值、聚合范围及缺测条件。尤其要检查重试是否重复计数、开关关闭后是零值还是缺测。名称没变也可能需要修订字典和面板提示。

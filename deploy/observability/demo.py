@@ -13,7 +13,7 @@ SERVICES = ("proxy", "core", "console", "ha", "admin", "shake")
 RESOURCES = {"cluster": "total", "server": "db-a:6379", "proxy": "proxy-a:19000", "group": "1",
              "slot": "512", "migration": "import-01", "rule": "read-routing:reports", "command": "GET",
              "error": "BUSY"}
-ATTRS = {"resource_type": "group", "cluster_id": "d836e626-b0a4-4b68-9e26-3829f5eedd30", "pool": "shared", "phase": "io", "command": "GET", "stage": "total", "signal": "traces",
+ATTRS = {"path": "split", "reason": "slot_move_preflight", "resource_type": "group", "cluster_id": "d836e626-b0a4-4b68-9e26-3829f5eedd30", "pool": "shared", "phase": "io", "command": "GET", "stage": "total", "signal": "traces",
          "source": "sentinel", "result": "ok", "success": "true", "operation": "ha.health", "reactor": "0",
          "queue": "backend", "code": "Unavailable", "state": "pending", "http.route": "/api/model",
          "http.request.method": "GET", "http.response.status_code": "200"}
@@ -41,6 +41,10 @@ def labels(m):
         fields.update({key: ATTRS[key] for key in m.labels})
         if service == "ha":
             fields.pop("cluster_id", None)
+        if m.key in ("core_catalog_placement_steps", "core_catalog_placement_total"):
+            fields["result"] = "feasible"
+        if m.key == "core_revision_rereads_total":
+            fields["result"] = "recovered"
         if m.key == "core_blocked_resources":
             for stage in ("group", "slot", "proxy"):
                 yield dict(fields, resource_type=stage)
@@ -224,6 +228,11 @@ def rows(last):
                 continue
             counts = [i * 100 for i in range(1, POINTS + 1)]
             yield record("_count", counts)
+            if m.unit == "1":
+                yield record("_sum", [n * 2 for n in counts])
+                for le, fraction in (("0", 10), ("1", 30), ("2", 80), ("4", 100), ("+Inf", 100)):
+                    yield record("_bucket", [n * fraction // 100 for n in counts], le=le)
+                continue
             yield record("_sum", [n * 0.0025 for n in counts])
             for le, fraction in (("0.001", 55), ("0.005", 95), ("0.025", 100), ("+Inf", 100)):
                 yield record("_bucket", [n * fraction // 100 for n in counts], le=le)

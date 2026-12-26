@@ -36,7 +36,7 @@ class DashboardTest(unittest.TestCase):
         names = set(re.findall(r'"(kibikv_[a-z0-9_]+)"', code)) - {"kibikv_monitor_", "kibikv_control_protocol"}
         fixed = {m.name: m.kind for m in self.catalog.values() if not m.scope}
         self.assertEqual(names, fixed.keys())
-        for call, name in re.findall(r'\.(Gauge|Counter|Durations?)\("(kibikv_[a-z0-9_]+)"', code):
+        for call, name in re.findall(r'\.(Gauge|Counter|Durations?|Counts)\("(kibikv_[a-z0-9_]+)"', code):
             if name != "kibikv_monitor_":
                 self.assertEqual(fixed[name], {"Gauge": "Gauge", "Counter": "Sum"}.get(call, "Histogram"), name)
         kinds = {m.name: m.kind for m in self.catalog.values()}
