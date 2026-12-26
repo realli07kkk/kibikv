@@ -122,6 +122,7 @@ func (c *clusterElection) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			operationError(w, err)
 			return
 		}
+		c.revisions.note(rec.Revision)
 		w.Header().Set("X-Kibikv-Revision", strconv.FormatInt(rec.Revision, 10))
 		reply(w, 200, rec)
 		return
@@ -179,7 +180,7 @@ func (c *clusterElection) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			problem(w, 503, "not_leader")
 			return
 		}
-		snap, err := c.data.Snapshot(ctx, leader, 0)
+		snap, err := c.currentSnapshot(ctx, leader, 0)
 		if err != nil {
 			operationError(w, err)
 			return
@@ -215,7 +216,7 @@ func (c *clusterElection) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "invalid_revision")
 		return
 	}
-	snap, err := c.data.Snapshot(ctx, leader, minRev)
+	snap, err := c.currentSnapshot(ctx, leader, minRev)
 	if err != nil {
 		operationError(w, err)
 		return
@@ -240,6 +241,7 @@ func (c *clusterElection) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		problem(w, 503, "leadership_uncertain")
 		return
 	}
+	t.appliedRevision(snap.Revision())
 	w.Header().Set("X-Kibikv-Leader", c.plan.Nodes[leader.NodeID])
 	w.Header().Set("X-Kibikv-Cluster-Id", leader.ID)
 	w.Header().Set("X-Kibikv-Generation", strconv.FormatUint(leader.Generation, 10))
@@ -287,6 +289,7 @@ func (c *clusterElection) stopNotification(ctx context.Context, w http.ResponseW
 	}
 	t.blocker.Store("proxy_stopped")
 	t.progressOK.Store(false)
+	c.revisions.note(receipt.Revision)
 	w.Header().Set("X-Kibikv-Revision", strconv.FormatInt(receipt.Revision, 10))
 	reply(w, 200, "OK")
 }
@@ -331,6 +334,11 @@ func (c *clusterElection) leadershipStatus(w http.ResponseWriter, v etcd.Leaders
 		status["placement_blocked"] = placement.Targets == nil
 	}
 	status["directory_revision"] = c.control.DirectoryRevision()
+	status["confirmed_revision"] = c.revisions.confirmed.Load()
+	if c.n.catalog.client != nil {
+		status["catalog_observed_revision"] = c.n.catalog.high.Load()
+		status["catalog_applied_revision"] = c.n.routeView().revision
+	}
 	status["renew_deadline_ms"] = c.plan.Deadline * 1000
 	status["shared_tasks"] = c.plan.Work.Enabled
 	status["online_slot_moves"] = c.plan.OnlineSlotMoves
@@ -349,7 +357,9 @@ func (c *clusterElection) leadershipStatus(w http.ResponseWriter, v etcd.Leaders
 		status["leader"] = v.Term
 		status["revision"] = v.Revision
 	}
-	if t := c.current.Load(); t != nil {
+	t := c.current.Load()
+	if t != nil && err == nil && t.view.Load().Term == v.Term {
+		status["applied_revision"] = t.applied.Load()
 		status["blocked"] = t.blocker.Load()
 		status["blocked_scopes"] = t.scopes.Load()
 		status["draining"] = t.draining.Load()
@@ -490,6 +500,7 @@ func (t *tenure) write(ctx context.Context, w http.ResponseWriter, r *http.Reque
 			t.cancel(errors.New("step_down"))
 		}
 	}
+	c.revisions.note(rec.Revision)
 	w.Header().Set("X-Kibikv-Revision", strconv.FormatInt(rec.Revision, 10))
 	reply(w, 200, "OK")
 }

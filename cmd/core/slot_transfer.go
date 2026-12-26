@@ -55,6 +55,7 @@ func (t *tenure) startSlotMove(w http.ResponseWriter, r *http.Request, id consol
 	}
 	w.Header().Set(consoleauth.OperationHeader, op.ID)
 	respond := func(rec models.OperationReceipt) {
+		c.revisions.note(rec.Revision)
 		w.Header().Set("X-Kibikv-Revision", strconv.FormatInt(rec.Revision, 10))
 		reply(w, 200, rec)
 	}
@@ -95,7 +96,7 @@ func (t *tenure) startSlotMove(w http.ResponseWriter, r *http.Request, id consol
 		problem(w, 400, "invalid_revision")
 		return
 	}
-	snap, err := c.data.Snapshot(ctx, term, rev)
+	snap, err := c.currentSnapshot(ctx, term, rev)
 	if err != nil {
 		operationError(w, err)
 		return

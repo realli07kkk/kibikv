@@ -63,7 +63,7 @@ func (t *tenure) runMove(parent context.Context, entry *proxy.Proxy, dir string,
 	}
 	term := t.view.Load().Term
 	store := t.controller.data
-	snap, err := store.Snapshot(ctx, term, 0)
+	snap, err := t.controller.currentSnapshot(ctx, term, 0)
 	if err != nil {
 		return err
 	}

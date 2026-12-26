@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	ModeHeader           = "X-Kibikv-Management-Mode"
 	OperationHeader      = "X-Kibikv-Operation"
 	RevisionHeader       = "X-Kibikv-Min-Revision"
 	HopHeader            = "X-Kibikv-Core-Hop"

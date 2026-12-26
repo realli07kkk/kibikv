@@ -320,6 +320,7 @@ func (m *managedConsole) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out.URL.Path = "/clusters/" + c.Name + out.URL.Path
 		out.URL.RawPath = ""
 		product = c.ID
+		out = coreclient.WithCluster(out, c)
 		root = root.ForCluster(c.ID, c.Generation)
 	}
 	sign := func(req *http.Request) error {

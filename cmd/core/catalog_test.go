@@ -378,3 +378,59 @@ func TestCatalogVersionBarrier(t *testing.T) {
 		t.Fatal("stale snapshot crossed publication barrier")
 	}
 }
+
+// 发布时再看已经验证的最高目录版本，旧加载者不能复活被撤销的集群。
+func TestCatalogLatePublication(t *testing.T) {
+	c := &catalogRuntime{wake: make(chan struct{}, 1)}
+	a := etcd.CatalogEntry{ClusterIdentity: models.ClusterIdentity{Name: "a", ID: uuid.NewString(), Generation: 1}, Revision: 100, Active: true, Authority: "old"}
+	b := etcd.CatalogEntry{ClusterIdentity: models.ClusterIdentity{Name: "b", ID: uuid.NewString(), Generation: 1}, Revision: 102, Active: true}
+	if !c.observeEntries([]etcd.CatalogEntry{a, b}, 103) || !c.observeEntries([]etcd.CatalogEntry{b, a}, 103) {
+		t.Fatal("unstable order")
+	}
+	conflict := a
+	conflict.Authority = "revoked"
+	if c.observeEntries([]etcd.CatalogEntry{conflict, b}, 103) {
+		t.Fatal("same revision conflict")
+	}
+	started := make(chan struct{})
+	resume := make(chan struct{})
+	late := make(chan bool, 1)
+	go func() {
+		close(started)
+		<-resume
+		late <- c.publish(t.Context(), 103, func() { c.snapshot.Store(&catalogRoutes{loaded: map[string]*ClusterRuntime{"a": {}}, revision: 103}) })
+	}()
+	<-started
+	conflict.Active = false
+	conflict.Revision = 104
+	b.Revision = 105
+	stable := &ClusterRuntime{}
+	if !c.observeEntries([]etcd.CatalogEntry{conflict, b}, 105) || !c.publish(t.Context(), 105, func() {
+		c.snapshot.Store(&catalogRoutes{loaded: map[string]*ClusterRuntime{"b": stable}, revision: 105})
+	}) {
+		t.Fatal("new directory not applied")
+	}
+	close(resume)
+	if <-late || c.snapshot.Load().revision != 105 || c.snapshot.Load().loaded["b"] != stable || c.snapshot.Load().loaded["a"] != nil || len(c.wake) != 1 || c.stale.Load() != 1 {
+		t.Fatal("stale publication")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if c.publish(ctx, 105, func() { t.Error("cancelled publication") }) || c.publish(t.Context(), 106, func() { t.Error("unverified version") }) {
+		t.Fatal("unconfirmed directory")
+	}
+	if !c.observeEntries(nil, 107) || !c.publish(t.Context(), 107, func() { c.snapshot.Store(&catalogRoutes{loaded: map[string]*ClusterRuntime{}, revision: 107}) }) || len(c.snapshot.Load().loaded) != 0 {
+		t.Fatal("empty confirmed directory blocked")
+	}
+}
+
+func TestCatalogCancelledStageNeverCampaigns(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	c := &clusterElection{ctx: ctx, cancel: cancel, published: make(chan struct{}), done: make(chan struct{})}
+	go c.run()
+	cancel()
+	<-c.done
+	if c.attempts.Load() != 0 || c.current.Load() != nil {
+		t.Fatal("staged election ran")
+	}
+}

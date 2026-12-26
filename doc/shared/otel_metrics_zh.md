@@ -1,12 +1,12 @@
 ## KibiKV 原生 OpenTelemetry 指标字典
 
-这份字典覆盖 381 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。169 个由 Go 组件直接上报，212 个由 Core 从集群监控帧转换。不同资源可以使用同一个名称，共有 285 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
+这份字典覆盖 384 个 OTLP 指标名。先用完整指标名搜索，再确认组件、范围和单位。172 个由 Go 组件直接上报，212 个由 Core 从集群监控帧转换。不同资源可以使用同一个名称，共有 285 个范围与字段组合。一个指标的多个标签取值、桶边界和统计后缀只算一个名称。
 
 ## 读数约定
 
 - **Gauge**（267 个）表示当前值、窗口值或已算好的速率。带 `_per_second` 的数值直接使用。缺测、关闭功能、未触发事件和真实零值要分开判断。
-- **Sum**（93 个）是单调累加的累计值。按实例和标签分开计算增量或速率，再按需要聚合。实例重启或手动清零可能重置基线。只有一个样本的短任务请查原值。
-- **Histogram**（21 个）是累计分布。耗时用秒，步数、命令数用 `1`。在配套 VictoriaMetrics 中，`_count` 为样本数，`_sum` 为观测值之和，`_bucket` 按 `le` 标记不超过桶边界的样本数。区间均值用同段总和增量除以样本增量，分位数从桶计算。没有新样本不能解释为零。计数桶上界为 0、1、2、4、8、16、32、64、128、256、512、1024、4096、16384、65536 及正无穷。
+- **Sum**（95 个）是单调累加的累计值。按实例和标签分开计算增量或速率，再按需要聚合。实例重启或手动清零可能重置基线。只有一个样本的短任务请查原值。
+- **Histogram**（22 个）是累计分布。耗时用秒，步数、命令数用 `1`。在配套 VictoriaMetrics 中，`_count` 为样本数，`_sum` 为观测值之和，`_bucket` 按 `le` 标记不超过桶边界的样本数。区间均值用同段总和增量除以样本增量，分位数从桶计算。没有新样本不能解释为零。计数桶上界为 0、1、2、4、8、16、32、64、128、256、512、1024、4096、16384、65536 及正无穷。
 - **单位**沿用 OTLP 元数据。`1` 表示数量、状态、标识或无量纲比值，`1/s` 表示每秒次数，`{cpu}` 表示核数，`%` 表示百分数。`By` 表示字节，`By/s` 和 `KiBy/s` 分别表示字节每秒和 KiB 每秒。`s`、`us` 表示秒和微秒，`ms/s` 与 `us/s` 表示每秒累计的毫秒和微秒。
 - **资源**用 `service.name` 区分 `kibikv-proxy`、`kibikv-core`、`kibikv-ha`、`kibikv-console`、`kibikv-admin` 和 `kibikv-shake`，另有 `service.instance.id`、`service.version` 和 `kibikv.component`。单机每次初始化生成新实例标识。共享 Core 同一进程共用实例标识，进程指标只上报一次。每个运行集群带 `kibikv.product`、`kibikv.cluster.id` 和 `kibikv.cluster.generation`。节点上报的集群在线状态用数据点属性 `kibikv.product` 和 `cluster_id` 区分集群。表中「通用」指全部六种组件，短任务可能只在退出时上报一次。
 - **升级查询**　旧服务名为 `kibikv-dashboard`、`kibikv-fe`。查询跨版本区间时同时选择新旧服务。`kibikv_dashboard_*` 指标由 Core 上报，名称保持不变。
@@ -271,6 +271,14 @@
 | `kibikv_reactor_write_pause_duration_seconds` | 背压持续时间 | Histogram | `s` | Proxy | `reactor` | 进入暂停到恢复读取或关闭会话的耗时。仍在暂停的会话尚未生成耗时样本。 |
 | `kibikv_reactor_write_would_block_total` | 写入暂不可用 | Sum | `1` | Proxy | `reactor` | 非阻塞客户端写操作返回暂时不可写的次数。单个会话可重复触发。 |
 | `kibikv_reactor_slow_disconnects_total` | 慢读超时断连 | Sum | `1` | Proxy | `reactor` | 输出受阻持续达到发送超时，事件循环主动断开慢客户端的累计次数。 |
+
+### Core 试排、调度与准入
+
+| 指标名 | 中文名 | 类型 | 单位 | 组件 | 额外属性 | 统计口径 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `kibikv_core_catalog_stale_total` | 目录发布已放弃 | Sum | `1` | Core | — | 准备发布时已取消、版本无效或观察到更高版本的累计次数。旧结果不会覆盖当前目录。 |
+| `kibikv_core_revision_rereads_total` | 版本下界补读 | Sum | `1` | Core | `cluster_id`、`result` | 当前快照低于要求后按结果计一次。recovered 表示补读满足要求，unavailable 包含已无剩余时间或补读失败。 |
+| `kibikv_core_revision_reread_duration_seconds` | 版本下界补读耗时 | Histogram | `s` | Core | `cluster_id` | 从首次快照返回版本不足到补读结束或放弃的耗时，沿用原截止。 |
 
 ### Proxy 请求成本
 

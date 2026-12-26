@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	coordarg "github.com/realli07kkk/kibikv/cmd/internal/coordinator"
 	"github.com/realli07kkk/kibikv/internal/oteltest"
 	"github.com/realli07kkk/kibikv/pkg/consoleauth"
+	"github.com/realli07kkk/kibikv/pkg/coreclient"
 	"github.com/realli07kkk/kibikv/pkg/models"
 	"github.com/realli07kkk/kibikv/pkg/models/etcd"
 	"github.com/realli07kkk/kibikv/pkg/telemetry"
@@ -233,10 +235,65 @@ func TestLeaseThreeNodesSixClusters(t *testing.T) {
 	}
 	after := f.ready(t, 0, terms[0].Epoch)
 	f.start(t, lost)
-	f.request(t, 0, follower, "PUT", "/api/topom/leadership/step-down/"+auth, operationID(t), fmt.Sprintf(`{"expected_epoch":%d,"confirm":true}`, after.Epoch), 200)
+	stepID := operationID(t)
+	// 在真实 Core 返回成功后截断回执。客户端只知道原号，不能从旧地址推断结果。
+	var submissions, committed atomic.Int32
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "PUT" || r.Header.Get(consoleauth.OperationHeader) != stepID {
+			t.Error("unexpected handoff request")
+			http.Error(w, "invalid", 400)
+			return
+		}
+		submissions.Add(1)
+		out := r.Clone(r.Context())
+		out.RequestURI = ""
+		out.URL.Scheme = "http"
+		out.URL.Host = f.manifest.Nodes[follower]
+		res, err := http.DefaultTransport.RoundTrip(out)
+		if err != nil {
+			t.Error(err)
+			http.Error(w, "relay", 502)
+			return
+		}
+		defer res.Body.Close()
+		if res.StatusCode != 200 {
+			t.Error("handoff did not commit", res.StatusCode)
+			http.Error(w, "relay", 502)
+			return
+		}
+		committed.Add(1)
+		panic(http.ErrAbortHandler)
+	}))
+	defer relay.Close()
+	identity := after.ClusterIdentity
+	signer := f.root.ForCluster(identity.ID, identity.Generation).Derive(consoleauth.Admin)
+	pool, err := coreclient.New(http.DefaultTransport, relay.Listener.Addr().String(), func(r *http.Request) error {
+		return signer.Sign(r, consoleauth.Identity{User: "alice", Role: consoleauth.Admin, Product: identity.ID}, time.Now())
+	})
+	mustNode(t, err)
+	stepBody := fmt.Sprintf(`{"expected_epoch":%d,"confirm":true}`, after.Epoch)
+	req, err := http.NewRequestWithContext(t.Context(), "PUT", relay.URL+"/clusters/"+identity.Name+"/api/topom/leadership/step-down/"+auth, strings.NewReader(stepBody))
+	mustNode(t, err)
+	req.Header.Set(consoleauth.OperationHeader, stepID)
+	reply, err := pool.RoundTrip(req)
+	mustNode(t, err)
+	reply.Body.Close()
+	if submissions.Load() != 1 || committed.Load() != 1 || reply.StatusCode != 503 || reply.Header.Get(consoleauth.OperationHeader) != stepID || reply.Header.Get("X-Kibikv-Outcome") != "unknown" {
+		t.Fatal("lost reply was retried or treated as success", reply.StatusCode, submissions.Load())
+	}
 	next := f.ready(t, 0, after.Epoch)
 	if next.NodeID == after.NodeID {
 		t.Fatal("outgoing leader reclaimed immediately")
+	}
+	var revision int64
+	for _, node := range []string{next.NodeID, after.NodeID} {
+		var receipt models.OperationReceipt
+		raw := f.request(t, 0, node, "GET", "/api/v1/operations/"+stepID, "", "", 200)
+		mustNode(t, json.Unmarshal([]byte(raw), &receipt))
+		if receipt.ID != stepID || receipt.State != "committed" || receipt.Epoch != after.Epoch || receipt.Revision <= 0 || revision != 0 && receipt.Revision != revision {
+			t.Fatal("inconsistent handoff confirmation", receipt.State, receipt.Epoch, receipt.Revision)
+		}
+		revision = receipt.Revision
 	}
 	if err := f.elections[0].Release(t.Context(), after); err == nil {
 		t.Fatal("late release accepted")

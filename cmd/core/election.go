@@ -21,7 +21,9 @@ import (
 )
 
 type clusterElection struct {
+	revisions         revisionBarrier
 	dynamic           bool
+	published         chan struct{}
 	failed, abandoned telemetry.Durations
 	workStats         workMetrics
 	moves             slotMoveMetrics
@@ -53,6 +55,7 @@ type clusterElection struct {
 }
 
 type tenure struct {
+	applied         atomic.Int64
 	scopes          atomic.Pointer[topom.LeaseScopes]
 	work            atomic.Pointer[workSample]
 	checkingArchive atomic.Bool
@@ -112,6 +115,9 @@ func (n *CoreNode) startElection(client *etcd.Client, connection *etcd.Config, s
 	c := &clusterElection{dynamic: spec.dynamic, n: n, taskChannel: spec.HA.TaskChannel, plan: p, config: config, opts: opts, root: root, control: ctrl, data: data,
 		verifier:  &consoleauth.Verifier{Root: root.ForCluster(spec.ID, spec.Generation), Product: spec.ID},
 		transport: tr, charge: demand(spec), clients: []*etcd.Client{client, business}, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	if spec.dynamic {
+		c.published = make(chan struct{})
+	}
 	c.status.Store("follower")
 	c.loss.Store("")
 	c.beat()
@@ -135,6 +141,13 @@ func (c *clusterElection) ready() bool { t := c.current.Load(); return t != nil 
 
 func (c *clusterElection) run() {
 	defer close(c.done)
+	if c.published != nil {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-c.published:
+		}
+	}
 	period := c.plan.Interval()
 	for c.ctx.Err() == nil {
 		c.beat()
@@ -458,7 +471,7 @@ func (t *tenure) inspect() {
 		return
 	}
 	v := t.view.Load()
-	snap, err := c.data.Snapshot(ctx, v.Term, 0)
+	snap, err := c.currentSnapshot(ctx, v.Term, 0)
 	if err != nil {
 		t.progressOK.Store(false)
 		if errors.Is(err, etcd.ErrNotLeader) || errors.Is(err, etcd.ErrNoProgress) || errors.Is(err, etcd.ErrControlChanged) {
@@ -479,7 +492,7 @@ func (t *tenure) inspect() {
 	if c.plan.Work.Enabled && v.Term.Phase != models.Ready {
 		changed, recoverErr := c.data.RecoverWork(ctx, v.Term, snap, t.valid)
 		if changed {
-			snap, recoverErr = c.data.Snapshot(ctx, v.Term, 0)
+			snap, recoverErr = c.currentSnapshot(ctx, v.Term, 0)
 		}
 		if recoverErr != nil {
 			if errors.Is(recoverErr, etcd.ErrUnsafe) {
@@ -538,6 +551,8 @@ func (t *tenure) inspect() {
 	} else if err = t.top.Refresh(snap, v.Term); err != nil {
 		errors.As(err, &restricted)
 		blocker = err.Error()
+	} else {
+		t.appliedRevision(snap.Revision())
 	}
 	if c.plan.Work.Enabled {
 		if err := t.sampleWork(snap); err != nil {
@@ -699,6 +714,7 @@ func (c *clusterElection) collect(s *telemetry.Snapshot) {
 	if c.plan.Work.Enabled {
 		c.collectWork(s, attrs)
 	}
+	c.revisions.collect(s, attrs)
 	s.Gauge("kibikv_core_capacity_exhausted", exhausted, attrs...)
 	s.Gauge("kibikv_core_metadata_write_ready", writable, attrs...)
 	s.Gauge("kibikv_core_leader_ready", ready, attrs...)

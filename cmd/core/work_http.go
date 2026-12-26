@@ -51,7 +51,7 @@ func (t *tenure) serveWork(w http.ResponseWriter, r *http.Request, id consoleaut
 		problem(w, 400, "invalid_revision")
 		return true
 	}
-	snap, err := c.data.Snapshot(ctx, term, lower)
+	snap, err := c.currentSnapshot(ctx, term, lower)
 	if err != nil {
 		operationError(w, err)
 		return true
@@ -122,6 +122,7 @@ func (t *tenure) serveWork(w http.ResponseWriter, r *http.Request, id consoleaut
 		operationError(w, err)
 		return true
 	}
+	c.revisions.note(result.Revision)
 	w.Header().Set("X-Kibikv-Revision", strconv.FormatInt(result.Revision, 10))
 	if path == tasks {
 		// 写请求只返回定长字段的受理结果，列表按确认版本另读。唤醒一次调度检查。
@@ -197,7 +198,7 @@ func (t *tenure) checkArchive(w http.ResponseWriter, r *http.Request, term model
 		problem(w, 400, "invalid_revision")
 		return
 	}
-	snap, err := c.data.Snapshot(ctx, term, minRev)
+	snap, err := c.currentSnapshot(ctx, term, minRev)
 	if err != nil {
 		operationError(w, err)
 		return

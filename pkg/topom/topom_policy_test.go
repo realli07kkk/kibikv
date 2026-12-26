@@ -3,6 +3,8 @@ package topom
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"sync/atomic"
 	"testing"
 
 	"github.com/realli07kkk/kibikv/pkg/models"
@@ -143,5 +145,57 @@ func TestProxyPolicyRepair(t *testing.T) {
 	h := snap.policies[proxy.RateLimitPolicy]
 	if h.Revision != 13 || len(h.History) != models.MaxPolicyHistory || h.History[0].Revision != 12 {
 		t.Fatal(h)
+	}
+}
+
+func TestSharedPolicyConflictStopsRepair(t *testing.T) {
+	s := openTopom(t)
+	defer s.Close()
+	zero := int64(0)
+	kind := proxy.RateLimitPolicy
+	snap, err := s.persistPolicy(kind, PolicyUpdate{Expected: &zero, Rules: json.RawMessage(`[{"id":"p","mode":"observe","qps":10}]`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := snap.policies[kind]
+	other := h.Policy
+	other.Rules = json.RawMessage(`[{"id":"p","mode":"observe","qps":11}]`)
+	reported := proxy.PolicyVersion{Revision: h.Revision, Digest: other.Digest()}
+	if reported.Digest == h.Digest() {
+		t.Fatal("expected different policy content")
+	}
+	var writes, reads atomic.Int32
+	journalProxy(t, s, "A", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			writes.Add(1)
+		} else {
+			reads.Add(1)
+		}
+		json.NewEncoder(w).Encode(proxy.PolicyStatus{PolicyVersion: reported})
+	})
+	journalProxy(t, s, "B", func(w http.ResponseWriter, r *http.Request) { http.Error(w, "unavailable", 503) })
+	s.mu.Lock()
+	_, err = s.newContext()
+	s.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err = s.readTopoSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := &proxy.Stats{Policies: map[string]proxy.PolicyVersion{kind: reported}}
+	for range 3 {
+		s.reconcileProxyConfig(snap.proxy["A"], st)
+		view, err := s.policyView(kind, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(view.Proxies) != 2 || view.Proxies[0].Status != "conflict" || view.Proxies[1].Status != "unconfirmed" || view.Revision != h.Revision {
+			t.Fatal("conflict reported as ready", view)
+		}
+	}
+	if writes.Load() != 0 || reads.Load() != 3 {
+		t.Fatal("conflicting policy was republished", writes.Load(), reads.Load())
 	}
 }

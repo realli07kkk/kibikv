@@ -97,3 +97,82 @@ func TestControlColdStartAndMixedBatch(t *testing.T) {
 		t.Fatal("legacy write accepted")
 	}
 }
+
+// 接入地址和 token 均不变。先让旧进程对本轮消息实际签收，再用其回执答复新的请求。
+func TestSharedControlRestartReceipt(t *testing.T) {
+	cfg := newProxyConfig()
+	cfg.AdminAddr, cfg.ProxyAddr = "127.0.0.1:0", "127.0.0.1:0"
+	cfg.ProductName = "orders"
+	id := models.ClusterIdentity{ID: uuid.NewString(), Name: cfg.ProductName, Generation: 1}
+	term := models.Term{ClusterIdentity: id, Epoch: 8, Lease: 88, Mod: 9, Owner: uuid.NewString(), Leadership: models.Leadership{Protocol: models.LeaseProtocol, NodeID: "a", BootID: uuid.NewString(), Phase: models.Recovering}}
+	key := consoleauth.NewKey()
+	start := func() *Proxy {
+		p, err := New(cfg, WithControl(id, "a:1,b:2", key, &testAuthority{term}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { p.Close() })
+		p.SetTopomAdminAddr("")
+		return p
+	}
+	old := start()
+	m := old.Model()
+	oldReq := models.Admission{Term: term, Token: m.Token, StartTime: m.StartTime}
+	config := &StableConfig{Slots: make([]*models.Slot, models.MaxSlotNum)}
+	for i := range config.Slots {
+		config.Slots[i] = &models.Slot{Id: i, DispatchSeq: 1, DispatchEpoch: term.Epoch}
+	}
+	client := func(addr string) *ApiClient {
+		c := NewApiClient(addr)
+		c.SetXAuth(cfg.ProductName, cfg.ProductAuth, m.Token)
+		return c
+	}
+	if err := client(m.AdminAddr).Admit(t.Context(), oldReq, nil, key); err != nil {
+		t.Fatal(err)
+	}
+	captured := make(chan string, 1)
+	intercept := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		result := httptest.NewRecorder()
+		newApiServer(old).ServeHTTP(result, r)
+		captured <- result.Body.String()
+		w.WriteHeader(result.Code)
+		w.Write(result.Body.Bytes())
+	}))
+	defer intercept.Close()
+	if err := client(intercept.Listener.Addr().String()).Admit(t.Context(), oldReq, config, key); err != nil {
+		t.Fatal(err)
+	}
+	receipt := <-captured
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cfg.AdminAddr, cfg.ProxyAddr, cfg.ProxyToken = m.AdminAddr, m.ProxyAddr, m.Token
+	next := start()
+	actual := next.Model()
+	if actual.Token != m.Token || actual.AdminAddr != m.AdminAddr || actual.ProxyAddr != m.ProxyAddr || actual.StartTime == m.StartTime {
+		t.Fatal("same-address restart not reached")
+	}
+	live := client(actual.AdminAddr)
+	if err := live.Admit(t.Context(), oldReq, nil, key); err == nil {
+		t.Fatal("new instance took old admission")
+	}
+	replay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(receipt)) }))
+	defer replay.Close()
+	fresh := oldReq
+	fresh.StartTime = actual.StartTime
+	for _, req := range []models.Admission{oldReq, fresh} {
+		if _, err := client(replay.Listener.Addr().String()).AdmitWithReceipt(t.Context(), req, config, key); err == nil {
+			t.Fatal("reused previous receipt")
+		}
+	}
+	if next.IsOnline() {
+		t.Fatal("restart reclaimed old routes")
+	}
+	if err := live.Admit(t.Context(), fresh, nil, key); err != nil {
+		t.Fatal(err)
+	}
+	if digest, err := live.AdmitWithReceipt(t.Context(), fresh, config, key); err != nil || digest != config.Digest() || !next.IsOnline() {
+		t.Fatal("fresh confirmation failed", err)
+	}
+	next.SetTopomAdminAddr("")
+}

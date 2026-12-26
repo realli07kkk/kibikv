@@ -79,7 +79,7 @@ func (t *tenure) runWork() {
 			if sample == nil || sample.due == 0 || sample.due > now.Unix() {
 				continue
 			}
-			ticket, term, err := t.claimTask()
+			ticket, term, err := t.claimTask(0)
 			if err != nil {
 				if errors.Is(err, ops.ErrWorkFull) {
 					t.controller.workStats.refused.Add(1)
@@ -97,7 +97,7 @@ func (t *tenure) runWork() {
 		}
 	}
 }
-func (t *tenure) claimTask() (*ops.Ticket, models.Term, error) {
+func (t *tenure) claimTask(minRevision int64) (*ops.Ticket, models.Term, error) {
 	c := t.controller
 	ctx, cancel := context.WithTimeout(t.ctx, min(2*time.Second, c.plan.Limit()/2))
 	defer cancel()
@@ -109,7 +109,7 @@ func (t *tenure) claimTask() (*ops.Ticket, models.Term, error) {
 	if !t.ready() || t.top == nil {
 		return nil, term, etcd.ErrNotLeader
 	}
-	snap, err := c.data.Snapshot(ctx, term, 0)
+	snap, err := c.currentSnapshot(ctx, term, minRevision)
 	if err != nil {
 		return nil, term, err
 	}
@@ -125,7 +125,7 @@ func (t *tenure) claimTask() (*ops.Ticket, models.Term, error) {
 	}
 	if !x.Delivery {
 		c.workStats.claimed.Add(1)
-		snap, err = c.data.Snapshot(ctx, term, 0)
+		snap, err = c.currentSnapshot(ctx, term, 0)
 		if err == nil {
 			x, err = c.data.SubmitTask(ctx, term, snap, *x, t.ready)
 		}
@@ -195,7 +195,7 @@ func (t *tenure) executeTask(term models.Term, x ops.Ticket) {
 		t.cancel(errors.New("task_finish_unconfirmed"))
 		return
 	}
-	snap, err := c.data.Snapshot(deadline, term, 0)
+	snap, err := c.currentSnapshot(deadline, term, 0)
 	if err == nil {
 		err = c.data.FinishTask(deadline, term, snap, x, result, valid)
 	}

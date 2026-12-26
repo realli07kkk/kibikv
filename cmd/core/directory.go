@@ -28,7 +28,7 @@ func (n *CoreNode) directoryPending(ctx context.Context, name string) bool {
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	entries, rev, err := n.catalog.client.Catalog(ctx)
-	if err != nil || !n.catalog.checkRevision(rev) {
+	if err != nil || !n.catalog.observeEntries(entries, rev) {
 		n.catalog.errors.Add(1)
 		return true
 	}
@@ -123,6 +123,9 @@ func (n *CoreNode) directoryAt(ctx context.Context, root consoleauth.Key, fixed 
 		entries, r, err := n.catalog.client.Catalog(ctx)
 		if err != nil {
 			return nil, 0, err
+		}
+		if !n.catalog.observeEntries(entries, r) {
+			return nil, 0, etcd.ErrNoProgress
 		}
 		rev = r
 		base := n.manifest.placement(clusterSpec{})

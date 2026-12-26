@@ -49,7 +49,7 @@ func TestShortStopReceiptBudget(t *testing.T) {
 				if time.Until(dl) < 100*time.Millisecond || id == "" || id != r.Header.Get("X-Kibikv-Operation") {
 					t.Fatal("no real budget or changed operation")
 				}
-				return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("true"))}, nil
+				return &http.Response{StatusCode: 200, Header: http.Header{"X-Kibikv-Operation": {id}, "X-Kibikv-Revision": {"123"}}, Body: io.NopCloser(strings.NewReader(`"OK"`))}, nil
 			})
 			tr, err := New(base, tc.hosts, func(*http.Request) error { return nil })
 			if err != nil {
@@ -75,7 +75,10 @@ func TestShortBudgetStandardTransport(t *testing.T) {
 			t.Error("write became query")
 		}
 		writes.Add(1)
+		w.Header().Set("X-Kibikv-Operation", r.Header.Get("X-Kibikv-Operation"))
+		w.Header().Set("X-Kibikv-Revision", "123")
 		w.WriteHeader(200)
+		io.WriteString(w, `"OK"`)
 	}))
 	defer srv.Close()
 	base := http.DefaultTransport.(*http.Transport).Clone()

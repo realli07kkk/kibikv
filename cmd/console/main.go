@@ -764,6 +764,9 @@ func (r *ReverseProxy) publish(m map[string]string) {
 		names = append(names, name)
 	}
 	slices.Sort(names)
+	if loader, ok := r.loader.(*nativeLoader); ok {
+		loader.pool.PublishDirectory(scopes)
+	}
 	r.table.Store(&routeSnapshot{routes: routes, names: names, scopes: scopes})
 }
 

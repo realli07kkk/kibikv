@@ -481,6 +481,7 @@ func (n *CoreNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h, t, ctrl, stopped := rt.handler, rt.topom, rt.election, rt.stoppedReader
 	rt.mu.RUnlock()
 	if ctrl != nil {
+		w.Header().Set(consoleauth.ModeHeader, models.ManagedLease)
 		ctrl.ServeHTTP(w, r)
 		return
 	}
@@ -501,6 +502,9 @@ func (n *CoreNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if t == nil || !t.IsOnline() {
 		http.Error(w, "cluster unavailable", http.StatusServiceUnavailable)
 		return
+	}
+	if rt.spec.Mode == models.ManagedPersistent {
+		w.Header().Set(consoleauth.ModeHeader, models.ManagedPersistent)
 	}
 	h.ServeHTTP(w, r)
 }

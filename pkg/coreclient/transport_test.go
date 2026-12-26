@@ -1,10 +1,8 @@
 package coreclient
 
 import (
+	"context"
 	"encoding/json"
-	"github.com/google/uuid"
-	"github.com/realli07kkk/kibikv/pkg/consoleauth"
-	"github.com/realli07kkk/kibikv/pkg/models"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,14 +10,24 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/realli07kkk/kibikv/pkg/consoleauth"
+	"github.com/realli07kkk/kibikv/pkg/models"
 )
 
 func TestUnknownOnlyQueriesReceipt(t *testing.T) {
-	for _, mode := range []string{"lost", "truncated", "conflict", "not_found", "forward_unknown", "move_copy", "move_committed", "move_review"} {
+	for _, mode := range []string{"lost", "truncated", "conflict", "not_found", "expired", "deadline", "forward_unknown", "move_copy", "move_committed", "move_review"} {
 		t.Run(mode, func(t *testing.T) {
 			root := consoleauth.NewKey()
 			verifier := consoleauth.Verifier{Root: root}
+			var deadline time.Time
 			sign := func(r *http.Request) error {
+				if mode == "deadline" {
+					if end, ok := r.Context().Deadline(); !ok || end.After(deadline) {
+						t.Error("hop exceeded caller deadline")
+					}
+				}
 				return root.Derive(consoleauth.CLI).Sign(r, consoleauth.Identity{Role: consoleauth.CLI, User: consoleauth.CLI}, time.Now())
 			}
 			var writes, queries atomic.Int32
@@ -67,7 +75,19 @@ func TestUnknownOnlyQueriesReceipt(t *testing.T) {
 					t.Error("unsigned or wrong receipt")
 				}
 				queries.Add(1)
-				if mode == "not_found" {
+				switch mode {
+				case "deadline":
+					select {
+					case <-r.Context().Done():
+					case <-time.After(2 * time.Second):
+						t.Error("receipt request did not stop")
+					}
+					return
+				case "expired":
+					w.WriteHeader(http.StatusConflict)
+					io.WriteString(w, `{"error":"operation_expired"}`)
+					return
+				case "not_found":
 					w.WriteHeader(404)
 					return
 				}
@@ -83,7 +103,14 @@ func TestUnknownOnlyQueriesReceipt(t *testing.T) {
 				t.Fatal(err)
 			}
 			tr.next = 0
-			r, _ := http.NewRequest("PUT", first.URL+path, nil)
+			ctx := t.Context()
+			if mode == "deadline" {
+				deadline = time.Now().Add(500 * time.Millisecond)
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithDeadline(ctx, deadline)
+				defer cancel()
+			}
+			r, _ := http.NewRequestWithContext(ctx, "PUT", first.URL+path, nil)
 			r.Header.Set(consoleauth.HopHeader, "untrusted")
 			resp, err := tr.RoundTrip(r)
 			if err != nil {
@@ -91,8 +118,12 @@ func TestUnknownOnlyQueriesReceipt(t *testing.T) {
 			}
 			defer resp.Body.Close()
 			want := 200
-			if mode == "not_found" || mode == "conflict" {
+			if mode == "not_found" || mode == "conflict" || mode == "expired" || mode == "deadline" {
 				want = 503
+				var result map[string]string
+				if resp.Header.Get("X-Kibikv-Outcome") != "unknown" || json.NewDecoder(resp.Body).Decode(&result) != nil || result["operation_id"] != op.Load() || result["error"] != "outcome_unknown" {
+					t.Fatal("missing original operation or outcome")
+				}
 			}
 			if action == "slot-move" {
 				var got models.OperationReceipt
@@ -117,7 +148,7 @@ func TestAddressPoolRevisionAndTLS(t *testing.T) {
 	var calls atomic.Int32
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		i := calls.Add(1)
-		if i == 1 {
+		if i <= 2 {
 			w.Header().Set("X-Kibikv-Revision", "91")
 		}
 		if i == 2 && r.Header.Get(consoleauth.RevisionHeader) != "91" {
@@ -129,6 +160,7 @@ func TestAddressPoolRevisionAndTLS(t *testing.T) {
 		if r.Host != r.Header.Get("Signed-For") {
 			t.Error("host signature stale")
 		}
+		io.WriteString(w, "{}")
 	})
 	server := httptest.NewServer(handler)
 	defer server.Close()
@@ -146,7 +178,11 @@ func TestAddressPoolRevisionAndTLS(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		b, err := io.ReadAll(res.Body)
 		res.Body.Close()
+		if err != nil || res.StatusCode != 200 || string(b) != "{}" {
+			t.Fatal("unexpected snapshot", res.StatusCode, err)
+		}
 	}
 	if calls.Load() != 3 || len(pool.Hosts) != 2 {
 		t.Fatal("endpoint removed")

@@ -179,6 +179,10 @@ func TestManagedNodeEndToEnd(t *testing.T) {
 	}
 	t.Setenv("KIBIKV_CORE_KEY_FILE", "")
 	defer func() { os.Setenv("KIBIKV_CORE_KEY_FILE", ""); rpc.ConfigureCoreClient(consoleauth.CLI) }()
+	admin := filepath.Join(t.TempDir(), "kibikv-admin")
+	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", admin, "../admin").CombinedOutput(); err != nil {
+		t.Fatalf("build admin %v %.120s", err, out)
+	}
 	var apis []*topom.ApiClient
 	for _, s := range m.Clusters[:2] {
 		rt := n.clusters[s.Name]
@@ -201,10 +205,16 @@ func TestManagedNodeEndToEnd(t *testing.T) {
 		key := filepath.Join(t.TempDir(), "admin.key")
 		mustNode(t, root.ForCluster(s.ID, s.Generation).Derive(consoleauth.CLI).Save(key))
 		t.Setenv("KIBIKV_CORE_KEY_FILE", key)
+		// 显式 --cluster 也可用于持久模式。必须保留原 Topom 正常写响应。
+		cli := exec.CommandContext(t.Context(), admin, "--core="+n.addr, "--cluster="+s.Name, "--create-group", "--gid=17")
+		if out, err := cli.CombinedOutput(); err != nil {
+			t.Errorf("persistent CLI: %v %.200s", err, out)
+		}
 		mustNode(t, rpc.ConfigureCoreClient(consoleauth.CLI))
 		api := topom.NewApiClient(rt.topom.Model().AdminAddr)
 		api.SetXAuth(s.Name)
 		apis = append(apis, api)
+		mustNode(t, api.RemoveGroup(17))
 		mustNode(t, api.CreateGroup(1))
 		mustNode(t, api.GroupAddServer(1, "", s.Resources[0].Address))
 		mustNode(t, api.SlotsAssignGroup([]*models.SlotMapping{{Id: 0, GroupId: 1}}))

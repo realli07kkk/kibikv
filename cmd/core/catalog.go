@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -97,8 +98,10 @@ func (m nodeManifest) catalogBudget(entries []etcd.CatalogEntry, add *clusterSpe
 }
 
 type catalogRoutes struct {
-	loaded  map[string]*ClusterRuntime
-	pending map[string]etcd.CatalogEntry
+	proof    [32]byte
+	revision int64
+	loaded   map[string]*ClusterRuntime
+	pending  map[string]etcd.CatalogEntry
 }
 type catalogRuntime struct {
 	client          *etcd.Client
@@ -109,6 +112,11 @@ type catalogRuntime struct {
 	loaded, pending atomic.Int64
 	errors          atomic.Int64
 	high            atomic.Int64
+	publishMu       sync.Mutex
+	stopping        atomic.Bool
+	proofRevision   int64
+	proof           [32]byte
+	stale           atomic.Int64
 	lookups         atomic.Int32
 	retiring        map[string]<-chan struct{}
 }
@@ -118,6 +126,7 @@ func (c *catalogRuntime) collect(s *telemetry.Snapshot) {
 	if c.client == nil {
 		return
 	}
+	s.Counter("kibikv_core_catalog_stale_total", c.stale.Load())
 	s.Gauge("kibikv_core_catalog_loaded_clusters", float64(c.loaded.Load()))
 	s.Gauge("kibikv_core_catalog_pending_clusters", float64(c.pending.Load()))
 }
@@ -204,7 +213,7 @@ func (n *CoreNode) syncCatalog(ctx context.Context) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if !c.checkRevision(rev) {
+	if !c.observeEntries(entries, rev) {
 		return 0, etcd.ErrNoProgress
 	}
 	latest := make(map[string]etcd.CatalogEntry, len(entries))
@@ -212,6 +221,7 @@ func (n *CoreNode) syncCatalog(ctx context.Context) (int64, error) {
 		latest[e.ID] = e
 	}
 	next := maps.Clone(n.routes())
+	var retiring []*clusterElection
 	for name, rt := range next {
 		if !rt.spec.dynamic {
 			continue
@@ -221,24 +231,40 @@ func (n *CoreNode) syncCatalog(ctx context.Context) (int64, error) {
 			continue
 		}
 		delete(next, name)
-		rt.election.cancel()
-		c.retiring[rt.spec.ID] = rt.election.done
-		rt.election.close()
+		retiring = append(retiring, rt.election)
 	}
 	// 先公布撤销，避免后续预检失败时保留已排空的入口。
 	after := maps.Clone(next)
-	c.snapshot.Store(&catalogRoutes{loaded: after, pending: n.routeView().pending})
-	c.loaded.Store(int64(len(next) - len(n.clusters)))
+	if len(retiring) > 0 {
+		prior := n.routeView()
+		if !c.publish(ctx, rev, func() {
+			for _, ctrl := range retiring {
+				ctrl.cancel()
+				c.retiring[ctrl.plan.ID] = ctrl.done
+			}
+			// 这里只发布明确撤销。整表尚未准备完，不能宣称已经应用 rev。
+			c.snapshot.Store(&catalogRoutes{loaded: after, pending: prior.pending, revision: prior.revision})
+			c.loaded.Store(int64(len(next) - len(n.clusters)))
+		}) {
+			return 0, etcd.ErrNoProgress
+		}
+		for _, ctrl := range retiring {
+			ctrl.close()
+		}
+	}
 	budget, err := n.manifest.catalogBudget(entries, nil)
 	if err != nil {
 		return 0, err
 	}
-	n.budget.mu.Lock()
-	if !maps.Equal(n.budget.preferred, budget.preferred) {
-		n.budget.revision++
-		n.budget.preferred = budget.preferred
-	}
-	n.budget.mu.Unlock()
+	var staged []*clusterElection
+	committed := false
+	defer func() {
+		if !committed {
+			for _, ctrl := range staged {
+				ctrl.close()
+			}
+		}
+	}()
 	base := n.manifest.placement(clusterSpec{})
 	pending := map[string]etcd.CatalogEntry{}
 	for id, ch := range c.retiring {
@@ -275,27 +301,85 @@ func (n *CoreNode) syncCatalog(ctx context.Context) (int64, error) {
 			}
 			continue
 		}
+		staged = append(staged, rt.election)
 		next[e.Name] = rt
 	}
 
-	c.pending.Store(int64(len(pending)))
-	c.loaded.Store(int64(len(next) - len(n.clusters)))
-	c.snapshot.Store(&catalogRoutes{loaded: next, pending: pending})
+	// 本地文件和连接准备期间可能已撤销登记。重新一致读后才放开候选。
+	if len(staged) > 0 {
+		fresh, r, err := c.client.Catalog(ctx)
+		if err != nil {
+			return 0, err
+		}
+		if !c.observeEntries(fresh, r) || catalogProof(fresh) != catalogProof(entries) {
+			return 0, etcd.ErrNoProgress
+		}
+		rev = r
+	}
+	committed = c.publish(ctx, rev, func() {
+		n.budget.mu.Lock()
+		if !maps.Equal(n.budget.preferred, budget.preferred) {
+			n.budget.revision++
+			n.budget.preferred = budget.preferred
+		}
+		n.budget.mu.Unlock()
+		c.pending.Store(int64(len(pending)))
+		c.loaded.Store(int64(len(next) - len(n.clusters)))
+		c.snapshot.Store(&catalogRoutes{loaded: next, pending: pending, revision: rev, proof: catalogProof(entries)})
+		for _, ctrl := range staged {
+			close(ctrl.published)
+		}
+	})
+	if !committed {
+		return 0, etcd.ErrNoProgress
+	}
 	return rev, nil
 }
 
-// 并发目录读取可能乱序返回。只允许完整且未倒退的快照参与路由和签名。
-func (c *catalogRuntime) checkRevision(rev int64) bool {
-	if rev <= 0 {
+// 同一读版本必须是同一完整目录。Authority 不参与外部 JSON，比较时须明确纳入。
+func catalogProof(entries []etcd.CatalogEntry) [32]byte {
+	ordered := slices.Clone(entries)
+	slices.SortFunc(ordered, func(a, b etcd.CatalogEntry) int { return compareName(a.ID, b.ID) })
+	var auth []string
+	for _, e := range ordered {
+		auth = append(auth, e.Authority)
+	}
+	data, _ := json.Marshal([]any{ordered, auth})
+	return sha256.Sum256(data)
+}
+func (c *catalogRuntime) observeEntries(entries []etcd.CatalogEntry, rev int64) bool {
+	proof := catalogProof(entries)
+	c.publishMu.Lock()
+	defer c.publishMu.Unlock()
+	if rev <= 0 || rev < c.high.Load() || rev == c.proofRevision && proof != c.proof {
 		return false
 	}
-	for {
-		high := c.high.Load()
-		if rev <= high {
-			return rev == high
-		}
-		if c.high.CompareAndSwap(high, rev) {
-			return true
-		}
+	c.high.Store(rev)
+	c.proofRevision, c.proof = rev, proof
+	return true
+}
+
+// 与最终发布共享短锁。加载、连接、停止旧任均在锁外。
+func (c *catalogRuntime) checkRevision(rev int64) bool {
+	c.publishMu.Lock()
+	defer c.publishMu.Unlock()
+	if rev <= 0 || rev < c.high.Load() {
+		return false
 	}
+	c.high.Store(rev)
+	return true
+}
+func (c *catalogRuntime) publish(ctx context.Context, rev int64, commit func()) bool {
+	c.publishMu.Lock()
+	defer c.publishMu.Unlock()
+	if c.stopping.Load() || ctx.Err() != nil || rev <= 0 || c.high.Load() != rev {
+		c.stale.Add(1)
+		select {
+		case c.wake <- struct{}{}:
+		default:
+		}
+		return false
+	}
+	commit()
+	return true
 }
